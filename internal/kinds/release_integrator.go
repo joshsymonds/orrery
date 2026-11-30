@@ -8,9 +8,16 @@ import (
 
 // integratorWork is the part of the work of a release run that its release integrator runs under. The step's id is
 // store.NodeWorkID of the run's id at the generation of its candidate (gatedRun), its attempt and this part, so a
-// restart finds the step under that id. The integrator once ran up to three rounds of a generation, under integrator 1
-// to integrator 3, and its one round keeps the first round's part, so a step a live store holds is found again.
-const integratorWork = "integrator 1"
+// restart finds the step under that id.
+const integratorWork = "integrator"
+
+// IntegratorStepID returns the id of the step the release integrator's round of the release node run run runs under at
+// the generation of its candidate, which releases, the run's epic's release runs, give (store.ReleaseGeneration): the
+// work integratorWork under the run's id at that generation, at the run's attempt.
+func IntegratorStepID(run store.NodeRun, releases []store.ReleaseRun) string {
+	generation := store.ReleaseGeneration(releases, run.Attempt)
+	return store.NodeWorkID(gatedRun(run, generation).ID, run.Attempt, integratorWork)
+}
 
 // integratorAction decides a releasing epic whose prepare found origin's commit not in the tip, whether git's merge of
 // the two conflicts or not. The release integrator merges origin's commit into the tip, runs the epic's Done gates on
@@ -23,7 +30,7 @@ const integratorWork = "integrator 1"
 // passed has its commit recorded as the candidate, at that commit.
 func integratorAction(run store.NodeRun, rows Rows) Action {
 	generation := store.ReleaseGeneration(rows.Releases, run.Attempt)
-	id := store.NodeWorkID(gatedRun(run, generation).ID, run.Attempt, integratorWork)
+	id := IntegratorStepID(run, rows.Releases)
 	position := store.ReleaseIntegratorPosition(generation)
 	recorded, ok := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
 		return r.Part == store.ReleasePartIntegrator && r.Attempt == run.Attempt && r.Position == position

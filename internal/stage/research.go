@@ -99,9 +99,7 @@ func (s *Service) Reproduce(
 	if err != nil {
 		return nil, err
 	}
-	start, err := testrunner.Start(
-		s.cfg.Getenv, workspace, "", testrunner.Request{Command: command, Revision: revision}, "", "",
-	)
+	start, err := testrunner.Start(s.cfg.Getenv, workspace, testrunner.Request{Command: command, Revision: revision})
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
 	}

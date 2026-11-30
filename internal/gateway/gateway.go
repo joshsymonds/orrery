@@ -133,6 +133,10 @@ type Config struct {
 	// BedrockEndpoint returns the base URL of the Bedrock runtime in region. Nil, or an empty answer, means
 	// https://bedrock-runtime.<region>.amazonaws.com.
 	BedrockEndpoint func(region string) string
+
+	// Capacity is how many requests the gateway serves at once; a request past it is refused with 503. Zero means
+	// DefaultCapacity. A negative capacity is refused.
+	Capacity int
 }
 
 // Gateway serves Claude traffic. Build one with New.
@@ -177,7 +181,7 @@ type Gateway struct {
 	// its own mutex, and it is reset whenever a request finds a newer snapshot than the one it was filled from.
 	directories sessionDirectories
 
-	// admission holds one permit for each request being served, so that no more than requestAdmissionCapacity are.
+	// admission holds one permit for each request being served, so that no more than its capacity, Config.Capacity, are.
 	admission chan struct{}
 
 	// awsCredentials exports the credentials a sigv4 seat signs with. Nil refuses every sigv4 request.
@@ -188,7 +192,7 @@ type Gateway struct {
 }
 
 // New returns a Gateway serving cfg. It refuses a Config whose Routes or Ledger is nil, an AnthropicUpstream that is
-// not an absolute http or https URL, and a negative Interval.
+// not an absolute http or https URL, a negative Interval and a negative Capacity.
 func New(cfg Config) (*Gateway, error) {
 	if cfg.Routes == nil {
 		return nil, errors.New("gateway: Config.Routes is required")
@@ -206,6 +210,13 @@ func New(cfg Config) (*Gateway, error) {
 	}
 	if interval < 0 {
 		return nil, fmt.Errorf("gateway: Config.Interval %v is negative", interval)
+	}
+	capacity := cfg.Capacity
+	if capacity == 0 {
+		capacity = DefaultCapacity
+	}
+	if capacity < 0 {
+		return nil, fmt.Errorf("gateway: Config.Capacity %d is negative", capacity)
 	}
 
 	client := cfg.Client
@@ -240,7 +251,7 @@ func New(cfg Config) (*Gateway, error) {
 		seatFingerprints: map[string]string{},
 		clock:            clock,
 		interval:         interval,
-		admission:        make(chan struct{}, requestAdmissionCapacity),
+		admission:        make(chan struct{}, capacity),
 		readingsReader:   cfg.Readings,
 		failovers:        map[string]string{},
 

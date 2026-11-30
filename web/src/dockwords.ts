@@ -162,6 +162,9 @@ export function stateLine(facts: DockFacts, now: number): StateLine {
   if (facts.state === "interrupted") {
     return plain("interrupted", "cut off", [facts.reason, agoPart(facts.changed, now)], "resume");
   }
+  if (facts.state === "lost") {
+    return plain("interrupted", "lost its process", [facts.reason, agoPart(facts.changed, now)], "resume");
+  }
   if (facts.state === "failed") {
     return plain("failed", "failed", [facts.reason, agoPart(facts.changed, now)]);
   }
@@ -202,6 +205,9 @@ export function placeholder(facts: DockFacts, narrow: boolean): string {
   }
   if (facts.state === "interrupted") {
     return `${n} was cut off. Resume it, or say what to do next`;
+  }
+  if (facts.state === "lost") {
+    return `${n} lost its process. Resume it, or say what to do next`;
   }
   if (facts.state === "failed") {
     return `${n} failed. A message starts it again`;

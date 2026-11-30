@@ -10,7 +10,7 @@ import type { Epic, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { liveEpoch } from "./fixtures/clock";
 import { contracts } from "./fixtures/contracts";
 import { epics, gets } from "./fixtures/epics";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import type { ContractItem, EpicNode, Hung } from "./tree";
 
 // now is the clock the row reads its times against, in unix seconds: the fixtures' live instant.
@@ -157,7 +157,7 @@ test("InboxTree EpicRow blocker names the park of an epic with no open question"
   });
   assert.equal(
     epicRowWords(epicNode(parked, null, unasked), now).blocker,
-    "R5 is already met at the epic’s base",
+    "workflow node lint failed: just check exited 1",
   );
 });
 
@@ -227,7 +227,7 @@ test("InboxTree EpicRow row draws the mark, the slug alone, words with the count
     assert.equal(container.querySelectorAll(".row.epic").length, 1);
     assert.equal(container.querySelectorAll(".epicmark").length, 1);
     assert.equal(textOf(container, ".title"), "rota-export");
-    assert.equal(container.querySelector(".age"), null, "an epic's first line is its name alone");
+    assertNone(container.querySelector(".age"), "an epic's first line is its name alone");
     assert.equal(textOf(container, ".l2"), `building · 49 min · ${words.count}`);
     assert.equal(container.querySelectorAll(".l3 svg.icon").length, 1);
     assert.equal(textOf(container, ".l3"), "waits on your answer · 2 min");
@@ -261,7 +261,7 @@ test("InboxTree EpicRow draws its host only when it is not the host its project'
     epic.host = "vermissian";
   });
   await withRow(epicNode(onVermissian), (container) => {
-    assert.equal(container.querySelector(".l2 .host-label"), null, "the card names the host already");
+    assertNone(container.querySelector(".l2 .host-label"), "the card names the host already");
   }, { cardHost: "vermissian" });
   await withRow(epicNode(onVermissian), (container) => {
     assert.equal(textOf(container, ".l2")?.startsWith("vermissian · ") ?? false, true, "another card's host is drawn");

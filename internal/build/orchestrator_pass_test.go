@@ -2,6 +2,7 @@ package build
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -50,6 +51,32 @@ func (f *passFixture) endOrchestrator(id, ret string) {
 	f.steps.rows[id] = store.StepRow{ID: id, End: endDone, Status: statusDone, Result: ret, Schema: OrchestratorSchema}
 }
 
+// blockOrchestrator ends the orchestrator step id returned with a blocked return whose evidence is lack, as the engine
+// ends a step whose return's status is not its done value.
+func (f *passFixture) blockOrchestrator(id, lack string) {
+	ret := orchReturn(f.t, map[string]any{"status": "blocked", "evidence": lack})
+	f.steps.rows[id] = store.StepRow{
+		ID: id, End: endReturned, Status: statusBlocked, Result: ret, Schema: OrchestratorSchema,
+	}
+}
+
+// retry ends the epic's park, as the planner's retry_epic does.
+func (f *passFixture) retry() {
+	f.t.Helper()
+	if err := f.store.RetryEpic(f.ctx, passEpic, store.Maker{}, passClock()); err != nil {
+		f.t.Fatalf("RetryEpic: %v", err)
+	}
+}
+
+// commitWork commits content to thing.go in task 1's implement worktree, as an implementer's run does.
+func (f *passFixture) commitWork(content string) {
+	f.t.Helper()
+	worktree := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1})
+	writeFile(f.t, filepath.Join(worktree, "thing.go"), content)
+	buildRun(f.t, worktree, "add", "thing.go")
+	buildRun(f.t, worktree, "commit", "-q", "-m", "work")
+}
+
 // startCount returns how many starts the fixture's steps recorded under id.
 func (f *passFixture) startCount(id string) int {
 	n := 0
@@ -95,8 +122,7 @@ func TestOrchestratePassStartsAReadOnlyStepAtTheBaseThatReadsTheWorktree(t *test
 		strings.TrimRight(OrchestratorRole, "\n"), "\n## Contract\n", "\n## Decisions\n", "\n## Task\n",
 		"T1: Build the thing", "\n## Worktree\n", "Path: " + worktree, "\n## Requested files\n", "\n## Tasks\n",
 		"\n## Return\n", "Status: blocked", "the spec does not say which field", "\n## Gate\n",
-		"Red at the base " + f.base, "\n## History\n",
-		"Decisions left before orreryd settles the request without one: 3",
+		"Red at the base " + f.base, "\n## History\n", "Attempt 1, rerun 0, decisions 0",
 	} {
 		if !strings.Contains(start.Prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, start.Prompt)
@@ -207,8 +233,9 @@ func TestOrchestratePassFailKeepsTheLongerFailureAndRecordsTheDecision(t *testin
 	before := ladderClimbBefore(f, 1)
 	f.pass()
 	task := f.task()
-	if task.Build.Failure != failure[:store.TaskDecisionMax] {
-		t.Fatalf("task failure of %d bytes, want the first %d bytes", len(task.Build.Failure), store.TaskDecisionMax)
+	if want := store.ClimbCause(failure, true); task.Build.Failure != want || len(want) != store.TaskDecisionMax {
+		t.Fatalf("task failure of %d bytes, want the %d bytes of the decided cut, its first line and its end",
+			len(task.Build.Failure), store.TaskDecisionMax)
 	}
 	ladderClimbCheck(f, store.RungOf(before), store.MovedByFailDecision)
 	if want := []string{"internal/other/a.go"}; !reflect.DeepEqual(task.NeedsFiles, want) {
@@ -273,45 +300,137 @@ func TestOrchestratePassAskHoldsTheTaskUntilTheOwnerAnswersThenOrchestratesAgain
 	}
 }
 
-// TestOrchestratePassBlockedReturnClimbsAsBefore: a blocked return the orchestrator does not decide climbs the task
-// with the return as its failure, as it did before the orchestrator.
-func TestOrchestratePassBlockedReturnClimbsAsBefore(t *testing.T) {
+// TestOrchestratePassBlockedReturnParksForThePlanner: a blocked return the orchestrator could not decide spends no rung:
+// the task parks for the planner with what the orchestrator lacks, and once the planner's retry ends the park the
+// orchestrator runs again under its next rerun.
+func TestOrchestratePassBlockedReturnParksForThePlanner(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
-	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{"status": "blocked"}))
-	before := ladderClimbBefore(f, 1)
+	f.blockOrchestrator(orchID(0, 0), "which of R1's two fields the owner meant")
 	f.pass()
-	if task := f.task(); task.Build.Failure != "returned blocked: the spec does not say which field" {
-		t.Fatalf("task failure %q, want the blocked return as before", task.Build.Failure)
+	task := f.task()
+	if task.Build.Held != HeldParked || task.Build.Stage != StageOrchestrate || task.Build.Attempt != 1 ||
+		len(task.Rungs) != 0 || task.Build.Decisions != 0 {
+		t.Fatalf("build = %+v rungs %+v, want parked at orchestrate on attempt 1 with no rung and no decision",
+			task.Build, task.Rungs)
 	}
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
+	epic := f.epic()
+	if epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, "T1 orchestrator "+orchID(0, 0)+
+		" returned blocked, so the implementer's request is undecided and no rung was spent") ||
+		!strings.Contains(epic.Parked, "It lacks: which of R1's two fields the owner meant. The request: returned "+
+			"blocked: the spec does not say which field") {
+		t.Fatalf("epic parked %q as %q, want a task park naming what the orchestrator lacks", epic.Parked,
+			epic.ParkClass)
+	}
+	if got := f.pendingTriggers(); len(got) != 1 || !strings.HasPrefix(got[0], "park:") {
+		t.Errorf("pending triggers = %v, want the park's trigger, which wakes the planner", got)
+	}
+	f.retry()
+	f.pass()
+	if build := f.task().Build; build.Held != "" || f.startCount(orchID(1, 0)) != 1 {
+		t.Fatalf("build held %q, orchestrator starts %d, want released and orchestrating again", build.Held,
+			f.startCount(orchID(1, 0)))
+	}
 }
 
-// TestOrchestratePassBoundsDecisionsAtThree: a task whose implementer keeps returning is decided three times, and its
-// fourth return climbs it as it did before the orchestrator.
-func TestOrchestratePassBoundsDecisionsAtThree(t *testing.T) {
+// TestOrchestratePassCarriesOutAFourthDecision: a task whose implementer keeps returning, with a new commit each time,
+// has each of its orchestrator's decisions carried out, the fourth among them, and its implementer runs again at the
+// fifth rerun with no rung spent.
+// TestOrchestratePassRefusedQuestionRerunsTheOrchestratorThenParks: an ask whose question the store refuses decides
+// nothing and climbs no rung: the orchestrator runs again under its next rerun, with no question opened. The same
+// question refused alike again is no progress, so the task parks for the planner with the refusal, still on its rung.
+func TestOrchestratePassRefusedQuestionRerunsTheOrchestratorThenParks(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
-	var before store.TaskBuild
-	for decision := range int64(decisionLimit) {
-		f.endOrchestrator(orchID(decision, decision), orchReturn(t, map[string]any{
-			"decision": "rerun",
-		}))
+	question := askQuestion()
+	question["label"] = store.ParkLabel
+	ask := orchReturn(t, map[string]any{"decision": "ask", "question": question})
+	rerun := f.task().Build.Rerun
+	f.endOrchestrator(orchID(rerun, 0), ask)
+	f.pass()
+	task := f.task()
+	if task.Build.Stage != StageOrchestrate || task.Build.Rerun != rerun+1 || task.Build.Held != "" ||
+		task.Build.Attempt != 1 || len(task.Rungs) != 0 || len(f.epic().Questions) != 0 {
+		t.Fatalf("build %+v rungs %+v questions %+v after a refused question, want the orchestrator run again on "+
+			"rung 1 with no question", task.Build, task.Rungs, f.epic().Questions)
+	}
+	f.endOrchestrator(orchID(rerun+1, 0), ask)
+	f.pass()
+	task = f.task()
+	if task.Build.Held != HeldParked || task.Build.Attempt != 1 || len(task.Rungs) != 0 {
+		t.Fatalf("build %+v rungs %+v after the same refusal again, want it parked on rung 1", task.Build, task.Rungs)
+	}
+	if epic := f.epic(); epic.ParkClass != store.ParkClassTask ||
+		!strings.Contains(epic.Parked, "returned a decision orreryd refused when it carried it out: ") ||
+		!strings.Contains(epic.Parked, "label: park is reserved for orrery") ||
+		!strings.Contains(epic.Parked, "as "+orchID(rerun, 0)+" did") {
+		t.Errorf("epic parked %q as %q, want a task park naming the refusal and the orchestrator it repeated",
+			epic.Parked, epic.ParkClass)
+	}
+}
+
+func TestOrchestratePassCarriesOutAFourthDecision(t *testing.T) {
+	t.Parallel()
+	f := newRequestFixture(t)
+	identify(t, f.repo)
+	for decision := range int64(4) {
+		f.endOrchestrator(orchID(decision, decision), orchReturn(t, map[string]any{"decision": "rerun"}))
 		f.pass()
+		f.commitWork(fmt.Sprintf("package thing // round %d\n", decision))
 		f.returnRequest(decision+1, "blocked", "still stuck")
-		if decision == decisionLimit-1 {
-			before = ladderClimbBefore(f, 1)
-		}
 		f.pass()
 	}
 	task := f.task()
-	if task.Build.Failure != "returned blocked: still stuck" || task.Build.Decisions != 3 {
-		t.Fatalf("task failure %q decisions %d, want the blocked return kept after three decisions",
-			task.Build.Failure, task.Build.Decisions)
+	if task.Build.Decisions != 4 || task.Build.Attempt != 1 || len(task.Rungs) != 0 || task.Build.Held != "" {
+		t.Fatalf("build = %+v rungs %+v, want four decisions on attempt 1 with no rung", task.Build, task.Rungs)
 	}
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
-	if n := f.startCount(orchID(3, 3)); n != 0 {
-		t.Errorf("a fourth orchestrator started %d times, want none", n)
+	if n := f.startCount(orchID(4, 4)); n != 1 {
+		t.Errorf("a fifth orchestrator started %d times, want once", n)
+	}
+	if d := f.epic().Decisions; len(d) == 0 || d[len(d)-1].ID != "T1-request-4" {
+		t.Errorf("decisions = %+v, want the fourth recorded as T1-request-4", d)
+	}
+}
+
+// TestOrchestratePassHandsARepeatedDecisionOnTheSameStateToThePlanner: an orchestrator that returns the same rerun again
+// after its implementer brought the same request back with no new commit has that rerun not carried out: the task parks
+// for the planner with the fact, with no rung spent and no decision counted. Once the planner's retry ends the park, the
+// orchestrator's decision is carried out even when it repeats.
+func TestOrchestratePassHandsARepeatedDecisionOnTheSameStateToThePlanner(t *testing.T) {
+	t.Parallel()
+	f := newRequestFixture(t)
+	tree := buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), "rev-parse", "HEAD^{tree}")
+	rerun := orchReturn(t, map[string]any{"decision": "rerun"})
+	f.endOrchestrator(orchID(0, 0), rerun)
+	f.pass()
+	f.returnRequest(1, "blocked", "the spec still does not say which field")
+	f.pass()
+	f.endOrchestrator(orchID(1, 1), rerun)
+	f.pass()
+	task := f.task()
+	if task.Build.Held != HeldParked || task.Build.Stage != StageOrchestrate || task.Build.Decisions != 1 ||
+		task.Build.Attempt != 1 || len(task.Rungs) != 0 {
+		t.Fatalf("build = %+v rungs %+v, want parked at orchestrate after one decision, with no rung", task.Build,
+			task.Rungs)
+	}
+	epic := f.epic()
+	if epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, "T1 orchestrator "+orchID(1, 1)+
+		" returned rerun on the same state as T1-request-1, the rerun orreryd carried out since the task last parked, "+
+		"so it was not carried out: the implementer would run again under the same spec, at the same tree "+tree+
+		", after the same request.") {
+		t.Fatalf("epic parked %q as %q, want a task park stating the repeat", epic.Parked, epic.ParkClass)
+	}
+	if n := f.startCount(passStep(StageImplement, 1, 2)); n != 0 {
+		t.Errorf("implementer started %d times at rerun 2, want none while the planner decides", n)
+	}
+	f.retry()
+	f.pass()
+	f.endOrchestrator(orchID(2, 1), rerun)
+	f.pass()
+	build := f.task().Build
+	if build.Held != "" || build.Stage != StageImplement || build.Decisions != 2 ||
+		f.startCount(passStep(StageImplement, 1, 3)) != 1 {
+		t.Fatalf("build = %+v, want the repeated rerun carried out after the planner's retry", build)
 	}
 }
 

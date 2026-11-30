@@ -105,7 +105,7 @@ class QuiescentWaitTest {
                 Reply.Stream(emptyList(), StreamEnd.Error(Code.NOT_FOUND, "synthetic pane has no stream"))
             }
             val client = OrreryClient(server.baseUrl)
-            composeRule.setContent { MaterialTheme { PaneScreen(PANE_ID, client) } }
+            composeRule.setContent { MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) } }
 
             val failure = assertThrows(AssertionError::class.java) {
                 composeRule.awaitExactlyOne(hasTestTag("synthetic-never-shown"))

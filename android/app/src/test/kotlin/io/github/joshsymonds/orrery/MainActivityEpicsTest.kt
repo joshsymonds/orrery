@@ -400,7 +400,7 @@ class MainActivityEpicsTest {
     /** Taps the summary, then waits until the contract is read and the epic is gone. */
     private fun openContract() {
         composeRule.onNodeWithTag("epic-door-contract").performClick()
-        awaitNode(hasTestTag("contract-body"))
+        awaitNode(hasTestTag("contract-page"))
         awaitNone(hasTestTag("epic-summary"))
     }
 
@@ -451,7 +451,8 @@ class MainActivityEpicsTest {
 
         launch()
 
-        awaitNode(hasText("$EPIC_SLUG · 0 of 0 proven") and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
+        // Round 8 (D2): the count follows the state words on the row's second line.
+        awaitNode(hasText("0 of 0 tasks done", substring = true) and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
         awaitNode(hasText("waits on your answer ·", substring = true) and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
     }
 
@@ -477,7 +478,7 @@ class MainActivityEpicsTest {
 
         launch()
 
-        awaitNode(hasText("$EPIC_SLUG · 0 of 0 proven") and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
+        awaitNode(hasText("0 of 0 tasks done", substring = true) and hasAnyAncestor(hasTestTag("hung:epic:$EPIC_ID")))
         val asked = server.requests
             .filter { it.rawPath == EPICS_GET_PATH }
             .map { EpicsGetRequest.parseFrom(it.body).id }
@@ -549,7 +550,7 @@ class MainActivityEpicsTest {
         composeRule.onNodeWithTag("epic-door-contract").performClick()
 
         awaitNode(hasTestTag("contract-screen"))
-        awaitNode(hasTestTag("contract-heading:0").and(hasText("WHAT YOU ASKED FOR")))
+        awaitNode(hasText("WHAT YOU ASKED FOR").and(hasAnyAncestor(hasTestTag("contract-section:intent"))))
         awaitNone(hasTestTag("epic-summary"))
         composeRule.onNodeWithTag("crumb:0").assertTextEquals("orrery")
         composeRule.onNodeWithTag("crumb:1").assertTextEquals(EPIC_SLUG)

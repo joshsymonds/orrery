@@ -114,7 +114,7 @@ func TestCheckClosesRefusesAChoiceClosingWhatNoClosureRoundCloses(t *testing.T) 
 func TestReturnCheckChecksTheFindingsAChoiceClosesAgainstTheReview(t *testing.T) {
 	t.Parallel()
 	epic := store.EpicRow{Phase: phaseCorrecting, Requirements: []store.EpicRequirement{{ID: "R1"}}}
-	check := returnCheck(context.Background(), epic, closesReview(), testResolver{}, nil, false)
+	check := returnCheck(context.Background(), epic, closesReview(), testResolver{}, false, nil)
 	const keep = "Keep the app.test.tsx edit and close conformance-1 with no code change."
 	cases := []struct {
 		name string
@@ -163,7 +163,7 @@ func TestPlanOfCarriesTheFindingsAChoiceCloses(t *testing.T) {
 func TestChoiceLinesNameTheFindingsAChoiceCloses(t *testing.T) {
 	t.Parallel()
 	question := store.EpicQuestion{
-		Seq: 2, Turn: 22, Label: "review-finding-scope", Text: "Keep the edit?", State: "open",
+		Seq: 2, Turn: 22, Label: "review-finding-scope", Text: "Keep the edit?", State: "open", OffersOther: true,
 		Choices: []store.EpicChoice{
 			{ID: "keep-fix", Does: "Keep it and close conformance-1.", Closes: []string{"conformance-1"}},
 			{ID: "revert-fix", Does: "Restore the test."},

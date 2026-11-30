@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083 and 00085 add to epic tables.
+// 00083, 00085, 00157, 00161 and 00165 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -35,14 +35,18 @@ func epicTableColumns() map[string][]string {
 			"steerer",
 			// host, the host the epic's work lives on, is 00097_engine_hosts.sql.
 			"host",
+			// release_tag, the tag the epic's release tag step names, is 00161_epics_notices_activity.sql.
+			"release_tag",
 		},
 		// Each epic's revision, which 00072_epic_revisions_table.sql moves out of epics.
 		"epic_revisions": {"epic", "revision"},
-		"epic_failures":  {"epic", "position", "id", "text", "rating", "response"},
+		// verb, how the epic answers a failure, and survives, whether a premise's ask survives it being wrong, are
+		// 00157_contract_fields.sql.
+		"epic_failures":  {"epic", "position", "id", "text", "rating", "response", "verb"},
 		"epic_additions": {"epic", "position", "location", "what", "why", "cost"},
-		// R4: dropped_by, the decision that dropped a Requirement as met at base, is 00044_met_at_base_question.sql.
-		"epic_requirements":  {"epic", "position", "id", "text", "evidence", "kind", "item", "dropped_by"},
-		"epic_premises":      {"epic", "position", "id", "text", "if_wrong"},
+		// dropped_by, which 00044_met_at_base_question.sql added, is dropped by 00155_drop_met_at_base_park.sql.
+		"epic_requirements":  {"epic", "position", "id", "text", "evidence", "kind", "item"},
+		"epic_premises":      {"epic", "position", "id", "text", "if_wrong", "survives"},
 		"epic_exclusions":    {"epic", "position", "text"},
 		"epic_alternatives":  {"epic", "position", "alternative", "why_not", "reconsider"},
 		"epic_release_steps": {"epic", "position", "step", "target", "undo", "kind", "params"},
@@ -66,12 +70,13 @@ func epicTableColumns() map[string][]string {
 		"epic_turn_decisions": {"epic", "turn", "position", "text"},
 		"epic_tasks": {
 			"epic", "seq", "turn", "title", "deliverable", "status", "gate", "evidence", "stage", "base", "attempt",
-			"rerun", "no_verdict", "held", "step", "red_run", "green_run", "revision", "failure", "review", "refs",
+			"rerun", "held", "step", "red_run", "green_run", "revision", "failure", "review", "refs",
 			"gate_pos", "finding_pos", "batch", "guard", "needs_files", "decisions", "after_tasks", "question",
 			// The declared gate-needed changes, from 00065_task_gate_changes.sql.
 			"gate_changes",
-			// The first line of each failure a re-brief answered, from 00077_gambit_ladder.sql.
-			"rebriefs",
+			// The key of the last orchestrator decision carried out, from 00137_task_build_repeats.sql, which renames
+			// the rebriefs column of 00077_gambit_ladder.sql.
+			"decided",
 			// The notes a task's build holds, a JSON list, from 00078_task_review_undetermined.sql.
 			"notes",
 			// The task's reopen generation, from 00087_task_generation.sql.
@@ -83,6 +88,11 @@ func epicTableColumns() map[string][]string {
 			"revises",
 			// The seq of the task this task was split from, from 00104_task_split_test_runs.sql.
 			"split_from",
+			// The no verdicts of the build's current unit, from 00137_task_build_repeats.sql, which drops the no_verdict
+			// count of 00021_task_build.sql.
+			"no_verdicts",
+			// The infrastructure failure the task's build last reran its unit for, from 00138_step_ends.sql.
+			"fault",
 		},
 		"epic_task_files":        {"epic", "task", "position", "path"},
 		"epic_task_requirements": {"epic", "task", "position", "requirement"},
@@ -102,10 +112,6 @@ func epicTableColumns() map[string][]string {
 			"epic", "task", "generation", "attempt", "review", "position", "id", "claim", "citation", "location",
 			"evidence", "verify_by", "step", "result", "reason", "unverified",
 		},
-		// The test runs of a task's attempts and reviews, from 00104_task_split_test_runs.sql.
-		"epic_task_test_runs": {
-			"epic", "task", "generation", "attempt", "review", "position", "command", "revision", "step", "output",
-		},
 		// The task ladder's rungs and their outcomes, from 00070_task_ladder.sql.
 		"epic_task_rungs": {
 			"epic", "task", "generation", "rung", "kind", "moved_by", "cause", "gate", "assertion", "step", "created",
@@ -122,24 +128,35 @@ func epicTableColumns() map[string][]string {
 			"epic", "path", "id", "node", "kind", "task", "round", "state", "outcome", "loop_round", "granted",
 			"mark", "started", "ended", "attempt", "revision", "refs", "refs_checked", "result", "output",
 		},
+		// The step a gate's test run belongs to, from 00144_gate_test_runs.sql, which also drops the
+		// epic_task_test_runs table 00104_task_split_test_runs.sql made.
 		"epic_node_checks": {
 			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
-			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller",
+			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller", "step",
+			// cpu_usec and peak_bytes, the gate's cost, are 00165_gate_cost.sql.
+			"cpu_usec", "peak_bytes",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
 			"passed", "reason", "at",
 		},
-		"epic_tells":  {"epic", "seq", "text", "at", "told", "question", "steerer_delivered"},
-		"epic_stalls": {"epic", "seq", "at", "tasks", "runs", "actions", "parked"},
+		"epic_tells":  {"epic", "seq", "text", "at", "told", "question", "steerer_delivered", "audience"},
+		"epic_stalls": {"epic", "seq", "at", "tasks", "runs", "actions", "parked", "park", "base", "halted"},
 		"epic_questions": {
 			"epic", "seq", "turn", "text", "state", "label", "choices", "recommended", "why", "confidence", "replaces",
 			"replaced_by", "choice",
 			// The escalation of a question, from 00085_question_escalation.sql.
 			"escalated", "escalation_reason", "escalation_maker", "escalation_session", "escalation_told",
+			// Whether the question offers other, from 00167_epic_waits.sql.
+			"offers_other",
 		},
 		// The call each planner turn made on an open question a planner turn asked, from 00123_epic_question_calls.sql.
-		"epic_question_calls":  {"epic", "question", "turn", "call", "reason"},
+		"epic_question_calls": {"epic", "question", "turn", "call", "reason"},
+		// The waits an epic holds, from 00167_epic_waits.sql.
+		"epic_waits": {
+			"epic", "seq", "words", "until", "decision", "start", "check_every", "max_wait", "next_check", "deadline",
+			"checks", "wakes", "seen", "state", "ended", "ended_by", "deadline_question",
+		},
 		"epic_reviews":         {"epic", "frozen", "clean"},
 		"epic_review_verdicts": {"epic", "position", "reviewer", "step", "verdict", "reason"},
 		"epic_ledger": {
@@ -151,8 +168,6 @@ func epicTableColumns() map[string][]string {
 		"epic_review_holds":  {"epic", "step"},
 		"epic_sessions":      {"epic", "session", "call", "at", "creator"},
 		"epic_seen":          {"epic", "at"},
-		// R4: the parked run and the Requirements found met under a met-at-base park question, from 00044.
-		"epic_met_at_base": {"epic", "question", "path", "attempt", "requirements"},
 		// The node run each park question names, from 00071_park_question_runs.sql.
 		"epic_park_question_runs": {"epic", "question", "path"},
 		// R2: the actions a planner turn returned, from 00049_planner_actions.sql. park, the planner park an action
@@ -169,8 +184,20 @@ func epicTableColumns() map[string][]string {
 		// The gaps a planner turn declared it cannot resolve without the owner, from 00079_gap_reconcile.sql.
 		"planner_unresolvable": {"epic", "turn", "position", "gap", "reason", "recommended"},
 		// The planner turns each gap was given, and the reruns of the review a rerun_review action asked for, from
-		// 00079_gap_reconcile.sql.
-		"epic_gap_turns":     {"epic", "gap", "turn", "reason", "created"},
+		// 00079_gap_reconcile.sql. Each turn's base and signature are from 00146_gap_turn_base_signature.sql, and each
+		// turn's stall mark, its tasks, runs and actions, from 00168_gap_turn_marks.sql.
+		"epic_gap_turns": {
+			"epic",
+			"gap",
+			"turn",
+			"reason",
+			"created",
+			"base",
+			"signature",
+			"tasks",
+			"runs",
+			"actions",
+		},
 		"epic_review_reruns": {"epic", "reviewer", "turn", "position", "created"},
 		// The amendments of the epics' Requirement evidence items, from 00052_evidence_amendments.sql.
 		"epic_amendments": {
@@ -178,17 +205,17 @@ func epicTableColumns() map[string][]string {
 			"state", "red_attempt", "red_run", "stored_base", "green_attempt", "green_run", "repro_check", "refusal",
 			"created", "settled",
 		},
-		// R5: the planner-class parks of each epic and their chains, from 00051_park_bound.sql. state, stored_base and
-		// candidate, who answers a park under its chain's bound and the epic's heads when it was stored, are
-		// 00118_park_chain_calls.sql.
+		// R5: the planner-class parks of each epic and their chains, from 00051_park_bound.sql. stored_base and
+		// candidate, the epic's heads when the park was stored, are 00118_park_chain_calls.sql. state, who answers
+		// the park, is dropped by 00130_drop_park_bound.sql and added back by 00170_park_state_hand_over.sql.
 		"epic_parks": {
-			"epic", "seq", "class", "subject", "chain", "reason", "created", "state", "stored_base", "candidate",
+			"epic", "seq", "class", "subject", "chain", "reason", "created", "stored_base", "candidate", "state",
 		},
 		"engine_rate_limits": {"session_id", "status", "kind", "resets_at", "at"},
 		"evidence_runs": {
 			"id", "epic", "item", "revision", "phase", "source", "state", "spec", "grant_id", "holder", "exit",
 			"timed_out", "not_captured", "log_hash", "log_bytes", "judge_step", "judges", "verdict", "judge_reason",
-			"passed", "created", "ended", "stderr_hash", "stderr_bytes", "capture", "gatherer", "gatherers",
+			"passed", "created", "ended", "stderr_hash", "stderr_bytes", "capture", "gatherer", "retried",
 		},
 		"evidence_artifacts":  {"run", "position", "path", "state", "hash", "blob", "size"},
 		"pushed_epic_notices": {"epic", "time"},
@@ -360,6 +387,7 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		{"epic_questions", "replaces", "INTEGER", "0"},
 		{"epic_questions", "replaced_by", "INTEGER", "0"},
 		{"epic_questions", "choice", "TEXT", "''"},
+		{"epic_questions", "offers_other", "INTEGER", "1"},
 		{"epic_tells", "question", "INTEGER", "0"},
 	}
 	for _, c := range added {
@@ -1242,10 +1270,11 @@ func TestPlannerControlsDefaultOnRowsStoredAtVersion16(t *testing.T) {
 			"",
 			"",
 			"",
+			"",
 		},
 		"epic_turns":      {int64(0), int64(0), int64(0)},
 		"epic_decisions":  {int64(0), "", "", ""},
-		"pending_notices": {"", "", ""},
+		"pending_notices": {"", "", "", "", "", "", ""},
 	}
 	for _, table := range tables {
 		want := make([][]any, len(before[table]))

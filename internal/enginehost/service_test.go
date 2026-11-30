@@ -36,6 +36,7 @@ type call struct {
 	answer       string
 	questionHash string
 	title        string
+	host         string
 }
 
 // fakeCommands records every call and returns startID from Start, interruptTexts from OwnerInterrupt and err from every
@@ -98,8 +99,8 @@ func (f *fakeCommands) Decline(_ context.Context, id, requestID string) ([]strin
 	return f.interruptTexts, nil
 }
 
-func (f *fakeCommands) DeclinePane(_ context.Context, pane, questionHash string) error {
-	return f.record(call{method: "DeclinePane", id: pane, questionHash: questionHash})
+func (f *fakeCommands) DeclinePane(_ context.Context, host, pane, questionHash string) error {
+	return f.record(call{method: "DeclinePane", host: host, id: pane, questionHash: questionHash})
 }
 
 func (f *fakeCommands) Stop(_ context.Context, id string) error {
@@ -119,11 +120,11 @@ func (f *fakeCommands) Withdraw(_ context.Context, id, promptID string) ([]strin
 }
 
 func (f *fakeCommands) NotNow(_ context.Context, req PutOffRequest) error {
-	return f.record(call{method: "NotNow", id: req.ID, requestID: req.RequestID})
+	return f.record(call{method: "NotNow", host: req.Host, id: req.ID, requestID: req.RequestID})
 }
 
 func (f *fakeCommands) BringBack(_ context.Context, req PutOffRequest) error {
-	return f.record(call{method: "BringBack", id: req.ID, requestID: req.RequestID})
+	return f.record(call{method: "BringBack", host: req.Host, id: req.ID, requestID: req.RequestID})
 }
 
 func (f *fakeCommands) Rename(_ context.Context, id, title string) error {

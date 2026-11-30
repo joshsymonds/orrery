@@ -183,7 +183,7 @@ func TestRawLinesEndOfStdoutClosesLinesAndReportsReadError(t *testing.T) {
 	if !errors.As(err, &transportErr) || transportErr.Operation != "read" {
 		t.Fatalf("Done() error = %v, want a read TransportError", err)
 	}
-	if !errors.Is(err, errUnexpectedEOF) {
-		t.Fatalf("Done() error = %v, want unexpected EOF", err)
+	if !errors.Is(err, ErrStdoutEnded) {
+		t.Fatalf("Done() error = %v, want stdout ended", err)
 	}
 }

@@ -174,9 +174,10 @@ func TestDesignJudgeNonDesignTaskIsAcceptedWithNoJudgeStep(t *testing.T) {
 	}
 }
 
-// TestDesignJudgeNoDoneEndRerunsOnceThenSpends: a judge step that ends without a verdict reruns once, and the second
-// such end spends the attempt with how the step ended.
-func TestDesignJudgeNoDoneEndRerunsOnceThenSpends(t *testing.T) {
+// TestDesignJudgeNoVerdictRerunsUntilItRepeats: a judge step that ends without a verdict reruns the judge, a second
+// that ends otherwise reruns it again, and a third that ends as the first did at the same revision spends the attempt
+// with how the step ended and that it repeated the first.
+func TestDesignJudgeNoVerdictRerunsUntilItRepeats(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
@@ -195,15 +196,28 @@ func TestDesignJudgeNoDoneEndRerunsOnceThenSpends(t *testing.T) {
 	for _, tc := range tests {
 		view := designView(tc.step)
 		first := decideDesign(view)
-		if first.Kind != ActMove || first.Next.Rerun != 1 || first.Next.NoVerdict != 1 {
-			t.Errorf("%s: first no verdict = %s with rerun %d and no verdict %d, want a rerun once",
-				tc.name, first.Kind, first.Next.Rerun, first.Next.NoVerdict)
+		if first.Kind != ActMove || first.Next.Rerun != 1 || first.Next.NoVerdicts == "" {
+			t.Errorf("%s: first no verdict = %s with rerun %d and no verdicts %q, want a rerun with its key",
+				tc.name, first.Kind, first.Next.Rerun, first.Next.NoVerdicts)
 		}
-		view.Task.Build.NoVerdict = 1
+		view.Task.Build = first.Next
+		overtime := *tc.step
+		overtime.ID, overtime.End = "judge-step-2", "overtime"
+		view.Step = &overtime
 		second := decideDesign(view)
-		if second.Kind != ActFail || second.Reason != tc.reason {
-			t.Errorf("%s: second no verdict = %s with reason %q, want %s with %q",
-				tc.name, second.Kind, second.Reason, ActFail, tc.reason)
+		if second.Kind != ActMove || second.Next.Rerun != 2 {
+			t.Errorf("%s: a no verdict that ends otherwise = %s with rerun %d, want a rerun", tc.name, second.Kind,
+				second.Next.Rerun)
+		}
+		view.Task.Build = second.Next
+		again := *tc.step
+		again.ID = "judge-step-3"
+		view.Step = &again
+		third := decideDesign(view)
+		want := tc.reason + "; the design judge ended as judge-step did at the same revision, so it does not run again"
+		if third.Kind != ActFail || third.Reason != want {
+			t.Errorf("%s: a no verdict that repeats the first = %s with reason %q, want %s with %q",
+				tc.name, third.Kind, third.Reason, ActFail, want)
 		}
 	}
 }

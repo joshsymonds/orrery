@@ -26,6 +26,7 @@ const (
 type dueStepCall struct {
 	id     string
 	resets int64
+	probe  bool
 }
 
 // scriptedDueSteps is the DueSteps a test hands a DuePass when no step runs. Each AutoResume is recorded and returns err.
@@ -37,6 +38,12 @@ type scriptedDueSteps struct {
 // AutoResume records the call and returns the scripted error.
 func (s *scriptedDueSteps) AutoResume(_ context.Context, id string, resets time.Time) error {
 	s.calls = append(s.calls, dueStepCall{id: id, resets: resets.Unix()})
+	return s.err
+}
+
+// ProbeResume records the call, with since as its resets and probe set, and returns the scripted error.
+func (s *scriptedDueSteps) ProbeResume(_ context.Context, id string, since time.Time) error {
+	s.calls = append(s.calls, dueStepCall{id: id, resets: since.Unix(), probe: true})
 	return s.err
 }
 

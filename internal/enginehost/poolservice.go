@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"slices"
 	"time"
 
@@ -20,16 +21,33 @@ import (
 type PoolCommands interface {
 	Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error
 	Status() grants.Status
-	Hold(ctx context.Context, member string) error
-	Free(ctx context.Context, member string) error
+	// Hold and Free place and end an owner hold on member of host. An empty host is the pools' own host.
+	Hold(ctx context.Context, host, member string) error
+	Free(ctx context.Context, host, member string) error
 }
 
 // maxLimitSeconds is the largest limit, in seconds, whose duration fits in a time.Duration.
 const maxLimitSeconds = math.MaxInt64 / int64(time.Second)
 
-// poolService implements the Pools RPCs over pools. A nil pools refuses every RPC as unavailable.
+// poolService implements the Pools RPCs over pools. A nil pools refuses every RPC as unavailable. callerHost is the
+// orrery name the listener stamps on its own machine's calls (ServeConfig.CallerHost), so a hold from that machine that
+// names no host holds a member of the pools' own host.
 type poolService struct {
-	pools PoolCommands
+	pools      PoolCommands
+	callerHost string
+}
+
+// holdHost returns the host whose member a Hold or Free names: the host the request names, or else the host the call
+// comes from. A call from this machine, which names its own orrery name or none, names the pools' own host, empty.
+func (s *poolService) holdHost(named string, header http.Header) string {
+	if named != "" {
+		return named
+	}
+	caller := header.Get(protocol.HeaderHost)
+	if caller == s.callerHost {
+		return ""
+	}
+	return caller
 }
 
 // Acquire sends the request's place in line, then its grant, and holds the grant until the client closes the stream.
@@ -84,7 +102,8 @@ func (s *poolService) Status(
 	return connect.NewResponse(resp), nil
 }
 
-// Hold holds the member the request names, so no grant takes it until it is freed.
+// Hold holds the member of the host the request names, so no grant takes it until it is freed. A request that names no
+// host holds the member of the host the call comes from (see holdHost).
 func (s *poolService) Hold(
 	ctx context.Context,
 	req *connect.Request[v1.PoolsHoldRequest],
@@ -92,13 +111,14 @@ func (s *poolService) Hold(
 	if s.pools == nil {
 		return nil, poolsUnavailable()
 	}
-	if err := s.pools.Hold(ctx, req.Msg.GetMember()); err != nil {
+	if err := s.pools.Hold(ctx, s.holdHost(req.Msg.GetHost(), req.Header()), req.Msg.GetMember()); err != nil {
 		return nil, poolError(err)
 	}
 	return connect.NewResponse(&v1.PoolsHoldResponse{}), nil
 }
 
-// Free frees the member the request names, which must be held.
+// Free frees the member of the host the request names, which must be held there. A request that names no host frees
+// the member of the host the call comes from, as Hold does.
 func (s *poolService) Free(
 	ctx context.Context,
 	req *connect.Request[v1.PoolsFreeRequest],
@@ -106,7 +126,7 @@ func (s *poolService) Free(
 	if s.pools == nil {
 		return nil, poolsUnavailable()
 	}
-	if err := s.pools.Free(ctx, req.Msg.GetMember()); err != nil {
+	if err := s.pools.Free(ctx, s.holdHost(req.Msg.GetHost(), req.Header()), req.Msg.GetMember()); err != nil {
 		return nil, poolError(err)
 	}
 	return connect.NewResponse(&v1.PoolsFreeResponse{}), nil
@@ -230,18 +250,54 @@ func statusResponse(st grants.Status) (*v1.PoolsStatusResponse, error) {
 		resp.Pools = append(resp.Pools, ps)
 	}
 	for _, hold := range st.Holds {
-		resp.Holds = append(resp.Holds, &v1.PoolHold{Member: hold.Member, Since: unixSeconds(hold.Since)})
+		resp.Holds = append(resp.Holds, &v1.PoolHold{
+			Member: hold.Member, Since: unixSeconds(hold.Since), Host: hold.Host,
+		})
+	}
+	for _, sample := range st.Hosts {
+		hs, err := hostSampleOf(sample)
+		if err != nil {
+			return nil, err
+		}
+		resp.Hosts = append(resp.Hosts, hs)
 	}
 	return resp, nil
 }
 
-// poolStatusOf returns the status of a pool in use: its cap, its members in declared order, and its waiters.
+// hostSampleOf returns the last sample of a host: when it was taken, whether its state was read and, when not, why, and
+// the state it read. Memory is in bytes.
+func hostSampleOf(sample grants.HostSample) (*v1.HostSample, error) {
+	cpus, err := int32Of("cpus", sample.State.CPUs)
+	if err != nil {
+		return nil, err
+	}
+	memAvailable, err := int64Of("mem available", sample.State.MemAvailable)
+	if err != nil {
+		return nil, err
+	}
+	memTotal, err := int64Of("mem total", sample.State.MemTotal)
+	if err != nil {
+		return nil, err
+	}
+	gateMemory, err := int64Of("gate slice memory", sample.State.GateSliceMemory)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.HostSample{
+		Host: sample.Host, SampledAt: unixSeconds(sample.At), Read: sample.Read, Unread: sample.Unread,
+		PressureSomeAvg10: sample.State.PressureSomeAvg10, MemAvailableBytes: memAvailable,
+		MemTotalBytes: memTotal, Cpus: cpus, GateSliceCpuPercent: sample.GateSliceCPUPercent,
+		GateSliceMemoryBytes: gateMemory,
+	}, nil
+}
+
+// poolStatusOf returns the status of a pool in use: its host, its cap, its members in declared order, and its waiters.
 func poolStatusOf(pool grants.PoolStatus) (*v1.PoolStatus, error) {
 	capacity, err := int32Of("cap", pool.Cap)
 	if err != nil {
 		return nil, err
 	}
-	ps := &v1.PoolStatus{Name: pool.Name, Cap: capacity}
+	ps := &v1.PoolStatus{Name: pool.Name, Host: pool.Host, Cap: capacity}
 	for _, member := range pool.Members {
 		ms, memberErr := memberStatusOf(member)
 		if memberErr != nil {
@@ -293,7 +349,7 @@ func holderOf(holder *grants.Holder) (*v1.PoolHolder, error) {
 	}, nil
 }
 
-// waiterOf returns a request waiting for a pool.
+// waiterOf returns a request waiting for a pool, with why it waits and what it is expected to cost.
 func waiterOf(waiter grants.WaiterStatus) (*v1.PoolWaiter, error) {
 	position, err := int32Of("queue position", waiter.Position)
 	if err != nil {
@@ -304,11 +360,15 @@ func waiterOf(waiter grants.WaiterStatus) (*v1.PoolWaiter, error) {
 		return nil, err
 	}
 	return &v1.PoolWaiter{
-		Position: position,
-		Project:  waiter.Project,
-		Command:  waiter.Command,
-		Count:    count,
-		Since:    unixSeconds(waiter.Since),
+		Position:          position,
+		Project:           waiter.Project,
+		Command:           waiter.Command,
+		Count:             count,
+		Since:             unixSeconds(waiter.Since),
+		Reason:            string(waiter.Reason),
+		ExpectedPeakBytes: waiter.Expected.PeakBytes,
+		ExpectedCpuUsec:   waiter.Expected.CPUUsec,
+		ExpectedMeasured:  waiter.Expected.Measured,
 	}, nil
 }
 
@@ -318,6 +378,14 @@ func int32Of(field string, value int) (int32, error) {
 		return 0, fmt.Errorf("%s %d is outside the range of int32", field, value)
 	}
 	return int32(value), nil
+}
+
+// int64Of returns value as an int64. It fails with field named when value is above the range of int64.
+func int64Of(field string, value uint64) (int64, error) {
+	if value > math.MaxInt64 {
+		return 0, fmt.Errorf("%s %d is above the range of int64", field, value)
+	}
+	return int64(value), nil
 }
 
 // unixSeconds returns t as unix seconds, or 0 when t is the zero time.
@@ -334,7 +402,7 @@ func poolError(err error) error {
 	switch {
 	case errors.Is(err, grants.ErrRefused):
 		code = connect.CodeFailedPrecondition
-	case errors.Is(err, grants.ErrBadNeed), errors.Is(err, grants.ErrBadMember):
+	case errors.Is(err, grants.ErrBadNeed), errors.Is(err, grants.ErrBadMember), errors.Is(err, grants.ErrBadHost):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, grants.ErrNoGrant), errors.Is(err, grants.ErrNotHeld):
 		code = connect.CodeNotFound

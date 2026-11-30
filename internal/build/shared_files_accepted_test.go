@@ -41,7 +41,8 @@ func TestSharedFilesAcceptedOrchestratorRole(t *testing.T) {
 			t.Errorf("orchestrator role still says %q", old)
 		}
 	}
-	if want := "Such a file is granted at once, as a free file is."; !strings.Contains(OrchestratorRole, want) {
+	if want := "A free file is granted at once, and so is a file another task owns or changed"; !strings.Contains(
+		OrchestratorRole, want) {
 		t.Errorf("orchestrator role does not say %q", want)
 	}
 }

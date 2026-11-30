@@ -158,10 +158,15 @@ subcommands:
   run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
                                                 run CMD under a grant of pool members from orreryd
   run status                                    print the pools orreryd runs
+  pools                                         print the pools orreryd runs, their queue and host samples
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
-  hold [--off] MEMBER                           place an owner hold on MEMBER through orreryd, or free it with --off
+  hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
+                                                orreryd, or free it with --off
   step resume ID                                resume a step a usage limit holds, through orreryd
   step status ID                                print a step as one line of JSON, through orreryd
+  step check ID CHECK [--round N] [--lines N] [--before N] [--match TEXT]
+                                                print one check of a step and a slice of its output, 40 lines
+                                                from its end by default, through orreryd
   evidence run EPIC ITEM REVISION PHASE         run an item's evidence at a revision for one phase, red or green
   evidence list EPIC                            list an epic's evidence runs and the artifacts each kept
   evidence get RUN [NAME]                       write an artifact's bytes to stdout, or the run's log without NAME
@@ -169,6 +174,8 @@ subcommands:
                                                 as an epic's evidence gatherer, run ARGV at SHA as a capture of
                                                 the briefs; print its id, and attach it to them when it ends
   evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
+  evidence captures --commit SHA                list the captures at a commit, one rendered line each
+  evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends
@@ -179,7 +186,8 @@ subcommands:
                                                 serve the HTTP API on a loopback address until SIGINT or SIGTERM
                                                 with --metrics-listen, also /metrics on a second loopback address
                                                 with --fleet-secret, the file holding the secret each hosts.toml agent takes
-  gateway [--listen ADDR]                       serve the Claude gateway on loopback ADDR until SIGINT or SIGTERM
+  gateway [--listen ADDR] [--capacity N]        serve the Claude gateway on loopback ADDR, N requests at once (default
+                                                34), until SIGINT or SIGTERM
   node --controller NAME --relay HOST:PORT --listen HOST:PORT --secret-file PATH [--root DIR]...
         [--holder-scope PATH]
                                                 serve node.v1 on the tailnet ADDR to the controller NAME, for the
@@ -332,7 +340,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node":
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools":
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -470,9 +478,9 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// routes imports a routes file, and evidence runs an item's evidence or reads it back. gateway and node are not among
-// those: gateway serves the Claude traffic gateway itself, and node serves node.v1 itself. Both are dispatched here
-// only to keep dispatch under its complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, and evidence runs an item's evidence or reads it
+// back. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and node serves
+// node.v1 itself. Both are dispatched here only to keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -487,6 +495,8 @@ func orreryCommand(
 		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "gate":
 		return runGate(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case "pools":
+		return runPools(ctx, opts, args, stdout, getenv, time.Now)
 	case routesName:
 		return runRoutes(ctx, opts, args, stdout, getenv)
 	case "gateway":

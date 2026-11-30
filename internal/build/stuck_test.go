@@ -12,9 +12,11 @@ import (
 // errStuckOverlay is the error the no-progress tests fail an action with, as a host that refuses a path fails it.
 var errStuckOverlay = errors.New("create temporary index directory: node: path lies outside the agent's roots")
 
-// TestStuckBookFindsOnlyARepeatWithNothingChanged: a failure is a repeat only when the task's previous failed action was
-// the same action, with the same error, over the same build. A first failure, another error, another action, a moved
-// build and a task forgotten after progress are not, and an action that noted no failure keeps the previous one.
+// TestStuckBookFindsOnlyARepeatWithNothingChanged: a failure is a repeat only when a failed action of the task since its
+// build last moved was the same action, with the same error once normalized, over the same build. An error that differs
+// only by a pid, a port, a temporary path or a grant id is the same error, and a failure that alternates with another
+// repeats the earlier one. A first failure, another error, another exit, another action, a moved build and a task
+// forgotten after progress are not, and an action that noted no failure keeps the earlier ones.
 func TestStuckBookFindsOnlyARepeatWithNothingChanged(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageGreen, Attempt: 1}
@@ -39,6 +41,21 @@ func TestStuckBookFindsOnlyARepeatWithNothingChanged(t *testing.T) {
 			fail(b, "overlay", errStuckOverlay, build)
 			return fail(b, "overlay", other, build)
 		}, false},
+		{"the same error with another pid, port, temporary path and grant id", func(b *stuckBook) bool {
+			fail(b, "overlay", errors.New("grant Q3XK7PZL: spawn pid 4411 on 127.0.0.1:40213 in /tmp/hold123: refused"),
+				build)
+			return fail(b, "overlay",
+				errors.New("grant M9TB2WQA: spawn pid 5120 on 127.0.0.1:38877 in /tmp/hold987: refused"), build)
+		}, true},
+		{"another exit", func(b *stuckBook) bool {
+			fail(b, "overlay", errors.New("gate exited 1"), build)
+			return fail(b, "overlay", errors.New("gate exited 137"), build)
+		}, false},
+		{"a failure that alternates with another repeats the earlier one", func(b *stuckBook) bool {
+			fail(b, "overlay", errStuckOverlay, build)
+			fail(b, "overlay", other, build)
+			return fail(b, "overlay", errStuckOverlay, build)
+		}, true},
 		{"another action", func(b *stuckBook) bool {
 			fail(b, "overlay", errStuckOverlay, build)
 			return fail(b, "pin", errStuckOverlay, build)

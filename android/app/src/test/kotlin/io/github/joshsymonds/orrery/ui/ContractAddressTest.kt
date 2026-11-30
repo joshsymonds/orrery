@@ -45,7 +45,8 @@ private const val CONTRACTS_LIST_PATH = "/orrery.v1.Contracts/List"
 private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
 private const val CONTRACT_TITLE = "Synthetic contract title"
-private const val DESIGN_ID = "synthetic-design"
+/** The start of the accept bar's note while the contract's conversation has ended (round 8, design-convo-ended). */
+private const val ENDED_NOTE = "Its conversation has ended"
 private const val CALL_ID = "synthetic-call"
 
 @RunWith(RobolectricTestRunner::class)
@@ -77,11 +78,13 @@ class ContractAddressTest {
     }
 
     /**
-     * A design of one the conversation works: its one contract, [RECORD_ID], with no epic made from it, so the design's
-     * work link opens the contract.
+     * The stand-in the server makes for the contract [RECORD_ID] the conversation proposed with no design: its id is its
+     * one contract's, with no epic made from it, so the contract's own work link opens it. Round 8 (audit 1 H12, audit 3
+     * G3): only the stand-in gives way to its contract; a real design of one contract, as this fixture once served under
+     * another id, is linked as a design.
      */
     private fun ofOneDesign(): Design = Design.newBuilder()
-        .setId(DESIGN_ID)
+        .setId(RECORD_ID)
         .setTitle("Synthetic design")
         .setConversation(CONTRACT_SESSION)
         .setCreated(NOW - 120)
@@ -168,9 +171,10 @@ class ContractAddressTest {
         )
     }
 
-    /** Waits until the contract screen has read its record and drawn the record's title. */
+    /** Waits until the contract screen has read its record and drawn round 8's page with the record's title. */
     private fun awaitContractScreen() {
-        awaitNode(hasTestTag("contract-record"))
+        awaitNode(hasTestTag(CONTRACT_SCREEN_TAG))
+        awaitNode(hasTestTag(CONTRACT_PAGE_TAG))
         awaitNode(hasText(CONTRACT_TITLE))
     }
 
@@ -183,7 +187,6 @@ class ContractAddressTest {
     /** Waits until the conversation is drawn again, with its head, and neither the contract screen nor its page is drawn. */
     private fun awaitConversationAgain() {
         awaitNode(hasTestTag("head-text"))
-        awaitNone(hasTestTag("contract-record"))
         awaitNone(hasTestTag(CONTRACT_PAGE_TAG))
     }
 
@@ -197,22 +200,7 @@ class ContractAddressTest {
 
         awaitContractPage()
         awaitNode(hasTestTag("contract-talk:R1"))
-        assertAbsent(hasTestTag("contract-no-live"))
-
-        controller.get().onBackPressedDispatcher.onBackPressed()
-        awaitConversationAgain()
-    }
-
-    @Test
-    fun theBandLineOpensTheContractLiveAndBackReturnsToTheConversation() {
-        serveSession(state = "waiting")
-        val controller = launch()
-        awaitNode(hasTestTag("band-contract:$RECORD_ID"))
-
-        composeRule.onNodeWithTag("band-contract:$RECORD_ID").performClick()
-
-        awaitContractScreen()
-        awaitNode(hasTestTag("contract-talk:R1"))
+        assertAbsent(hasText(ENDED_NOTE, substring = true))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitConversationAgain()
@@ -222,8 +210,9 @@ class ContractAddressTest {
     fun theTranscriptLineOpensTheContractLiveAndBackReturnsToTheConversation() {
         serveSession(state = "waiting")
         val controller = launch()
-        // The band line shows once the conversation's contracts are listed, which a transcript line needs to be live.
-        awaitNode(hasTestTag("band-contract:$RECORD_ID"))
+        // The contract's work link shows once the conversation's contracts are listed, which a transcript line needs to be
+        // live. (Round 8, D9: the band line that once said so is gone with the band.)
+        awaitNode(hasTestTag("work-link:contract:$RECORD_ID"))
         awaitNode(hasTestTag("contract-line:$RECORD_ID"))
 
         composeRule.onNodeWithTag("contract-line:$RECORD_ID").performClick()
@@ -245,6 +234,7 @@ class ContractAddressTest {
         composeRule.onNodeWithTag("work-link:contract:$RECORD_ID").performClick()
 
         awaitContractPage()
+        awaitNode(hasText(ENDED_NOTE, substring = true))
         assertAbsent(hasTestTag("contract-talk:R1"))
     }
 }

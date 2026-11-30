@@ -18,11 +18,12 @@ const (
 	taskAgent   = "agent"
 )
 
-// sessionItem maps one engine event of a headless session's main thread to the conversation item it shows, stamped
-// with the event's time. It returns false when the event makes no item: a sub-agent block, a thinking block, a text
-// block that is not the assistant's, a turn end that the owner's interrupt did not end, an engine_task that does not
-// end an agent task (see finishedTaskStatus), and every event kind that is not a prompt, a block, a turn end, a task or a
-// design record.
+// sessionItem maps one engine event of a headless session to the conversation item it shows, stamped with the event's
+// time. A sub-agent's tool call and tool result are items too, with parent set to the tool use id of the Agent call they
+// belong to; the conversation's own items have an empty parent. It returns false when the event makes no item: a thinking
+// block, a text block that is not the assistant's or is a sub-agent's, a turn end that the owner's interrupt did not end,
+// an engine_task that does not end an agent task (see finishedTaskStatus), and every event kind that is not a prompt, a
+// block, a turn end, a task or a design record.
 func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, error) {
 	switch event.Kind {
 	case store.EventEnginePrompt:
@@ -53,12 +54,9 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 		if err := protojson.Unmarshal([]byte(event.Payload), body); err != nil {
 			return nil, false, fmt.Errorf("decode %s event %d: %w", event.Kind, event.Seq, err)
 		}
-		if body.ParentToolUseId != "" {
-			return nil, false, nil
-		}
 		switch body.Kind {
 		case "text":
-			if body.Role != "assistant" {
+			if body.Role != "assistant" || body.ParentToolUseId != "" {
 				return nil, false, nil
 			}
 			return &orreryv1.ConversationItem{Kind: "reply", Time: event.At, Text: body.Text}, true, nil
@@ -72,11 +70,12 @@ func sessionItem(event store.EngineEvent) (*orreryv1.ConversationItem, bool, err
 				Id:       body.ToolUseId,
 				Epic:     conversation.CreatedEpic(body.Name, json.RawMessage(body.Input)),
 				Contract: conversation.WrittenContract(body.Name, json.RawMessage(body.Input)),
+				Parent:   body.ParentToolUseId,
 			}, true, nil
 		case "tool_result":
 			return &orreryv1.ConversationItem{
 				Kind: "result", Time: event.At, Id: body.ToolUseId, Text: body.Content, Error: body.IsError,
-				Added: body.Added, Removed: body.Removed,
+				Added: body.Added, Removed: body.Removed, Parent: body.ParentToolUseId,
 			}, true, nil
 		default:
 			return nil, false, nil

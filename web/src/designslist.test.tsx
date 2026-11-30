@@ -10,7 +10,7 @@ import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { type Design, DesignSchema, type DesignsGetResponse, DesignsGetResponseSchema, DesignStageSchema } from "./gen/orrery/v1/designs_pb";
 import { type Epic, EpicSchema } from "./gen/orrery/v1/epics_pb";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { buildTree, type Convo } from "./tree";
 
 // Each test draws the list of an invented conversation's designs into a container on a fresh DOM, from the inbox's tree, and
@@ -114,7 +114,7 @@ test("DesignsList: each design is a block headed by its face and short name with
       "the design's face is its dots",
     );
     assert.deepEqual(texts(groups[0], ".hkids > .hrow.epic .nm"), ["feed", "office"], "its epics are in its well");
-    assert.equal(groups[1].querySelector(".hkids"), null, "a design with nothing has no well");
+    assertNone(groups[1].querySelector(".hkids"), "a design with nothing has no well");
     assert.equal(groups[2].querySelector(":scope > .rlabel")?.textContent, "an epic with no design");
     assert.deepEqual(texts(groups[2], ".hrow.epic .nm"), ["loose"]);
   });

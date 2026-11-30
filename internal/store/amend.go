@@ -46,10 +46,6 @@ const (
 // amendmentNamespace starts the parts every amendment work id hashes.
 const amendmentNamespace = "orrery-amendment"
 
-// amendmentReruns is how many times an amendment runs a part of its work again after a run that a restart lost or that
-// exited for its environment: store.EnvironmentReruns, as the integrate kind's captures rerun.
-const amendmentReruns = EnvironmentReruns
-
 // ErrAmendmentDeferred reports that an amendment whose red run passed is not applied yet, because an evidence,
 // integrate or sync node run of its epic has its work under way. That work captures the Requirement's item under ids
 // the item does not name, so the item stays as it is until the work ends, and the amendment is settled again on a
@@ -296,8 +292,7 @@ func epicRequirement(ctx context.Context, queries *sqlcgen.Queries, epic, id str
 	return EpicRequirement{}, RefusalError(fmt.Sprintf("epic %s has no Requirement %q", epic, id))
 }
 
-// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: a Requirement dropped as
-// already met at the base, an item evidence.Check refuses, with each of its lines, an item the Requirement already holds,
+// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: an item evidence.Check refuses, with each of its lines, an item the Requirement already holds,
 // whatever empty lists it gives as null or [], unless start is orreryd's recapture of it, an amendment by the planner or orreryd that changes the conclusion or the
 // kind, which only the owner and the conversation that steers the epic may change, a Requirement with an amendment that is
 // checking or capturing, and an amendment that keeps the conclusion and kind while evidence work of the epic is under way.
@@ -308,10 +303,6 @@ func amendmentRefusal(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, requirement EpicRequirement, start amendStart,
 ) (string, error) {
 	id := requirement.ID
-	if requirement.DroppedBy != 0 {
-		return fmt.Sprintf("%s was dropped as already met at the epic's base by decision %d", id,
-			requirement.DroppedBy), nil
-	}
 	if lines := evidence.Check(start.Item); len(lines) > 0 {
 		return "item: " + strings.Join(lines, "; "), nil
 	}
@@ -387,9 +378,8 @@ const unchangedProof = " It keeps the conclusion and kind, so it needs no red ru
 // starts one, by the planner, keeping the action's turn and position on it. The same write links the action to the park
 // it answers, as any action is linked when it is carried out, and then applies the amendment when it keeps the conclusion
 // and kind, which a planner's amendment must (see applyUnchanged), so the action is taken in that write. A planner
-// amendment that would change them is refused, and so is one on an epic whose park waits on the planner's call
-// (refuseUncalled). An action whose amendment is stored already changes nothing. A refusal is recorded as CarryOutAction
-// records any refusal of an action, and the amendment is not stored.
+// amendment that would change them is refused. An action whose amendment is stored already changes nothing. A refusal
+// is recorded as CarryOutAction records any refusal of an action, and the amendment is not stored.
 func (s *Store) startPlannedAmendment(ctx context.Context, action PlannerAction, at time.Time) error {
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		_, err := queries.GetActionAmendment(ctx, sqlcgen.GetActionAmendmentParams{
@@ -409,9 +399,6 @@ func (s *Store) startPlannedAmendment(ctx context.Context, action PlannerAction,
 		park, err := actionPark(ctx, queries, action, head)
 		if err != nil {
 			return err
-		}
-		if refusal := refuseUncalled(ctx, queries, action, head); refusal != nil {
-			return refusal
 		}
 		amended, err := startAmendment(ctx, queries, action.Epic, amendStart{
 			amender: AmenderPlanner, turn: action.Turn, position: action.Position,
@@ -453,15 +440,18 @@ func (s *Store) OpenAmendments(ctx context.Context) ([]EvidenceAmendment, error)
 // work has not ended. An amendment that is neither checking nor capturing changes nothing, and so does one whose work is
 // not stored yet.
 //
-// A checking amendment is settled by its red run. A red run that a restart lost, or that exited for its environment, is
-// run again under the next attempt, at most amendmentReruns times. A red run that passed, which is a red judged fails
-// at the epic's base, applies the amendment (see applyAmendment), unless an evidence, integrate or sync node run of the
-// epic has work under way: then nothing is written and the error matches ErrAmendmentDeferred. Any other red run
-// refuses it (see refuseAmendment).
+// A checking amendment is settled by its red run. A red run that a restart lost is run again under the next attempt,
+// however often, and so is one that exited for its environment, unless it failed the same way as the red run of an
+// earlier attempt (EnvironmentRepeatedRun): nothing changed between the two, so it refuses the amendment, saying so
+// (see refuseAmendment). A red run that passed, which is a red judged fails at the epic's base, applies the amendment
+// (see applyAmendment), unless an evidence, integrate or sync node run of the epic has work under way: then nothing is
+// written and the error matches ErrAmendmentDeferred. Any other red run refuses it.
 //
 // A capturing amendment is settled once its green run, and its reproduction check when it has one, have ended. A run or
-// check that a restart lost, or that exited for its environment, runs both again under the next attempt, at most
-// amendmentReruns times. A reproduction that ran and exited 0 without timing out waits for the ruling of its judges:
+// check that a restart lost runs both again under the next attempt, however often, and so does one that exited for its
+// environment, unless each part that did failed the same way as at an earlier attempt (greenRepeated): then it is
+// applied with that as part of its outcome. A reproduction that ran and exited 0 without timing out waits for the
+// ruling of its judges:
 // until one settles it, nothing is written and the error matches ErrAmendmentJudging. Otherwise the amendment is
 // applied, with the outcome of its green run and reproduction, and that ruling, as the cause of its trigger (see
 // finishAmendment).
@@ -517,7 +507,11 @@ func settleRed(ctx context.Context, queries *sqlcgen.Queries, amendment Evidence
 		return refuseAmendment(ctx, queries, amendment, fmt.Sprintf(
 			"the run %s is not a red run of the new item at the epic's base %s", run.ID, amendment.Base), at)
 	}
-	if rerunnableRun(run) && amendment.RedAttempt < amendmentReruns {
+	repeated, err := redRepeated(ctx, queries, amendment, run)
+	if err != nil {
+		return err
+	}
+	if rerunnableRun(run) && repeated == "" {
 		next := amendment.RedAttempt + 1
 		_, err = queries.RetryEpicAmendmentRed(ctx, sqlcgen.RetryEpicAmendmentRedParams{
 			RedAttempt: next, RedRun: AmendmentWorkID(amendment.Epic, amendment.Seq, AmendmentRed, next),
@@ -532,7 +526,120 @@ func settleRed(ctx context.Context, queries *sqlcgen.Queries, amendment Evidence
 		return applyAmendment(ctx, queries, amendment, fmt.Sprintf(
 			" The red run %s of the new item at the epic's base %s was judged fails.", run.ID, amendment.Base), at)
 	}
-	return refuseAmendment(ctx, queries, amendment, redRefusal(amendment, run), at)
+	return refuseAmendment(ctx, queries, amendment, redRefusal(amendment, run)+repeated, at)
+}
+
+// redRepeated returns why run, the ended red run of a checking amendment, is not run again although it exited for its
+// environment or a restart lost it: it failed the same way as the red run of an earlier attempt
+// (EnvironmentRepeatedRun), or it was lost at a restart just as the red run of the attempt before it was
+// (lostAgainRun), read in the caller's write. It returns "" when run is not such a run, so it is rerun when it is
+// rerunnable at all.
+func redRepeated(
+	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, run EvidenceRun,
+) (string, error) {
+	redID := func(attempt int64) string {
+		return AmendmentWorkID(amendment.Epic, amendment.Seq, AmendmentRed, attempt)
+	}
+	if run.NotCaptured == LostAtRestart {
+		return lostAgainRun(ctx, queries, amendment.RedAttempt, redID)
+	}
+	earlier, found, err := repeatedRun(ctx, queries, run, amendment.RedAttempt, redID)
+	if err != nil || !found {
+		return "", err
+	}
+	return amendmentRepeated(earlier), nil
+}
+
+// repeatedRun returns the id of the first ended run, of those idOf names for the attempts before attempt, that run
+// repeats (EnvironmentRepeatedRun), read in the caller's write, and whether one does. Every earlier attempt is read, so
+// a failure that comes back after another one is caught too.
+func repeatedRun(
+	ctx context.Context, queries *sqlcgen.Queries, run EvidenceRun, attempt int64, idOf func(int64) string,
+) (string, bool, error) {
+	for earlier := range attempt {
+		before, found, err := endedRun(ctx, queries, idOf(earlier))
+		if err != nil {
+			return "", false, err
+		}
+		if found && EnvironmentRepeatedRun(run, before) {
+			return before.ID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// repeatedCheck is repeatedRun for the ended checks idOf names (EnvironmentRepeated).
+func repeatedCheck(
+	ctx context.Context, queries *sqlcgen.Queries, check NodeCheck, attempt int64, idOf func(int64) string,
+) (string, bool, error) {
+	for earlier := range attempt {
+		before, found, err := endedCheck(ctx, queries, idOf(earlier))
+		if err != nil {
+			return "", false, err
+		}
+		if found && EnvironmentRepeated(check, before) {
+			return before.ID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// greenLostAgain returns why the green run and reproduction of a capturing amendment, one of which a restart lost, are
+// not run again: a part that was lost was lost just as the same part of the attempt before it was (lostAgainRun,
+// lostAgainCheck), read in the caller's write. It returns "" when no lost part was, so they are run again.
+func greenLostAgain(
+	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, green EvidenceRun, repro NodeCheck,
+) (string, error) {
+	if green.NotCaptured == LostAtRestart {
+		reason, err := lostAgainRun(ctx, queries, amendment.GreenAttempt, func(attempt int64) string {
+			greenID, _ := amendmentGreenIDs(amendment, attempt)
+			return greenID
+		})
+		if err != nil || reason != "" {
+			return reason, err
+		}
+	}
+	if amendment.ReproCheck == "" || repro.NotRun != LostAtRestart || amendment.GreenAttempt == 0 {
+		return "", nil
+	}
+	_, reproID := amendmentGreenIDs(amendment, amendment.GreenAttempt-1)
+	before, found, err := endedCheck(ctx, queries, reproID)
+	if err != nil || !found || before.NotRun != LostAtRestart {
+		return "", err
+	}
+	return amendmentLostAgain(before.ID), nil
+}
+
+// lostAgainRun returns why a run lost at a restart at attempt is not run again: the run idOf names for the attempt
+// before it, read in the caller's write, was lost at a restart too, at the same commit with no attempt between them
+// getting further, so the work may be what takes orreryd down. It returns "" at a first attempt and when the run
+// before it was not lost.
+func lostAgainRun(
+	ctx context.Context, queries *sqlcgen.Queries, attempt int64, idOf func(int64) string,
+) (string, error) {
+	if attempt == 0 {
+		return "", nil
+	}
+	before, found, err := endedRun(ctx, queries, idOf(attempt-1))
+	if err != nil || !found || before.NotCaptured != LostAtRestart {
+		return "", err
+	}
+	return amendmentLostAgain(before.ID), nil
+}
+
+// amendmentLostAgain returns the words an amendment's refusal or outcome gains when a run of its work was lost at a
+// restart just as earlier, the run of the attempt before it, was.
+func amendmentLostAgain(earlier string) string {
+	return fmt.Sprintf("; it was lost at a restart as the run %s of the attempt before it was, at the same commit, so "+
+		"it may be what takes orreryd down and it was not run again", earlier)
+}
+
+// amendmentRepeated returns the words an amendment's refusal or outcome gains when a run of its work exited
+// EnvironmentExit the same way as earlier, the run of an earlier attempt.
+func amendmentRepeated(earlier string) string {
+	return fmt.Sprintf("; it exited %d, its gate's word that its environment failed it, as the earlier run %s did at "+
+		"the same commit with the same stderr, so nothing changed between the runs and it was not run again",
+		EnvironmentExit, earlier)
 }
 
 // amendmentRun reports whether run is a run of amendment's item, for its Requirement, in phase at revision.
@@ -553,7 +660,7 @@ func listsAsNull(item evidence.Item) evidence.Item {
 }
 
 // redRefusal returns why the red run of amendment refuses it: its new item holds at the epic's base, which would weaken
-// what the Requirement claims, or the run gave no verdict.
+// what the Requirement claims, its judge could not tell whether it fails there, or the run gave no verdict.
 func redRefusal(amendment EvidenceAmendment, run EvidenceRun) string {
 	where := fmt.Sprintf("the red run %s of the new item at the epic's base %s", run.ID, amendment.Base)
 	switch {
@@ -561,6 +668,9 @@ func redRefusal(amendment EvidenceAmendment, run EvidenceRun) string {
 		return where + " captured nothing: " + run.NotCaptured
 	case run.Verdict == evidence.VerdictHolds:
 		return where + " was judged holds, so the new item does not fail at the base: " + run.JudgeReason
+	case run.Verdict == evidence.VerdictUndetermined:
+		return where + " was judged undetermined, so it does not show that the new item fails at the base: " +
+			run.JudgeReason
 	}
 	return where + " gave no verdict: " + run.JudgeReason
 }
@@ -624,7 +734,7 @@ func applyAmendment(
 	); err != nil {
 		return err
 	}
-	if takeErr := takeAmendmentAction(ctx, queries, amendment); takeErr != nil {
+	if takeErr := takeAmendmentAction(ctx, queries, amendment, at); takeErr != nil {
 		return takeErr
 	}
 	if storedBase == amendment.Base {
@@ -671,9 +781,12 @@ func amendmentGreenIDs(amendment EvidenceAmendment, attempt int64) (string, stri
 }
 
 // takeAmendmentAction marks the planner action that asked for amendment taken, in the caller's write, keeping the park
-// startPlannedAmendment linked it to. An owner amendment has no action. An action that is no longer pending is left as
-// it is.
-func takeAmendmentAction(ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment) error {
+// startPlannedAmendment linked it to, and ends the epic's standing wait in the same write, as takeAction does for any
+// action taken other than a wait. An owner amendment has no action. An action that is no longer pending is left as it is,
+// and its standing wait with it.
+func takeAmendmentAction(
+	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, at time.Time,
+) error {
 	if amendment.Turn == 0 {
 		return nil
 	}
@@ -686,7 +799,10 @@ func takeAmendmentAction(ctx context.Context, queries *sqlcgen.Queries, amendmen
 	if errors.Is(err, errActionSettled) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return endStandingWait(ctx, queries, action.Epic, actionDecisionID(action), at)
 }
 
 // linkedPark returns the park action is linked to, as startPlannedAmendment linked it.
@@ -716,8 +832,8 @@ func amendmentAction(amendment EvidenceAmendment) PlannerAction {
 
 // refuseAmendment refuses amendment with refusal in the caller's write, and the Requirement keeps its item. The planner
 // action that asked for a planner amendment is refused as any refused action is, linked to the park startPlannedAmendment
-// linked it to (see refuseLinkedAction), which records the refusal as the action's decision and wakes the planner, or
-// binds its park. The owner's amendment gets a decision with the id amend-<seq>-refused that holds the refusal, its reason
+// linked it to (see refuseLinkedAction), which records the refusal as the action's decision and wakes the planner. The
+// owner's amendment gets a decision with the id amend-<seq>-refused that holds the refusal, its reason
 // and both items, and a tell that says so.
 func refuseAmendment(
 	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, refusal string, at time.Time,
@@ -778,7 +894,13 @@ func settleGreen(ctx context.Context, queries *sqlcgen.Queries, amendment Eviden
 		}
 	}
 	rerun := rerunnableRun(green) || (amendment.ReproCheck != "" && rerunnableCheck(repro))
-	if rerun && amendment.GreenAttempt < amendmentReruns {
+	repeated := ""
+	if rerun {
+		if repeated, err = greenRepeated(ctx, queries, amendment, green, repro); err != nil {
+			return err
+		}
+	}
+	if rerun && repeated == "" {
 		next := amendment.GreenAttempt + 1
 		greenID, reproID := amendmentGreenIDs(amendment, next)
 		if _, err = queries.RetryEpicAmendmentGreen(ctx, sqlcgen.RetryEpicAmendmentGreenParams{
@@ -792,7 +914,43 @@ func settleGreen(ctx context.Context, queries *sqlcgen.Queries, amendment Eviden
 	if err != nil {
 		return err
 	}
-	return applyCaptured(ctx, queries, amendment, greenOutcome(amendment, green, repro, ruling), at)
+	return applyCaptured(ctx, queries, amendment, greenOutcome(amendment, green, repro, ruling)+repeated, at)
+}
+
+// greenRepeated returns why the green run and reproduction of a capturing amendment, of which one at least gave no
+// result of its own, are not run again: each that exited for its environment failed the same way as the same part at
+// an earlier attempt (EnvironmentRepeatedRun, EnvironmentRepeated), or, when one was lost at a restart, it was lost
+// just as the same part of the attempt before it was (greenLostAgain), read in the caller's write. It returns "" when
+// they are to be run again.
+func greenRepeated(
+	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, green EvidenceRun, repro NodeCheck,
+) (string, error) {
+	hasRepro := amendment.ReproCheck != ""
+	if green.NotCaptured == LostAtRestart || (hasRepro && repro.NotRun == LostAtRestart) {
+		return greenLostAgain(ctx, queries, amendment, green, repro)
+	}
+	var earlier []string
+	if rerunnableRun(green) {
+		id, found, err := repeatedRun(ctx, queries, green, amendment.GreenAttempt, func(attempt int64) string {
+			greenID, _ := amendmentGreenIDs(amendment, attempt)
+			return greenID
+		})
+		if err != nil || !found {
+			return "", err
+		}
+		earlier = append(earlier, id)
+	}
+	if hasRepro && rerunnableCheck(repro) {
+		id, found, err := repeatedCheck(ctx, queries, repro, amendment.GreenAttempt, func(attempt int64) string {
+			_, reproID := amendmentGreenIDs(amendment, attempt)
+			return reproID
+		})
+		if err != nil || !found {
+			return "", err
+		}
+		earlier = append(earlier, id)
+	}
+	return amendmentRepeated(strings.Join(earlier, " and ")), nil
 }
 
 // reproRuling returns what the ruling that settles repro, the ended reproduction of a capturing amendment, says of it
@@ -830,8 +988,9 @@ func applyCaptured(
 }
 
 // greenOutcome returns the outcome of the green run and reproduction of a capturing amendment, as its trigger's cause
-// carries it: whether green passed at the stored base, and for a test item how its reproduction at the epic's base ended,
-// then ruling, what its judges' ruling says of it (reproRuling), after "; " when there is one.
+// carries it: whether green passed at the stored base, with the judge's reason when it found green undetermined or gave
+// no verdict, and for a test item how its reproduction at the epic's base ended, then ruling, what its judges' ruling
+// says of it (reproRuling), after "; " when there is one.
 func greenOutcome(amendment EvidenceAmendment, green EvidenceRun, repro NodeCheck, ruling string) string {
 	outcome := fmt.Sprintf("the green run %s at the stored base %s ", green.ID, amendment.StoredBase)
 	switch {
@@ -841,6 +1000,8 @@ func greenOutcome(amendment EvidenceAmendment, green EvidenceRun, repro NodeChec
 		outcome += nodePassedOutcome
 	case green.Verdict == "":
 		outcome += "gave no verdict: " + green.JudgeReason
+	case green.Verdict == evidence.VerdictUndetermined:
+		outcome += fmt.Sprintf("did not pass: verdict %s, exit %d: %s", green.Verdict, green.Exit, green.JudgeReason)
 	default:
 		outcome += fmt.Sprintf("did not pass: verdict %s, exit %d", green.Verdict, green.Exit)
 	}
@@ -959,10 +1120,10 @@ func endedCheck(ctx context.Context, queries *sqlcgen.Queries, id string) (NodeC
 }
 
 // rerunnableRun reports whether run, an ended evidence run, gave no result of its own: a restart lost its capture, or
-// its capture exited for its environment.
+// its capture exited for its environment. Such a run is run again, unless it exited for its environment the same way as
+// a run of an earlier attempt (redRepeated, greenRepeated).
 func rerunnableRun(run EvidenceRun) bool {
-	return run.NotCaptured == LostAtRestart || run.NotCaptured == NotCapturedEnvironment ||
-		(run.NotCaptured == "" && EnvironmentExited(run.Exit, run.TimedOut))
+	return run.NotCaptured == LostAtRestart || EnvironmentExited(run.Exit, run.TimedOut)
 }
 
 // rerunnableCheck reports whether check, an ended node check, gave no result of its own: a restart lost it, or it exited

@@ -5,12 +5,27 @@ package hostrepo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
+)
+
+// waitRefPrefix is the prefix of the refs a read of a wait's ref condition fetches origin's refs into.
+const waitRefPrefix = "refs/orrery/wait/"
+
+// waitFetchGrace is how long a wait's fetch waits, after its ctx ends, for git's output to finish.
+const waitFetchGrace = 2 * time.Second
+
+// waitOrigin is the name of the origin remote a wait's fetch reads, and gitCatFile is git's cat-file, as the reads of a
+// wait name them.
+const (
+	waitOrigin = "origin"
+	gitCatFile = "cat-file"
 )
 
 // RootLister lists a host's roots: the absolute directories whose folders the host's agent reports, under which a
@@ -30,7 +45,7 @@ type Request struct {
 // OriginURL returns the URL of the origin remote of the checkout at repository on host, with the surrounding space
 // trimmed. It fails when git fails, as it does for a repository with no origin.
 func OriginURL(ctx context.Context, host hostexec.Host, repository string) (string, error) {
-	out, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"remote", "get-url", "origin"}})
+	out, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"remote", "get-url", originRemote}})
 	if err != nil {
 		return "", fmt.Errorf("origin of %s: %w", repository, err)
 	}
@@ -157,4 +172,131 @@ func cloneCheckout(ctx context.Context, host hostexec.Host, root string, req Req
 		return "", fmt.Errorf("clone %s into %s: %w", req.Origin, root, err)
 	}
 	return filepath.Join(root, name), nil
+}
+
+// Checkout returns repository, the path of a checkout on host, when hostrepo finds it under one of roots: it is a folder
+// at level 1 or 2 under a root (see candidates), and its origin answers. It fails for any other path, so git runs in no
+// checkout outside the roots.
+func Checkout(ctx context.Context, host hostexec.Host, roots RootLister, repository string) (string, error) {
+	rootDirs, err := roots.Roots(ctx)
+	if err != nil {
+		return "", fmt.Errorf("list the agent's roots: %w", err)
+	}
+	checkout := filepath.Clean(repository)
+	if !slices.Contains(candidates(ctx, host, rootDirs, ""), checkout) {
+		return "", fmt.Errorf("%s is not a folder under a root of the host", repository)
+	}
+	if _, err = OriginURL(ctx, host, checkout); err != nil {
+		return "", fmt.Errorf("no checkout at %s: %w", checkout, err)
+	}
+	return checkout, nil
+}
+
+// FetchWaitRef fetches the origin refs that ref names, a ref or a pattern git fetches, into refs under refs/orrery/wait/
+// of checkout. The one refspec names those refs and no others: --refmap= keeps git from moving a remote-tracking ref that
+// the fetched refs also match, --no-tags keeps tags out, and --prune removes what origin no longer has under the name. A
+// ref with a ":" in it is refused, since the refspec would not name it.
+func FetchWaitRef(ctx context.Context, host hostexec.Host, checkout, ref string) error {
+	if ref == "" || strings.Contains(ref, ":") {
+		return fmt.Errorf("%q is no ref a checkout fetches", ref)
+	}
+	call := hostexec.GitCall{
+		Dir: checkout,
+		Args: []string{
+			"fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", waitOrigin,
+			"+" + ref + ":" + waitRefPrefix + ref,
+		},
+		Remote:    true,
+		WaitDelay: waitFetchGrace,
+	}
+	if _, err := host.Git(ctx, call); err != nil {
+		return fmt.Errorf("fetch origin %s in %s: %w", ref, checkout, err)
+	}
+	return nil
+}
+
+// RefTip is a ref a fetch wrote under refs/orrery/wait/: the name origin gave it, and the commit it names.
+type RefTip struct {
+	Name, Commit string
+}
+
+// WaitRefTips returns the refs under refs/orrery/wait/ that match ref, a ref or a pattern git for-each-ref takes, each with
+// the name origin gave it and its commit, in name order. No match is an empty list.
+func WaitRefTips(ctx context.Context, host hostexec.Host, checkout, ref string) ([]RefTip, error) {
+	out, err := host.Git(ctx, hostexec.GitCall{
+		Dir:  checkout,
+		Args: []string{"for-each-ref", "--format=%(refname) %(objectname)", waitRefPrefix + ref},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("refs matching %s in %s: %w", ref, checkout, err)
+	}
+	var tips []RefTip
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		if line == "" {
+			continue
+		}
+		name, commit, ok := strings.Cut(line, " ")
+		if !ok {
+			return nil, fmt.Errorf("refs matching %s in %s: %q names no commit", ref, checkout, line)
+		}
+		tips = append(tips, RefTip{Name: strings.TrimPrefix(name, waitRefPrefix), Commit: commit})
+	}
+	return tips, nil
+}
+
+// IsAncestor reports whether commit is an ancestor of, or the same commit as, of, in checkout. A commit the checkout does
+// not hold is in no ref of it, so it is not an ancestor. A failure that is not git's answer, such as a cancelled ctx, is an
+// error.
+func IsAncestor(ctx context.Context, host hostexec.Host, checkout, commit, of string) (bool, error) {
+	var gitErr *hostexec.GitError
+	_, err := host.Git(ctx, hostexec.GitCall{Dir: checkout, Args: []string{gitCatFile, "-e", commit + "^{commit}"}})
+	switch {
+	case err == nil:
+	case errors.As(err, &gitErr) && ctx.Err() == nil:
+		return false, nil
+	default:
+		return false, fmt.Errorf("commit %s in %s: %w", commit, checkout, err)
+	}
+	_, err = host.Git(ctx, hostexec.GitCall{Dir: checkout, Args: []string{"merge-base", "--is-ancestor", commit, of}})
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &gitErr) && gitErr.ExitCode == 1 && ctx.Err() == nil:
+		return false, nil
+	default:
+		return false, fmt.Errorf("commit %s against %s in %s: %w", commit, of, checkout, err)
+	}
+}
+
+// TreeEntry describes the entry at path in the tree of commit in checkout: its object type, "blob" or "tree", and its
+// object id. found is false when that tree holds no entry at path.
+func TreeEntry(
+	ctx context.Context, host hostexec.Host, checkout, commit, path string,
+) (kind, oid string, found bool, err error) {
+	out, err := host.Git(ctx, hostexec.GitCall{
+		Dir:  checkout,
+		Args: []string{"ls-tree", "-z", "--full-tree", commit, "--", path},
+	})
+	if err != nil {
+		return "", "", false, fmt.Errorf("entry %s of %s in %s: %w", path, commit, checkout, err)
+	}
+	record, _, _ := strings.Cut(string(out), "\x00")
+	if record == "" {
+		return "", "", false, nil
+	}
+	meta, _, ok := strings.Cut(record, "\t")
+	fields := strings.Fields(meta)
+	if !ok || len(fields) != 3 {
+		return "", "", false, fmt.Errorf("entry %s of %s in %s: %q is no tree entry", path, commit, checkout, record)
+	}
+	return fields[1], fields[2], true, nil
+}
+
+// Blob returns the content of the blob oid in checkout.
+func Blob(ctx context.Context, host hostexec.Host, checkout, oid string) ([]byte, error) {
+	out, err := host.Git(ctx, hostexec.GitCall{Dir: checkout, Args: []string{gitCatFile, "blob", oid}})
+	if err != nil {
+		return nil, fmt.Errorf("blob %s in %s: %w", oid, checkout, err)
+	}
+	return out, nil
 }

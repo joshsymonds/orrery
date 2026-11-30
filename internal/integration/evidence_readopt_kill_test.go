@@ -6,10 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -345,5 +347,85 @@ func TestEvidenceReadoptSigkillDuringJudge(t *testing.T) {
 	}
 	r.requireCaptureWorktreesEmpty(t)
 	waitGone(t, judgePID)
+	wantExit(t, daemon.stop(t), 0)
+}
+
+// requireLegacyBody fails unless the contract the rig stored holds none of the keys the contract fields add to a body. A
+// body stored before those fields holds none of them, and the rig's body is the marshaled contract without them.
+func (r *evidenceKillRig) requireLegacyBody(t *testing.T) {
+	t.Helper()
+	st, err := store.Open(t.Context(), r.f.dbPath, storetest.NoSync())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	record, err := st.Contract(t.Context(), evidenceKillEpic)
+	if err != nil {
+		t.Fatalf("read contract %s: %v", evidenceKillEpic, err)
+	}
+	if err = st.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	if len(record.Versions) != 1 {
+		t.Fatalf("versions of %s = %d, want 1", evidenceKillEpic, len(record.Versions))
+	}
+	body := record.Versions[0].Body
+	for _, key := range []string{`"verb"`, `"survives"`, `"tests"`, `"reason"`} {
+		if strings.Contains(body, key) {
+			t.Fatalf("stored body of %s holds %s, want a body from before the contract fields: %s",
+				evidenceKillEpic, key, body)
+		}
+	}
+}
+
+// epicRecord returns the stored epic as the Epics service reports it.
+func (r *evidenceKillRig) epicRecord(t *testing.T) *v1.StoredEpic {
+	t.Helper()
+	resp, err := r.epics().GetEpic(t.Context(), connect.NewRequest(&v1.GetEpicRequest{Id: evidenceKillEpic}))
+	if err != nil {
+		t.Fatalf("get epic %s: %v", evidenceKillEpic, err)
+	}
+	return resp.Msg.GetEpic()
+}
+
+// TestContractFieldsCompatibleEvidenceRunReadsStoredContract proves that an evidence run reads a contract stored before
+// the contract fields. The rig stores its contract without them, and the run of its one requirement ends passed with its
+// verdict recorded. The epic then serves the requirement's item as stored, with no tests, since the item had none before.
+func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
+	t.Parallel()
+	r := newEvidenceKillRig(t)
+	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
+	r.createEpic(t)
+	r.requireLegacyBody(t)
+
+	run := r.runEvidence(t)
+	judge := r.awaitJudge(t, run)
+	judgeDir := r.stepRow(t, judge).GetWorktree()
+	if judgeDir == "" {
+		t.Fatalf("judge step %s names no worktree", judge)
+	}
+	waitUntil(t, func() bool {
+		return fileContains(t, filepath.Join(judgeDir, "fakeclaude.stdin"), evidenceKillConclusion)
+	})
+	stepReadoptTouch(t, filepath.Join(judgeDir, "fakeclaude.release"))
+	waitUntil(t, func() bool { return r.run(t, run).GetState() == "ended" })
+	stored := r.run(t, run)
+	if stored.GetVerdict() != "holds" || !stored.GetPassed() || stored.GetExit() != 0 {
+		t.Fatalf("run %s verdict %q passed %t exit %d, want holds, passed, exit 0; reason %q",
+			run, stored.GetVerdict(), stored.GetPassed(), stored.GetExit(), stored.GetJudgeReason())
+	}
+
+	requirements := r.epicRecord(t).GetContract().GetRequirements()
+	if len(requirements) != 1 {
+		t.Fatalf("requirements of %s = %d, want 1", evidenceKillEpic, len(requirements))
+	}
+	want := &v1.EvidenceItem{
+		Kind:       "supplied",
+		Supplied:   []string{"README"},
+		Conclusion: evidenceKillConclusion,
+		Judge:      evidenceKillAgent,
+	}
+	if got := requirements[0].GetItem(); !proto.Equal(got, want) {
+		t.Fatalf("item of R1 after the run = %v, want %v", got, want)
+	}
 	wantExit(t, daemon.stop(t), 0)
 }

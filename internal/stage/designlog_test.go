@@ -156,7 +156,11 @@ func TestDesignLogRecordsLogStageSteelmanStartAndClosureSkip(t *testing.T) {
 			IDs: []string{discovery},
 		},
 		{
-			Design: stageDesign, Seq: 2, At: at, Maker: store.LogMakerOwner, Session: "", What: "closure skipped",
+			Design: stageDesign, Seq: 2, At: at, Maker: store.LogMakerOrreryd, Session: "", What: "discovery returned",
+			IDs: []string{discovery}, Words: "REVISE",
+		},
+		{
+			Design: stageDesign, Seq: 3, At: at, Maker: store.LogMakerOwner, Session: "", What: "closure skipped",
 			Words: "a rename",
 		},
 	}
@@ -202,11 +206,11 @@ func TestDesignLogRecordsLogStageDisposeLines(t *testing.T) {
 	want := []store.DesignLogLine{
 		{
 			Design: stageDesign, Seq: 1, At: at, Maker: store.LogMakerOwner, Session: "", What: "disposed",
-			IDs: []string{"S1"},
+			IDs: []string{"S1"}, Words: "adopted",
 		},
 		{
 			Design: stageDesign, Seq: 2, At: at, Maker: store.LogMakerOwner, Session: questionSession,
-			What: "disposed", IDs: []string{"S2"}, Words: "outside the owner's words",
+			What: "disposed", IDs: []string{"S2"}, Words: "rejected: outside the owner's words",
 		},
 		{
 			Design: stageDesign, Seq: 3, At: at, Maker: store.LogMakerConversation, Session: questionSession,
@@ -214,7 +218,7 @@ func TestDesignLogRecordsLogStageDisposeLines(t *testing.T) {
 		},
 		{
 			Design: stageDesign, Seq: 4, At: at, Maker: store.LogMakerOwner, Session: "", What: "disposed",
-			IDs: []string{"S4"}, Words: "after the v3 release",
+			IDs: []string{"S4"}, Words: "deferred: after the v3 release",
 		},
 	}
 	if got := storedLog(t, fx); !reflect.DeepEqual(got, want) {

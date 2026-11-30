@@ -1,0 +1,19 @@
+-- +goose Up
+-- When a capture's grant was recorded: the time it started running. A capture stored before this column was added has no
+-- start, and stays zero.
+ALTER TABLE evidence_captures ADD COLUMN started INTEGER NOT NULL DEFAULT 0;
+
+-- Whether the gatherer has reported progress: 1 once MarkEvidenceGathererProgress has marked it, 0 until then.
+ALTER TABLE evidence_gatherers ADD COLUMN progress INTEGER NOT NULL DEFAULT 0;
+
+-- The reason a gatherer gave for the briefs it left unattached when it ended. Empty for a gatherer that ended without one.
+ALTER TABLE evidence_gatherers ADD COLUMN end_reason TEXT NOT NULL DEFAULT '';
+
+-- crash_end, which 00140 gave evidence_brief_gatherers for the crash comparison, goes: nothing reads or writes it.
+ALTER TABLE evidence_brief_gatherers DROP COLUMN crash_end;
+
+-- +goose Down
+ALTER TABLE evidence_brief_gatherers ADD COLUMN crash_end TEXT NOT NULL DEFAULT '';
+ALTER TABLE evidence_gatherers DROP COLUMN end_reason;
+ALTER TABLE evidence_gatherers DROP COLUMN progress;
+ALTER TABLE evidence_captures DROP COLUMN started;

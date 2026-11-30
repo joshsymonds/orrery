@@ -10,7 +10,7 @@ import { createClients, createTransport } from "./client";
 import { FindBar, findMatches } from "./find";
 import { ConversationItemSchema, type ConversationItem, EngineTextSchema, type EngineText } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
 
 function item(init: MessageInitShape<typeof ConversationItemSchema>): ConversationItem {
@@ -220,7 +220,7 @@ function keysAtDocument(): string[] {
 
 test("Find: the bar takes focus, draws the search icon and its field, and shows the current match as 1 of N", async () => {
   await withFindBar({}, async (input) => {
-    assert.equal(document.activeElement, input);
+    assertSame(document.activeElement, input);
     assert.equal(input.placeholder, "Find in this conversation");
     assert.ok(input.closest(".find")?.querySelector("svg.icon"), "the bar draws the search icon");
     assert.equal(input.closest(".find")?.querySelector(".count")?.textContent, "1 of 3");
@@ -232,7 +232,7 @@ test("Find: a query with no match says no matches, and an empty query shows no c
     assert.equal(input.closest(".find")?.querySelector(".count")?.textContent, "no matches");
   });
   await withFindBar({ query: "", matches: 0 }, (input) => {
-    assert.equal(input.closest(".find")?.querySelector(".count"), null);
+    assertNone(input.closest(".find")?.querySelector(".count"));
   });
 });
 
@@ -554,10 +554,10 @@ test("Find: a query counts a match in the live reply with the stored ones, and s
 test("Find: after a click on a session row, / in its focused empty reply box opens the find bar, the bar's input takes focus, and the box stays empty", (t) =>
   withApp(t.signal, [paneRow, sessionRow], async (container) => {
     await clickRow(container, sessionRow.key);
-    assert.equal(document.activeElement, composer(container), "the click focuses the row's reply box");
+    assertSame(document.activeElement, composer(container), "the click focuses the row's reply box");
     const event = await press(composer(container), "/");
     assert.equal(event.defaultPrevented, true, "the slash is not typed");
-    assert.equal(document.activeElement, findInput(container), "the find bar's input has focus");
+    assertSame(document.activeElement, findInput(container), "the find bar's input has focus");
     assert.equal(composer(container).value, "", "the reply box stays empty");
   }));
 
@@ -572,7 +572,7 @@ test("Find: a query marks the case-insensitive matches in a reply, a prompt and 
       "Build",
       "the first match is current",
     );
-    assert.equal(container.querySelector("div.calls"), null, "the run holding the third match stays folded");
+    assertNone(container.querySelector("div.calls"), "the run holding the third match stays folded");
     assert.equal(countText(container), "1 of 3", "the match in the closed run is counted");
   }));
 
@@ -592,7 +592,7 @@ test("Find: Enter moves the current match to the next one and Shift+Enter to the
     assert.equal(countText(container), "3 of 3", "Shift+Enter on the first match wraps to the last");
     await press(input, "Enter", { shiftKey: true });
     assert.equal(countText(container), "2 of 3", "Shift+Enter goes to the previous match");
-    assert.equal(document.activeElement, input, "the bar keeps its focus");
+    assertSame(document.activeElement, input, "the bar keeps its focus");
   }));
 
 test("Find: a current match in a call inside a folded tool run opens the run", (t) =>
@@ -600,7 +600,7 @@ test("Find: a current match in a call inside a folded tool run opens the run", (
     await openTranscript(t.signal, container, fake);
     const input = await openFind(container);
     await typeInto(input, "build");
-    assert.equal(container.querySelector("div.calls"), null, "the run is folded");
+    assertNone(container.querySelector("div.calls"), "the run is folded");
     await press(input, "Enter");
     await press(input, "Enter");
     assert.equal(countText(container), "3 of 3");
@@ -620,7 +620,7 @@ test("Find: on a working session, Escape in the find bar closes it, removes ever
     await press(input, "Escape");
     assert.equal(findBar(container), null, "the bar closes");
     assert.deepEqual(markTexts(container), [], "no mark is left");
-    assert.equal(document.activeElement, composer(container), "the empty reply box has focus");
+    assertSame(document.activeElement, composer(container), "the empty reply box has focus");
     assert.equal(composer(container).value, "", "the reply box stays empty");
     await settle();
     assert.equal(fake.callsTo(withdrawPath).length, 0, "Escape takes no queued message back");
@@ -707,7 +707,7 @@ test("Find: Close find closes the bar and returns the reader and the page to the
     });
     assert.equal(findBar(container), null, "the bar closes");
     assert.deepEqual(markTexts(container), [], "no mark is left");
-    assert.equal(document.activeElement, composer(container), "the empty reply box has focus");
+    assertSame(document.activeElement, composer(container), "the empty reply box has focus");
     assert.equal(reader.scrollTop, 300, "the reader is back where find opened");
     assert.equal(window.scrollY, 250, "the page is back where find opened");
   }));
@@ -720,7 +720,7 @@ test("Find: the title row's search control opens the bar over the transcript, wi
     await act(() => {
       control.dispatchEvent(new Event("click", { bubbles: true, cancelable: true }));
     });
-    assert.equal(document.activeElement, findInput(container), "the bar's input has focus");
+    assertSame(document.activeElement, findInput(container), "the bar's input has focus");
     await typeInto(findInput(container), "build");
     assert.equal(countText(container), "1 of 3", "the bar counts the matches in the transcript");
   }));

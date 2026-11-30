@@ -110,7 +110,7 @@ func TestTaskDirIsHexNameUnderTaskWorktrees(t *testing.T) {
 func TestSpendFirstAttemptMovesToSecond(t *testing.T) {
 	t.Parallel()
 	v := taskView(store.TaskBuild{
-		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, NoVerdict: 1, Step: "step", RedRun: "red-run",
+		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, Step: "step", RedRun: "red-run",
 		GreenRun: "green-run", Revision: "rev", Refs: "refs", Failure: "old",
 	})
 	got := spend(v, "the judge found a defect")
@@ -130,26 +130,34 @@ func TestSpendSecondAttemptFails(t *testing.T) {
 	}
 }
 
-func TestSilentRerunFirstReruns(t *testing.T) {
+// TestNoVerdictRerunRerunsANewNoVerdict: a no verdict whose key is none of the unit's earlier no verdicts' reruns the
+// unit, with its step and key added to the build's no verdicts.
+func TestNoVerdictRerunRerunsANewNoVerdict(t *testing.T) {
 	t.Parallel()
-	v := taskView(store.TaskBuild{Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 1, Revision: "rev"})
-	got, again := silentRerun(v)
+	earlier := withSeen("", "step-a", "key-a")
+	v := taskView(store.TaskBuild{Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 1, Revision: "rev",
+		NoVerdicts: earlier})
+	got, _, again := noVerdictRerun(v, "step-b", "key-b")
 	want := Action{Kind: ActMove, Next: store.TaskBuild{
-		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, NoVerdict: 1, Revision: "rev",
+		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev",
+		NoVerdicts: withSeen(earlier, "step-b", "key-b"),
 	}}
 	if !again || !reflect.DeepEqual(got, want) {
-		t.Errorf("silentRerun with no_verdict 0 = %+v, %t, want %+v, true", got, again, want)
+		t.Errorf("noVerdictRerun of a new key = %+v, %t, want %+v, true", got, again, want)
 	}
 }
 
-// TestSilentRerunSecondLeavesTheUnitToDecide: a second no verdict in a row is not rerun; the unit decides what it means,
-// so nothing parks.
-func TestSilentRerunSecondLeavesTheUnitToDecide(t *testing.T) {
+// TestNoVerdictRerunHandsOnARepeatOfAnyEarlierNoVerdict: a no verdict whose key is an earlier no verdict's of the unit
+// is not rerun, whichever earlier one it repeats, so no verdicts that alternate between two ends settle too. The unit
+// decides what it means, with the name of the one it repeated, so nothing parks.
+func TestNoVerdictRerunHandsOnARepeatOfAnyEarlierNoVerdict(t *testing.T) {
 	t.Parallel()
-	v := taskView(store.TaskBuild{Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 1, NoVerdict: 1})
-	got, again := silentRerun(v)
-	if again || !reflect.DeepEqual(got, Action{}) {
-		t.Errorf("silentRerun with no_verdict 1 = %+v, %t, want the zero action and false", got, again)
+	v := taskView(store.TaskBuild{Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2,
+		NoVerdicts: withSeen(withSeen("", "step-a", "key-a"), "step-b", "key-b")})
+	got, earlier, again := noVerdictRerun(v, "step-c", "key-a")
+	if again || earlier != "step-a" || !reflect.DeepEqual(got, Action{}) {
+		t.Errorf("noVerdictRerun of step-a's key = %+v, %q, %t, want the zero action, step-a and false", got,
+			earlier, again)
 	}
 }
 

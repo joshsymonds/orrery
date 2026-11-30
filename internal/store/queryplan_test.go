@@ -169,41 +169,6 @@ func TestSessionHeadlineQueryPlans(t *testing.T) {
 	}
 }
 
-// TestToldLimitQueryPlans checks the told-limit queries against told_limit_steps. Deleting a limit's marks searches its
-// primary key. Listing reads every mark, as the check at start needs them all, so it may scan, but only in primary-key
-// order: a bare scan of the table or a temporary sort would mean the key no longer serves the query.
-func TestToldLimitQueryPlans(t *testing.T) {
-	t.Parallel()
-	texts := sqlcQueryTexts(t)
-	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
-	names := map[string]bool{"told_limit_steps": true}
-	for _, tc := range []struct {
-		name     string
-		scanning bool
-	}{
-		{"InsertToldLimitStep", false},
-		{"DeleteToldLimit", false},
-		{"ListToldLimitSteps", true},
-	} {
-		text, ok := texts[tc.name]
-		if !ok {
-			t.Fatalf("query %s is not defined in %s", tc.name, queryPlanSource)
-		}
-		for _, detail := range planDetails(t, s.db.DB, tc.name, text) {
-			if strings.Contains(detail, "TEMP B-TREE") {
-				t.Errorf("query %s: plan row %q sorts told_limit_steps in a temporary b-tree", tc.name, detail)
-			}
-			index, scans := eventsScan(detail, names)
-			switch {
-			case scans && !tc.scanning:
-				t.Errorf("query %s: plan row %q scans told_limit_steps, want a search of its key", tc.name, detail)
-			case scans && index == "":
-				t.Errorf("query %s: plan row %q scans told_limit_steps without its key", tc.name, detail)
-			}
-		}
-	}
-}
-
 // TestStepQueryPlans fails when a query that reads steps by an epic's labels, lists the open steps or lists the step
 // ends a caller has not read scans steps, or scans it through an index that is not partial. steps holds every step's
 // prompt, result, checks and verdicts, so a scan of it reads the whole history: the interpreter reads an epic's labeled

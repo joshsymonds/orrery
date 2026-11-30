@@ -30,6 +30,11 @@ func (r *RemoteHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, er
 	return r.client.hostGit(ctx, call)
 }
 
+// Command runs the program run call describes on the remote machine, and returns its stdout untrimmed.
+func (r *RemoteHost) Command(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	return r.client.hostCommand(ctx, call)
+}
+
 // ReadFile reads the file at path on the remote machine.
 func (r *RemoteHost) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	res, err := r.client.hostFile(ctx, "read", FileSpec{Op: FileRead, Path: path}, path)

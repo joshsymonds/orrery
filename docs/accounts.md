@@ -34,7 +34,7 @@ It does not define how the screens look, how the limits probe samples a limit, o
 | Public routes | `proto/orrery/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `orrery serve`, through the routes screen |
 | Writer | `proto/orrery/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `orrery serve` only, on orreryd's session socket; never on the public orrery serve API |
 | Notice key | `proto/orrery/v1/notice.proto: NoticeKey.account`, also in `proto/orrery/engine/v1/notice.proto` | the in-app notices, for a limit question |
-| Tables | `internal/store/migrations/00096_llm_accounts.sql`, then `internal/store/migrations/00128_account_pins.sql` (section "Tables and the carry-over") | orreryd writes them; `store.Reader` reads them |
+| Tables | `internal/store/migrations/00096_llm_accounts.sql`, then `internal/store/migrations/00171_account_pins.sql` (section "Tables and the carry-over") | orreryd writes them; `store.Reader` reads them |
 | Routing read | `store.Reader.RoutesSnapshot` | the gateway |
 | Resolver | `internal/accountroute` | the gateway, orreryd and `orrery serve`. It holds the rules for directories, pins, the default, failover, headroom and the limit question. It opens no store. |
 
@@ -335,7 +335,7 @@ The limits probe reads no token. It pins each request it sends with the `X-Orrer
 
 ## Tables and the carry-over
 
-Migration `internal/store/migrations/00128_account_pins.sql` adds these, and changes the tables it names.
+Migration `internal/store/migrations/00171_account_pins.sql` adds these, and changes the tables it names.
 
 - **`account_groups`**: one row for each group, with `id`, `name`, `colour` and `position`. `name` is unique without regard to case, and `colour` is one of the six colours above.
 - **`account_pins`**: one row for each pin, keyed by `directory`, with the `account` it sends to.

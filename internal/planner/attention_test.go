@@ -158,10 +158,10 @@ func TestAttentionSendsOneNoticeForTheQuestionsOfATurn(t *testing.T) {
 }
 
 // creditParkBody is the body of the notice of a park for credit ran out whose question is not final: the park
-// question's head and its retry advice, then the reason.
+// question's head and its retry advice, then the reason. The park holds no plan run and no planner park, so its
+// question offers no other.
 const creditParkBody = `Q1 park:
   retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
-  other: answer in your own words
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: credit ran out`
 
@@ -213,7 +213,7 @@ func TestAttentionSendsTheResetTimeOfAUsageLimit(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	want := "usage limit, resets 2023-11-14T23:13:20Z"
+	want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery epic resume resumes it"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("limit notice summary = %q, want %q", got, want)
 	}
@@ -309,7 +309,7 @@ func TestRestoreNoticeRebuildsTheNoticeAttentionSent(t *testing.T) {
 func TestAttentionBodyShowsAnUnlabelledQuestionAsItsTextAndOtherOnly(t *testing.T) {
 	t.Parallel()
 	entry := store.EpicAttention{Open: []store.EpicQuestion{{
-		Seq: 3, Turn: 1, Text: "an old question", State: store.QuestionOpen,
+		Seq: 3, Turn: 1, Text: "an old question", State: store.QuestionOpen, OffersOther: true,
 	}}}
 
 	want := "Q3: an old question\n  other: answer in your own words"
@@ -324,7 +324,7 @@ func TestAttentionBodyOfAFinalParkShowsOnlyOther(t *testing.T) {
 		Parked: "budget spent",
 		Open: []store.EpicQuestion{{
 			Seq: 4, Turn: 0, Text: "budget spent", State: store.QuestionOpen, Label: store.ParkLabel,
-			Choices: []store.EpicChoice{},
+			Choices: []store.EpicChoice{}, OffersOther: true,
 		}},
 	}
 

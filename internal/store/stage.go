@@ -28,6 +28,14 @@ const (
 	StageMakerConversation      = "conversation"
 )
 
+// The places an owner gave the words of an answer or a thread line in, the values of design_questions' and design_log's
+// place columns. A place is "" when none was given.
+const (
+	PlaceDesign   = "design"
+	PlaceContract = "contract"
+	PlacePhone    = "phone"
+)
+
 // ContractDraft is a contract the stage is writing and has not yet proposed. Body is the EpicContract in protobuf JSON,
 // and Decisions are its decisions. Design is "" for none. Created and Updated are when the draft was first and last
 // written.
@@ -51,28 +59,52 @@ type StageMaker struct {
 	Kind, Quote, Reason, Delegation string
 }
 
+// QuestionChoice is one option a question offers, with what the option means for the design. It is stored as a JSON
+// object with a label and a description.
+type QuestionChoice struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+// QuestionRow names one row of a contract's body that a question concerns. It is stored as a JSON object with a contract
+// and a row.
+type QuestionRow struct {
+	Contract string `json:"contract"`
+	Row      string `json:"row"`
+}
+
 // DesignQuestion is one question the stage asked about a design, numbered by Seq within it. Contract is "" when the
-// question names no contract. Answered is the zero time until the question is answered, and Maker is the zero StageMaker
-// until then.
+// question names no contract. Choices are the options with their descriptions, Reason says why the recommendation is
+// recommended, and Concerns are the contract rows the question concerns. Answered is the zero time until the question
+// is answered, and Maker is the zero StageMaker until then. Place is the place the answer was given, one of the Place
+// constants, and "" until the question is answered or when none was said. Finding is the finding the question was asked
+// on, and "" when none was given.
 type DesignQuestion struct {
 	Design, Contract, Text string
 	Seq                    int64
 	Options                []string
+	Choices                []QuestionChoice
 	Recommendation, Asker  string
+	Reason                 string
 	Asked                  time.Time
+	Concerns               []QuestionRow
+	Finding                string
 	Answer                 string
 	Accepted               bool
 	Maker                  StageMaker
 	Answerer               string
 	Answered               time.Time
+	Place                  string
 }
 
 // DesignDisposition is one disposition of a design item, numbered by Seq within the design. The newest disposition of
-// an item is the item's disposition. Disposition is one of the Disposition constants.
+// an item is the item's disposition. Disposition is one of the Disposition constants. Revised is the revision note the
+// disposition carries, and "" when it carries none.
 type DesignDisposition struct {
 	Design, Item, Disposition string
 	Seq                       int64
 	Reason, Boundary          string
+	Revised                   string
 	Maker                     StageMaker
 	Session                   string
 	At                        time.Time

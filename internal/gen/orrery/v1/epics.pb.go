@@ -505,7 +505,7 @@ type EpicQuestion struct {
 	Asked int64 `protobuf:"varint,4,opt,name=asked,proto3" json:"asked,omitempty"`
 	// The label the question is filed under, kebab-case. Empty for a question stored before labels.
 	Label string `protobuf:"bytes,5,opt,name=label,proto3" json:"label,omitempty"`
-	// The choices the question declares. The owner may also answer with other, which every question offers.
+	// The choices the question declares. The owner may also answer with other when offers_other is set.
 	Choices []*EpicQuestionChoice `protobuf:"bytes,6,rep,name=choices,proto3" json:"choices,omitempty"`
 	// The choice the question recommends, with why and how sure the planner is. Unset when it recommends none.
 	Recommendation *EpicRecommendation `protobuf:"bytes,7,opt,name=recommendation,proto3" json:"recommendation,omitempty"`
@@ -520,7 +520,9 @@ type EpicQuestion struct {
 	// Whether the epic's steerer answers the question, so the owner is not asked about it: a steering session hears the
 	// epic and the question is not escalated. The owner is asked once the steerer escalates it, and is asked every open
 	// question of an epic no steering session hears.
-	SteererHeld   bool `protobuf:"varint,12,opt,name=steerer_held,json=steererHeld,proto3" json:"steerer_held,omitempty"`
+	SteererHeld bool `protobuf:"varint,12,opt,name=steerer_held,json=steererHeld,proto3" json:"steerer_held,omitempty"`
+	// Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+	OffersOther   bool `protobuf:"varint,13,opt,name=offers_other,json=offersOther,proto3" json:"offers_other,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -635,6 +637,13 @@ func (x *EpicQuestion) GetEscalationSession() string {
 func (x *EpicQuestion) GetSteererHeld() bool {
 	if x != nil {
 		return x.SteererHeld
+	}
+	return false
+}
+
+func (x *EpicQuestion) GetOffersOther() bool {
+	if x != nil {
+		return x.OffersOther
 	}
 	return false
 }
@@ -940,7 +949,10 @@ type EpicFailure struct {
 	// The failure's level of care: limited, serious or severe.
 	Rating string `protobuf:"bytes,3,opt,name=rating,proto3" json:"rating,omitempty"`
 	// What the epic does about the failure.
-	Response      string `protobuf:"bytes,4,opt,name=response,proto3" json:"response,omitempty"`
+	Response string `protobuf:"bytes,4,opt,name=response,proto3" json:"response,omitempty"`
+	// How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+	// response then holds the rows and any further clause.
+	Verb          string `protobuf:"bytes,5,opt,name=verb,proto3" json:"verb,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -999,6 +1011,13 @@ func (x *EpicFailure) GetRating() string {
 func (x *EpicFailure) GetResponse() string {
 	if x != nil {
 		return x.Response
+	}
+	return ""
+}
+
+func (x *EpicFailure) GetVerb() string {
+	if x != nil {
+		return x.Verb
 	}
 	return ""
 }
@@ -1084,7 +1103,10 @@ type EpicPremise struct {
 	// The assumption.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// What changes if the assumption is wrong.
-	IfWrong       string `protobuf:"bytes,3,opt,name=if_wrong,json=ifWrong,proto3" json:"if_wrong,omitempty"`
+	IfWrong string `protobuf:"bytes,3,opt,name=if_wrong,json=ifWrong,proto3" json:"if_wrong,omitempty"`
+	// Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+	// Unset when the contract does not say.
+	Survives      *bool `protobuf:"varint,4,opt,name=survives,proto3,oneof" json:"survives,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1138,6 +1160,13 @@ func (x *EpicPremise) GetIfWrong() string {
 		return x.IfWrong
 	}
 	return ""
+}
+
+func (x *EpicPremise) GetSurvives() bool {
+	if x != nil && x.Survives != nil {
+		return *x.Survives
+	}
+	return false
 }
 
 // EpicAlternative is one approach an epic's contract considered and did not choose.
@@ -3334,7 +3363,10 @@ type Epic struct {
 	// The orrery name of the host the epic lives on.
 	Host string `protobuf:"bytes,24,opt,name=host,proto3" json:"host,omitempty"`
 	// When the epic was created, in unix seconds.
-	Created       int64 `protobuf:"varint,25,opt,name=created,proto3" json:"created,omitempty"`
+	Created int64 `protobuf:"varint,25,opt,name=created,proto3" json:"created,omitempty"`
+	// The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+	// a step passed.
+	ReleaseTag    string `protobuf:"bytes,26,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3521,6 +3553,13 @@ func (x *Epic) GetCreated() int64 {
 		return x.Created
 	}
 	return 0
+}
+
+func (x *Epic) GetReleaseTag() string {
+	if x != nil {
+		return x.ReleaseTag
+	}
+	return ""
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.
@@ -4932,7 +4971,11 @@ type EpicRequirement struct {
 	// The conclusion the requirement's evidence is judged against.
 	Conclusion string `protobuf:"bytes,6,opt,name=conclusion,proto3" json:"conclusion,omitempty"`
 	// The requirement's state: proven, failed, held, in_flight or not_reached.
-	State         string `protobuf:"bytes,7,opt,name=state,proto3" json:"state,omitempty"`
+	State string `protobuf:"bytes,7,opt,name=state,proto3" json:"state,omitempty"`
+	// The command the requirement's evidence item runs, its program first; empty when the item runs none.
+	Capture []string `protobuf:"bytes,8,rep,name=capture,proto3" json:"capture,omitempty"`
+	// The test files the requirement's evidence item names.
+	Tests         []string `protobuf:"bytes,9,rep,name=tests,proto3" json:"tests,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5014,6 +5057,20 @@ func (x *EpicRequirement) GetState() string {
 		return x.State
 	}
 	return ""
+}
+
+func (x *EpicRequirement) GetCapture() []string {
+	if x != nil {
+		return x.Capture
+	}
+	return nil
+}
+
+func (x *EpicRequirement) GetTests() []string {
+	if x != nil {
+		return x.Tests
+	}
+	return nil
 }
 
 // EpicNodeCheck is the check a gate or command node run ran: its state, how it ended, and its output.
@@ -5298,9 +5355,11 @@ type EvidenceRun struct {
 	TimedOut bool `protobuf:"varint,6,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`
 	// Why the capture has no result: could not start, killed at its limit, or lost at a restart. Empty otherwise.
 	NotCaptured string `protobuf:"bytes,7,opt,name=not_captured,json=notCaptured,proto3" json:"not_captured,omitempty"`
-	// The judge's verdict: holds, fails, or empty when the judge gave none.
+	// The judge's verdict: holds, fails, undetermined when the judge found the evidence shows neither, or empty when the
+	// judge gave none.
 	Verdict string `protobuf:"bytes,8,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	// Why the judge gave no verdict. Empty otherwise.
+	// The judge's reasoning: what it found for holds or fails, what it found missing for undetermined, and how its step
+	// ended when it gave no verdict.
 	JudgeReason string `protobuf:"bytes,9,opt,name=judge_reason,json=judgeReason,proto3" json:"judge_reason,omitempty"`
 	// Whether the run passes its phase: red when the conclusion fails; green when it holds and the capture exited 0.
 	Passed bool `protobuf:"varint,10,opt,name=passed,proto3" json:"passed,omitempty"`
@@ -6067,7 +6126,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x12\n" +
 	"\x04call\x18\x04 \x01(\tR\x04call\x12\x0e\n" +
 	"\x02at\x18\x05 \x01(\x03R\x02at\x12\x18\n" +
-	"\acreator\x18\x06 \x01(\bR\acreator\"\xb4\x03\n" +
+	"\acreator\x18\x06 \x01(\bR\acreator\"\xd7\x03\n" +
 	"\fEpicQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
@@ -6081,7 +6140,8 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\rescalation_by\x18\n" +
 	" \x01(\tR\fescalationBy\x12-\n" +
 	"\x12escalation_session\x18\v \x01(\tR\x11escalationSession\x12!\n" +
-	"\fsteerer_held\x18\f \x01(\bR\vsteererHeld\"8\n" +
+	"\fsteerer_held\x18\f \x01(\bR\vsteererHeld\x12!\n" +
+	"\foffers_other\x18\r \x01(\bR\voffersOther\"8\n" +
 	"\x12EpicQuestionChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04does\x18\x02 \x01(\tR\x04does\"^\n" +
@@ -6109,21 +6169,24 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\frelease_then\x18\f \x01(\tR\vreleaseThen\x12\x16\n" +
 	"\x06checks\x18\r \x01(\tR\x06checks\x12\x12\n" +
 	"\x04base\x18\x0e \x01(\tR\x04base\x12\x1a\n" +
-	"\baccepted\x18\x0f \x01(\x03R\baccepted\"e\n" +
+	"\baccepted\x18\x0f \x01(\x03R\baccepted\"y\n" +
 	"\vEpicFailure\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
 	"\x06rating\x18\x03 \x01(\tR\x06rating\x12\x1a\n" +
-	"\bresponse\x18\x04 \x01(\tR\bresponse\"d\n" +
+	"\bresponse\x18\x04 \x01(\tR\bresponse\x12\x12\n" +
+	"\x04verb\x18\x05 \x01(\tR\x04verb\"d\n" +
 	"\fEpicAddition\x12\x1a\n" +
 	"\blocation\x18\x01 \x01(\tR\blocation\x12\x12\n" +
 	"\x04what\x18\x02 \x01(\tR\x04what\x12\x10\n" +
 	"\x03why\x18\x03 \x01(\tR\x03why\x12\x12\n" +
-	"\x04cost\x18\x04 \x01(\tR\x04cost\"L\n" +
+	"\x04cost\x18\x04 \x01(\tR\x04cost\"z\n" +
 	"\vEpicPremise\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x19\n" +
-	"\bif_wrong\x18\x03 \x01(\tR\aifWrong\"l\n" +
+	"\bif_wrong\x18\x03 \x01(\tR\aifWrong\x12\x1f\n" +
+	"\bsurvives\x18\x04 \x01(\bH\x00R\bsurvives\x88\x01\x01B\v\n" +
+	"\t_survives\"l\n" +
 	"\x0fEpicAlternative\x12 \n" +
 	"\valternative\x18\x01 \x01(\tR\valternative\x12\x17\n" +
 	"\awhy_not\x18\x02 \x01(\tR\x06whyNot\x12\x1e\n" +
@@ -6246,7 +6309,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02by\x18\x03 \x01(\tR\x02by\"\x14\n" +
-	"\x12EpicsCloseResponse\"\x9d\x05\n" +
+	"\x12EpicsCloseResponse\"\xbe\x05\n" +
 	"\x04Epic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -6273,7 +6336,9 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x0eopen_questions\x18\x16 \x01(\x05R\ropenQuestions\x12#\n" +
 	"\rsteerer_heard\x18\x17 \x01(\bR\fsteererHeard\x12\x12\n" +
 	"\x04host\x18\x18 \x01(\tR\x04host\x12\x18\n" +
-	"\acreated\x18\x19 \x01(\x03R\acreatedJ\x04\b\t\x10\n" +
+	"\acreated\x18\x19 \x01(\x03R\acreated\x12\x1f\n" +
+	"\vrelease_tag\x18\x1a \x01(\tR\n" +
+	"releaseTagJ\x04\b\t\x10\n" +
 	"J\x04\b\v\x10\fJ\x04\b\f\x10\rR\aproblemR\x0eoutcome_detailR\awaiting\"\xbe\x02\n" +
 	"\rEpicBuildTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -6401,7 +6466,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x0fEpicStepVerdict\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x18\n" +
 	"\averdict\x18\x02 \x01(\tR\averdict\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xc7\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xf7\x01\n" +
 	"\x0fEpicRequirement\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
@@ -6411,7 +6476,9 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\n" +
 	"conclusion\x18\x06 \x01(\tR\n" +
 	"conclusion\x12\x14\n" +
-	"\x05state\x18\a \x01(\tR\x05state\"\x9f\x01\n" +
+	"\x05state\x18\a \x01(\tR\x05state\x12\x18\n" +
+	"\acapture\x18\b \x03(\tR\acapture\x12\x14\n" +
+	"\x05tests\x18\t \x03(\tR\x05tests\"\x9f\x01\n" +
 	"\rEpicNodeCheck\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x12\n" +
 	"\x04exit\x18\x02 \x01(\x05R\x04exit\x12\x1b\n" +
@@ -6706,6 +6773,7 @@ func file_orrery_v1_epics_proto_init() {
 		return
 	}
 	file_orrery_v1_designs_proto_init()
+	file_orrery_v1_epics_proto_msgTypes[11].OneofWrappers = []any{}
 	file_orrery_v1_epics_proto_msgTypes[16].OneofWrappers = []any{
 		(*EpicHistoryEntry_Turn)(nil),
 		(*EpicHistoryEntry_Trigger)(nil),

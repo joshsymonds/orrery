@@ -84,6 +84,10 @@ func TestRunnerPauseDuringTurnLetsTurnFinishAndStartsNoStep(t *testing.T) {
 	runner := runRunner(t, runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
 	waitFor(t, &steps.changeNotice, "a planner step to start", func() bool { return len(steps.started()) == 1 })
 	waitFor(t, &steps.changeNotice, "step-1 recorded on turn 1", func() bool { return stepOneOnTurnOne(t, s) })
+	// The runner reads the turn's stop flag once the step is recorded, and subscribes to the step after it. A pause
+	// flags the running turn to stop, so a pause that lands before that read would stop the step, which is the pause of
+	// a turn with no step yet, not of a turn whose step runs. The subscription says the read is behind it.
+	waitFor(t, &steps.changeNotice, "the runner awaiting step-1", func() bool { return steps.subscribed("step-1") })
 	// The trigger stays pending once turn 1 ends, so an unpaused runner would claim it and start a second step.
 	addPendingTrigger(t, path, "answer:D9", &steps.changeNotice)
 
@@ -208,7 +212,10 @@ func runnerParkedByRole(t *testing.T, s *store.Store, steps *fakeSteps, broken *
 	return runner
 }
 
-func TestRunnerAnswerOtherWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testing.T) {
+// TestRunnerAnswerRetryWithWordsToParkQuestionHoldsWordsInNextPrompt checks that the words of an answer to the park
+// question carry into the next prompt. The runner epic holds no plan run when the park opens, so the question offers no
+// other, and the words come with its retry choice.
+func TestRunnerAnswerRetryWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testing.T) {
 	t.Parallel()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
@@ -226,11 +233,11 @@ func TestRunnerAnswerOtherWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testi
 		"answer-1",
 		words,
 		1,
-		store.ChoiceOther,
+		store.ChoiceRetry,
 		store.Maker{},
 		claimedAt(),
 	); err != nil {
-		t.Fatalf("AnswerQuestion of the park question with other: %v", err)
+		t.Fatalf("AnswerQuestion of the park question with retry: %v", err)
 	}
 	if got := epicOf(t, s).Parked; got != "" {
 		t.Fatalf("epic Parked after the other answer = %q, want empty", got)
@@ -242,7 +249,7 @@ func TestRunnerAnswerOtherWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testi
 		"a planner step to start after the answer",
 		func() bool { return len(steps.started()) == 1 },
 	)
-	want := "- answer-1 (answers Q1 with other, by unknown): " + words
+	want := "- answer-1 (answers Q1 with retry, by unknown): " + words
 	if prompt := steps.started()[0].Prompt; !strings.Contains(prompt, want) {
 		t.Errorf("prompt of turn 2 lacks %q; prompt is:\n%s", want, prompt)
 	}

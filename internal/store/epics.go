@@ -33,7 +33,7 @@ var ErrNoQuestion = errors.New("no question")
 var ErrQuestionClosed = errors.New("question closed")
 
 // ErrNoChoice reports that the question does not offer the choice an answer names: neither one of its declared choices
-// nor other.
+// nor other, which only a question that offers other offers. Its text names the choices the question offers.
 var ErrNoChoice = errors.New("question offers no such choice")
 
 // ErrOtherNeedsText reports an answer that needs text and has none: other with text that is blank, or correct to a
@@ -104,8 +104,11 @@ type EpicRow struct {
 	Summary      string
 	Steerer      string
 	Host         string
-	Report       EpicReport
-	Workflow     EpicWorkflow
+	// ReleaseTag is the tag the epic's release tag step named, whether it pushed it or found it already holding the
+	// candidate, and "" until such a step passed.
+	ReleaseTag string
+	Report     EpicReport
+	Workflow   EpicWorkflow
 
 	Failures     []EpicFailure
 	Additions    []EpicAddition
@@ -148,11 +151,14 @@ type EpicWorkflowNode struct {
 	Kind   string
 }
 
-// EpicFailure is one thing that could go wrong, with its level of care and its response.
+// EpicFailure is one thing that could go wrong, with its level of care, its verb and its response. Verb is how the
+// epic answers the failure: prevent, reduce, recover or accept. It is empty when the contract names none, and the
+// response then holds the whole answer.
 type EpicFailure struct {
 	ID       string
 	Text     string
 	Rating   string
+	Verb     string
 	Response string
 }
 
@@ -165,15 +171,13 @@ type EpicAddition struct {
 }
 
 // EpicRequirement is one thing that will be true when the epic is done, and the evidence item that shows it. The
-// item is the zero Item when the Requirement names none. DroppedBy is the seq of the owner's decision that dropped the
-// Requirement as already met at the epic's base, and 0 while it is not dropped.
+// item is the zero Item when the Requirement names none.
 type EpicRequirement struct {
-	ID        string
-	Text      string
-	Evidence  string
-	Kind      string
-	Item      evidence.Item
-	DroppedBy int64
+	ID       string
+	Text     string
+	Evidence string
+	Kind     string
+	Item     evidence.Item
 }
 
 // EpicGate is one named gate of an epic: a command it runs, or an agent it asks, and what each must and must not do.
@@ -197,11 +201,13 @@ type EpicGateNeed struct {
 	Count int64  `json:"count"`
 }
 
-// EpicPremise is one assumption the contract rests on.
+// EpicPremise is one assumption the contract rests on. Survives says whether what the owner asked for survives the
+// assumption being wrong: true when it does, false when it cannot, nil when the contract does not say.
 type EpicPremise struct {
-	ID      string
-	Text    string
-	IfWrong string
+	ID       string
+	Text     string
+	IfWrong  string
+	Survives *bool
 }
 
 // EpicAlternative is one approach the contract considered and did not take, and why.
@@ -256,7 +262,7 @@ func (s *Store) CreateContractEpic(ctx context.Context, row EpicRow, version int
 			return err
 		}
 		if listing.State != ContractAccepted {
-			return fmt.Errorf("contract %s is %s: %w", row.ID, listing.State, ErrContractState)
+			return &ContractStateError{Contract: row.ID, State: listing.State}
 		}
 		if listing.Version != version {
 			return fmt.Errorf(
@@ -315,7 +321,8 @@ const (
 func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicRow) error {
 	if err := insertInOrder(row.Failures, func(position int64, f EpicFailure) error {
 		return queries.InsertEpicFailure(ctx, sqlcgen.InsertEpicFailureParams{
-			Epic: row.ID, Position: position, ID: f.ID, Text: f.Text, Rating: f.Rating, Response: f.Response,
+			Epic: row.ID, Position: position, ID: f.ID, Text: f.Text, Rating: f.Rating,
+			Verb: f.Verb, Response: f.Response,
 		})
 	}); err != nil {
 		return fmt.Errorf("failures: %w", err)
@@ -358,6 +365,7 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 	if err := insertInOrder(row.Premises, func(position int64, p EpicPremise) error {
 		return queries.InsertEpicPremise(ctx, sqlcgen.InsertEpicPremiseParams{
 			Epic: row.ID, Position: position, ID: p.ID, Text: p.Text, IfWrong: p.IfWrong,
+			Survives: storedSurvives(p.Survives),
 		})
 	}); err != nil {
 		return fmt.Errorf("premises: %w", err)
@@ -645,6 +653,23 @@ func epicWorkflowNodeOf(n sqlcgen.EpicWorkflowNode) EpicWorkflowNode {
 	return EpicWorkflowNode{ID: n.ID, Parent: n.Parent, Kind: n.Kind}
 }
 
+// storedSurvives returns the stored form of a premise's survival: NULL when the contract does not say, else 1 or 0.
+func storedSurvives(survives *bool) sql.NullInt64 {
+	if survives == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: boolInt(*survives), Valid: true}
+}
+
+// survivesOf returns the survival a stored premise holds: nil when it is NULL, else whether it is 1.
+func survivesOf(stored sql.NullInt64) *bool {
+	if !stored.Valid {
+		return nil
+	}
+	survives := stored.Int64 != 0
+	return &survives
+}
+
 // loadEpicSections fills the ordered sections, decisions and planner sections of row from the rows stored under row.ID.
 func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
 	failures, err := queries.ListEpicFailures(ctx, row.ID)
@@ -652,7 +677,7 @@ func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 		return fmt.Errorf("list failures: %w", err)
 	}
 	row.Failures = mapInOrder(failures, func(f sqlcgen.EpicFailure) EpicFailure {
-		return EpicFailure{ID: f.ID, Text: f.Text, Rating: f.Rating, Response: f.Response}
+		return EpicFailure{ID: f.ID, Text: f.Text, Rating: f.Rating, Verb: f.Verb, Response: f.Response}
 	})
 
 	additions, err := queries.ListEpicAdditions(ctx, row.ID)
@@ -685,7 +710,7 @@ func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 		return fmt.Errorf("list premises: %w", err)
 	}
 	row.Premises = mapInOrder(premises, func(p sqlcgen.EpicPremise) EpicPremise {
-		return EpicPremise{ID: p.ID, Text: p.Text, IfWrong: p.IfWrong}
+		return EpicPremise{ID: p.ID, Text: p.Text, IfWrong: p.IfWrong, Survives: survivesOf(p.Survives)}
 	})
 
 	exclusions, err := queries.ListEpicExclusions(ctx, row.ID)
@@ -809,8 +834,8 @@ func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error)
 
 // EpicListings returns every stored epic ordered by id, with only the fields a listing of epics reads: its id,
 // repository, title, phase, phase time, created and changed times, revision, seen mark, steerer and whether it is
-// heard, pause and its source, park reason and open question count. Every other field is zero, and no workflow node is read. The rows come from one
-// query.
+// heard, pause and its source, park reason, release tag and open question count. Every other field is zero, and no
+// workflow node is read. The rows come from one query.
 func (s *Store) EpicListings(ctx context.Context) ([]EpicRow, error) {
 	return readEpicListings(ctx, sqlcgen.New(s.read))
 }
@@ -837,6 +862,7 @@ func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
 		PhaseAt:       time.Unix(listed.PhaseAt, 0),
 		Revision:      listed.Revision,
 		Steerer:       listed.Steerer,
+		ReleaseTag:    listed.ReleaseTag,
 		Paused:        listed.Paused != 0,
 		PauseSource:   listed.PauseSource,
 		Parked:        listed.Parked,
@@ -916,22 +942,45 @@ func (s *Store) AnswerEpic(
 }
 
 // AnswerQuestion records text as decision id on epic, answering question seq with choice, in one write. choice is one
-// the question offers: one of its declared choices, or ChoiceOther, which needs text that is not blank; a declared
-// choice keeps text as given, which may be empty. An unknown epic is ErrNoEpic. A stored id with equal text and choice
-// returns the stored decision and writes nothing, even after its question closed; a stored id with other text or
-// another choice is ErrDecisionConflict. A question the epic does not have is ErrNoQuestion, a replaced one is a
-// *QuestionReplacedError, an overtaken one, which the epic moved on from without its answer, is a
-// *QuestionOvertakenError, and an answered one is ErrQuestionClosed. A choice the question does not offer is ErrNoChoice,
-// other with blank text is ErrOtherNeedsText, and so is correct with blank text to a gaps question. Each refusal
-// writes nothing. Otherwise the question becomes answered with choice, a pending trigger `answer:<id>` is added unless
-// the epic is in a final phase, the decision is appended with its question, and the epic's changed moves to at. An
-// answer to a park question that is not final also ends the park, as RetryEpic does; a final park offers only other and
-// stays parked. An answer to a gaps question carries out its choice in the same write, as answerGapsQuestion gives.
+// the question offers: one of its declared choices, or ChoiceOther when the question offers other, which needs text
+// that is not blank; a declared choice keeps text as given, which may be empty. An unknown epic is ErrNoEpic. A stored
+// id with equal text and choice returns the stored decision and writes nothing, even after its question closed; a
+// stored id with other text or another choice is ErrDecisionConflict. A question the epic does not have is
+// ErrNoQuestion, a replaced one is a *QuestionReplacedError, an overtaken one, which the epic moved on from without its
+// answer, is a *QuestionOvertakenError, and an answered one is ErrQuestionClosed. A choice the question does not offer
+// is ErrNoChoice, which names the choices it offers, so other on a question that does not offer it is ErrNoChoice too.
+// Other with blank text is ErrOtherNeedsText, and so is correct with blank text to a gaps question. Each refusal writes
+// nothing. Otherwise the question becomes answered with choice, a pending trigger `answer:<id>` is added unless the epic
+// is in a final phase or the choice holds the epic to a wait (AnswerQuestionWaiting), the decision is appended with its
+// question, and the epic's changed moves to at. An answer to a park question that is not final also ends the park, as
+// RetryEpic does; a final park offers only other and stays parked. An answer to a gaps question carries out its choice
+// in the same write, as answerGapsQuestion gives. A choice that declares releases resumes the stopped release of epic in
+// the same write, as answerReleases gives, and is refused when epic is not stopped.
 func (s *Store) AnswerQuestion(
 	ctx context.Context,
 	epic, id, text string,
 	question int64,
 	choice string,
+	maker Maker,
+	at time.Time,
+) (EpicDecision, error) {
+	return s.AnswerQuestionWaiting(ctx, epic, id, text, question, choice, WaitTimes{}, maker, at)
+}
+
+// AnswerQuestionWaiting is AnswerQuestion with times, the check and the max the answer names for the wait its choice
+// holds the epic to. A choice that declares waits stores that wait in the answer's write, decided by id and starting
+// at at, with the answer's times in place of the choice's and the choice's in place of the defaults (DefaultWaitCheck
+// and DefaultWaitMax). The answer adds no pending trigger for a wait choice, so no planner turn is claimed before the
+// wait's first check, and the epic's park is left as it is. An other answer still adds its trigger. The times must be a
+// wait's: a check and a max that are positive, with the check no longer than the max, and a condition naming an epic
+// must name one that exists and is not this epic. A choice that declares no waits takes no times, and an answer that
+// names one is a RefusalError. Each refusal writes nothing.
+func (s *Store) AnswerQuestionWaiting(
+	ctx context.Context,
+	epic, id, text string,
+	question int64,
+	choice string,
+	times WaitTimes,
 	maker Maker,
 	at time.Time,
 ) (EpicDecision, error) {
@@ -948,7 +997,7 @@ func (s *Store) AnswerQuestion(
 			answer = replay
 			return nil
 		}
-		answer, err = recordQuestionAnswer(ctx, queries, epic, id, text, question, choice, maker, at)
+		answer, err = recordQuestionAnswer(ctx, queries, epic, id, text, question, choice, times, maker, at)
 		return err
 	})
 	if err != nil {
@@ -959,21 +1008,29 @@ func (s *Store) AnswerQuestion(
 
 // recordQuestionAnswer answers the open question with seq question as decision id with text and choice: the question
 // becomes answered with choice, a pending trigger `answer:<id>` is added unless the epic is in a final phase
-// (insertTrigger), and the decision is appended tied to the question. An answer to a park question for a red run
-// judged holding at base carries out its choice, as answerMetAtBase gives. An answered park question that is not final
-// ends the park in the same write. An answer to a gaps question carries out its choice in the same write, after the
+// (insertTrigger), and the decision is appended tied to the question. An answered park question ends the park in the
+// same write. An answer to a gaps question carries out its choice in the same write, after the
 // decision is appended, as answerGapsQuestion gives. An answer to a held question carries out its choice in the same
-// write too, as answerHeldQuestion gives.
+// write too, as answerHeldQuestion gives. A choice that declares waits holds the epic to the wait the answer makes,
+// decided by id, in the same write, as insertAnswerWait gives, and adds no trigger for the answer. An answer to a
+// wait-deadline question carries out its choice in the same write, as answerWaitDeadline gives: only other adds the
+// answer's trigger, since wait, retry and close wake the planner, if at all, by what they carry out. A choice that
+// declares releases resumes the stopped release in the same write, as answerReleases gives.
 func recordQuestionAnswer(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	epic, id, text string,
 	question int64,
 	choice string,
+	times WaitTimes,
 	maker Maker,
 	at time.Time,
 ) (EpicDecision, error) {
 	answered, err := requireAnswerable(ctx, queries, epic, text, question, choice)
+	if err != nil {
+		return EpicDecision{}, err
+	}
+	wait, waits, err := answeredWait(ctx, queries, epic, answered, choice, times)
 	if err != nil {
 		return EpicDecision{}, err
 	}
@@ -982,19 +1039,17 @@ func recordQuestionAnswer(
 	}); err != nil {
 		return EpicDecision{}, fmt.Errorf("answer question %d of epic %s: %w", question, epic, err)
 	}
-	triggerErr := insertTrigger(ctx, queries, epic, "answer:"+id, fmt.Sprintf("answer %s to Q%d", id, question), at)
-	if triggerErr != nil {
-		return EpicDecision{}, triggerErr
+	if answerAddsTrigger(answered, choice, waits) {
+		triggerErr := insertTrigger(ctx, queries, epic, "answer:"+id, fmt.Sprintf("answer %s to Q%d", id, question), at)
+		if triggerErr != nil {
+			return EpicDecision{}, triggerErr
+		}
 	}
 	owed, err := ownerRecipient(ctx, queries, epic, maker)
 	if err != nil {
 		return EpicDecision{}, err
 	}
 	decision, err := appendDecision(ctx, queries, epic, id, text, question, maker, owed, at)
-	if err != nil {
-		return EpicDecision{}, err
-	}
-	err = answerMetAtBase(ctx, queries, epic, question, choice, decision.Seq, at)
 	if err != nil {
 		return EpicDecision{}, err
 	}
@@ -1010,67 +1065,120 @@ func recordQuestionAnswer(
 	if err != nil {
 		return EpicDecision{}, err
 	}
+	err = carryOutAnswer(ctx, queries, epic, id, answered, choice, maker, at)
+	if err != nil {
+		return EpicDecision{}, err
+	}
+	if waits {
+		err = insertAnswerWait(ctx, queries, epic, id, wait, at)
+		if err != nil {
+			return EpicDecision{}, err
+		}
+	}
 	return decision, nil
 }
 
-// answerMetAtBase carries out choice, answered to the park question with seq question as decision seq, in the caller's
-// write, when the question is the park of an evidence run that judged Requirements holding at base. retry reruns the
-// parked run at its next attempt. drop marks each Requirement the park found met as dropped by the decision, then reruns
-// the run. end sets the phase of epic to met_at_base and leaves the park in place, so the epic stays parked. Any other
-// question, and any other choice, changes nothing here.
-func answerMetAtBase(
+// answeredWait returns the wait that answering answered, the open question, with choice holds the epic to, and whether
+// choice declares one. A choice that declares waits gets the spec its waits read as: the answer's check and max replace
+// the choice's, and each the choice's replaces the default. The spec must be a wait's, a check and a max that are
+// positive with the check no longer than the max, and its conditions must name epics that exist, as
+// refuseWaitConditions gives. A choice that declares none takes no times: an answer that names a check or a max is a
+// RefusalError.
+func answeredWait(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	epic string,
-	question int64,
+	answered sqlcgen.EpicQuestion,
 	choice string,
-	decision int64,
-	at time.Time,
-) error {
-	met, err := queries.GetEpicMetAtBase(ctx, sqlcgen.GetEpicMetAtBaseParams{Epic: epic, Question: question})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	times WaitTimes,
+) (WaitSpec, bool, error) {
+	declared, err := choicesOf(answered.Choices)
 	if err != nil {
-		return fmt.Errorf("read park question %d of epic %s: %w", question, epic, err)
+		return WaitSpec{}, false, fmt.Errorf("choices of question %d on epic %s: %w", answered.Seq, epic, err)
 	}
-	switch choice {
-	case ChoiceRetry:
-		_, err = rerunParkedRun(ctx, queries, epic, met.Path)
-		return err
-	case ChoiceDrop:
-		return dropMetAtBase(ctx, queries, epic, met, decision)
-	case ChoiceEnd:
-		return setEpicPhase(ctx, queries, epic, phaseMetAtBase, at)
-	default:
-		return nil
+	index := slices.IndexFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice })
+	if index < 0 || declared[index].Waits == "" {
+		if times.Check != 0 || times.Max != 0 {
+			return WaitSpec{}, false, RefusalError(fmt.Sprintf(
+				"question %d of epic %s: choice %s holds no wait, so its answer names no check or max",
+				answered.Seq, epic, choice))
+		}
+		return WaitSpec{}, false, nil
 	}
+	spec, refusals := ReadWaitSpec(declared[index].Waits)
+	if len(refusals) != 0 {
+		return WaitSpec{}, false, fmt.Errorf("waits of choice %s of question %d on epic %s: %s",
+			choice, answered.Seq, epic, refusals[0])
+	}
+	if times.Check != 0 {
+		spec.Check = times.Check
+	}
+	if times.Max != 0 {
+		spec.Max = times.Max
+	}
+	if spec.Check <= 0 || spec.Max <= 0 || spec.Check > spec.Max {
+		return WaitSpec{}, false, RefusalError(fmt.Sprintf(
+			"question %d of epic %s: choice %s would hold a wait of check %s and max %s; "+
+				"a check and a max are positive, and the check is no longer than the max",
+			answered.Seq, epic, choice, spec.Check, spec.Max))
+	}
+	return spec, true, refuseWaitConditions(ctx, queries, epic, spec.Until)
 }
 
-// dropMetAtBase marks each Requirement that met names as dropped by the decision with seq decision, then reruns the
-// parked run met names at its next attempt, in the caller's write.
-func dropMetAtBase(
-	ctx context.Context, queries *sqlcgen.Queries, epic string, met sqlcgen.EpicMetAtBase, decision int64,
+// carryOutAnswer carries out choice, answered to the open question answered as decision id, in the caller's write, for the
+// two answers that act beyond the question's own record: a wait-deadline question's choice (answerWaitDeadline), and a choice
+// that declares a release (answerReleases).
+func carryOutAnswer(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic, id string,
+	answered sqlcgen.EpicQuestion,
+	choice string,
+	maker Maker,
+	at time.Time,
 ) error {
-	ids, err := decodeList[string](met.Requirements)
+	if err := answerWaitDeadline(ctx, queries, epic, id, answered, choice, maker, at); err != nil {
+		return err
+	}
+	return answerReleases(ctx, queries, epic, answered, choice, maker, at)
+}
+
+// answerReleases carries out the release that choice declares on answered, when it declares one, in the caller's write:
+// the stopped release of epic resumes as ReleaseEpic resumes it, made by maker (releaseIn). An answer to a choice that
+// declares no release changes nothing here. A choice that declares a release on an epic that is not stopped is a
+// RefusalError, so the answer writes nothing.
+func answerReleases(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	answered sqlcgen.EpicQuestion,
+	choice string,
+	maker Maker,
+	at time.Time,
+) error {
+	declared, err := choicesOf(answered.Choices)
 	if err != nil {
-		return fmt.Errorf("requirements of park question %d of epic %s: %w", met.Question, epic, err)
+		return fmt.Errorf("choices of question %d on epic %s: %w", answered.Seq, epic, err)
 	}
-	for _, id := range ids {
-		if err = queries.DropEpicRequirement(ctx, sqlcgen.DropEpicRequirementParams{
-			Decision: decision, Epic: epic, ID: id,
-		}); err != nil {
-			return fmt.Errorf("drop requirement %s of epic %s: %w", id, epic, err)
-		}
+	index := slices.IndexFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice })
+	if index < 0 || !declared[index].Releases {
+		return nil
 	}
-	_, err = rerunParkedRun(ctx, queries, epic, met.Path)
-	return err
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	if head.Phase != PhaseStopped {
+		return RefusalError(fmt.Sprintf(
+			"question %d of epic %s: choice %s releases the epic, and epic %s is not stopped",
+			answered.Seq, epic, choice, epic))
+	}
+	return releaseIn(ctx, queries, epic, maker, at)
 }
 
 // endParkByAnswer ends the park of epic in the caller's write when answered, the question an answer has just closed, is
-// a park question and epic is not met_at_base. A retry answer first reruns the parked node run that the question names,
-// when it names one, and an answer of any other choice reruns nothing. An epic in met_at_base is left parked, as an end
-// leaves it.
+// a park question. A retry answer first reruns the parked node run that the question names, when it names one, and an
+// answer of any other choice reruns nothing.
 func endParkByAnswer(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, answered sqlcgen.EpicQuestion, choice string,
 ) error {
@@ -1081,13 +1189,6 @@ func endParkByAnswer(
 		if err := rerunParkQuestionRun(ctx, queries, epic, answered.Seq); err != nil {
 			return err
 		}
-	}
-	head, err := epicHead(ctx, queries, epic)
-	if err != nil {
-		return err
-	}
-	if head.Phase == phaseMetAtBase {
-		return nil
 	}
 	return endPark(ctx, queries, epic)
 }
@@ -1190,12 +1291,13 @@ func requireAnswerable(
 	if stored.State != QuestionOpen {
 		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w", question, epic, ErrQuestionClosed)
 	}
-	offered, err := offers(stored, choice)
+	declared, err := choicesOf(stored.Choices)
 	if err != nil {
-		return sqlcgen.EpicQuestion{}, err
+		return sqlcgen.EpicQuestion{}, fmt.Errorf("choices of question %d on epic %s: %w", question, epic, err)
 	}
-	if !offered {
-		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w", question, epic, ErrNoChoice)
+	if !offers(stored, declared, choice) {
+		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w: choices offered are %s",
+			question, epic, ErrNoChoice, offeredText(stored, declared))
 	}
 	if choiceNeedsText(stored, choice) && strings.TrimSpace(text) == "" {
 		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w", question, epic, ErrOtherNeedsText)
@@ -1209,16 +1311,32 @@ func choiceNeedsText(question sqlcgen.EpicQuestion, choice string) bool {
 	return choice == ChoiceOther || (choice == ChoiceCorrect && isGapsQuestion(question))
 }
 
-// offers reports whether question offers choice: other, which every question offers, or one of its declared choices.
-func offers(question sqlcgen.EpicQuestion, choice string) (bool, error) {
+// offers reports whether question, which declares the choices declared, offers choice: other when question offers
+// other, or one of its declared choices.
+func offers(question sqlcgen.EpicQuestion, declared []EpicChoice, choice string) bool {
 	if choice == ChoiceOther {
-		return true, nil
+		return question.OffersOther != 0
 	}
-	declared, err := choicesOf(question.Choices)
-	if err != nil {
-		return false, fmt.Errorf("choices of question %d on epic %s: %w", question.Seq, question.Epic, err)
+	return slices.ContainsFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice })
+}
+
+// noOffer is the text that names the choices of a question that offers none.
+const noOffer = "none"
+
+// offeredText names the choices question offers, for the refusal of an answer it does not offer: the ids of its
+// declared choices in order, then other when it offers other, or noOffer when it offers nothing.
+func offeredText(question sqlcgen.EpicQuestion, declared []EpicChoice) string {
+	ids := make([]string, 0, len(declared)+1)
+	for _, choice := range declared {
+		ids = append(ids, choice.ID)
 	}
-	return slices.ContainsFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice }), nil
+	if question.OffersOther != 0 {
+		ids = append(ids, ChoiceOther)
+	}
+	if len(ids) == 0 {
+		return noOffer
+	}
+	return strings.Join(ids, ", ")
 }
 
 // appendDecision appends text as decision id on epic, answering question (0 for a note), made by maker and owed to the
@@ -1289,6 +1407,7 @@ func epicHeadOf(head sqlcgen.Epic) EpicRow {
 		Summary:      head.Summary,
 		Steerer:      head.Steerer,
 		Host:         head.Host,
+		ReleaseTag:   head.ReleaseTag,
 		Workflow: EpicWorkflow{
 			Name: head.Workflow, Text: head.WorkflowText, SHA256: head.WorkflowSha256,
 		},
@@ -1344,7 +1463,6 @@ func requirementOf(stored sqlcgen.EpicRequirement) (EpicRequirement, error) {
 	}
 	return EpicRequirement{
 		ID: stored.ID, Text: stored.Text, Evidence: stored.Evidence, Kind: stored.Kind, Item: item,
-		DroppedBy: stored.DroppedBy,
 	}, nil
 }
 

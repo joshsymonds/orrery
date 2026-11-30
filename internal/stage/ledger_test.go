@@ -154,18 +154,41 @@ func TestStageLedgerStoresEachDispositionWithItsMaker(t *testing.T) {
 	seedQuestionSession(t, fx)
 	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
 
+	now := stageResearchNow().Unix()
 	adopted := discoveredItem("S1", "R1")
 	adopted.Disposition, adopted.Maker = store.DispositionAdopted, &v1.StageMaker{Kind: store.StageMakerOwnerServe}
+	adopted.Dispositions = []*v1.StageDisposition{{
+		Disposition: store.DispositionAdopted, Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe}, At: now,
+	}}
+	adopted.Disposed = now
 	rejected := discoveredItem("S2", "R2")
 	rejected.Disposition, rejected.Reason = store.DispositionRejected, "outside the owner's words"
 	rejected.Maker = &v1.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: "keep R2 out"}
+	rejected.Dispositions = []*v1.StageDisposition{{
+		Disposition: store.DispositionRejected, Reason: "outside the owner's words",
+		Maker: &v1.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: "keep R2 out"}, At: now,
+	}}
+	rejected.Disposed = now
 	deferred := discoveredItem("S3", "P1")
 	deferred.Disposition, deferred.Boundary = store.DispositionDeferred, "after the v2 release"
 	deferred.Maker = &v1.StageMaker{
 		Kind: store.StageMakerConversation, Reason: "the owner left the call to me", Delegation: "decide the boundary",
 	}
+	deferred.Dispositions = []*v1.StageDisposition{{
+		Disposition: store.DispositionDeferred, Boundary: "after the v2 release",
+		Maker: &v1.StageMaker{
+			Kind: store.StageMakerConversation, Reason: "the owner left the call to me",
+			Delegation: "decide the boundary",
+		},
+		At: now,
+	}}
+	deferred.Disposed = now
 	open := discoveredItem("S4", "D1")
 	open.Maker = &v1.StageMaker{Kind: store.StageMakerOwnerServe}
+	open.Dispositions = []*v1.StageDisposition{{
+		Disposition: store.DispositionOpen, Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe}, At: now,
+	}}
+	open.Disposed = now
 
 	steps := []struct {
 		session string
@@ -352,6 +375,11 @@ func TestStageLedgerReadsClosureWordsAndConcernsFromClosure(t *testing.T) {
 	s3 := discoveredItem("S3", "P1")
 	s3.Disposition, s3.Reason = store.DispositionRejected, "out of scope"
 	s3.Maker = &v1.StageMaker{Kind: store.StageMakerOwnerServe}
+	s3.Dispositions = []*v1.StageDisposition{{
+		Disposition: store.DispositionRejected, Reason: "out of scope",
+		Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe}, At: stageResearchNow().Unix(),
+	}}
+	s3.Disposed = stageResearchNow().Unix()
 	s4 := discoveredItem("S4", "D1")
 	s4.ClosureWord, s4.ClosureNote = "satisfied", "D1 is recorded"
 	c1 := &v1.StageLedgerItem{
@@ -399,6 +427,15 @@ func TestStageLedgerClosesAnOpenItemAsRevisedAfterClosure(t *testing.T) {
 		Kind: store.StageMakerConversation, Reason: "the owner left the call to me",
 		Delegation: "decide the retry bound",
 	}
+	want.Dispositions = []*v1.StageDisposition{{
+		Disposition: store.DispositionRevisedAfterClosure, Reason: reason,
+		Maker: &v1.StageMaker{
+			Kind: store.StageMakerConversation, Reason: "the owner left the call to me",
+			Delegation: "decide the retry bound",
+		},
+		At: stageResearchNow().Unix(),
+	}}
+	want.Disposed = stageResearchNow().Unix()
 	if !proto.Equal(got, want) {
 		t.Fatalf("Dispose S2 = %v, want %v", got, want)
 	}
@@ -432,6 +469,12 @@ func TestStageLedgerClosesAnOpenConcernAsAcceptedAsRisk(t *testing.T) {
 		Id: "C1", Contract: "P1", Origin: "closure", Impact: "the limit now bites the retry path",
 		Disposition: store.DispositionAcceptedAsRisk, Reason: "the retry path tolerates it",
 		Maker: &v1.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: "accept the retry risk"},
+		Dispositions: []*v1.StageDisposition{{
+			Disposition: store.DispositionAcceptedAsRisk, Reason: "the retry path tolerates it",
+			Maker: &v1.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: "accept the retry risk"},
+			At:    stageResearchNow().Unix(),
+		}},
+		Disposed: stageResearchNow().Unix(),
 	}
 	if !proto.Equal(got, want) {
 		t.Fatalf("Dispose C1 = %v, want %v", got, want)

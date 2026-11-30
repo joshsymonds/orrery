@@ -13,9 +13,12 @@ import {
   type WatchConversationResponse,
 } from "./gen/orrery/v1/orrery_pb";
 
+// Followed names the conversation follow streams. host is the host a pane runs on, which every pane call names; a
+// session's is unused, since serve routes a session by its id.
 export interface Followed {
   kind: "pane" | "session";
   id: string;
+  host: string;
 }
 
 // Follow is what follow returns: stop ends the stream, and older asks for the page before the oldest item held.
@@ -73,9 +76,19 @@ function sameMessages<Desc extends DescMessage>(
   );
 }
 
+// FollowOptions are follow's waits and its refusal hook. retryMs is the wait before a stream that ended or failed is
+// asked for again, waited through schedule. onRefused is told the server's reason when it refuses the stream as
+// invalid_argument, which no retry of the same request can change.
+export interface FollowOptions {
+  retryMs?: number;
+  schedule?: Schedule;
+  onRefused?: (reason: string) => void;
+}
+
 // follow streams one row's conversation into onChange and keeps it current. A stream that ends or fails is retried
 // after retryMs, waited through schedule, resuming from the held transcript and seq, so the server answers with only
-// what came after. The returned stop aborts the stream and any pending retry, and nothing reaches onChange after it.
+// what came after. A stream the server refuses as invalid_argument is not retried: onRefused is told why, and follow
+// streams nothing more until it is called again. The returned stop aborts the stream and any pending retry, and nothing reaches onChange after it.
 // The returned older asks for the page before the oldest item held, and prepends it when it answers. Only one page is
 // asked for at a time, and none is asked for once the held conversation has no older items. A page that answers after
 // stop, or after a reset changed the held transcript or oldest, is dropped. A failed_precondition answer means the
@@ -85,8 +98,7 @@ export function follow(
   clients: ReturnType<typeof createClients>,
   row: Followed,
   onChange: (conversation: Conversation) => void,
-  retryMs: number = 1000,
-  schedule: Schedule = timerSchedule,
+  { retryMs = 1000, schedule = timerSchedule, onRefused = () => {} }: FollowOptions = {},
 ): Follow {
   const controller = new AbortController();
   let held: Conversation | null = null;
@@ -106,7 +118,7 @@ export function follow(
     const transcript = held?.transcript ?? "";
     const after = held?.seq ?? 0n;
     if (row.kind === "pane") {
-      return clients.panes.watchConversation({ pane: row.id, transcript, after }, { signal });
+      return clients.panes.watchConversation({ pane: row.id, host: row.host, transcript, after }, { signal });
     }
     return clients.sessions.watchConversation({ id: row.id, after }, { signal });
   };
@@ -129,8 +141,14 @@ export function follow(
             onChange(next);
           }
         }
-      } catch {
-        // A failed stream is retried below, with the held transcript and seq.
+      } catch (error) {
+        // A refused request is refused again however often it is sent, so it is reported and not retried. Any other
+        // failure is retried below, with the held transcript and seq.
+        const failure = ConnectError.from(error);
+        if (!stopped && failure.code === Code.InvalidArgument) {
+          onRefused(failure.rawMessage);
+          return;
+        }
       }
       if (stopped) {
         return;
@@ -153,7 +171,10 @@ export function follow(
     const signal = controller.signal;
     const request: Promise<SessionsOlderResponse | OlderResponse> =
       row.kind === "pane"
-        ? clients.panes.older({ pane: row.id, transcript: asked.transcript, before: asked.oldest }, { signal })
+        ? clients.panes.older(
+            { pane: row.id, host: row.host, transcript: asked.transcript, before: asked.oldest },
+            { signal },
+          )
         : clients.sessions.older({ id: row.id, before: asked.oldest }, { signal });
     request.then(
       (page) => {

@@ -181,6 +181,30 @@ type result struct {
 // run runs the command with args, the arguments after the subcommand, in the repository, against the world's machine.
 func (w *world) run(args ...string) result {
 	w.t.Helper()
+	return w.runWith(context.Background(), hostexec.NewLocal(), args...)
+}
+
+// runWith runs the command as run does, under ctx and with git as the git it runs.
+func (w *world) runWith(ctx context.Context, git gitHost, args ...string) result {
+	w.t.Helper()
+	var stdout, stderr bytes.Buffer
+	s := &step{
+		git:     git,
+		machine: w.machine,
+		repo:    w.repo,
+		home:    filepath.Dir(w.flake),
+		tempDir: w.t.TempDir(),
+		stdout:  &stdout,
+		stderr:  &stderr,
+	}
+	code := s.main(ctx, args)
+	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+// runOnSignals runs a step of kind with params from candidate as Main does, under a context SIGTERM and SIGINT end
+// (mainOnSignals).
+func (w *world) runOnSignals(kind string, params Params, candidate string) result {
+	w.t.Helper()
 	var stdout, stderr bytes.Buffer
 	s := &step{
 		git:     hostexec.NewLocal(),
@@ -191,18 +215,71 @@ func (w *world) run(args ...string) result {
 		stdout:  &stdout,
 		stderr:  &stderr,
 	}
-	code := s.main(context.Background(), args)
+	argv := Argv("orrery", kind, params, candidate, "the change")
+	code := s.mainOnSignals(context.Background(), argv[2:])
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
 // runStep runs a step of kind with params from candidate, with the argv Argv builds for it.
 func (w *world) runStep(kind string, params Params, candidate string) result {
 	w.t.Helper()
+	return w.runStepWith(context.Background(), hostexec.NewLocal(), kind, params, candidate)
+}
+
+// runStepWith runs a step as runStep does, under ctx and with git as the git it runs.
+func (w *world) runStepWith(ctx context.Context, git gitHost, kind string, params Params, candidate string) result {
+	w.t.Helper()
 	argv := Argv("orrery", kind, params, candidate, "the change")
 	if argv[1] != Command {
 		w.t.Fatalf("Argv = %q, want the subcommand %q second", argv, Command)
 	}
-	return w.run(argv[2:]...)
+	return w.runWith(ctx, git, argv[2:]...)
+}
+
+// cancelAfterRefusal is a git that runs each call on the local machine, and cancels its context once the first call
+// whose subcommand is next, after a push that failed, has run. It stands for the step's holder stopping it between two
+// tries, at the point where the step has read origin after a refusal.
+type cancelAfterRefusal struct {
+	next    string
+	cancel  context.CancelFunc
+	refused bool
+	pushes  int
+}
+
+// Git runs call and cancels the context when call is the first next after a failed push.
+func (c *cancelAfterRefusal) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	out, err := hostexec.NewLocal().Git(ctx, call)
+	switch {
+	case call.Args[0] == "push":
+		c.pushes++
+		c.refused = c.refused || err != nil
+	case c.refused && call.Args[0] == c.next:
+		c.cancel()
+	}
+	return out, err
+}
+
+// countingHook writes an executable pre-push hook in the hooks directory of repo that counts its runs in a file, runs
+// body, and returns the file. body reads the hook's ref lines on stdin and sets the hook's exit status.
+func countingHook(t *testing.T, repo, body string) string {
+	t.Helper()
+	count := filepath.Join(t.TempDir(), "pushes")
+	hook := fmt.Sprintf("#!/bin/sh\nn=$(cat %q 2>/dev/null || echo 0)\nn=$((n + 1))\necho $n > %q\n%s", count, count,
+		body)
+	path := filepath.Join(repo, ".git", "hooks", "pre-push")
+	writeFile(t, repo, filepath.Join(".git", "hooks", "pre-push"), hook)
+	makeExecutable(t, path)
+	return count
+}
+
+// hookRuns returns how many times the hook that counts in file ran.
+func hookRuns(t *testing.T, file string) string {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("read the hook's count: %v", err)
+	}
+	return strings.TrimSpace(string(data))
 }
 
 // wantCode fails the test unless res exited with code, and shows its output when it did not.
@@ -241,6 +318,8 @@ type fakeMachine struct {
 	links map[string]string
 	// nix runs `nix ...` in dir, when a test sets it.
 	nix func(dir string, argv []string) error
+	// nixCtx runs `nix ...` in dir under the step's context, in place of nix, when a test sets it.
+	nixCtx func(ctx context.Context, dir string, argv []string) error
 	// update runs a step's run argv in dir, when a test sets it.
 	update func(dir string, argv []string) error
 }
@@ -259,14 +338,16 @@ func newFakeMachine(t *testing.T) *fakeMachine {
 
 // Run records the command and runs it: systemctl show prints a unit's properties, nix and anything else run their
 // handlers, and a command with no handler fails.
-func (m *fakeMachine) Run(_ context.Context, dir string, argv []string, stdout, _ io.Writer) error {
+func (m *fakeMachine) Run(ctx context.Context, dir string, argv []string, stdout, _ io.Writer) error {
 	m.mu.Lock()
 	m.calls = append(m.calls, call{dir: dir, argv: slices.Clone(argv)})
-	nix, update := m.nix, m.update
+	nix, nixCtx, update := m.nix, m.nixCtx, m.update
 	m.mu.Unlock()
 	switch {
 	case len(argv) > 3 && argv[0] == "systemctl" && argv[1] == "--user" && argv[2] == "show":
 		return m.show(argv[len(argv)-1], stdout)
+	case argv[0] == "nix" && nixCtx != nil:
+		return nixCtx(ctx, dir, argv)
 	case argv[0] == "nix" && nix != nil:
 		return nix(dir, argv)
 	case argv[0] != "nix" && argv[0] != "systemctl" && update != nil:

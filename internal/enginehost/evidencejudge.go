@@ -19,6 +19,13 @@ import (
 // evidenceJudgeGate is the name of the agent gate that judges an evidence run's kept output.
 const evidenceJudgeGate = "evidence_judge"
 
+// verdictDone is the status of a judge's return that finished with a result for its assertion.
+const verdictDone = "done"
+
+// judgeNoReason is the reason an undetermined verdict keeps when the judge's return names no evidence, nothing missing,
+// and a done status.
+const judgeNoReason = "the judge named no reason"
+
 // evidenceJudgeLimit is the longest the judge step may run.
 const evidenceJudgeLimit = 20 * time.Minute
 
@@ -141,12 +148,27 @@ func judgeSpecLines(run store.EvidenceRun, task store.EpicTask) []string {
 	return nil
 }
 
+// The lines judgeCaptureLines adds for a capture that answers other briefs too. The heading is followed by one line per other
+// brief, which names its epic and item.
+const (
+	judgeSharedHeading  = "This capture answers other briefs too, not only this run's brief. Each of them is:"
+	judgeSharedExitLine = "The exit status and any output may come from tests or checks that those other briefs name, " +
+		"so they do not on their own show this conclusion."
+	judgeSharedTestsLine          = "Judge this conclusion by what the logs show of the tests and checks it names."
+	judgeSharedExitConclusionLine = "Where a conclusion speaks of the run's exit, read it as the outcome of the part " +
+		"of the command that shows this conclusion, as the logs show it."
+)
+
 // judgeCaptureLines returns the lines a judge prompt of run puts after judgePrompt's when run has the capture capture. They
 // name the capture by its id, its argv as a JSON array, its commit and its runner, which is "local" when it names none, and
 // the step that asked for it by its id and role. They ask the judge to decide whether that command at that commit, run by
-// that runner, could have produced the bytes named above, and to fail the run when the output does not fit that command. It
-// returns an error when the argv cannot be encoded.
-func judgeCaptureLines(run store.EvidenceRun, capture store.Capture) ([]string, error) {
+// that runner, could have produced the bytes named above, and to fail the run when the output does not fit that command.
+// others are the evidence runs of the other briefs the capture answers. When there are any, the lines also say that the
+// capture answers them too and name each one's epic and item, say that the exit and output may come from their tests and
+// checks, tell the judge to judge this conclusion by what the logs show of the tests and checks it names, and say that a
+// conclusion about the run's exit is read as the outcome of the part of the command that shows this conclusion. A capture
+// that answers no other brief gets none of those lines. It returns an error when the argv cannot be encoded.
+func judgeCaptureLines(run store.EvidenceRun, capture store.Capture, others ...store.EvidenceRun) ([]string, error) {
 	argv, err := json.Marshal(capture.Argv)
 	if err != nil {
 		return nil, fmt.Errorf("argv of capture %s of evidence run %s: %w", capture.ID, run.ID, err)
@@ -155,7 +177,7 @@ func judgeCaptureLines(run store.EvidenceRun, capture store.Capture) ([]string, 
 	if runner == "" {
 		runner = localRunnerName
 	}
-	return []string{
+	lines := []string{
 		"Capture: " + capture.ID,
 		"Capture command: " + string(argv),
 		"Capture commit: " + capture.Commit,
@@ -164,7 +186,15 @@ func judgeCaptureLines(run store.EvidenceRun, capture store.Capture) ([]string, 
 		"Asking role: " + capture.Role,
 		"Decide whether that command at that commit, run by that runner, could have produced those bytes. " +
 			"Fail the run when the output does not fit that command.",
-	}, nil
+	}
+	if len(others) == 0 {
+		return lines, nil
+	}
+	lines = append(lines, judgeSharedHeading)
+	for _, other := range others {
+		lines = append(lines, "- epic "+other.Epic+", item "+other.Item)
+	}
+	return append(lines, judgeSharedExitLine, judgeSharedTestsLine, judgeSharedExitConclusionLine), nil
 }
 
 // judgeStart returns the read-only start of the judge step of run at repo. The step runs at run's revision under the
@@ -200,24 +230,81 @@ func judgePurpose(run store.EvidenceRun) string {
 	return fmt.Sprintf("Judge %s's %s evidence at %s", run.Item, run.Phase, place)
 }
 
-// judgeVerdict reads the verdict of a judge step from its row, and the reason it keeps: the judge's reasoning, read from
-// the row's result, which is the return the step kept. A done end holds, with the first result's evidence, trimmed, as its
-// reason; the reason is empty when the return does not read or has no results. A gate_failed end whose kept return's first
-// result fails fails, with the reason judgeFailsReason gives. Any other end gives no verdict, and its reason is the end with
-// the row's reason. The reasoning is kept as the judge wrote it, and is never checked.
+// judgeVerdict reads the verdict of a judge step from its row, and the reason it keeps: the judge's reasoning, read
+// from the row's result, which is the return the step kept. A done end holds, with the first result's evidence,
+// trimmed, as its reason; the reason is empty when the return does not read or has no results. A gate_failed end whose
+// kept return reads is the judge's answer when its first result fails, which fails with the reason judgeFailsReason
+// gives, or when its first result is undetermined or its status is not done, which is undetermined, with the reason
+// judgeUndeterminedReason gives: the judge looked and found the evidence shows neither. Any other end gives no verdict,
+// since the judge gave no answer, and its reason is the end with the row's reason. The reasoning is kept as the judge
+// wrote it, and is never checked.
 func judgeVerdict(row store.StepRow) (verdict, reason string) {
 	if row.End == stepLoopEndDone {
 		return evidence.VerdictHolds, judgeHoldsReason(row.Result)
 	}
 	if row.End == stepLoopEndGateFailed {
-		if ret, ok := judgeReturn(row.Result); ok && ret.Results[0].Result == verdictFails {
-			return evidence.VerdictFails, judgeFailsReason(ret)
+		if ret, ok := judgeReturn(row.Result); ok {
+			switch {
+			case ret.Results[0].Result == verdictFails:
+				return evidence.VerdictFails, judgeFailsReason(ret)
+			case ret.Results[0].Result == evidence.VerdictUndetermined || ret.Status != verdictDone:
+				return evidence.VerdictUndetermined, judgeUndeterminedReason(ret, row.Result)
+			}
 		}
 	}
 	if row.Reason == "" {
 		return "", row.End
 	}
 	return "", row.End + ": " + row.Reason
+}
+
+// judgeMissingKey is the key of the items a judge's return names as missing evidence, which judgeMissing reads apart
+// from the rest of the return.
+const judgeMissingKey = "missing_evidence"
+
+// judgeMissing returns the items result, the return a judge step kept, names under judgeMissingKey, each trimmed, with
+// the empty ones left out. It is nil when the return does not read or names none.
+func judgeMissing(result string) []string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(result), &fields) != nil {
+		return nil
+	}
+	raw, found := fields[judgeMissingKey]
+	if !found {
+		return nil
+	}
+	var items []string
+	if json.Unmarshal(raw, &items) != nil {
+		return nil
+	}
+	missing := make([]string, 0, len(items))
+	for _, item := range items {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			missing = append(missing, trimmed)
+		}
+	}
+	return missing
+}
+
+// judgeUndeterminedReason returns the reason an undetermined verdict keeps for ret, the return a judge step kept as
+// result holds it: the first result's evidence, then `missing evidence: ` and each item the return names as missing
+// (judgeMissing), joined by "; ", then `status <status>` when the status is not done, each trimmed and left out when
+// empty, all joined by "; ". It is judgeNoReason when the return names none of them.
+func judgeUndeterminedReason(ret verdictReturn, result string) string {
+	var parts []string
+	if evidenceText := strings.TrimSpace(ret.Results[0].Evidence); evidenceText != "" {
+		parts = append(parts, evidenceText)
+	}
+	if missing := judgeMissing(result); len(missing) > 0 {
+		parts = append(parts, "missing evidence: "+strings.Join(missing, "; "))
+	}
+	if ret.Status != verdictDone {
+		parts = append(parts, "status "+ret.Status)
+	}
+	if len(parts) == 0 {
+		return judgeNoReason
+	}
+	return strings.Join(parts, "; ")
 }
 
 // judgeReturn reads result, the return a judge step kept, as the verdict reads it. It reports false when result does not

@@ -33,6 +33,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ContractStateChange as Contrac
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractVersion as ContractVersionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractWorking as ContractWorkingProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAcceptRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
@@ -54,15 +55,21 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignChoice as DesignChoicePr
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract as DesignContractProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDecision as DesignDecisionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDelegation as DesignDelegationProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition as DesignDispositionProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft as DesignDraftProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLedgerItem as DesignLedgerItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine as DesignLogLineProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion as DesignQuestionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage as DesignStageProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn as DesignSteelmanReturnProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep as DesignStepProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsContinueRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText as EngineTextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic as EpicProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicAddition as EpicAdditionProto
@@ -278,11 +285,14 @@ data class Pane(
     val unreachable: Boolean = false,
     /** The conversation's stored summary of what it is about and where it stands, at most two lines; "" when it has none. */
     val conversationSummary: String = "",
+    /** The row's context figure, read from its transcript; null when none was read, or from an older server. */
+    val context: ConversationContext? = null,
 )
 
 /**
  * One tracked session's marks from Sessions.List: its [id], whether the owner archived it, whether its conversation ended
- * and when, when the conversation [started], 0 when unknown, and its stored [conversationSummary], "" when it has none.
+ * and when, when the conversation [started], 0 when unknown, its stored [conversationSummary], "" when it has none, and
+ * its row's [context] figure, null when none was read.
  */
 data class SessionMark(
     val id: String,
@@ -291,6 +301,7 @@ data class SessionMark(
     val endedAt: Long,
     val started: Long,
     val conversationSummary: String,
+    val context: ConversationContext? = null,
 )
 
 data class PaneTool(val id: String, val name: String, val input: String, val start: Long)
@@ -348,6 +359,11 @@ data class ConversationItem(
     val designWhat: String = "",
     /** The ids a `design` item's stage record touched; empty on other kinds or when the item carries none. */
     val designIds: List<String> = emptyList(),
+    /**
+     * The tool use id of the sub-agent call a `tool` or `result` item belongs to; "" for the conversation's own lines, or
+     * from an older server.
+     */
+    val parent: String = "",
 )
 
 /**
@@ -372,13 +388,14 @@ data class QueuedItem(val promptId: String, val text: String, val state: String,
 /** A caller event held for a headless session, with what it [waits] on: speak, request or free. */
 data class PendingItem(val id: String, val kind: String, val waits: String)
 
-/** The pane's context usage: [tokens] in use out of a [window] of tokens. */
+/** A conversation's context usage: [tokens] in use out of a [window] of tokens. */
 data class ConversationContext(val tokens: Long, val window: Long)
 
 /**
- * A background task a headless session reported. [type] is "agent" or "shell"; [status] is "running", "done", "failed"
- * or "stopped". [activity] is its latest activity, [subagentType] the sub-agent an agent task runs, and [started] and
- * [ended] are unix seconds, [ended] 0 while it runs.
+ * A background task a conversation reported: a headless session from its events, a pane from its transcript. [type] is
+ * "agent", "shell", or "step" for a step of one of its designs' stages; [status] is "running", "done", "failed" or
+ * "stopped". [activity] is its latest activity, [subagentType] the sub-agent an agent task runs, and [started] and [ended]
+ * are unix seconds, [ended] 0 while it runs. [design] is the id of the design a step runs for, "" for any other task.
  */
 data class BackgroundTask(
     val id: String,
@@ -390,13 +407,14 @@ data class BackgroundTask(
     val activity: String = "",
     val started: Long = 0L,
     val ended: Long = 0L,
+    val design: String = "",
 )
 
 /**
  * [goal] is the pane's active Claude Code goal, or "" when there is none. [waiting] is the
  * queued messages, oldest first, or empty when there are none. [context] is the pane's
  * context usage, or null when the server predates it. [background] is the background tasks
- * a headless session reported, or empty when there are none.
+ * the conversation reported, a headless session's or a pane's, or empty when there are none.
  */
 data class Conversation(
     val origin: String,
@@ -412,8 +430,8 @@ data class Conversation(
  * [context] and [pane] are null when the state did not. [request] is the open request of a headless session, and
  * null when none is open or the stream is a pane's. [interrupting] is true while the owner's interrupt is recorded and
  * the session still works, and [interruptingSince] and [turnSince] are unix seconds, 0 when unknown. [pending] are the
- * caller events held for the session, oldest first. [background] is the background tasks of a headless session, and
- * empty when none are reported or the stream is a pane's.
+ * caller events held for the session, oldest first. [background] is the background tasks the conversation reported, a
+ * headless session's from its events and a pane's from its transcript, and empty when none are reported.
  */
 data class ConversationState(
     val origin: String,
@@ -502,11 +520,20 @@ data class PoolMember(val name: String, val state: String, val holder: Holder?, 
 /** One request waiting for a pool, at [position] in line. */
 data class Waiter(val position: Int, val project: String, val command: List<String>, val count: Int, val since: Long)
 
-/** A pool in use: its [cap], its [members], and the requests [waiters] for it in queue order. */
-data class Pool(val name: String, val cap: Int, val members: List<PoolMember>, val waiters: List<Waiter>)
+/**
+ * A pool in use on [host]: its [cap], its [members], and the requests [waiters] for it in queue order. The pools of two
+ * hosts are two pools, each with its own members, even when they share a name and member names.
+ */
+data class Pool(
+    val name: String,
+    val host: String,
+    val cap: Int,
+    val members: List<PoolMember>,
+    val waiters: List<Waiter>,
+)
 
-/** An owner hold on [member], placed at [since]. */
-data class Hold(val member: String, val since: Long)
+/** An owner hold on [member] of [host]'s pools, placed at [since]. */
+data class Hold(val member: String, val host: String, val since: Long)
 
 /** The pools in use, and every owner hold, including holds on members of no pool in use. */
 data class PoolsView(val pools: List<Pool>, val holds: List<Hold>)
@@ -638,6 +665,8 @@ data class StepRow(
  * repository path. [paused] and [pauseSource] say whether, and why, the epic is paused. [parked] is why the epic is
  * parked, empty when it is not. [openQuestions] counts the questions still open. [host] is the orrery name of the host
  * the epic lives on, empty when none. [created] is when the epic was created, in unix seconds; 0 when unknown.
+ * [releaseTag] is the tag the epic's release tag step names, as stored, whether it pushed it or found it already holding
+ * the candidate; empty until such a step passed.
  */
 data class EpicRow(
     val id: String,
@@ -659,20 +688,22 @@ data class EpicRow(
     val openQuestions: Int = 0,
     val host: String = "",
     val created: Long = 0L,
+    val releaseTag: String = "",
 )
 
 /**
- * One notice in the notice history, from List. [pane], [session], [epic], [limit] and [alert] are the notice's key: exactly
- * one is set. [account] names the account of a limit question, empty for any other notice. [blockKind] and [blockRef] name
- * the block of the epic's page the notice opens on, empty when it opens the epic view. [time] is when the router delivered
- * the notice, in unix seconds; [read] is whether the owner has read it. [host] is the host the key's pane or session is
- * on, empty for the controller's own.
+ * One notice in the notice history, from List. [pane], [session], [epic], [alert] and [account] are the notice's key:
+ * exactly one is set, or else [design] with exactly one of its parts, [designEpic], [designContract], [designQuestion]
+ * (Q<n>) and [designStep], which names what of the design the notice is about. [account] names the account of a limit
+ * question, empty for any other notice. [blockKind] and [blockRef] name the block of the epic's page the notice opens
+ * on, empty when it opens the epic view. [time] is when the router delivered the notice, in unix seconds; [read] is
+ * whether the owner has read it. [host] is the host the key's pane or session is on, empty for the controller's own.
+ * [message] is the seq of the event in the design's working conversation that asks, 0 when none.
  */
 data class NoticeRow(
     val pane: String,
     val session: String,
     val epic: String,
-    val limit: String,
     val alert: String,
     val state: String,
     val title: String,
@@ -683,6 +714,12 @@ data class NoticeRow(
     val read: Boolean,
     val host: String = "",
     val account: String = "",
+    val design: String = "",
+    val designEpic: String = "",
+    val designContract: String = "",
+    val designQuestion: String = "",
+    val designStep: String = "",
+    val message: Long = 0L,
 )
 
 /**
@@ -704,9 +741,16 @@ data class ContractRow(
 )
 
 /**
+ * One contract a design's contract starts [after], with the [reason] it starts after it, "" when none was given. The after
+ * chip of the contract's line draws the reason as its tip (O.afterChips in design.js).
+ */
+data class DesignStartAfterRow(val after: String, val reason: String = "")
+
+/**
  * One contract of a design, as Designs.List serves it: its [position] in the design's start order, counted from 1,
  * the ids of the contracts it starts [after], and the [epic] made from it with that epic's [epicPhase], both "" when
- * none has been made.
+ * none has been made. [startsAfter] holds the same contracts as [after], each with the reason it starts after it, and is
+ * empty for a contract ordered with none.
  */
 data class DesignContractRow(
     val id: String,
@@ -717,12 +761,16 @@ data class DesignContractRow(
     val after: List<String>,
     val epic: String,
     val epicPhase: String,
+    val startsAfter: List<DesignStartAfterRow> = emptyList(),
 )
 
 /**
  * One design as Designs.List serves it: its [conversation] that works it, its [created] time in unix seconds, its
  * [state] phrase, and its [contracts] in the order served. [ofOne] is true for a design of one: the contract that reads
- * as it was proposed with no design.
+ * as it was proposed with no design. [idea] is what was asked, as the Director wrote it, empty for a design created
+ * before the idea was recorded and for a design of one; [ideaMessages] are the unix seconds of the owner's messages it
+ * came from, [ideaWriter] the session that wrote it and [ideaTime] when it was written. [drafts] are the contracts its
+ * stage is writing and has not yet proposed, apart from [contracts], by when each was first written.
  */
 data class DesignRow(
     val id: String,
@@ -732,6 +780,25 @@ data class DesignRow(
     val ofOne: Boolean,
     val state: String,
     val contracts: List<DesignContractRow>,
+    val idea: String = "",
+    val ideaMessages: List<Long> = emptyList(),
+    val ideaWriter: String = "",
+    val ideaTime: Long = 0L,
+    val drafts: List<DesignDraftRow> = emptyList(),
+)
+
+/**
+ * A contract a design's stage is writing and has not yet proposed, as Designs.List serves it in the design's drafts: its
+ * [id], [title], the [repository] it changes and its level of [care], empty until it is rated. [created] is when it was
+ * first written and [updated] when it was last written, in unix seconds.
+ */
+data class DesignDraftRow(
+    val id: String,
+    val title: String = "",
+    val repository: String = "",
+    val care: String = "",
+    val created: Long = 0L,
+    val updated: Long = 0L,
 )
 
 /** One decision a contract's version asks the owner to answer. [answer] is "" while the decision is open. */
@@ -748,7 +815,8 @@ data class ContractDecisionRow(
 /**
  * One stored version of a contract: its [contract] body, [requirements] and [decisions], the [words] and [writer] it
  * came with, and when it was stored in unix seconds. [changedRows] are the ids whose text differs from the version
- * before, and [changedSections] the section names whose values do; both are empty for version 1.
+ * before, and [changedSections] the section names whose values do; both are empty for version 1. [readBy] are the ids of
+ * the steelman steps that read the version before it was proposed, empty when none did.
  */
 data class ContractVersionRow(
     val version: Long,
@@ -760,6 +828,7 @@ data class ContractVersionRow(
     val time: Long,
     val changedRows: List<String>,
     val changedSections: List<String>,
+    val readBy: List<String> = emptyList(),
 )
 
 /**
@@ -796,7 +865,8 @@ sealed interface ContractCallResult {
 /**
  * One requirement of an orreryd epic's contract: [kind] is "check" or "review". [conclusion] is what its evidence is
  * judged against, and [runs] are its evidence runs, oldest first. [state] is proven, failed, held, in_flight or
- * not_reached.
+ * not_reached. [capture] is the command its evidence item runs, its program first, and [tests] the test files the item
+ * names; both are empty when the item names none.
  */
 data class EpicRequirementRow(
     val id: String,
@@ -806,6 +876,8 @@ data class EpicRequirementRow(
     val conclusion: String = "",
     val runs: List<EvidenceRunRow> = emptyList(),
     val state: String = "",
+    val capture: List<String> = emptyList(),
+    val tests: List<String> = emptyList(),
 )
 
 /**
@@ -961,7 +1033,8 @@ data class EpicQuestionChoiceRow(val id: String, val does: String)
  * [escalationReason] is why it was escalated, [escalationBy] who escalated it (owner, conversation or orreryd) and
  * [escalationSession] the session that did when a conversation did. Those three are "" while it is not escalated.
  * [steererHeld] is whether the epic's steerer answers the question, so the owner is not asked: a steering session
- * hears the epic and the question is not escalated.
+ * hears the epic and the question is not escalated. [offersOther] is whether the owner may answer with words of their own
+ * rather than a declared choice.
  */
 data class EpicQuestionRow(
     val id: String,
@@ -976,16 +1049,23 @@ data class EpicQuestionRow(
     val escalationBy: String = "",
     val escalationSession: String = "",
     val steererHeld: Boolean = false,
+    val offersOther: Boolean = false,
 )
 
-/** One failure an orreryd epic's contract guards against, with its [rating] and what the epic does about it. */
-data class EpicFailureRow(val id: String, val text: String, val rating: String, val response: String)
+/**
+ * One failure an orreryd epic's contract guards against, with its [rating] and what the epic does about it: its [verb]
+ * (prevent, reduce, recover or accept, "" when the contract names none) and the rest of its [response].
+ */
+data class EpicFailureRow(val id: String, val text: String, val rating: String, val response: String, val verb: String = "")
 
 /** One thing an orreryd epic's contract adds that the owner did not ask for. */
 data class EpicAdditionRow(val location: String, val what: String, val why: String, val cost: String)
 
-/** One assumption an orreryd epic's contract makes, with what changes if it is wrong. */
-data class EpicPremiseRow(val id: String, val text: String, val ifWrong: String)
+/**
+ * One assumption an orreryd epic's contract makes, with what changes if it is wrong, and whether what the owner asked for
+ * [survives] it being wrong: true when it does, false when it cannot, null when the contract does not say.
+ */
+data class EpicPremiseRow(val id: String, val text: String, val ifWrong: String, val survives: Boolean? = null)
 
 /** One approach an orreryd epic's contract considered and did not choose. */
 data class EpicAlternativeRow(val alternative: String, val whyNot: String, val reconsider: String)
@@ -1259,6 +1339,7 @@ class OrreryClient(
                 endedAt = it.endedAt,
                 started = it.started,
                 conversationSummary = it.conversationSummary,
+                context = if (it.hasContextFigure()) it.contextFigure.toConversationContext() else null,
             )
         }
     }
@@ -1302,16 +1383,18 @@ class OrreryClient(
     }
 
     /**
-     * Answers question [question] of [design] with [answer], or with the question's recommendation when [accept] is set.
-     * A refused answer answers [DesignAnswerResult.Refused] with the server's reason. A landed one answers
-     * [DesignAnswerResult.Done] with the question as the design's stage holds it after the answer, read back with [design].
+     * Answers question [question] of [design] with [answer], or with the question's recommendation when [accept] is set,
+     * given at [place]: "design", "contract" or "phone", or "" when the place is not said. A refused answer answers
+     * [DesignAnswerResult.Refused] with the server's reason. A landed one answers [DesignAnswerResult.Done] with the
+     * question as the design's stage holds it after the answer, read back with [design].
      */
-    fun answerDesignQuestion(design: String, question: Long, answer: String, accept: Boolean): DesignAnswerResult {
+    fun answerDesignQuestion(design: String, question: Long, answer: String, accept: Boolean, place: String = ""): DesignAnswerResult {
         val request = DesignsAnswerRequest.newBuilder()
             .setDesign(design)
             .setQuestion(question)
             .setAnswer(answer)
             .setAccept(accept)
+            .setPlace(place)
             .build()
         try {
             call(write = true) { standard.designs.answer(request, CLIENT_HEADERS) }
@@ -1324,8 +1407,69 @@ class OrreryClient(
         return DesignAnswerResult.Done(answered)
     }
 
-    fun conversation(paneId: String): Conversation? {
-        val request = ConversationRequest.newBuilder().setPane(paneId).setLimit(50).build()
+    /**
+     * Says [words] in the thread of the open question [question] of [design], at [place] ("design", "contract" or
+     * "phone"), as Designs.Say does: the words are not an answer, so the question stays open, and the design's working
+     * conversation is told. A refused say, such as one on a settled question, answers [DesignSayResult.Refused] with the
+     * server's reason; a landed one answers [DesignSayResult.Done] with the thread's line as the server stored it.
+     */
+    fun sayInDesignQuestion(design: String, question: Long, words: String, place: String): DesignSayResult {
+        val request = DesignsSayRequest.newBuilder()
+            .setDesign(design)
+            .setQuestion(question)
+            .setWords(words)
+            .setPlace(place)
+            .build()
+        val response = try {
+            call(write = true) { standard.designs.say(request, CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in DESIGN_REFUSED) return DesignSayResult.Refused(e.message.orEmpty())
+            throw e
+        }
+        return DesignSayResult.Done(response.line.toDesignLogRow())
+    }
+
+    /**
+     * Gives the owner's [disposition] of the ledger item [item] of [design] from the page, as Designs.Dispose does: adopted,
+     * rejected with its [reason], or deferred to its [boundary] before the ledger freezes; revised_after_closure or
+     * accepted_as_risk with its [reason] after it. The server records it as the owner's through serve and tells the design's
+     * working conversation. A refused disposition, such as one a freeze rule does not take, answers
+     * [DesignDisposeResult.Refused] with the server's reason; a landed one answers [DesignDisposeResult.Done] with the item.
+     */
+    fun disposeDesignFinding(design: String, item: String, disposition: String, reason: String, boundary: String): DesignDisposeResult {
+        val request = DesignsDisposeRequest.newBuilder()
+            .setDesign(design)
+            .setItem(item)
+            .setDisposition(disposition)
+            .setReason(reason)
+            .setBoundary(boundary)
+            .build()
+        val response = try {
+            call(write = true) { standard.designs.dispose(request, CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in DESIGN_REFUSED) return DesignDisposeResult.Refused(e.message.orEmpty())
+            throw e
+        }
+        return DesignDisposeResult.Done(response.item.toDesignLedgerItemRow())
+    }
+
+    /**
+     * Continues the design [id], whose conversation has ended, in a new conversation that starts with the design and its
+     * log (Designs.Continue). The answer names the session that continues it. A refused continue answers
+     * [SteerResult.Refused] with the server's reason.
+     */
+    fun continueDesign(id: String): SteerResult {
+        val request = DesignsContinueRequest.newBuilder().setId(id).build()
+        return try {
+            SteerResult.Steered(call(write = true) { standard.designs.`continue`(request, CLIENT_HEADERS) }.session)
+        } catch (e: OrreryCallException) {
+            if (e.code in DESIGN_REFUSED) SteerResult.Refused(e.message.orEmpty()) else throw e
+        }
+    }
+
+    /** The conversation of the pane [paneId] on [host], the host every pane call names; null when it has none. */
+    fun conversation(paneId: String, host: String): Conversation? {
+        val request = ConversationRequest.newBuilder().setPane(paneId).setHost(host).setLimit(50).build()
         val response = notFoundAsNull { call(write = false) { standard.panes.conversation(request, CLIENT_HEADERS) } }
             ?: return null
         return Conversation(
@@ -1338,19 +1482,21 @@ class OrreryClient(
     }
 
     /**
-     * Opens the conversation stream of [paneId] after the seq [after] of [transcript], and hands each delta to
+     * Opens the conversation stream of [paneId] on [host] after the seq [after] of [transcript], and hands each delta to
      * [onDelta] in order. Returns when the server ends the stream without error. A Connect error end throws
      * [OrreryCallException]; a transport failure throws its IOException, and so does a stream with no message for
      * [streamReadTimeoutMillis]. Cancelling the caller closes the connection.
      */
     suspend fun watchConversation(
         paneId: String,
+        host: String,
         transcript: String,
         after: Long,
         onDelta: suspend (ConversationDelta) -> Unit,
     ) {
         val request = WatchConversationRequest.newBuilder()
             .setPane(paneId)
+            .setHost(host)
             .setLimit(50)
             .setTranscript(transcript)
             .setAfter(after)
@@ -1526,6 +1672,21 @@ class OrreryClient(
     }
 
     /**
+     * Answers the open decision [decision] of the contract [id] with [answer], or with the decision's recommendation when
+     * [accept] is set, as the owner through Contracts.Answer. The answer is the contract as it stands after it. A refused
+     * answer, such as one to a decision already answered, answers [ContractCallResult.Refused] with the server's reason.
+     */
+    fun answerContractDecision(id: String, decision: String, answer: String, accept: Boolean): ContractCallResult {
+        val request = ContractsAnswerRequest.newBuilder()
+            .setId(id)
+            .setDecision(decision)
+            .setAnswer(if (accept) "" else answer)
+            .setAccept(accept)
+            .build()
+        return contractCall { call(write = true) { standard.contracts.answer(request, CLIENT_HEADERS) }.contract }
+    }
+
+    /**
      * Keeps the addition [addition] of the contract [id] with [words]. [addition] is the addition's id, A and its 1-based
      * position among the contract's additions. A refused keep answers [ContractCallResult.Refused].
      */
@@ -1589,15 +1750,15 @@ class OrreryClient(
         )
     }
 
-    /** Holds [member] so no grant takes it. A write, so it is never retried. */
-    fun holdMember(member: String) {
-        val request = PoolsHoldRequest.newBuilder().setMember(member).build()
+    /** Holds [member] of [host]'s pools so no grant takes it. A write, so it is never retried. */
+    fun holdMember(host: String, member: String) {
+        val request = PoolsHoldRequest.newBuilder().setMember(member).setHost(host).build()
         call(write = true) { standard.pools.hold(request, CLIENT_HEADERS) }
     }
 
-    /** Frees the held [member]. A write, so it is never retried. */
-    fun freeMember(member: String) {
-        val request = PoolsFreeRequest.newBuilder().setMember(member).build()
+    /** Frees the held [member] of [host]'s pools. A write, so it is never retried. */
+    fun freeMember(host: String, member: String) {
+        val request = PoolsFreeRequest.newBuilder().setMember(member).setHost(host).build()
         call(write = true) { standard.pools.free(request, CLIENT_HEADERS) }
     }
 
@@ -1691,8 +1852,8 @@ class OrreryClient(
         }
     }
 
-    fun sendText(paneId: String, text: String) {
-        val request = textRequest(paneId, text)
+    fun sendText(paneId: String, host: String, text: String) {
+        val request = textRequest(paneId, host, text)
         call(write = true) { standard.panes.sendText(request, CLIENT_HEADERS) }
     }
 
@@ -1701,14 +1862,15 @@ class OrreryClient(
      * Throws [OrreryCallException] for an error answer, [NoAnswerException] when the request was
      * written and no answer came, and the transport's [IOException] when it never reached the server.
      */
-    fun sendComposed(paneId: String, text: String) {
-        val request = textRequest(paneId, text)
+    fun sendComposed(paneId: String, host: String, text: String) {
+        val request = textRequest(paneId, host, text)
         call(write = true) { compose.panes.sendText(request, CLIENT_HEADERS) }
     }
 
-    fun sendKeys(paneId: String, keys: List<String>, expectQuestion: String?): KeysResult {
+    fun sendKeys(paneId: String, host: String, keys: List<String>, expectQuestion: String?): KeysResult {
         val request = SendKeysRequest.newBuilder()
             .setPane(paneId)
+            .setHost(host)
             .addAllKeys(keys)
             .also { builder -> if (expectQuestion != null) builder.setExpectQuestion(expectQuestion) }
             .build()
@@ -1729,9 +1891,9 @@ class OrreryClient(
         }
     }
 
-    /** Reports the pane read through [readUpTo], unix seconds. */
-    fun markSeen(paneId: String, readUpTo: Long) {
-        val request = MarkSeenRequest.newBuilder().setPane(paneId).setReadUpTo(readUpTo).build()
+    /** Reports the pane [paneId] on [host] read through [readUpTo], unix seconds. */
+    fun markSeen(paneId: String, host: String, readUpTo: Long) {
+        val request = MarkSeenRequest.newBuilder().setPane(paneId).setHost(host).setReadUpTo(readUpTo).build()
         call(write = true) { standard.panes.markSeen(request, CLIENT_HEADERS) }
     }
 
@@ -1762,13 +1924,22 @@ class OrreryClient(
 
     /**
      * Takes the open question named here off the owner's list until [bringBack]. [kind] is "pane" for a tmux pane, with
-     * [questionHash] its question hash and [changed] when it started waiting; "headless" for a headless session, with
-     * [requestId] its open request. A refused not-now answers [StepCallResult.Refused].
+     * [host] the host it runs on, [questionHash] its question hash and [changed] when it started waiting; "headless" for
+     * a headless session, with [requestId] its open request and an empty [host]. A refused not-now answers
+     * [StepCallResult.Refused].
      */
-    fun notNow(kind: String, id: String, requestId: String, questionHash: String, changed: Long): StepCallResult {
+    fun notNow(
+        kind: String,
+        id: String,
+        host: String,
+        requestId: String,
+        questionHash: String,
+        changed: Long,
+    ): StepCallResult {
         val request = NotNowRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .setChanged(changed)
@@ -1780,10 +1951,18 @@ class OrreryClient(
      * Puts back the question [notNow] took off the owner's list, named the same way. A refused bring-back answers
      * [StepCallResult.Refused].
      */
-    fun bringBack(kind: String, id: String, requestId: String, questionHash: String, changed: Long): StepCallResult {
+    fun bringBack(
+        kind: String,
+        id: String,
+        host: String,
+        requestId: String,
+        questionHash: String,
+        changed: Long,
+    ): StepCallResult {
         val request = BringBackRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .setChanged(changed)
@@ -1795,10 +1974,11 @@ class OrreryClient(
      * Denies the open question named here and ends its turn, named as [notNow] names it, but with no changed time. A
      * refused decline answers [StepCallResult.Refused].
      */
-    fun decline(kind: String, id: String, requestId: String, questionHash: String): StepCallResult {
+    fun decline(kind: String, id: String, host: String, requestId: String, questionHash: String): StepCallResult {
         val request = DeclineRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .build()
@@ -1820,9 +2000,12 @@ class OrreryClient(
         return call(write = true) { standard.control.withdraw(request, CLIENT_HEADERS) }.textsList.toList()
     }
 
-    /** Takes back the messages Claude Code's queue holds for the pane [paneId]. Returns the text the server answers. */
-    fun pullQueued(paneId: String): String {
-        val request = PullQueuedRequest.newBuilder().setPane(paneId).build()
+    /**
+     * Takes back the messages Claude Code's queue holds for the pane [paneId] on [host]. Returns the text the server
+     * answers.
+     */
+    fun pullQueued(paneId: String, host: String): String {
+        val request = PullQueuedRequest.newBuilder().setPane(paneId).setHost(host).build()
         return call(write = true) { standard.panes.pullQueued(request, CLIENT_HEADERS) }.text
     }
 
@@ -1872,10 +2055,14 @@ class OrreryClient(
                 .setPane(row.pane)
                 .setSession(row.session)
                 .setEpic(row.epic)
-                .setLimit(row.limit)
                 .setAlert(row.alert)
                 .setHost(row.host)
                 .setAccount(row.account)
+                .setDesign(row.design)
+                .setDesignEpic(row.designEpic)
+                .setDesignContract(row.designContract)
+                .setDesignQuestion(row.designQuestion)
+                .setDesignStep(row.designStep)
                 .build(),
         )
     }
@@ -2049,15 +2236,14 @@ class OrreryClient(
         call(write = true) { standard.push.unregister(request, CLIENT_HEADERS) }
     }
 
-    private fun textRequest(paneId: String, text: String): SendTextRequest =
-        SendTextRequest.newBuilder().setPane(paneId).setText(text).build()
+    private fun textRequest(paneId: String, host: String, text: String): SendTextRequest =
+        SendTextRequest.newBuilder().setPane(paneId).setHost(host).setText(text).build()
 
     private fun ListedNoticeProto.toNoticeRow(): NoticeRow =
         NoticeRow(
             pane = key.pane,
             session = key.session,
             epic = key.epic,
-            limit = key.limit,
             alert = key.alert,
             host = key.host,
             account = key.account,
@@ -2068,6 +2254,12 @@ class OrreryClient(
             blockRef = block.ref,
             time = time,
             read = read,
+            design = key.design,
+            designEpic = key.designEpic,
+            designContract = key.designContract,
+            designQuestion = key.designQuestion,
+            designStep = key.designStep,
+            message = message,
         )
 
     private fun EpicProto.toEpicRow(): EpicRow =
@@ -2091,6 +2283,7 @@ class OrreryClient(
             openQuestions = openQuestions,
             host = host,
             created = created,
+            releaseTag = releaseTag,
         )
 
     private fun ContractProto.toContractRow(): ContractRow =
@@ -2116,7 +2309,15 @@ class OrreryClient(
             ofOne = ofOne,
             state = state,
             contracts = contractsList.map { it.toDesignContractRow() },
+            idea = idea,
+            ideaMessages = ideaMessagesList.toList(),
+            ideaWriter = ideaWriter,
+            ideaTime = ideaTime,
+            drafts = draftsList.map { it.toDesignDraftRow() },
         )
+
+    private fun DesignDraftProto.toDesignDraftRow(): DesignDraftRow =
+        DesignDraftRow(id = id, title = title, repository = repository, care = care, created = created, updated = updated)
 
     private fun DesignContractProto.toDesignContractRow(): DesignContractRow =
         DesignContractRow(
@@ -2128,6 +2329,7 @@ class OrreryClient(
             after = afterList.toList(),
             epic = epic,
             epicPhase = epicPhase,
+            startsAfter = startsAfterList.map { DesignStartAfterRow(after = it.after, reason = it.reason) },
         )
 
     private fun ContractVersionProto.toContractVersionRow(): ContractVersionRow =
@@ -2141,6 +2343,7 @@ class OrreryClient(
             time = time,
             changedRows = changedRowsList.toList(),
             changedSections = changedSectionsList.toList(),
+            readBy = readByList.toList(),
         )
 
     private fun ContractDecisionProto.toContractDecisionRow(): ContractDecisionRow =
@@ -2200,10 +2403,11 @@ class OrreryClient(
             what = what,
             ids = idsList.toList(),
             words = words,
+            place = place,
         )
 
     private fun DesignDecisionProto.toDesignDecisionRow(): DesignDecisionRow =
-        DesignDecisionRow(kind = kind, ref = ref, text = text, reason = reason, time = time)
+        DesignDecisionRow(kind = kind, ref = ref, text = text, reason = reason, time = time, contract = contract)
 
     private fun DesignDelegationProto.toDesignDelegationRow(): DesignDelegationRow =
         DesignDelegationRow(
@@ -2236,6 +2440,44 @@ class OrreryClient(
             report = report,
             verdict = verdict,
             counted = counted,
+            ended = ended,
+            reason = reason,
+            reads = readsList.map { DesignStepReadRow(contract = it.contract, version = it.version) },
+            steelman = if (hasSteelman()) steelman.toDesignSteelmanReturnRow() else null,
+        )
+
+    private fun DesignSteelmanReturnProto.toDesignSteelmanReturnRow(): DesignSteelmanReturnRow =
+        DesignSteelmanReturnRow(
+            status = status,
+            pass = pass,
+            verdict = verdict,
+            strongestCase = strongestCase,
+            strongestAlternative = strongestAlternative,
+            evidenceAndCoverage = evidenceAndCoverage,
+            notInspected = notInspected,
+            asksFor = asksFor,
+            blockedOn = blockedOn,
+            findings = findingsList.map {
+                DesignSteelmanFindingRow(
+                    id = it.id,
+                    contract = it.contract,
+                    impact = it.impact,
+                    evidence = it.evidence,
+                    change = it.change,
+                    affects = it.affectsList.map { ref -> DesignRowRefRow(contract = ref.contract, row = ref.row) },
+                )
+            },
+            ledger = ledgerList.map { DesignSteelmanWordRow(id = it.id, word = it.word, note = it.note) },
+            concerns = concernsList.map {
+                DesignSteelmanConcernRow(
+                    id = it.id,
+                    contract = it.contract,
+                    text = it.text,
+                    evidence = it.evidence,
+                    change = it.change,
+                    affects = it.affectsList.map { ref -> DesignRowRefRow(contract = ref.contract, row = ref.row) },
+                )
+            },
         )
 
     private fun DesignQuestionProto.toDesignQuestionRow(designId: String): DesignQuestionRow =
@@ -2251,6 +2493,10 @@ class OrreryClient(
             accepted = accepted,
             maker = if (hasMaker()) maker.toRecordMakerRow() else null,
             answered = answered,
+            choices = choicesList.map { DesignOptionRow(label = it.label, description = it.description) },
+            reason = reason,
+            concerns = concernsList.map { DesignRowRefRow(contract = it.contract, row = it.row) },
+            place = place,
         )
 
     private fun DesignLedgerItemProto.toDesignLedgerItemRow(): DesignLedgerItemRow =
@@ -2267,6 +2513,21 @@ class OrreryClient(
             maker = if (hasMaker()) maker.toRecordMakerRow() else null,
             closureWord = closureWord,
             closureNote = closureNote,
+            affects = affectsList.map { DesignRowRefRow(contract = it.contract, row = it.row) },
+            question = question,
+            dispositions = dispositionsList.map { it.toDesignDispositionRow() },
+            revised = revised,
+            disposed = disposed,
+        )
+
+    private fun DesignDispositionProto.toDesignDispositionRow(): DesignDispositionRow =
+        DesignDispositionRow(
+            disposition = disposition,
+            reason = reason,
+            boundary = boundary,
+            revised = revised,
+            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
+            time = time,
         )
 
     private fun ContractsGetResponse.toContractStageRow(): ContractStageRow =
@@ -2336,6 +2597,8 @@ class OrreryClient(
             conclusion = conclusion,
             runs = runsList.map { it.toEvidenceRunRow() },
             state = state,
+            capture = captureList.toList(),
+            tests = testsList.toList(),
         )
 
     private fun EvidenceRunProto.toEvidenceRunRow(): EvidenceRunRow =
@@ -2502,6 +2765,7 @@ class OrreryClient(
             escalationBy = escalationBy,
             escalationSession = escalationSession,
             steererHeld = steererHeld,
+            offersOther = offersOther,
         )
 
     private fun EpicContractProto.toEpicContractRow(): EpicContractRow =
@@ -2524,13 +2788,13 @@ class OrreryClient(
         )
 
     private fun EpicFailureProto.toEpicFailureRow(): EpicFailureRow =
-        EpicFailureRow(id = id, text = text, rating = rating, response = response)
+        EpicFailureRow(id = id, text = text, rating = rating, response = response, verb = verb)
 
     private fun EpicAdditionProto.toEpicAdditionRow(): EpicAdditionRow =
         EpicAdditionRow(location = location, what = what, why = why, cost = cost)
 
     private fun EpicPremiseProto.toEpicPremiseRow(): EpicPremiseRow =
-        EpicPremiseRow(id = id, text = text, ifWrong = ifWrong)
+        EpicPremiseRow(id = id, text = text, ifWrong = ifWrong, survives = if (hasSurvives()) survives else null)
 
     private fun EpicAlternativeProto.toEpicAlternativeRow(): EpicAlternativeRow =
         EpicAlternativeRow(alternative = alternative, whyNot = whyNot, reconsider = reconsider)
@@ -2538,6 +2802,7 @@ class OrreryClient(
     private fun PoolStatusProto.toPool(): Pool =
         Pool(
             name = name,
+            host = host,
             cap = cap,
             members = membersList.map { it.toPoolMember() },
             waiters = waitersList.map { it.toWaiter() },
@@ -2557,7 +2822,7 @@ class OrreryClient(
     private fun PoolWaiterProto.toWaiter(): Waiter =
         Waiter(position = position, project = project, command = commandList.toList(), count = count, since = since)
 
-    private fun PoolHoldProto.toHold(): Hold = Hold(member = member, since = since)
+    private fun PoolHoldProto.toHold(): Hold = Hold(member = member, host = host, since = since)
 
     private fun AccountProto.toLlmAccount(): LlmAccount =
         LlmAccount(id = id, name = name, provider = provider, plan = plan, fingerprint = fingerprint, created = created)
@@ -2678,6 +2943,7 @@ class OrreryClient(
             endedAt = endedAt,
             started = started,
             conversationSummary = conversationSummary,
+            context = if (hasContextFigure()) contextFigure.toConversationContext() else null,
         )
 
     private fun ConversationItemProto.toConversationItem(): ConversationItem =
@@ -2704,6 +2970,7 @@ class OrreryClient(
             design = design.design,
             designWhat = design.what,
             designIds = design.idsList.toList(),
+            parent = parent,
         )
 
     private fun StepFactsProto.toStepFacts(): StepFacts =
@@ -2739,6 +3006,7 @@ class OrreryClient(
             activity = activity,
             started = started,
             ended = ended,
+            design = if (hasDesign()) design.design else "",
         )
 
     private fun ConversationStateProto.toConversationState(pane: Pane?, request: SessionRequest?): ConversationState =

@@ -23,10 +23,9 @@ const implementerMoveText = "T1 implementer moved internal/planner/runner.go (a1
 const nodeMoveText = "workflow node build/T1/check moved internal/planner/runner.go (a1b2c3 to d4e5f6)"
 
 // retryAdvice is the advice of the park question of the runner epic's park that is not final: its head and its advice
-// lines, which a park's notice body leads with.
+// lines, which a park's notice body leads with. The runner epic holds no plan run, so the question offers no other.
 const retryAdvice = `Q1 park:
   retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
-  other: answer in your own words
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers`
 
 // settledRunner ends the planned work of the runner epic and passes once, so its turn is told and no notice is out.
@@ -79,7 +78,7 @@ func TestQuietImplementerTellGetsNoNoticeAndStaysInTheEpic(t *testing.T) {
 			s := openRunnerStore(t)
 			createRunnerEpic(t, s)
 			endWorkTurn(t, s, claimedAt())
-			tellRunner(t, s, tc.text, claimedAt().Add(time.Second))
+			tellRunnerTo(t, s, tc.text, store.TellNone, claimedAt().Add(time.Second))
 			router := &fakeAttentionRouter{}
 
 			attentionOver(s, router).pass(ctx)
@@ -122,7 +121,7 @@ func TestQuietImplementerTellAfterAnAnsweredQuestionLeavesTheEpicNeedingNothing(
 		claimedAt()); err != nil {
 		t.Fatalf("AnswerQuestion: %v", err)
 	}
-	tellRunner(t, s, implementerMoveText, claimedAt().Add(time.Second))
+	tellRunnerTo(t, s, implementerMoveText, store.TellNone, claimedAt().Add(time.Second))
 
 	attention.pass(ctx)
 
@@ -144,7 +143,7 @@ func TestQuietImplementerTellBesideTheEndingTellNotifiesOnlyTheEnding(t *testing
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
 	endWorkTurn(t, s, claimedAt())
-	tellRunner(t, s, implementerMoveText, claimedAt().Add(time.Second))
+	tellRunnerTo(t, s, implementerMoveText, store.TellNone, claimedAt().Add(time.Second))
 	if err := s.EndEpic(
 		ctx, runnerEpicID, "released", "Released. No gaps.", nil, claimedAt().Add(2*time.Second),
 	); err != nil {
@@ -243,37 +242,6 @@ func TestQuietParkNeedTellWithItsTurnToldRoutesOneNotice(t *testing.T) {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
 	want := parkNoticeWant(retryAdvice + "\nparked: " + implementerMoveText)
-	if got := shownOf(t, router.notices[0]); !reflect.DeepEqual(got, want) {
-		t.Errorf("notice = %+v, want %+v", got, want)
-	}
-}
-
-func TestQuietParkNeedFinalParkTellLeadsWithItsReason(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openRunnerStore(t)
-	createRunnerEpic(t, s)
-	settledRunner(t, s)
-	// Ending at the base sets the phase a final park reads, and its ending tell is routed and told before the park.
-	if err := s.EndEpic(
-		ctx, runnerEpicID, "met_at_base", "Met at the base.", nil, claimedAt().Add(time.Second),
-	); err != nil {
-		t.Fatalf("EndEpic met_at_base: %v", err)
-	}
-	attentionOver(s, &fakeAttentionRouter{}).pass(ctx)
-	if err := s.ParkEpic(
-		ctx, runnerEpicID, store.ParkClassBranch, "budget spent", claimedAt().Add(2*time.Second),
-	); err != nil {
-		t.Fatalf("ParkEpic: %v", err)
-	}
-	router := &fakeAttentionRouter{}
-
-	attentionOver(s, router).pass(ctx)
-
-	if len(router.notices) != 1 {
-		t.Fatalf("notices after the final park = %d, want exactly one", len(router.notices))
-	}
-	want := parkNoticeWant("parked: budget spent\nQ1 park:\n  other: answer in your own words")
 	if got := shownOf(t, router.notices[0]); !reflect.DeepEqual(got, want) {
 		t.Errorf("notice = %+v, want %+v", got, want)
 	}

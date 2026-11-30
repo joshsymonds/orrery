@@ -31,8 +31,8 @@ func stepScratchWriteAndCommit(t *testing.T, wt string) {
 }
 
 // TestTestRunnerRequestsScratchStepKeepsNoWrites starts a scratch step whose agent writes in its worktree and returns
-// done. The return must end done, not checks_failed, and once the step ends the repository's refs and workspace are as
-// they were and the worktree is gone.
+// done. The return must end done, not fail a checkout check, and once the step ends the repository's refs and workspace
+// are as they were and the worktree is gone.
 func TestTestRunnerRequestsScratchStepKeepsNoWrites(t *testing.T) {
 	t.Parallel()
 	f := newStepStartFixture(t)
@@ -127,11 +127,11 @@ func TestTestRunnerRequestsScratchRefusedOnWritingStart(t *testing.T) {
 }
 
 // TestTestRunnerRequestsScratchReadOnlyStillChecked writes the same change in a plain read-only step's worktree and in a
-// scratch step's. The plain step's return must still end checks_failed on its moved checkout, and the scratch step's
-// must end done, so the exemption is the scratch flag's alone.
+// scratch step's. The plain step's return must still fail its checkout check and be sent back to restore it, and the
+// scratch step's must end done, so the exemption is the scratch flag's alone.
 func TestTestRunnerRequestsScratchReadOnlyStillChecked(t *testing.T) {
 	t.Parallel()
-	f := newStepStartFixture(t)
+	f, sessions := newStepCheckoutFixture(t)
 	repo := stepCheckoutRepo(t)
 	plainID, plainWt := stepCheckoutStart(t, f, stepStartReadOnly(repo, ""))
 	scratch := stepStartReadOnly(repo, "")
@@ -140,9 +140,9 @@ func TestTestRunnerRequestsScratchReadOnlyStillChecked(t *testing.T) {
 	stepGitTestWrite(t, plainWt, "README", "changed\n")
 	stepGitTestWrite(t, scratchWt, "README", "changed\n")
 
-	plain := stepCheckoutReturn(t, f, plainID, json.RawMessage(`{"status":"done"}`))
-	if plain.End != stepLoopEndChecksFailed {
-		t.Fatalf("plain step end = %q, want %q", plain.End, stepLoopEndChecksFailed)
+	_, plain := stepCheckoutSentBack(t, f, sessions, plainID, json.RawMessage(`{"status":"done"}`), 1)
+	if plain.End != "" {
+		t.Fatalf("plain step end = %q, want it sent back and open", plain.End)
 	}
 	check, ok := stepCheckoutCheckIn(plain.Checks)
 	if !ok || check.OK || !strings.Contains(check.Detail, "changed paths: README") {

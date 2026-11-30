@@ -3,6 +3,7 @@ package hostexectest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -16,11 +17,11 @@ import (
 type Call struct {
 	// Op is the name of the method the call was made to.
 	Op string
-	// Path is the git Dir of a Git call, the file path of a file call (ReadRooted's is root joined with name, and
+	// Path is the git Dir of a Git call, the directory of a Command call, the file path of a file call (ReadRooted's is root joined with name, and
 	// Symlink's is the link it creates), the holder dir of a process call that names one, and the state directory of a
 	// Launch. It is empty for a call that names no path.
 	Path string
-	// Args are the git arguments of a Git call. They are nil for every other call.
+	// Args are the git arguments of a Git call, and the argv of a Command call. They are nil for every other call.
 	Args []string
 }
 
@@ -75,6 +76,13 @@ func (r *Recorder) Git(ctx context.Context, call hostexec.GitCall) ([]byte, erro
 	r.record(Call{Op: "Git", Path: call.Dir, Args: call.Args})
 	out, err := r.base.Git(ctx, call)
 	return out, failure("Git", err)
+}
+
+// Command records the call and delegates it to the base Host. The Call holds the call's directory and argv.
+func (r *Recorder) Command(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	r.record(Call{Op: "Command", Path: call.Dir, Args: call.Argv})
+	out, err := r.base.Command(ctx, call)
+	return out, failure("Command", err)
 }
 
 // ReadFile records the call and delegates it to the base Host.
@@ -141,6 +149,19 @@ func (r *Recorder) MkdirAll(ctx context.Context, path string, perm fs.FileMode) 
 func (r *Recorder) Remove(ctx context.Context, path string) error {
 	r.record(Call{Op: "Remove", Path: path})
 	return failure("Remove", r.base.Remove(ctx, path))
+}
+
+// Rename records the call, with the path renamed to, and delegates it to the base Host, which must have a Rename, as
+// hostexec.Local does.
+func (r *Recorder) Rename(ctx context.Context, from, to string) error {
+	r.record(Call{Op: "Rename", Path: to})
+	renamer, ok := r.base.(interface {
+		Rename(ctx context.Context, from, to string) error
+	})
+	if !ok {
+		return failure("Rename", errors.New("the base Host has no Rename"))
+	}
+	return failure("Rename", renamer.Rename(ctx, from, to))
 }
 
 // RemoveAll records the call and delegates it to the base Host.

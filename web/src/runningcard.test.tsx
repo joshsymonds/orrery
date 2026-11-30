@@ -51,20 +51,26 @@ test("Running: a design's step is read from its record, its brief the whole subj
   assert.deepEqual(passed && [passed.what, passed.brief], ["discovery", "steelman discovery on tide-alerts"]);
 });
 
-test("Running: the card says what it is for, what started it and when, and what it is doing as a running tool line", async () => {
+test("Running: the card says what it is for, what started it and when, and what it is doing as its sub-agent's running tool line", async () => {
   const window = installTestDom();
   const container = document.createElement("div");
   try {
-    const thing = runningThingOf(line({ key: "a1", type: "agent", doing: "Read internal/rota/keeper.go" }), null, []);
+    const call = create(ConversationItemSchema, { kind: "tool", tool: "Read", id: "r1", input: "internal/rota/keeper.go", parent: "toolu-1" });
+    const thing = runningThingOf(line({ key: "a1", type: "agent", toolUseId: "toolu-1" }), null, [call]);
     render(<RunningCard thing={thing ?? assert.fail("no thing")} now={now} />, container);
     const sections = [...container.querySelectorAll("section")].map((section) => section.getAttribute("aria-label"));
     assert.deepEqual(sections, ["what it is for", "what it is doing"]);
     assert.equal(container.querySelector(".running-brief")?.textContent, "Map the rota");
     assert.match(container.querySelector('[aria-label="what it is for"] .inote')?.textContent ?? "", /^Started by this conversation's turn at /);
-    const doing = container.querySelector('[aria-label="what it is doing"] .line');
-    assert.equal(doing?.querySelector("b")?.textContent, "Read");
-    assert.equal(doing?.querySelector(".in")?.textContent, "internal/rota/keeper.go");
-    assert.equal(doing?.querySelector(".running-mark")?.textContent, "1:00");
+    const doing = container.querySelectorAll('[aria-label="what it is doing"] .line');
+    assert.equal(doing.length, 1, "the sub-agent's one tool call is its one line");
+    assert.equal(doing[0]?.querySelector("b")?.textContent, "Read");
+    assert.equal(doing[0]?.querySelector(".in")?.textContent, "internal/rota/keeper.go");
+    assert.deepEqual(
+      [...(doing[0]?.querySelectorAll(".running-mark") ?? [])].map((mark) => mark.textContent),
+      ["running", "1:00"],
+      "the last line is running, with the thing's clock",
+    );
     const shell = runningThingOf(line({ key: "s1", type: "shell", who: "shell", what: "just dev", mono: true }), null, []);
     render(<RunningCard thing={shell ?? assert.fail("no shell")} now={now} />, container);
     assert.equal(container.querySelector(".running-brief code")?.textContent, "just dev", "a shell's command is machine text");

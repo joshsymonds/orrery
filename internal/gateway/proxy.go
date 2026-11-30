@@ -78,10 +78,10 @@ type errorPayload struct {
 	Message string `json:"message"`
 }
 
-// ServeHTTP serves one request to the gateway. The request is admitted first, so that no more than
-// requestAdmissionCapacity are served at once. It is then served from the route registry Load read: the context its
-// path names and the seat that context chooses for its model and subagent identity answer it. A leading /dir/<escaped>
-// segment names the request's directory, honored from a loopback peer only, and the request continues without it.
+// ServeHTTP serves one request to the gateway. The request is admitted first, so that no more than the gateway's
+// capacity are served at once. It is then served from the route registry Load read: the context its path names and
+// the seat that context chooses for its model and subagent identity answer it. A leading /dir/<escaped> segment names
+// the request's directory, honored from a loopback peer only, and the request continues without it.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	bound, ok := g.bindPathDirectory(w, r)
 	if !ok {

@@ -193,7 +193,8 @@ public interface ConversationStateOrBuilder extends
 
   /**
    * <pre>
-   * The background tasks the headless session reported. Pane streams never set it.
+   * The background tasks the conversation reported: a headless session's from its events, and a pane stream's read from
+   * the pane's transcript.
    * </pre>
    *
    * <code>repeated .orrery.v1.BackgroundTask background = 10 [json_name = "background"];</code>
@@ -202,7 +203,8 @@ public interface ConversationStateOrBuilder extends
       getBackgroundList();
   /**
    * <pre>
-   * The background tasks the headless session reported. Pane streams never set it.
+   * The background tasks the conversation reported: a headless session's from its events, and a pane stream's read from
+   * the pane's transcript.
    * </pre>
    *
    * <code>repeated .orrery.v1.BackgroundTask background = 10 [json_name = "background"];</code>
@@ -210,7 +212,8 @@ public interface ConversationStateOrBuilder extends
   io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask getBackground(int index);
   /**
    * <pre>
-   * The background tasks the headless session reported. Pane streams never set it.
+   * The background tasks the conversation reported: a headless session's from its events, and a pane stream's read from
+   * the pane's transcript.
    * </pre>
    *
    * <code>repeated .orrery.v1.BackgroundTask background = 10 [json_name = "background"];</code>

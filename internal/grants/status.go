@@ -1,20 +1,36 @@
 package grants
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
 	"time"
 )
 
-// Status is a snapshot of the broker: the pools in use, and every owner hold.
+// Status is a snapshot of the broker: the pools in use, every owner hold, and the last sample of each host.
 type Status struct {
 	Pools []PoolStatus
 	Holds []HoldStatus
+	Hosts []HostSample
 }
 
-// PoolStatus is a pool in use: its cap, its members in declared order, and the requests waiting for it in queue order.
+// HostSample is a host's state as the broker last sampled it, at At. Read and Unread say whether State was read and,
+// when it was not, why. GateSliceCPUPercent is the gate slice's share of the host's CPU over the interval between the
+// host's last two samples, as a percent, and zero when those two samples give no share (see gateSliceCPUPercent).
+type HostSample struct {
+	Host                string
+	At                  time.Time
+	Read                bool
+	Unread              string
+	State               HostState
+	GateSliceCPUPercent float64
+}
+
+// PoolStatus is a pool in use: the host its definition names, its name, its cap, its members in declared order, and the
+// requests waiting for it in queue order.
 type PoolStatus struct {
+	Host    string
 	Name    string
 	Cap     int
 	Members []MemberStatus
@@ -42,57 +58,81 @@ type Holder struct {
 }
 
 // WaiterStatus is a request waiting for a pool. Position counts from 1 over the whole queue, Count is the members the
-// request needs from the pool, and Since is when the request queued.
+// request needs from the pool, and Since is when the request queued. Reason is why the request waits, and Expected is
+// what it is expected to cost.
 type WaiterStatus struct {
 	Position int
 	Project  string
 	Command  []string
 	Count    int
 	Since    time.Time
+	Reason   WaitReason
+	Expected Expectation
 }
 
-// HoldStatus is an owner hold on a member, and when it was placed.
+// HoldStatus is an owner hold on a member of a host, and when it was placed.
 type HoldStatus struct {
+	Host   string
 	Member string
 	Since  time.Time
 }
 
-// Status returns a snapshot of the pools in use and of every owner hold. It reads under the broker's lock and changes
-// nothing.
+// Status returns a snapshot of the pools in use, sorted by name then host, of every owner hold, sorted by member then
+// host, and of the last sample of each host, sorted by host. It reads under the broker's lock and changes nothing.
 func (b *Broker) Status() Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var status Status
-	for _, name := range slices.Sorted(maps.Keys(b.pools)) {
-		status.Pools = append(status.Pools, b.poolStatusLocked(b.pools[name]))
+	pools := slices.SortedFunc(maps.Keys(b.pools), func(x, y poolKey) int {
+		return cmp.Or(cmp.Compare(x.name, y.name), cmp.Compare(x.host, y.host))
+	})
+	for _, key := range pools {
+		status.Pools = append(status.Pools, b.poolStatusLocked(b.pools[key]))
 	}
-	for _, member := range slices.Sorted(maps.Keys(b.holds)) {
-		status.Holds = append(status.Holds, HoldStatus{Member: member, Since: b.holds[member]})
+	holds := slices.SortedFunc(maps.Keys(b.holds), func(x, y memberKey) int {
+		return cmp.Or(cmp.Compare(x.name, y.name), cmp.Compare(x.host, y.host))
+	})
+	for _, key := range holds {
+		status.Holds = append(status.Holds, HoldStatus{Host: key.host, Member: key.name, Since: b.holds[key]})
+	}
+	for _, host := range slices.Sorted(maps.Keys(b.samples)) {
+		status.Hosts = append(status.Hosts, hostSampleStatus(host, b.samples[host]))
 	}
 	return status
 }
 
+// hostSampleStatus returns the last sample of host as Status reports it.
+func hostSampleStatus(host string, sample hostSample) HostSample {
+	return HostSample{
+		Host: host, At: sample.at, Read: sample.read, Unread: sample.unread, State: sample.state,
+		GateSliceCPUPercent: sample.gateSliceCPUPercent,
+	}
+}
+
 // poolStatusLocked returns the status of a pool in use: its members in declared order, each with the state the broker
-// records and its holder, and the queued requests that need the pool, in queue order.
+// records, its holder and its hold, and the queued requests that need the pool, in queue order.
 func (b *Broker) poolStatusLocked(use *poolUse) PoolStatus {
-	ps := PoolStatus{Name: use.def.Name, Cap: use.def.Cap, Members: make([]MemberStatus, 0, len(use.def.Members))}
+	ps := PoolStatus{
+		Host: use.def.Host, Name: use.def.Name, Cap: use.def.Cap,
+		Members: make([]MemberStatus, 0, len(use.def.Members)),
+	}
 	for _, name := range use.def.Members {
 		mr := use.members[name]
 		member := MemberStatus{Name: name, State: mr.state}
 		if mr.grant != "" {
 			member.Holder = b.holderStatusLocked(mr.grant)
 		}
-		member.HeldSince = b.holds[name]
+		member.HeldSince = b.holds[memberKey{host: use.def.Host, name: name}]
 		ps.Members = append(ps.Members, member)
 	}
 	for i, entry := range b.waiting {
-		count := countFor(entry.req.Needs, use.def.Name)
+		count := countFor(entry.req.Needs, keyOf(use.def))
 		if count == 0 {
 			continue
 		}
 		ps.Waiters = append(ps.Waiters, WaiterStatus{
 			Position: i + 1, Project: entry.req.Project, Command: entry.req.Command,
-			Count: count, Since: entry.queuedAt,
+			Count: count, Since: entry.queuedAt, Reason: entry.reason, Expected: entry.expected,
 		})
 	}
 	return ps
@@ -112,11 +152,11 @@ func (b *Broker) holderStatusLocked(id string) *Holder {
 	}
 }
 
-// countFor returns how many members the needs ask from the pool named name, which is zero when they ask for none.
-func countFor(needs []Need, name string) int {
+// countFor returns how many members the needs ask from the pool key names, which is zero when they ask for none.
+func countFor(needs []Need, key poolKey) int {
 	count := 0
 	for _, need := range needs {
-		if need.Pool == name {
+		if need.poolOf() == key {
 			count += need.Count
 		}
 	}

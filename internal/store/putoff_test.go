@@ -48,8 +48,11 @@ func TestNotNowMigrationStepsDownAndUp(t *testing.T) {
 	if err := s.ArchiveRow(ctx, "session", "orrery-1", at); err != nil {
 		t.Fatalf("ArchiveRow: %v", err)
 	}
-	if err := s.PutOffQuestion(ctx, PutOffPane, "orrery-1", PaneQuestionKey("abc", 1700000000), at); err != nil {
-		t.Fatalf("PutOffQuestion: %v", err)
+	// The mark is written as version 66 stored it, before put_off_questions had a host column.
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO put_off_questions (kind, session_id, question, put_off_at) VALUES (?, ?, ?, ?)`,
+		PutOffPane, "orrery-1", PaneQuestionKey("abc", 1700000000), at.Unix()); err != nil {
+		t.Fatalf("insert put-off mark: %v", err)
 	}
 
 	existing := []string{"sessions", "events", "archived_rows"}
@@ -101,23 +104,47 @@ func TestNotNowStorePutOffAndBringBack(t *testing.T) {
 	headlessAt := time.Unix(1700000100, 0)
 	paneAt := time.Unix(1700000200, 0)
 	paneKey := PaneQuestionKey("abc", 1700000000)
-	if err := s.PutOffQuestion(ctx, PutOffHeadless, "e-1", "r-7", headlessAt); err != nil {
+	if err := s.PutOffQuestion(ctx, PutOffHeadless, "", "e-1", "r-7", headlessAt); err != nil {
 		t.Fatalf("PutOffQuestion headless: %v", err)
 	}
-	if err := s.PutOffQuestion(ctx, PutOffPane, "orrery-1", paneKey, paneAt); err != nil {
+	if err := s.PutOffQuestion(ctx, PutOffPane, "box", "orrery-1", paneKey, paneAt); err != nil {
 		t.Fatalf("PutOffQuestion pane: %v", err)
 	}
 	headless := PutOffMark{Kind: PutOffHeadless, Session: "e-1", Question: "r-7", At: headlessAt}
-	pane := PutOffMark{Kind: PutOffPane, Session: "orrery-1", Question: "abc@1700000000", At: paneAt}
+	pane := PutOffMark{Kind: PutOffPane, Host: "box", Session: "orrery-1", Question: "abc@1700000000", At: paneAt}
 	assertPutOffMarks(t, path, []PutOffMark{headless, pane})
 
-	if err := s.BringBackQuestion(ctx, PutOffHeadless, "e-1", "r-7"); err != nil {
+	if err := s.BringBackQuestion(ctx, PutOffHeadless, "", "e-1", "r-7"); err != nil {
 		t.Fatalf("BringBackQuestion: %v", err)
 	}
-	if err := s.BringBackQuestion(ctx, PutOffHeadless, "e-1", "r-7"); err != nil {
+	if err := s.BringBackQuestion(ctx, PutOffHeadless, "", "e-1", "r-7"); err != nil {
 		t.Fatalf("second BringBackQuestion of an absent mark: %v", err)
 	}
 	assertPutOffMarks(t, path, []PutOffMark{pane})
+}
+
+// TestNotNowStoreKeepsOneMarkPerHost puts off the same pane id's same question on two hosts. Each host keeps its own
+// mark, and bringing one back clears only that host's.
+func TestNotNowStoreKeepsOneMarkPerHost(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openWriterAt(t, path)
+	at := time.Unix(1700000200, 0)
+	key := PaneQuestionKey("abc", 1700000000)
+	for _, host := range []string{"vermissian", "gnomon"} {
+		if err := s.PutOffQuestion(ctx, PutOffPane, host, "%1", key, at); err != nil {
+			t.Fatalf("PutOffQuestion on %s: %v", host, err)
+		}
+	}
+	gnomon := PutOffMark{Kind: PutOffPane, Host: "gnomon", Session: "%1", Question: key, At: at}
+	vermissian := PutOffMark{Kind: PutOffPane, Host: "vermissian", Session: "%1", Question: key, At: at}
+	assertPutOffMarks(t, path, []PutOffMark{gnomon, vermissian})
+
+	if err := s.BringBackQuestion(ctx, PutOffPane, "gnomon", "%1", key); err != nil {
+		t.Fatalf("BringBackQuestion on gnomon: %v", err)
+	}
+	assertPutOffMarks(t, path, []PutOffMark{vermissian})
 }
 
 func TestNotNowStoreRefusesBadKindOrEmptyID(t *testing.T) {
@@ -134,10 +161,10 @@ func TestNotNowStoreRefusesBadKindOrEmptyID(t *testing.T) {
 		{"empty session", PutOffHeadless, "", "r-1", ErrEmptyPutOffID},
 		{"empty question", PutOffPane, "orrery-1", "", ErrEmptyPutOffID},
 	} {
-		if err := s.PutOffQuestion(ctx, tc.kind, tc.session, tc.question, at); !errors.Is(err, tc.want) {
+		if err := s.PutOffQuestion(ctx, tc.kind, "box", tc.session, tc.question, at); !errors.Is(err, tc.want) {
 			t.Errorf("PutOffQuestion with %s: got %v, want %v", tc.name, err, tc.want)
 		}
-		if err := s.BringBackQuestion(ctx, tc.kind, tc.session, tc.question); !errors.Is(err, tc.want) {
+		if err := s.BringBackQuestion(ctx, tc.kind, "box", tc.session, tc.question); !errors.Is(err, tc.want) {
 			t.Errorf("BringBackQuestion with %s: got %v, want %v", tc.name, err, tc.want)
 		}
 	}

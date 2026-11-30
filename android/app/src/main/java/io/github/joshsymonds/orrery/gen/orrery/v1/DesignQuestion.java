@@ -24,6 +24,10 @@ public  final class DesignQuestion extends
     options_ = emptyProtobufList();
     recommendation_ = "";
     answer_ = "";
+    choices_ = emptyProtobufList();
+    reason_ = "";
+    concerns_ = emptyProtobufList();
+    place_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -202,7 +206,8 @@ public  final class DesignQuestion extends
   private com.google.protobuf.Internal.ProtobufList<java.lang.String> options_;
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -214,7 +219,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -226,7 +232,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -239,7 +246,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -261,7 +269,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -276,7 +285,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -290,7 +300,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -304,7 +315,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -314,7 +326,8 @@ public  final class DesignQuestion extends
   }
   /**
    * <pre>
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    * </pre>
    *
    * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -642,6 +655,432 @@ public  final class DesignQuestion extends
     answered_ = 0L;
   }
 
+  public static final int CHOICES_FIELD_NUMBER = 11;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption> choices_;
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption> getChoicesList() {
+    return choices_;
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignOptionOrBuilder> 
+      getChoicesOrBuilderList() {
+    return choices_;
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  @java.lang.Override
+  public int getChoicesCount() {
+    return choices_.size();
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption getChoices(int index) {
+    return choices_.get(index);
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignOptionOrBuilder getChoicesOrBuilder(
+      int index) {
+    return choices_.get(index);
+  }
+  private void ensureChoicesIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption> tmp = choices_;
+    if (!tmp.isModifiable()) {
+      choices_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  private void setChoices(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption value) {
+    java.util.Objects.requireNonNull(value);
+    ensureChoicesIsMutable();
+    choices_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  private void addChoices(io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption value) {
+    java.util.Objects.requireNonNull(value);
+    ensureChoicesIsMutable();
+    choices_.add(value);
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  private void addChoices(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption value) {
+    java.util.Objects.requireNonNull(value);
+    ensureChoicesIsMutable();
+    choices_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  private void addAllChoices(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption> values) {
+    ensureChoicesIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, choices_);
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  private void clearChoices() {
+    choices_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+   */
+  private void removeChoices(int index) {
+    ensureChoicesIsMutable();
+    choices_.remove(index);
+  }
+
+  public static final int REASON_FIELD_NUMBER = 12;
+  private java.lang.String reason_;
+  /**
+   * <pre>
+   * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+   * </pre>
+   *
+   * <code>string reason = 12 [json_name = "reason"];</code>
+   * @return The reason.
+   */
+  @java.lang.Override
+  public java.lang.String getReason() {
+    return reason_;
+  }
+  /**
+   * <pre>
+   * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+   * </pre>
+   *
+   * <code>string reason = 12 [json_name = "reason"];</code>
+   * @return The bytes for reason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getReasonBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(reason_);
+  }
+  /**
+   * <pre>
+   * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+   * </pre>
+   *
+   * <code>string reason = 12 [json_name = "reason"];</code>
+   * @param value The reason to set.
+   */
+  private void setReason(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    reason_ = value;
+  }
+  /**
+   * <pre>
+   * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+   * </pre>
+   *
+   * <code>string reason = 12 [json_name = "reason"];</code>
+   */
+  private void clearReason() {
+
+    reason_ = getDefaultInstance().getReason();
+  }
+  /**
+   * <pre>
+   * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+   * </pre>
+   *
+   * <code>string reason = 12 [json_name = "reason"];</code>
+   * @param value The bytes for reason to set.
+   */
+  private void setReasonBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    reason_ = value.toStringUtf8();
+
+  }
+
+  public static final int CONCERNS_FIELD_NUMBER = 13;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> concerns_;
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> getConcernsList() {
+    return concerns_;
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRefOrBuilder> 
+      getConcernsOrBuilderList() {
+    return concerns_;
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  @java.lang.Override
+  public int getConcernsCount() {
+    return concerns_.size();
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef getConcerns(int index) {
+    return concerns_.get(index);
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRefOrBuilder getConcernsOrBuilder(
+      int index) {
+    return concerns_.get(index);
+  }
+  private void ensureConcernsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> tmp = concerns_;
+    if (!tmp.isModifiable()) {
+      concerns_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  private void setConcerns(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+    java.util.Objects.requireNonNull(value);
+    ensureConcernsIsMutable();
+    concerns_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  private void addConcerns(io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+    java.util.Objects.requireNonNull(value);
+    ensureConcernsIsMutable();
+    concerns_.add(value);
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  private void addConcerns(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+    java.util.Objects.requireNonNull(value);
+    ensureConcernsIsMutable();
+    concerns_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  private void addAllConcerns(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> values) {
+    ensureConcernsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, concerns_);
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  private void clearConcerns() {
+    concerns_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The contract rows the question concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+   */
+  private void removeConcerns(int index) {
+    ensureConcernsIsMutable();
+    concerns_.remove(index);
+  }
+
+  public static final int PLACE_FIELD_NUMBER = 14;
+  private java.lang.String place_;
+  /**
+   * <pre>
+   * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+   * before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 14 [json_name = "place"];</code>
+   * @return The place.
+   */
+  @java.lang.Override
+  public java.lang.String getPlace() {
+    return place_;
+  }
+  /**
+   * <pre>
+   * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+   * before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 14 [json_name = "place"];</code>
+   * @return The bytes for place.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPlaceBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(place_);
+  }
+  /**
+   * <pre>
+   * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+   * before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 14 [json_name = "place"];</code>
+   * @param value The place to set.
+   */
+  private void setPlace(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    place_ = value;
+  }
+  /**
+   * <pre>
+   * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+   * before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 14 [json_name = "place"];</code>
+   */
+  private void clearPlace() {
+
+    place_ = getDefaultInstance().getPlace();
+  }
+  /**
+   * <pre>
+   * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+   * before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 14 [json_name = "place"];</code>
+   * @param value The bytes for place to set.
+   */
+  private void setPlaceBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    place_ = value.toStringUtf8();
+
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -923,7 +1362,8 @@ public  final class DesignQuestion extends
 
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -937,7 +1377,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -949,7 +1390,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -962,7 +1404,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -976,7 +1419,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -992,7 +1436,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -1007,7 +1452,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -1022,7 +1468,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -1035,7 +1482,8 @@ public  final class DesignQuestion extends
     }
     /**
      * <pre>
-     * The options the owner may choose between.
+     * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+     * and not choices; choices carries the same options with their descriptions.
      * </pre>
      *
      * <code>repeated string options = 4 [json_name = "options"];</code>
@@ -1378,6 +1826,461 @@ public  final class DesignQuestion extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption> getChoicesList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getChoicesList());
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    @java.lang.Override
+    public int getChoicesCount() {
+      return instance.getChoicesCount();
+    }/**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption getChoices(int index) {
+      return instance.getChoices(index);
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder setChoices(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption value) {
+      copyOnWrite();
+      instance.setChoices(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder setChoices(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption.Builder builderForValue) {
+      copyOnWrite();
+      instance.setChoices(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder addChoices(io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption value) {
+      copyOnWrite();
+      instance.addChoices(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder addChoices(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption value) {
+      copyOnWrite();
+      instance.addChoices(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder addChoices(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption.Builder builderForValue) {
+      copyOnWrite();
+      instance.addChoices(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder addChoices(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption.Builder builderForValue) {
+      copyOnWrite();
+      instance.addChoices(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder addAllChoices(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption> values) {
+      copyOnWrite();
+      instance.addAllChoices(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder clearChoices() {
+      copyOnWrite();
+      instance.clearChoices();
+      return this;
+    }
+    /**
+     * <pre>
+     * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+     * and for a question stored before choices were recorded.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignOption choices = 11 [json_name = "choices"];</code>
+     */
+    public Builder removeChoices(int index) {
+      copyOnWrite();
+      instance.removeChoices(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+     * </pre>
+     *
+     * <code>string reason = 12 [json_name = "reason"];</code>
+     * @return The reason.
+     */
+    @java.lang.Override
+    public java.lang.String getReason() {
+      return instance.getReason();
+    }
+    /**
+     * <pre>
+     * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+     * </pre>
+     *
+     * <code>string reason = 12 [json_name = "reason"];</code>
+     * @return The bytes for reason.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getReasonBytes() {
+      return instance.getReasonBytes();
+    }
+    /**
+     * <pre>
+     * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+     * </pre>
+     *
+     * <code>string reason = 12 [json_name = "reason"];</code>
+     * @param value The reason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReason(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setReason(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+     * </pre>
+     *
+     * <code>string reason = 12 [json_name = "reason"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReason() {
+      copyOnWrite();
+      instance.clearReason();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+     * </pre>
+     *
+     * <code>string reason = 12 [json_name = "reason"];</code>
+     * @param value The bytes for reason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReasonBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setReasonBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> getConcernsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getConcernsList());
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    @java.lang.Override
+    public int getConcernsCount() {
+      return instance.getConcernsCount();
+    }/**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef getConcerns(int index) {
+      return instance.getConcerns(index);
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder setConcerns(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+      copyOnWrite();
+      instance.setConcerns(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder setConcerns(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.Builder builderForValue) {
+      copyOnWrite();
+      instance.setConcerns(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder addConcerns(io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+      copyOnWrite();
+      instance.addConcerns(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder addConcerns(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+      copyOnWrite();
+      instance.addConcerns(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder addConcerns(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.Builder builderForValue) {
+      copyOnWrite();
+      instance.addConcerns(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder addConcerns(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.Builder builderForValue) {
+      copyOnWrite();
+      instance.addConcerns(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder addAllConcerns(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> values) {
+      copyOnWrite();
+      instance.addAllConcerns(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder clearConcerns() {
+      copyOnWrite();
+      instance.clearConcerns();
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the question concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef concerns = 13 [json_name = "concerns"];</code>
+     */
+    public Builder removeConcerns(int index) {
+      copyOnWrite();
+      instance.removeConcerns(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+     * before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 14 [json_name = "place"];</code>
+     * @return The place.
+     */
+    @java.lang.Override
+    public java.lang.String getPlace() {
+      return instance.getPlace();
+    }
+    /**
+     * <pre>
+     * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+     * before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 14 [json_name = "place"];</code>
+     * @return The bytes for place.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPlaceBytes() {
+      return instance.getPlaceBytes();
+    }
+    /**
+     * <pre>
+     * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+     * before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 14 [json_name = "place"];</code>
+     * @param value The place to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlace(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPlace(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+     * before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 14 [json_name = "place"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlace() {
+      copyOnWrite();
+      instance.clearPlace();
+      return this;
+    }
+    /**
+     * <pre>
+     * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+     * before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 14 [json_name = "place"];</code>
+     * @param value The bytes for place to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPlaceBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignQuestion)
   }
   @java.lang.Override
@@ -1405,10 +2308,17 @@ public  final class DesignQuestion extends
             "accepted_",
             "maker_",
             "answered_",
+            "choices_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignOption.class,
+            "reason_",
+            "concerns_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.class,
+            "place_",
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0001\u0000\u0001\u0002\u0002\u0208\u0003\u0208" +
-              "\u0004\u021a\u0005\u0208\u0006\u0002\u0007\u0208\b\u0007\t\u1009\u0000\n\u0002";
+              "\u0000\u000e\u0000\u0001\u0001\u000e\u000e\u0000\u0003\u0000\u0001\u0002\u0002\u0208" +
+              "\u0003\u0208\u0004\u021a\u0005\u0208\u0006\u0002\u0007\u0208\b\u0007\t\u1009\u0000" +
+              "\n\u0002\u000b\u001b\f\u0208\r\u001b\u000e\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

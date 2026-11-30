@@ -138,7 +138,7 @@ func TestEpicHostRoutingEvidence(t *testing.T) {
 		t.Parallel()
 		f := newHostRoutingEvidenceFixture(t)
 		capture := hostRoutingRunEvidence(t, &f)
-		wt := filepath.Join(f.stateDir, "evidence-worktrees", capture.ID)
+		wt := captureWorktreePath(filepath.Join(f.stateDir, "evidence-worktrees"), f.repo, capture.Commit)
 		calls := f.b.Calls()
 		if !hostRoutingGitCall(calls, f.repo, "worktree", "add", "--detach", wt) {
 			t.Errorf("host b recorded no worktree add of %s in %s: %v", wt, f.repo, calls)

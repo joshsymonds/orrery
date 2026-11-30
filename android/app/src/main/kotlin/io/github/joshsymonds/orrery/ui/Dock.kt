@@ -73,7 +73,7 @@ private const val INTERRUPT_FAILED = "could not interrupt"
  * box, on one box railed in the state's colour. Each control calls the server on the IO dispatcher, and an IOException
  * from a call is handled where the call is made. The texts a call hands back go into [draft] in send order; what a
  * control could not do is said in a note above the box, or on its row. [onSend] hears each tap on Send, before the
- * request goes out.
+ * request goes out. A pane's dock names [paneHost], the host [paneId] runs on, in each call it makes to the pane.
  *
  * A non-null [unreachableHost] is a host that does not answer: the dock is its one line, `unreachable: <host> does not
  * answer`, with no box, queue, about line or control.
@@ -88,6 +88,7 @@ fun Dock(
     modifier: Modifier = Modifier,
     sessionId: String? = null,
     paneId: String? = null,
+    paneHost: String = "",
     queued: List<QueuedItem> = emptyList(),
     waiting: List<WaitingItem> = emptyList(),
     pending: List<PendingItem> = emptyList(),
@@ -141,7 +142,7 @@ fun Dock(
             }
             DockKind.PANE -> paneId?.let { id ->
                 scope.launch {
-                    if (callOrNull { client.sendKeys(id, listOf(ESCAPE), null) } == null) note = INTERRUPT_FAILED
+                    if (callOrNull { client.sendKeys(id, paneHost, listOf(ESCAPE), null) } == null) note = INTERRUPT_FAILED
                 }
             }
             DockKind.STEP -> scope.launch { withContext(Dispatchers.IO) { stepCalls?.hold() } }
@@ -224,7 +225,7 @@ fun Dock(
     fun takeAllBack(id: String) {
         note = null
         scope.launch {
-            val text = callOrNull { client.pullQueued(id) }
+            val text = callOrNull { client.pullQueued(id, paneHost) }
             if (text == null) {
                 note = DockLines.takeAllBackFailed
             } else if (text.isNotEmpty()) {
@@ -329,6 +330,7 @@ fun Dock(
                     draft = draft,
                     client = client,
                     paneId = paneId ?: sessionId ?: facts.name,
+                    paneHost = paneHost,
                     edge = edge,
                     maxFieldHeight = maxFieldHeight,
                     hint = dockPlaceholder(facts),
@@ -351,7 +353,7 @@ private fun railColour(tone: String): Color = when (tone) {
     "waiting" -> OrreryTokens.State.waiting
     "held" -> OrreryTokens.State.held
     "done" -> OrreryTokens.State.done
-    "interrupted", "interrupting" -> OrreryTokens.State.interrupted
+    "interrupted", "interrupting", "lost" -> OrreryTokens.State.interrupted
     "failed" -> OrreryTokens.State.failed
     else -> OrreryTokens.Line.firm
 }

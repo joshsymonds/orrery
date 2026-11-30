@@ -8,7 +8,7 @@ import { InboxRail } from "./inboxrail";
 import type { FlyoutModel, FlyoutRow, RailTileModel } from "./railtiles";
 import type { Row } from "./rows";
 import { placeRect } from "./testlayout";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withDom gives the check a container on the document, and removes the container and the DOM however the check ends.
 async function withDom(check: (container: HTMLElement) => void): Promise<void> {
@@ -159,7 +159,7 @@ test("InboxRail Notices tile is bare, labelled Notices, and tips Notices with no
     assert.equal(bell.classList.contains("bare"), true);
     assert.equal(bell.getAttribute("data-tip"), "Notices");
     assert.equal(bell.getAttribute("title"), "Notices");
-    assert.equal(bell.querySelector(".n"), null);
+    assertNone(bell.querySelector(".n"));
   });
 });
 
@@ -180,8 +180,8 @@ test("InboxRail project tile is the project's whole name set sideways, its count
     const quiet = tileOf(container, "lighthouse");
     assert.ok(quiet.classList.contains("vtile"), "a project tile is a vertical tile");
     assert.equal(one(quiet, ".vn").textContent, "lighthouse", "the tile names the project in full");
-    assert.equal(quiet.querySelector(".n"), null, "no count for nothing waiting");
-    assert.equal(quiet.querySelector(".vdots"), null, "no dots for nothing live or new");
+    assertNone(quiet.querySelector(".n"), "no count for nothing waiting");
+    assertNone(quiet.querySelector(".vdots"), "no dots for nothing live or new");
     assert.equal(quiet.classList.contains("cur"), false);
     assert.equal(quiet.getAttribute("title"), "lighthouse");
 
@@ -193,13 +193,13 @@ test("InboxRail project tile is the project's whole name set sideways, its count
     );
     assert.equal(one(waiting, ".n").textContent, "3");
     assert.ok(waiting.querySelector(".vdots i.live") !== null);
-    assert.equal(waiting.querySelector(".vdots i.new"), null);
+    assertNone(waiting.querySelector(".vdots i.new"));
     assert.equal(waiting.classList.contains("cur"), true);
     assert.equal(waiting.getAttribute("title"), "tidepool: 3 wait on you");
 
     const fresh = tileOf(container, "almanac");
-    assert.equal(fresh.querySelector(".n"), null);
-    assert.equal(fresh.querySelector(".vdots i.live"), null);
+    assertNone(fresh.querySelector(".n"));
+    assertNone(fresh.querySelector(".vdots i.live"));
     assert.ok(fresh.querySelector(".vdots i.new") !== null);
   });
 });
@@ -254,12 +254,12 @@ test("InboxRail pointer over a project tile hovers its project, over the flyout 
 test("ProjectFlyout is drawn only when given, as a dialog named for its project, inside the rail and outside its tiles' scroll area", async () => {
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([])} />);
-    assert.equal(container.querySelector(".pfly"), null, "no flyout is drawn without one");
+    assertNone(container.querySelector(".pfly"), "no flyout is drawn without one");
     draw(container, <InboxRail {...propsOf([])} flyout={tidepool} />);
     const fly = one(container, "nav.rail.start > .pfly");
     assert.equal(fly.getAttribute("role"), "dialog");
     assert.equal(fly.getAttribute("aria-label"), "tidepool");
-    assert.equal(fly.closest(".rail-tiles"), null, "the flyout is not in the tiles' scroll area");
+    assertNone(fly.closest(".rail-tiles"), "the flyout is not in the tiles' scroll area");
   });
 });
 
@@ -326,8 +326,8 @@ test("ProjectFlyout counts the rest on one line, and opens the project's page fr
 test("ProjectFlyout with no rows and no rest draws neither, and its page button is the cursor", async () => {
   await withDom((container) => {
     draw(container, <InboxRail {...propsOf([])} flyout={{ ...tidepool, rows: [], rest: "" }} />);
-    assert.equal(container.querySelector(".pfly .pf-rows"), null);
-    assert.equal(container.querySelector(".pfly .pf-more"), null);
+    assertNone(container.querySelector(".pfly .pf-rows"));
+    assertNone(container.querySelector(".pfly .pf-more"));
     assert.equal(one(container, ".pfly button.pf-open").classList.contains("cur"), true);
   });
 });

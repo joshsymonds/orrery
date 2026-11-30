@@ -2,8 +2,8 @@
 # fakesystemdrun stands in for systemd-run; FakeScope writes it as systemd-run. It appends each argument on its own line
 # to the file $FAKE_SYSTEMD_RUN_ARGS when that is set. When $FAKE_SYSTEMD_RUN_FAIL is set, it writes that to stderr and
 # exits 1. Otherwise it drops the scope's arguments, every argument up to the first that does not start with a dash,
-# with the value each -p and --unit takes, and execs the rest, so the holder runs in this process's pid, as it does
-# under a real scope.
+# with the value each -p, --slice and --unit takes, and execs the rest, so the holder runs in this process's pid, as
+# it does under a real scope.
 #
 # It stands in for the scope as well. It exports FAKE_SCOPE_UNIT, the unit --unit names, prefixed with
 # this script's directory, so the scopes of two tests never share a name. Every process the holder starts inherits it,
@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
 		unit=$2.scope
 		shift 2
 		;;
-	-p)
+	-p | --slice)
 		shift 2
 		;;
 	-*)

@@ -74,7 +74,7 @@ class HostsDroidHostsViewTest {
         const val GOAL = "synthetic goal text"
         const val HEAD = "head"
         const val HEAD_TITLE = "head-title"
-        const val BAND = "band"
+        const val MACHINE_BAND = "machine-band"
         const val HOST_LABEL = "host-label"
         const val HOST_METERS = "host-meters"
 
@@ -134,7 +134,6 @@ class HostsDroidHostsViewTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     onOpenHosts = { open = true },
@@ -184,7 +183,7 @@ class HostsDroidHostsViewTest {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
-                PaneScreen(PANE_ID, client, clock = { NOW })
+                PaneScreen(PANE_ID, host = "", client = client, clock = { NOW })
             }
         }
     }
@@ -230,11 +229,16 @@ class HostsDroidHostsViewTest {
         }
     }
 
-    /** The head and its band are drawn, and no host meter is drawn anywhere on the screen. */
-    private fun assertHeadDrawsNoHostMeters() {
+    /**
+     * The head draws the machine's band with the serving host's meter in it, and its title row names no host: round 8 (D7,
+     * audit 1 H6 and H7) puts back the band 451d6a109 removed, and the band names the machine while it is drawn.
+     */
+    private fun assertHeadDrawsTheMachinesBand() {
+        composeRule.awaitExactlyOne(hasTestTag(MACHINE_BAND))
         composeRule.onNodeWithTag(HEAD).assertIsDisplayed()
-        composeRule.onNodeWithTag(BAND).assertIsDisplayed()
-        assertEquals("no host meter is drawn", 0, countNodes(hostMeter))
+        assertEquals(1, countNodes(hasTestTag("meter:cpu") and hasAnyAncestor(hasTestTag(MACHINE_BAND))))
+        assertEquals("the title row names no host", 0, countNodes(hasTestTag(HOST_LABEL) and hasAnyAncestor(hasTestTag(HEAD_TITLE))))
+        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool")
     }
 
     @Test
@@ -262,27 +266,23 @@ class HostsDroidHostsViewTest {
     }
 
     @Test
-    fun aPaneHeadDrawsItsHostsLabelAndNoHostMeters() {
+    fun aPaneHeadDrawsTheServingHostsMachineBand() {
         FakeOrreryServer().use { server ->
             servePane(server)
             setPane(server)
 
-            // The label appears once the Host.Status read has named the serving host, so the read has landed.
-            composeRule.awaitExactlyOne(hasTestTag(HOST_LABEL) and hasAnyAncestor(hasTestTag(HEAD_TITLE)))
-            composeRule.onNode(hasTestTag(HOST_LABEL) and hasAnyAncestor(hasTestTag(HEAD_TITLE))).assertTextEquals(SERVING)
-            assertHeadDrawsNoHostMeters()
+            // The band appears once the Host.Status read has landed.
+            assertHeadDrawsTheMachinesBand()
         }
     }
 
     @Test
-    fun aSessionHeadDrawsItsHostsLabelAndNoHostMeters() {
+    fun aSessionHeadDrawsTheServingHostsMachineBand() {
         FakeOrreryServer().use { server ->
             serveSession(server)
             setSession(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_LABEL) and hasAnyAncestor(hasTestTag(HEAD_TITLE)))
-            composeRule.onNode(hasTestTag(HOST_LABEL) and hasAnyAncestor(hasTestTag(HEAD_TITLE))).assertTextEquals(SERVING)
-            assertHeadDrawsNoHostMeters()
+            assertHeadDrawsTheMachinesBand()
         }
     }
 }

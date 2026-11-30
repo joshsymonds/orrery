@@ -26,12 +26,18 @@ const (
 // adds one tell that says where the release resumed. The write appends one release action made by maker at at.
 func (s *Store) ReleaseEpic(ctx context.Context, epic string, maker Maker, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := resumeRelease(ctx, queries, epic, maker, at); err != nil {
-			return err
-		}
-		_, err := appendEpicAction(ctx, queries, epic, ActionRelease, maker, "", "", at)
-		return err
+		return releaseIn(ctx, queries, epic, maker, at)
 	})
+}
+
+// releaseIn releases epic in the caller's write, as ReleaseEpic does: the release resumes (resumeRelease), and one release
+// action made by maker is appended. An answer that declares a release carries it out the same way (answerReleases).
+func releaseIn(ctx context.Context, queries *sqlcgen.Queries, epic string, maker Maker, at time.Time) error {
+	if err := resumeRelease(ctx, queries, epic, maker, at); err != nil {
+		return err
+	}
+	_, err := appendEpicAction(ctx, queries, epic, ActionRelease, maker, "", "", at)
+	return err
 }
 
 // releaseResume is the state a stopped release resumes from: its parked release node run, its release steps, and its

@@ -15,6 +15,7 @@ import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
@@ -60,20 +61,21 @@ class PaneScreenStreamTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private fun paneProto(state: String): PaneProto = PaneProto.newBuilder()
-        .setId(PANE_ID)
-        .setHost("example-host")
-        .setSession("example-session")
-        .setWindow(1)
-        .setPane(2)
-        .setCwd("/home/user/project")
-        .setCommand("claude")
-        .setState(state)
-        .setSummary("Example summary.")
-        .setLabel("example-label")
-        .setChanged(4102444800L)
-        .setSeen(4102444900L)
-        .build()
+    private fun paneProto(state: String, host: String = "example-host", label: String = "example-label"): PaneProto =
+        PaneProto.newBuilder()
+            .setId(PANE_ID)
+            .setHost(host)
+            .setSession("example-session")
+            .setWindow(1)
+            .setPane(2)
+            .setCwd("/home/user/project")
+            .setCommand("claude")
+            .setState(state)
+            .setSummary("Example summary.")
+            .setLabel(label)
+            .setChanged(4102444800L)
+            .setSeen(4102444900L)
+            .build()
 
     private fun paneList(state: String): PanesListResponse =
         PanesListResponse.newBuilder().addPanes(paneProto(state)).build()
@@ -111,11 +113,18 @@ class PaneScreenStreamTest {
     private fun requestCount(server: FakeOrreryServer, path: String): Int =
         server.requests.count { it.method == "POST" && it.rawPath == path }
 
-    private fun setScreen(server: FakeOrreryServer, client: OrreryClient = OrreryClient(server.baseUrl)) {
+    private fun setScreen(
+        server: FakeOrreryServer,
+        client: OrreryClient = OrreryClient(server.baseUrl),
+        host: String = "",
+    ) {
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client) }
+            MaterialTheme { PaneScreen(PANE_ID, host = host, client = client) }
         }
     }
+
+    private fun conversationRequests(server: FakeOrreryServer): List<ConversationRequest> =
+        server.requests.filter { it.rawPath == CONVERSATION_PATH }.map { ConversationRequest.parseFrom(it.body) }
 
     /**
      * Moves the virtual clock [VIRTUAL_STEP_MILLIS] at a time until [condition] holds. The screen's reconnect delays and
@@ -298,6 +307,54 @@ class PaneScreenStreamTest {
 
             composeRule.awaitExactlyOne(hasTestTag(NO_CONVERSATION_TAG))
             assertEquals(1, streamRequests(server).size)
+
+            composeRule.mainClock.advanceTimeBy(QUIET_MILLIS)
+            advanceUntil { requestCount(server, PANES_PATH) >= 2 }
+            assertEquals(1, streamRequests(server).size)
+        }
+    }
+
+    @Test
+    fun theStreamNamesTheHostThePaneScreenIsOpenedFor() {
+        FakeOrreryServer().use { server ->
+            server.route(STREAM_PATH) {
+                Reply.Stream(listOf(firstDelta("waiting", STREAMED_REPLY)), StreamEnd.HeldWith(keepalive()))
+            }
+            setScreen(server, host = "example-host")
+
+            composeRule.awaitExactlyOne(hasText(STREAMED_REPLY))
+            assertEquals("example-host", streamRequests(server).single().host)
+        }
+    }
+
+    @Test
+    fun aRefusedStreamIsNotAskedForAgainAndThePollReadsThePaneOnTheScreensHost() {
+        // Two hosts list a pane %3: the screen is opened for the second, so its poll shows that one and reads its
+        // conversation from that host, and the refused stream is asked for once.
+        FakeOrreryServer().use { server ->
+            server.route(STREAM_PATH) {
+                Reply.Stream(emptyList(), StreamEnd.Error(Code.INVALID_ARGUMENT, "pane call names no host"))
+            }
+            server.respond(
+                PANES_PATH,
+                PanesListResponse.newBuilder()
+                    .addPanes(paneProto("waiting", host = "example-host", label = "first-label"))
+                    .addPanes(paneProto("waiting", host = "other-host", label = "second-label"))
+                    .build(),
+            )
+            server.respond(
+                CONVERSATION_PATH,
+                ConversationResponse.newBuilder()
+                    .setOrigin("synthetic origin")
+                    .addItems(replyItem(POLLED_REPLY))
+                    .build(),
+            )
+            setScreen(server, host = "other-host")
+
+            advanceUntil { requestCount(server, CONVERSATION_PATH) >= 1 }
+            composeRule.awaitExactlyOne(hasText(POLLED_REPLY))
+            assertEquals(1, streamRequests(server).size)
+            assertEquals("other-host", conversationRequests(server).first().host)
 
             composeRule.mainClock.advanceTimeBy(QUIET_MILLIS)
             advanceUntil { requestCount(server, PANES_PATH) >= 2 }

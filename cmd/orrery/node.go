@@ -25,6 +25,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostload"
@@ -147,6 +148,10 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	// The gate slice takes its weight before the holders start. A failure is logged and serving goes on.
+	if err := holderhost.SetGateSliceWeight(ctx); err != nil {
+		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
+	}
 	agent, host, err := newNodeAgent(ctx, cfg, secret, logger, getenv)
 	if err != nil {
 		return err
@@ -262,7 +267,8 @@ func newNodeAgent(
 		return nil, nil, fmt.Errorf("node: SHELL %q is not an absolute path", shell)
 	}
 	environ, err := enginehost.GradleEnviron(
-		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(getenv))
+		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(getenv),
+		enginehost.MachineGradleDir(getenv), logger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: session environment: %w", err)
 	}
@@ -300,7 +306,10 @@ func newNodeAgent(
 		Local:      hostexec.NewLocal(),
 		Secret:     secret,
 		WakePane:   cli.WakePane,
-		Logger:     logger,
+		HostState: func(context.Context) (grants.HostState, error) {
+			return hostload.LocalState()
+		},
+		Logger: logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: %w", err)

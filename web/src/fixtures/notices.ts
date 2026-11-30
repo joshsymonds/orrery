@@ -1,8 +1,8 @@
 // The notice fixtures: the history the Notices service lists and the notices its Watch shows, shaped as the server shapes
-// them. A session notice is titled "<dir> · session <first 8 of id>", an epic's by its id, and a usage limit's "usage
-// limit" under kind@reset. Every epic notice reports waiting (internal/planner/attention.go attentionNotice); a
-// question's body is its Q line and advice lines, a release step's its tell and advice, and a limit's limitBody's. The
-// times are the fixtures' instant's, in the browser's UTC zone (clock.ts).
+// them. A session notice is titled "<dir> · session <first 8 of id>", an epic's by its id, and an alert's by its
+// summary under its name. Every epic notice reports waiting (internal/planner/attention.go attentionNotice); a
+// question's body is its Q line and advice lines, and a release step's its tell and advice. The times are the fixtures'
+// instant's, in the browser's UTC zone (clock.ts).
 
 import { create } from "@bufbuild/protobuf";
 
@@ -53,10 +53,10 @@ export const noticeHistory: readonly ListedNotice[] = [
     read: true,
   }),
   create(ListedNoticeSchema, {
-    key: { limit: `weekly@${at("@15:10")}` },
-    state: "limited",
-    title: "usage limit",
-    body: "Held by the weekly limit, reset 2026-11-14T15:10:00Z: orrery-followups, rota-export",
+    key: { alert: "disk-full" },
+    state: "failed",
+    title: "disk nearly full",
+    body: "The state disk is 92% full on the gate box.",
     time: at("@08:47"),
     read: true,
   }),

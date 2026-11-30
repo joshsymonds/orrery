@@ -72,12 +72,12 @@ func batchCapture(run, id string, passed bool) store.EvidenceRun {
 	}
 }
 
-// unattachedCapture returns the ended capture of Requirement id by the integrate run run at attempt 1 that its
-// gatherers left without a capture.
+// unattachedCapture returns the ended capture of Requirement id by the integrate run run at attempt 1 that its gatherer
+// left without a capture.
 func unattachedCapture(run, id string) store.EvidenceRun {
 	return store.EvidenceRun{
 		ID: store.NodeWorkID(run, 1, "capture "+id), Item: id, Phase: evidence.PhaseGreen, State: runEnded,
-		NotCaptured: "left unattached by 3 gatherers",
+		NotCaptured: "left by evidence gatherer 4b1d7e2a9c3f: no capture of R2 was attached",
 	}
 }
 
@@ -287,9 +287,6 @@ func TestRecaptureNamesWhatNoRunCapturedAtTheStoredBase(t *testing.T) {
 		}), []string{"R2"}},
 		{"held by a gap", walked(func(rows *Rows) {
 			rows.Epic.Tasks[1].Status = taskGap
-		}), []string{"R3"}},
-		{"dropped as met at the base", walked(func(rows *Rows) {
-			rows.Epic.Requirements[1].DroppedBy = 4
 		}), []string{"R3"}},
 		{"recaptured at the stored base, capturing or applied", walked(func(rows *Rows) {
 			rows.Epic.Amendments = []store.EvidenceAmendment{

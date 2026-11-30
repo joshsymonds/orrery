@@ -1,5 +1,5 @@
 // Package contracttext renders an accepted epic contract as the design packet lays one out, and holds the Quality Bar
-// that every contract's checks carry verbatim. It imports only the generated engine types and the standard library, so
+// that every contract's checks carry verbatim, which the engine writes into them (WithQualityBar). It imports only the generated engine types and the standard library, so
 // the engine host and the contract stage can both use it.
 package contracttext
 
@@ -38,9 +38,28 @@ func flat(text string) string {
 	return strings.NewReplacer("\r\n", " ", "\n", " ", "|", `\|`).Replace(text)
 }
 
-// QualityBarLine reports whether one line of checks is exactly the Quality Bar line.
-func QualityBarLine(checks string) bool {
+// hasQualityBarLine reports whether one line of checks is exactly the Quality Bar line.
+func hasQualityBarLine(checks string) bool {
 	return slices.Contains(strings.Split(checks, "\n"), qualityBarLine)
+}
+
+// WithQualityBar returns checks carrying the Quality Bar line, which the engine writes so that no writer has to type it.
+// Checks that hold the line already are returned as they are. Otherwise every line that begins "Quality Bar:" is
+// dropped, since it is a copy that is not verbatim, and the verbatim line is appended as the last line.
+func WithQualityBar(checks string) string {
+	if hasQualityBarLine(checks) {
+		return checks
+	}
+	var kept []string
+	for line := range strings.SplitSeq(checks, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "Quality Bar:") {
+			kept = append(kept, line)
+		}
+	}
+	for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
+		kept = kept[:len(kept)-1]
+	}
+	return strings.Join(append(kept, qualityBarLine), "\n")
 }
 
 // Render renders a contract as the design packet lays one out: its title and approval, its sections in order, and last
@@ -63,7 +82,7 @@ func aboveChecks(contract *v1.EpicContract, decisions []*v1.ContractDecision) st
 
 	doc.WriteString("## What could go wrong, and how much we care\n")
 	failures := tableRows(contract.GetFailures(), func(_ int, f *v1.EpicFailure) []string {
-		return []string{f.GetId() + " " + f.GetText(), f.GetRating(), f.GetResponse()}
+		return []string{f.GetId() + " " + f.GetText(), f.GetRating(), failureResponseText(f)}
 	})
 	writeTable(&doc, []string{"If this happened", "How bad", "What we do"}, failures)
 	fmt.Fprintf(&doc, "%s\n\n", careLine(contract))
@@ -86,7 +105,7 @@ func aboveChecks(contract *v1.EpicContract, decisions []*v1.ContractDecision) st
 
 	doc.WriteString("## What I'm assuming\n")
 	premises := tableRows(contract.GetPremises(), func(_ int, p *v1.EpicPremise) []string {
-		return []string{p.GetId() + " " + p.GetText(), p.GetIfWrong()}
+		return []string{p.GetId() + " " + p.GetText(), premiseIfWrongText(p)}
 	})
 	writeTable(&doc, []string{"Assumption", "If wrong"}, premises)
 
@@ -134,6 +153,27 @@ func careLine(contract *v1.EpicContract) string {
 		}
 	}
 	return "Level of care: " + contract.GetCare()
+}
+
+// failureResponseText is what a failure's row says it does: its response, under its verb when it names one.
+func failureResponseText(failure *v1.EpicFailure) string {
+	if failure.GetVerb() == "" {
+		return failure.GetResponse()
+	}
+	return failure.GetVerb() + ": " + failure.GetResponse()
+}
+
+// premiseIfWrongText is what a premise's row says changes if it is wrong, led by whether what the owner asked for
+// survives it when the contract says.
+func premiseIfWrongText(premise *v1.EpicPremise) string {
+	switch {
+	case premise.Survives == nil:
+		return premise.GetIfWrong()
+	case premise.GetSurvives():
+		return "survives: " + premise.GetIfWrong()
+	default:
+		return "cannot survive: " + premise.GetIfWrong()
+	}
 }
 
 // evidenceText is the evidence a requirement shows: the command its capture runs, then the conclusion the judge checks

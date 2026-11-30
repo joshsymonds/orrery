@@ -973,8 +973,10 @@ func cutText(text string, limit int) string {
 // epic's Done gates, resolved on the host the row's epic names in hosts with getenv as a runner resolves them, and the
 // earlier verdicts of the release reviewers the epic's rows hold. Its git runs on that host. A gate triage step's is
 // kinds.TriageFailures against the check it triages, read from the store as its start read it (readoptTriageCheck).
-// Any other row gets a nil check. A release run that is not running, a Result that merges no origin commit into the
-// row's revision, and a triage step whose check is not stored are errors, so the row is not re-adopted.
+// Any other row gets a nil check. A release run that is not running, an integrator row whose id is not the id the run's
+// round has at its attempt and generation (kinds.IntegratorStepID), such as a step an earlier orreryd started under an
+// earlier work part, a Result that merges no origin commit into the row's revision, and a triage step whose check is
+// not stored are errors, so the row is not re-adopted and ends engine_restarted: no second round shares its worktree.
 func ReadoptCheck(
 	epics interface {
 		EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
@@ -998,6 +1000,16 @@ func ReadoptCheck(
 		})
 		if i < 0 {
 			return nil, fmt.Errorf("epic %s has no running release run %s", row.Epic, row.Task)
+		}
+		if want := kinds.IntegratorStepID(flow.Runs[i], flow.Releases); row.ID != want {
+			return nil, fmt.Errorf(
+				"step %s is not the release integrator round %s of release run %s of epic %s at its "+
+					"attempt and generation",
+				row.ID,
+				want,
+				row.Task,
+				row.Epic,
+			)
 		}
 		result, err := kinds.ParseReleaseResult(flow.Runs[i].Result)
 		if err != nil {

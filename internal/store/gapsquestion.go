@@ -115,6 +115,11 @@ func gapsQuestionInput(question GapsQuestion) EpicQuestionInput {
 // insertGapsQuestion opens question, a gaps question, for epic in the caller's write, as the next question seq of epic
 // at turn 0. Each open gaps question of epic is replaced by it, and the last one it replaces is the one it names.
 func insertGapsQuestion(ctx context.Context, queries *sqlcgen.Queries, epic string, question EpicQuestionInput) error {
+	offers, err := offersOther(ctx, queries, epic, kindGaps)
+	if err != nil {
+		return err
+	}
+	question.OffersOther = offers
 	open, err := queries.ListOpenEpicQuestions(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read open questions of epic %s: %w", epic, err)
@@ -143,6 +148,7 @@ func insertGapsQuestion(ctx context.Context, queries *sqlcgen.Queries, epic stri
 	if err = queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 		Epic: epic, Seq: seq, Turn: 0, Text: question.Text, Label: question.Label, Choices: string(choices),
 		Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence, Replaces: replaces,
+		OffersOther: boolInt(question.OffersOther),
 	}); err != nil {
 		return fmt.Errorf("insert gaps question %d of epic %s: %w", seq, epic, err)
 	}
@@ -157,9 +163,9 @@ func isGapsQuestion(question sqlcgen.EpicQuestion) bool {
 
 // answerGapsQuestion carries out choice, which maker answered to question with text as decision id, in the caller's
 // write, when question is a gaps question. release releases epic as releaseEndedWithGaps does, its decision made by
-// maker.
-// correct adds the text as a correction for the planner and returns epic to correcting. close closes epic as abandoned,
-// as CloseEpic does. Any other question, and other, changes nothing here.
+// maker. correct and other each add the text as a correction for the planner and return epic to correcting, since an
+// epic left in ended_with_gaps builds nothing a planner turn plans for it. close closes epic as abandoned, as CloseEpic
+// does. Any other question changes nothing here.
 func answerGapsQuestion(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -175,7 +181,7 @@ func answerGapsQuestion(
 	switch choice {
 	case ChoiceRelease:
 		return releaseEndedWithGaps(ctx, queries, epic, maker, at)
-	case ChoiceCorrect:
+	case ChoiceCorrect, ChoiceOther:
 		return correctGaps(ctx, queries, epic, id, text, maker, at)
 	case ChoiceClose:
 		_, err := closeEpicIn(ctx, queries, epic, kindAbandoned, "", CloserOwner, at)

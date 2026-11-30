@@ -109,7 +109,7 @@ type taskSplitEvidence struct {
 // RunTask stores a run under id, captured and judged to fail at revision, and returns it. A run the store already holds
 // under id is returned as it is. The run's spec is the evidence item of task seq of epic.
 func (e taskSplitEvidence) RunTask(
-	ctx context.Context, id, epic string, seq int64, revision, phase string,
+	ctx context.Context, id, epic string, seq int64, revision, phase string, _ bool,
 ) (store.EvidenceRun, error) {
 	stored, err := e.s.EvidenceRun(ctx, id)
 	if err == nil {
@@ -137,7 +137,7 @@ func (e taskSplitEvidence) RunTask(
 		return store.EvidenceRun{}, err
 	}
 	verdict := store.EvidenceVerdict{
-		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", 0, evidence.VerdictFails),
+		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", evidence.VerdictFails),
 		At: runClock(),
 	}
 	if err := e.s.RecordEvidenceVerdict(ctx, id, verdict); err != nil {

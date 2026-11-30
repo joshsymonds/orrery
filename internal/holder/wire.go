@@ -44,8 +44,6 @@ const (
 	ReasonExited = "exited"
 	// ReasonStopped means a controller's stop, or a signal to the holder, stopped the child.
 	ReasonStopped = "stopped"
-	// ReasonIdle means no controller was attached for the idle timeout, so the holder stopped the child.
-	ReasonIdle = "idle"
 	// ReasonLimit means a gate child ran past its gate limit, so the holder stopped it.
 	ReasonLimit = "limit"
 )
@@ -95,6 +93,15 @@ type Frame struct {
 	Message string `json:"message,omitempty"`
 }
 
+// GateCost is what a gate cost its holder's scope while it ran: the CPU time the scope used and the most memory it
+// reached.
+type GateCost struct {
+	// CPUUsec is the scope's CPU time in microseconds, from the usage_usec of its cpu.stat.
+	CPUUsec int64 `json:"cpuUsec"`
+	// PeakBytes is the most memory the scope reached in bytes, from its memory.peak.
+	PeakBytes int64 `json:"peakBytes"`
+}
+
 // Exit records how the child ended. The holder writes it to the exit file and sends it in the exit frame.
 type Exit struct {
 	// Reason is one of the Reason constants.
@@ -117,6 +124,12 @@ type Exit struct {
 	// MemoryKills is the number of processes of the holder's scope the kernel killed at the scope's memory cap while the
 	// child ran, from the scope's memory.events. It is zero for a holder that runs in no scope.
 	MemoryKills int `json:"memoryKills,omitempty"`
+	// Cost is what the gate cost its holder's scope, read as the child ends. It is set for a gate whose scope's files could
+	// be read. A record with neither Cost nor CostUnread, as an older holder wrote, reads as not measured.
+	Cost *GateCost `json:"cost,omitempty"`
+	// CostUnread says why Cost could not be read for a gate: the holder runs in no holder scope, or a file of its scope is
+	// missing or malformed. It is empty when Cost is set, and a holder with no gate limit records neither.
+	CostUnread string `json:"costUnread,omitempty"`
 }
 
 // WriteFrame writes frame as one JSON line with a single Write call. It refuses a frame with no Type

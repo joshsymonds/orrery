@@ -26,7 +26,7 @@ export const DecisionLine: Stories = {
       record="v1 · proposed 15:03, after the steelman’s closure"
       writer={{ name: "tidepool · Why a pilot saw yesterday’s tide table", onOpen: ignore }}
       versions={{ count: 1, open: false, onToggle: ignore, table: null }}
-      after={[{ id: "tidepool-4f1c2aa/change-feed", name: "change-feed", met: false, broken: false }]}
+      after={[{ id: "tidepool-4f1c2aa/change-feed", name: "change-feed", reason: "", met: false, broken: false }]}
     />
   ),
   // long is a contract past its strong warning, its meter at crit.
@@ -52,7 +52,7 @@ export const DecisionLine: Stories = {
       by={{ who: "you", verb: "Accepted", at: "15:12", where: "in the conversation", words: "Accept office-alerts and pilot-push.", via: "the conversation" }}
       writer={{ name: "tidepool · Why a pilot saw yesterday’s tide table", onOpen: ignore }}
       versions={{ count: 2, open: true, onToggle: ignore, table: <line.VersionsTable rows={versions} onPick={ignore} /> }}
-      after={[{ id: "tidepool-4f1c2aa/change-feed", name: "change-feed", met: true, broken: false }]}
+      after={[{ id: "tidepool-4f1c2aa/change-feed", name: "change-feed", reason: "", met: true, broken: false }]}
       epic={{ words: "building · 1 of 4 proven", onOpen: ignore }}
     />
   ),
@@ -68,8 +68,8 @@ export const AfterChips: Stories = {
   "met-and-broken": () => (
     <line.AfterChips
       chips={[
-        { id: "tidepool-4f1c2aa/office-alerts", name: "office-alerts", met: true, broken: false },
-        { id: "tidepool-4f1c2aa/pilot-push", name: "pilot-push", met: false, broken: true },
+        { id: "tidepool-4f1c2aa/office-alerts", name: "office-alerts", reason: "", met: true, broken: false },
+        { id: "tidepool-4f1c2aa/pilot-push", name: "pilot-push", reason: "", met: false, broken: true },
       ]}
     />
   ),

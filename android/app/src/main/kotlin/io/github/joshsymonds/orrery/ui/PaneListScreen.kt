@@ -35,7 +35,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.joshsymonds.orrery.api.ContractLeftRow
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRow
@@ -132,7 +134,9 @@ internal fun rememberPaneListState(): PaneListState = remember { PaneListState()
 
 /**
  * What one read of the lists, the epics and their details, the contracts, the host, the designs and the hosts the host
- * status lists answered with.
+ * status lists answered with, and the [records] of the designs that are not finished, by id, with the [recordKeys] each
+ * was read on: a record is read again once its key moves. [lefts] are what each proposed contract still needs before it
+ * can be accepted, by id, from Contracts.Get, with the [leftKeys] each was read on.
  */
 internal class TreeData(
     val panes: List<Pane>,
@@ -143,6 +147,10 @@ internal class TreeData(
     val host: String,
     val designs: List<DesignRow> = emptyList(),
     val hosts: List<HostEntry> = emptyList(),
+    val records: Map<String, DesignRecordRow> = emptyMap(),
+    val recordKeys: Map<String, String> = emptyMap(),
+    val lefts: Map<String, List<ContractLeftRow>> = emptyMap(),
+    val leftKeys: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -150,9 +158,11 @@ internal class TreeData(
  * New; then, while search is open, its field; then the two chips and each project as a card, its conversations hanging
  * under it with what steers them, each conversation's ended epics folded under its row, and the project's ended line.
  * The chips narrow the tree, search narrows what the chips left, and a folded card says what waits in it. The foot
- * opens the archived tree and returns from it. A tap on a conversation calls [onOpenPane] with its pane, a tap on an epic or one of its steps calls [onOpenEpic], a tap on a contract's row calls [onOpenContract]
- * with its id and the conversation it hangs under, whose pane is null for a contract on its own row, and a tap on a project's
- * name calls [onOpenProject] with its key. A long press on a conversation or an epic opens its sheet, where the owner
+ * opens the archived tree and returns from it. A tap on a conversation calls [onOpenPane] with its pane. A tap on a
+ * design's head, a contract, an epic, one of an epic's steps, or a design's running step whose conversation the tree draws
+ * calls [onOpenSheet] with that conversation's pane and the thing as its phone sheet, so the conversation opens with the
+ * thing held over it; one on its own row, with no conversation drawn, opens its page: [onOpenEpic], [onOpenContract] or
+ * [onOpenDesign]. A tap on a project's name calls [onOpenProject] with its key. A long press on a conversation or an epic opens its sheet, where the owner
  * marks it seen, renames it or archives it, and a landed change reads the tree again; a landed archive also shows the [ArchiveToast]
  * at the foot, whose Undo reads the tree again. An answer that moved rows shows its move notice in that same place, which
  * names the moved rows and their places, with Show and Undo. New opens the Starter as a bottom sheet, and a start it
@@ -173,10 +183,9 @@ internal class TreeData(
  * it is started again.
  */
 @Composable
-fun PaneListScreen(
+internal fun PaneListScreen(
     client: OrreryClient,
     onOpenPane: (Pane) -> Unit,
-    onOpenPaneId: (String) -> Unit,
     onStartedSession: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -186,7 +195,9 @@ fun PaneListScreen(
     onOpenAccounts: () -> Unit = {},
     onOpenEpic: (String) -> Unit = {},
     onOpenProject: (String) -> Unit = {},
-    onOpenContract: (id: String, conversation: Pane?) -> Unit = { _, _ -> },
+    onOpenContract: (String) -> Unit = {},
+    onOpenSheet: (Pane, SheetSubject) -> Unit = { _, _ -> },
+    onOpenDesign: (String) -> Unit = {},
     now: () -> Long = { System.currentTimeMillis() / 1000 },
     state: PaneListState = rememberPaneListState(),
 ) {
@@ -331,10 +342,8 @@ fun PaneListScreen(
                     state = state,
                     marking = marking,
                     now = now(),
-                    onOpenPane = onOpenPane,
-                    onOpenEpic = onOpenEpic,
+                    opener = TreeOpener(onOpenPane, onOpenSheet, onOpenEpic, onOpenContract, onOpenDesign),
                     onOpenProject = onOpenProject,
-                    onOpenContract = onOpenContract,
                     onNew = { picking = true },
                     onLongPress = { sheet = it },
                 )
@@ -417,6 +426,8 @@ internal suspend fun readTree(client: OrreryClient, held: TreeData?): TreeData? 
         } catch (error: IOException) {
             held?.designs ?: emptyList()
         }
+        val records = readRecords(client, designs, rows.panes, held)
+        val lefts = readLefts(client, contracts, held)
         TreeData(
             rows.panes,
             rows.archived,
@@ -426,6 +437,10 @@ internal suspend fun readTree(client: OrreryClient, held: TreeData?): TreeData? 
             status?.host.orEmpty(),
             designs,
             status?.hosts.orEmpty(),
+            records.records,
+            records.keys,
+            lefts.records,
+            lefts.keys,
         )
     } catch (error: IOException) {
         null
@@ -433,12 +448,13 @@ internal suspend fun readTree(client: OrreryClient, held: TreeData?): TreeData? 
 }
 
 /**
- * Reads only the three row lists, and keeps the epics, details, contracts, host and hosts of [held]. Null when a list did
- * not answer.
+ * Reads only the three row lists, and keeps the epics, details, contracts, host, hosts and designs of [held]. A design
+ * whose conversation's row changed has its record read again. Null when a list did not answer.
  */
 private suspend fun readRows(client: OrreryClient, held: TreeData): TreeData? = withContext(Dispatchers.IO) {
     try {
         val rows = readRowLists(client)
+        val records = readRecords(client, held.designs, rows.panes, held)
         TreeData(
             rows.panes,
             rows.archived,
@@ -448,13 +464,89 @@ private suspend fun readRows(client: OrreryClient, held: TreeData): TreeData? = 
             held.host,
             held.designs,
             held.hosts,
+            records.records,
+            records.keys,
+            held.lefts,
+            held.leftKeys,
         )
     } catch (error: IOException) {
         null
     }
 }
 
-/** The rows the three lists answered with: the panes with their sessions' ended marks, and the archived sessions. */
+/** What a read holds of each of some things, by id, with the key each was read on. */
+private class Records<T>(val records: Map<String, T>, val keys: Map<String, String>)
+
+/**
+ * The key a design's record is read again on: its listing as Designs.List gives it, and when the row of its conversation
+ * last changed. A new step, a step's end, a question asked or answered each reaches the design's conversation, so its row
+ * changes then; a change of a contract or an epic changes the listing.
+ */
+internal fun designReadKey(design: DesignRow, panes: List<Pane>): String {
+    val row = conversationOfDesign(design.conversation, panes)
+    return "$design|${row?.changed ?: 0L}"
+}
+
+/**
+ * The records of each design that is not finished, each read at once: the record [held] has when its key has not moved,
+ * else a new read of Designs.Get. A read that fails keeps the record [held] has, with no key, so the next read tries it
+ * again; a design Designs.Get does not have holds none.
+ */
+private suspend fun readRecords(
+    client: OrreryClient,
+    designs: List<DesignRow>,
+    panes: List<Pane>,
+    held: TreeData?,
+): Records<DesignRecordRow> = coroutineScope {
+    val reads = designs.filter { readsRecord(it) }.map { design ->
+        val key = designReadKey(design, panes)
+        val kept = held?.records?.get(design.id)
+        async(Dispatchers.IO) {
+            if (kept != null && held.recordKeys[design.id] == key) {
+                Triple(design.id, kept, key)
+            } else {
+                try {
+                    client.design(design.id)?.let { Triple(design.id, it, key) }
+                } catch (error: IOException) {
+                    kept?.let { Triple(design.id, it, "") }
+                }
+            }
+        }
+    }
+    val read = reads.awaitAll().filterNotNull()
+    Records(read.associate { it.first to it.second }, read.associate { it.first to it.third })
+}
+
+/**
+ * What each proposed contract still needs before it can be accepted, each read at once from Contracts.Get: what [held]
+ * has when the contract's version and change have not moved, else a new read. A read that fails keeps what [held] has,
+ * with no key, so the next read tries it again; a contract Contracts.Get does not have holds nothing.
+ */
+private suspend fun readLefts(client: OrreryClient, contracts: List<ContractRow>, held: TreeData?): Records<List<ContractLeftRow>> =
+    coroutineScope {
+        val reads = contracts.filter { it.state == "proposed" }.map { contract ->
+            val key = "${contract.version}|${contract.changed}"
+            val kept = held?.lefts?.get(contract.id)
+            async(Dispatchers.IO) {
+                if (kept != null && held.leftKeys[contract.id] == key) {
+                    Triple(contract.id, kept, key)
+                } else {
+                    try {
+                        client.contract(contract.id)?.let { Triple(contract.id, it.stage.left, key) }
+                    } catch (error: IOException) {
+                        kept?.let { Triple(contract.id, it, "") }
+                    }
+                }
+            }
+        }
+        val read = reads.awaitAll().filterNotNull()
+        Records(read.associate { it.first to it.second }, read.associate { it.first to it.third })
+    }
+
+/**
+ * The rows the three lists answered with: the panes with their sessions' ended marks and context, and the archived
+ * sessions.
+ */
 private class RowLists(val panes: List<Pane>, val archived: Set<String>)
 
 /** Reads the panes, the headless sessions and the session marks. Throws [IOException] when one of them did not answer. */
@@ -470,6 +562,7 @@ private fun readRowLists(client: OrreryClient): RowLists {
                 endedAt = it.endedAt,
                 started = it.started,
                 conversationSummary = pane.conversationSummary.ifEmpty { it.conversationSummary },
+                context = it.context,
             )
         } ?: pane
     } + headless
@@ -489,6 +582,8 @@ private fun spotsOfRead(data: TreeData): Map<String, Placed> = spotsOf(
         TreeView.INBOX,
         data.designs,
         data.hosts,
+        data.records,
+        data.lefts,
     ),
     inboxTree(
         data.panes,
@@ -500,6 +595,8 @@ private fun spotsOfRead(data: TreeData): Map<String, Placed> = spotsOf(
         TreeView.ARCHIVED,
         data.designs,
         data.hosts,
+        data.records,
+        data.lefts,
     ),
 )
 
@@ -518,6 +615,10 @@ private fun TreeData.holding(held: String?): TreeData {
         host = host,
         designs = designs,
         hosts = hosts,
+        records = records,
+        recordKeys = recordKeys,
+        lefts = lefts,
+        leftKeys = leftKeys,
     )
 }
 
@@ -534,6 +635,10 @@ private fun TreeData.renamed(key: String, title: String): TreeData = TreeData(
     host = host,
     designs = designs,
     hosts = hosts,
+    records = records,
+    recordKeys = recordKeys,
+    lefts = lefts,
+    leftKeys = leftKeys,
 )
 
 /**
@@ -564,10 +669,8 @@ private fun InboxBody(
     state: PaneListState,
     marking: Map<String, Moved>,
     now: Long,
-    onOpenPane: (Pane) -> Unit,
-    onOpenEpic: (String) -> Unit,
+    opener: TreeOpener,
     onOpenProject: (String) -> Unit,
-    onOpenContract: (id: String, conversation: Pane?) -> Unit,
     onNew: () -> Unit,
     onLongPress: (SheetRow) -> Unit,
 ) {
@@ -583,6 +686,8 @@ private fun InboxBody(
             state.view,
             drawn.designs,
             drawn.hosts,
+            drawn.records,
+            drawn.lefts,
         )
     }
     // The rows and ended lines drawn with a mark: a move lands in a place drawn here, or behind a shut ended line.
@@ -602,27 +707,10 @@ private fun InboxBody(
     val shown = remember(projects, chip, query) {
         narrow(projects, chip).let { if (query.isBlank()) it else search(it, query) }
     }
-    val paneOf = remember(projects) {
-        projects.flatMap { it.convos + it.ended }.mapNotNull { convo -> convo.pane?.let { convo.key to it } }.toMap()
-    }
-    val epicOfStep = remember(data) {
-        data.epics.flatMap { epic -> epic.runningSteps.map { step -> step.id to epic.id } }.toMap()
-    }
-    // Each contract row's key, with the conversation it hangs under: null for a contract on its own row, which no conversation holds.
-    val conversationOfContract = remember(projects) {
-        projects.flatMap { it.convos + it.ended }.flatMap { convo ->
-            convo.allHung.filterIsInstance<ContractNode>().map { it.key to convo.pane }
-        }.toMap()
-    }
+    val epicOfStep = remember(data) { epicOfStepOf(data) }
     val onOpen: (String) -> Unit = { key ->
         state.opened = key
-        when {
-            key.startsWith(EPIC_KEY_PREFIX) -> onOpenEpic(key.removePrefix(EPIC_KEY_PREFIX))
-            key.startsWith(STEP_KEY_PREFIX) -> epicOfStep[key.removePrefix(STEP_KEY_PREFIX)]?.let(onOpenEpic)
-            key.startsWith(CONTRACT_KEY_PREFIX) ->
-                onOpenContract(key.removePrefix(CONTRACT_KEY_PREFIX), conversationOfContract[key])
-            else -> paneOf[key]?.let(onOpenPane)
-        }
+        treeOpeningOf(key, projects, epicOfStep)?.let(opener::open)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -699,9 +787,31 @@ private fun ViewFoot(view: TreeView, onView: (TreeView) -> Unit) {
     }
 }
 
-private const val EPIC_KEY_PREFIX = "epic:"
-private const val STEP_KEY_PREFIX = "step:"
-private const val CONTRACT_KEY_PREFIX = "contract:"
+/** The epic of each running step of the read's epics, by the step's id. */
+internal fun epicOfStepOf(data: TreeData): Map<String, String> =
+    data.epics.flatMap { epic -> epic.runningSteps.map { step -> step.id to epic.id } }.toMap()
+
+/**
+ * What a press in the tree opens: a conversation through [onOpenPane], a thing over its conversation through
+ * [onOpenSheet], and a thing on its own row through its page's opener.
+ */
+internal class TreeOpener(
+    private val onOpenPane: (Pane) -> Unit,
+    private val onOpenSheet: (Pane, SheetSubject) -> Unit,
+    private val onOpenEpic: (String) -> Unit,
+    private val onOpenContract: (String) -> Unit,
+    private val onOpenDesign: (String) -> Unit,
+) {
+    fun open(opening: TreeOpening) {
+        when (opening) {
+            is TreeOpening.Conversation -> onOpenPane(opening.pane)
+            is TreeOpening.Sheet -> onOpenSheet(opening.pane, opening.subject)
+            is TreeOpening.Epic -> onOpenEpic(opening.id)
+            is TreeOpening.Contract -> onOpenContract(opening.id)
+            is TreeOpening.Design -> onOpenDesign(opening.id)
+        }
+    }
+}
 
 /** The empty inbox: nothing is running, and New starts a session. */
 @Composable

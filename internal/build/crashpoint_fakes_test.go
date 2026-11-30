@@ -220,12 +220,16 @@ func implementerReturnJSON(commit string) string {
 	return fmt.Sprintf(`{"summary":"done","commit":%q}`, commit)
 }
 
-// crashPlanReturn is the planner's return for a turn that plans one task, with no questions.
+// crashPlanReturn is the planner's return for a turn that plans one task and asks the owner one question. The epic has
+// no steerer, so the question routes the run's one owner notice, whose window to its told marker the harness checks.
 const crashPlanReturn = `{"status":"done","decisions":["use the store"],` +
 	`"tasks":[{"title":"Build the thing","deliverable":"the thing holds","files":["thing.go"],` +
 	`"requirements":["R1"],"gate":"check","evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],` +
-	`"supplied":[],"conclusion":"the thing holds","judge":"the judge"}}],"outline":"one task","questions":[],` +
-	`"outcome":"work"}`
+	`"supplied":[],"conclusion":"the thing holds","judge":"the judge"}}],"outline":"one task","questions":[` +
+	`{"label":"which-store","text":"which store?","choices":[` +
+	`{"id":"sqlite","does":"Keep the store in SQLite."},{"id":"files","does":"Write the store to files."}],` +
+	`"recommended":"sqlite","why":"The tables already hold the epic.","catastrophe":"irreversible-step",` +
+	`"confidence":"high","replaces":""}],"outcome":"work"}`
 
 // crashPlannerAgent is the agent the planner's steps run under.
 const crashPlannerAgent = "crash-planner"
@@ -391,6 +395,18 @@ func (s crashPlanSteps) Stop(ctx context.Context, id string) error {
 type crashResume struct{ w *crashWorld }
 
 func (r crashResume) AutoResume(ctx context.Context, id string, resets time.Time) error {
+	return r.resume(ctx, id, resets, func(row store.StepRow) bool { return row.LoopLimitResets.Equal(resets) })
+}
+
+// ProbeResume resumes the step held by a limit with no known reset, stored at since, as AutoResume resumes one whose
+// reset has passed.
+func (r crashResume) ProbeResume(ctx context.Context, id string, since time.Time) error {
+	return r.resume(ctx, id, since, func(row store.StepRow) bool { return row.LoopLimitResets.IsZero() })
+}
+
+// resume resumes the limited step id when holds reports that its limit is the one the resume is for, under the prompt
+// id that key derives.
+func (r crashResume) resume(ctx context.Context, id string, key time.Time, holds func(store.StepRow) bool) error {
 	row, err := r.w.stepRow(ctx, id)
 	if err != nil {
 		return err
@@ -398,10 +414,10 @@ func (r crashResume) AutoResume(ctx context.Context, id string, resets time.Time
 	if row.End != "" {
 		return enginehost.ErrStepNotRunning
 	}
-	if !row.LoopLimited || !row.LoopLimitResets.Equal(resets) {
+	if !row.LoopLimited || !holds(row) {
 		return enginehost.ErrStepNotLimited
 	}
-	promptID := fmt.Sprintf("%s:resume:%d", id, resets.Unix())
+	promptID := fmt.Sprintf("%s:resume:%d", id, key.Unix())
 	sent, err := r.w.store.EnginePromptSent(ctx, id, promptID)
 	if err != nil {
 		return wrapErr("check resume prompt of step "+id, err)
@@ -435,7 +451,7 @@ func (r crashResume) AutoResume(ctx context.Context, id string, resets time.Time
 type crashEvidence struct{ w *crashWorld }
 
 func (e crashEvidence) RunTask(
-	ctx context.Context, id, epic string, seq int64, revision, phase string,
+	ctx context.Context, id, epic string, seq int64, revision, phase string, _ bool,
 ) (store.EvidenceRun, error) {
 	exit, verdict := 0, evidence.VerdictHolds
 	if phase == evidence.PhaseRed {
@@ -479,7 +495,7 @@ func (w *crashWorld) runEvidence(
 		return wrapErr("record capture of "+id, err)
 	}
 	return wrapErr("record verdict of "+id, w.store.RecordEvidenceVerdict(ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", exit, verdict), At: at,
+		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", verdict), At: at,
 	}))
 }
 
@@ -750,7 +766,7 @@ func (s crashStore) StopTask(ctx context.Context, epic string, seq int64, from, 
 }
 
 func (s crashStore) SetTaskBuildTelling(
-	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []string, at time.Time,
+	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []store.Tell, at time.Time,
 ) error {
 	return s.w.act("SetTaskBuildTelling", func() error {
 		return wrapErr("set build and tells", s.Store.SetTaskBuildTelling(ctx, epic, seq, from, to, tells, at))
@@ -759,7 +775,7 @@ func (s crashStore) SetTaskBuildTelling(
 
 func (s crashStore) ParkTask(
 	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, class store.ParkClass, reason string,
-	at time.Time, tells ...string,
+	at time.Time, tells ...store.Tell,
 ) error {
 	return s.w.act("ParkTask", func() error {
 		return wrapErr("park task", s.Store.ParkTask(ctx, epic, seq, from, to, class, reason, at, tells...))
@@ -797,14 +813,6 @@ func (s crashStore) SetFindingResult(
 ) error {
 	return s.w.act("SetFindingResult", func() error {
 		return wrapErr("set finding", s.Store.SetFindingResult(ctx, epic, seq, from, to, result))
-	})
-}
-
-func (s crashStore) SetTestRunResult(
-	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, result store.TaskTestRunResult,
-) error {
-	return s.w.act("SetTestRunResult", func() error {
-		return wrapErr("set test run", s.Store.SetTestRunResult(ctx, epic, seq, from, to, result))
 	})
 }
 

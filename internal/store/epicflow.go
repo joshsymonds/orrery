@@ -16,6 +16,9 @@ const agentKind = "agent"
 // releaseKind is the kind of a release node, whose node runs record the step of each release step and of the judge.
 const releaseKind = "release"
 
+// loopKind is the kind of a loop node, whose parked run takes one more round from a retry of its epic with no node.
+const loopKind = "loop"
+
 // judgePart is the part of a release node run's work the judge ran under.
 const judgePart = "judge"
 
@@ -38,7 +41,8 @@ const (
 // returns them.
 // Steps holds the steps its agent and release node runs ran under as Step returns them, for the runs that have them,
 // then every step labeled with the epic and the path of one of its review, closure or release node runs, in the order
-// of the runs. Underway holds its work that has not ended, as Underway gives it.
+// of the runs. Underway holds its work that has not ended, as Underway gives it. Waiting reports whether the epic holds
+// a standing wait, as StandingWait reports it.
 type EpicFlow struct {
 	Epic     EpicRow
 	Review   Review
@@ -59,6 +63,7 @@ type EpicFlow struct {
 	Rulings      []ReproRuling
 	Triages      []GateTriage
 	Underway     Underway
+	Waiting      bool
 }
 
 // Underway is the work of an epic that has not ended, whatever it is for. Steps holds the id of every step labeled with
@@ -126,17 +131,9 @@ func readEpicFlow(ctx context.Context, queries *sqlcgen.Queries, id string) (Epi
 		return EpicFlow{}, err
 	}
 	steps = append(steps, labeled...)
-	pending, err := queries.CountPendingEpicTriggers(ctx, id)
+	pending, amends, actions, err := readPendingCounts(ctx, queries, id)
 	if err != nil {
-		return EpicFlow{}, fmt.Errorf("count pending triggers of epic %s: %w", id, err)
-	}
-	amends, err := queries.CountPendingAmendActions(ctx, id)
-	if err != nil {
-		return EpicFlow{}, fmt.Errorf("count pending amend actions of epic %s: %w", id, err)
-	}
-	actions, err := queries.CountPendingEpicPlannerActions(ctx, id)
-	if err != nil {
-		return EpicFlow{}, fmt.Errorf("count pending planner actions of epic %s: %w", id, err)
+		return EpicFlow{}, err
 	}
 	gapTurns, unresolvable, reruns, err := readGapRecords(ctx, queries, id)
 	if err != nil {
@@ -150,12 +147,34 @@ func readEpicFlow(ctx context.Context, queries *sqlcgen.Queries, id string) (Epi
 	if err != nil {
 		return EpicFlow{}, err
 	}
+	_, waiting, err := standingWaitRow(ctx, queries, id)
+	if err != nil {
+		return EpicFlow{}, err
+	}
 	return EpicFlow{
 		Epic: epic, Review: review, Runs: runs, Checks: checks, Evidence: currentRuns(stored, epic), Steps: steps,
-		Releases: releases, Pending: int(pending), AmendActions: int(amends), Actions: int(actions),
+		Releases: releases, Pending: pending, AmendActions: amends, Actions: actions,
 		GapTurns: gapTurns, Unresolvable: unresolvable, Reruns: reruns, Rounds: rounds, Rulings: rulings,
-		Triages: triages, Underway: underway,
+		Triages: triages, Underway: underway, Waiting: waiting,
 	}, nil
+}
+
+// readPendingCounts returns how many of epic id's triggers are pending, how many of its amend_evidence planner actions
+// are pending, and how many of its planner actions are pending, as the counts of readEpicFlow.
+func readPendingCounts(ctx context.Context, queries *sqlcgen.Queries, id string) (int, int, int, error) {
+	pending, err := queries.CountPendingEpicTriggers(ctx, id)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("count pending triggers of epic %s: %w", id, err)
+	}
+	amends, err := queries.CountPendingAmendActions(ctx, id)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("count pending amend actions of epic %s: %w", id, err)
+	}
+	actions, err := queries.CountPendingEpicPlannerActions(ctx, id)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("count pending planner actions of epic %s: %w", id, err)
+	}
+	return int(pending), int(amends), int(actions), nil
 }
 
 // readUnderway returns the work of epic that has not ended (Underway): its steps whose end is not stored, read by their

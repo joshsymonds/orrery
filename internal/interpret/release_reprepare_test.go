@@ -108,7 +108,7 @@ func TestReleaseRepreparesCandidateOriginMovedPastIt(t *testing.T) {
 			run.Result, run.Revision, second, tip)
 	}
 	// The round runs under the candidate's generation, so the round the replaced candidate ran cannot decide it.
-	round := w.generationID("integrator 1")
+	round := w.generationID("integrator")
 	if starts := w.integratorStarts(); len(starts) != 2 || starts[1].ID != round {
 		t.Fatalf("integrator starts = %+v, want the round of generation 1 under %s", starts, round)
 	}
@@ -215,7 +215,7 @@ func TestReleaseRepreparesSameAttemptCandidate(t *testing.T) {
 		t.Fatalf("step starts = %+v after origin moved, want the first step not started at the stale candidate",
 			w.fakes.steps.calls)
 	}
-	round := w.generationID("integrator 1")
+	round := w.generationID("integrator")
 	if starts := w.integratorStarts(); len(starts) != 2 || starts[1].ID != round {
 		t.Fatalf("integrator starts = %+v, want the round of generation 1 under %s", starts, round)
 	}

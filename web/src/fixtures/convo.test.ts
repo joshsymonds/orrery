@@ -21,7 +21,7 @@ async function paneFrame(
   assert.ok(slices.paneStreams.has(pane), `pane ${pane} has a conversation stream`);
   const fixture = createFixtureTransport(slices);
   const call = new AbortController();
-  const frames = fixture.clients.panes.watchConversation({ pane }, { signal: call.signal })[Symbol.asyncIterator]();
+  const frames = fixture.clients.panes.watchConversation({ pane, host: "halyard" }, { signal: call.signal })[Symbol.asyncIterator]();
   const frame = await frames.next();
   call.abort();
   assert.ok(!frame.done, `pane ${pane} sends its frame`);

@@ -26,7 +26,9 @@ type DesignStore interface {
 	CreateDesign(ctx context.Context, design store.Design) error
 	Design(ctx context.Context, id string) (store.DesignRecord, error)
 	Designs(ctx context.Context) ([]store.DesignRecord, error)
-	AddDesignEdge(ctx context.Context, designID, contract, after string, at time.Time) error
+	AddDesignEdge(ctx context.Context, designID, contract, after, reason string, at time.Time) error
+	SetDesignIdea(ctx context.Context, id string, idea store.DesignIdea) error
+	AppendDesignLog(ctx context.Context, line store.DesignLogLine) error
 }
 
 // Designs is what orreryd's Designs service answers with. Now is the clock every stored time is read from: a design's
@@ -53,8 +55,9 @@ func (s *designService) ready() error {
 }
 
 // CreateDesign stores a design with no contracts, at the clock's time, with the conversation of the sessions row the
-// caller resolves to and the host its steps run on, as the Placement places the host the request names. The id and the
-// title must not be blank. The reply is the stored design read back.
+// caller resolves to and the host its steps run on, as the Placement places the host the request names. It stores the
+// request's idea and the times of its messages, written by that conversation at the clock's time. The id, the title and
+// the idea must not be blank. The reply is the stored design read back.
 func (s *designService) CreateDesign(
 	ctx context.Context,
 	req *connect.Request[v1.CreateDesignRequest],
@@ -62,12 +65,15 @@ func (s *designService) CreateDesign(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	id, title := req.Msg.GetId(), req.Msg.GetTitle()
+	id, title, idea := req.Msg.GetId(), req.Msg.GetTitle(), req.Msg.GetIdea()
 	if isBlank(id) {
 		return nil, refuseBlank("id")
 	}
 	if isBlank(title) {
 		return nil, refuseBlank("title")
+	}
+	if isBlank(idea) {
+		return nil, refuseBlank("idea")
 	}
 	host, err := s.placeHost(req.Msg.GetHost())
 	if err != nil {
@@ -77,8 +83,12 @@ func (s *designService) CreateDesign(
 	if err != nil {
 		return nil, err
 	}
+	at := s.designs.Now()
 	err = s.designs.Store.CreateDesign(ctx, store.Design{
-		ID: id, Title: title, Conversation: conversation, Host: host, Created: s.designs.Now(),
+		ID: id, Title: title, Conversation: conversation, Host: host, Created: at,
+		Idea: store.DesignIdea{
+			Text: idea, Messages: ideaTimes(req.Msg.GetMessages()), Writer: conversation, At: at,
+		},
 	})
 	if errors.Is(err, store.ErrDesignExists) {
 		return nil, refuseEpic(
@@ -87,6 +97,12 @@ func (s *designService) CreateDesign(
 		)
 	}
 	if err != nil {
+		return nil, epicStoreError(err)
+	}
+	if err = s.designs.Store.AppendDesignLog(ctx, store.DesignLogLine{
+		Design: id, At: at.Unix(), Maker: store.LogMakerConversation, Session: conversation,
+		What: "created", IDs: []string{id}, Words: idea,
+	}); err != nil {
 		return nil, epicStoreError(err)
 	}
 	stored, err := s.read(ctx, id)
@@ -126,8 +142,9 @@ func (s *designService) ListDesigns(
 	return connect.NewResponse(&v1.ListDesignsResponse{Designs: epicMap(records, storedDesignOf)}), nil
 }
 
-// OrderDesign adds a starts-after edge from the contract to each contract in after, all of the design. The design, the
-// contract and each after id must not be blank. The reply is the design read back.
+// OrderDesign adds a starts-after edge from the contract to each contract in after, all of the design, each with the
+// reason given. An edge already stored has its reason replaced when a reason is given. The design, the contract and
+// each after id must not be blank. The reply is the design read back.
 func (s *designService) OrderDesign(
 	ctx context.Context,
 	req *connect.Request[v1.OrderDesignRequest],
@@ -136,6 +153,7 @@ func (s *designService) OrderDesign(
 		return nil, err
 	}
 	design, contract, afters := req.Msg.GetDesign(), req.Msg.GetContract(), req.Msg.GetAfter()
+	reason := req.Msg.GetReason()
 	if isBlank(design) {
 		return nil, refuseBlank("design")
 	}
@@ -148,8 +166,21 @@ func (s *designService) OrderDesign(
 		}
 	}
 	for _, after := range afters {
-		if err := s.designs.Store.AddDesignEdge(ctx, design, contract, after, s.designs.Now()); err != nil {
+		if err := s.designs.Store.AddDesignEdge(ctx, design, contract, after, reason, s.designs.Now()); err != nil {
 			return nil, orderRefusal(err)
+		}
+	}
+	// An order with no after stores no edge, so it logs nothing.
+	if len(afters) > 0 {
+		session, err := s.callerSession(ctx, req.Header())
+		if err != nil {
+			return nil, err
+		}
+		if err = s.designs.Store.AppendDesignLog(ctx, store.DesignLogLine{
+			Design: design, At: s.designs.Now().Unix(), Maker: store.LogMakerConversation, Session: session,
+			What: "ordered", IDs: append([]string{contract}, afters...),
+		}); err != nil {
+			return nil, epicStoreError(err)
 		}
 	}
 	stored, err := s.read(ctx, design)
@@ -157,6 +188,56 @@ func (s *designService) OrderDesign(
 		return nil, err
 	}
 	return connect.NewResponse(&v1.OrderDesignResponse{Design: stored}), nil
+}
+
+// SetDesignIdea replaces the idea of a design with the request's idea and messages, written now by the caller's session,
+// and appends an 'idea written' line to the design's log once the idea is stored. The idea must not be blank, and a
+// design no one holds is refused as not found. The reply is the design read back.
+func (s *designService) SetDesignIdea(
+	ctx context.Context,
+	req *connect.Request[v1.SetDesignIdeaRequest],
+) (*connect.Response[v1.SetDesignIdeaResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	id, idea := req.Msg.GetDesign(), req.Msg.GetIdea()
+	if isBlank(idea) {
+		return nil, refuseBlank("idea")
+	}
+	conversation, err := s.writerSession(ctx, req.Header())
+	if err != nil {
+		return nil, err
+	}
+	at := s.designs.Now()
+	err = s.designs.Store.SetDesignIdea(ctx, id, store.DesignIdea{
+		Text: idea, Messages: ideaTimes(req.Msg.GetMessages()), Writer: conversation, At: at,
+	})
+	if errors.Is(err, store.ErrNoDesign) {
+		return nil, refuseEpic(connect.CodeNotFound, designNotFoundMessage)
+	}
+	if err != nil {
+		return nil, epicStoreError(err)
+	}
+	if err = s.designs.Store.AppendDesignLog(ctx, store.DesignLogLine{
+		Design: id, At: at.Unix(), Maker: store.LogMakerConversation, Session: conversation,
+		What: "idea written", IDs: []string{id}, Words: idea,
+	}); err != nil {
+		return nil, epicStoreError(err)
+	}
+	stored, err := s.read(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.SetDesignIdeaResponse{Design: stored}), nil
+}
+
+// ideaTimes returns the times of the unix seconds of an idea's messages, in the order given, or none for no messages.
+func ideaTimes(seconds []int64) []time.Time {
+	times := make([]time.Time, 0, len(seconds))
+	for _, second := range seconds {
+		times = append(times, time.Unix(second, 0))
+	}
+	return times
 }
 
 // placeHost returns the orrery name of the host a design that names named runs its steps on: the name the Placement
@@ -192,6 +273,17 @@ func (s *designService) writerSession(ctx context.Context, header http.Header) (
 	}
 	if !ok {
 		return "", refuseEpic(connect.CodePermissionDenied, "caller: resolves to no session")
+	}
+	return session, nil
+}
+
+// callerSession returns the sessions row the caller resolves to, or "" when it resolves to none. Unlike writerSession
+// it refuses no caller.
+func (s *designService) callerSession(ctx context.Context, header http.Header) (string, error) {
+	caller, _ := epicCallerOf(header)
+	session, _, err := s.designs.Store.CallerSession(ctx, caller)
+	if err != nil {
+		return "", epicStoreError(err)
 	}
 	return session, nil
 }
@@ -255,5 +347,8 @@ func storedDesignContractOf(contract store.DesignContract) *v1.StoredDesignContr
 		After:      contract.After,
 		Epic:       contract.Epic,
 		EpicPhase:  contract.EpicPhase,
+		StartsAfter: epicMap(contract.StartsAfter, func(edge store.DesignEdgeReason) *v1.StoredDesignEdge {
+			return &v1.StoredDesignEdge{After: edge.After, Reason: edge.Reason}
+		}),
 	}
 }

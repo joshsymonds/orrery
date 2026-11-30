@@ -87,7 +87,7 @@ class FakeSessions {
 function Following({ clients }: { clients: Clients }) {
   const [conversation, setConversation] = useState<Conversation | null>(null);
   useEffect(() => {
-    const followed = follow(clients, { kind: "session", id: sessionId }, setConversation);
+    const followed = follow(clients, { kind: "session", id: sessionId, host: "" }, setConversation);
     return followed.stop;
   }, [clients]);
   return <Reader conversation={conversation} seenAt={seenAt} open={false} />;

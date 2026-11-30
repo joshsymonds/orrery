@@ -11,7 +11,7 @@ import { type EpicsView, epicsView } from "./epics";
 import { EpicSchema, EpicStepSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import type { Address, View } from "./router";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 const now = 1000;
 
@@ -381,7 +381,7 @@ test("HashRoute: a worker session address whose step the epic lacks stays in the
       },
     },
     async (container) => {
-      assert.equal(container.querySelector('section[aria-label="session"]'), null, "no session is drawn in the middle");
+      assertNone(container.querySelector('section[aria-label="session"]'), "no session is drawn in the middle");
       assert.equal(container.querySelector("article.held-card .side-note")?.textContent, "session unavailable");
     },
   ));

@@ -225,10 +225,10 @@ func TestGateLimitKillsCommandOnce(t *testing.T) {
 	}
 }
 
-// TestGateRefusalsExitNoGrant refuses each gate that cannot run: an unknown name, a gates file that is missing or
-// refused, a need on an undeclared pool, and a pool file that is refused. Each exits 75 with the reason, and acquires
-// nothing.
-func TestGateRefusalsExitNoGrant(t *testing.T) {
+// TestGateRefusalsExitConfig refuses each gate that cannot run as configured: an unknown name, a gates file that is
+// missing or refused, a need on an undeclared pool, and a pool file that is refused. Each exits 78, the configuration
+// error, not 75, the environment result, with the reason, and acquires nothing.
+func TestGateRefusalsExitConfig(t *testing.T) {
 	argv := helperArgv(t, "print")
 	cases := []struct {
 		name    string
@@ -266,8 +266,8 @@ func TestGateRefusalsExitNoGrant(t *testing.T) {
 			}
 			var stdout bytes.Buffer
 			res := awaitOrrery(t, startOrrery(t, &stdout, append(args, tc.gate)...))
-			if res.code != cli.ExitNoGrant {
-				t.Errorf("exit status %d, want %d; stderr %q", res.code, cli.ExitNoGrant, res.stderr)
+			if res.code != 78 {
+				t.Errorf("exit status %d, want 78; stderr %q", res.code, res.stderr)
 			}
 			first, _, _ := strings.Cut(res.stderr, "\n")
 			if !strings.HasPrefix(first, "orrery gate: ") || !strings.Contains(first, tc.want) {
@@ -283,11 +283,11 @@ func TestGateRefusalsExitNoGrant(t *testing.T) {
 	}
 }
 
-// TestGateAgentGateRefusedExitNoGrant refuses an agent gate named through --gates. It writes the one line that says the
-// gate runs only as a read-only step, exits 75, and runs nothing: no request reaches the pools and no output comes from
+// TestGateAgentGateRefusedExitConfig refuses an agent gate named through --gates. It writes the one line that says the
+// gate runs only as a read-only step, exits 78, and runs nothing: no request reaches the pools and no output comes from
 // a command. The project's pool file is refused in the second case, which shows the refusal comes before pool files are
 // read.
-func TestGateAgentGateRefusedExitNoGrant(t *testing.T) {
+func TestGateAgentGateRefusedExitConfig(t *testing.T) {
 	agentGates := "[gates.lint]\nagent = \"reviewer\"\nlimit = 30\nmust = [\"the change is tested\"]\n"
 	cases := []struct {
 		name    string
@@ -305,8 +305,8 @@ func TestGateAgentGateRefusedExitNoGrant(t *testing.T) {
 			daemon := startPools(t, fake)
 			var stdout bytes.Buffer
 			res := awaitOrrery(t, startOrrery(t, &stdout, "--socket", daemon, "gate", "--gates", gatesFile, "lint"))
-			if res.code != cli.ExitNoGrant {
-				t.Errorf("exit status %d, want %d; stderr %q", res.code, cli.ExitNoGrant, res.stderr)
+			if res.code != cli.ExitConfig {
+				t.Errorf("exit status %d, want 78; stderr %q", res.code, res.stderr)
 			}
 			want := "orrery gate: gate lint is an agent gate; it runs only as a read-only step\n"
 			if res.stderr != want {

@@ -60,6 +60,8 @@ class ContractWorkSheetTest {
         const val TASK_ID = "T1"
         const val TASK_TITLE = "Synthetic task title"
         const val TASK_STATUS = "running"
+        // Where the task is, which its line says while the epic's detail holds no build task of it (round 8, contract-work).
+        const val TASK_PLACE = "implement"
         const val DESIGN_LINK_TAG = "work-link:design:$DESIGN_ID"
         const val DESIGN_CONTRACT_TAG = "design-contract:$CONTRACT_ID"
         const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
@@ -171,7 +173,7 @@ class ContractWorkSheetTest {
                             .setId(TASK_ID)
                             .setTitle(TASK_TITLE)
                             .setStatus(TASK_STATUS)
-                            .setPlace("1")
+                            .setPlace(TASK_PLACE)
                             .build(),
                     )
                     .build(),
@@ -248,11 +250,11 @@ class ContractWorkSheetTest {
                 useUnmergedTree = true,
             ).assertExists()
             composeRule.onNode(
-                hasTestTag("work-task:$REQUIREMENT_ID:$TASK_ID") and hasAnyDescendant(hasText(TASK_STATUS)),
+                hasTestTag("work-task:$REQUIREMENT_ID:$TASK_ID") and hasAnyDescendant(hasText(TASK_PLACE)),
                 useUnmergedTree = true,
             ).assertExists()
-            composeRule.onNodeWithTag("work-red:$REQUIREMENT_ID", useUnmergedTree = true).assertTextEquals("fails at base")
-            composeRule.onNodeWithTag("work-green:$REQUIREMENT_ID", useUnmergedTree = true).assertTextEquals("passes")
+            composeRule.onNodeWithTag("work-red:$REQUIREMENT_ID").assertTextEquals("fails at base")
+            composeRule.onNodeWithTag("work-green:$REQUIREMENT_ID").assertTextEquals("passes")
             composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(CONTRACT_NAME)
         }
     }

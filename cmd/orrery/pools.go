@@ -1,0 +1,163 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/joshsymonds/orrery/internal/cli"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
+)
+
+// Byte sizes memoryText writes in.
+const (
+	mib = 1 << 20
+	gib = 1 << 30
+)
+
+// runPools runs `orrery pools`. It writes orreryd's pool status to stdout: the pools in use with their members and the
+// owner holds, as `orrery run status` writes them, then the queue of requests waiting for the pools, each with its
+// expected cost and why it waits, then each host's last sample. It takes no argument and reads no pool files. An
+// unreachable orreryd returns its reason as an error, which exits 1. now is the clock the waits and ages are dated on.
+func runPools(
+	ctx context.Context,
+	opts globals,
+	args []string,
+	stdout io.Writer,
+	getenv func(string) string,
+	now func() time.Time,
+) error {
+	if len(args) > 0 {
+		return usagef("pools: unexpected argument %q", args[0])
+	}
+	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
+	if err != nil {
+		return fmt.Errorf("pools: %w", err)
+	}
+	client := enginev1connect.NewPoolsClient(
+		cli.SessionHTTPClient(protocol.SessionSocketPath(socket)), cli.SessionBaseURL)
+	resp, err := client.Status(ctx, connect.NewRequest(&v1.PoolsStatusRequest{}))
+	if err != nil {
+		return fmt.Errorf("pools: status: %w", err)
+	}
+	at := now()
+	if err = cli.PoolStatus(ctx, replayStatus{PoolsClient: client, resp: resp}, at, stdout); err != nil {
+		return fmt.Errorf("pools: %w", err)
+	}
+	text := "\n" + renderQueue(resp.Msg, at) + "\n" + renderHosts(resp.Msg, at)
+	if _, err = io.WriteString(stdout, text); err != nil {
+		return fmt.Errorf("pools: write: %w", err)
+	}
+	return nil
+}
+
+// replayStatus is a Pools client whose Status answers with resp, the response runPools has already read. cli.PoolStatus
+// makes its one Status call on it, so the pools, the queue and the hosts all show the same snapshot. Its other methods
+// belong to the client it embeds, which cli.PoolStatus never calls.
+type replayStatus struct {
+	enginev1connect.PoolsClient
+	resp *connect.Response[v1.PoolsStatusResponse]
+}
+
+// Status returns the response the client was built with.
+func (r replayStatus) Status(
+	_ context.Context,
+	_ *connect.Request[v1.PoolsStatusRequest],
+) (*connect.Response[v1.PoolsStatusResponse], error) {
+	return r.resp, nil
+}
+
+// queuedWaiter is a request waiting for a pool, with the pool it waits for.
+type queuedWaiter struct {
+	pool   *v1.PoolStatus
+	waiter *v1.PoolWaiter
+}
+
+// renderQueue returns the requests waiting for the pools in queue order. Each request has a line with its position,
+// project and argv, and a line with the pool it waits for, its count, how long it has waited, what it is expected to
+// cost and why it waits. A request that needs two pools is listed once for each.
+func renderQueue(status *v1.PoolsStatusResponse, now time.Time) string {
+	var waiting []queuedWaiter
+	for _, pool := range status.GetPools() {
+		for _, waiter := range pool.GetWaiters() {
+			waiting = append(waiting, queuedWaiter{pool: pool, waiter: waiter})
+		}
+	}
+	slices.SortStableFunc(waiting, func(a, b queuedWaiter) int {
+		return cmp.Compare(a.waiter.GetPosition(), b.waiter.GetPosition())
+	})
+	var out strings.Builder
+	out.WriteString("queue\n")
+	if len(waiting) == 0 {
+		out.WriteString("  no requests waiting\n")
+	}
+	for _, queued := range waiting {
+		waiter := queued.waiter
+		fmt.Fprintf(&out, "  %d  %s  %s\n", waiter.GetPosition(), waiter.GetProject(),
+			strings.Join(waiter.GetCommand(), " "))
+		fmt.Fprintf(&out, "     %s on %s, count %d, waited %s, expected %s, reason %s\n",
+			queued.pool.GetName(), queued.pool.GetHost(), waiter.GetCount(),
+			elapsedText(now, waiter.GetSince()), expectedText(waiter), waiter.GetReason())
+	}
+	return out.String()
+}
+
+// expectedText returns what a waiting request is expected to cost: its peak memory and its CPU time when they were
+// measured, and unmeasured when they were not.
+func expectedText(waiter *v1.PoolWaiter) string {
+	if !waiter.GetExpectedMeasured() {
+		return "unmeasured"
+	}
+	cpu := (time.Duration(waiter.GetExpectedCpuUsec()) * time.Microsecond).Seconds()
+	return fmt.Sprintf("peak %s, %.1f CPU-s", memoryText(waiter.GetExpectedPeakBytes()), cpu)
+}
+
+// renderHosts returns each host's last sample: how long ago it was taken, then why the host's state was not read, or
+// else the host's pressure, its available memory against its total, the gate slice's memory against the total and the
+// gate slice's CPU against the host's CPUs.
+func renderHosts(status *v1.PoolsStatusResponse, now time.Time) string {
+	var out strings.Builder
+	out.WriteString("hosts\n")
+	if len(status.GetHosts()) == 0 {
+		out.WriteString("  no host sampled\n")
+	}
+	for _, host := range status.GetHosts() {
+		fmt.Fprintf(&out, "  %s  sampled %s ago  %s\n",
+			host.GetHost(), elapsedText(now, host.GetSampledAt()), hostText(host))
+	}
+	return out.String()
+}
+
+// hostText returns one host's sample as renderHosts writes it after the host's name and age.
+func hostText(host *v1.HostSample) string {
+	if !host.GetRead() {
+		return "not read: " + host.GetUnread()
+	}
+	gateCPUs := float64(host.GetCpus()) * host.GetGateSliceCpuPercent() / 100
+	return fmt.Sprintf(
+		"pressure some avg10 %.2f  memory %s of %s available  gate slice %s of %s memory, %.1f of %d CPUs",
+		host.GetPressureSomeAvg10(), memoryText(host.GetMemAvailableBytes()), memoryText(host.GetMemTotalBytes()),
+		memoryText(host.GetGateSliceMemoryBytes()), memoryText(host.GetMemTotalBytes()), gateCPUs, host.GetCpus())
+}
+
+// memoryText returns a byte count in GiB from one GiB up, and in MiB below it.
+func memoryText(bytes int64) string {
+	if bytes >= gib {
+		return fmt.Sprintf("%.1f GiB", float64(bytes)/gib)
+	}
+	return fmt.Sprintf("%.0f MiB", float64(bytes)/mib)
+}
+
+// elapsedText returns how long before now since was, to the second, as a duration reads, such as 1m30s. A since after
+// now reads as 0s.
+func elapsedText(now time.Time, since int64) string {
+	return max(now.Sub(time.Unix(since, 0)), 0).Round(time.Second).String()
+}

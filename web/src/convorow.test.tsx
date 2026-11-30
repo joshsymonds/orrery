@@ -128,8 +128,8 @@ test("InboxTree ConvoRow draws no .steers when nothing hangs under the conversat
   const convo = convoOf("pane:halyard:%11");
   assert.equal(convo.hung.length, 0, "the lamp steers nothing in the fixtures");
   return withConvo(convo, (container) => {
-    assert.equal(container.querySelector(".steers"), null, "no .steers when nothing hangs");
-    assert.equal(container.querySelector(".row.epic"), null, "no EpicRow when nothing hangs");
+    assertNone(container.querySelector(".steers"), "no .steers when nothing hangs");
+    assertNone(container.querySelector(".row.epic"), "no EpicRow when nothing hangs");
   });
 });
 
@@ -178,7 +178,7 @@ test("InboxTree ConvoRow marks the cursor's step current, under its epic", () =>
     convo,
     (container) => {
       assert.equal(container.querySelector(".row.step.cur")?.getAttribute("data-key"), step, "the cursor's step is current");
-      assert.equal(container.querySelector(".row.epic.cur"), null, "its epic is not current");
+      assertNone(container.querySelector(".row.epic.cur"), "its epic is not current");
     },
     { cursorKey: step },
   );

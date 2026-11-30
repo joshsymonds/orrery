@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // TestPushedHostRows checks that two hosts' pushes for %3 keep two rows that delete apart. The migration that adds the
@@ -95,6 +96,26 @@ func TestNameUnhostedPaneRowsNamesPaneRows(t *testing.T) {
 		}
 	}
 
+	// Put-off marks as a store before the host column kept them: two pane marks with no host, one of them a question the
+	// controller's own mark already holds, and a headless mark, which never names a host.
+	for _, mark := range []struct{ kind, host, session, question string }{
+		{PutOffPane, "", "%3", "q@1"},
+		{PutOffPane, "orrery-a", "%3", "q@1"},
+		{PutOffPane, "", "%4", "q@2"},
+		{PutOffHeadless, "", "session-a", "r-1"},
+	} {
+		if err := s.PutOffQuestion(
+			ctx,
+			mark.kind,
+			mark.host,
+			mark.session,
+			mark.question,
+			time.Unix(at, 0),
+		); err != nil {
+			t.Fatalf("PutOffQuestion %+v: %v", mark, err)
+		}
+	}
+
 	if err := s.NameUnhostedPaneRows(ctx, ""); err == nil {
 		t.Fatal("NameUnhostedPaneRows with an empty name: got nil, want an error")
 	}
@@ -127,5 +148,17 @@ func TestNameUnhostedPaneRowsNamesPaneRows(t *testing.T) {
 	}
 	if len(notices) != 1 || notices[0].Host != "orrery-a" {
 		t.Fatalf("Notices after naming = %+v, want one row named orrery-a", notices)
+	}
+	marks, err := NewReader(path).PutOffQuestions(ctx)
+	if err != nil {
+		t.Fatalf("PutOffQuestions: %v", err)
+	}
+	wantMarks := []PutOffMark{
+		{Kind: PutOffHeadless, Session: "session-a", Question: "r-1", At: time.Unix(at, 0)},
+		{Kind: PutOffPane, Host: "orrery-a", Session: "%3", Question: "q@1", At: time.Unix(at, 0)},
+		{Kind: PutOffPane, Host: "orrery-a", Session: "%4", Question: "q@2", At: time.Unix(at, 0)},
+	}
+	if !reflect.DeepEqual(marks, wantMarks) {
+		t.Fatalf("PutOffQuestions after naming = %+v, want %+v", marks, wantMarks)
 	}
 }

@@ -152,7 +152,6 @@ func callerEpicEventCases() []callerEpicEventCase {
 Epic orrery-1a2b3c4/planner-runner (Plan the runner) is parked.
 Q1 park:
   retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
-  other: answer in your own words
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: the reason
 epic_get with part question and question Q1 reads it whole; epic_answer answers it, and epic_escalate takes it to the owner.
@@ -441,7 +440,6 @@ epic_get with part question and question Q1 reads it whole; epic_answer answers 
 Epic orrery-1a2b3c4/planner-runner (Plan &amp; &lt;the&gt; &quot;runner&quot; &lt;/orrery-event&gt;) is parked.
 Q1 park:
   retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
-  other: answer in your own words
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: the reason
 epic_get with part question and question Q1 reads it whole; epic_answer answers it, and epic_escalate takes it to the owner.

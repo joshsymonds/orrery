@@ -220,7 +220,7 @@ message EpicQuestion {
   // The label the question is filed under, kebab-case. Empty for a question stored before labels.
   string label = 5;
 
-  // The choices the question declares. The owner may also answer with other, which every question offers.
+  // The choices the question declares. The owner may also answer with other when offers_other is set.
   repeated EpicQuestionChoice choices = 6;
 
   // The choice the question recommends, with why and how sure the planner is. Unset when it recommends none.
@@ -242,6 +242,9 @@ message EpicQuestion {
   // epic and the question is not escalated. The owner is asked once the steerer escalates it, and is asked every open
   // question of an epic no steering session hears.
   bool steerer_held = 12;
+
+  // Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+  bool offers_other = 13;
 }
 
 // EpicQuestionChoice is one choice a planner question declares.
@@ -326,6 +329,10 @@ message EpicFailure {
 
   // What the epic does about the failure.
   string response = 4;
+
+  // How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+  // response then holds the rows and any further clause.
+  string verb = 5;
 }
 
 // EpicAddition is one thing an epic's contract adds that the owner did not ask for.
@@ -353,6 +360,10 @@ message EpicPremise {
 
   // What changes if the assumption is wrong.
   string if_wrong = 3;
+
+  // Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+  // Unset when the contract does not say.
+  optional bool survives = 4;
 }
 
 // EpicAlternative is one approach an epic's contract considered and did not choose.
@@ -796,6 +807,10 @@ message Epic {
 
   // When the epic was created, in unix seconds.
   int64 created = 25;
+
+  // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+  // a step passed.
+  string release_tag = 26;
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.
@@ -1187,6 +1202,12 @@ message EpicRequirement {
 
   // The requirement's state: proven, failed, held, in_flight or not_reached.
   string state = 7;
+
+  // The command the requirement's evidence item runs, its program first; empty when the item runs none.
+  repeated string capture = 8;
+
+  // The test files the requirement's evidence item names.
+  repeated string tests = 9;
 }
 
 // EpicNodeCheck is the check a gate or command node run ran: its state, how it ended, and its output.
@@ -1283,10 +1304,12 @@ message EvidenceRun {
   // Why the capture has no result: could not start, killed at its limit, or lost at a restart. Empty otherwise.
   string not_captured = 7;
 
-  // The judge's verdict: holds, fails, or empty when the judge gave none.
+  // The judge's verdict: holds, fails, undetermined when the judge found the evidence shows neither, or empty when the
+  // judge gave none.
   string verdict = 8;
 
-  // Why the judge gave no verdict. Empty otherwise.
+  // The judge's reasoning: what it found for holds or fails, what it found missing for undetermined, and how its step
+  // ended when it gave no verdict.
   string judge_reason = 9;
 
   // Whether the run passes its phase: red when the conclusion fails; green when it holds and the capture exited 0.

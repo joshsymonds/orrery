@@ -8,7 +8,7 @@ import { DecidedForYou, DelegatedBanner } from "./designdelegated";
 import { ByMark } from "./bymark";
 import { IdChip } from "./contractline";
 import { WhoTag } from "./designmarks";
-import { DesignSteelman } from "./designsteelman";
+import { DesignSteelman, type DisposeFinding } from "./designsteelman";
 import { ago } from "./dockwords";
 import {
   clockOf,
@@ -203,8 +203,15 @@ function reproductionOf(report: string): { exit: string; output: string } {
   return newline < 0 ? { exit: report, output: "" } : { exit: report.slice(0, newline), output: report.slice(newline + 1) };
 }
 
+// endClockOf is when a research or reproduce step ended, as the page draws a time; a step the record holds no end for
+// shows when it started.
+function endClockOf(step: DesignStep): string {
+  return noticeClock(step.ended > 0n ? step.ended : step.created);
+}
+
 // ResearchLine is a research step's second line: what it is doing while it runs, that it is blocked and why (attention),
-// that it failed (bad), NOT FOUND (attention) and what was not found, or its answer in a line.
+// that it failed or ended with no return and why (bad), NOT FOUND (attention) and what was not found, or its answer in a
+// line.
 function ResearchLine({ step, report }: { step: DesignStep; report: ScoutReport | null }): JSX.Element {
   const end = stepEndOf(step);
   if (end === "running") {
@@ -214,7 +221,7 @@ function ResearchLine({ step, report }: { step: DesignStep; report: ScoutReport 
     return <span class="is-attention">{`Blocked: ${report === null || report.answer === "" ? blockedWords : report.answer}`}</span>;
   }
   if (end === "failed") {
-    return <span class="is-bad">The step failed: no report</span>;
+    return <span class="is-bad">{`The step failed: ${step.reason === "" ? "no report" : step.reason}`}</span>;
   }
   if (step.kind === "reproduce") {
     return <span>{reproductionOf(step.report).exit}</span>;
@@ -366,7 +373,7 @@ function ResearchReport({ step, report }: { step: DesignStep; report: ScoutRepor
 
 // Research draws the design's research as a table (round 8, the research list): one row per research or reproduce step,
 // oldest first, each a button with its state glyph, the question in bold and its second line, its end chips (what it did
-// not find, that it started again), its running clock or the time it started, and a chevron. One row opens at a time,
+// not find, that it started again), its running clock or the time it ended, and a chevron. One row opens at a time,
 // lit, to its report under it; a press on the open row shuts it.
 function Research({ stage, now }: { stage: DesignStage; now: number }): JSX.Element | null {
   const steps = researchStepsOf(stage);
@@ -407,7 +414,7 @@ function Research({ stage, now }: { stage: DesignStage; now: number }): JSX.Elem
                   )}
                   {startedAgain(step, steps) && <span class="chip live">started again</span>}
                   <span class="id" title={end === "running" ? undefined : `started ${noticeClock(step.created)}`}>
-                    {end === "running" ? clockOf(step, now) : noticeClock(step.created)}
+                    {end === "running" ? clockOf(step, now) : endClockOf(step)}
                   </span>
                   <Icon name={lit ? "chevronDown" : "chevronRight"} />
                 </span>
@@ -674,6 +681,9 @@ export interface DesignPageProps {
   onAbout?: (about: RowAbout) => void;
   // aboutId is the name the composer's About holds now; the finding it names is lit.
   aboutId?: string;
+  // onDispose gives the owner's disposition of a finding of the design, as Designs.Dispose does; it rejects with the
+  // refusal's message. Absent, the findings offer no decision.
+  onDispose?: DisposeFinding;
   // inConversation is, for a question, the press that shows its thread where the conversation asked it, or undefined when
   // the conversation draws no thread for it; absent, no thread links there.
   inConversation?: (question: bigint) => (() => void) | undefined;
@@ -688,8 +698,41 @@ function shortName(id: string): string {
   return id.slice(id.lastIndexOf("/") + 1);
 }
 
+// ideaTimeOf is when a design's idea was written, for its why line: the newest of the owner's messages it came from, or
+// the time it was written when it names no message.
+function ideaTimeOf(design: Design): bigint {
+  if (design.ideaMessages.length === 0) {
+    return design.ideaTime;
+  }
+  return design.ideaMessages.reduce((newest, time) => (time > newest ? time : newest));
+}
+
+// IdeaBlock draws a design's idea in the lede (round 8, the idea block): its label, what was asked as the summary
+// paragraph, drawn as Markdown text, and a why line that says the Director wrote it from this conversation, and when.
+function IdeaBlock({ design }: { design: Design }): JSX.Element {
+  return (
+    <div class="idea">
+      <span class="lbl">What you asked for</span>
+      <p class="summary">
+        <Inline text={design.idea} />
+      </p>
+      <span class="why">{`written by the Director from this conversation, ${noticeClock(ideaTimeOf(design))}`}</span>
+    </div>
+  );
+}
+
 // noGets is the empty map of Contracts.Get answers a page given none reads from.
 const noGets: ReadonlyMap<string, ContractsGetResponse> = new Map();
+
+// contractsNoteWords is the contracts section's note: the contracts counted by their state, then the drafts as being drafted
+// (round 8's contractsNote), each part left out when there are none of it.
+function contractsNoteWords(design: Design, gets: ReadonlyMap<string, ContractsGetResponse>): string {
+  const parts = [
+    design.contracts.length === 0 ? "" : contractsNoteOf(design.contracts, gets),
+    design.drafts.length === 0 ? "" : `${design.drafts.length} being drafted`,
+  ];
+  return parts.filter((part) => part !== "").join(" · ");
+}
 
 // continueFailed is a refused continue's words when its call fails without a message.
 const continueFailed = "The design was not continued. Nothing changed.";
@@ -820,6 +863,7 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
     <div class="design-page" ref={root}>
       <section class="lede" aria-label="what you asked for">
         <DelegatedBanner record={get} onDecided={() => goTo("decided")} />
+        {design.idea !== "" && <IdeaBlock design={design} />}
         {conversation !== undefined && (
           <div class="doors">
             <button type="button" class="door" onClick={conversation.onOpen}>
@@ -849,13 +893,13 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
         </section>
       )}
       <DecidedForYou record={get} onOpenContract={onOpenContract} onGo={goTo} />
-      {design.contracts.length > 0 && (
+      {(design.contracts.length > 0 || design.drafts.length > 0) && (
         <section class="design-contracts" aria-label="Contracts" id="contracts">
           <SectionHead
             name={design.contracts.some((contract) => contract.epic !== "") ? "Contracts and their epics" : "Contracts"}
             icon="doc"
             hue="4"
-            note={contractsNoteOf(design.contracts, contractGets)}
+            note={contractsNoteWords(design, contractGets)}
           />
           <DesignCard design={design} onOpenContract={onOpenContract} gets={contractGets} now={now} {...props.card} />
           <p class="inote">
@@ -874,6 +918,7 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
               : (about) => props.onAbout?.({ id: `${findingsOf} ${about.id}`, text: about.text })
           }
           aboutId={props.aboutId?.startsWith(`${findingsOf} `) === true ? props.aboutId.slice(findingsOf.length + 1) : undefined}
+          onDispose={props.onDispose}
         />
       )}
       <Approaches approaches={get.approaches} choice={get.choice} steps={stage.steps} />

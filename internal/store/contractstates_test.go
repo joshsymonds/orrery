@@ -81,6 +81,78 @@ func TestContractRecordReviseAppendsVersionAndKeepsEarlierVersions(t *testing.T)
 	}
 }
 
+// requireWorkingWriterRefusal fails the test unless err is a *store.WorkingConversationError of contract in design,
+// written by session while working is the design's working conversation.
+func requireWorkingWriterRefusal(t *testing.T, err error, contract, design, session, working string) {
+	t.Helper()
+	var refusal *store.WorkingConversationError
+	if !errors.As(err, &refusal) {
+		t.Fatalf("ReviseContract by %s = %v, want a WorkingConversationError", session, err)
+	}
+	want := store.WorkingConversationError{Contract: contract, Design: design, Session: session, Working: working}
+	if *refusal != want {
+		t.Fatalf("ReviseContract by %s refused with %+v, want %+v", session, *refusal, want)
+	}
+}
+
+// TestContractRecordReviseFollowsTheWorkingConversation checks that a revision is written by the working conversation
+// of the contract's design, for a contract in a design and for one in no design: after the owner continues the design
+// in a new session, that session revises the contract and the session it replaced is refused, naming the new one.
+func TestContractRecordReviseFollowsTheWorkingConversation(t *testing.T) {
+	t.Parallel()
+	const continued = "orrery-8"
+	for _, tc := range []struct {
+		name, id, design string
+	}{
+		{name: "in no design", id: "orrery-5e6f7a8/contract-lone", design: "orrery-5e6f7a8/contract-lone"},
+		{name: "in a design", id: "orrery-5e6f7a8/contract-member", design: "design-continued"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, _ := openEpicCallStore(t)
+			proposal := syntheticProposal(contractWriter, contractProposedAt)
+			if tc.design == tc.id {
+				if err := s.ProposeContract(ctx, tc.id, proposal); err != nil {
+					t.Fatalf("ProposeContract: %v", err)
+				}
+			} else {
+				if err := s.CreateDesign(ctx, store.Design{
+					ID: tc.design, Title: "Continued design", Conversation: contractWriter,
+					Created: time.Unix(contractProposedAt, 0),
+				}); err != nil {
+					t.Fatalf("CreateDesign: %v", err)
+				}
+				if err := s.ProposeContractInDesign(ctx, tc.design, tc.id, proposal); err != nil {
+					t.Fatalf("ProposeContractInDesign: %v", err)
+				}
+			}
+			if err := s.ApplyEngine(ctx, []store.EngineOp{store.EngineAdd{ID: continued, Dir: "/work/synthetic-repo"}},
+				time.Unix(contractProposedAt, 0)); err != nil {
+				t.Fatalf("ApplyEngine: %v", err)
+			}
+			if err := s.ContinueDesign(ctx, tc.design, continued, time.Unix(contractProposedAt+10, 0)); err != nil {
+				t.Fatalf("ContinueDesign: %v", err)
+			}
+
+			requireWorkingWriterRefusal(t,
+				s.ReviseContract(ctx, tc.id, contractRevision(2, contractWriter, contractProposedAt+20)),
+				tc.id, tc.design, contractWriter, continued)
+			if err := s.ReviseContract(ctx, tc.id, contractRevision(2, continued, contractProposedAt+30)); err != nil {
+				t.Fatalf("ReviseContract by the continued conversation: %v", err)
+			}
+			got, err := s.Contract(ctx, tc.id)
+			if err != nil {
+				t.Fatalf("Contract: %v", err)
+			}
+			if got.Version != 2 || got.Versions[1].Writer != continued {
+				t.Fatalf("contract after the revision is at version %d, newest written by %s, want version 2 by %s",
+					got.Version, got.Versions[len(got.Versions)-1].Writer, continued)
+			}
+		})
+	}
+}
+
 func TestContractRecordReviseRefusesWrongWriterStaleVersionAndStateAndStoresNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -91,9 +163,7 @@ func TestContractRecordReviseRefusesWrongWriterStaleVersionAndStateAndStoresNoth
 	}
 
 	other := contractRevision(2, "orrery-8", contractProposedAt+30)
-	if err := s.ReviseContract(ctx, id, other); !errors.Is(err, store.ErrNotContractConversation) {
-		t.Fatalf("ReviseContract by another writer = %v, want ErrNotContractConversation", err)
-	}
+	requireWorkingWriterRefusal(t, s.ReviseContract(ctx, id, other), id, id, "orrery-8", contractWriter)
 	if err := s.ReviseContract(
 		ctx,
 		id,

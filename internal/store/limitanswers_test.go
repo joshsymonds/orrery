@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// This file checks migration 00129_limit_questions.sql, which adds the account column of notice_history, the pushed
-// account notices and the limit answers. A store at version 128 holds a pushed limit notice, a pushed alert notice, a
+// This file checks migration 00172_limit_questions.sql, which adds the account column of notice_history, the pushed
+// account notices and the limit answers. A store at version 171 holds a pushed epic notice, a pushed alert notice, a
 // pushed pane notice and two notice history rows; Up keeps every one of them, gives each history row an empty account,
 // and creates the two tables empty. The limit answers are checked by their store calls: an answer is stored, read back,
 // replaced and deleted, and an answer of another reset of the same account is kept apart. Every account and reset is
@@ -117,31 +117,32 @@ func rowsOfQuery(t *testing.T, db *sql.DB, query string) [][]any {
 	return out
 }
 
-func TestNoticeAccountMigration00129KeepsRows(t *testing.T) {
+func TestNoticeAccountMigration00172KeepsRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, provider := storeAtVersion(t, 128)
+	s, provider := storeAtVersion(t, 171)
 	for _, seed := range []string{
 		`INSERT INTO pushed_notices (host, pane, session, time) VALUES ('host-a', '%3', 'session-a', 1700000000)`,
-		`INSERT INTO pushed_limit_notices (limit_key, time) VALUES ('seven_day@1900000000', 1700000010)`,
+		`INSERT INTO pushed_epic_notices (epic, time) VALUES ('orrery-0123456/epic-one', 1700000010)`,
 		`INSERT INTO pushed_alert_notices (alert, time) VALUES ('usage-warning', 1700000020)`,
 		`INSERT INTO notice_history (host, pane, session, state, title, body, block, block_ref, time)
 			VALUES ('host-a', '%3', 'session-a', 'waiting', 'Claude is waiting', 'the session has been idle', 'step-7',
 				'orrery-0123456/epic-one', 1700000030)`,
-		`INSERT INTO notice_history (host, limit_key, state, title, body, time, read)
-			VALUES ('', 'seven_day@1900000000', 'limit', 'Usage limit', 'the seven day limit is spent', 1700000040, 1)`,
+		`INSERT INTO notice_history (host, alert, state, title, body, time, read)
+			VALUES ('', 'usage-warning', 'firing', 'Usage warning', 'the seven day limit is nearly spent', 1700000040, 1)`,
 	} {
 		if _, err := s.db.DB.ExecContext(ctx, seed); err != nil {
 			t.Fatalf("seed %s: %v", seed, err)
 		}
 	}
-	// historyRows reads the history's columns that exist at version 128, in id order.
-	const historyColumns = `SELECT host, pane, session, epic, limit_key, alert, state, title, body, block, block_ref,
-		time, read FROM notice_history ORDER BY id`
+	// historyRows reads the history's columns that exist at version 171, in id order.
+	const historyColumns = `SELECT host, pane, session, epic, alert, design, design_epic, design_contract,
+		design_question, design_step, state, title, body, block, block_ref, time, read, message
+		FROM notice_history ORDER BY id`
 	before := map[string][][]any{
 		"notice_history":       rowsOfQuery(t, s.db.DB, historyColumns),
 		"pushed_notices":       rowsOf(t, s.db.DB, "pushed_notices"),
-		"pushed_limit_notices": rowsOf(t, s.db.DB, "pushed_limit_notices"),
+		"pushed_epic_notices":  rowsOf(t, s.db.DB, "pushed_epic_notices"),
 		"pushed_alert_notices": rowsOf(t, s.db.DB, "pushed_alert_notices"),
 	}
 	if len(before["notice_history"]) != 2 {
@@ -149,13 +150,13 @@ func TestNoticeAccountMigration00129KeepsRows(t *testing.T) {
 	}
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00129: %v", err)
+		t.Fatalf("Up of 00172: %v", err)
 	}
 
 	after := map[string][][]any{
 		"notice_history":       rowsOfQuery(t, s.db.DB, historyColumns),
 		"pushed_notices":       rowsOf(t, s.db.DB, "pushed_notices"),
-		"pushed_limit_notices": rowsOf(t, s.db.DB, "pushed_limit_notices"),
+		"pushed_epic_notices":  rowsOf(t, s.db.DB, "pushed_epic_notices"),
 		"pushed_alert_notices": rowsOf(t, s.db.DB, "pushed_alert_notices"),
 	}
 	if !reflect.DeepEqual(after, before) {

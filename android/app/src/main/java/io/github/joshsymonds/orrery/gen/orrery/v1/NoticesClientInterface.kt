@@ -22,8 +22,9 @@ public interface NoticesClientInterface {
   public suspend fun watch(headers: Headers = emptyMap()): ServerOnlyStreamInterface<NoticesWatchRequest, NoticesWatchResponse>
 
   /**
-   *  Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that sets none or
-   *  more than one of its fields is invalid_argument. With no orreryd to forward to, Seen is unavailable.
+   *  Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
+   *  invalid_argument: a valid key sets exactly one of pane, session, epic, alert and account, or design with exactly
+   *  one design part. With no orreryd to forward to, Seen is unavailable.
    */
   public suspend fun seen(request: NoticesSeenRequest, headers: Headers = emptyMap()): ResponseMessage<NoticesSeenResponse>
 

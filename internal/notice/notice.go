@@ -1,6 +1,6 @@
 // Package notice records the Web Push notices orreryd sent: the time each key was last noticed, kept in the store
-// once Attach gives it rows. It sends a clear when the pane, session, epic, usage limit, alert or limit question's
-// account that a notice belongs to is seen.
+// once Attach gives it rows. It sends a clear when the pane, session, epic, alert or limit question's account that a
+// notice belongs to is seen.
 package notice
 
 import (
@@ -20,10 +20,23 @@ import (
 // storeDeadline bounds each store call a Notices makes. A call that outlives it reads as failed.
 const storeDeadline = 200 * time.Millisecond
 
-// Key names the pane, session, epic, usage limit, alert or limit question's account a notice belongs to. Exactly one of
-// Pane, Session, Epic, Limit, Alert and Account is set. Host is the orrery name of the pane's host, set with Pane and
-// only with Pane. Account is the account key, <account id>@<reset>.
-type Key struct{ Pane, Session, Epic, Limit, Alert, Host, Account string }
+// Key names the pane, session, epic, alert or limit question's account a notice belongs to. Exactly one of Pane,
+// Session, Epic, Alert and Account is set. Host is the orrery name of the pane's host, set with Pane and only with Pane.
+// Account is the account key, <account id>@<reset>. A design notice's key sets Design and exactly one of DesignEpic,
+// DesignContract, DesignQuestion and DesignStep, and none of the others.
+type Key struct {
+	Pane           string
+	Session        string
+	Epic           string
+	Alert          string
+	Host           string
+	Account        string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+}
 
 // Sender posts notices and clears. *push.Publisher satisfies it.
 type Sender interface {
@@ -36,7 +49,6 @@ type Rows interface {
 	PutPushed(context.Context, store.PushedRow) error
 	DeletePushed(ctx context.Context, host, pane, session string) error
 	DeletePushedEpic(ctx context.Context, epic string) error
-	DeletePushedLimit(ctx context.Context, limit string) error
 	DeletePushedAlert(ctx context.Context, alert string) error
 	DeletePushedAccount(ctx context.Context, account string) error
 	Pushed(context.Context) ([]store.PushedRow, error)
@@ -142,7 +154,6 @@ func (n *Notices) Notify(
 		note.Pane = key.Pane
 		note.Session = key.Session
 		note.Epic = key.Epic
-		note.Limit = key.Limit
 		note.Alert = key.Alert
 		if sendErr := n.sender.Publish(ctx, note); sendErr != nil {
 			n.logger.ErrorContext(ctx, "publish push notice", "error", push.RedactEndpoints(sendErr))
@@ -228,7 +239,6 @@ func (n *Notices) mergeLocked(ctx context.Context, rows Rows, stored []store.Pus
 			Pane:    row.Pane,
 			Session: row.Session,
 			Epic:    row.Epic,
-			Limit:   row.Limit,
 			Alert:   row.Alert,
 			Account: row.Account,
 		}
@@ -297,7 +307,7 @@ func (n *Notices) clearSend(key Key, seen int64, rows Rows) func(context.Context
 	host := n.hostOf(key)
 	return func(ctx context.Context) {
 		c := push.Clear{
-			Host: host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Limit: key.Limit, Alert: key.Alert,
+			Host: host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
 			Seen: seen,
 		}
 		if err := n.sender.PublishClear(ctx, c); err != nil {
@@ -317,7 +327,6 @@ func (n *Notices) putRow(ctx context.Context, rows Rows, key Key, at int64) {
 		Pane:    key.Pane,
 		Session: key.Session,
 		Epic:    key.Epic,
-		Limit:   key.Limit,
 		Alert:   key.Alert,
 		Account: key.Account,
 		Time:    at,
@@ -378,21 +387,18 @@ func (n *Notices) retryRow(ctx context.Context, rows Rows, key Key) {
 // compareKeys orders keys by their fields, so retries are queued in one order.
 func compareKeys(a, b Key) int {
 	return strings.Compare(
-		strings.Join([]string{a.Host, a.Pane, a.Session, a.Epic, a.Limit, a.Alert, a.Account}, "\x00"),
-		strings.Join([]string{b.Host, b.Pane, b.Session, b.Epic, b.Limit, b.Alert, b.Account}, "\x00"),
+		strings.Join([]string{a.Host, a.Pane, a.Session, a.Epic, a.Alert, a.Account}, "\x00"),
+		strings.Join([]string{b.Host, b.Pane, b.Session, b.Epic, b.Alert, b.Account}, "\x00"),
 	)
 }
 
-// deleteRow deletes key's row, bounded. An epic key's row is deleted by its epic, a limit key's by its limit, an alert
-// key's by its alert, and an account key's by its account. A failure is logged, and the delete is kept to be stored
-// again (see stored, Retry and Close).
+// deleteRow deletes key's row, bounded. An epic key's row is deleted by its epic, an alert key's by its alert, and an
+// account key's by its account. A failure is logged, and the delete is kept to be stored again (see stored, Retry and
+// Close).
 func (n *Notices) deleteRow(ctx context.Context, rows Rows, key Key) {
 	if err := n.bounded(ctx, func(ctx context.Context) error {
 		if key.Epic != "" {
 			return rows.DeletePushedEpic(ctx, key.Epic)
-		}
-		if key.Limit != "" {
-			return rows.DeletePushedLimit(ctx, key.Limit)
 		}
 		if key.Alert != "" {
 			return rows.DeletePushedAlert(ctx, key.Alert)

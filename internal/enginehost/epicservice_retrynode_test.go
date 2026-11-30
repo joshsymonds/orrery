@@ -88,7 +88,8 @@ func TestEpicRetryNamingUnparkedNodeRefusesAndChangesNothing(t *testing.T) {
 	}
 
 	_, err := client.RetryEpic(ctx, connect.NewRequest(&v1.RetryEpicRequest{Id: epicServiceID, Node: "check"}))
-	wantConnectError(t, err, connect.CodeFailedPrecondition, "node check of epic "+epicServiceID+" is not parked")
+	wantConnectError(t, err, connect.CodeFailedPrecondition, "node check of epic "+epicServiceID+
+		" is not parked; a retry of one of these paths reruns it: build (parked)")
 	if got := getEpicOK(t, client).GetParked(); got != reason {
 		t.Fatalf("parked = %q after the refused RetryEpic, want %q", got, reason)
 	}

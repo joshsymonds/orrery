@@ -44,21 +44,29 @@ internal fun HostLabel(name: String, unreachable: Boolean = false, modifier: Mod
                 maxLines = 1,
             )
         }
-        if (unreachable) {
-            Row(
-                modifier = Modifier.testTag("host-unreachable").semantics(mergeDescendants = true) {},
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
-            ) {
-                UnreachableRing()
-                Text(
-                    text = "unreachable",
-                    color = OrreryTokens.Ink.three,
-                    style = OrreryTokens.Type.small,
-                    maxLines = 1,
-                )
-            }
-        }
+        if (unreachable) UnreachableMark()
+    }
+}
+
+/**
+ * The mark of a host that did not answer: a dashed hollow ring, then the word "unreachable", both in the grey ink, on one
+ * node tagged "host-unreachable". A host's label draws it after the name, and the conversation's title row after "on" and
+ * the host while the machine's band is not drawn.
+ */
+@Composable
+internal fun UnreachableMark(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.testTag("host-unreachable").semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+    ) {
+        UnreachableRing()
+        Text(
+            text = "unreachable",
+            color = OrreryTokens.Ink.three,
+            style = OrreryTokens.Type.small,
+            maxLines = 1,
+        )
     }
 }
 

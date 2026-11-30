@@ -26,8 +26,8 @@ const socketMode os.FileMode = 0o600
 // maxWriteIDBytes is the longest write id the holder accepts, in bytes. A write id is 1 to maxWriteIDBytes bytes.
 const maxWriteIDBytes = 256
 
-// DefaultIdleTimeout is how long a holder may run with no controller attached before it stops its child.
-const DefaultIdleTimeout = 10 * time.Minute
+// dirCheckEvery is how often, on the holder's clock, a holder checks that its lock file is still the file at its path.
+const dirCheckEvery = time.Second
 
 // Config describes one holder: the session it serves and the child it runs.
 type Config struct {
@@ -39,11 +39,11 @@ type Config struct {
 	Child ChildConfig
 	// Spool sizes the child's stdout spool.
 	Spool SpoolConfig
-	// Clock supplies the holder's timers. Nil takes SystemClock{}.
+	// Clock supplies the holder's timers: the check of its directory every dirCheckEvery, and the child's, its stop's
+	// grace and a gate's limit, when ChildConfig.Clock is nil. Nil takes SystemClock{}. No timer stops the child for want
+	// of a controller: a controller that is gone may be an orreryd that an upgrade or an OOM is restarting, whose next
+	// start re-adopts the holder or clears it. The check stops the child once the holder's directory is gone for good.
 	Clock Clock
-	// IdleTimeout is how long the holder runs with no controller attached before it stops the child. Zero takes
-	// DefaultIdleTimeout.
-	IdleTimeout time.Duration
 	// Logger receives the holder's diagnostics. Nil discards them.
 	Logger *slog.Logger
 
@@ -59,9 +59,6 @@ type Config struct {
 func (cfg Config) withDefaults() Config {
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
-	}
-	if cfg.IdleTimeout == 0 {
-		cfg.IdleTimeout = DefaultIdleTimeout
 	}
 	if cfg.Child.Clock == nil {
 		cfg.Child.Clock = cfg.Clock
@@ -82,12 +79,15 @@ func (cfg Config) withDefaults() Config {
 }
 
 // Run serves the session in cfg.Dir until its child ends. It takes the session's lock, refuses to start while an exit
-// file from an earlier holder is undrained, and serves the socket. A stop from a controller, the end of ctx, or the
-// idle timeout stops the child: the idle timeout runs while no controller is attached. When the child ends, Run writes
-// the exit file, ends the attached controller's stream with the rest of the output and the exit record, answers the
-// stops and releases what it took. It returns the exit record it wrote. Once the lock is released a stopper may remove
-// cfg.Dir with the exit file in it, so the caller takes the child's status from the returned record, not from the file.
-// A refusal or failure before the child ran returns the zero Exit with its error.
+// file from an earlier holder is undrained, and serves the socket. A stop from a controller, the end of ctx, or the loss
+// of cfg.Dir stops the child: with no controller attached the child runs on until one attaches or stops it, or until
+// the session's lock file is no longer the one Run locked, which is when cfg.Dir, or a directory above it, was removed
+// or replaced. When the child ends, Run writes the exit file, ends the attached controller's stream with the rest of
+// the output and the exit record, answers the stops and releases what it took. A holder whose directory is no longer
+// its own writes no exit file and leaves the socket's path alone, since either may be another holder's by then. Run
+// returns the exit record. Once the lock is released a stopper may remove cfg.Dir with the exit file in it, so the
+// caller takes the child's status from the returned record, not from the file. A refusal or failure before the child
+// ran returns the zero Exit with its error.
 func Run(ctx context.Context, cfg Config) (Exit, error) {
 	cfg = cfg.withDefaults()
 	if err := PrepareDir(cfg.Dir); err != nil {
@@ -97,7 +97,7 @@ func Run(ctx context.Context, cfg Config) (Exit, error) {
 	if err != nil {
 		return Exit{}, fmt.Errorf("session %s: %w", cfg.Session, err)
 	}
-	h, err := openHolder(cfg)
+	h, err := openHolder(cfg, lock)
 	if err != nil {
 		return Exit{}, errors.Join(err, lock.Close())
 	}
@@ -105,10 +105,10 @@ func Run(ctx context.Context, cfg Config) (Exit, error) {
 	return exit, errors.Join(err, lock.Close())
 }
 
-// openHolder takes what the holder serves with: the socket, the spool and the child. A failure releases what it took
-// first. A child that cannot start, or whose pids record cannot be written, is recorded in the exit file, so the spool
-// it leaves has one.
-func openHolder(cfg Config) (*holder, error) {
+// openHolder takes what the holder serves with: the socket, the spool and the child. lock is the session's lock, which
+// the caller holds and releases. A failure releases what openHolder took first. A child that cannot start, or whose
+// pids record cannot be written, is recorded in the exit file, so the spool it leaves has one.
+func openHolder(cfg Config, lock *os.File) (*holder, error) {
 	exitPath := filepath.Join(cfg.Dir, ExitName)
 	_, statErr := os.Lstat(exitPath)
 	if statErr == nil {
@@ -149,6 +149,7 @@ func openHolder(cfg Config) (*holder, error) {
 	return &holder{
 		cfg:          cfg,
 		exitPath:     exitPath,
+		lock:         lock,
 		listener:     listener,
 		spool:        spool,
 		child:        child,
@@ -166,6 +167,9 @@ func openHolder(cfg Config) (*holder, error) {
 type holder struct {
 	cfg      Config
 	exitPath string
+	// lock is the session's lock file, which Run holds for the holder's life. While cfg.Dir's lock path names it, the
+	// directory is this holder's.
+	lock     *os.File
 	listener *net.UnixListener
 	spool    *Spool
 	child    *Child
@@ -182,11 +186,9 @@ type holder struct {
 	stoppers map[*conn]struct{}
 	// exited is set once the exit file is written. A stop that arrives after that is answered at once.
 	exited bool
-	// endReason is why the child is stopped: ReasonStopped for a stop from a controller or the end of the context,
-	// ReasonIdle for the idle timeout. The first one set holds. It is empty while the child is not stopped by the holder.
+	// endReason is why the child is stopped: ReasonStopped for a stop from a controller or the end of the context. It is
+	// empty while the child is not stopped by the holder.
 	endReason string
-	// idleCancel cancels the armed idle timeout. It is nil while none is armed, which is while a controller is attached.
-	idleCancel chan struct{}
 	// ctl is the attached controller, or nil when none is attached.
 	ctl *controller
 	// ended closes once the child has ended and exit holds its record. Each stream then sends the rest of the output and
@@ -225,13 +227,12 @@ type stdinWrite struct {
 	peer *conn
 }
 
-// run serves connections until the child ends. Then it writes the exit file, ends each stream with the rest of the
-// output and the exit record, answers the stops, closes the connections, drains the writes and closes the spool, and
-// returns the exit record with what those steps report.
+// run serves connections, and watches the holder's directory, until the child ends. Then it writes the exit file, ends
+// each stream with the rest of the output and the exit record, answers the stops, closes the connections, drains the
+// writes and closes the spool, and returns the exit record with what those steps report. A directory that is no longer
+// the holder's gets no exit file, and its socket's path is left as it is: the record goes to the attached controller
+// and the caller only, with dirGoneLine added to its stderr.
 func (h *holder) run(ctx context.Context) (Exit, error) {
-	h.mu.Lock()
-	h.armIdleLocked()
-	h.mu.Unlock()
 	accepting := make(chan struct{})
 	go func() {
 		defer close(accepting)
@@ -242,6 +243,11 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 		defer close(writing)
 		h.writeStdin()
 	}()
+	watching := make(chan struct{})
+	go func() {
+		defer close(watching)
+		h.watchDir()
+	}()
 
 	select {
 	case <-h.child.Done():
@@ -249,10 +255,19 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 		h.requestStop()
 	}
 	<-h.child.Done()
+	<-watching
 
 	exit := h.withMemoryKills(h.child.Exit(h.exitReason()))
-	writeErr := WriteExit(h.exitPath, exit)
-	// Close stops the accept loop and removes the socket file.
+	exit = h.withGateCost(exit)
+	var writeErr error
+	if h.ownsDir() {
+		writeErr = WriteExit(h.exitPath, exit)
+	} else {
+		exit.Stderr = withLine(exit.Stderr, dirGoneLine(h.cfg.Dir))
+		// The socket's path may name another holder's socket by now, so the close leaves it.
+		h.listener.SetUnlinkOnClose(false)
+	}
+	// Close stops the accept loop and removes the socket file, unless the directory is no longer the holder's.
 	closeErr := h.listener.Close()
 	<-accepting
 	// A write the child received before it ended is answered before the exit frame ends its controller's stream.
@@ -279,11 +294,67 @@ func (h *holder) withMemoryKills(exit Exit) Exit {
 		return exit
 	}
 	exit.MemoryKills = after - h.killsBefore
-	if exit.Stderr != "" && !strings.HasSuffix(exit.Stderr, "\n") {
-		exit.Stderr += "\n"
-	}
-	exit.Stderr += memoryCapLine(exit.MemoryKills, h.cfg.memory.limit())
+	exit.Stderr = withLine(exit.Stderr, memoryCapLine(exit.MemoryKills, h.cfg.memory.limit()))
 	return exit
+}
+
+// withGateCost returns exit with what the holder's scope cost the gate: Cost when the scope's files can be read, and
+// otherwise CostUnread, saying why. A holder with no gate limit records no cost.
+func (h *holder) withGateCost(exit Exit) Exit {
+	if !h.child.gate {
+		return exit
+	}
+	cost, unread := h.cfg.memory.cost()
+	if unread != "" {
+		exit.CostUnread = unread
+		return exit
+	}
+	exit.Cost = &cost
+	return exit
+}
+
+// withLine returns stderr with line added as its last line, after a newline when stderr does not end in one.
+func withLine(stderr, line string) string {
+	if stderr != "" && !strings.HasSuffix(stderr, "\n") {
+		stderr += "\n"
+	}
+	return stderr + line
+}
+
+// watchDir checks every dirCheckEvery on the holder's clock that the holder's directory is still its own, until the
+// child ends. Once it is not, the directory is gone for good: no controller can find the holder through it, attach to
+// it, stop it or read its end. watchDir then stops the child as a stop from a controller does, and returns.
+func (h *holder) watchDir() {
+	for {
+		select {
+		case <-h.child.Done():
+			return
+		case <-h.cfg.Clock.After(dirCheckEvery):
+		}
+		if !h.ownsDir() {
+			h.cfg.Logger.Warn("holder: directory removed or replaced; stopping the child", "dir", h.cfg.Dir)
+			h.requestStop()
+			return
+		}
+	}
+}
+
+// ownsDir reports whether the holder's directory is still its own: its lock file's path still names the file the
+// holder locked. A lock file removed, or a directory removed or replaced, with the holder's directory or any directory
+// above it, leaves the path naming no file or another one. A path that cannot be checked for another reason, such as a
+// permission error, is logged and reported as owned, so only a missing or different lock file stops the child.
+func (h *holder) ownsDir() bool {
+	named, err := namesLock(filepath.Join(h.cfg.Dir, LockName), h.lock)
+	if err != nil {
+		h.cfg.Logger.Warn("holder: check the holder's directory", "dir", h.cfg.Dir, "err", err)
+		return true
+	}
+	return named
+}
+
+// dirGoneLine is the stderr line of the exit record of a holder whose directory dir was removed or replaced.
+func dirGoneLine(dir string) string {
+	return fmt.Sprintf("orrery holder: the holder's directory %s was removed or replaced", dir)
 }
 
 // accept serves each connection the listener takes, until the listener closes.
@@ -422,54 +493,6 @@ func (h *holder) exitReason() string {
 	return h.endReason
 }
 
-// armIdleLocked starts the idle timeout. Unless disarmIdleLocked cancels it first, it stops the child when it runs out.
-// Nothing is armed once the child has ended. The caller holds h.mu.
-func (h *holder) armIdleLocked() {
-	select {
-	case <-h.ended:
-		return
-	default:
-	}
-	cancel := make(chan struct{})
-	h.idleCancel = cancel
-	timer := h.cfg.Clock.After(h.cfg.IdleTimeout)
-	go h.awaitIdle(timer, cancel)
-}
-
-// disarmIdleLocked cancels the armed idle timeout, if one is armed. The caller holds h.mu.
-func (h *holder) disarmIdleLocked() {
-	if h.idleCancel != nil {
-		close(h.idleCancel)
-		h.idleCancel = nil
-	}
-}
-
-// awaitIdle waits until the timeout armed with cancel runs out, then calls idleExpired. Closing cancel ends the wait,
-// and the timer is then dropped.
-func (h *holder) awaitIdle(timer <-chan time.Time, cancel chan struct{}) {
-	select {
-	case <-timer:
-		h.idleExpired(cancel)
-	case <-cancel:
-	}
-}
-
-// idleExpired stops the child for want of a controller. It does nothing when the timeout armed with cancel was
-// disarmed or replaced first. The end reason is ReasonIdle unless a stop came first.
-func (h *holder) idleExpired(cancel chan struct{}) {
-	h.mu.Lock()
-	if h.idleCancel != cancel {
-		h.mu.Unlock()
-		return
-	}
-	h.idleCancel = nil
-	if h.endReason == "" {
-		h.endReason = ReasonIdle
-	}
-	h.mu.Unlock()
-	h.child.Stop()
-}
-
 // answerStops marks the exit file written and sends stopped to every connection that sent stop.
 func (h *holder) answerStops() {
 	h.mu.Lock()
@@ -517,7 +540,6 @@ func (h *holder) attach(peer *conn, replayFrom int64) bool {
 	prev := h.ctl
 	ctl := &controller{conn: peer, quit: make(chan struct{})}
 	h.ctl = ctl
-	h.disarmIdleLocked()
 	if prev != nil {
 		close(prev.quit)
 	}
@@ -688,26 +710,23 @@ func (h *holder) streamTo(ctl *controller, attached Frame, replayFrom int64) err
 }
 
 // endStreams records the child's exit record and closes ended, so each stream sends the rest of the output and the
-// exit frame. It disarms the idle timeout, which must not stop a child that has ended. It returns once every stream has
-// finished.
+// exit frame. It returns once every stream has finished.
 func (h *holder) endStreams(exit Exit) {
 	h.mu.Lock()
 	h.exit = exit
 	close(h.ended)
-	h.disarmIdleLocked()
 	h.mu.Unlock()
 	h.streaming.Wait()
 }
 
-// drop forgets peer and closes it. A peer that is the attached controller detaches, which ends its stream and arms the
-// idle timeout again.
+// drop forgets peer and closes it. A peer that is the attached controller detaches, which ends its stream and leaves
+// the child running with no controller.
 func (h *holder) drop(peer *conn) {
 	h.mu.Lock()
 	delete(h.conns, peer)
 	if h.ctl != nil && h.ctl.conn == peer {
 		close(h.ctl.quit)
 		h.ctl = nil
-		h.armIdleLocked()
 	}
 	h.mu.Unlock()
 	if err := peer.close(); err != nil {

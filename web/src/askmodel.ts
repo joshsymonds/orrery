@@ -19,10 +19,10 @@ export interface AskOption {
   answerable: boolean;
 }
 
-// The call an answer, not-now, bring-back or decline makes: a pane's keys with the question hash they expect, or a
-// headless session's open request with the options it serves.
+// The call an answer, not-now, bring-back or decline makes: a pane's keys with the question hash they expect, on the host
+// the pane runs on, or a headless session's open request with the options it serves.
 export type AskTarget =
-  | { kind: "pane"; id: string; questionHash: string; changed: number }
+  | { kind: "pane"; id: string; host: string; questionHash: string; changed: number }
   | { kind: "headless"; id: string; requestId: string; options: string[] };
 
 // An Ask as the client draws it and sends it: its words, its options, and the calls it makes. asked is the unix time the
@@ -41,6 +41,8 @@ export interface AskModel {
   // escalation is the line that names who escalated an epic's question and why. It is absent while the question is not
   // escalated.
   escalation?: string;
+  // offersOther is true when the question offers other, the owner's own words beside its choices. It is absent otherwise.
+  offersOther?: boolean;
 }
 
 // Only the first nine options can be picked by a key.
@@ -76,7 +78,13 @@ export function conversationAsk(row: Row, conversation: Conversation | null): As
       command: null,
       putOff,
       archive,
-      target: { kind: "pane" as const, id: row.id, questionHash: row.questionHash, changed: row.changed },
+      target: {
+        kind: "pane" as const,
+        id: row.id,
+        host: row.host,
+        questionHash: row.questionHash,
+        changed: row.changed,
+      },
       epic: null,
     };
     if (shape.kind === "askUser") {
@@ -129,7 +137,7 @@ export function conversationAsk(row: Row, conversation: Conversation | null): As
 }
 
 // epicAsk is an epic's question: its choices in the order the planner declared them, with the recommended one's why.
-// The owner's own answer, Something else, is not an option; the drawing adds it.
+// The owner's own answer, Something else, is not an option; the drawing adds it when the question offers other.
 export function epicAsk(epic: Epic, question: EpicQuestion): AskModel {
   const recommendation = question.recommendation;
   const model: AskModel = {
@@ -151,6 +159,9 @@ export function epicAsk(epic: Epic, question: EpicQuestion): AskModel {
     const maker =
       question.escalationBy === "" ? "unknown" : makerOf(question.escalationBy, question.escalationSession, undefined);
     model.escalation = `escalated by ${maker}: ${question.escalationReason}`;
+  }
+  if (question.offersOther) {
+    model.offersOther = true;
   }
   return model;
 }

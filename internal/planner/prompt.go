@@ -2,11 +2,14 @@ package planner
 
 import (
 	"cmp"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -25,13 +28,24 @@ const (
 	turnFree     = "free"
 )
 
+// Held is what an epic holds when its planner turn is prompted. Wait is the standing wait the epic holds, and Waiting is set
+// when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
+// check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
+type Held struct {
+	Wait    store.Wait
+	Waiting bool
+	At      time.Time
+	Gaps    []string
+}
+
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
-// tasks, the Requirements no live task claims, the evidence amendments, the triggers, the park bound when the epic holds
-// a park at the bound of its chain, the spent lines and the failed turns that ran before turn. epic is read after the
-// turn is claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow
-// counts per label, spent are the spent lines of failed tasks (spentLines), and chain is the chain of the park the epic
-// holds at the bound of its chain, the zero BoundChain when it holds none. It returns an error when a gate, a
+// tasks, the Requirements no live task claims, the evidence amendments, the triggers, the wait the turn was woken for
+// by a wait's trigger, the gap turns the turn was woken for when there are any, the park chain when the epic holds a
+// planner park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so
+// its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts per label,
+// spent are the spent lines of failed tasks (spentLines), held is what the epic holds (Held), and history is the history
+// of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an error when a gate, a
 // Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
@@ -39,7 +53,8 @@ func Prompt(
 	triggers []store.EpicTrigger,
 	follows []store.LabelFollow,
 	spent []SpentLine,
-	chain store.BoundChain,
+	held Held,
+	history store.ParkHistory,
 ) (string, error) {
 	var out strings.Builder
 	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
@@ -66,8 +81,14 @@ func Prompt(
 	}
 	WriteSection(&out, "Evidence amendments", amendments)
 	WriteSection(&out, "Triggers", triggerLines(triggers))
-	if chain.Seq != 0 {
-		WriteSection(&out, "Park bound", boundLines(chain))
+	if waitWoken(triggers) {
+		WriteSection(&out, "Wait", waitSectionLines(held, triggers))
+	}
+	if len(held.Gaps) > 0 {
+		WriteSection(&out, "Gap turns", held.Gaps)
+	}
+	if history.Seq != 0 {
+		WriteSection(&out, "Park chain", chainLines(epic.ParkClass, history))
 	}
 	spentText := make([]string, len(spent))
 	for i, line := range spent {
@@ -79,8 +100,9 @@ func Prompt(
 }
 
 // readingLines returns the Reading the epic section of the epic with id: that the prompt is a summary of the epic, the
-// read command with the epic's id and what it reads, the parts it names, the item each item part reads, and the paging
-// flags.
+// read command with the epic's id and what it reads, the parts it names, the item each item part reads, the paging
+// flags, and the commands that read the whole output of the step a rung's failure came from, which a cut failure keeps
+// only the first line and the end of.
 func readingLines(id string) []string {
 	return []string{
 		"This prompt is a summary of the epic. The planner may run `orrery epic get " + id + " --part <part>` to read",
@@ -89,6 +111,11 @@ func readingLines(id string) []string {
 		"Read one item with `--part task --task T<n>`, `--part question --question Q<n>`, " +
 			"`--part decision --decision <id>` or `--part turn --turn <n>`.",
 		"Page a part with `--offset` and `--limit`: a list part counts items, and a text part counts runes.",
+		"A long failure keeps its leading lines, up to the output it quotes, and the end of that output around a " +
+			"`[<n> bytes cut]` line. A rung names the step its " +
+			"failure came from, whose checks keep the whole output: `orrery step status <step>` lists them, and " +
+			"`orrery step check <step> <check>` reads one, 40 lines at a time from its end; `--before N` pages back " +
+			"and `--match TEXT` keeps only the lines that hold TEXT.",
 	}
 }
 
@@ -165,11 +192,16 @@ func ListLines(label string, items []string) []string {
 	return append([]string{label + ":"}, items...)
 }
 
-// failureItems returns each failure as its id, rating and text, then its response.
+// failureItems returns each failure as its id, rating and text, then its response, which leads with the failure's verb
+// when the contract names one.
 func failureItems(failures []store.EpicFailure) []string {
 	items := make([]string, 0, 2*len(failures))
 	for _, f := range failures {
-		items = append(items, fmt.Sprintf("- %s [%s]: %s", f.ID, f.Rating, f.Text), "  response: "+f.Response)
+		response := f.Response
+		if f.Verb != "" {
+			response = f.Verb + ": " + f.Response
+		}
+		items = append(items, fmt.Sprintf("- %s [%s]: %s", f.ID, f.Rating, f.Text), "  response: "+response)
 	}
 	return items
 }
@@ -251,13 +283,27 @@ func nameList(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// premiseItems returns each premise as its id and text, then its if-wrong clause.
+// premiseItems returns each premise as its id and text, then its if-wrong clause, which leads with whether what the
+// owner asked for survives the premise being wrong when the contract says.
 func premiseItems(premises []store.EpicPremise) []string {
 	items := make([]string, 0, 2*len(premises))
 	for _, p := range premises {
-		items = append(items, fmt.Sprintf("- %s: %s", p.ID, p.Text), "  if wrong: "+p.IfWrong)
+		items = append(items, fmt.Sprintf("- %s: %s", p.ID, p.Text), "  if wrong: "+survivalIfWrong(p))
 	}
 	return items
+}
+
+// survivalIfWrong returns the if-wrong clause of p, led by `survives:` or `cannot survive:` when p says whether what
+// the owner asked for survives it being wrong.
+func survivalIfWrong(premise store.EpicPremise) string {
+	switch {
+	case premise.Survives == nil:
+		return premise.IfWrong
+	case *premise.Survives:
+		return "survives: " + premise.IfWrong
+	default:
+		return "cannot survive: " + premise.IfWrong
+	}
 }
 
 // exclusionItems returns each exclusion as a bullet.
@@ -597,13 +643,17 @@ func triggerTokens(triggers []store.EpicTrigger) map[string]bool {
 	return tokens
 }
 
-// rungLine returns rung as `  rung n kind`, then ` moved by moved_by: cause` when a failure moved the task onto it,
-// then ` (gate gate: assertion)` when it has a gate, then ` -> outcome` when it has an outcome and `: reason` when it
-// has a reason.
+// rungLine returns rung as `  rung n kind`, then ` moved by moved_by: cause` when a failure moved the task onto it, with
+// ` from step <step>` after moved_by when the rung names the step the failure came from, then ` (gate gate: assertion)`
+// when it has a gate, then ` -> outcome` when it has an outcome and `: reason` when it has a reason.
 func rungLine(rung store.TaskRung) string {
 	line := fmt.Sprintf("  rung %d %s", rung.Rung, rung.Kind)
 	if rung.MovedBy != "" {
-		line += fmt.Sprintf(" moved by %s: %s", rung.MovedBy, rung.Cause)
+		from := ""
+		if rung.Step != "" {
+			from = " from step " + rung.Step
+		}
+		line += fmt.Sprintf(" moved by %s%s: %s", rung.MovedBy, from, rung.Cause)
 	}
 	if rung.Gate != "" {
 		line += fmt.Sprintf(" (gate %s: %s)", rung.Gate, rung.Assertion)
@@ -657,15 +707,37 @@ func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
 	return lines, nil
 }
 
-// boundLines returns the Park bound section of a turn whose epic holds a park at the bound of its chain: the park as
-// `Park: reason`, then the earlier parks of the chain, the planner actions on it with their outcomes, and what changed
-// since the chain's previous park, each a list of `- item` lines under its label, or its label with None. when it has
-// none.
-func boundLines(chain store.BoundChain) []string {
-	lines := []string{"Park: " + chain.Park}
-	lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(chain.Earlier))...)
-	lines = append(lines, ListLines("Planner actions on this chain", bulletItems(chain.Actions))...)
-	return append(lines, ListLines("Changed since the chain's previous park", bulletItems(chain.Changes))...)
+// chainLines returns the Park chain section of a turn whose epic holds a planner park of class: the park as
+// `Park: reason`, then its class as `Class: class`. Then the earlier parks of its chain, or the line that the park starts
+// its chain when there are none. Then the planner actions on the chain with their outcomes. When the chain has an
+// earlier park, the changes since the chain's previous park follow, and the streak line when planner parks came before
+// this one with no progress since (streakLine). Each list is `- item` lines under its label, or its label with None when
+// it has none.
+func chainLines(class store.ParkClass, history store.ParkHistory) []string {
+	lines := []string{"Park: " + history.Park, "Class: " + string(class)}
+	if len(history.Earlier) == 0 {
+		lines = append(lines, "This park starts its chain.")
+	} else {
+		lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(history.Earlier))...)
+	}
+	lines = append(lines, ListLines("Planner actions on this chain", bulletItems(history.Actions))...)
+	if len(history.Earlier) > 0 {
+		lines = append(lines, ListLines("Changed since the chain's previous park", bulletItems(history.Changes))...)
+	}
+	if history.Streak > 0 {
+		lines = append(lines, streakLine(history.Streak))
+	}
+	return lines
+}
+
+// streakLine returns the line of the Park chain section that says how many planner parks came in a row before this
+// one, streak, with no progress since the first of them.
+func streakLine(streak int) string {
+	parks := "the planner park before this one"
+	if streak > 1 {
+		parks = fmt.Sprintf("the first of the %d planner parks before this one", streak)
+	}
+	return "No progress since " + parks + ": no node run or release step passed, and the stored base did not move."
 }
 
 // bulletItems returns each of texts as `- text`.
@@ -686,6 +758,102 @@ func triggerLines(triggers []store.EpicTrigger) []string {
 	return lines
 }
 
+// The labels of the triggers a standing wait adds: wait:<seq>:<n> when a condition wakes the planner, and
+// wait-check:<seq>:<n> at each check (see store.WakeWait and store.CheckWait).
+const (
+	waitWakeLabel  = "wait"
+	waitCheckLabel = "wait-check"
+)
+
+// waitWoken reports whether one of triggers is a wait's, a condition's wake or a check, so the turn is woken by a wait.
+func waitWoken(triggers []store.EpicTrigger) bool {
+	return slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
+		return strings.HasPrefix(trigger.ID, waitWakeLabel+":") ||
+			strings.HasPrefix(trigger.ID, waitCheckLabel+":")
+	})
+}
+
+// waitSectionLines returns the lines of the Wait section of a turn a wait woke: what the wait waits for, each condition
+// as it was last read, what changed since the last check, the checks and wakes so far, and the next check and the time
+// left to the deadline, measured from held.At. When no wait stands, the section says so.
+func waitSectionLines(held Held, triggers []store.EpicTrigger) []string {
+	if !held.Waiting {
+		return []string{"No wait stands for this epic: the wait this turn was woken for has ended."}
+	}
+	wait := held.Wait
+	lines := make([]string, 0, 8)
+	lines = append(lines, "Waits for: "+wait.For+".")
+	lines = append(lines, ListLines("Conditions as last read", bulletItems(conditionReadings(wait)))...)
+	changed := waitWakeCauses(triggers)
+	if len(changed) == 0 {
+		changed = []string{"none: no condition's reading woke the planner this turn"}
+	}
+	lines = append(lines, ListLines("Changed since the last check", bulletItems(changed))...)
+	lines = append(lines,
+		fmt.Sprintf("Checks: %d; wakes: %d.", wait.Checks, wait.Wakes),
+		fmt.Sprintf("Next check at %s. Time left to it: %s.",
+			clockText(wait.NextCheck), timeLeft(wait.NextCheck, held.At)),
+		fmt.Sprintf("Deadline at %s. Time left to it: %s.",
+			clockText(wait.Deadline), timeLeft(wait.Deadline, held.At)),
+	)
+	return lines
+}
+
+// conditionReadings returns each condition of wait with the reading it last showed, in the order of wait.Until: a
+// condition with no reading yet is not read yet.
+func conditionReadings(wait store.Wait) []string {
+	readings := make([]string, 0, len(wait.Until))
+	for i, condition := range wait.Until {
+		reading := "not read yet"
+		if i < len(wait.Seen) && wait.Seen[i] != "" {
+			reading = fmt.Sprintf("last read %q", wait.Seen[i])
+		}
+		readings = append(readings, conditionText(condition)+": "+reading)
+	}
+	return readings
+}
+
+// conditionText names a condition of a wait: the epic it holds for, or the ref of a repository and what the ref shows.
+func conditionText(condition store.WaitCondition) string {
+	if condition.Epic != "" {
+		return "epic " + condition.Epic
+	}
+	ref := fmt.Sprintf("ref %s of %s", condition.Ref, condition.Repository)
+	switch {
+	case condition.Contains != "":
+		return fmt.Sprintf("%s contains %s", ref, condition.Contains)
+	case condition.Text != "":
+		return fmt.Sprintf("%s, path %s, text %q", ref, condition.Path, condition.Text)
+	default:
+		return fmt.Sprintf("%s, path %s", ref, condition.Path)
+	}
+}
+
+// waitWakeCauses returns the cause of each trigger a condition's wake added to the turn, in trigger order.
+func waitWakeCauses(triggers []store.EpicTrigger) []string {
+	causes := make([]string, 0, len(triggers))
+	for _, trigger := range triggers {
+		if strings.HasPrefix(trigger.ID, waitWakeLabel+":") {
+			causes = append(causes, trigger.Cause)
+		}
+	}
+	return causes
+}
+
+// clockText returns when as the UTC time a prompt names.
+func clockText(when time.Time) string {
+	return when.UTC().Format(time.RFC3339)
+}
+
+// timeLeft returns how long is left from now until when, or overdue once when has passed.
+func timeLeft(when, now time.Time) string {
+	left := when.Sub(now)
+	if left <= 0 {
+		return "overdue"
+	}
+	return left.Round(time.Second).String()
+}
+
 // failureLines returns the failed turns that ran before turn, as `- turn n: reason` in turn order: the latest turns before
 // turn that are not free, back to the first that did not fail. A free turn is skipped, and a succeeded turn ends the run.
 func failureLines(turns []store.EpicTurn, turn int64) []string {
@@ -701,4 +869,183 @@ func failureLines(turns []store.EpicTurn, turn int64) []string {
 		lines = append([]string{fmt.Sprintf("- turn %d: %s", before[i].Seq, before[i].Reason)}, lines...)
 	}
 	return lines
+}
+
+// GapHistory returns the lines of the Gap turns section of the planner turn of epic that triggers woke. For each gap a
+// trigger woke that had turns before the woken one (priorGapTurns), each of those turns is a line: its gap, turn and
+// reason, the planner turns started in the time from the turn to the next gap round, the actions those turns returned,
+// the tasks they planned, and the node runs that started or ended in that time. The gap's last earlier turn is followed
+// by a line of what has moved since it, from its StallMark to the epic's now. It returns no lines when no woken gap had
+// an earlier turn, and an error when a read fails.
+func GapHistory(ctx context.Context, st Store, epic store.EpicRow, triggers []store.EpicTrigger) ([]string, error) {
+	turns, err := st.GapTurns(ctx, epic.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read the gap turns of epic %s: %w", epic.ID, err)
+	}
+	prior := priorGapTurns(turns, triggers)
+	if len(prior) == 0 {
+		return nil, nil
+	}
+	actions, err := st.EpicPlannerActions(ctx, epic.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read the planner actions of epic %s: %w", epic.ID, err)
+	}
+	runs, err := st.NodeRuns(ctx, epic.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read the node runs of epic %s: %w", epic.ID, err)
+	}
+	mark, err := st.StallMark(ctx, epic.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read the stall mark of epic %s: %w", epic.ID, err)
+	}
+	history := gapHistory{turns: turns, epic: epic, actions: actions, runs: runs}
+	var lines []string
+	for _, key := range gapKeys(prior) {
+		var earlier []store.GapTurn
+		for _, turn := range prior {
+			if turn.Gap == key {
+				earlier = append(earlier, turn)
+			}
+		}
+		for _, turn := range earlier {
+			lines = append(lines, history.turnLine(turn))
+		}
+		lines = append(lines, sinceLine(earlier[len(earlier)-1], mark))
+	}
+	return lines, nil
+}
+
+// gapHistory is what the gap turn lines are read from: every gap turn of the epic, the epic as the turn is prompted, and
+// the planner actions and node runs of the epic.
+type gapHistory struct {
+	turns   []store.GapTurn
+	epic    store.EpicRow
+	actions []store.PlannerAction
+	runs    []store.NodeRun
+}
+
+// turnLine returns the line of an earlier turn of a gap: its gap, turn and reason, then what the planner turns started in
+// its window did, as actions, tasks planned and node runs moved. An empty list reads none.
+func (h gapHistory) turnLine(turn store.GapTurn) string {
+	window := windowOf(turn, h.turns)
+	answered := make(map[int64]bool)
+	var seqs []string
+	for _, planned := range h.epic.Turns {
+		if window.contains(planned.Started) {
+			answered[planned.Seq] = true
+			seqs = append(seqs, strconv.FormatInt(planned.Seq, 10))
+		}
+	}
+	var actions []string
+	for _, action := range h.actions {
+		if answered[action.Turn] {
+			actions = append(actions, plannerActionText(action))
+		}
+	}
+	var tasks []string
+	for _, task := range h.epic.Tasks {
+		if answered[task.Turn] {
+			tasks = append(tasks, fmt.Sprintf("T%d %q", task.Seq, task.Title))
+		}
+	}
+	var runs []string
+	for _, run := range h.runs {
+		if window.movedRun(run) {
+			runs = append(runs, nodeRunText(run))
+		}
+	}
+	return fmt.Sprintf("gap %s turn %d (%s): planner turns %s; actions %s; tasks planned %s; node runs moved %s",
+		turn.Gap, turn.Turn, turn.Reason, listOrNone(seqs), listOrNone(actions), listOrNone(tasks), listOrNone(runs))
+}
+
+// roundWindow is the time a gap turn's planner turns were started in: from the turn's own time, up to the time of the next
+// gap round when bounded is set.
+type roundWindow struct {
+	from, to time.Time
+	bounded  bool
+}
+
+// windowOf returns the window of turn: from its time to the earliest later time a gap turn in turns was recorded at.
+func windowOf(turn store.GapTurn, turns []store.GapTurn) roundWindow {
+	window := roundWindow{from: turn.Created}
+	for _, other := range turns {
+		if other.Created.After(turn.Created) && (!window.bounded || other.Created.Before(window.to)) {
+			window.to, window.bounded = other.Created, true
+		}
+	}
+	return window
+}
+
+// contains reports whether at lies in the window: at or after its start, and before its end when it has one. A planner
+// turn is in the window it was started in.
+func (w roundWindow) contains(at time.Time) bool {
+	return !at.Before(w.from) && (!w.bounded || at.Before(w.to))
+}
+
+// movedRun reports whether run moved in the window: it started after the window's start and before its end, or it ended
+// after the start and at or before the end. A run that starts at the start is the gap round's own plan run, not what the
+// turn did, and a run that ends at the end finished before the next round began.
+func (w roundWindow) movedRun(run store.NodeRun) bool {
+	started := run.Started.After(w.from) && (!w.bounded || run.Started.Before(w.to))
+	ended := !run.Ended.IsZero() && run.Ended.After(w.from) && (!w.bounded || !run.Ended.After(w.to))
+	return started || ended
+}
+
+// plannerActionText returns the action as its kind, then the reviewer or task it names, when it names one.
+func plannerActionText(action store.PlannerAction) string {
+	text := action.Kind
+	if action.Reviewer != "" {
+		text += " " + action.Reviewer
+	}
+	if action.Task != 0 {
+		text += fmt.Sprintf(" T%d", action.Task)
+	}
+	return text
+}
+
+// nodeRunText returns the node run as its path and state, then its outcome when it has one.
+func nodeRunText(run store.NodeRun) string {
+	if run.Outcome == "" {
+		return run.Path + " " + run.State
+	}
+	return run.Path + " " + run.State + " " + run.Outcome
+}
+
+// sinceLine returns what has moved since turn, as the epic's StallMark has moved from turn's mark to mark: each count that
+// differs, with its two values, or that nothing has moved.
+func sinceLine(turn store.GapTurn, mark store.StallMark) string {
+	var moves []string
+	if turn.Mark.Tasks != mark.Tasks {
+		moves = append(moves, fmt.Sprintf("tasks %d to %d", turn.Mark.Tasks, mark.Tasks))
+	}
+	if turn.Mark.Runs != mark.Runs {
+		moves = append(moves, fmt.Sprintf("node runs %d to %d", turn.Mark.Runs, mark.Runs))
+	}
+	if turn.Mark.Actions != mark.Actions {
+		moves = append(moves, fmt.Sprintf("actions %d to %d", turn.Mark.Actions, mark.Actions))
+	}
+	if len(moves) == 0 {
+		return fmt.Sprintf("since gap %s turn %d nothing has moved: tasks, node runs and actions are as they were",
+			turn.Gap, turn.Turn)
+	}
+	return fmt.Sprintf("since gap %s turn %d the epic has moved: %s", turn.Gap, turn.Turn, strings.Join(moves, "; "))
+}
+
+// listOrNone returns items joined by commas, or none when there are none.
+func listOrNone(items []string) string {
+	if len(items) == 0 {
+		return "none"
+	}
+	return strings.Join(items, ", ")
+}
+
+// gapKeys returns the gap of each of turns once, in the order turns first name it.
+func gapKeys(turns []store.GapTurn) []string {
+	var keys []string
+	for _, turn := range turns {
+		if !slices.Contains(keys, turn.Gap) {
+			keys = append(keys, turn.Gap)
+		}
+	}
+	return keys
 }

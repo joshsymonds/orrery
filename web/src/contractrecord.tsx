@@ -8,6 +8,7 @@ import {
   type AdditionKeeping,
   ContractBody,
   type ContractDesign,
+  type DecisionAnswering,
   type DocMarks,
   type Pending,
 } from "./contract";
@@ -41,6 +42,7 @@ import type {
 } from "./gen/orrery/v1/contracts_pb";
 import type { Design } from "./gen/orrery/v1/designs_pb";
 import type { EpicContract, EpicRequirement, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
+import type { QuestionAnswer } from "./questionthread";
 import { clock } from "./reader";
 
 // ContractEpic is the epic made from an accepted contract, as the inbox's tree holds it: where it stands in its row's
@@ -260,7 +262,8 @@ function refusalText(what: string, error: unknown): string {
 // can pick an older version, which is read-only. What is left to settle is the server's, and Accept is offered only when
 // nothing is left. Accept, Set aside and Reopen each send one call, and a refusal's reason is shown in the bar in place of
 // nothing looking done. Keep and Strike each send one call for an addition, and the record reads again once it answers.
-// The irreversible section is marked shown with Contracts.Shown once it is on screen, so the read survives a reload.
+// An open decision is answered on the page the same way: one Answer call for its option, its recommendation or the
+// owner's words, and the record reads again. The irreversible section is marked shown with Contracts.Shown once it is on screen, so the read survives a reload.
 export function ContractRecord(props: ContractRecordProps): JSX.Element {
   const {
     id,
@@ -291,6 +294,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
   const [error, setError] = useState("");
   const [newer, setNewer] = useState<Newer | undefined>(undefined);
   const [additionRefusal, setAdditionRefusal] = useState<{ index: number; text: string } | undefined>(undefined);
+  const [decisionRefusal, setDecisionRefusal] = useState<{ decision: string; text: string } | undefined>(undefined);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [asideOpen, setAsideOpen] = useState(false);
   const [words, setWords] = useState("");
@@ -311,6 +315,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     setError("");
     setNewer(undefined);
     setAdditionRefusal(undefined);
+    setDecisionRefusal(undefined);
     setVersionsOpen(false);
     setAsideOpen(false);
     setWords("");
@@ -445,6 +450,25 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     }
   };
 
+  // answer sends one answer to a decision of the contract: the owner's words, or accept, which takes the recommendation.
+  // The record reads again once the call answers, so the decision draws settled. A refusal is drawn in that decision's
+  // thread, and nothing shows done until the call answers.
+  const answer = async (decision: string, call: QuestionAnswer): Promise<void> => {
+    setSending(true);
+    setError("");
+    setDecisionRefusal(undefined);
+    try {
+      await clients.contracts.answer(
+        "accept" in call ? { id, decision, accept: true } : { id, decision, answer: call.words },
+      );
+      await reload();
+    } catch (failure) {
+      setDecisionRefusal({ decision, text: refusalText("Not answered", failure) });
+    } finally {
+      setSending(false);
+    }
+  };
+
   // accept re-reads the contract at the press. While it is still proposed at the version drawn, it sends one Accept
   // with no words. Otherwise it sends nothing, draws the newer answer, and says a newer version arrived.
   const accept = (): Promise<void> =>
@@ -532,6 +556,14 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
           refusal: additionRefusal,
           onKeep: (index) => void decide(index, (addition) => clients.contracts.keep({ id, addition })),
           onStrike: (index) => void decide(index, (addition) => clients.contracts.strike({ id, addition })),
+        }
+      : undefined;
+  const answering: DecisionAnswering | undefined =
+    live && attending
+      ? {
+          sending,
+          refusal: decisionRefusal,
+          onAnswer: (decision, call) => void answer(decision, call),
         }
       : undefined;
   const talking = live && attending ? onAbout : undefined;
@@ -679,6 +711,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
         additionDecisions={additionDecisions}
         asked={askedOf(drawn, bodies.versions, times)}
         keeping={keeping}
+        answering={answering}
         design={contractDesign}
         line={line}
         marks={marks}

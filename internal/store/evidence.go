@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -17,9 +19,44 @@ var ErrNoEvidenceRun = errors.New("no evidence run")
 // ErrEvidenceState reports that a write does not fit the state its evidence run is in.
 var ErrEvidenceState = errors.New("evidence run is in another state")
 
-// NotCapturedEnvironment is the NotCaptured of a capture that exited EnvironmentExit. Its gate ran, but nothing it left is
-// judged, and the kinds that read its exit run it again.
+// NotCapturedEnvironment opens the NotCaptured of a capture that exited EnvironmentExit (EnvironmentNotCaptured). Its
+// gate ran, but nothing it left is judged: the gate said its environment failed it. The kinds that read such a run run
+// it again unless it failed the same way as an earlier run of its part (EnvironmentRepeatedRun).
 const NotCapturedEnvironment = "exited 75 for its environment"
+
+// EnvironmentNotCaptured returns the NotCaptured of a capture that exited EnvironmentExit with stdout and stderr as its
+// output: NotCapturedEnvironment; then, after environmentSignMark and a newline, what said how it failed, its numbers
+// and ids masked (failtext.Signature of both streams), when anything did; then the newest lines of stderr
+// (failtext.Tail) after environmentTailMark and a newline, when it has any. The reason carries both, so whoever reads
+// the run, the planner among them, reads what failed, and EnvironmentRepeatedRun compares the signature.
+func EnvironmentNotCaptured(stdout, stderr string) string {
+	reason := NotCapturedEnvironment
+	if sign := failtext.Signature(stdout+"\n"+stderr, EnvironmentExit); sign != "" {
+		reason += environmentSignMark + "\n" + sign
+	}
+	if tail := failtext.Tail(stderr); tail != "" {
+		reason += environmentTailMark + "\n" + tail
+	}
+	return reason
+}
+
+// The marks EnvironmentNotCaptured opens the parts of its reason with: the signature of what said how the capture
+// failed, and the newest lines of its stderr.
+const (
+	environmentSignMark = "; what said how it failed, its numbers and ids masked:"
+	environmentTailMark = "; its stderr ends:"
+)
+
+// environmentSign returns the signature an EnvironmentNotCaptured reason carries, "" when it carries none: the text
+// between environmentSignMark's line and environmentTailMark, or the end of the reason.
+func environmentSign(reason string) string {
+	_, sign, found := strings.Cut(reason, environmentSignMark+"\n")
+	if !found {
+		return ""
+	}
+	sign, _, _ = strings.Cut(sign, environmentTailMark+"\n")
+	return sign
+}
 
 // The states an evidence run moves through in order: waiting, then judging, then ended. A captured run waits as a brief and
 // may gather before a capture is attached to it (see RunWaiting and RunGathering), and a supplied run waits until its
@@ -29,11 +66,11 @@ const (
 	runEnded   = "ended"
 )
 
-// EvidenceRun is one run of an evidence item: a capture or supplied files that show a Requirement or task holds at
-// one revision in one phase. Spec is the item as the run was added, and Artifacts keep the order the capture gave them.
-// Capture is the id of the capture attached to the run, Gatherer the gatherer step holding its brief, and Gatherers the
-// count of gatherers that ended leaving it unattached. Times are stored at whole seconds, and Ended is zero until the
-// run ends.
+// EvidenceRun is one run of an evidence item: a capture or supplied files that show a Requirement or task holds at one
+// revision in one phase. Spec is the item as the run was added, and Artifacts keep the order the capture gave them.
+// Capture is the id of the capture attached to the run, and Gatherer the gatherer step holding its brief. Retried is
+// whether a retry of the run's node started it, so it is judged afresh rather than taking an earlier run's verdict.
+// Times are stored at whole seconds, and Ended is zero until the run ends.
 type EvidenceRun struct {
 	ID          string
 	Epic        string
@@ -58,7 +95,7 @@ type EvidenceRun struct {
 	Passed      bool
 	Capture     string
 	Gatherer    string
-	Gatherers   int
+	Retried     bool
 	Created     time.Time
 	Ended       time.Time
 }
@@ -73,8 +110,34 @@ type EvidenceArtifact struct {
 	Size  int64
 }
 
+// GateCost is what a gate's run measured: the CPU time it used, in microseconds, and the peak memory it held, in
+// bytes. A run that was not measured has no GateCost, which is a nil *GateCost wherever one is kept.
+type GateCost struct {
+	CPUUsec   int64 `json:"cpuUsec"`
+	PeakBytes int64 `json:"peakBytes"`
+}
+
+// costColumns returns the cpu_usec and peak_bytes columns that hold cost: both NULL when cost is nil, which is not
+// measured.
+func costColumns(cost *GateCost) (sql.NullInt64, sql.NullInt64) {
+	if cost == nil {
+		return sql.NullInt64{}, sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: cost.CPUUsec, Valid: true}, sql.NullInt64{Int64: cost.PeakBytes, Valid: true}
+}
+
+// costOf returns the cost that the cpu_usec and peak_bytes columns of a row hold, and nil when either is NULL, since a
+// row written without a measurement holds NULL in both.
+func costOf(cpu, peak sql.NullInt64) *GateCost {
+	if !cpu.Valid || !peak.Valid {
+		return nil
+	}
+	return &GateCost{CPUUsec: cpu.Int64, PeakBytes: peak.Int64}
+}
+
 // EvidenceCapture is what a run's capture leaves: the exit and timeout of the capture, the reason it captured nothing
-// when it did not, the hash and size of its log, its artifacts, and when it finished.
+// when it did not, the hash and size of its log, its artifacts, when it finished, and what its run measured, nil when
+// it was not measured. RecordCaptureEnd stores Cost; RecordEvidenceCapture keeps none.
 type EvidenceCapture struct {
 	Exit        int
 	TimedOut    bool
@@ -85,6 +148,7 @@ type EvidenceCapture struct {
 	StderrBytes int64
 	Artifacts   []EvidenceArtifact
 	At          time.Time
+	Cost        *GateCost
 }
 
 // EvidenceVerdict is the judge's conclusion on a run: its verdict, the judge's reason, whether the run passed, and
@@ -96,9 +160,9 @@ type EvidenceVerdict struct {
 	At      time.Time
 }
 
-// AddEvidenceRun stores run as one write, in run.State or in state waiting when run.State is empty. Spec is stored as
-// JSON and Created at whole seconds. The capture and verdict fields keep their zero values until later writes set them.
-// An id already stored is refused by the primary key and changes nothing.
+// AddEvidenceRun stores run as one write, in run.State or in state waiting when run.State is empty, with whether a
+// retry started it. Spec is stored as JSON and Created at whole seconds. The capture and verdict fields keep their zero
+// values until later writes set them. An id already stored is refused by the primary key and changes nothing.
 func (s *Store) AddEvidenceRun(ctx context.Context, run EvidenceRun) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		spec, err := encodeItem(run.Spec)
@@ -111,7 +175,7 @@ func (s *Store) AddEvidenceRun(ctx context.Context, run EvidenceRun) error {
 		}
 		if err = queries.InsertEvidenceRun(ctx, sqlcgen.InsertEvidenceRunParams{
 			ID: run.ID, Epic: run.Epic, Item: run.Item, Revision: run.Revision, Phase: run.Phase, Source: run.Source,
-			State: state, Spec: spec, Created: run.Created.Unix(),
+			State: state, Spec: spec, Created: run.Created.Unix(), Retried: boolInt(run.Retried),
 		}); err != nil {
 			return fmt.Errorf("insert evidence run %s: %w", run.ID, err)
 		}
@@ -271,7 +335,7 @@ func evidenceRunWith(stored sqlcgen.EvidenceRun, artifacts []sqlcgen.EvidenceArt
 		Artifacts:   mapInOrder(artifacts, evidenceArtifactOf),
 		JudgeStep:   stored.JudgeStep, Judges: int(stored.Judges), Verdict: stored.Verdict,
 		JudgeReason: stored.JudgeReason, Passed: stored.Passed != 0, Capture: stored.Capture,
-		Gatherer: stored.Gatherer, Gatherers: int(stored.Gatherers), Created: time.Unix(stored.Created, 0),
+		Gatherer: stored.Gatherer, Retried: stored.Retried != 0, Created: time.Unix(stored.Created, 0),
 	}
 	if stored.Ended != 0 {
 		run.Ended = time.Unix(stored.Ended, 0)

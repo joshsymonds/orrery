@@ -22,6 +22,7 @@ class OrreryClientPoolsTest {
             .addPools(
                 PoolStatusProto.newBuilder()
                     .setName("example-pool")
+                    .setHost("example-host")
                     .setCap(2)
                     .addMembers(
                         PoolMemberStatusProto.newBuilder()
@@ -55,6 +56,7 @@ class OrreryClientPoolsTest {
             .addPools(
                 PoolStatusProto.newBuilder()
                     .setName("example-pool-2")
+                    .setHost("example-other-host")
                     .setCap(1)
                     .addMembers(
                         PoolMemberStatusProto.newBuilder()
@@ -69,7 +71,9 @@ class OrreryClientPoolsTest {
                             .setHeldSince(1_700_000_150L),
                     ),
             )
-            .addHolds(PoolHoldProto.newBuilder().setMember("example-orphan").setSince(1_700_000_300L))
+            .addHolds(
+                PoolHoldProto.newBuilder().setMember("example-orphan").setHost("example-host").setSince(1_700_000_300L),
+            )
             .build()
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status)
@@ -81,6 +85,7 @@ class OrreryClientPoolsTest {
                     pools = listOf(
                         Pool(
                             name = "example-pool",
+                            host = "example-host",
                             cap = 2,
                             members = listOf(
                                 PoolMember(
@@ -113,6 +118,7 @@ class OrreryClientPoolsTest {
                         ),
                         Pool(
                             name = "example-pool-2",
+                            host = "example-other-host",
                             cap = 1,
                             members = listOf(
                                 PoolMember(
@@ -130,7 +136,7 @@ class OrreryClientPoolsTest {
                             waiters = emptyList(),
                         ),
                     ),
-                    holds = listOf(Hold(member = "example-orphan", since = 1_700_000_300L)),
+                    holds = listOf(Hold(member = "example-orphan", host = "example-host", since = 1_700_000_300L)),
                 ),
                 view,
             )
@@ -143,12 +149,12 @@ class OrreryClientPoolsTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_HOLD, PoolsHoldResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).holdMember("example-member-1")
+            OrreryClient(server.baseUrl).holdMember("example-host", "example-member-1")
 
             val request = server.requests.single()
             assertPoolsRequest(POOLS_HOLD, request)
             assertEquals(
-                PoolsHoldRequest.newBuilder().setMember("example-member-1").build(),
+                PoolsHoldRequest.newBuilder().setMember("example-member-1").setHost("example-host").build(),
                 PoolsHoldRequest.parseFrom(request.body),
             )
         }
@@ -159,12 +165,12 @@ class OrreryClientPoolsTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_FREE, PoolsFreeResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).freeMember("example-member-1")
+            OrreryClient(server.baseUrl).freeMember("example-host", "example-member-1")
 
             val request = server.requests.single()
             assertPoolsRequest(POOLS_FREE, request)
             assertEquals(
-                PoolsFreeRequest.newBuilder().setMember("example-member-1").build(),
+                PoolsFreeRequest.newBuilder().setMember("example-member-1").setHost("example-host").build(),
                 PoolsFreeRequest.parseFrom(request.body),
             )
         }
@@ -176,7 +182,7 @@ class OrreryClientPoolsTest {
             server.fail(POOLS_FREE, Code.NOT_FOUND, "not held")
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).freeMember("example-member-1")
+                OrreryClient(server.baseUrl).freeMember("example-host", "example-member-1")
             }
 
             assertEquals(Code.NOT_FOUND, error.code)

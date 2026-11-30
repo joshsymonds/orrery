@@ -394,9 +394,7 @@ func TestGatewayAccountInjectKeepsTokenOutOfRequest(t *testing.T) {
 func TestGatewayAccountInjectKeepsTokenOutOfErrorsAndLogs(t *testing.T) {
 	t.Parallel()
 
-	dead := httptest.NewServer(http.NotFoundHandler())
-	deadURL := dead.URL
-	dead.Close()
+	deadURL := unreachableUpstream
 
 	logs := &bytes.Buffer{}
 	gw := newAccountInjectGateway(t, deadURL, logs)

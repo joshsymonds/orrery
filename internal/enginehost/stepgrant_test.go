@@ -97,6 +97,7 @@ func TestStepsStartNamedGateCarriesItsGrant(t *testing.T) {
 		Needs:     []grants.Need{{Pool: "gpu", Count: 1}},
 		ClientPID: os.Getpid(),
 		Command:   []string{shell, "-c", "exit 0"},
+		Kind:      grants.KindStepGate,
 	}
 	if !reflect.DeepEqual(run.grant, want) {
 		t.Fatalf("run grant = %+v, want %+v", run.grant, want)
@@ -297,5 +298,35 @@ func TestStepsNamedGateStopStoresNoCheckAndRerunStoresItsCheck(t *testing.T) {
 	}
 	if gateChecks[0].Stdout != "rerun\n" {
 		t.Errorf("gate check stdout = %q, want %q", gateChecks[0].Stdout, "rerun\n")
+	}
+}
+
+// A writing step whose gate's pool grant ends before the gate runs ends failed, naming the grant fault, so a caller
+// reads that the engine, not the work, kept the step from its gate.
+func TestStepsNamedGateWhoseGrantEndsEndsFailedWithTheGrantFault(t *testing.T) {
+	t.Parallel()
+	commands := &fakeGatePools{err: errors.New("broker went away")}
+	f := newStepGrantFixture(t, commands, stepGatePoolsText("gpu", gates.DefaultPool))
+	shell := stepGateShell(t)
+	gatesFile := filepath.Join(t.TempDir(), "gates.toml")
+	stepGateWriteFile(t, gatesFile, stepGrantGatesText(shell, "exit 0", "needs = { gpu = 1 }\n"))
+	linked := stepWorktreeTestAddLinked(t, stepGitTestRepo(t))
+	id, err := f.steps.Start(t.Context(), stepGateNamedStart(linked, "unit", gatesFile))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	commit := stepGitTestCommit(t, linked, map[string]string{stepDoneOwned: "owned\n"})
+	f.sessions.first(t).Observer.Return(stepDoneReturn(commit))
+	stepStartAwait(t, engineOf(f.steps), "the step to end", func() bool {
+		row, err := f.steps.Status(t.Context(), id)
+		return err == nil && row.End != ""
+	})
+
+	row, err := f.steps.Status(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if row.End != stepLoopEndFailed || row.Fault != store.StepFaultGrant {
+		t.Fatalf("end = %q fault %q reason %q, want failed with the grant fault", row.End, row.Fault, row.Reason)
 	}
 }

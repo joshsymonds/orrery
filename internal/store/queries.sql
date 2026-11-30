@@ -203,6 +203,7 @@ SELECT worktree, workspace FROM steps WHERE worktree <> '' ORDER BY id;
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
     sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
+    sessions.claude_session,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
@@ -354,8 +355,9 @@ SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?;
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
                    done_value, read_only, owned, unowned, gate, gate_name, gate_source, gate_needs, gate_limit,
                    model_limit, started, checks, result, status, end_value, reason, ended, doing, verdicts, epic, task,
-                   loop_stage, loop_stage_from, agents, caller, host, purpose)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?);
+                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?,
+        ?);
 
 -- name: GetStep :one
 SELECT * FROM steps WHERE id = ?;
@@ -443,8 +445,8 @@ WHERE id = ?;
 
 -- name: UpdateStepLoop :exec
 UPDATE steps
-SET loop_round = ?, loop_continues = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
-    loop_judge_sent = ?, loop_limited = ?, loop_limit_kind = ?, loop_limit_resets = ?, loop_gate_from = ?,
+SET loop_round = ?, loop_failures = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
+    loop_judged = ?, loop_limited = ?, loop_limit_kind = ?, loop_limit_resets = ?, loop_gate_from = ?,
     loop_stage = ?, loop_stage_from = ?
 WHERE id = ?;
 
@@ -475,7 +477,7 @@ LIMIT sqlc.arg(count);
 UPDATE steps SET verdicts = ?, doing = ? WHERE id = ?;
 
 -- name: UpdateStepEnd :exec
-UPDATE steps SET end_value = ?, status = ?, reason = ?, ended = ? WHERE id = ?;
+UPDATE steps SET end_value = ?, status = ?, reason = ?, fault = ?, ended = ? WHERE id = ?;
 
 -- name: SetStepPurpose :exec
 UPDATE steps SET purpose = ? WHERE id = ? AND purpose = '';
@@ -488,10 +490,10 @@ INSERT INTO grants (id, project, client_pid, client_start, pools, command, grant
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
-INSERT INTO grant_members (member, grant_id, pool, position) VALUES (?, ?, ?, ?);
+INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);
 
 -- name: CountMemberGrants :one
-SELECT COUNT(*) FROM grant_members WHERE member = ?;
+SELECT COUNT(*) FROM grant_members WHERE host = ? AND member = ?;
 
 -- name: DeleteGrantMembers :exec
 DELETE FROM grant_members WHERE grant_id = ?;
@@ -506,21 +508,29 @@ SELECT * FROM grants ORDER BY granted, id;
 SELECT * FROM grant_members ORDER BY grant_id, position;
 
 -- name: InsertHold :exec
-INSERT OR IGNORE INTO holds (member, since) VALUES (?, ?);
+INSERT OR IGNORE INTO holds (host, member, since) VALUES (?, ?, ?);
 
 -- name: DeleteHold :exec
-DELETE FROM holds WHERE member = ?;
+DELETE FROM holds WHERE host = ? AND member = ?;
 
 -- name: ListHolds :many
-SELECT * FROM holds ORDER BY member;
+SELECT * FROM holds ORDER BY member, host;
+
+-- name: ListUnhostedHolds :many
+SELECT member, since FROM holds WHERE host = '' ORDER BY member;
+
+-- name: DeleteUnhostedHolds :exec
+DELETE FROM holds WHERE host = '';
 
 -- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, limit_key, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
-    silent = excluded.silent, epic = excluded.epic, limit_key = excluded.limit_key, host = excluded.host;
+    silent = excluded.silent, epic = excluded.epic, host = excluded.host,
+    design = excluded.design, design_epic = excluded.design_epic, design_contract = excluded.design_contract,
+    design_question = excluded.design_question, design_step = excluded.design_step;
 
 -- name: NameUnhostedPaneNotices :execrows
 UPDATE pending_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -565,16 +575,6 @@ DELETE FROM pushed_epic_notices WHERE epic = ?;
 -- name: ListPushedEpicNotices :many
 SELECT * FROM pushed_epic_notices ORDER BY epic;
 
--- name: UpsertPushedLimitNotice :exec
-INSERT INTO pushed_limit_notices (limit_key, time) VALUES (?, ?)
-ON CONFLICT (limit_key) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedLimitNotice :exec
-DELETE FROM pushed_limit_notices WHERE limit_key = ?;
-
--- name: ListPushedLimitNotices :many
-SELECT * FROM pushed_limit_notices ORDER BY limit_key;
-
 -- name: UpsertPushedAlertNotice :exec
 INSERT INTO pushed_alert_notices (alert, time) VALUES (?, ?)
 ON CONFLICT (alert) DO UPDATE SET time = excluded.time;
@@ -596,26 +596,29 @@ DELETE FROM pushed_account_notices WHERE account_key = ?;
 SELECT * FROM pushed_account_notices ORDER BY account_key;
 
 -- name: UpdateUnreadNoticeHistory :execrows
-UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?
+UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
-    WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ? AND newest.limit_key = ?
-        AND newest.alert = ? AND newest.account = ?
+    WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ?
+        AND newest.alert = ? AND newest.account = ? AND newest.design = ? AND newest.design_epic = ?
+        AND newest.design_contract = ? AND newest.design_question = ? AND newest.design_step = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0;
 
 -- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, account, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO notice_history (host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND account = ?
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND account = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
     AND time <= ?;
 
 -- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND account = ?
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND account = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
     AND read = 0;
 
 -- name: NameUnhostedPaneHistory :execrows
@@ -628,8 +631,11 @@ UPDATE notice_history SET read = 1;
 SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 
 -- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, limit_key, alert, account FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert, account;
+SELECT DISTINCT host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question,
+    design_step
+FROM notice_history
+WHERE read = 0
+ORDER BY host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question, design_step;
 
 -- name: UpsertAccountLimitAnswer :exec
 INSERT INTO account_limit_answers (account, reset, claim, choice, answered) VALUES (?, ?, ?, ?, ?)
@@ -644,16 +650,6 @@ SELECT * FROM account_limit_answers ORDER BY account, reset;
 
 -- name: DeleteAccountLimitAnswer :exec
 DELETE FROM account_limit_answers WHERE account = ? AND reset = ?;
-
--- name: InsertToldLimitStep :exec
-INSERT INTO told_limit_steps (limit_key, step) VALUES (?, ?)
-ON CONFLICT (limit_key, step) DO NOTHING;
-
--- name: DeleteToldLimit :exec
-DELETE FROM told_limit_steps WHERE limit_key = ?;
-
--- name: ListToldLimitSteps :many
-SELECT * FROM told_limit_steps ORDER BY limit_key, step;
 
 -- name: InsertEpic :exec
 INSERT INTO epics (id, repository, base, stored_base, title, approved, intent, care, approach, release_then, checks,
@@ -682,7 +678,7 @@ ORDER BY epics.id;
 
 -- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -695,7 +691,7 @@ ORDER BY epics.id;
 
 -- name: ListBuildEpics :many
 SELECT epics.id FROM epics
-WHERE epics.base <> '' AND epics.phase NOT IN ('met_at_base', 'clean', 'ended_with_gaps', 'released', 'done', 'stopped',
+WHERE epics.base <> '' AND epics.phase NOT IN ('clean', 'ended_with_gaps', 'released', 'done', 'stopped',
     'closed_superseded', 'closed_shipped', 'closed_abandoned')
   AND EXISTS (SELECT 1 FROM epic_tasks WHERE epic_tasks.epic = epics.id AND epic_tasks.status = 'open')
 ORDER BY epics.id;
@@ -771,7 +767,7 @@ WHERE epic = sqlc.arg(epic) AND state = 'running';
 UPDATE epic_triggers SET state = 'consumed' WHERE epic = ? AND state = 'pending';
 
 -- name: InsertEpicFailure :exec
-INSERT INTO epic_failures (epic, position, id, text, rating, response) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO epic_failures (epic, position, id, text, rating, response, verb) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicFailures :many
 SELECT * FROM epic_failures WHERE epic = ? ORDER BY position;
@@ -788,14 +784,11 @@ INSERT INTO epic_requirements (epic, position, id, text, evidence, kind, item) V
 -- name: ListEpicRequirements :many
 SELECT * FROM epic_requirements WHERE epic = ? ORDER BY position;
 
--- name: DropEpicRequirement :exec
-UPDATE epic_requirements SET dropped_by = sqlc.arg(decision) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
-
 -- name: SetEpicRequirementItem :execrows
 UPDATE epic_requirements SET item = sqlc.arg(item) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
 
 -- name: InsertEpicPremise :exec
-INSERT INTO epic_premises (epic, position, id, text, if_wrong) VALUES (?, ?, ?, ?, ?);
+INSERT INTO epic_premises (epic, position, id, text, if_wrong, survives) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicPremises :many
 SELECT * FROM epic_premises WHERE epic = ? ORDER BY position;
@@ -1022,6 +1015,9 @@ ORDER BY epic_actions.at, epic_actions.epic, epic_actions.seq;
 -- name: SetEpicSteerer :exec
 UPDATE epics SET steerer = ? WHERE id = ?;
 
+-- name: SetEpicReleaseTag :exec
+UPDATE epics SET release_tag = ? WHERE id = ?;
+
 -- name: ListEpicPlanStates :many
 SELECT epics.id, epics.paused, epics.parked, epics.park_class,
     CAST(EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id AND epic_turns.state = 'running') AS INTEGER) AS running,
@@ -1091,21 +1087,21 @@ INSERT INTO epic_task_test_changes (epic, task, position, path) VALUES (?, ?, ?,
 -- name: SetEpicTaskBuild :execrows
 UPDATE epic_tasks
 SET stage = sqlc.arg(to_stage), base = sqlc.arg(to_base), attempt = sqlc.arg(to_attempt),
-    rerun = sqlc.arg(to_rerun), no_verdict = sqlc.arg(to_no_verdict), held = sqlc.arg(to_held),
+    rerun = sqlc.arg(to_rerun), no_verdicts = sqlc.arg(to_no_verdicts), held = sqlc.arg(to_held),
     step = sqlc.arg(to_step), red_run = sqlc.arg(to_red_run), green_run = sqlc.arg(to_green_run),
     revision = sqlc.arg(to_revision), failure = sqlc.arg(to_failure), review = sqlc.arg(to_review),
     refs = sqlc.arg(to_refs), gate_pos = sqlc.arg(to_gate_pos), finding_pos = sqlc.arg(to_finding_pos),
     guard = sqlc.arg(to_guard), decisions = sqlc.arg(to_decisions), after_tasks = sqlc.arg(to_after_tasks),
-    question = sqlc.arg(to_question), rebriefs = sqlc.arg(to_rebriefs)
+    question = sqlc.arg(to_question), decided = sqlc.arg(to_decided)
 WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND status = 'open'
   AND stage = sqlc.arg(from_stage) AND base = sqlc.arg(from_base) AND attempt = sqlc.arg(from_attempt)
-  AND rerun = sqlc.arg(from_rerun) AND no_verdict = sqlc.arg(from_no_verdict) AND held = sqlc.arg(from_held)
+  AND rerun = sqlc.arg(from_rerun) AND no_verdicts = sqlc.arg(from_no_verdicts) AND held = sqlc.arg(from_held)
   AND step = sqlc.arg(from_step) AND red_run = sqlc.arg(from_red_run) AND green_run = sqlc.arg(from_green_run)
   AND revision = sqlc.arg(from_revision) AND failure = sqlc.arg(from_failure) AND review = sqlc.arg(from_review)
   AND refs = sqlc.arg(from_refs) AND gate_pos = sqlc.arg(from_gate_pos) AND finding_pos = sqlc.arg(from_finding_pos)
   AND guard = sqlc.arg(from_guard) AND decisions = sqlc.arg(from_decisions)
   AND after_tasks = sqlc.arg(from_after_tasks) AND question = sqlc.arg(from_question)
-  AND rebriefs = sqlc.arg(from_rebriefs);
+  AND decided = sqlc.arg(from_decided);
 
 -- name: SetEpicTaskStatus :exec
 UPDATE epic_tasks SET status = sqlc.arg(status) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
@@ -1115,6 +1111,9 @@ UPDATE epic_tasks SET needs_files = sqlc.arg(needs_files) WHERE epic = sqlc.arg(
 
 -- name: SetEpicTaskGateChanges :exec
 UPDATE epic_tasks SET gate_changes = sqlc.arg(gate_changes) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
+-- name: SetEpicTaskFault :exec
+UPDATE epic_tasks SET fault = sqlc.arg(fault) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
 -- name: ClaimEpicTaskBatch :exec
 UPDATE epic_tasks SET batch = sqlc.arg(batch)
@@ -1169,31 +1168,12 @@ WHERE epic_task_findings.epic = sqlc.arg(epic) AND epic_task_findings.task = sql
       WHERE tasks.epic = epic_task_findings.epic AND tasks.seq = epic_task_findings.task
   );
 
--- name: InsertEpicTaskTestRun :exec
-INSERT INTO epic_task_test_runs (epic, task, generation, attempt, review, position, command, revision)
-VALUES (
-    sqlc.arg(epic), sqlc.arg(task),
-    (SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = sqlc.arg(epic) AND tasks.seq = sqlc.arg(task)),
-    sqlc.arg(attempt), sqlc.arg(review), sqlc.arg(position), sqlc.arg(command), sqlc.arg(revision)
-);
-
--- name: SetEpicTaskTestRunResult :execrows
-UPDATE epic_task_test_runs
-SET step = sqlc.arg(step), output = sqlc.arg(output)
-WHERE epic_task_test_runs.epic = sqlc.arg(epic) AND epic_task_test_runs.task = sqlc.arg(task)
-  AND epic_task_test_runs.attempt = sqlc.arg(attempt) AND epic_task_test_runs.review = sqlc.arg(review)
-  AND epic_task_test_runs.position = sqlc.arg(position) AND epic_task_test_runs.step = ''
-  AND epic_task_test_runs.generation = (
-      SELECT tasks.generation FROM epic_tasks AS tasks
-      WHERE tasks.epic = epic_task_test_runs.epic AND tasks.seq = epic_task_test_runs.task
-  );
-
 -- name: MaxEpicQuestionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_questions WHERE epic = ?;
 
 -- name: InsertEpicQuestion :exec
-INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces)
-VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, offers_other)
+VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ConsumeEpicTriggers :exec
 UPDATE epic_triggers SET state = 'consumed' WHERE epic = ? AND turn = ? AND state = 'claimed';
@@ -1270,13 +1250,6 @@ WHERE findings.epic = ? AND findings.generation = (
 )
 ORDER BY findings.task, findings.attempt, findings.review, findings.position;
 
--- name: ListEpicTaskTestRuns :many
-SELECT * FROM epic_task_test_runs AS runs
-WHERE runs.epic = ? AND runs.generation = (
-    SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = runs.epic AND tasks.seq = runs.task
-)
-ORDER BY runs.task, runs.attempt, runs.review, runs.position;
-
 -- name: InsertEpicTaskVersion :exec
 INSERT INTO epic_task_versions (
     epic, task, version, source, decision, step, reason, deliverable, files, test_changes, gate, evidence,
@@ -1338,7 +1311,7 @@ SELECT * FROM epic_task_refused WHERE epic = ? ORDER BY task, created, path;
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_tells WHERE epic = ?;
 
 -- name: InsertEpicTell :exec
-INSERT INTO epic_tells (epic, seq, text, at, told) VALUES (?, ?, ?, ?, 0);
+INSERT INTO epic_tells (epic, seq, text, at, told, audience) VALUES (?, ?, ?, ?, 0, ?);
 
 -- name: InsertEpicQuestionTell :exec
 INSERT INTO epic_tells (epic, seq, text, at, told, question) VALUES (?, ?, ?, ?, 0, ?);
@@ -1350,7 +1323,8 @@ SELECT * FROM epic_tells WHERE epic = ? ORDER BY seq;
 UPDATE epic_tells SET told = 1 WHERE epic = ? AND seq = ?;
 
 -- name: ListUndeliveredEpicTells :many
-SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question
+SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question,
+    epic_tells.audience
 FROM epic_tells JOIN epics ON epics.id = epic_tells.epic
 WHERE epic_tells.steerer_delivered = 0
 ORDER BY epic_tells.epic, epic_tells.seq;
@@ -1368,7 +1342,11 @@ INSERT INTO epic_tells (epic, seq, text, at, told, steerer_delivered) VALUES (?,
 SELECT * FROM epic_stalls WHERE epic = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: InsertEpicStall :exec
-INSERT INTO epic_stalls (epic, seq, at, tasks, runs, actions, parked) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_stalls (epic, seq, at, tasks, runs, actions, parked, park, base, halted)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListEpicStallsOfPark :many
+SELECT * FROM epic_stalls WHERE epic = ? AND park = ? ORDER BY seq;
 
 -- name: CountEpicStallMark :one
 SELECT
@@ -1376,7 +1354,10 @@ SELECT
     CAST((SELECT COUNT(*) + COALESCE(SUM(epic_node_runs.attempt), 0) FROM epic_node_runs
         WHERE epic_node_runs.epic = sqlc.arg(epic)) AS INTEGER) AS runs,
     CAST((SELECT COUNT(*) FROM planner_actions WHERE planner_actions.epic = sqlc.arg(epic))
-        + (SELECT COUNT(*) FROM epic_actions WHERE epic_actions.epic = sqlc.arg(epic)) AS INTEGER) AS actions;
+        + (SELECT COUNT(*) FROM epic_actions WHERE epic_actions.epic = sqlc.arg(epic)) AS INTEGER) AS actions,
+    CAST((SELECT COALESCE(MAX(epic_parks.seq), 0) FROM epic_parks WHERE epic_parks.epic = sqlc.arg(epic)) AS INTEGER)
+        AS park,
+    CAST((SELECT epics.stored_base FROM epics WHERE epics.id = sqlc.arg(epic)) AS TEXT) AS base;
 
 -- name: ListEpicQuestions :many
 SELECT * FROM epic_questions WHERE epic = ? ORDER BY seq;
@@ -1386,12 +1367,6 @@ SELECT * FROM epic_questions WHERE epic = ? AND state = 'open' ORDER BY seq;
 
 -- name: GetEpicQuestion :one
 SELECT * FROM epic_questions WHERE epic = ? AND seq = ?;
-
--- name: InsertEpicMetAtBase :exec
-INSERT INTO epic_met_at_base (epic, question, path, attempt, requirements) VALUES (?, ?, ?, ?, ?);
-
--- name: GetEpicMetAtBase :one
-SELECT * FROM epic_met_at_base WHERE epic = ? AND question = ?;
 
 -- name: InsertEpicParkQuestionRun :exec
 INSERT INTO epic_park_question_runs (epic, question, path) VALUES (?, ?, ?);
@@ -1477,9 +1452,10 @@ WHERE engine_rate_limits.session_id = sqlc.arg(id) AND engine_rate_limits.status
   ), 0);
 
 -- name: InsertEvidenceRun :exec
-INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created)
+INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created, retried)
 VALUES (sqlc.arg(id), sqlc.arg(epic), sqlc.arg(item), sqlc.arg(revision), sqlc.arg(phase), sqlc.arg(source),
-    COALESCE(NULLIF(CAST(sqlc.arg(state) AS TEXT), ''), 'waiting'), sqlc.arg(spec), sqlc.arg(created));
+    COALESCE(NULLIF(CAST(sqlc.arg(state) AS TEXT), ''), 'waiting'), sqlc.arg(spec), sqlc.arg(created),
+    sqlc.arg(retried));
 
 -- name: GetEvidenceRunState :one
 SELECT state FROM evidence_runs WHERE id = ?;
@@ -1538,11 +1514,11 @@ SELECT * FROM evidence_captures WHERE id = ?;
 SELECT state FROM evidence_captures WHERE id = ?;
 
 -- name: SetEvidenceCaptureGrant :exec
-UPDATE evidence_captures SET grant_id = ?, holder = ? WHERE id = ?;
+UPDATE evidence_captures SET grant_id = ?, holder = ?, started = ? WHERE id = ?;
 
 -- name: RecordEvidenceCaptureEnd :exec
 UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash = ?, log_bytes = ?, stderr_hash = ?,
-    stderr_bytes = ?, state = 'ended', ended = ?
+    stderr_bytes = ?, cpu_usec = ?, peak_bytes = ?, state = 'ended', ended = ?
 WHERE id = ?;
 
 -- name: MarkEvidenceCaptureDelivered :exec
@@ -1583,12 +1559,6 @@ WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     WHERE b.run = evidence_runs.id AND c.state = 'running')
 ORDER BY created, id;
 
--- name: ReleaseUnansweredBriefs :exec
-UPDATE evidence_runs SET gatherer = '', state = 'waiting', gatherers = gatherers + 1
-WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
-    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND c.state = 'running');
-
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
 WHERE id IN (SELECT b.run FROM evidence_capture_briefs b WHERE b.capture = ?) AND state IN ('waiting', 'gathering')
@@ -1599,7 +1569,7 @@ SELECT COUNT(*) FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id 
 WHERE b.run = ? AND c.state = 'running';
 
 -- name: ReleaseEvidenceBrief :execrows
-UPDATE evidence_runs SET gatherer = '', state = 'waiting', gatherers = gatherers + 1
+UPDATE evidence_runs SET gatherer = '', state = 'waiting'
 WHERE id = ? AND state = 'gathering';
 
 -- name: StartEvidenceGatherer :one
@@ -1610,7 +1580,7 @@ VALUES (sqlc.arg(epic),
 RETURNING *;
 
 -- name: EndEvidenceGatherer :execrows
-UPDATE evidence_gatherers SET ended = sqlc.arg(ended)
+UPDATE evidence_gatherers SET ended = sqlc.arg(ended), end_reason = sqlc.arg(end_reason)
 WHERE epic = sqlc.arg(epic) AND step = sqlc.arg(step) AND ended = 0;
 
 -- name: GetRunningEvidenceGatherer :one
@@ -1622,6 +1592,31 @@ SELECT * FROM evidence_gatherers WHERE ended = 0 ORDER BY epic, seq;
 -- name: GetEvidenceGathererOf :one
 SELECT * FROM evidence_gatherers WHERE step = ?;
 
+-- name: InsertEvidenceBriefGatherer :exec
+INSERT INTO evidence_brief_gatherers (run, step) VALUES (?, ?) ON CONFLICT (run, step) DO NOTHING;
+
+-- name: ListEvidenceBriefGatherers :many
+SELECT * FROM evidence_gatherers
+WHERE step IN (SELECT b.step FROM evidence_brief_gatherers b WHERE b.run = ?)
+ORDER BY started, seq;
+
+-- name: MarkEvidenceGathererProgress :exec
+UPDATE evidence_gatherers SET progress = 1 WHERE step = ?;
+
+-- name: CountEvidenceCapturesOfStep :one
+SELECT COUNT(*) FROM evidence_captures WHERE step = ?;
+
+-- name: CountOpenEvidenceBriefsAt :one
+SELECT COUNT(*) FROM evidence_runs
+WHERE source = 'captured' AND state IN ('waiting', 'gathering')
+    AND epic IN (SELECT epics.id FROM epics WHERE epics.repository = sqlc.arg(repository))
+    AND revision = sqlc.arg(commit);
+
+-- name: ListEndedCapturesOfBrief :many
+SELECT * FROM evidence_captures
+WHERE state = 'ended' AND id IN (SELECT b.capture FROM evidence_capture_briefs b WHERE b.run = ?)
+ORDER BY ended, id;
+
 -- name: InsertDueResume :exec
 INSERT INTO due_resumes (id, kind, target, resets, state)
 SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), sqlc.arg(resets), 'due'
@@ -1630,6 +1625,47 @@ WHERE NOT EXISTS (
     WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target)
       AND due_resumes.resets >= sqlc.arg(resets)
 );
+
+-- name: CountProbeDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1;
+
+-- name: InsertProbeDueResume :exec
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account, chain)
+SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt),
+    sqlc.arg(stuck), sqlc.arg(told), sqlc.arg(account), sqlc.arg(chain)
+WHERE NOT EXISTS (
+    SELECT 1 FROM due_resumes
+    WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target) AND due_resumes.state = 'due'
+);
+
+-- name: GetLatestProbeDueResumeOf :one
+SELECT * FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1 ORDER BY attempt DESC LIMIT 1;
+
+-- name: MarkProbeDueResumeBlind :exec
+UPDATE due_resumes SET blind = 1, account = ? WHERE id = ? AND probe = 1;
+
+-- name: ClearProbeDueResumeBlind :exec
+UPDATE due_resumes SET blind = 0 WHERE kind = ? AND target = ? AND probe = 1 AND blind = 1;
+
+-- name: ListStuckStepDueResumesWithoutEpic :many
+SELECT due_resumes.* FROM due_resumes
+WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step'
+  AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = '')
+ORDER BY due_resumes.target;
+
+-- name: MarkDueResumeTold :exec
+UPDATE due_resumes SET told = 1 WHERE id = ?;
+
+-- name: ListStuckDueResumesOfEpic :many
+SELECT due_resumes.* FROM due_resumes
+WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND (
+    (due_resumes.kind = 'epic' AND due_resumes.target = sqlc.arg(epic))
+    OR (due_resumes.kind = 'step' AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = sqlc.arg(epic)))
+)
+ORDER BY due_resumes.kind, due_resumes.target;
+
+-- name: CountOpenDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND state = 'due';
 
 -- name: GetDueResume :one
 SELECT * FROM due_resumes WHERE id = ?;
@@ -1644,9 +1680,9 @@ UPDATE due_resumes SET state = 'done' WHERE id = ?;
 UPDATE due_resumes SET state = 'done' WHERE kind = ? AND target = ?;
 
 -- name: InsertEpicNodeCheck :exec
-INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
+INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
     on_controller)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: GetEpicNodeCheck :one
@@ -1654,6 +1690,9 @@ SELECT * FROM epic_node_checks WHERE id = ?;
 
 -- name: ListEpicNodeChecks :many
 SELECT * FROM epic_node_checks WHERE epic = ? ORDER BY created, id;
+
+-- name: ListStepNodeChecks :many
+SELECT * FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id;
 
 -- name: ListOpenEpicNodeChecks :many
 SELECT * FROM epic_node_checks WHERE state = 'running' ORDER BY created, id;
@@ -1663,7 +1702,7 @@ UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'r
 
 -- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
-    ended = ?
+    cpu_usec = ?, peak_bytes = ?, ended = ?
 WHERE id = ? AND state = 'running';
 
 -- name: InsertEpicReview :exec
@@ -1815,8 +1854,19 @@ INSERT INTO planner_actions (
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?);
 
+-- name: InsertPlannerActionWait :exec
+INSERT INTO planner_action_waits (epic, turn, position, words, until, check_every, max_wait)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
 -- name: ListPendingPlannerActions :many
 SELECT * FROM planner_actions WHERE state = 'pending' ORDER BY epic, turn, position;
+
+-- name: ListPendingPlannerActionWaits :many
+SELECT planner_action_waits.* FROM planner_action_waits
+JOIN planner_actions ON planner_actions.epic = planner_action_waits.epic
+    AND planner_actions.turn = planner_action_waits.turn AND planner_actions.position = planner_action_waits.position
+WHERE planner_actions.state = 'pending'
+ORDER BY planner_action_waits.epic, planner_action_waits.turn, planner_action_waits.position;
 
 -- name: CountPendingEpicPlannerActions :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM planner_actions WHERE state = 'pending' AND epic = ?;
@@ -1835,14 +1885,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: SetEpicParkState :exec
 UPDATE epic_parks SET state = sqlc.arg(state) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
--- RenewEpicParkChain moves the park seq of an epic, stored at the bound of its chain, to a chain of its own, which its
--- seq numbers, and makes it a park the planner answers. A park that is not at the bound is left as it is.
--- name: RenewEpicParkChain :execrows
-UPDATE epic_parks SET chain = seq, state = 'planner'
-WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'bound';
-
--- name: ListLatestEpicParks :many
-SELECT * FROM epic_parks WHERE epic = sqlc.arg(epic) ORDER BY seq DESC LIMIT sqlc.arg(count);
+-- ListEpicParksBefore lists the park rows of an epic stored before the park seq, the latest first.
+-- name: ListEpicParksBefore :many
+SELECT * FROM epic_parks WHERE epic = sqlc.arg(epic) AND seq < sqlc.arg(seq) ORDER BY seq DESC;
 
 -- LatestEpicPass returns the latest time, in unix seconds, a node run of an epic ended passed or a release step of it
 -- passed, or 0 when none has.
@@ -1939,14 +1984,22 @@ ON CONFLICT (kind, id) DO UPDATE SET archived_at = 0, unarchived_at = excluded.u
 SELECT * FROM archived_rows ORDER BY kind, id;
 
 -- name: UpsertPutOffQuestion :exec
-INSERT INTO put_off_questions (kind, session_id, question, put_off_at) VALUES (?, ?, ?, ?)
-ON CONFLICT(kind, session_id, question) DO UPDATE SET put_off_at = excluded.put_off_at;
+INSERT INTO put_off_questions (kind, host, session_id, question, put_off_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(kind, host, session_id, question) DO UPDATE SET put_off_at = excluded.put_off_at;
 
 -- name: DeletePutOffQuestion :exec
-DELETE FROM put_off_questions WHERE kind = ? AND session_id = ? AND question = ?;
+DELETE FROM put_off_questions WHERE kind = ? AND host = ? AND session_id = ? AND question = ?;
 
 -- name: ListPutOffQuestions :many
-SELECT * FROM put_off_questions ORDER BY kind, session_id, question;
+SELECT * FROM put_off_questions ORDER BY kind, host, session_id, question;
+
+-- name: DeleteUnhostedPaneDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE kind = 'pane' AND host = ''
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.kind = 'pane' AND named.host = sqlc.arg(host)
+        AND named.session_id = put_off_questions.session_id AND named.question = put_off_questions.question);
+
+-- name: NameUnhostedPanePutOffs :execrows
+UPDATE put_off_questions SET host = sqlc.arg(host) WHERE kind = 'pane' AND host = '';
 
 -- name: InsertPaneSend :exec
 INSERT INTO pane_sends (pane, text, client, at) VALUES (?, ?, ?, ?);
@@ -2148,10 +2201,14 @@ ORDER BY planner_unresolvable.position;
 SELECT * FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn;
 
 -- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, created) VALUES (?, ?, ?, ?, ?);
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, base, signature, created, tasks, runs, actions)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicGapTurns :many
 SELECT * FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn;
+
+-- name: ListEpicPlannerActions :many
+SELECT * FROM planner_actions WHERE epic = ? ORDER BY turn, position;
 
 -- name: InsertEpicReviewRerun :exec
 INSERT INTO epic_review_reruns (epic, reviewer, turn, position, created) VALUES (?, ?, ?, ?, ?);
@@ -2271,7 +2328,11 @@ ORDER BY states.at, states.contract, states.seq;
 SELECT CAST(COUNT(*) AS INTEGER) FROM designs WHERE id = ?;
 
 -- name: InsertDesign :exec
-INSERT INTO designs (id, title, conversation, created, host) VALUES (?, ?, ?, ?, ?);
+INSERT INTO designs (id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: UpdateDesignIdea :exec
+UPDATE designs SET idea = ?, idea_messages = ?, idea_writer = ?, idea_at = ? WHERE id = ?;
 
 -- name: NameUnhostedDesigns :execrows
 UPDATE designs SET host = sqlc.arg(host) WHERE host = '';
@@ -2311,7 +2372,10 @@ ORDER BY members.position;
 SELECT * FROM design_edges WHERE design = ? ORDER BY created, contract, after;
 
 -- name: InsertDesignEdge :exec
-INSERT INTO design_edges (design, contract, after, created) VALUES (?, ?, ?, ?);
+INSERT INTO design_edges (design, contract, after, created, reason) VALUES (?, ?, ?, ?, ?);
+
+-- name: SetDesignEdgeReason :exec
+UPDATE design_edges SET reason = sqlc.arg(reason) WHERE contract = sqlc.arg(contract) AND after = sqlc.arg(after);
 
 -- name: ListContractPredecessors :many
 SELECT CAST(COALESCE(epics.phase, '') AS TEXT) AS epic_phase
@@ -2326,7 +2390,12 @@ SELECT edges.after AS contract,
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
        ), '') AS TEXT) AS state,
-       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase
+       CAST(COALESCE((
+           SELECT newest.at FROM contract_states AS newest
+           WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
+       ), 0) AS INTEGER) AS state_at,
+       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
+       CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges
 LEFT JOIN epics AS after_epics ON after_epics.id = edges.after
 WHERE edges.contract = ?
@@ -2334,15 +2403,15 @@ ORDER BY edges.after;
 
 -- name: ListHeldEpics :many
 SELECT epics.id, epics.repository, epics.host,
-       CAST(COALESCE((
-           SELECT held.seq FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS question,
-       CAST(COALESCE((
-           SELECT held.choice FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), '') AS TEXT) AS answer
-FROM epics WHERE epics.phase = 'held' ORDER BY epics.created, epics.id;
+       CAST(COALESCE(held.seq, 0) AS INTEGER) AS question,
+       CAST(COALESCE(held.text, '') AS TEXT) AS question_text,
+       CAST(COALESCE(held.state, '') AS TEXT) AS question_state,
+       CAST(COALESCE(held.choice, '') AS TEXT) AS answer
+FROM epics
+LEFT JOIN epic_questions AS held ON held.epic = epics.id AND held.seq = (
+    SELECT MAX(newest.seq) FROM epic_questions AS newest WHERE newest.epic = epics.id AND newest.label = 'held'
+)
+WHERE epics.phase = 'held' ORDER BY epics.created, epics.id;
 
 -- name: StartHeldEpic :execrows
 UPDATE epics SET base = sqlc.arg(base), stored_base = sqlc.arg(base), phase = 'accepted', phase_at = sqlc.arg(at)
@@ -2394,8 +2463,10 @@ WHERE NOT EXISTS (
 ORDER BY contracts.created, contracts.id;
 
 -- name: InsertIntegrateRound :exec
-INSERT INTO integrate_rounds (epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO integrate_rounds (
+    epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, signature, created
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, path, attempt, task, round) DO NOTHING;
 
 -- name: ComposeIntegrateRound :execrows
@@ -2419,7 +2490,7 @@ WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(att
   AND result = sqlc.arg(was);
 
 -- name: FailIntegrateRound :execrows
-UPDATE integrate_rounds SET outcome = 'failed', failure = sqlc.arg(failure)
+UPDATE integrate_rounds SET outcome = 'failed', failure = sqlc.arg(failure), signature = sqlc.arg(signature)
 WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(attempt)
   AND task = sqlc.arg(task) AND round = sqlc.arg(round) AND outcome = '';
 
@@ -2427,8 +2498,8 @@ WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(att
 SELECT * FROM integrate_rounds WHERE epic = ? ORDER BY path, attempt, task, round;
 
 -- name: InsertReproRuling :exec
-INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created, step_end)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, repro_check, judge) DO NOTHING;
 
 -- name: ListEpicReproRulings :many
@@ -2584,6 +2655,9 @@ DELETE FROM contract_drafts WHERE id = ?;
 INSERT INTO design_steps (step, design, kind, subject, repository, revision, delta, created)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
+-- name: GetDesignStep :one
+SELECT * FROM design_steps WHERE step = ?;
+
 -- name: ListDesignSteps :many
 SELECT * FROM design_steps WHERE design = ? ORDER BY created, step;
 
@@ -2601,8 +2675,9 @@ WHERE steps.end_value = '' AND CAST(COALESCE(
 ORDER BY design_steps.created, design_steps.step;
 
 -- name: InsertDesignQuestion :exec
-INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked, choices, reason,
+                              concerns, finding)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NextDesignQuestionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE design = ?;
@@ -2610,7 +2685,7 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE de
 -- name: AnswerDesignQuestion :execrows
 UPDATE design_questions SET answer = sqlc.arg(answer), accepted = sqlc.arg(accepted), maker = sqlc.arg(maker),
     quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason), delegation = sqlc.arg(delegation),
-    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered)
+    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered), place = sqlc.arg(place)
 WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
 
 -- name: GetDesignQuestion :one
@@ -2621,8 +2696,8 @@ SELECT * FROM design_questions WHERE design = ? ORDER BY seq;
 
 -- name: InsertDesignDisposition :exec
 INSERT INTO design_dispositions (design, seq, item, disposition, reason, boundary, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                 delegation, session, at, revised)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NextDesignDispositionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_dispositions WHERE design = ?;
@@ -2668,7 +2743,8 @@ SELECT * FROM design_conversations WHERE design = ? ORDER BY seq;
 SELECT * FROM design_conversations WHERE design = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: InsertDesignLogLine :exec
-INSERT INTO design_log (design, seq, at, maker, session, what, ids, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_log (design, seq, at, maker, session, what, ids, words, place)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListDesignLog :many
 SELECT * FROM design_log WHERE design = ? ORDER BY seq;
@@ -2678,6 +2754,9 @@ INSERT INTO design_step_reads (step, contract, version) VALUES (?, ?, ?);
 
 -- name: ListContractStepReads :many
 SELECT * FROM design_step_reads WHERE contract = ? ORDER BY step;
+
+-- name: ListStepReadsOfStep :many
+SELECT * FROM design_step_reads WHERE step = ? ORDER BY contract;
 
 -- name: GetContractWorking :one
 SELECT * FROM contract_working WHERE contract = ?;
@@ -2715,3 +2794,59 @@ SELECT * FROM contract_shown WHERE contract = ? ORDER BY version, row;
 UPDATE contract_states SET maker = sqlc.arg(maker), quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason),
     delegation = sqlc.arg(delegation)
 WHERE contract = sqlc.arg(contract) AND seq = sqlc.arg(seq);
+
+-- name: GetStandingEpicWait :one
+SELECT * FROM epic_waits WHERE epic = ? AND state = 'standing';
+
+-- name: ListStandingEpicWaits :many
+SELECT * FROM epic_waits WHERE state = 'standing' ORDER BY epic;
+
+-- name: MaxEpicWaitSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_waits WHERE epic = ?;
+
+-- name: InsertEpicWait :exec
+INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'standing');
+
+-- name: EndStandingEpicWait :exec
+UPDATE epic_waits SET state = 'ended', ended = sqlc.arg(ended), ended_by = sqlc.arg(ended_by)
+WHERE epic = sqlc.arg(epic) AND state = 'standing';
+
+-- name: SetEpicWaitWake :exec
+UPDATE epic_waits SET seen = sqlc.arg(seen), wakes = sqlc.arg(wakes)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
+-- name: CheckEpicWait :exec
+UPDATE epic_waits SET checks = sqlc.arg(checks), next_check = sqlc.arg(next_check)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
+-- name: SetEpicWaitDeadlineQuestion :exec
+UPDATE epic_waits SET deadline_question = sqlc.arg(question)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
+-- name: RestartEpicWait :exec
+UPDATE epic_waits SET start = sqlc.arg(start), next_check = sqlc.arg(next_check), deadline = sqlc.arg(deadline),
+    deadline_question = 0
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
+-- name: SessionEventsOfKind :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = sqlc.arg(session) AND kind = sqlc.arg(kind)
+ORDER BY seq DESC;
+
+-- name: ListDesignNoticesTold :many
+SELECT design, epic, contract, question, step FROM design_notices_told
+ORDER BY design, epic, contract, question, step;
+
+-- name: InsertDesignNoticeTold :exec
+INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
+
+-- name: InsertGateCost :exec
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: ExpectedGateCost :one
+SELECT cpu_usec, peak_bytes FROM gate_costs
+WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+ORDER BY argv = ?2 DESC, ended DESC, id DESC
+LIMIT 1;

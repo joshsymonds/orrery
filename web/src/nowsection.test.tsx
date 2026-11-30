@@ -203,6 +203,7 @@ const recommended = create(EpicQuestionSchema, {
   text: "Which index should it add?",
   choices: threeChoices,
   recommendation: { choice: "partial", why: "open shifts are the only rows the backfill scans", confidence: "high" },
+  offersOther: true,
 });
 // unrecommended asks a question that recommends none.
 const unrecommended = create(EpicQuestionSchema, { id: "Q2", text: "Which lane should it use?", choices: threeChoices });
@@ -335,7 +336,7 @@ test("SteererHolds: a steerer's park is one quiet line after the sentence, with 
       line?.textContent,
       "Its steerer holds this park, and answers it or escalates it to you: workflow node gate failed",
     );
-    assert.equal(container.querySelector(".ask"), null, "a steerer's park draws an Ask");
+    assertNone(container.querySelector(".ask"), "a steerer's park draws an Ask");
     assert.deepEqual(buttonTexts(container), []);
   });
 });
@@ -354,7 +355,7 @@ test("SteererHolds: a question its steerer holds is one quiet line after the sen
       line?.textContent,
       "Its steerer holds this question, and answers it or escalates it to you: Which index should it add?",
     );
-    assert.equal(container.querySelector(".ask"), null, "a steerer-held question draws an Ask");
+    assertNone(container.querySelector(".ask"), "a steerer-held question draws an Ask");
     assert.deepEqual(buttonTexts(container), []);
   });
 });
@@ -371,7 +372,7 @@ test("SteererHolds: the owner's question draws its Ask ahead of a question its s
   return withSection(props, async (container) => {
     assert.equal(sentenceOf(container).textContent, "It waits on your answer.");
     assert.equal(askOf(container)?.querySelector(".q")?.textContent, "Which index should it add?");
-    assert.equal(container.querySelector(".inote.quiet"), null, "the steerer's line is drawn beside the owner's Ask");
+    assertNone(container.querySelector(".inote.quiet"), "the steerer's line is drawn beside the owner's Ask");
   });
 });
 
@@ -566,8 +567,8 @@ test("AskAnswer: a different open question starts with no pick of the one before
 
 test("AskAnswer: an epic question's Ask draws no Not now, Bring it back or More", () =>
   withSection(baseProps(asking(recommended)), async (container) => {
-    assert.notEqual(container.querySelector(".ask"), null, "the question's Ask is drawn");
-    assert.equal(container.querySelector(".ask .head .end button"), null, "the Ask's head draws a control");
+    assert.ok(container.querySelector(".ask") !== null, "the question's Ask is drawn");
+    assertNone(container.querySelector(".ask .head .end button"), "the Ask's head draws a control");
   }));
 
 test("Retry is not drawn for an open question or a held step", async () => {

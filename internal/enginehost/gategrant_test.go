@@ -104,12 +104,12 @@ func (f *fakeGatePools) Status() grants.Status {
 }
 
 // Hold implements PoolCommands for the fake. The gate tests do not place holds.
-func (f *fakeGatePools) Hold(context.Context, string) error {
+func (f *fakeGatePools) Hold(context.Context, string, string) error {
 	return nil
 }
 
 // Free implements PoolCommands for the fake. The gate tests do not free holds.
-func (f *fakeGatePools) Free(context.Context, string) error {
+func (f *fakeGatePools) Free(context.Context, string, string) error {
 	return nil
 }
 

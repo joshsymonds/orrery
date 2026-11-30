@@ -124,8 +124,8 @@ test("HeadTitle: the place crumb is the row's directory, the page crumb is the t
   await withHead(<Head {...headProps({ row: makeRow({ project: "/home/owner/code/tidepool" }) })} />, (container) => {
     assert.equal(container.querySelector(".crumb.place")?.textContent ?? null, "tidepool");
     assert.equal(container.querySelector(".crumb.here")?.textContent ?? null, "Tide table cache warm-up");
-    assert.equal(container.querySelector(".state"), null);
-    assert.equal(container.querySelector(".blocker"), null);
+    assertNone(container.querySelector(".state"));
+    assertNone(container.querySelector(".blocker"));
   });
 });
 
@@ -137,7 +137,7 @@ test("HeadTitle: the place crumb names its host only while the machine's band is
     showStrip: true,
   });
   await withHead(<Head {...props} />, (container) => {
-    assert.notEqual(container.querySelector(".machine-band"), null, "the band is drawn");
+    assert.ok(container.querySelector(".machine-band") !== null, "the band is drawn");
     assert.equal(
       container.querySelector(".crumb.place")?.hasAttribute("data-host"),
       false,
@@ -198,7 +198,7 @@ test("HeadBand: the machine row is its own band after the title row, led by the 
     assert.ok(band?.firstElementChild?.matches(".machine-lead") === true, "the band begins with its lead");
     assert.equal(band?.querySelector(".machine-lead > .rowlabel")?.textContent ?? null, "machine", "the row says what it is");
     assert.equal(band?.querySelector(".machine-lead .pane-strip-host")?.textContent ?? null, "vermission");
-    assert.notEqual(band?.querySelector(".pane-strip-host svg.icon"), null, "the host is marked with the host icon");
+    assert.ok(band?.querySelector(".pane-strip-host svg.icon") !== null, "the host is marked with the host icon");
     const meters = Array.from(band?.querySelectorAll<HTMLElement>(".meter") ?? []);
     assert.deepEqual(
       meters.map((meter) => [meter.querySelector(".name")?.textContent, meter.querySelector(".value")?.textContent, meter.className]),
@@ -245,19 +245,19 @@ test("HeadBand: the context carries its name and tokens as its tooltip, for the 
 test("HeadBand: with no host the head draws no machine band, and with the meters hidden it draws neither band nor context", async () => {
   const conversation = conversationOf("", 86000n, 1000000n);
   await withHead(<Head {...headProps({ conversation, host: null, showStrip: true })} />, (container) => {
-    assert.equal(container.querySelector(".machine-band"), null);
-    assert.notEqual(container.querySelector(".title-row .ctx"), null, "the context still draws");
+    assertNone(container.querySelector(".machine-band"));
+    assert.ok(container.querySelector(".title-row .ctx") !== null, "the context still draws");
   });
   await withHead(<Head {...headProps({ conversation, host: loadedHost, showStrip: false })} />, (container) => {
-    assert.equal(container.querySelector(".machine-band"), null);
-    assert.equal(container.querySelector(".ctx"), null);
+    assertNone(container.querySelector(".machine-band"));
+    assertNone(container.querySelector(".ctx"));
   });
 });
 
 test("PhoneHead: a context with no tokens draws no context in the title row", async () => {
   const props = headProps({ conversation: conversationOf("", 0n, 200000n), showStrip: true, narrow: true });
   await withHead(<Head {...props} />, (container) => {
-    assert.equal(container.querySelector(".title-row .ctx"), null, "no empty context beside More");
+    assertNone(container.querySelector(".title-row .ctx"), "no empty context beside More");
   });
 });
 
@@ -299,7 +299,7 @@ test("HeadTitle: Find is a raised button that says Find with its key, titled wit
       assert.equal(find?.getAttribute("title") ?? null, "Find in this conversation  /");
       assert.equal(find?.querySelector("span")?.textContent ?? null, "Find", "Find says what it is in a word");
       assert.equal(find?.querySelector("kbd")?.textContent ?? null, "/", "and shows its key");
-      assert.notEqual(find?.querySelector("svg.icon"), null, "with its magnifier");
+      assert.ok(find?.querySelector("svg.icon") !== null, "with its magnifier");
       await click(find as HTMLElement);
       assert.equal(finds, 1);
     },
@@ -353,7 +353,7 @@ test("HeadTitle: each menu item runs its callback and closes the menu", async ()
       assert.notEqual(item, undefined, `menu item ${index} is drawn`);
       await click(item?.element as HTMLElement);
       assert.equal(ran[index], name);
-      assert.equal(container.querySelector(".head-menu"), null, "choosing an item closes the menu");
+      assertNone(container.querySelector(".head-menu"), "choosing an item closes the menu");
     }
   });
 });
@@ -462,10 +462,10 @@ test("HeadTitle: the project's name is a link that calls onProject, and is a lab
 
 test("HeadTitle: with no onBack the title row draws no back button", async () => {
   await withHead(<Head {...headProps({ onBack: undefined })} />, (container) => {
-    assert.equal(container.querySelector(".title-row .back"), null);
+    assertNone(container.querySelector(".title-row .back"));
   });
   await withHead(<Head {...headProps()} />, (container) => {
-    assert.notEqual(container.querySelector(".title-row .back"), null, "given onBack, the back button is drawn");
+    assert.ok(container.querySelector(".title-row .back") !== null, "given onBack, the back button is drawn");
   });
 });
 
@@ -477,7 +477,7 @@ test("PhoneHead: a folded head is the title row alone, with no line of asks or b
   });
   const props = headProps({ conversation, host: { host: host.host, stats: host.stats }, showStrip: true, narrow: true });
   await withHead(<Head {...props} fold="open" />, (container) => {
-    assert.notEqual(container.querySelector(".machine-band"), null, "open draws the machine band");
+    assert.ok(container.querySelector(".machine-band") !== null, "open draws the machine band");
   });
   for (const fold of ["reading", "hidden"] as const) {
     await withHead(<Head {...props} fold={fold} />, (container) => {

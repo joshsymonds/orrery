@@ -45,13 +45,19 @@ func endWorkTurn(t *testing.T, s *store.Store, ended time.Time) {
 	}
 }
 
-// tellRunner adds text to the runner epic as a tell written at at, through the write the ref check tells through, with
-// task 1 kept at the build it has.
+// tellRunner adds text to the runner epic as a tell for the owner written at at, through the write the ref check tells
+// through, with task 1 kept at the build it has.
 func tellRunner(t *testing.T, s *store.Store, text string, at time.Time) {
+	t.Helper()
+	tellRunnerTo(t, s, text, store.TellOwner, at)
+}
+
+// tellRunnerTo adds text to the runner epic as a tell for audience written at at, as tellRunner does.
+func tellRunnerTo(t *testing.T, s *store.Store, text string, audience store.TellAudience, at time.Time) {
 	t.Helper()
 	build := store.TaskBuild{}
 	if err := s.SetTaskBuildTelling(
-		context.Background(), runnerEpicID, 1, build, build, []string{text}, at,
+		context.Background(), runnerEpicID, 1, build, build, []store.Tell{{Text: text, Audience: audience}}, at,
 	); err != nil {
 		t.Fatalf("SetTaskBuildTelling %q: %v", text, err)
 	}
@@ -205,10 +211,9 @@ func TestAttentionRoutesATellAgainWhenMarkingItToldFails(t *testing.T) {
 }
 
 // parkTellBody is the body of the notice of a park's tell for credit ran out: the park question's head and its retry
-// advice, then the tell's text as the reason.
+// advice, then the tell's text as the reason. The runner epic holds no plan run, so the question offers no other.
 const parkTellBody = `Q1 park:
   retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
-  other: answer in your own words
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers
 parked: credit ran out`
 

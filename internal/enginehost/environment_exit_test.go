@@ -85,9 +85,40 @@ func TestEvidenceRunEnvironmentExitIsNotJudged(t *testing.T) {
 	}
 }
 
-// TestStepsGateEnvironmentExitReruns runs a task gate that exits store.EnvironmentExit on its first run and passes on its
-// second. The rerun passes the gate, so the step ends done, and the gate ran twice.
-func TestStepsGateEnvironmentExitReruns(t *testing.T) {
+// TestStepsGateEnvironmentExitIsSentBack runs a task gate that exits store.EnvironmentExit. The gate runs once and is
+// not rerun on its own: the return goes back to the session like any failed gate's, with the exit's meaning and the
+// gate's stderr, and the step stays open, neither failed nor counted out.
+func TestStepsGateEnvironmentExitIsSentBack(t *testing.T) {
+	t.Parallel()
+	runs := filepath.Join(t.TempDir(), "runs")
+	script := fmt.Sprintf("echo run >> %s; echo 'gate-remote: box-1 went away (exit 75)' >&2; exit %d", runs,
+		store.EnvironmentExit)
+	f, sessions, id := stepCommandGateSubmit(t, script)
+
+	stepStartAwait(t, engineOf(f.steps), "return sent back", func() bool { return sessions.continuedCount() == 1 })
+	row, err := f.store.Step(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+	if row.End != "" {
+		t.Fatalf("end = %q, want the step open after a gate that exited 75", row.End)
+	}
+	if got := environmentExitLines(t, runs); len(got) != 1 {
+		t.Errorf("gate runs = %d, want 1", len(got))
+	}
+	sessions.sendMu.Lock()
+	text := sessions.continued[0].Text
+	sessions.sendMu.Unlock()
+	for _, want := range []string{"its word by convention that its environment failed it", "box-1 went away"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("sent back %q, want it to carry %q", text, want)
+		}
+	}
+}
+
+// TestStepsGateEnvironmentExitRerunsOnTheNextReturn: a gate that exited store.EnvironmentExit runs again when the
+// session returns again, and a pass then ends the step done.
+func TestStepsGateEnvironmentExitRerunsOnTheNextReturn(t *testing.T) {
 	t.Parallel()
 	count := filepath.Join(t.TempDir(), "count")
 	script := fmt.Sprintf(
@@ -95,57 +126,29 @@ func TestStepsGateEnvironmentExitReruns(t *testing.T) {
 		count,
 	)
 	f, sessions, id := stepCommandGateSubmit(t, script)
+	stepStartAwait(t, engineOf(f.steps), "return sent back", func() bool { return sessions.continuedCount() == 1 })
+	row, err := f.store.Step(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+	run, ok := f.sessions.first(t).Observer.(*stepRun)
+	if !ok {
+		t.Fatalf("StartStep Observer is %T, want *stepRun", f.sessions.first(t).Observer)
+	}
+	run.Return(stepDoneReturn(stepGitTestRun(t, row.Workspace, "rev-parse", "HEAD")))
 
 	stepStartAwait(t, engineOf(f.steps), "step end", func() bool {
 		row, err := f.store.Step(t.Context(), id)
 		return err == nil && row.End != ""
 	})
-	row, err := f.store.Step(t.Context(), id)
-	if err != nil {
+	if row, err = f.store.Step(t.Context(), id); err != nil {
 		t.Fatalf("Step: %v", err)
 	}
 	if row.End != stepLoopEndDone || row.Status != stepLoopDone {
 		t.Fatalf("end = %q status %q, want done DONE", row.End, row.Status)
 	}
-	if gate := stepDoneCheck(t, row.Checks, stepLoopGateName); !gate.OK {
-		t.Errorf("gate check = %+v, want passing", gate)
-	}
 	if got := environmentExitLines(t, count); len(got) != 1 || got[0] != "2" {
-		t.Errorf("gate runs = %q, want the gate run twice", got)
-	}
-	if n := sessions.continuedCount(); n != 0 {
-		t.Errorf("%d messages sent back, want none for a gate whose rerun passed", n)
-	}
-}
-
-// TestStepsGateEnvironmentExitThirdRunFailsStep runs a task gate that exits store.EnvironmentExit every time. It runs three
-// times, then the step ends failed with a reason that names the gate and says the result is the environment's, and no
-// message goes back to the session.
-func TestStepsGateEnvironmentExitThirdRunFailsStep(t *testing.T) {
-	t.Parallel()
-	runs := filepath.Join(t.TempDir(), "runs")
-	script := fmt.Sprintf("echo run >> %s; exit %d", runs, store.EnvironmentExit)
-	f, sessions, id := stepCommandGateSubmit(t, script)
-
-	stepStartAwait(t, engineOf(f.steps), "step end", func() bool {
-		row, err := f.store.Step(t.Context(), id)
-		return err == nil && row.End != ""
-	})
-	row, err := f.store.Step(t.Context(), id)
-	if err != nil {
-		t.Fatalf("Step: %v", err)
-	}
-	if row.End != stepLoopEndFailed {
-		t.Fatalf("end = %q, want %q", row.End, stepLoopEndFailed)
-	}
-	if !strings.Contains(row.Reason, "gate unit") || !strings.Contains(row.Reason, "environment") {
-		t.Errorf("reason %q does not name gate unit and the environment", row.Reason)
-	}
-	if got := environmentExitLines(t, runs); len(got) != 3 {
-		t.Errorf("gate runs = %d, want 3", len(got))
-	}
-	if n := sessions.continuedCount(); n != 0 {
-		t.Errorf("%d messages sent back, want none once the gate exits store.EnvironmentExit three times", n)
+		t.Errorf("gate runs = %q, want the gate run twice, once per return", got)
 	}
 }
 
@@ -166,27 +169,5 @@ func TestStepsGateEnvironmentExitOneIsSentBack(t *testing.T) {
 	}
 	if got := environmentExitLines(t, runs); len(got) != 1 {
 		t.Errorf("gate runs = %d, want 1", len(got))
-	}
-}
-
-// TestStepsGateEnvironmentExitRestoredAttempt checks that a restored gate names the attempt its holder session is, so a
-// restart continues the reruns where they stopped, and that a holder of another gate is refused.
-func TestStepsGateEnvironmentExitRestoredAttempt(t *testing.T) {
-	t.Parallel()
-	r := &stepRun{stepRunConfig: stepRunConfig{id: "step-1"}}
-	for attempt := 0; attempt <= store.EnvironmentReruns; attempt++ {
-		r.resumeGate = store.StepGate{Holder: filepath.Join("holders", stepGateSession("step-1", attempt)), Round: 1}
-		got, err := r.gateAttemptOf(1)
-		if err != nil || got != attempt {
-			t.Fatalf("gateAttemptOf for attempt %d = %d, %v, want %d", attempt, got, err, attempt)
-		}
-	}
-	r.resumeGate = store.StepGate{Holder: filepath.Join("holders", "other-gate"), Round: 1}
-	if _, err := r.gateAttemptOf(1); err == nil {
-		t.Errorf("gateAttemptOf for another gate's holder = nil error, want a refusal")
-	}
-	r.resumeGate = store.StepGate{Holder: filepath.Join("holders", stepGateSession("step-1", 2)), Round: 2}
-	if got, err := r.gateAttemptOf(1); err != nil || got != 0 {
-		t.Errorf("gateAttemptOf for a gate of another round = %d, %v, want 0 and no error", got, err)
 	}
 }

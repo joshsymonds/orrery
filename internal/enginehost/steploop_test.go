@@ -301,33 +301,89 @@ func TestStepLoopSchemaFailureThenGoodReturnIsDone(t *testing.T) {
 	}
 }
 
-func TestStepLoopFourFailuresEndChecksFailed(t *testing.T) {
+// TestStepLoopChangingFailuresAreSentBackPastFourRounds runs a step whose return check refuses five returns, each on
+// another field, and then passes the sixth. Each failed round differs from every one before it, so each is sent back,
+// the fifth too, and the passing return ends the step done.
+func TestStepLoopChangingFailuresAreSentBackPastFourRounds(t *testing.T) {
+	t.Parallel()
+	check := func(value json.RawMessage) []string {
+		var ret struct {
+			Note string `json:"note"`
+		}
+		if err := json.Unmarshal(value, &ret); err != nil || ret.Note == "final" {
+			return nil
+		}
+		return []string{"tasks[" + ret.Note + "]: is empty"}
+	}
+	f := newStepDoneFixture(t, func(cfg *stepRunConfig) { cfg.returnCheck = check })
+	_, done := f.start(t)
+
+	failing := []string{"0", "1", "2", "3", "4"}
+	for _, note := range failing {
+		f.run.Return(judgeLoopDone(note))
+	}
+	f.run.Return(judgeLoopDone("final"))
+	waitRunEnd(t, done)
+
+	continued := f.sessions.continuedTexts()
+	if len(continued) != len(failing) {
+		t.Fatalf("Continue called %d times, want %d, once for each changed failure", len(continued), len(failing))
+	}
+	if !strings.Contains(continued[4], "tasks[4]: is empty") {
+		t.Errorf("fifth Continue text %q does not name the fifth failure", continued[4])
+	}
+	row := f.row(t)
+	if row.End != stepLoopEndDone {
+		t.Fatalf("end = %q reason %q, want done", row.End, row.Reason)
+	}
+	var returns []store.StepCheck
+	for _, check := range row.Checks {
+		if check.Name == stepLoopReturnName {
+			returns = append(returns, check)
+		}
+	}
+	if len(returns) != len(failing)+1 {
+		t.Fatalf("return checks = %+v, want one per round", returns)
+	}
+	for i, check := range returns[:len(failing)] {
+		if check.Round != i+1 || check.OK {
+			t.Errorf("return check %d = %+v, want round %d failing", i, check, i+1)
+		}
+	}
+}
+
+// TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed returns a value whose status is a number, one that is not
+// an object, then one whose status is a boolean. Every round sent back since the last round that passed its checks is
+// compared, not only the round before, and a schema failure is compared by the field that failed, not the value the
+// model gave it, so the third round, which fails otherwise than the second but on the field the first failed, ends
+// the step checks_failed with a reason that says it repeated the first: rounds that alternate end too.
+func TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	_, done := f.start(t)
 
-	for range 4 {
-		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":1}`)})
+	for _, value := range []string{`{"status":1}`, `[]`, `{"status":true}`} {
+		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(value)})
 	}
 	waitRunEnd(t, done)
 
-	if got := len(f.sessions.continuedTexts()); got != 3 {
-		t.Fatalf("Continue called %d times, want 3", got)
+	continued := f.sessions.continuedTexts()
+	if len(continued) != 2 {
+		t.Fatalf("Continue called %d times, want 2", len(continued))
+	}
+	const ends = "A later return that fails the same checks with the same lines as this one or an earlier one sent " +
+		"back since your last return that passed its checks ends the step."
+	if !strings.HasSuffix(continued[0], "\n"+ends) {
+		t.Errorf("Continue text %q does not end with %q", continued[0], ends)
 	}
 	row := f.row(t)
-	if row.End != stepLoopEndChecksFailed {
-		t.Fatalf("end = %q, want checks_failed", row.End)
+	const reason = "round 3 repeated round 1: the same checks failed with the same lines; " +
+		"schema: $.status: expected string, got boolean"
+	if row.End != stepLoopEndChecksFailed || row.Reason != reason {
+		t.Fatalf("end = %q reason %q, want checks_failed with %q", row.End, row.Reason, reason)
 	}
-	if !strings.Contains(row.Reason, stepLoopSchemaName) {
-		t.Errorf("reason %q does not name the failed schema check", row.Reason)
-	}
-	if len(row.Checks) != 4 {
+	if len(row.Checks) != 3 {
 		t.Fatalf("checks = %+v, want one per round", row.Checks)
-	}
-	for i, check := range row.Checks {
-		if check.Round != i+1 || check.OK {
-			t.Errorf("check %d = %+v, want round %d failing", i, check, i+1)
-		}
 	}
 }
 
@@ -363,6 +419,9 @@ func TestStepLoopExitedEndsFailed(t *testing.T) {
 	row := f.row(t)
 	if row.End != stepLoopEndFailed || row.Reason != "claude exited: status 1" {
 		t.Fatalf("end = %q reason %q, want failed with the exit reason", row.End, row.Reason)
+	}
+	if row.Fault != "" {
+		t.Errorf("fault = %q, want none: the engine does not know an exit to be no failure of the work", row.Fault)
 	}
 	if got, want := f.sessions.stoppedIDs(), []string{stepLoopID}; !reflect.DeepEqual(got, want) {
 		t.Errorf("stopped = %v, want %v", got, want)
@@ -485,6 +544,10 @@ func TestStepLoopContinueErrorEndsFailed(t *testing.T) {
 	row := f.row(t)
 	if row.End != stepLoopEndFailed || !strings.Contains(row.Reason, "session refused") {
 		t.Fatalf("end = %q reason %q, want failed naming the Continue error", row.End, row.Reason)
+	}
+	if row.Fault != store.StepFaultContinue {
+		t.Errorf("fault = %q, want %q, since the engine could not deliver the Continue", row.Fault,
+			store.StepFaultContinue)
 	}
 }
 

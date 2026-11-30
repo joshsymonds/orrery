@@ -54,11 +54,53 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
     ),
     /** Round 8's chevronRight, as icons.js:13 and web/src/glyphs.tsx:21 draw it: the end of a line that opens its thing. */
     CHEVRON_RIGHT("M6 3l5 5-5 5"),
+    /** Round 8's chevronDown: the end of a line whose thing is open under it. */
+    CHEVRON_DOWN("M3 6l5 5 5-5"),
+    /** Round 8's send: the icon-only Send of a question's box. */
+    SEND("M8 13V3M4 7l4-4 4 4"),
+    /** Round 8's check: done, met, ok, accepted, chosen. */
+    CHECK("M3.5 8.5l3 3 6-7"),
+    /** Round 8's cross: rejected, struck, failed. */
+    CROSS("M4.5 4.5l7 7M11.5 4.5l-7 7"),
+    /** Round 8's doc: a contract. */
+    DOC("M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4"),
+    /** Round 8's chat: the conversation, and talking about a row in it. */
+    CHAT("M3 3h10v7H8l-3 3v-3H3z"),
+    /** Round 8's open: a thing that opens elsewhere. */
+    OPEN("M6 4h6v6M12 4l-8 8"),
+    /** Round 8's clock: time, a deferral, the Now section. */
+    CLOCK("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3l2 1.5"),
+    /** Round 8's shell: a command. */
+    SHELL("M3 4l4 4-4 4M8.5 12H13"),
+    /** Round 8's agent: the Director, and what it decided for the owner. */
+    AGENT("M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z"),
+    /** Round 8's warn: an error note, a step that cannot be undone, a concern. */
+    WARN("M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3"),
+    /** Round 8's edit: a revision. */
+    EDIT("M3 13l.5-2.5L11 3l2 2-7.5 7.5z"),
+    /** Round 8's person: the owner. */
+    PERSON("M8 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4"),
+    /** Round 8's question: a question, a decision, a thing that waits on the owner. */
+    QUESTION("M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.2"),
+    /** Round 8's steel: a steelman pass. */
+    STEEL("M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4zM5.8 8l1.6 1.6 2.9-3.2"),
+    /** Round 8's lock: a frozen ledger, a pass that will not be used. */
+    LOCK("M4.5 7.5h7V13h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2"),
+    /** Round 8's after: a link in the start order. */
+    AFTER("M3 3v6a2 2 0 0 0 2 2h8M10 8l3 3-3 3"),
+    /** Round 8's back, as icons.js draws it: the raised Back that leads a phone's title row. */
+    BACK("M10 3 5 8l5 5"),
+    /** Round 8's close: the X at the right of a sheet's head. */
+    CLOSE("M4 4l8 8M12 4l-8 8"),
+    /** Round 8's goal: the head of a running thing's "What it is for". */
+    GOAL("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"),
     /** Round 8's design icon, as web/visual/wireframe/round8/js/icons.js draws it. */
     DESIGN(
         "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" +
             "M12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4",
     ),
+    /** Round 8's archive (icons.js): what became of a contract put away. */
+    ARCHIVE("M2 3h12v3H2zM3 6v7h10V6M6.5 9h3"),
 }
 
 /** [glyph] at the icon size, in [color]. Decorative: whatever holds it names it. */
@@ -96,6 +138,25 @@ fun IconButton(
     ) {
         GlyphIcon(glyph, OrreryTokens.Ink.two)
         badge()
+    }
+}
+
+/**
+ * Round 8's raised icon button on touch (D7: Back and More on the phone are raised): a square a touch control wide on the
+ * raised ground, its [glyph] in the first ink, named [description] for the reader since it shows no words.
+ */
+@Composable
+fun RaisedIconButton(glyph: Glyph, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(OrreryTokens.Size.controlTouch)
+            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
+            .background(OrreryTokens.Surface.raised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(glyph, OrreryTokens.Ink.one)
     }
 }
 

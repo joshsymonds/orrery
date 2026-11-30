@@ -61,4 +61,5 @@ units = ["orrery-node"]
 [[release.runners]]
 name = "box"
 argv = ["scripts/gate-remote.sh"]
-note = "Use box for module-wide Go tests (go test over many packages or ./...), web-check and Android tests, which are heavy. Run single-package or narrow Go tests locally."
+note = "Send heavy captures to box unless its state is down: module-wide Go tests (go test over many packages or ./...), web-check and Android tests. Run single-package or narrow Go tests locally."
+state = ["scripts/gate-remote.sh", "state"]

@@ -39,6 +39,13 @@ internal fun whoOf(maker: RecordMakerRow?): String =
 internal enum class ThreadPlace { CONVERSATION, DESIGN }
 
 /**
+ * Where the owner gives his words to a design's question, as the server records it beside the maker (DesignsAnswerRequest
+ * and DesignsSayRequest's place): on the design's page, on a contract's page, or in the conversation on the phone. [word]
+ * is the place as the server takes it.
+ */
+internal enum class AnswerPlace(val word: String) { DESIGN("design"), CONTRACT("contract"), PHONE("phone") }
+
+/**
  * What a question thread's send is doing: [Idle] with nothing being sent, [Sending] while an answer goes to the server, or
  * [Failed] with the [reason] it did not land. The thread's Send control and its sending and error lines draw it (O.qthread's
  * sending and error in design.js).

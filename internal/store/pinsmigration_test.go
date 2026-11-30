@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// This file checks migration 00128_account_pins.sql, which adds the account groups, the directory pins and the default
+// This file checks migration 00171_account_pins.sql, which adds the account groups, the directory pins and the default
 // account, gives each LLM account a kind, seat and group, indexes a session by its Claude session, and moves the default
-// context's account to the default account while it drops every other context's account. A store at version 127 holds
+// context's account to the default account while it drops every other context's account. A store at version 170 holds
 // two contexts that each name an account, ctx-main naming acct-alpha and ctx-side naming acct-beta, and rows of the
 // tables the migration leaves alone. Open migrates it to the newest version, and each subtest reads back one change.
 // Every account, token and context is invented.
@@ -29,7 +29,7 @@ func pinsKeptQueries() []string {
 	}
 }
 
-// seedPinsStore writes the rows of the store at version 127 that the migration reads or must keep: three accounts, the
+// seedPinsStore writes the rows of the store at version 170 that the migration reads or must keep: three accounts, the
 // registry that names ctx-main as its default context, its seats, three contexts with their accounts, a binding and a
 // session that carries a Claude session.
 func seedPinsStore(t *testing.T, db *sql.DB) {
@@ -53,7 +53,7 @@ func seedPinsStore(t *testing.T, db *sql.DB) {
 	}
 	for _, seed := range seeds {
 		if _, err := db.ExecContext(context.Background(), seed); err != nil {
-			t.Fatalf("seed store at version 127: %v", err)
+			t.Fatalf("seed store at version 170: %v", err)
 		}
 	}
 }
@@ -110,7 +110,7 @@ func TestPinsMigrationCarriesDefaultAndKeepsRows(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 
-	fixture := openStoreAtVersion(t, path, 127)
+	fixture := openStoreAtVersion(t, path, 170)
 	seedPinsStore(t, fixture)
 	queries := pinsKeptQueries()
 	kept := make([][]string, len(queries))
@@ -121,7 +121,7 @@ func TestPinsMigrationCarriesDefaultAndKeepsRows(t *testing.T) {
 
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
-		t.Fatalf("Open at version 127: %v", err)
+		t.Fatalf("Open at version 170: %v", err)
 	}
 	t.Cleanup(func() {
 		if closeErr := s.Close(); closeErr != nil {

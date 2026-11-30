@@ -309,7 +309,7 @@ public  final class EpicQuestion extends
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestionChoice> choices_;
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -320,7 +320,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -331,7 +331,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -342,7 +342,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -353,7 +353,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -372,7 +372,7 @@ public  final class EpicQuestion extends
 
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -385,7 +385,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -397,7 +397,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -410,7 +410,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -423,7 +423,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -433,7 +433,7 @@ public  final class EpicQuestion extends
   }
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -791,6 +791,44 @@ public  final class EpicQuestion extends
   private void clearSteererHeld() {
 
     steererHeld_ = false;
+  }
+
+  public static final int OFFERS_OTHER_FIELD_NUMBER = 13;
+  private boolean offersOther_;
+  /**
+   * <pre>
+   * Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+   * </pre>
+   *
+   * <code>bool offers_other = 13 [json_name = "offersOther"];</code>
+   * @return The offersOther.
+   */
+  @java.lang.Override
+  public boolean getOffersOther() {
+    return offersOther_;
+  }
+  /**
+   * <pre>
+   * Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+   * </pre>
+   *
+   * <code>bool offers_other = 13 [json_name = "offersOther"];</code>
+   * @param value The offersOther to set.
+   */
+  private void setOffersOther(boolean value) {
+    
+    offersOther_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+   * </pre>
+   *
+   * <code>bool offers_other = 13 [json_name = "offersOther"];</code>
+   */
+  private void clearOffersOther() {
+
+    offersOther_ = false;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion parseFrom(
@@ -1183,7 +1221,7 @@ public  final class EpicQuestion extends
 
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1195,7 +1233,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1205,7 +1243,7 @@ public  final class EpicQuestion extends
       return instance.getChoicesCount();
     }/**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1216,7 +1254,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1229,7 +1267,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1243,7 +1281,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1255,7 +1293,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1268,7 +1306,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1281,7 +1319,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1295,7 +1333,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1308,7 +1346,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1320,7 +1358,7 @@ public  final class EpicQuestion extends
     }
     /**
      * <pre>
-     * The choices the question declares. The owner may also answer with other, which every question offers.
+     * The choices the question declares. The owner may also answer with other when offers_other is set.
      * </pre>
      *
      * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -1695,6 +1733,46 @@ public  final class EpicQuestion extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+     * </pre>
+     *
+     * <code>bool offers_other = 13 [json_name = "offersOther"];</code>
+     * @return The offersOther.
+     */
+    @java.lang.Override
+    public boolean getOffersOther() {
+      return instance.getOffersOther();
+    }
+    /**
+     * <pre>
+     * Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+     * </pre>
+     *
+     * <code>bool offers_other = 13 [json_name = "offersOther"];</code>
+     * @param value The offersOther to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOffersOther(boolean value) {
+      copyOnWrite();
+      instance.setOffersOther(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+     * </pre>
+     *
+     * <code>bool offers_other = 13 [json_name = "offersOther"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOffersOther() {
+      copyOnWrite();
+      instance.clearOffersOther();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicQuestion)
   }
   @java.lang.Override
@@ -1725,11 +1803,12 @@ public  final class EpicQuestion extends
             "escalationBy_",
             "escalationSession_",
             "steererHeld_",
+            "offersOther_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0002" +
+              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0002" +
               "\u0004\u0002\u0005\u0208\u0006\u001b\u0007\u1009\u0000\b\u0002\t\u0208\n\u0208\u000b" +
-              "\u0208\f\u0007";
+              "\u0208\f\u0007\r\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

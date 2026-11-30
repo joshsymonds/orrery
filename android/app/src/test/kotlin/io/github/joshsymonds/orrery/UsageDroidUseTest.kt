@@ -168,7 +168,6 @@ class UsageDroidUseTest {
             PaneListScreen(
                 client = client,
                 onOpenPane = {},
-                onOpenPaneId = {},
                 onStartedSession = {},
                 onOpenSettings = {},
                 onOpenAccounts = {},

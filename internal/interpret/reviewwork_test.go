@@ -225,9 +225,9 @@ func TestPrepareWithoutStoredBaseFailsAndWritesNothing(t *testing.T) {
 }
 
 // TestReviewStartStartsReviewerAndVerifierUnits: the start of a review run starts its reviewer's step through the
-// reviewers, at the base and the frozen revision, and its verifier's step over the base to the frozen revision. Each is
-// started under its unit's id, labeled with the epic and the run's path, and the verifier's runs under the verifier role's
-// agent.
+// reviewers, at the base and the frozen revision, and its verifier's step over the base to the frozen revision, whose
+// prompt carries the test runs of the reviewer's step that raised the finding. Each is started under its unit's id,
+// labeled with the epic and the run's path, and the verifier's runs under the verifier role's agent.
 func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -241,12 +241,25 @@ func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 	finding := runnerLedger()[0]
 	reviewerID := workID(t, s, "review", "reviewer 1")
 	verifyID := workID(t, s, "review", "verify 1 1")
+	const raisedBy = "4123456789abcdef0123456789abcdef"
+	testRun := store.NodeCheck{
+		ID: "5123456789abcdef0123456789abcdef", Step: raisedBy, Path: "step " + raisedBy + " round 1",
+		Revision: reviewWorkFrozen, Argv: []string{"sh", "-c", "go test ./internal/thing"}, Limit: 60,
+		NotRun: "revision does not resolve",
+	}
+	if err := s.AddNodeCheck(ctx, testRun, runClock()); err != nil {
+		t.Fatalf("AddNodeCheck: %v", err)
+	}
+	runs, err := s.StepNodeChecks(ctx, raisedBy)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("StepNodeChecks = %+v, %v, want the reviewer step's one test run", runs, err)
+	}
 	act := Action{
 		Kind: ActWork, Work: kinds.ActStart, Path: "review", NodeKind: reviewNodeKind, Run: run,
 		IDs: []string{reviewerID, verifyID},
 		Units: []kinds.Unit{
 			{ID: reviewerID, Part: "reviewer 1", Reviewer: "security"},
-			{ID: verifyID, Part: "verify 1 1", Reviewer: "security", Finding: finding},
+			{ID: verifyID, Part: "verify 1 1", Reviewer: "security", RaisedBy: raisedBy, Finding: finding},
 		},
 	}
 	if err := runner.work(ctx, epic, act, runClock()); err != nil {
@@ -263,8 +276,11 @@ func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 	if steps.calls[1].ReturnCheck == nil {
 		t.Error("verifier step has no return check")
 	}
-	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, verifyID, reviewWorkVerifierAgent)
+	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, runs, verifyID, reviewWorkVerifierAgent)
 	verify.Task = "review"
+	if !strings.Contains(steps.calls[1].Prompt, "go test ./internal/thing") {
+		t.Errorf("verifier prompt lacks the reviewer's test run:\n%s", steps.calls[1].Prompt)
+	}
 	want := []enginehost.StepStart{
 		{
 			ID: reviewerID, Agent: "reviewer-security", Prompt: "review as security", Schema: `{"type":"object"}`,
@@ -476,12 +492,25 @@ func TestReviewStartReadsTheChangeFromTheEpicsBase(t *testing.T) {
 	finding := runnerLedger()[0]
 	reviewerID := workID(t, s, "review", "reviewer 1")
 	verifyID := workID(t, s, "review", "verify 1 1")
+	const raisedBy = "4123456789abcdef0123456789abcdef"
+	testRun := store.NodeCheck{
+		ID: "5123456789abcdef0123456789abcdef", Step: raisedBy, Path: "step " + raisedBy + " round 1",
+		Revision: reviewWorkFrozen, Argv: []string{"sh", "-c", "go test ./internal/thing"}, Limit: 60,
+		NotRun: "revision does not resolve",
+	}
+	if err := s.AddNodeCheck(ctx, testRun, runClock()); err != nil {
+		t.Fatalf("AddNodeCheck: %v", err)
+	}
+	runs, err := s.StepNodeChecks(ctx, raisedBy)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("StepNodeChecks = %+v, %v, want the reviewer step's one test run", runs, err)
+	}
 	act := Action{
 		Kind: ActWork, Work: kinds.ActStart, Path: "review", NodeKind: reviewNodeKind, Run: run,
 		IDs: []string{reviewerID, verifyID},
 		Units: []kinds.Unit{
 			{ID: reviewerID, Part: "reviewer 1", Reviewer: "security"},
-			{ID: verifyID, Part: "verify 1 1", Reviewer: "security", Finding: finding},
+			{ID: verifyID, Part: "verify 1 1", Reviewer: "security", RaisedBy: raisedBy, Finding: finding},
 		},
 	}
 	if err := runner.work(ctx, epic, act, runClock()); err != nil {
@@ -495,8 +524,11 @@ func TestReviewStartReadsTheChangeFromTheEpicsBase(t *testing.T) {
 	if len(steps.calls) != 2 {
 		t.Fatalf("step starts = %d, want 2", len(steps.calls))
 	}
-	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, verifyID, reviewWorkVerifierAgent)
+	verify := epicVerifierStart(epic, runBase, reviewWorkFrozen, finding, runs, verifyID, reviewWorkVerifierAgent)
 	verify.Task = "review"
+	if !strings.Contains(steps.calls[1].Prompt, "go test ./internal/thing") {
+		t.Errorf("verifier prompt lacks the reviewer's test run:\n%s", steps.calls[1].Prompt)
+	}
 	if got := reviewWorkComparable(steps.calls[1:]); !reflect.DeepEqual(got, reviewWorkComparable(
 		[]enginehost.StepStart{verify},
 	)) {

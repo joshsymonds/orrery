@@ -44,6 +44,7 @@ func claimGapsOpen() EpicQuestion {
 		Recommended: "release",
 		Why:         "the open finding is minor and the check that did not run covers docs only",
 		Confidence:  "medium",
+		OffersOther: true,
 	}
 }
 
@@ -195,6 +196,35 @@ func TestCorrectAnswerReturnsToCorrectingGapQuestion(t *testing.T) {
 	}
 	if got := triggersOf(t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("triggers after correct = %+v, want %+v", got, want)
+	}
+}
+
+// TestOtherAnswerReturnsToCorrectingGapQuestion checks that other, which orrery offers on every question, is carried
+// out on a gaps question as correct is: the epic returns to correcting, and the pending trigger gaps:<id> gives the
+// planner the owner's words as the correction, so its turn has a plan to build.
+func TestOtherAnswerReturnsToCorrectingGapQuestion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	endClaimEpicWithGaps(t, s)
+
+	at := claimedAt().Add(time.Minute)
+	_, err := s.AnswerQuestion(ctx, claimEpic, "owner-other", "Rename the flag first", 1, ChoiceOther,
+		Maker{By: MakerOwner}, at)
+	if err != nil {
+		t.Fatalf("AnswerQuestion other: %v", err)
+	}
+	row := storedEpicRow(t, s)
+	if row.Phase != "correcting" {
+		t.Errorf("phase after other = %q, want correcting", row.Phase)
+	}
+	want := sqlcgen.EpicTrigger{
+		Epic: claimEpic, ID: "gaps:owner-other", Cause: "owner correction of the gaps: Rename the flag first",
+		State: "pending", Created: at.Unix(),
+	}
+	if got := triggersOf(t, s); !slices.Contains(got, want) {
+		t.Errorf("triggers after other = %+v, want %+v among them", got, want)
 	}
 }
 

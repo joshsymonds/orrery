@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * PoolStatus is one pool in use: its cap, its members, and the requests waiting for it.
+ * PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.PoolStatus}
@@ -22,6 +22,7 @@ public  final class PoolStatus extends
     name_ = "";
     members_ = emptyProtobufList();
     waiters_ = emptyProtobufList();
+    host_ = "";
   }
   public static final int NAME_FIELD_NUMBER = 1;
   private java.lang.String name_;
@@ -404,6 +405,78 @@ public  final class PoolStatus extends
     waiters_.remove(index);
   }
 
+  public static final int HOST_FIELD_NUMBER = 5;
+  private java.lang.String host_;
+  /**
+   * <pre>
+   * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+   * a name.
+   * </pre>
+   *
+   * <code>string host = 5 [json_name = "host"];</code>
+   * @return The host.
+   */
+  @java.lang.Override
+  public java.lang.String getHost() {
+    return host_;
+  }
+  /**
+   * <pre>
+   * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+   * a name.
+   * </pre>
+   *
+   * <code>string host = 5 [json_name = "host"];</code>
+   * @return The bytes for host.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHostBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(host_);
+  }
+  /**
+   * <pre>
+   * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+   * a name.
+   * </pre>
+   *
+   * <code>string host = 5 [json_name = "host"];</code>
+   * @param value The host to set.
+   */
+  private void setHost(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    host_ = value;
+  }
+  /**
+   * <pre>
+   * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+   * a name.
+   * </pre>
+   *
+   * <code>string host = 5 [json_name = "host"];</code>
+   */
+  private void clearHost() {
+
+    host_ = getDefaultInstance().getHost();
+  }
+  /**
+   * <pre>
+   * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+   * a name.
+   * </pre>
+   *
+   * <code>string host = 5 [json_name = "host"];</code>
+   * @param value The bytes for host to set.
+   */
+  private void setHostBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    host_ = value.toStringUtf8();
+
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.PoolStatus parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -489,7 +562,7 @@ public  final class PoolStatus extends
 
   /**
    * <pre>
-   * PoolStatus is one pool in use: its cap, its members, and the requests waiting for it.
+   * PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.PoolStatus}
@@ -914,6 +987,80 @@ public  final class PoolStatus extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+     * a name.
+     * </pre>
+     *
+     * <code>string host = 5 [json_name = "host"];</code>
+     * @return The host.
+     */
+    @java.lang.Override
+    public java.lang.String getHost() {
+      return instance.getHost();
+    }
+    /**
+     * <pre>
+     * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+     * a name.
+     * </pre>
+     *
+     * <code>string host = 5 [json_name = "host"];</code>
+     * @return The bytes for host.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHostBytes() {
+      return instance.getHostBytes();
+    }
+    /**
+     * <pre>
+     * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+     * a name.
+     * </pre>
+     *
+     * <code>string host = 5 [json_name = "host"];</code>
+     * @param value The host to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHost(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHost(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+     * a name.
+     * </pre>
+     *
+     * <code>string host = 5 [json_name = "host"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHost() {
+      copyOnWrite();
+      instance.clearHost();
+      return this;
+    }
+    /**
+     * <pre>
+     * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+     * a name.
+     * </pre>
+     *
+     * <code>string host = 5 [json_name = "host"];</code>
+     * @param value The bytes for host to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHostBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHostBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.PoolStatus)
   }
   @java.lang.Override
@@ -936,10 +1083,11 @@ public  final class PoolStatus extends
             io.github.joshsymonds.orrery.gen.orrery.v1.PoolMemberStatus.class,
             "waiters_",
             io.github.joshsymonds.orrery.gen.orrery.v1.PoolWaiter.class,
+            "host_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0002\u0000\u0001\u0208\u0002\u0004" +
-              "\u0003\u001b\u0004\u001b";
+              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0002\u0000\u0001\u0208\u0002\u0004" +
+              "\u0003\u001b\u0004\u001b\u0005\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

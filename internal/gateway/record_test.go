@@ -660,9 +660,7 @@ func TestGatewayLedgerFailedUpstreamAnswerIsFinished(t *testing.T) {
 func TestGatewayLedgerUnreachableUpstreamIsFinished(t *testing.T) {
 	t.Parallel()
 
-	dead := httptest.NewServer(http.NotFoundHandler())
-	deadURL := dead.URL
-	dead.Close()
+	deadURL := unreachableUpstream
 
 	recorder := &recordingLedger{}
 	gw := newLedgerGateway(t, ledgerRoutes(nil), deadURL, recorder, newLedgerClock(), discardLogger())

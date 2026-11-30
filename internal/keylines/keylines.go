@@ -1,7 +1,7 @@
-// Package keylines picks the key lines out of a gate's output as it streams: the lines scripts/gate-remote.sh prints
-// about where the gate ran, and the lines that say how the gate failed. A gate's output is kept only as its newest
-// bytes, and these lines often come before that cut, so they are kept apart from it, capped, for whoever judges why
-// the gate failed.
+// Package keylines picks the key lines out of a gate's output as it streams: the first lines of each stream, which a
+// runner that wraps a gate tends to fill with where and how the gate runs, and the lines that say how the gate failed.
+// A gate's output is kept only as its newest bytes, and these lines often come before that cut, so they are kept apart
+// from it, capped, for whoever judges why the gate failed.
 package keylines
 
 import (
@@ -14,27 +14,25 @@ import (
 )
 
 // The caps on the key lines kept of one output. At most MaxLines lines are kept, holding at most MaxBytes bytes in all,
-// with a newline counted after each line. Of the gate-remote lines, the first remoteFirst and the last remoteLast are
-// kept. The rest of the room goes to the newest failure lines that fit. A line longer than LineMax keeps its start and
-// its end around cutMark (see cut).
+// with a newline counted after each line. Of each stream, its first HeadLines lines that are not blank are kept,
+// whatever they say: a wrapper prints where it runs the gate, and the load there, before the gate's own output, after
+// a few lines of waiting or setup at most. The head lines of all streams hold at most HeadBytes of the room, shared
+// evenly by the streams, so long first lines never crowd out the lines that say how the gate failed, nor one stream's
+// the head of another. The rest of the room goes to
+// the newest failure lines that fit. A line longer than LineMax keeps its start and its end around cutMark (see cut).
 const (
-	MaxLines    = 64
-	MaxBytes    = 8 << 10
-	LineMax     = 512
-	remoteFirst = 6
-	remoteLast  = 2
-	cutMark     = " ... "
+	MaxLines  = 64
+	MaxBytes  = 8 << 10
+	LineMax   = 512
+	HeadLines = 8
+	HeadBytes = MaxBytes / 2
+	cutMark   = " ... "
 	// cutHalf is the most bytes a cut line keeps of each of its start and its end, so that a cut line, cutMark
 	// included, is at most LineMax bytes.
 	cutHalf = (LineMax - len(cutMark)) / 2
 )
 
 var (
-	// remote matches a line scripts/gate-remote.sh prints: where the gate runs and the load and CPU count there, a
-	// box that did not answer or a wait for one, a lost or regained connection, and how the command exited and after
-	// how long. Only a line at the start of its line is the script's own: a test of the script prints such lines
-	// indented.
-	remote = regexp.MustCompile(`^gate-remote: `)
 	// failure matches a line that says a gate failed, or why: a failing Go test, its failure message, a failing Go
 	// package or a script's failing check, a Go panic or runtime crash, a compiler's or linter's finding at a file, line
 	// and column, golangci-lint's own error, such as its timeout, a test run past its time budget, a just recipe that
@@ -68,38 +66,30 @@ func Plain(text string) string {
 	return terminalEscape.ReplaceAllString(text, "")
 }
 
-// Key reports whether line is a key line: a gate-remote line or a failure line. The line is read as Plain reads it,
-// and each part of it a carriage return ends is read as a line of its own, as a terminal shows it.
-func Key(line string) bool {
-	return remoteLine(line) || failureLine(line)
-}
-
-// remoteLine reports whether line, read as Key reads it, is a gate-remote line.
-func remoteLine(line string) bool {
-	return matches(remote, line)
-}
-
-// failureLine reports whether line, read as Key reads it, is a failure line.
-func failureLine(line string) bool {
-	return matches(failure, line)
-}
-
-// matches reports whether pattern matches line, read as Plain reads it, or one of the parts of it a carriage return
-// ends.
-func matches(pattern *regexp.Regexp, line string) bool {
+// Failure reports whether line is a failure line: one that says a gate failed, or why, in any of the shapes the tools
+// a gate runs print, such as a failing test, a compiler's or linter's finding at a file and line, a failed Gradle task,
+// a panic, a full disk or a killed process. The line is read as Plain reads it, and each part of it a carriage return
+// ends is read as a line of its own, as a terminal shows it.
+func Failure(line string) bool {
 	for part := range strings.SplitSeq(Plain(line), "\r") {
-		if pattern.MatchString(part) {
+		if failure.MatchString(part) {
 			return true
 		}
 	}
 	return false
 }
 
+// blank reports whether line holds nothing but white space once read as Plain reads it.
+func blank(line string) bool {
+	return strings.TrimSpace(Plain(line)) == ""
+}
+
 // kept is a key line as a Collector keeps it: its text, cut as cut cuts it, and its place among the lines the
 // Collector was given.
 type kept struct {
-	text string
-	seq  int
+	text   string
+	seq    int
+	stream int
 }
 
 // size returns the bytes line counts toward MaxBytes: its text and the newline after it.
@@ -107,48 +97,43 @@ func (line kept) size() int {
 	return len(line.text) + 1
 }
 
-// Collector keeps the key lines of one gate's output, capped (see MaxLines): the first remoteFirst and the last
-// remoteLast gate-remote lines, and the newest failure lines that fit in what room is left. A failure line equal to one
-// already kept counts once, at its newest place. Its zero value keeps nothing yet and is ready for use, and it is safe
-// for concurrent use, so each stream of the output writes to it through a Writer of its own.
+// Collector keeps the key lines of one gate's output, capped (see MaxLines): the first HeadLines lines of each stream
+// that are not blank, whatever they say, and the newest failure lines of the rest that fit in what room is left. A
+// failure line equal to an earlier failure line counts once, at its newest place. Its zero value keeps nothing yet and
+// is ready for use, and it is safe for concurrent use, so each stream of the output writes to it through a Writer of
+// its own.
 type Collector struct {
 	mu       sync.Mutex
 	seq      int
-	first    []kept
-	last     []kept
+	streams  int
+	head     []kept
 	failures []kept
 }
 
-// Writer returns a writer that splits what one stream of the output writes into lines and adds each key line among
-// them to c.
+// Writer returns a writer that splits what one stream of the output writes into lines and adds to c its first
+// HeadLines lines that are not blank and each failure line after them. Each Writer is a stream of its own, whose head
+// lines take their share of HeadBytes.
 func (c *Collector) Writer() *Writer {
-	return &Writer{collector: c}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.streams++
+	return &Writer{collector: c, stream: c.streams}
 }
 
-// Add adds line, one line of the output with no newline, to c when it is a key line (Key).
-func (c *Collector) Add(line string) {
-	if Key(line) {
-		c.keep(line)
-	}
-}
-
-// keep keeps line, cut as cut cuts it, as a gate-remote line when it is one and as a failure line otherwise, within the
-// caps.
-func (c *Collector) keep(line string) {
+// add keeps line, cut as cut cuts it, as a head line of stream when head is set and as a failure line otherwise, within
+// the caps.
+func (c *Collector) add(line string, head bool, stream int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seq++
 	line = cut(line)
-	add := kept{text: line, seq: c.seq}
-	switch {
-	case remoteLine(line) && len(c.first) < remoteFirst:
-		c.first = append(c.first, add)
-	case remoteLine(line):
-		c.last = newestOf(append(c.last, add), remoteLast)
-	default:
-		c.failures = slices.DeleteFunc(c.failures, func(had kept) bool { return had.text == line })
-		c.failures = newestOf(append(c.failures, add), MaxLines)
+	add := kept{text: line, seq: c.seq, stream: stream}
+	if head {
+		c.head = append(c.head, add)
+		return
 	}
+	c.failures = slices.DeleteFunc(c.failures, func(had kept) bool { return had.text == line })
+	c.failures = newestOf(append(c.failures, add), MaxLines)
 }
 
 // newestOf returns the last n of lines, in a slice of its own once lines holds more, so a long run of adds keeps no more
@@ -160,24 +145,45 @@ func newestOf(lines []kept, n int) []kept {
 	return slices.Clone(lines[len(lines)-n:])
 }
 
-// Lines returns the key lines c keeps, in the order they were added: the gate-remote lines it keeps, and then as many of
-// the newest failure lines as fit within MaxLines lines and MaxBytes bytes in all. A newer failure line that does not
-// fit leaves out every older one too, so the failure lines kept run on to the last one added. It returns nil when c
-// keeps none.
+// Lines returns the key lines c keeps, in the order they were added, within MaxLines lines and MaxBytes bytes in all
+// (fit): the head lines of each stream, and then as many of the newest failure lines as fit. A newer failure line that
+// does not fit leaves out every older one too, so the failure lines kept run on to the last one added. It returns nil
+// when c keeps none.
 func (c *Collector) Lines() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	lines := slices.Concat(c.first, c.last)
+	return fit(c.head, c.failures)
+}
+
+// fit returns the texts of first, the head lines, and then of the newest of rest, in the order of their places, as many
+// as fit within MaxLines lines and MaxBytes bytes in all. HeadBytes is shared evenly by the streams first holds lines
+// of, and each stream's head lines are kept in order while they fit in its share, so one stream's long first lines
+// never take another's room; then each of rest is kept from the newest while it fits, so a line of rest that does not
+// fit leaves out every older one too. It returns nil when it keeps none.
+func fit(first, rest []kept) []string {
+	var lines []kept
 	used := 0
-	for _, line := range lines {
-		used += line.size()
+	streams := map[int]int{}
+	for _, line := range first {
+		streams[line.stream] = 0
 	}
-	for i := len(c.failures) - 1; i >= 0 && len(lines) < MaxLines; i-- {
-		if used+c.failures[i].size() > MaxBytes {
+	share := HeadBytes / max(len(streams), 1)
+	full := map[int]bool{}
+	for _, line := range first {
+		if full[line.stream] || len(lines) >= MaxLines || streams[line.stream]+line.size() > share {
+			full[line.stream] = true
+			continue
+		}
+		streams[line.stream] += line.size()
+		used += line.size()
+		lines = append(lines, line)
+	}
+	for i := len(rest) - 1; i >= 0; i-- {
+		if len(lines) >= MaxLines || used+rest[i].size() > MaxBytes {
 			break
 		}
-		used += c.failures[i].size()
-		lines = append(lines, c.failures[i])
+		used += rest[i].size()
+		lines = append(lines, rest[i])
 	}
 	if len(lines) == 0 {
 		return nil
@@ -190,20 +196,21 @@ func (c *Collector) Lines() []string {
 	return texts
 }
 
-// Cap returns lines held to the caps a Collector keeps its lines within: each line cut as cut cuts it, the first and
-// last gate-remote lines and the newest of the other lines that fit, in their order. Every line that is not a gate-remote
-// line counts as a failure line, a line that holds newlines counts as the lines they end, and a blank line is left out.
-// Cap of the lines a Collector returns returns them as they are. It returns nil for no lines.
+// Cap returns lines held to the caps a Collector keeps its lines within: each line cut as cut cuts it, a line that
+// holds newlines counted as the lines they end and a blank line left out, and then the first HeadLines lines and the
+// newest of the rest that fit, in their order (fit). Lines within the caps are all kept, so Cap of the lines a Collector
+// returns returns them as they are. It returns nil for no lines.
 func Cap(lines []string) []string {
-	var collector Collector
+	var parts []kept
 	for _, line := range lines {
 		for part := range strings.SplitSeq(line, "\n") {
 			if strings.TrimSpace(part) != "" {
-				collector.keep(part)
+				parts = append(parts, kept{text: cut(part), seq: len(parts)})
 			}
 		}
 	}
-	return collector.Lines()
+	head := min(HeadLines, len(parts))
+	return fit(parts[:head], parts[head:])
 }
 
 // cut returns line when it is at most LineMax bytes. A longer line keeps at most cutHalf bytes of its start and of its
@@ -241,15 +248,20 @@ func cutParts(head, tail string) string {
 }
 
 // Writer is one stream of a gate's output as its Collector reads it: what is written to it is split into lines at each
-// newline, with a carriage return before the newline taken off, and each line is added to the Collector (Collector.Add).
+// newline, with a carriage return before the newline taken off. The stream's first HeadLines lines that are not blank
+// are added to the Collector as its head, and each failure line (Failure) after them as a failure line.
 // A line may come in any number of writes. A line longer than LineMax is held only as the start and end that cut
 // keeps of it, so a stream with no newline holds no more than LineMax bytes. Flush adds the line the stream ended on
 // without a newline. A Writer is used by one goroutine at a time.
 type Writer struct {
 	collector *Collector
+	// stream names the stream among its Collector's, for the share of HeadBytes its head lines take.
+	stream int
 	// head holds the first LineMax bytes of the line being read, and tail its last cutHalf bytes once it is longer.
 	head, tail []byte
 	size       int
+	// headed is the number of the stream's lines added as its head so far.
+	headed int
 }
 
 // A Writer is an io.Writer, so a stream is copied into it as into any writer.
@@ -303,12 +315,21 @@ func (w *Writer) part(chunk []byte) {
 	}
 }
 
-// end adds the line being read to the Collector, as cut cuts it, and starts the next line.
+// end adds the line being read to the Collector, as cut cuts it, as a head line while the stream has added fewer than
+// HeadLines lines that are not blank, and as a failure line after that when it is one. It then starts the next line.
 func (w *Writer) end() {
 	line := string(w.head)
 	if w.size > LineMax {
 		line = cutParts(string(w.head[:cutHalf]), string(w.tail))
 	}
-	w.collector.Add(strings.TrimSuffix(line, "\r"))
+	line = strings.TrimSuffix(line, "\r")
 	w.head, w.tail, w.size = w.head[:0], w.tail[:0], 0
+	switch {
+	case blank(line):
+	case w.headed < HeadLines:
+		w.headed++
+		w.collector.add(line, true, w.stream)
+	case Failure(line):
+		w.collector.add(line, false, w.stream)
+	}
 }

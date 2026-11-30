@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { Ask, AskLine } from "./ask";
 import type { AskModel, AskOption } from "./askmodel";
 import { Icon, type IconName } from "./glyphs";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 type AskProps = Parameters<typeof Ask>[0];
 
@@ -67,6 +67,7 @@ function epicModel(init: Partial<AskModel> = {}): AskModel {
     archive: null,
     target: null,
     epic: { id: "E1", questionId: "Q2" },
+    offersOther: true,
     ...init,
   };
 }
@@ -375,7 +376,7 @@ test("AskAnswer: an epic's Something else is a role button that holds its text b
       assert.equal(other.tagName, "DIV", "Something else is not a div.opt");
       assert.equal(other.getAttribute("role"), "button", "Something else does not have role button");
       assert.equal(other.getAttribute("tabindex"), "0", "Something else cannot take focus");
-      assert.equal(container.querySelector(".opts + textarea"), null, "the text box is drawn after the options");
+      assertNone(container.querySelector(".opts + textarea"), "the text box is drawn after the options");
       await act(() => {
         other.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
       });
@@ -409,7 +410,7 @@ test("AskAnswer: a park answers with Retry on confirm, with no Something else an
     />,
     async (container) => {
       assert.equal(options(container).length, 1, "a park draws more than its one answer");
-      assert.equal(container.querySelector(".record"), null, "a park draws a record line");
+      assertNone(container.querySelector(".record"), "a park draws a record line");
       await clickOption(container, 1);
       await press(container, "Answer with Retry");
       await settle();
@@ -444,7 +445,7 @@ test("AskAnswer: on an epic's page digits 1 to 9 pick and never confirm", () => 
 
 test("AskAnswer: keyCaps false draws no caps, and digits pick nothing when numberKeys is off", () =>
   withTree(<Ask {...epicProps({ keyCaps: false, numberKeys: false })} />, async (container) => {
-    assert.equal(container.querySelector("kbd"), null, "a key cap is drawn with keyCaps false");
+    assertNone(container.querySelector("kbd"), "a key cap is drawn with keyCaps false");
     await pressKey("2");
     assert.deepEqual(pickedOptions(container), [0], "a digit picked an option inside a transcript");
   }));
@@ -454,7 +455,7 @@ test("AskAnswer: key caps draw at the desk and not under 760 px", async () => {
     assert.equal(textOf(container, ".opts > .opt kbd"), "1", "the desk draws no key cap on option 1");
   });
   await withAsk({ narrow: true }, async (container) => {
-    assert.equal(container.querySelector("kbd"), null, "a key cap is drawn under 760 px");
+    assertNone(container.querySelector("kbd"), "a key cap is drawn under 760 px");
   });
 });
 
@@ -470,7 +471,7 @@ test("AskAnswer: the answered line folds to one line, with its key cap at the de
   await withTree(
     <AskLine state="answered" n={1} name="One query per week" question="Which fix should I make?" keyCaps={false} />,
     async (container) => {
-      assert.equal(container.querySelector("kbd"), null, "the answered line draws a key cap with keyCaps false");
+      assertNone(container.querySelector("kbd"), "the answered line draws a key cap with keyCaps false");
     },
   );
 });
@@ -544,10 +545,10 @@ test("NotNow: put off draws quiet with its asked age and no stale foot, and an o
     assert.equal(textOf(container, ".age"), "· 4m ago", "a put-off question does not draw its asked age");
   });
   await withAsk({ model: sessionModel({ putOff: true, asked: now - fiveDays }) }, async (container) => {
-    assert.equal(container.querySelector(".foot"), null, "a put-off question draws a stale foot at five days");
+    assertNone(container.querySelector(".foot"), "a put-off question draws a stale foot at five days");
   });
   await withAsk({}, async (container) => {
-    assert.equal(container.querySelector(".ask.later"), null, "an open question is drawn quiet");
+    assertNone(container.querySelector(".ask.later"), "an open question is drawn quiet");
     assert.equal(textOf(container, ".head .lbl"), "Asks you");
     assert.equal(textOf(container, ".age"), "· 4m ago");
   });
@@ -591,7 +592,7 @@ test("Decline: only inside More, a Sheet when narrow", async () => {
   await withAsk({ onDecline }, async (container) => {
     assert.equal(findButton(container, "Decline and end the turn"), undefined, "Decline is drawn before More is pressed");
     await press(container, "More for this question");
-    assert.equal(container.querySelector("[role='dialog']"), null, "More at the desk is drawn as a Sheet");
+    assertNone(container.querySelector("[role='dialog']"), "More at the desk is drawn as a Sheet");
     await press(container, "Decline and end the turn");
     assert.equal(declines, 1, "Decline did not call onDecline once");
   });

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -26,6 +25,7 @@ type Store interface {
 	Epics(ctx context.Context) ([]store.EpicRow, error)
 	OpenNodeRunStates(ctx context.Context) (map[string][]store.NodeRun, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
+	TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error)
 	StartNodes(ctx context.Context, epic string, runs []store.NodeRun, trigger *store.NodeTrigger, at time.Time) error
 	StartCorrectionPlan(ctx context.Context, epic string, plan store.NodeRun, at time.Time) error
 	StartGapRound(
@@ -59,7 +59,7 @@ type Store interface {
 		ctx context.Context, epic, path string, attempt, task, round int64, commit, result string, at time.Time,
 	) error
 	FailIntegrateRound(
-		ctx context.Context, epic, path string, attempt, task, round int64, failure string, at time.Time,
+		ctx context.Context, epic, path string, attempt, task, round int64, failure, signature string, at time.Time,
 	) error
 	SwapIntegrateRunResult(
 		ctx context.Context, epic, path string, attempt int64, was, result string, at time.Time,
@@ -73,7 +73,7 @@ type Store interface {
 	EndPlanBuilt(ctx context.Context, epic string, ends []store.NodeEnd, at time.Time) error
 	PrepareNode(ctx context.Context, epic, path string, attempt int64, revision, refs string) error
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
-	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []string, at time.Time) error
+	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	StartRelease(ctx context.Context, epic string, at time.Time) error
 	StopRelease(ctx context.Context, epic, path string, attempt int64, reason string, at time.Time) error
 	ReplanRelease(
@@ -111,13 +111,24 @@ type Store interface {
 	SettleAmendment(ctx context.Context, epic string, seq int64, at time.Time) error
 	StopAmendment(ctx context.Context, epic string, seq int64, reason string, at time.Time) error
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
+	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
-	StartHeldEpic(ctx context.Context, epic, base string, at time.Time) error
-	AskHeldEpic(ctx context.Context, epic, text string, at time.Time) error
+	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
+	AskHeldEpic(ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time) error
+	OvertakeHeldQuestion(ctx context.Context, epic, why string, at time.Time) error
+	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	LatestStall(ctx context.Context, epic string) (store.EpicStall, bool, error)
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error
 	ParkStall(ctx context.Context, epic, reason string, mark store.StallMark, at time.Time) error
+	StandingWaits(ctx context.Context) ([]store.Wait, error)
+	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
+	WakeWait(ctx context.Context, epic string, seq int64, condition int, sight string, wake bool, at time.Time) error
+	PassedReleaseRuns(ctx context.Context) (int64, error)
+	Step(ctx context.Context, id string) (store.StepRow, error)
+	StallsOfPark(ctx context.Context, epic string, park int64) ([]store.EpicStall, error)
+	HaltStall(ctx context.Context, epic, tell string, mark store.StallMark, at time.Time) error
+	RetryableRuns(ctx context.Context, epic string) (rerun, loops []string, err error)
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.
@@ -128,7 +139,7 @@ type Checks interface {
 // Evidence runs the evidence item of a Requirement, or the item an evidence amendment asks a Requirement to hold, once per
 // id. *enginehost.Evidence satisfies it.
 type Evidence interface {
-	RunItem(ctx context.Context, id, epic, item, revision, phase string) (store.EvidenceRun, error)
+	RunItem(ctx context.Context, id, epic, item, revision, phase string, retried bool) (store.EvidenceRun, error)
 	RunAmendment(
 		ctx context.Context, id, epic, requirement string, spec evidence.Item, revision, phase string,
 	) (store.EvidenceRun, error)
@@ -190,9 +201,12 @@ type Config struct {
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
-	// OriginMain returns the commit origin's main names in repository, fetched on host, the host the held epic lives on.
-	// A nil OriginMain is enginehost.FetchOriginMainOn. A held epic starts from the commit it returns.
-	OriginMain func(ctx context.Context, host hostexec.Host, repository string) (string, error)
+	// WaitRefs reads the ref conditions of the standing waits from origin (see waitrefs.go). A nil WaitRefs refuses every
+	// read, so a wait that holds a ref condition wakes the planner with that refusal.
+	WaitRefs WaitRefs
+	// OriginHead returns the commit origin's default branch names in repository, fetched on host, the host the held
+	// epic lives on. A nil OriginHead is enginehost.FetchOriginHeadOn. A held epic starts from the commit it returns.
+	OriginHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	// HeldRetry is how long after a fetch or start of a held epic fails the Runner wakes to try that epic again. Zero means
 	// one minute.
 	HeldRetry time.Duration
@@ -223,7 +237,7 @@ type Runner struct {
 	stateDir   string
 	orrery     string
 	hosts      hostexec.Hosts
-	originMain func(ctx context.Context, host hostexec.Host, repository string) (string, error)
+	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	heldRetry  time.Duration
 	afterFunc  func(time.Duration, func())
 	getenv     func(string) string
@@ -232,6 +246,16 @@ type Runner struct {
 	logger     *slog.Logger
 	passed     func()
 	kinds      map[string]kinds.Kind
+	waitRefs   WaitRefs
+
+	// The ref reads of the standing waits (see passRefs and readRef). passWaits alone reads these fields, on Run's goroutine:
+	// refChecks is the check count each wait was last read at, refPhases, refReleased and refJudged what the last pass
+	// that judged the waits saw (refMoment), and refLocks the lock of each checkout a read reads.
+	refChecks   map[refKey]int64
+	refPhases   map[string]string
+	refReleased int64
+	refJudged   bool
+	refLocks    refLocks
 
 	mu     sync.Mutex
 	signal chan struct{}
@@ -241,6 +265,9 @@ type Runner struct {
 	// clears an epic's mark runs on its own goroutine.
 	heldMu      sync.Mutex
 	heldPending map[string]struct{}
+	// heldFailed is, for each held epic whose start failed since its last start or success, what that failure was and
+	// whether its steering conversation was told it (heldStartFailed). heldMu guards it.
+	heldFailed map[string]heldFailure
 }
 
 // maxSteps is how many structural actions one pass carries out for an epic before the next pass continues from the
@@ -257,7 +284,7 @@ func New(cfg Config) *Runner {
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
 		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir, orrery: cfg.Orrery,
 		hosts:      cfg.Hosts,
-		originMain: cfg.OriginMain, heldRetry: cfg.HeldRetry,
+		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
 			kindPlan: kinds.Plan{}, kindBuild: kinds.Build{}, kindGate: kinds.Gate{}, kindCommand: kinds.Command{},
@@ -267,6 +294,9 @@ func New(cfg Config) *Runner {
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),
 		heldPending: make(map[string]struct{}),
+		waitRefs:    cfg.WaitRefs,
+		refChecks:   make(map[refKey]int64),
+		heldFailed:  make(map[string]heldFailure),
 	}
 	if cfg.Reviewers != nil && cfg.Ending != nil {
 		runner.kinds[reviewNodeKind] = kinds.Review{}
@@ -282,8 +312,11 @@ func New(cfg Config) *Runner {
 	if runner.hosts == nil {
 		runner.hosts = hostexec.LocalHosts()
 	}
-	if runner.originMain == nil {
-		runner.originMain = enginehost.FetchOriginMainOn
+	if runner.waitRefs == nil {
+		runner.waitRefs = noWaitRefs{}
+	}
+	if runner.originHead == nil {
+		runner.originHead = enginehost.FetchOriginHeadOn
 	}
 	if runner.heldRetry == 0 {
 		runner.heldRetry = defaultHeldRetry
@@ -403,13 +436,16 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 	return open
 }
 
-// passEpics runs one pass over epics: the held pass first (see passHeld), then their amendments, their flows, and the
-// planner for those given a plan turn or planner-parked. Pass passes every listed epic, and a wake passes the open epics
-// it names. A closed epic and a held epic are passed over: neither has a flow decision or a planner pass, and an epic the
-// held pass starts is passed as the store holds it then. Once the planner has been passed, each epic that started
-// nothing and may stall is checked for a stall (see passStalls), with the rows its walk last decided on.
+// passEpics runs one pass over epics: the held pass first (see passHeld), then the standing waits of every epic (see
+// passWaits), then their amendments, their flows, and the planner for those given a plan turn or planner-parked. Pass
+// passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
+// pass names, so a wake that names only another epic, or only a closed one, still judges them. A closed epic and a held
+// epic are passed over: neither has a flow decision or a planner pass, and an epic the held pass starts is passed as
+// the store holds it then. Once the planner has been passed, each epic that started nothing and may stall is checked
+// for a stall (see passStalls), with the rows its walk last decided on.
 func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	epics = r.passHeld(ctx, epics)
+	r.passWaits(ctx)
 	r.passAmendments(ctx, epics)
 	states, statesErr := r.store.OpenNodeRunStates(ctx)
 	if statesErr != nil {
@@ -510,15 +546,20 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 	return flowWalk{started: true}
 }
 
-// decide reads the rows of epic in one read. It returns the rows as read, whose epic the actions are carried out for,
-// and the actions flow asks for on the rows. The stranded tasks of the epic are read only when one of its tasks waits on
-// dependencies, since only a build that waits on a dependency reads them (awaitsDependencies).
+// decide reads the rows of epic in one read, and then the epic's stall mark, which conclude compares with each gap's last
+// turn. It returns the rows as read, whose epic the actions are carried out for, and the actions flow asks for on the
+// rows. The stranded tasks of the epic are read only when one of its tasks waits on dependencies, since only a build
+// that waits on a dependency reads them (awaitsDependencies).
 func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow) (store.EpicFlow, []Action, error) {
 	read, err := r.store.EpicFlow(ctx, epic)
 	if err != nil {
 		return store.EpicFlow{}, nil, fmt.Errorf("read epic %s: %w", epic, err)
 	}
 	rows := flowRows(read)
+	rows.Mark, err = r.store.StallMark(ctx, epic)
+	if err != nil {
+		return store.EpicFlow{}, nil, fmt.Errorf("read stall mark of epic %s: %w", epic, err)
+	}
 	labeled, err := r.checkRunSteps(ctx, epic, read.Runs)
 	if err != nil {
 		return store.EpicFlow{}, nil, err
@@ -533,6 +574,10 @@ func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow
 		if err != nil {
 			return store.EpicFlow{}, nil, fmt.Errorf("read stranded tasks of epic %s: %w", epic, err)
 		}
+		rows.Woken, err = r.store.TriggerIDs(ctx, epic, kinds.LostTriggerPrefix)
+		if err != nil {
+			return store.EpicFlow{}, nil, fmt.Errorf("read the lost-dependency triggers of epic %s: %w", epic, err)
+		}
 	}
 	if r.reviewers != nil {
 		rows.Reviewers = r.reviewers.Epic(read.Epic)
@@ -541,10 +586,11 @@ func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow
 }
 
 // awaitsDependencies reports whether one of tasks is open, has not started and depends on other tasks. A build of such
-// a task waits on them, and reads the stranded tasks of its epic (kinds.Rows.Stranded).
+// a task waits on them, and reads the stranded tasks of its epic (kinds.Rows.Stranded) and the lost-dependency triggers
+// it holds (kinds.Rows.Woken).
 func awaitsDependencies(tasks []store.EpicTask) bool {
 	return slices.ContainsFunc(tasks, func(task store.EpicTask) bool {
-		return task.Status == taskOpen && task.Build.Stage == "" && len(task.DependsOn) > 0
+		return task.Status == taskOpen && task.Build.Stage == "" && task.Build.Attempt == 0 && len(task.DependsOn) > 0
 	})
 }
 
@@ -591,15 +637,8 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 		}
 	case ActRound, ActPark, ActParkNode, ActRebuild:
 		err = r.moveRun(ctx, epic.ID, act, at)
-	case ActGapTask:
-		cause := store.ClimbCause(act.Reason, false)
-		move := store.RungMove{MovedBy: store.MovedByDependency, Cause: cause, To: store.GapRung}
-		err = r.store.ClimbTask(
-			ctx, epic.ID, act.Task, act.Build, store.ClimbedBuild(act.Build, store.GapRung, cause), move, nil, nil, at,
-		)
-		if errors.Is(err, store.ErrTaskMoved) {
-			err = nil
-		}
+	case ActWake:
+		err = r.store.StartNodes(ctx, epic.ID, nil, act.Trigger, at)
 	case ActParkEpic:
 		err = r.store.ParkEpicWaking(ctx, epic.ID, act.Reason, *act.Trigger, at)
 	case ActRecapture:

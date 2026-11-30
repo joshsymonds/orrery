@@ -26,7 +26,9 @@ import (
 
 // fakePanes is a PaneQuestions over the panes in panes, by id. A pane it does not hold is one tmux lists no pane with.
 // DeclinePane returns declineErr. The manager calls PaneSeen on its own goroutine, so the calls are locked.
+// fakePanes serves the panes of one host, host, by pane id: a call that names another host finds no pane.
 type fakePanes struct {
+	host       string
 	panes      map[string]PaneQuestion
 	declineErr error
 	mu         sync.Mutex
@@ -36,20 +38,20 @@ type fakePanes struct {
 
 // paneSeen is one PaneSeen call a fakePanes received.
 type paneSeen struct {
-	pane string
-	seen time.Time
+	host, pane string
+	seen       time.Time
 }
 
 // paneDecline is one DeclinePane call a fakePanes received.
 type paneDecline struct {
-	pane, questionHash string
+	host, pane, questionHash string
 }
 
 // DeclinePane records the call and returns declineErr.
-func (f *fakePanes) DeclinePane(_ context.Context, pane, questionHash string) error {
+func (f *fakePanes) DeclinePane(_ context.Context, host, pane, questionHash string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.declines = append(f.declines, paneDecline{pane: pane, questionHash: questionHash})
+	f.declines = append(f.declines, paneDecline{host: host, pane: pane, questionHash: questionHash})
 	return f.declineErr
 }
 
@@ -60,18 +62,18 @@ func (f *fakePanes) declineCalls() []paneDecline {
 	return slices.Clone(f.declines)
 }
 
-func (f *fakePanes) PaneQuestion(_ context.Context, pane string) (PaneQuestion, error) {
+func (f *fakePanes) PaneQuestion(_ context.Context, host, pane string) (PaneQuestion, error) {
 	question, ok := f.panes[pane]
-	if !ok {
-		return PaneQuestion{}, fmt.Errorf("pane %s: %w", pane, ErrNoPane)
+	if !ok || host != f.host {
+		return PaneQuestion{}, fmt.Errorf("pane %s on %q: %w", pane, host, ErrNoPane)
 	}
 	return question, nil
 }
 
-func (f *fakePanes) PaneSeen(_ context.Context, pane string, seen time.Time) {
+func (f *fakePanes) PaneSeen(_ context.Context, host, pane string, seen time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.seens = append(f.seens, paneSeen{pane: pane, seen: seen})
+	f.seens = append(f.seens, paneSeen{host: host, pane: pane, seen: seen})
 }
 
 // seenCalls returns a copy of the PaneSeen calls received so far.
@@ -197,12 +199,13 @@ func markKeys(marks []store.PutOffMark) []string {
 	return keys
 }
 
-// addressedMark returns the kind, session and question of the mark req addresses.
-func addressedMark(req PutOffRequest) (kind, session, question string) {
+// addressedMark returns the kind, host, session and question of the mark req addresses, on a manager with no host name
+// of its own, so a pane with no host is on the empty host.
+func addressedMark(req PutOffRequest) (kind, host, session, question string) {
 	if req.Kind == store.PutOffPane {
-		return req.Kind, req.ID, store.PaneQuestionKey(req.QuestionHash, req.Changed)
+		return req.Kind, req.Host, req.ID, store.PaneQuestionKey(req.QuestionHash, req.Changed)
 	}
-	return req.Kind, req.ID, req.RequestID
+	return req.Kind, "", req.ID, req.RequestID
 }
 
 // wantRefused fails t unless err is refused as want and its message names text.
@@ -282,6 +285,53 @@ func TestNotNowPaneStoresAndBringBackClears(t *testing.T) {
 	}
 	if marks := readMarks(t, path); len(marks) != 0 {
 		t.Fatalf("marks after BringBack = %+v, want none", marks)
+	}
+}
+
+// TestNotNowPaneOnAnotherHostIsMarkedAndSeenThere puts off the question of pane %7 on vermissian, from a controller
+// named ultraviolet. The question is read on vermissian, the mark is stored under vermissian, and the pane is reported
+// seen there. The same call with no host names the controller's own %7, which vermissian's panes do not hold, so it is
+// refused as no such pane and stores nothing.
+func TestNotNowPaneOnAnotherHostIsMarkedAndSeenThere(t *testing.T) {
+	t.Parallel()
+	s, path := openStore(t)
+	panes := &fakePanes{
+		host:  "vermissian",
+		panes: map[string]PaneQuestion{"%7": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}},
+	}
+	m := NewManager(Config{Now: fixedClock, PutOffs: s, Panes: panes, HostName: "ultraviolet"})
+	req := PutOffRequest{
+		Kind: store.PutOffPane, Host: "vermissian", ID: "%7", QuestionHash: "h-ask", Changed: 1_700_000_100,
+	}
+
+	if err := m.NotNow(t.Context(), req); err != nil {
+		t.Fatalf("NotNow: %v", err)
+	}
+	key := store.PaneQuestionKey("h-ask", 1_700_000_100)
+	want := []store.PutOffMark{
+		{Kind: store.PutOffPane, Host: "vermissian", Session: "%7", Question: key, At: fixedClock()},
+	}
+	if got := readMarks(t, path); !slices.EqualFunc(got, want, func(a, b store.PutOffMark) bool {
+		return a.Kind == b.Kind && a.Host == b.Host && a.Session == b.Session && a.Question == b.Question &&
+			a.At.Equal(b.At)
+	}) {
+		t.Fatalf("marks after NotNow = %+v, want %+v", got, want)
+	}
+	if got := panes.seenCalls(); len(got) != 1 || got[0].host != "vermissian" || got[0].pane != "%7" {
+		t.Fatalf("pane seen calls = %+v, want one for %%7 on vermissian", got)
+	}
+	if err := m.BringBack(t.Context(), req); err != nil {
+		t.Fatalf("BringBack: %v", err)
+	}
+	if marks := readMarks(t, path); len(marks) != 0 {
+		t.Fatalf("marks after BringBack = %+v, want none", marks)
+	}
+
+	unhosted := req
+	unhosted.Host = ""
+	wantRefused(t, "NotNow with no host", m.NotNow(t.Context(), unhosted), ErrNoPane, "ultraviolet")
+	if marks := readMarks(t, path); len(marks) != 0 {
+		t.Fatalf("marks after a refused NotNow = %+v, want none", marks)
 	}
 }
 
@@ -386,11 +436,11 @@ func TestNotNowRefusesUnlessTheQuestionIsOpen(t *testing.T) {
 
 		// A call that names no question has no mark to seed. Every other case seeds the mark it addresses, so the
 		// refused BringBack can be seen to leave it in place.
-		kind, session, question := addressedMark(tc.req)
+		kind, host, session, question := addressedMark(tc.req)
 		seeded := !tc.malformed
 		var wantMarks []string
 		if seeded {
-			if err := s.PutOffQuestion(ctx, kind, session, question, fixedClock()); err != nil {
+			if err := s.PutOffQuestion(ctx, kind, host, session, question, fixedClock()); err != nil {
 				t.Fatalf("%s: seed mark: %v", tc.name, err)
 			}
 			wantMarks = []string{markKey(kind, session, question)}
@@ -401,7 +451,7 @@ func TestNotNowRefusesUnlessTheQuestionIsOpen(t *testing.T) {
 			t.Fatalf("%s: marks after refused BringBack = %v, want %v", tc.name, got, wantMarks)
 		}
 		if seeded {
-			if err := s.BringBackQuestion(ctx, kind, session, question); err != nil {
+			if err := s.BringBackQuestion(ctx, kind, host, session, question); err != nil {
 				t.Fatalf("%s: clear seeded mark: %v", tc.name, err)
 			}
 		}

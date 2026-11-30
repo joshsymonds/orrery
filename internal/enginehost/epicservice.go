@@ -54,9 +54,9 @@ type EpicCommands interface {
 	AnswerEpic(
 		ctx context.Context, epic, id, text string, maker store.Maker, at time.Time,
 	) (store.EpicDecision, error)
-	AnswerQuestion(
-		ctx context.Context, epic, id, text string, question int64, choice string, maker store.Maker,
-		at time.Time,
+	AnswerQuestionWaiting(
+		ctx context.Context, epic, id, text string, question int64, choice string, times store.WaitTimes,
+		maker store.Maker, at time.Time,
 	) (store.EpicDecision, error)
 	OpenQuestions(ctx context.Context, epic string) ([]store.EpicQuestion, error)
 	Follows(ctx context.Context) ([]store.LabelFollow, error)
@@ -307,10 +307,6 @@ func (s *epicService) CreateEpic(
 	if err = applyProjectRelease(ctx, host, contract); err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, ".orrery/project.toml: "+err.Error())
 	}
-	warnings, err := contractLintWarnings(ctx, host, contract)
-	if err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
-	}
 	merged, err := epicReviewers(ctx, host, contract, getenv)
 	if err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
@@ -350,7 +346,7 @@ func (s *epicService) CreateEpic(
 	if err != nil {
 		return nil, epicStoreError(err)
 	}
-	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message, Warnings: warnings}), nil
+	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message}), nil
 }
 
 // acceptedContract returns the body of the accepted version of the contract id, with its base set to base, the
@@ -598,11 +594,13 @@ func (s *epicService) FollowEpics(
 }
 
 // AnswerEpic records the answer on the epic, once. It refuses an empty epic_id or id first, then a note that names a
-// choice or has no text, and an answer to a question that names no choice. An answer with no question is a note, and
-// it warns, when questions are open, naming them. An answer with a question is tied to it and to its choice, which
-// closes it; a question that is not Q<n> with a positive n is refused as unknown. The store then answers an unknown
-// epic, an unknown, replaced or closed question, a choice the question does not offer, other with blank text, or an id
-// recorded with other text or another choice, as the refusals say.
+// choice, a check, a max or has no text, and an answer to a question that names no choice. An answer with no question
+// is a note, and it warns, when questions are open, naming them. An answer with a question is tied to it and to its
+// choice, which closes it; a question that is not Q<n> with a positive n is refused as unknown. The check and the max
+// are Go durations for the wait the choice holds, and one that is not a positive duration is refused, naming its field.
+// The store then answers an unknown epic, an unknown, replaced or closed question, a choice the question does not offer,
+// other with blank text, an id recorded with other text or another choice, or times for a choice that holds no wait, as
+// the refusals say.
 func (s *epicService) AnswerEpic(
 	ctx context.Context,
 	req *connect.Request[v1.AnswerEpicRequest],
@@ -611,6 +609,10 @@ func (s *epicService) AnswerEpic(
 		return nil, err
 	}
 	if err := checkEpicAnswer(req.Msg); err != nil {
+		return nil, err
+	}
+	times, err := answerTimes(req.Msg)
+	if err != nil {
 		return nil, err
 	}
 	maker, err := s.controlMaker(ctx, req.Msg.GetEpicId(), req.Header())
@@ -624,8 +626,8 @@ func (s *epicService) AnswerEpic(
 	if !ok {
 		return nil, questionNotFound(req.Msg)
 	}
-	decision, err := s.epics.AnswerQuestion(
-		ctx, req.Msg.GetEpicId(), req.Msg.GetId(), req.Msg.GetText(), seq, req.Msg.GetChoice(), maker,
+	decision, err := s.epics.AnswerQuestionWaiting(
+		ctx, req.Msg.GetEpicId(), req.Msg.GetId(), req.Msg.GetText(), seq, req.Msg.GetChoice(), times, maker,
 		time.Now(),
 	)
 	if err != nil {
@@ -659,12 +661,14 @@ func (s *epicService) answerNote(
 // answerError maps an error from recording the answer req names to its Connect error: an unknown epic is NotFound on
 // epic_id, an id recorded with other text or another choice is AlreadyExists, an unknown question is NotFound on
 // question, a replaced, overtaken or closed question is FailedPrecondition, a choice the question does not offer is
-// InvalidArgument on choice, other with blank text is InvalidArgument on text, and any other error goes through
+// InvalidArgument on choice, other with blank text is InvalidArgument on text, a store refusal such as times for a
+// choice that holds no wait is FailedPrecondition with the refusal's text, and any other error goes through
 // epicStoreError. An overtaken question's message says the epic moved on without its answer and names the decision
 // that records why.
 func answerError(req *v1.AnswerEpicRequest, err error) error {
 	var replaced *store.QuestionReplacedError
 	var overtaken *store.QuestionOvertakenError
+	var refusal store.RefusalError
 	switch {
 	case errors.Is(err, store.ErrNoEpic):
 		return refuseEpic(connect.CodeNotFound, fmt.Sprintf("epic_id: no epic %s", req.GetEpicId()))
@@ -690,9 +694,38 @@ func answerError(req *v1.AnswerEpicRequest, err error) error {
 		))
 	case errors.Is(err, store.ErrOtherNeedsText):
 		return refuseEpic(connect.CodeInvalidArgument, "text: empty")
+	case errors.As(err, &refusal):
+		return refuseEpic(connect.CodeFailedPrecondition, refusal.Error())
 	default:
 		return epicStoreError(err)
 	}
+}
+
+// answerTimes returns the check and the max req names for the wait its choice holds, each read as a Go duration, and
+// zero for an empty one. A value that is not a positive Go duration is refused with InvalidArgument naming its field.
+func answerTimes(req *v1.AnswerEpicRequest) (store.WaitTimes, error) {
+	check, err := waitTimeOf("check", req.GetCheck())
+	if err != nil {
+		return store.WaitTimes{}, err
+	}
+	longest, err := waitTimeOf("max", req.GetMax())
+	if err != nil {
+		return store.WaitTimes{}, err
+	}
+	return store.WaitTimes{Check: check, Max: longest}, nil
+}
+
+// waitTimeOf returns the Go duration text gives, or zero when text is empty. It refuses text that is not a positive Go
+// duration with InvalidArgument on field.
+func waitTimeOf(field, text string) (time.Duration, error) {
+	if text == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(text)
+	if err != nil || d <= 0 {
+		return 0, refuseEpic(connect.CodeInvalidArgument, field+": not a positive Go duration")
+	}
+	return d, nil
 }
 
 // questionNotFound is the refusal of a question req names that its epic does not hold.
@@ -737,6 +770,10 @@ func checkEpicAnswer(req *v1.AnswerEpicRequest) error {
 		return refuseEpic(connect.CodeInvalidArgument, "text: empty")
 	case req.GetQuestion() != "" && req.GetChoice() == "":
 		return refuseEpic(connect.CodeInvalidArgument, "choice: empty")
+	case req.GetQuestion() == "" && req.GetCheck() != "":
+		return refuseEpic(connect.CodeInvalidArgument, "check: a note answers no question")
+	case req.GetQuestion() == "" && req.GetMax() != "":
+		return refuseEpic(connect.CodeInvalidArgument, "max: a note answers no question")
 	}
 	return nil
 }
@@ -1233,7 +1270,9 @@ func epicRowOf(
 		Created:     now,
 		Changed:     now,
 		Failures: epicMap(contract.GetFailures(), func(f *v1.EpicFailure) store.EpicFailure {
-			return store.EpicFailure{ID: f.GetId(), Text: f.GetText(), Rating: f.GetRating(), Response: f.GetResponse()}
+			return store.EpicFailure{
+				ID: f.GetId(), Text: f.GetText(), Rating: f.GetRating(), Verb: f.GetVerb(), Response: f.GetResponse(),
+			}
 		}),
 		Additions: epicMap(contract.GetAdditions(), func(a *v1.EpicAddition) store.EpicAddition {
 			return store.EpicAddition{Location: a.GetLocation(), What: a.GetWhat(), Why: a.GetWhy(), Cost: a.GetCost()}
@@ -1247,7 +1286,9 @@ func epicRowOf(
 		Gates:     epicMap(contract.GetGates(), epicGateOf),
 		DoneGates: contract.GetDoneGates(),
 		Premises: epicMap(contract.GetPremises(), func(p *v1.EpicPremise) store.EpicPremise {
-			return store.EpicPremise{ID: p.GetId(), Text: p.GetText(), IfWrong: p.GetIfWrong()}
+			return store.EpicPremise{
+				ID: p.GetId(), Text: p.GetText(), IfWrong: p.GetIfWrong(), Survives: optionalBool(p.Survives),
+			}
 		}),
 		Exclusions: contract.GetExclusions(),
 		Alternatives: epicMap(contract.GetAlternatives(), func(a *v1.EpicAlternative) store.EpicAlternative {
@@ -1282,10 +1323,10 @@ func epicGateOf(gate *v1.EpicGate) store.EpicGate {
 }
 
 // storedEpicMessage returns the StoredEpic message of row: its contract, summary, phase, times, decisions in order, its
-// merged reviewers in order, its steerer and whether it is heard, its paused state and pause source, its parked state with its turns, tasks and
-// questions in order, its branch state, its pinned workflow, its phase time, its seen mark, its report, its evidence
-// amendments in order and the epic its close named as its replacement, as stored, with no kind filter. It fails when a
-// task's messages fail.
+// merged reviewers in order, its steerer and whether it is heard, its paused state and pause source, its parked state
+// with its turns, tasks and questions in order, its branch state, its pinned workflow, its phase time, its seen mark,
+// its report, its release tag, its evidence amendments in order and the epic its close named as its replacement, as
+// stored, with no kind filter. It fails when a task's messages fail.
 func storedEpicMessage(row store.EpicRow) (*v1.StoredEpic, error) {
 	tasks, err := taskMessages(row.Tasks)
 	if err != nil {
@@ -1317,6 +1358,7 @@ func storedEpicMessage(row store.EpicRow) (*v1.StoredEpic, error) {
 		Report:       reportMessage(row.Report),
 		Amendments:   epicMap(row.Amendments, amendmentMessage),
 		SupersededBy: row.SupersededBy,
+		ReleaseTag:   row.ReleaseTag,
 	}, nil
 }
 
@@ -1509,8 +1551,8 @@ func planRows(flow store.EpicFlow, plan store.NodeRun) ([]int64, []int64) {
 }
 
 // evidenceRunIDs returns, for run's attempt, the id of the evidence run that decides each Requirement, in the contract's
-// order: the first run, or the rerun a store.EnvironmentExit started, as kinds.EvidenceRunID walks them. A Requirement
-// with no stored run at that attempt is left out.
+// order: the first run, or the rerun a loss at a restart or a store.EnvironmentExit started, as kinds.EvidenceRunID
+// walks them. A Requirement with no stored run at that attempt is left out.
 func evidenceRunIDs(flow store.EpicFlow, run store.NodeRun) []string {
 	var ids []string
 	for _, requirement := range flow.Epic.Requirements {
@@ -1555,7 +1597,7 @@ func contractMessage(row store.EpicRow) *v1.EpicContract {
 		Approved:   row.Approved,
 		Intent:     row.Intent,
 		Failures: epicMap(row.Failures, func(f store.EpicFailure) *v1.EpicFailure {
-			return &v1.EpicFailure{Id: f.ID, Text: f.Text, Rating: f.Rating, Response: f.Response}
+			return &v1.EpicFailure{Id: f.ID, Text: f.Text, Rating: f.Rating, Verb: f.Verb, Response: f.Response}
 		}),
 		Care: row.Care,
 		Additions: epicMap(row.Additions, func(a store.EpicAddition) *v1.EpicAddition {
@@ -1569,7 +1611,7 @@ func contractMessage(row store.EpicRow) *v1.EpicContract {
 		Gates:     epicMap(row.Gates, epicGateMessage),
 		DoneGates: row.DoneGates,
 		Premises: epicMap(row.Premises, func(p store.EpicPremise) *v1.EpicPremise {
-			return &v1.EpicPremise{Id: p.ID, Text: p.Text, IfWrong: p.IfWrong}
+			return &v1.EpicPremise{Id: p.ID, Text: p.Text, IfWrong: p.IfWrong, Survives: optionalBool(p.Survives)}
 		}),
 		Exclusions: row.Exclusions,
 		Approach:   row.Approach,
@@ -1805,9 +1847,9 @@ func epicGateMessage(gate store.EpicGate) *v1.EpicGate {
 	}
 }
 
-// questionMessage returns the EpicQuestion message of question: its id Q<seq>, its label, its declared choices, its
-// recommendation, which is unset when it recommends none, the questions it replaces and replaced, its answer, and its
-// escalation, which is zero and empty while it is not escalated.
+// questionMessage returns the EpicQuestion message of question: its id Q<seq>, its label, its declared choices, whether
+// it offers other, its recommendation, which is unset when it recommends none, the questions it replaces and replaced,
+// its answer, and its escalation, which is zero and empty while it is not escalated.
 func questionMessage(question store.EpicQuestion) *v1.EpicQuestion {
 	return &v1.EpicQuestion{
 		Id:                questionID(question.Seq),
@@ -1816,6 +1858,7 @@ func questionMessage(question store.EpicQuestion) *v1.EpicQuestion {
 		State:             question.State,
 		Label:             question.Label,
 		Choices:           epicMap(question.Choices, choiceMessage),
+		OffersOther:       question.OffersOther,
 		Recommendation:    recommendationMessage(question),
 		Replaces:          questionRef(question.Replaces),
 		ReplacedBy:        questionRef(question.ReplacedBy),
@@ -1869,8 +1912,8 @@ func unixOrZero(t time.Time) int64 {
 }
 
 // summaryMessage returns the EpicSummary message of row: its head fields, its phase time, its seen mark, its revision,
-// its steerer and whether it is heard, its paused and parked state and its open question count, with no sections. It fails when the open
-// question count is outside the range of int32.
+// its steerer and whether it is heard, its paused and parked state, its release tag and its open question count, with
+// no sections. It fails when the open question count is outside the range of int32.
 func summaryMessage(row store.EpicRow) (*v1.EpicSummary, error) {
 	if row.OpenQuestions < 0 || row.OpenQuestions > math.MaxInt32 {
 		return nil, fmt.Errorf("open questions %d of epic %s is outside the range of int32", row.OpenQuestions, row.ID)
@@ -1893,6 +1936,7 @@ func summaryMessage(row store.EpicRow) (*v1.EpicSummary, error) {
 		Parked:        row.Parked,
 		OpenQuestions: open,
 		Host:          row.Host,
+		ReleaseTag:    row.ReleaseTag,
 	}, nil
 }
 
@@ -1903,4 +1947,13 @@ func epicMap[S, T any](items []S, convert func(S) T) []T {
 		out = append(out, convert(item))
 	}
 	return out
+}
+
+// optionalBool returns a copy of flag, nil when flag is unset, so a row and the message it came from share no pointer.
+func optionalBool(flag *bool) *bool {
+	if flag == nil {
+		return nil
+	}
+	value := *flag
+	return &value
 }
