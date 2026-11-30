@@ -2215,17 +2215,19 @@ func (h *sessionHost) startWriter(ctx context.Context) {
 }
 
 // startDue resumes the due rows over st until stop, by the clock now, or time.Now when now is nil. It passes once when it
-// starts, then on each wake of the due relay (see dueWakeRelay) and at each due row's moment. Its steps are the host's
+// starts, then on each wake of the due relay (see dueWakeRelay) and at each due row's moment and each standing wait's next
+// check. A wait checked by a pass wakes the flow's interpreter for its epic (flowWakeRelay). Its steps are the host's
 // steps, which startSessions has re-adopted before it starts the pass.
 func (h *sessionHost) startDue(ctx context.Context, st *store.Store, now func() time.Time, logger *slog.Logger) {
 	if now == nil {
 		now = time.Now
 	}
 	due := enginehost.NewDuePass(enginehost.DuePassConfig{
-		Store:  st,
-		Steps:  h.steps,
-		Now:    now,
-		Logger: logger,
+		Store:   st,
+		Steps:   h.steps,
+		Now:     now,
+		Checked: h.flowWake.Wake,
+		Logger:  logger,
 	})
 	h.dueWake.set(due.Wake)
 	var dueCtx context.Context

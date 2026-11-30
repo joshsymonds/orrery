@@ -1753,8 +1753,19 @@ INSERT INTO planner_actions (
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?);
 
+-- name: InsertPlannerActionWait :exec
+INSERT INTO planner_action_waits (epic, turn, position, words, until, check_every, max_wait)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
 -- name: ListPendingPlannerActions :many
 SELECT * FROM planner_actions WHERE state = 'pending' ORDER BY epic, turn, position;
+
+-- name: ListPendingPlannerActionWaits :many
+SELECT planner_action_waits.* FROM planner_action_waits
+JOIN planner_actions ON planner_actions.epic = planner_action_waits.epic
+    AND planner_actions.turn = planner_action_waits.turn AND planner_actions.position = planner_action_waits.position
+WHERE planner_actions.state = 'pending'
+ORDER BY planner_action_waits.epic, planner_action_waits.turn, planner_action_waits.position;
 
 -- name: CountPendingEpicPlannerActions :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM planner_actions WHERE state = 'pending' AND epic = ?;
@@ -2619,3 +2630,18 @@ SELECT * FROM epic_waits WHERE epic = ? AND state = 'standing';
 
 -- name: ListStandingEpicWaits :many
 SELECT * FROM epic_waits WHERE state = 'standing' ORDER BY epic;
+
+-- name: MaxEpicWaitSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_waits WHERE epic = ?;
+
+-- name: InsertEpicWait :exec
+INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'standing');
+
+-- name: EndStandingEpicWait :exec
+UPDATE epic_waits SET state = 'ended', ended = sqlc.arg(ended), ended_by = sqlc.arg(ended_by)
+WHERE epic = sqlc.arg(epic) AND state = 'standing';
+
+-- name: CheckEpicWait :exec
+UPDATE epic_waits SET checks = sqlc.arg(checks), next_check = sqlc.arg(next_check)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';

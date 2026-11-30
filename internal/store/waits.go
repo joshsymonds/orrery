@@ -213,3 +213,265 @@ func waitOf(row sqlcgen.EpicWait) (Wait, error) {
 		DeadlineQuestion: row.DeadlineQuestion,
 	}, nil
 }
+
+// plannerWaitOf returns the spec a stored wait action holds, with its check and max read from seconds.
+func plannerWaitOf(row sqlcgen.PlannerActionWait) (WaitSpec, error) {
+	until, err := decodeList[WaitCondition](row.Until)
+	if err != nil {
+		return WaitSpec{}, fmt.Errorf("until of wait action %d of turn %d of epic %s: %w",
+			row.Position, row.Turn, row.Epic, err)
+	}
+	return WaitSpec{
+		For: row.Words, Until: until, Check: time.Duration(row.CheckEvery) * time.Second,
+		Max: time.Duration(row.MaxWait) * time.Second,
+	}, nil
+}
+
+// insertPlannerWait stores the spec of the wait action at position of turn of epic in the caller's write, as
+// planner_action_waits holds it.
+func insertPlannerWait(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, turn, position int64, spec WaitSpec,
+) error {
+	until, err := encodeList(spec.Until)
+	if err != nil {
+		return fmt.Errorf("until of wait action %d of turn %d of epic %s: %w", position, turn, epic, err)
+	}
+	if err = queries.InsertPlannerActionWait(ctx, sqlcgen.InsertPlannerActionWaitParams{
+		Epic: epic, Turn: turn, Position: position, Words: spec.For, Until: until,
+		CheckEvery: wholeSeconds(spec.Check), MaxWait: wholeSeconds(spec.Max),
+	}); err != nil {
+		return fmt.Errorf("insert wait action %d of turn %d of epic %s: %w", position, turn, epic, err)
+	}
+	return nil
+}
+
+// wholeSeconds returns d in whole seconds, rounded up, so that a positive duration stays positive in the seconds a row
+// holds.
+func wholeSeconds(d time.Duration) int64 {
+	return int64((d + time.Second - 1) / time.Second)
+}
+
+// takeWait stores action's wait in the caller's write, as CarryOutAction describes. The wait stands for its epic with
+// action's words and conditions, decided by action's decision, and starts at at, with its next check at start plus check
+// and its deadline at start plus max. A wait already standing is ended by this one in the same write, and this one keeps
+// that wait's start, so its deadline is that start plus its own max. The tell names the words, each condition, the next
+// check and the deadline, and that epic_retry wakes the planner at once. The epic's park and phase are not touched.
+//
+// A condition that names the acting epic, or an epic no store holds, is a RefusalError, and writes nothing.
+func takeWait(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
+	if err := refuseWaitConditions(ctx, queries, action); err != nil {
+		return err
+	}
+	start := at.Unix()
+	standing, found, err := standingWaitRow(ctx, queries, action.Epic)
+	if err != nil {
+		return err
+	}
+	if found {
+		start = standing.Start
+		err = endStandingWait(ctx, queries, action.Epic, actionDecisionID(action), at)
+		if err != nil {
+			return err
+		}
+	}
+	highest, err := queries.MaxEpicWaitSeq(ctx, action.Epic)
+	if err != nil {
+		return fmt.Errorf("read waits of epic %s: %w", action.Epic, err)
+	}
+	until, err := encodeList(action.Wait.Until)
+	if err != nil {
+		return fmt.Errorf("until of wait of action %s of epic %s: %w", actionDecisionID(action), action.Epic, err)
+	}
+	check, maxWait := wholeSeconds(action.Wait.Check), wholeSeconds(action.Wait.Max)
+	next, deadline := start+check, start+maxWait
+	if err = queries.InsertEpicWait(ctx, sqlcgen.InsertEpicWaitParams{
+		Epic: action.Epic, Seq: highest + 1, Words: action.Wait.For, Until: until, Decision: actionDecisionID(action),
+		Start: start, CheckEvery: check, MaxWait: maxWait, NextCheck: next, Deadline: deadline,
+	}); err != nil {
+		return fmt.Errorf("insert wait %d of epic %s: %w", highest+1, action.Epic, err)
+	}
+	return insertTell(ctx, queries, action.Epic, waitTell(action.Wait.For, action.Wait.Until, next, deadline), at)
+}
+
+// refuseWaitConditions returns the RefusalError of the first condition of action's wait that names the epic action acts
+// on, or an epic that no store holds. A condition that names no epic is not checked here.
+func refuseWaitConditions(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction) error {
+	for i, condition := range action.Wait.Until {
+		if condition.Epic == "" {
+			continue
+		}
+		if condition.Epic == action.Epic {
+			return RefusalError(fmt.Sprintf(
+				"until[%d] names epic %s, the epic this wait holds; a wait cannot hold its epic on its own",
+				i, condition.Epic))
+		}
+		_, err := epicHead(ctx, queries, condition.Epic)
+		if errors.Is(err, ErrNoEpic) {
+			return RefusalError(fmt.Sprintf("until[%d] names epic %s, which does not exist", i, condition.Epic))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// standingWaitRow returns the stored standing wait of epic in the caller's write, and false when it holds none.
+func standingWaitRow(
+	ctx context.Context, queries *sqlcgen.Queries, epic string,
+) (sqlcgen.EpicWait, bool, error) {
+	row, err := queries.GetStandingEpicWait(ctx, epic)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlcgen.EpicWait{}, false, nil
+	}
+	if err != nil {
+		return sqlcgen.EpicWait{}, false, fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
+	}
+	return row, true, nil
+}
+
+// endStandingWait ends the standing wait of epic in the caller's write, if it holds one, at at. ended_by names what ended
+// it: the decision of the action that ended it, or ActionClose for an epic close. An epic with none is left as it is.
+func endStandingWait(ctx context.Context, queries *sqlcgen.Queries, epic, endedBy string, at time.Time) error {
+	if err := queries.EndStandingEpicWait(ctx, sqlcgen.EndStandingEpicWaitParams{
+		Ended: at.Unix(), EndedBy: endedBy, Epic: epic,
+	}); err != nil {
+		return fmt.Errorf("end the standing wait of epic %s: %w", epic, err)
+	}
+	return nil
+}
+
+// endWaitOfAction ends the standing wait of action's epic in the caller's write, as a taken action other than a wait
+// does: the decision of action is what ended it. A wait is left as it is, since takeWait replaces a standing wait with its
+// own.
+func endWaitOfAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
+	if action.Kind == ActionWait {
+		return nil
+	}
+	return endStandingWait(ctx, queries, action.Epic, actionDecisionID(action), at)
+}
+
+// waitTell is the tell a stored wait adds: the words it waits for, its conditions when it has any, the next check and the
+// deadline, and that epic_retry wakes the planner at once.
+func waitTell(words string, until []WaitCondition, next, deadline int64) string {
+	text := fmt.Sprintf("Waiting for %q.", words)
+	if len(until) > 0 {
+		texts := make([]string, 0, len(until))
+		for _, condition := range until {
+			texts = append(texts, conditionText(condition))
+		}
+		text += " Conditions: " + strings.Join(texts, "; ") + "."
+	}
+	return text + fmt.Sprintf(" Next check %s, deadline %s. epic_retry wakes the planner at once.",
+		clockOf(next), clockOf(deadline))
+}
+
+// conditionText names one condition of a wait: the epic it holds the wait for, or the ref of its repository with what
+// its shape checks, contains or a path, and text in the path.
+func conditionText(condition WaitCondition) string {
+	if condition.Epic != "" {
+		return "epic " + condition.Epic
+	}
+	ref := fmt.Sprintf("ref %s of %s", condition.Ref, condition.Repository)
+	switch {
+	case condition.Contains != "":
+		return fmt.Sprintf("%s contains %q", ref, condition.Contains)
+	case condition.Text != "":
+		return fmt.Sprintf("%s, path %s, text %q", ref, condition.Path, condition.Text)
+	default:
+		return fmt.Sprintf("%s, path %s", ref, condition.Path)
+	}
+}
+
+// clockOf formats the unix second as the UTC time a tell names.
+func clockOf(second int64) string {
+	return time.Unix(second, 0).UTC().Format(time.RFC3339)
+}
+
+// waitCheckLabel starts the id of the trigger a wait check adds: wait-check:<seq>:<n>.
+const waitCheckLabel = "wait-check"
+
+// CheckWait runs the check of the standing wait seq of epic at at, in one write. A wait that is not standing, or that is
+// not seq, is not checked and writes nothing, so it returns false. A check counts one more check, and moves the next check
+// to the stored next check plus one interval, or to at plus one interval when that first would not be after at, so a check
+// due in the past fires once. It adds the pending trigger wait-check:<seq>:<n>, with n the checks the wait had plus one,
+// whose cause is waitCheckCause. It returns the next check it moved the wait to, and true when it checked.
+func (s *Store) CheckWait(ctx context.Context, epic string, seq int64, at time.Time) (time.Time, bool, error) {
+	var next time.Time
+	var checked bool
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var err error
+		next, checked, err = checkStandingWait(ctx, queries, epic, seq, at)
+		return err
+	})
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return next, checked, nil
+}
+
+// checkStandingWait runs CheckWait in the caller's write.
+func checkStandingWait(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64, at time.Time,
+) (time.Time, bool, error) {
+	row, found, err := standingWaitRow(ctx, queries, epic)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if !found || row.Seq != seq {
+		return time.Time{}, false, nil
+	}
+	checks := row.Checks + 1
+	next := row.NextCheck + row.CheckEvery
+	if next <= at.Unix() {
+		next = at.Unix() + row.CheckEvery
+	}
+	if err = queries.CheckEpicWait(ctx, sqlcgen.CheckEpicWaitParams{
+		Checks: checks, NextCheck: next, Epic: epic, Seq: seq,
+	}); err != nil {
+		return time.Time{}, false, fmt.Errorf("check wait %d of epic %s: %w", seq, epic, err)
+	}
+	cause, err := waitCheckCause(row, checks, at)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	id := fmt.Sprintf("%s:%d:%d", waitCheckLabel, seq, checks)
+	err = insertTrigger(ctx, queries, epic, id, cause, at)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return time.Unix(next, 0), true, nil
+}
+
+// waitCheckCause is the cause of check number checks of the wait row holds, checked at at. It names what the wait is for,
+// each condition with the reading it last showed (seen, in the order of until) or that it is not read yet, what changed
+// since the last check, and the time left to the deadline, or that the deadline has passed.
+func waitCheckCause(row sqlcgen.EpicWait, checks int64, at time.Time) (string, error) {
+	wait, err := waitOf(row)
+	if err != nil {
+		return "", err
+	}
+	seen, err := decodeList[string](row.Seen)
+	if err != nil {
+		return "", fmt.Errorf("seen of wait %d of epic %s: %w", row.Seq, row.Epic, err)
+	}
+	text := fmt.Sprintf("Check %d of wait %d, for %q.", checks, row.Seq, wait.For)
+	if len(wait.Until) > 0 {
+		readings := make([]string, 0, len(wait.Until))
+		for i, condition := range wait.Until {
+			reading := "not read yet"
+			if i < len(seen) && seen[i] != "" {
+				reading = fmt.Sprintf("last read %q", seen[i])
+			}
+			readings = append(readings, conditionText(condition)+": "+reading)
+		}
+		text += " Conditions as last read: " + strings.Join(readings, "; ") + "."
+	}
+	text += " Changed since the last check: the conditions are read again when this check wakes the epic, and a reading" +
+		" that differs from the last read above is the change."
+	left := "the deadline has passed"
+	if remaining := row.Deadline - at.Unix(); remaining > 0 {
+		left = (time.Duration(remaining) * time.Second).String()
+	}
+	return text + " Time left to the deadline: " + left + ".", nil
+}
