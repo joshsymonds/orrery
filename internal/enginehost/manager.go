@@ -21,6 +21,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
@@ -160,6 +161,10 @@ type Store interface {
 // PutOffs stores the owner's put-off marks, which NotNow and BringBack set and clear, and it refuses both as unavailable
 // when nil. Panes reads the panes' questions and reports a pane seen to the notice router, which NotNow and BringBack of a
 // pane need, so it refuses a pane call as unavailable when nil.
+//
+// LossJudge decides what happens to a session whose process was lost with its host or its holder (see LossJudge). Nil
+// means a loss that needs a judgement tells the owner instead. HostLoad returns the latest load and memory of the host
+// it names, which a LossJudge is shown for a lost session.
 type Config struct {
 	Shell         string
 	Claude        string
@@ -190,6 +195,9 @@ type Config struct {
 	// timer, as time.AfterFunc does. A nil AfterFunc wraps time.AfterFunc. The idle deadline of each session is armed
 	// through it.
 	AfterFunc func(time.Duration, func()) (stop func() bool)
+
+	LossJudge LossJudge
+	HostLoad  func(ctx context.Context, host string) (node.Load, error)
 }
 
 // liveSession is one running session: its directory, its process, the done channel closed when its pump has finished,
@@ -367,6 +375,10 @@ type Manager struct {
 
 	// afterFunc arms the idle deadline timer of each session (Config.AfterFunc).
 	afterFunc func(time.Duration, func()) (stop func() bool)
+
+	// lossJudge is Config.LossJudge, and hostLoad is Config.HostLoad. Nothing reads them yet (see LossJudge).
+	lossJudge LossJudge
+	hostLoad  func(ctx context.Context, host string) (node.Load, error)
 }
 
 // NewManager returns a Manager for cfg.
@@ -392,6 +404,8 @@ func NewManager(cfg Config) *Manager {
 		writer:        cfg.Writer,
 		now:           cfg.Now,
 		afterFunc:     cfg.AfterFunc,
+		lossJudge:     cfg.LossJudge,
+		hostLoad:      cfg.HostLoad,
 		notifier:      cfg.Notifier,
 		store:         cfg.Store,
 		logger:        cfg.Logger,
