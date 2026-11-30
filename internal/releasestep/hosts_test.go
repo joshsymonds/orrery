@@ -4,193 +4,171 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
+	"connectrpc.com/connect"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// orreryNode is the unit a hosts step checks on each host.
-const orreryNode = "orrery-node"
+// fixturePackage is the package the fixture's hosts install, as a project file names one, and fixtureNix are the nix
+// files it is built with.
+const fixturePackage = "./cmd/app"
 
-// twoHostsFile is a hosts file that lists alpha and beta, which the controller reaches at alpha.example and
-// beta.example.
-const twoHostsFile = `name = "controller"
-
-[[hosts]]
-name = "alpha"
-address = "alpha.example:7443"
-
-[[hosts]]
-name = "beta"
-address = "beta.example:7443"
-`
-
-// fleetHost is a host of the test fleet: whether it is down, and the units, links and files its commands read.
-type fleetHost struct {
-	down  bool
-	units map[string]unit
-	links map[string]string
-	files map[string]string
+func fixtureNix() []string {
+	return []string{"flake.nix", "flake.lock"}
 }
 
-// runBuild makes the host's orrery node unit an active unit whose main process, pid, runs the build of commit.
-func (h *fleetHost) runBuild(pid int, commit string) {
-	store := "/nix/store/" + commit[:8] + "-orrery-0.0.0"
-	h.units[orreryNode] = unit{state: "active", pid: pid}
-	h.links[fmt.Sprintf("/proc/%d/exe", pid)] = store + "/bin/" + orreryNode
-	h.files[store+"/"+BuildCommitFile] = commit + "\n"
+// fixtureRun is the install argv the fixture's hosts queue, with {host} where each host's name goes.
+func fixtureRun() []string {
+	return []string{"install-orrery", "--host", "{host}"}
 }
 
-// fleet is the machine a hosts step runs on in a test. The controller's own files and links are the embedded fake
-// machine's. Its commands are answered here, and ssh reaches each of the fleet's hosts by its target. A nixos-rebuild
-// that names a host with --target-host leaves that host's orrery node unit running the fleet's build. Every command the
-// fleet is asked to run is recorded in the fake machine's calls.
-type fleet struct {
-	*fakeMachine
-	hosts map[string]*fleetHost
-	// build is the commit a nixos-rebuild leaves the host it switches running.
-	build string
+// fixtureFiles are the files of the fixture's first build: a Go module whose package fixturePackage imports
+// internal/lib, the nix files, and internal/other, which no build of the package reads.
+func fixtureFiles() [][2]string {
+	return [][2]string{
+		{"go.mod", "module example.test/fixture\n\ngo 1.21\n"},
+		{"go.sum", ""},
+		{"cmd/app/main.go", "package main\n\nimport \"example.test/fixture/internal/lib\"\n\n" +
+			"func main() { lib.Hello() }\n"},
+		{"internal/lib/lib.go", "package lib\n\n// Hello is called by the package.\nfunc Hello() {}\n"},
+		{"internal/other/other.go", "package other\n"},
+		{"flake.nix", "{}\n"},
+		{"flake.lock", "{}\n"},
+	}
 }
 
-// newFleet returns a fleet with no host.
-func newFleet(t *testing.T) *fleet {
+// libChanged is the text of internal/lib/lib.go after a change to a file the package is built from.
+const libChanged = "package lib\n\n// Hello changed.\nfunc Hello() {}\n"
+
+// otherChanged is the text of internal/other/other.go after a change to a file no build of the package reads.
+const otherChanged = "package other\n\n// Changed.\n"
+
+// hostsRepo returns a world whose repository holds the fixture's files in commits on main, and the commit that holds
+// them all, the build a host runs before any change.
+func hostsRepo(t *testing.T) (*world, string) {
 	t.Helper()
-	return &fleet{fakeMachine: newFakeMachine(t), hosts: map[string]*fleetHost{}}
+	w := newWorld(t)
+	var build string
+	for _, file := range fixtureFiles() {
+		build = commitFile(t, w.repo, file[0], file[1])
+	}
+	return w, build
 }
 
-// addHost adds a host reached at target. It is down, or runs its orrery node unit from a build of commit.
-func (f *fleet) addHost(target string, down bool, commit string) {
-	h := &fleetHost{down: down, units: map[string]unit{}, links: map[string]string{}, files: map[string]string{}}
-	f.hosts[target] = h
-	h.runBuild(100+len(f.hosts), commit)
+// candidateWorktree checks commit out detached in a worktree of w's repository, and returns the worktree's directory:
+// the directory the step runs in, as orreryd runs it at the candidate.
+func candidateWorktree(t *testing.T, w *world, commit string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "candidate")
+	gitIn(t, w.repo, "worktree", "add", "-q", "--detach", dir, commit)
+	return dir
 }
 
-// Run answers a command: ssh runs its words on a host, and nixos-rebuild switches the host its --target-host names.
-// Anything else fails.
-func (f *fleet) Run(_ context.Context, dir string, argv []string, stdout, _ io.Writer) error {
+// danglingCommit writes a commit object whose tree the repository does not hold, which git names but cannot read the
+// difference of, and returns its id.
+func danglingCommit(t *testing.T, repo string) string {
+	t.Helper()
+	text := "tree " + strings.Repeat("1", 40) + "\nauthor Test <test@example.invalid> 0 +0000\n" +
+		"committer Test <test@example.invalid> 0 +0000\n\ndangling\n"
+	dir := t.TempDir()
+	writeFile(t, dir, "commit", text)
+	return gitIn(t, repo, "hash-object", "-t", "commit", "-w", filepath.Join(dir, "commit"))
+}
+
+// fakeHosts is the controller's Hosts client in a test. List answers the records it holds, one for each host the
+// controller lists. QueueUpdate adds an UpdateOrrery to its host's record, as the controller's inbox does: it answers
+// the item the record already holds for the target, or queues one with the next id. Each call is recorded.
+type fakeHosts struct {
+	mu      sync.Mutex
+	records []*fleetv1.HostRecord
+	calls   []*fleetv1.HostsQueueUpdateRequest
+	nextID  int
+}
+
+// newFakeHosts returns a client that lists records.
+func newFakeHosts(records ...*fleetv1.HostRecord) *fakeHosts {
+	return &fakeHosts{records: records}
+}
+
+// hostRecord returns the record of a host that reports version and build, and holds the updates given.
+func hostRecord(name string, version uint32, build string, updates ...*fleetv1.QueuedUpdate) *fleetv1.HostRecord {
+	return &fleetv1.HostRecord{Name: name, Build: build, Protocol: version, Updates: updates}
+}
+
+// List answers the host records.
+func (f *fakeHosts) List(
+	_ context.Context,
+	_ *connect.Request[fleetv1.HostsListRequest],
+) (*connect.Response[fleetv1.HostsListResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, call{dir: dir, argv: slices.Clone(argv)})
-	switch argv[0] {
-	case "ssh":
-		return f.ssh(argv, stdout)
-	case "nixos-rebuild":
-		h := f.hosts[flagValue(argv, "--target-host")]
-		if h == nil || h.down {
-			return errFake
-		}
-		h.runBuild(h.units[orreryNode].pid, f.build)
-		return nil
-	}
-	return fmt.Errorf("the fleet runs no %q", strings.Join(argv, " "))
+	return connect.NewResponse(&fleetv1.HostsListResponse{Hosts: f.records}), nil
 }
 
-// ssh answers an ssh argv, which is ssh, four option words, the target and the words to run there. A host that is down
-// fails. The probe, true, succeeds; systemctl, readlink and cat answer from the host's units, links and files.
-func (f *fleet) ssh(argv []string, stdout io.Writer) error {
-	const targetAt = 5
-	h := f.hosts[argv[targetAt]]
-	if h == nil || h.down {
-		return errFake
+// QueueUpdate queues an UpdateOrrery in the record of the host the request names, or answers the item that record
+// already holds for the request's target. A host no record names is refused.
+func (f *fakeHosts) QueueUpdate(
+	_ context.Context,
+	req *connect.Request[fleetv1.HostsQueueUpdateRequest],
+) (*connect.Response[fleetv1.HostsQueueUpdateResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, req.Msg)
+	record := f.record(req.Msg.GetHost())
+	if record == nil {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no host %s", req.Msg.GetHost()))
 	}
-	var words []string
-	for _, word := range argv[targetAt+1:] {
-		words = append(words, strings.Trim(word, "'"))
-	}
-	switch {
-	case slices.Equal(words, []string{"true"}):
-		return nil
-	case words[0] == "systemctl":
-		u := h.units[words[len(words)-1]]
-		fmt.Fprintf(stdout, "MainPID=%d\nActiveState=%s\n", u.pid, u.state)
-		return nil
-	case words[0] == "readlink":
-		link, found := h.links[words[1]]
-		if !found {
-			return fmt.Errorf("readlink %s: %w", words[1], fs.ErrNotExist)
+	for _, update := range record.GetUpdates() {
+		if update.GetTargetBuild() == req.Msg.GetTargetBuild() {
+			return connect.NewResponse(&fleetv1.HostsQueueUpdateResponse{Id: update.GetId(), Queued: false}), nil
 		}
-		fmt.Fprintln(stdout, link)
-		return nil
-	case words[0] == "cat":
-		text, found := h.files[words[1]]
-		if !found {
-			return fmt.Errorf("read %s: %w", words[1], fs.ErrNotExist)
-		}
-		fmt.Fprint(stdout, text)
-		return nil
 	}
-	return fmt.Errorf("the fleet runs no %q on %s", strings.Join(words, " "), argv[targetAt])
+	f.nextID++
+	id := strconv.Itoa(f.nextID)
+	record.Updates = append(record.Updates, &fleetv1.QueuedUpdate{Id: id, TargetBuild: req.Msg.GetTargetBuild()})
+	return connect.NewResponse(&fleetv1.HostsQueueUpdateResponse{Id: id, Queued: true}), nil
 }
 
-// commands returns the commands the fleet was asked to run, in order.
-func (f *fleet) commands() []call {
+// record returns the record of the host named name, or nil when no record names it. The caller holds f.mu.
+func (f *fakeHosts) record(name string) *fleetv1.HostRecord {
+	for _, record := range f.records {
+		if record.GetName() == name {
+			return record
+		}
+	}
+	return nil
+}
+
+// queued returns the QueueUpdate requests the client was sent, in order.
+func (f *fakeHosts) queued() []*fleetv1.HostsQueueUpdateRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.calls)
 }
 
-// rebuilt returns the --target-host of each nixos-rebuild the fleet ran, in order.
-func (f *fleet) rebuilt() []string {
-	var targets []string
-	for _, c := range f.commands() {
-		if c.argv[0] == "nixos-rebuild" {
-			targets = append(targets, flagValue(c.argv, "--target-host"))
-		}
-	}
-	return targets
-}
-
-// ran reports whether the fleet was asked to run argv in dir.
-func (f *fleet) ran(dir string, argv []string) bool {
-	return slices.ContainsFunc(f.commands(), func(c call) bool {
-		return c.dir == dir && slices.Equal(c.argv, argv)
-	})
-}
-
-// flagValue returns the word after flag in argv, or "" when argv names no such flag.
-func flagValue(argv []string, flag string) string {
-	i := slices.Index(argv, flag)
-	if i < 0 || i+1 >= len(argv) {
-		return ""
-	}
-	return argv[i+1]
-}
-
-// writeHostsFile writes text as the hosts file under a fresh XDG_CONFIG_HOME, and returns that config directory.
-func writeHostsFile(t *testing.T, text string) string {
+// runHostsStep runs `release-step hosts` for candidate in dir, against the controller client hosts and the machine,
+// with the fixture's package, nix files and install argv. It returns the command's result.
+func runHostsStep(t *testing.T, dir string, machine machine, hosts *fakeHosts, candidate string) result {
 	t.Helper()
-	config := t.TempDir()
-	writeFile(t, config, "orrery/hosts.toml", text)
-	return config
-}
-
-// envWithConfig returns the environment that names config as XDG_CONFIG_HOME.
-func envWithConfig(config string) func(string) string {
-	return func(key string) string {
-		if key == "XDG_CONFIG_HOME" {
-			return config
-		}
-		return ""
-	}
-}
-
-// runHosts runs `release-step hosts` for candidate, with the hosts file under config, flake as the flake repository,
-// and the fleet as the machine. It returns the command's result.
-func runHosts(t *testing.T, w *world, f *fleet, config, candidate, flake string) result {
-	t.Helper()
-	params := hostsParams()
-	params.Flake = flake
+	params := Params{Package: fixturePackage, Nix: fixtureNix(), Run: fixtureRun()}
 	argv := Argv("orrery", KindHosts, params, candidate, "the change")
 	var stdout, stderr bytes.Buffer
 	s := &step{
 		git:     hostexec.NewLocal(),
-		machine: f,
-		repo:    w.repo,
-		getenv:  envWithConfig(config),
+		machine: machine,
+		repo:    dir,
+		hosts:   func() (fleetv1connect.HostsClient, error) { return hosts, nil },
 		stdout:  &stdout,
 		stderr:  &stderr,
 	}
@@ -198,129 +176,220 @@ func runHosts(t *testing.T, w *world, f *fleet, config, candidate, flake string)
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
-// hostsSwitchArgv is the argv the run of hostsParams switches the host named name, reached at target, with.
-func hostsSwitchArgv(name, target string) []string {
-	return []string{"nixos-rebuild", "switch", "--flake", ".#" + name, "--target-host", target, "--sudo"}
-}
-
-// TestHostsStepSwitchesEachHost: both hosts answer and run an older build, so the step runs the run argv in the
-// flake once for each host, with the host's name and target, and each host's orrery node unit then runs the
-// candidate's build.
-func TestHostsStepSwitchesEachHost(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	candidate := w.commit("candidate")
-	f := newFleet(t)
-	f.addHost("alpha.example", false, w.base)
-	f.addHost("beta.example", false, w.base)
-	f.build = candidate
-	flake := t.TempDir()
-	res := runHosts(t, w, f, writeHostsFile(t, twoHostsFile), candidate, flake)
-	wantCode(t, res, exitHeld)
-	if got, want := f.rebuilt(), []string{"alpha.example", "beta.example"}; !slices.Equal(got, want) {
-		t.Errorf("switched hosts = %q, want %q", got, want)
-	}
-	for _, host := range [][2]string{{"alpha", "alpha.example"}, {"beta", "beta.example"}} {
-		if want := hostsSwitchArgv(host[0], host[1]); !f.ran(flake, want) {
-			t.Errorf("no run of %q in %s", want, flake)
+// wantQueued fails the test unless the client was sent a QueueUpdate for each of hosts, in order, each for target with
+// the fixture's install argv and its own name.
+func wantQueued(t *testing.T, hosts *fakeHosts, target string, names ...string) {
+	t.Helper()
+	calls := hosts.queued()
+	got := make([]string, 0, len(calls))
+	for _, req := range calls {
+		got = append(got, req.GetHost())
+		want := []string{"install-orrery", "--host", req.GetHost()}
+		if req.GetTargetBuild() != target || !slices.Equal(req.GetArgv(), want) {
+			t.Errorf("QueueUpdate on %s = target %s argv %q, want target %s argv %q", req.GetHost(),
+				req.GetTargetBuild(), req.GetArgv(), target, want)
 		}
 	}
-	wantOut(t, "stdout", res.stdout, "host alpha: unit orrery-node is active", "host beta: unit orrery-node is active",
-		"which contains candidate "+candidate)
-}
-
-// TestHostsStepSkipsHostThatDoesNotAnswer: beta answers and is switched, while alpha does not answer. The step names
-// alpha as skipped, upgraded on the next release, and runs nothing on alpha.
-func TestHostsStepSkipsHostThatDoesNotAnswer(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	candidate := w.commit("candidate")
-	f := newFleet(t)
-	f.addHost("alpha.example", true, w.base)
-	f.addHost("beta.example", false, w.base)
-	f.build = candidate
-	flake := t.TempDir()
-	res := runHosts(t, w, f, writeHostsFile(t, twoHostsFile), candidate, flake)
-	wantCode(t, res, exitHeld)
-	wantOut(t, "stdout", res.stdout,
-		"host alpha did not answer: fake failure; skipped, upgraded on the next release",
-		"host beta: unit orrery-node is active")
-	if got, want := f.rebuilt(), []string{"beta.example"}; !slices.Equal(got, want) {
-		t.Errorf("switched hosts = %q, want %q", got, want)
-	}
-	if want := hostsSwitchArgv("beta", "beta.example"); !f.ran(flake, want) {
-		t.Errorf("no run of %q in %s", want, flake)
+	if !slices.Equal(got, names) {
+		t.Errorf("queued on hosts %q, want %q", got, names)
 	}
 }
 
-// TestHostsStepNoHostsFile: with no hosts file, or one that lists no host, the step holds with the fact that nothing is
-// switched, and runs no command, not even a probe.
+// wantNone fails the test unless the client was sent no QueueUpdate.
+func wantNone(t *testing.T, hosts *fakeHosts) {
+	t.Helper()
+	if got := hosts.queued(); len(got) != 0 {
+		t.Errorf("the step queued %d updates, want none", len(got))
+	}
+}
+
+// TestHostsStepNoHostsFile: a controller that lists no host holds the step with the fact that nothing is queued. The
+// step runs no command, not even the listing of the package, and queues nothing.
 func TestHostsStepNoHostsFile(t *testing.T) {
 	t.Parallel()
+	w, build := hostsRepo(t)
+	machine := newFakeMachine(t)
+	hosts := newFakeHosts()
+	res := runHostsStep(t, w.repo, machine, hosts, build)
+	wantCode(t, res, exitHeld)
+	wantOut(t, "stdout", res.stdout, factNoHosts)
+	if runs := machine.runs(); len(runs) != 0 {
+		t.Errorf("the step ran %v, want no command", runs)
+	}
+	wantNone(t, hosts)
+}
+
+// TestUpdateOrreryQueuedWhenPackageFileChanged: a host whose build differs from the candidate in a file the package is
+// built from needs the candidate, so the step queues it an UpdateOrrery in its inbox, with the install argv named for
+// it. The facts name each host as waiting on the item it queued. The file may be the package's own, one of the module's
+// packages it depends on, or a nix file the package reads.
+func TestUpdateOrreryQueuedWhenPackageFileChanged(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
-		name, text string
+		name, file, text string
 	}{
-		{name: "no hosts file"},
-		{name: "a hosts file that lists no host", text: "name = \"controller\"\n"},
+		{name: "a file of a dependency", file: "internal/lib/lib.go", text: libChanged},
+		{name: "a file of the package", file: "cmd/app/main.go", text: "package main\n\nfunc main() {}\n"},
+		{name: "a nix file", file: "flake.nix", text: "{ changed = true; }\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			w := newWorld(t)
-			candidate := w.commit("candidate")
-			f := newFleet(t)
-			f.addHost("alpha.example", false, w.base)
-			f.build = candidate
-			config := t.TempDir()
-			if c.text != "" {
-				writeFile(t, config, "orrery/hosts.toml", c.text)
-			}
-			res := runHosts(t, w, f, config, candidate, t.TempDir())
+			w, build := hostsRepo(t)
+			candidate := commitFile(t, w.repo, c.file, c.text)
+			hosts := newFakeHosts(
+				hostRecord("alpha", protocol.FleetProtocolVersion, build),
+				hostRecord("beta", protocol.FleetProtocolVersion, build),
+			)
+			res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
 			wantCode(t, res, exitHeld)
-			wantOut(t, "stdout", res.stdout, "no hosts.toml hosts: nothing to switch")
-			if cmds := f.commands(); len(cmds) != 0 {
-				t.Errorf("the step ran %v, want no command", cmds)
-			}
+			wantQueued(t, hosts, candidate, "alpha", "beta")
+			wantOut(t, "stdout", res.stdout,
+				"host alpha: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate,
+				"host beta: waiting on inbox item 2, an UpdateOrrery for candidate "+candidate)
 		})
 	}
 }
 
-// TestHostsStepHeldWhenEveryHostRunsCandidate: both hosts answer and already run a build that contains the
-// candidate, so the postcondition held before the step and nothing is switched.
-func TestHostsStepHeldWhenEveryHostRunsCandidate(t *testing.T) {
+// TestUpdateOrreryNoneWhenReleaseTouchesNoPackageFile: a release whose change touches no file the package is built from
+// queues nothing for a host on an older build with the same protocol, and the facts name each host as needing none.
+func TestUpdateOrreryNoneWhenReleaseTouchesNoPackageFile(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t)
-	candidate := w.commit("candidate")
-	later := w.commit("later")
-	f := newFleet(t)
-	f.addHost("alpha.example", false, later)
-	f.addHost("beta.example", false, later)
-	f.build = candidate
-	res := runHosts(t, w, f, writeHostsFile(t, twoHostsFile), candidate, t.TempDir())
+	w, build := hostsRepo(t)
+	candidate := commitFile(t, w.repo, "internal/other/other.go", otherChanged)
+	hosts := newFakeHosts(
+		hostRecord("alpha", protocol.FleetProtocolVersion, build),
+		hostRecord("beta", protocol.FleetProtocolVersion, build),
+	)
+	res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
 	wantCode(t, res, exitHeld)
-	wantOut(t, "stdout", res.stdout, "the postcondition held before the step, so nothing was done",
-		"which contains candidate "+candidate)
-	if got := f.rebuilt(); len(got) != 0 {
-		t.Errorf("switched hosts = %q, want none", got)
+	wantNone(t, hosts)
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: needs no update to candidate "+candidate,
+		"host beta: needs no update to candidate "+candidate)
+}
+
+// TestUpdateOrreryQueuedWhenProtocolDiffers: a host that reports a protocol other than the controller's needs the
+// candidate whatever its build, so each such host is queued, even when the release touches no file the package is built
+// from.
+func TestUpdateOrreryQueuedWhenProtocolDiffers(t *testing.T) {
+	t.Parallel()
+	w, build := hostsRepo(t)
+	candidate := commitFile(t, w.repo, "internal/other/other.go", otherChanged)
+	hosts := newFakeHosts(
+		hostRecord("alpha", protocol.FleetProtocolVersion+1, build),
+		hostRecord("beta", 0, build),
+	)
+	res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
+	wantCode(t, res, exitHeld)
+	wantQueued(t, hosts, candidate, "alpha", "beta")
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate,
+		"host beta: waiting on inbox item 2, an UpdateOrrery for candidate "+candidate)
+}
+
+// TestUpdateOrreryQueuedWhenDifferenceCannotBeComputed: a host whose build is empty, is not a commit the repository
+// holds, or is a commit whose difference from the candidate cannot be read, is queued, even when the release touches no
+// file the package is built from.
+func TestUpdateOrreryQueuedWhenDifferenceCannotBeComputed(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		build func(t *testing.T, repo string) string
+	}{
+		{name: "no build", build: func(*testing.T, string) string { return "" }},
+		{name: "a build git does not know", build: func(*testing.T, string) string {
+			return "1234567890abcdef1234567890abcdef12345678"
+		}},
+		{name: "a build whose tree the repository lacks", build: danglingCommit},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w, _ := hostsRepo(t)
+			build := c.build(t, w.repo)
+			candidate := commitFile(t, w.repo, "internal/other/other.go", otherChanged)
+			hosts := newFakeHosts(hostRecord("alpha", protocol.FleetProtocolVersion, build))
+			res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
+			wantCode(t, res, exitHeld)
+			wantQueued(t, hosts, candidate, "alpha")
+			wantOut(t, "stdout", res.stdout,
+				"host alpha: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate)
+		})
 	}
 }
 
-// TestHostsStepRefusesHostThatReadsAsOption: a host whose address starts its host part with a dash would be read as an
-// option of ssh, so the step fails before it reaches any host.
-func TestHostsStepRefusesHostThatReadsAsOption(t *testing.T) {
+// TestUpdateOrreryNoneForHostOnCandidate: a host whose build is the candidate needs nothing, and is named as on it,
+// while a host on an older build that the change reaches is queued in the same run.
+func TestUpdateOrreryNoneForHostOnCandidate(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t)
-	candidate := w.commit("candidate")
-	f := newFleet(t)
-	f.addHost("alpha.example", false, w.base)
-	f.build = candidate
-	text := "[[hosts]]\nname = \"alpha\"\naddress = \"-oProxyCommand=sh:7443\"\n"
-	res := runHosts(t, w, f, writeHostsFile(t, text), candidate, t.TempDir())
-	if res.code != exitFailed {
-		t.Fatalf("exit = %d, want %d\nstdout:\n%s\nstderr:\n%s", res.code, exitFailed, res.stdout, res.stderr)
+	w, build := hostsRepo(t)
+	candidate := commitFile(t, w.repo, "internal/lib/lib.go", libChanged)
+	hosts := newFakeHosts(
+		hostRecord("alpha", protocol.FleetProtocolVersion, candidate),
+		hostRecord("beta", protocol.FleetProtocolVersion, build),
+	)
+	res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
+	wantCode(t, res, exitHeld)
+	wantQueued(t, hosts, candidate, "beta")
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: on candidate "+candidate,
+		"host beta: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate)
+}
+
+// TestHostsStepHeldWhenEveryHostRunsCandidate: every host runs the candidate, so the postcondition held before the
+// step, which then does nothing and queues nothing.
+func TestHostsStepHeldWhenEveryHostRunsCandidate(t *testing.T) {
+	t.Parallel()
+	w, _ := hostsRepo(t)
+	candidate := commitFile(t, w.repo, "internal/lib/lib.go", libChanged)
+	hosts := newFakeHosts(
+		hostRecord("alpha", protocol.FleetProtocolVersion, candidate),
+		hostRecord("beta", protocol.FleetProtocolVersion, candidate),
+	)
+	res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
+	wantCode(t, res, exitHeld)
+	wantNone(t, hosts)
+	wantOut(t, "stdout", res.stdout, "the postcondition held before the step, so nothing was done",
+		"host alpha: on candidate "+candidate, "host beta: on candidate "+candidate)
+}
+
+// TestUpdateOrreryPostconditionNamesWaitingHosts: the step holds when every host needs no update or has one waiting in
+// its inbox. Its facts name each host on the candidate or needing none, and each host still waiting with its item's id.
+// A host that already holds an update for the candidate is not queued again.
+func TestUpdateOrreryPostconditionNamesWaitingHosts(t *testing.T) {
+	t.Parallel()
+	w, build := hostsRepo(t)
+	candidate := commitFile(t, w.repo, "internal/lib/lib.go", libChanged)
+	hosts := newFakeHosts(
+		hostRecord("alpha", protocol.FleetProtocolVersion, build),
+		hostRecord("delta", protocol.FleetProtocolVersion, build,
+			&fleetv1.QueuedUpdate{Id: "7", TargetBuild: candidate}),
+		hostRecord("beta", protocol.FleetProtocolVersion, candidate),
+		hostRecord("gamma", protocol.FleetProtocolVersion+1, build),
+	)
+	res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
+	wantCode(t, res, exitHeld)
+	wantQueued(t, hosts, candidate, "alpha", "gamma")
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate,
+		"host delta: waiting on inbox item 7, an UpdateOrrery for candidate "+candidate,
+		"host beta: on candidate "+candidate,
+		"host gamma: waiting on inbox item 2, an UpdateOrrery for candidate "+candidate)
+}
+
+// TestUpdateOrreryHostsStepRunsNoSSH: the hosts step reaches its hosts through orreryd and runs no ssh. Its source
+// names no path of this repository, such as a flake, a unit or a package, which the project file names instead.
+func TestUpdateOrreryHostsStepRunsNoSSH(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("hosts.go")
+	if err != nil {
+		t.Fatalf("read hosts.go: %v", err)
 	}
-	wantOut(t, "stderr", res.stderr, "starts with a dash")
-	if cmds := f.commands(); len(cmds) != 0 {
-		t.Errorf("the step ran %v, want no command", cmds)
+	for _, word := range []string{"ssh", "nix-config", "flake.nix", "flake.lock", "web-node-modules", "cmd/orrery",
+		"orrery-node"} {
+		if strings.Contains(string(src), word) {
+			t.Errorf("hosts.go holds %q", word)
+		}
 	}
 }

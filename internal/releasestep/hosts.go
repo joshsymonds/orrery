@@ -4,204 +4,204 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net"
-	"path/filepath"
+	"net/http"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/hosts"
+	"connectrpc.com/connect"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// The facts a hosts step names when the controller's hosts file lists no host, and when a host does not answer.
+// The facts a hosts step names: each host on the candidate or needing none, each host waiting on its inbox item, and
+// each host that needs an update and has none queued.
 const (
-	factNoHosts = "no hosts.toml hosts: nothing to switch"
-	factSkipped = "host %s did not answer: %v; skipped, upgraded on the next release"
+	factNoHosts     = "no hosts.toml hosts: nothing to switch"
+	factOnCandidate = "host %s: on candidate %s"
+	factNeedsNone   = "host %s: needs no update to candidate %s"
+	factWaiting     = "host %s: waiting on inbox item %s, an UpdateOrrery for candidate %s"
+	factNeedsUpdate = "host %s: needs an update to candidate %s and has none queued: %s"
 )
 
-// switchHosts is a hosts step. It switches each host the controller's hosts file lists to the candidate's build: it
-// runs its argv in the flake repository once for each host that answers, and checks that each unit of each answering
-// host runs a build whose commit contains the candidate.
-type switchHosts struct {
+// hostSlot is the placeholder the run argv holds where a host's name goes.
+const hostSlot = "{host}"
+
+// sessionBaseURL is the URL the Hosts client sends its calls to. Its transport dials the session socket for every
+// request, so the host name is never resolved.
+const sessionBaseURL = "http://orreryd"
+
+// updateHosts is a hosts step. It queues, in the inbox of each host the controller lists, an UpdateOrrery that installs
+// the candidate, for each host that needs one, and checks that each host runs the candidate or has it queued. It reads
+// the hosts and queues through the controller's Hosts service, and the package's files from the candidate's worktree.
+type updateHosts struct {
 	s         *step
 	candidate string
-	flake     string
-	units     []string
-	argv      []string
-	// answering are the hosts that answered the last check, which act switches.
-	answering []remoteHost
+	pkg       string
+	nix       []string
+	run       []string
+	hosts     fleetv1connect.HostsClient
+	// queue names the hosts that need an update to the candidate and have none queued, which act queues. check sets it.
+	queue []string
 }
 
-// remoteHost is a host of the hosts file as a hosts step reaches it: its name, and the target ssh and the switch name,
-// which is the host part of its address.
-type remoteHost struct {
-	name   string
-	target string
-}
-
-// check probes each host the hosts file lists. It holds when every host that answers runs, in each of its units, a
-// build whose commit contains the candidate. A host that does not answer is skipped and named in a fact. With no hosts
-// file, or a file that lists no host, it holds and nothing runs.
-func (h *switchHosts) check(ctx context.Context) (verdict, error) {
-	file, err := hosts.Load(h.s.getenv)
+// check reads each host the controller lists. It holds when every host needs no update to the candidate or has an
+// UpdateOrrery for it unsettled in its inbox. With no host listed it holds with factNoHosts, and reads no file.
+func (h *updateHosts) check(ctx context.Context) (verdict, error) {
+	list, err := h.hosts.List(ctx, connect.NewRequest(&fleetv1.HostsListRequest{}))
 	if err != nil {
 		return verdict{}, fmt.Errorf("list the controller's hosts: %w", err)
 	}
-	if len(file.Hosts) == 0 {
+	records := list.Msg.GetHosts()
+	if len(records) == 0 {
 		return verdict{held: true, facts: []string{factNoHosts}}, nil
 	}
-	h.answering = nil
-	var facts, whys []string
-	for _, entry := range file.Hosts {
-		hostFacts, hostWhys, probeErr := h.probeHost(ctx, entry)
-		if probeErr != nil {
-			return verdict{}, probeErr
-		}
-		facts = append(facts, hostFacts...)
-		whys = append(whys, hostWhys...)
-	}
-	if len(whys) > 0 {
-		return verdict{facts: facts, why: strings.Join(whys, "; ")}, nil
-	}
-	return verdict{held: true, facts: facts}, nil
-}
-
-// probeHost probes the host of the hosts file entry. A host that does not answer is skipped and named in a fact. One
-// that answers is recorded for act, and its units are checked.
-func (h *switchHosts) probeHost(ctx context.Context, entry hosts.Host) ([]string, []string, error) {
-	target, err := hostTarget(entry.Address)
+	files, err := h.packageFiles(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("host %s: %w", entry.Name, err)
+		return verdict{}, err
 	}
-	host := remoteHost{name: entry.Name, target: target}
-	if err = h.s.machine.Run(ctx, h.s.repo, append(sshArgv(target), "true"), io.Discard, h.s.stderr); err != nil {
-		return []string{fmt.Sprintf(factSkipped, host.name, err)}, nil, nil
-	}
-	h.answering = append(h.answering, host)
-	return h.checkHost(ctx, host)
-}
-
-// checkHost reads each unit of host over ssh. It returns a fact that names each unit, and a why for each unit that does
-// not meet the postcondition.
-func (h *switchHosts) checkHost(ctx context.Context, host remoteHost) ([]string, []string, error) {
+	h.queue = nil
 	var facts, whys []string
-	for _, unit := range h.units {
-		fact, why, err := h.checkUnit(ctx, host.target, unit)
-		if err != nil {
-			return nil, nil, fmt.Errorf("host %s: %w", host.name, err)
-		}
-		facts = append(facts, fmt.Sprintf("host %s: %s", host.name, fact))
+	for _, record := range records {
+		fact, why := h.checkHost(ctx, record, files)
+		facts = append(facts, fact)
 		if why != "" {
-			whys = append(whys, fmt.Sprintf("host %s: %s", host.name, why))
+			whys = append(whys, why)
 		}
 	}
-	return facts, whys, nil
+	return verdict{held: len(whys) == 0, facts: facts, why: strings.Join(whys, "; ")}, nil
 }
 
-// checkUnit reads unit on the host at target over ssh: its systemd properties, the exe of its main process, and the
-// commit file of that exe's build. It returns the fact that names them, and why the unit does not meet the
-// postcondition, or "" when it does. The commit is tested for containing the candidate as update's check tests it.
-func (h *switchHosts) checkUnit(ctx context.Context, target, unit string) (fact, why string, err error) {
-	out, err := h.remote(ctx, target, "systemctl", "--user", "show", "--property="+propActiveState,
-		"--property="+propMainPID, unit)
-	if err != nil {
-		return "", "", fmt.Errorf("read unit %s: %w", unit, err)
-	}
-	props := unitProperties(out)
-	state := props[propActiveState]
-	pid := mainPID(props[propMainPID])
-	if state != stateActive || pid <= 0 {
-		return fmt.Sprintf("unit %s is %s with main pid %s", unit, state, props[propMainPID]),
-			fmt.Sprintf("unit %s is not active with a main process", unit), nil
-	}
-	exe, err := h.remote(ctx, target, "readlink", fmt.Sprintf("/proc/%d/exe", pid))
-	if err != nil {
-		return fmt.Sprintf("unit %s is active, pid %d, exe unreadable: %v", unit, pid, err),
-			fmt.Sprintf("the exe of unit %s cannot be read", unit), nil
-	}
-	fact = fmt.Sprintf("unit %s is active, pid %d, exe %s", unit, pid, exe)
-	commit, why := h.buildCommit(ctx, target, exe)
-	if why != "" {
-		return fact, fmt.Sprintf("unit %s: %s", unit, why), nil
-	}
-	fact += ", built from " + commit
-	u := &update{s: h.s, candidate: h.candidate}
-	why, err = u.contains(ctx, commit)
-	if err != nil {
-		return "", "", err
-	}
-	if why != "" {
-		return fact, fmt.Sprintf("unit %s: %s", unit, why), nil
-	}
-	return fact + ", which contains candidate " + h.candidate, "", nil
-}
-
-// buildCommit reads, over ssh, the commit file of the build exe is in, two directories above it, and returns the
-// commit it holds, or why it holds none.
-func (h *switchHosts) buildCommit(ctx context.Context, target, exe string) (commit, why string) {
-	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), BuildCommitFile)
-	text, err := h.remote(ctx, target, "cat", path)
-	if err != nil {
-		return "", fmt.Sprintf("its build records no commit: %v", err)
-	}
-	if !commitPattern.MatchString(text) {
-		return "", fmt.Sprintf("%s holds %q, not a full commit id", path, text)
-	}
-	return text, ""
-}
-
-// remote runs words on the host at target over ssh, and returns what it prints, trimmed.
-func (h *switchHosts) remote(ctx context.Context, target string, words ...string) (string, error) {
-	var out bytes.Buffer
-	if err := h.s.machine.Run(ctx, h.s.repo, sshArgv(target, words...), &out, h.s.stderr); err != nil {
-		return "", fmt.Errorf("on %s: %w", target, err)
-	}
-	return strings.TrimSpace(out.String()), nil
-}
-
-// act runs the argv in the flake repository once for each host that answered the check, with {host} and {target}
-// replaced by the host's name and target. The command's output goes to stderr, and a run that fails stops the step.
-func (h *switchHosts) act(ctx context.Context) error {
-	for _, host := range h.answering {
-		argv := hostArgv(h.argv, host)
-		if err := h.s.machine.Run(ctx, h.flake, argv, h.s.stderr, h.s.stderr); err != nil {
-			return fmt.Errorf("switch host %s: %w", host.name, err)
+// checkHost returns the fact that names the host of record, and why the host needs an update that its inbox does not
+// hold, or "" when it needs none or has one waiting. A host that needs an update and has none is added to the queue.
+func (h *updateHosts) checkHost(
+	ctx context.Context,
+	record *fleetv1.HostRecord,
+	files map[string]bool,
+) (fact, why string) {
+	name := record.GetName()
+	need := h.needOf(ctx, record, files)
+	if need == "" {
+		if record.GetBuild() == h.candidate {
+			return fmt.Sprintf(factOnCandidate, name, h.candidate), ""
 		}
-		h.s.say(fmt.Sprintf("switched host %s: ran %s in %s", host.name, strings.Join(argv, " "), h.flake))
+		return fmt.Sprintf(factNeedsNone, name, h.candidate), ""
+	}
+	if id, waiting := queuedFor(record, h.candidate); waiting {
+		return fmt.Sprintf(factWaiting, name, id, h.candidate), ""
+	}
+	h.queue = append(h.queue, name)
+	return fmt.Sprintf(factNeedsUpdate, name, h.candidate, need),
+		fmt.Sprintf("host %s needs an update to candidate %s and has none queued: %s", name, h.candidate, need)
+}
+
+// needOf returns why the host of record needs an update to the candidate, or "" when it needs none. A host needs one
+// when it reports a protocol other than the controller's, when it reports no build or a build that is not a commit of
+// the repository, or when the difference from its build to the candidate changes a file the package is built from. A
+// difference that cannot be computed counts as a change.
+func (h *updateHosts) needOf(ctx context.Context, record *fleetv1.HostRecord, files map[string]bool) string {
+	if record.GetProtocol() != protocol.FleetProtocolVersion {
+		return fmt.Sprintf("it reports protocol %d, and the controller speaks %d", record.GetProtocol(),
+			protocol.FleetProtocolVersion)
+	}
+	build := record.GetBuild()
+	if build == "" {
+		return "it reports no build"
+	}
+	if !commitPattern.MatchString(build) {
+		return fmt.Sprintf("it reports build %q, which is not a full commit id", build)
+	}
+	held, err := h.s.hasCommit(ctx, h.s.repo, build)
+	if err != nil {
+		return fmt.Sprintf("its build %s cannot be read: %v", build, err)
+	}
+	if !held {
+		return fmt.Sprintf("its build %s is not a commit of the repository", build)
+	}
+	changed, err := h.s.gitOut(ctx, h.s.repo, "diff", "--name-only", build, h.candidate)
+	if err != nil {
+		return fmt.Sprintf("the difference from its build %s cannot be computed: %v", build, err)
+	}
+	for _, file := range strings.Split(changed, "\n") {
+		if files[file] {
+			return fmt.Sprintf("the difference from its build %s changes %s, a file the package is built from",
+				build, file)
+		}
+	}
+	return ""
+}
+
+// queuedFor returns the id of the unsettled UpdateOrrery of record for target, and true when there is one.
+func queuedFor(record *fleetv1.HostRecord, target string) (string, bool) {
+	for _, update := range record.GetUpdates() {
+		if update.GetTargetBuild() == target {
+			return update.GetId(), true
+		}
+	}
+	return "", false
+}
+
+// packageFiles returns the repository-relative files the package's build reads at the candidate: the files of the
+// package and of the main module's packages it depends on, as go list reports them, with the nix files.
+func (h *updateHosts) packageFiles(ctx context.Context) (map[string]bool, error) {
+	var listing bytes.Buffer
+	argv := []string{"go", "list", "-deps", "-json", h.pkg}
+	if err := h.s.machine.Run(ctx, h.s.repo, argv, &listing, h.s.stderr); err != nil {
+		return nil, fmt.Errorf("list the files of package %s: %w", h.pkg, err)
+	}
+	return packageFileSet(h.s.repo, listing.Bytes(), h.nix)
+}
+
+// act queues an UpdateOrrery that installs the candidate in the inbox of each host check named as needing one. The run
+// argv is the install argv of each, with {host} replaced by its name. QueueUpdate answers with the item a host already
+// has for the candidate, so a host is never queued twice for it.
+func (h *updateHosts) act(ctx context.Context) error {
+	for _, name := range h.queue {
+		req := &fleetv1.HostsQueueUpdateRequest{Host: name, TargetBuild: h.candidate, Argv: hostArgv(h.run, name)}
+		if _, err := h.hosts.QueueUpdate(ctx, connect.NewRequest(req)); err != nil {
+			return fmt.Errorf("queue an update on host %s: %w", name, err)
+		}
 	}
 	return nil
 }
 
-// hostArgv returns argv with {host} replaced by the host's name, and {target} by its target.
-func hostArgv(argv []string, host remoteHost) []string {
-	replacer := strings.NewReplacer("{host}", host.name, "{target}", host.target)
-	out := make([]string, 0, len(argv))
-	for _, word := range argv {
-		out = append(out, replacer.Replace(word))
+// hostArgv returns run with {host} replaced by the name of the host it installs on.
+func hostArgv(run []string, host string) []string {
+	out := make([]string, 0, len(run))
+	for _, word := range run {
+		out = append(out, strings.ReplaceAll(word, hostSlot, host))
 	}
 	return out
 }
 
-// sshArgv returns the argv that runs words on target over ssh, in batch mode with a ten second connect timeout, so a
-// host that does not answer is skipped without a long wait or a prompt. Each word is quoted for the remote shell, so a
-// word the host named, such as an exe path, reaches its command as it is.
-func sshArgv(target string, words ...string) []string {
-	argv := make([]string, 0, 6+len(words))
-	argv = append(argv, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target)
-	for _, word := range words {
-		argv = append(argv, "'"+strings.ReplaceAll(word, "'", `'\''`)+"'")
+// hostsDialer returns the dial a hosts step makes for its Hosts client when it runs. The client reaches the Hosts service
+// on orreryd's session socket, the socket the orrery CLI's engine calls reach. The daemon socket is the one
+// protocol.SocketPath resolves from getenv, and the session socket lies beside it. The cli package imports this package,
+// so this dial is its own, to the same socket and in the same way.
+func hostsDialer(getenv func(string) string) func() (fleetv1connect.HostsClient, error) {
+	return func() (fleetv1connect.HostsClient, error) {
+		client, err := sessionHTTPClient(getenv)
+		if err != nil {
+			return nil, err
+		}
+		return fleetv1connect.NewHostsClient(client, sessionBaseURL), nil
 	}
-	return argv
 }
 
-// hostTarget returns the host part of address, the name ssh and the switch reach the host by. A host part that starts
-// with a dash would be read as an option of ssh, so it is refused.
-func hostTarget(address string) (string, error) {
-	target, _, err := net.SplitHostPort(address)
+// sessionHTTPClient returns an HTTP client whose every connection dials the session socket beside the daemon socket
+// that getenv resolves.
+func sessionHTTPClient(getenv func(string) string) (*http.Client, error) {
+	daemon, err := protocol.SocketPath("", getenv)
 	if err != nil {
-		return "", fmt.Errorf("address %q: %w", address, err)
+		return nil, fmt.Errorf("resolve the daemon socket: %w", err)
 	}
-	if strings.HasPrefix(target, "-") {
-		return "", fmt.Errorf("address %q: host %q starts with a dash", address, target)
+	socket := protocol.SessionSocketPath(daemon)
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, "unix", socket)
+		},
 	}
-	return target, nil
+	return &http.Client{Transport: transport}, nil
 }

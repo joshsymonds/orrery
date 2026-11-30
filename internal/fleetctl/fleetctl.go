@@ -11,12 +11,13 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // ProtocolVersion is the version of the fleet protocol this build speaks. A host reports it in its Heartbeat, and the
-// controller reports it in each HostRecord.
-const ProtocolVersion uint32 = 1
+// controller reports it in each HostRecord. It is protocol.FleetProtocolVersion.
+const ProtocolVersion = protocol.FleetProtocolVersion
 
 // HeartbeatInterval is how often a host reports its heartbeat to the controller.
 const HeartbeatInterval = 10 * time.Second
