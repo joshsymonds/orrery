@@ -636,7 +636,7 @@ export const DesignStepReadSchema: GenMessage<DesignStepRead> = /*@__PURE__*/
 
 /**
  * DesignStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
- * the row's text as the step wrote it.
+ * the row's current text.
  *
  * @generated from message orrery.v1.DesignStepBecame
  */
@@ -656,7 +656,7 @@ export type DesignStepBecame = Message<"orrery.v1.DesignStepBecame"> & {
   row: string;
 
   /**
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    *
    * @generated from field: string text = 3;
    */

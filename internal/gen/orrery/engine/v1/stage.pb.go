@@ -343,14 +343,14 @@ func (x *StageStepRead) GetVersion() int64 {
 }
 
 // StageStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
-// the row's text as the step wrote it.
+// the row's current text.
 type StageStepBecame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The id of the contract the row belongs to.
 	Contract string `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
 	// The F, R or P row the step became.
 	Row string `protobuf:"bytes,2,opt,name=row,proto3" json:"row,omitempty"`
-	// The row's text as the step wrote it.
+	// The row's current text, as the contract holds it.
 	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

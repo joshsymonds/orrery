@@ -8,7 +8,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 /**
  * <pre>
  * DesignStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
- * the row's text as the step wrote it.
+ * the row's current text.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.DesignStepBecame}
@@ -162,7 +162,7 @@ public  final class DesignStepBecame extends
   private java.lang.String text_;
   /**
    * <pre>
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    * </pre>
    *
    * <code>string text = 3 [json_name = "text"];</code>
@@ -174,7 +174,7 @@ public  final class DesignStepBecame extends
   }
   /**
    * <pre>
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    * </pre>
    *
    * <code>string text = 3 [json_name = "text"];</code>
@@ -187,7 +187,7 @@ public  final class DesignStepBecame extends
   }
   /**
    * <pre>
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    * </pre>
    *
    * <code>string text = 3 [json_name = "text"];</code>
@@ -201,7 +201,7 @@ public  final class DesignStepBecame extends
   }
   /**
    * <pre>
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    * </pre>
    *
    * <code>string text = 3 [json_name = "text"];</code>
@@ -212,7 +212,7 @@ public  final class DesignStepBecame extends
   }
   /**
    * <pre>
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    * </pre>
    *
    * <code>string text = 3 [json_name = "text"];</code>
@@ -311,7 +311,7 @@ public  final class DesignStepBecame extends
   /**
    * <pre>
    * DesignStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
-   * the row's text as the step wrote it.
+   * the row's current text.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.DesignStepBecame}
@@ -467,7 +467,7 @@ public  final class DesignStepBecame extends
 
     /**
      * <pre>
-     * The row's text as the step wrote it.
+     * The row's current text, as the contract holds it.
      * </pre>
      *
      * <code>string text = 3 [json_name = "text"];</code>
@@ -479,7 +479,7 @@ public  final class DesignStepBecame extends
     }
     /**
      * <pre>
-     * The row's text as the step wrote it.
+     * The row's current text, as the contract holds it.
      * </pre>
      *
      * <code>string text = 3 [json_name = "text"];</code>
@@ -492,7 +492,7 @@ public  final class DesignStepBecame extends
     }
     /**
      * <pre>
-     * The row's text as the step wrote it.
+     * The row's current text, as the contract holds it.
      * </pre>
      *
      * <code>string text = 3 [json_name = "text"];</code>
@@ -507,7 +507,7 @@ public  final class DesignStepBecame extends
     }
     /**
      * <pre>
-     * The row's text as the step wrote it.
+     * The row's current text, as the contract holds it.
      * </pre>
      *
      * <code>string text = 3 [json_name = "text"];</code>
@@ -520,7 +520,7 @@ public  final class DesignStepBecame extends
     }
     /**
      * <pre>
-     * The row's text as the step wrote it.
+     * The row's current text, as the contract holds it.
      * </pre>
      *
      * <code>string text = 3 [json_name = "text"];</code>

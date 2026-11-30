@@ -259,7 +259,7 @@ message DesignStepRead {
 }
 
 // DesignStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
-// the row's text as the step wrote it.
+// the row's current text.
 message DesignStepBecame {
   // The id of the contract the row belongs to.
   string contract = 1;
@@ -267,7 +267,7 @@ message DesignStepBecame {
   // The F, R or P row the step became.
   string row = 2;
 
-  // The row's text as the step wrote it.
+  // The row's current text, as the contract holds it.
   string text = 3;
 }
 

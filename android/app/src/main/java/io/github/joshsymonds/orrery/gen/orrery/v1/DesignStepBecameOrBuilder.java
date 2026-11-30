@@ -52,7 +52,7 @@ public interface DesignStepBecameOrBuilder extends
 
   /**
    * <pre>
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    * </pre>
    *
    * <code>string text = 3 [json_name = "text"];</code>
@@ -61,7 +61,7 @@ public interface DesignStepBecameOrBuilder extends
   java.lang.String getText();
   /**
    * <pre>
-   * The row's text as the step wrote it.
+   * The row's current text, as the contract holds it.
    * </pre>
    *
    * <code>string text = 3 [json_name = "text"];</code>
