@@ -1,0 +1,265 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// lossRoomInterval is how long a lost row waits between two readings of its host's load (see waitForRoom).
+const lossRoomInterval = time.Minute
+
+// lossStderrLines is how many lines of its stderr a loss's ended text keeps: the last ones, which say how the process
+// failed (see endedOf).
+const lossStderrLines = 20
+
+// lossWait is a lost row that waits for its host to have room, as a LossJudge's verdict of resume_when_room says. It holds
+// the row as the loss left it, the host it runs on, the verdict whose bounds the host's load must be at or under, and the
+// stop of the timer that reads the load next (see armRoom).
+type lossWait struct {
+	place   placedHost
+	lost    lostExit
+	verdict LossVerdict
+	stop    func() bool
+}
+
+// resumableOf reports whether row, an engine row whose turn was running, is resumed when its loss is told as class. A
+// lost row is checked by lostResumable: the manager's own resume leaves resumePrompt as the row's last prompt, so
+// resumable's check of that prompt would refuse every repeated loss before it could be judged. The manager's memory of
+// its resumes (see lostResumed) decides instead. Any other row is checked by resumable.
+func (m *Manager) resumableOf(ctx context.Context, row store.EngineRow, class lossClass) bool {
+	if class.state == stateLost {
+		return m.lostResumable(row)
+	}
+	return m.resumable(ctx, row)
+}
+
+// lostResumable reports whether the lost row is resumable: its turn was working, its session has a Claude id to resume,
+// and Reconcile does not hold it from resume (see resumable).
+func (m *Manager) lostResumable(row store.EngineRow) bool {
+	return row.State == string(protocol.StateWorking) && row.ClaudeSession != "" && !m.resumeHeld(row.ID)
+}
+
+// settleLost settles the loss of lost.row, an engine row whose turn was working and that resumableOf accepts, whose holder
+// ended with no exit record on a host that answered. The first loss of a row, and a loss after a turn of its session has
+// ended since the manager last resumed it, resumes the row at once, once live's pump has ended. Any other loss asks the
+// LossJudge (see judgeAfterPump). Without a judge the owner is told of the loss now, with how it ended.
+func (m *Manager) settleLost(ctx context.Context, live *liveSession, place placedHost, lost lostExit) {
+	m.mu.Lock()
+	turnEnded, resumed := m.lostResumed[lost.row.ID]
+	m.mu.Unlock()
+	if !resumed || turnEnded {
+		m.resumes.Add(1)
+		go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, place, lost.row, lost.class)
+		return
+	}
+	if m.lossJudge == nil {
+		m.notifyNoVerdict(ctx, lost, errNoLossJudge)
+		return
+	}
+	m.resumes.Add(1)
+	go m.judgeAfterPump(context.WithoutCancel(ctx), live.done, place, lost)
+}
+
+// errNoLossJudge is why a loss that needs a judgement has none when Config.LossJudge is nil.
+var errNoLossJudge = errors.New("no loss judge is configured")
+
+// judgeAfterPump asks the LossJudge what happens to lost.row once live's pump has ended, which closes done: until then the
+// session is still live. It carries out the verdict. A resume_now resumes the row as a first loss does (see
+// resumeHostBack). A resume_when_room tells the owner the verdict's reason and waits (see waitForRoom). A tell_owner tells
+// the owner the reason. A judge that fails, or names a choice the engine does not carry out, tells the owner so, with the
+// loss. When the manager closes first, the owner is told of the loss as it stands.
+func (m *Manager) judgeAfterPump(ctx context.Context, done <-chan struct{}, place placedHost, lost lostExit) {
+	defer m.resumes.Done()
+	row, class := lost.row, lost.class
+	select {
+	case <-done:
+	case <-m.idleQuit:
+		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+		return
+	}
+	verdict, err := m.lossJudge.JudgeLoss(ctx, m.lossFacts(ctx, place, lost))
+	if err != nil {
+		m.notifyNoVerdict(ctx, lost, err)
+		return
+	}
+	switch verdict.Choice {
+	case LossResumeNow:
+		m.resumeHostBack(ctx, place, row, class, false)
+	case LossResumeWhenRoom:
+		m.notify(ctx, row.ID, row.Dir, class.state, verdict.Reason)
+		m.waitForRoom(ctx, place, lost, verdict)
+	case LossTellOwner:
+		m.notify(ctx, row.ID, row.Dir, class.state, verdict.Reason)
+	default:
+		m.notifyNoVerdict(ctx, lost, fmt.Errorf("loss verdict names unknown choice %q", verdict.Choice))
+	}
+}
+
+// notifyNoVerdict tells the owner of lost, when the LossJudge gives no verdict the engine can carry out (or there is no
+// judge), its state, how its holder ended, and why there is no verdict: the error the judge returned, or why it is absent.
+func (m *Manager) notifyNoVerdict(ctx context.Context, lost lostExit, why error) {
+	m.logger.WarnContext(ctx, "loss judge gave no verdict", "session", lost.row.ID, "err", why)
+	m.notify(ctx, lost.row.ID, lost.row.Dir, lost.class.state,
+		fmt.Sprintf("%s; %s; the loss judge gave no verdict: %v", lost.class.reason, lost.ended, why))
+}
+
+// lossFacts returns what the LossJudge is shown of lost: how its holder ended, the latest load and memory of its host or
+// why they could not be read, and the newest conversation text of its row, which is the row's latest reply.
+func (m *Manager) lossFacts(ctx context.Context, place placedHost, lost lostExit) LossFacts {
+	facts := LossFacts{Session: lost.row.ID, Host: place.name, Ended: lost.ended}
+	load, err := m.readLoad(ctx, place.name)
+	if err != nil {
+		facts.LoadErr = err.Error()
+	} else {
+		facts.Load = load
+	}
+	if lost.row.LatestReply != "" {
+		facts.Tail = []string{lost.row.LatestReply}
+	}
+	return facts
+}
+
+// readLoad returns the latest load and memory of host, as Config.HostLoad reads them. With no HostLoad configured, none can
+// be read.
+func (m *Manager) readLoad(ctx context.Context, host string) (node.Load, error) {
+	if m.hostLoad == nil {
+		return node.Load{}, errors.New("no host load reader is configured")
+	}
+	load, err := m.hostLoad(ctx, host)
+	if err != nil {
+		return node.Load{}, fmt.Errorf("read load of host %s: %w", host, err)
+	}
+	return load, nil
+}
+
+// lossNone is what endedOf writes for an exit error or stderr that is empty.
+const lossNone = "(none)"
+
+// endedOf returns how the holder of ev, an exit with no exit record, ended, as a LossJudge is told it: the exit error, and
+// the last lines the process wrote to stderr.
+func endedOf(ev session.Exited) string {
+	exit := lossNone
+	if err := errors.Join(ev.ExitErr, ev.StreamErr); err != nil {
+		exit = err.Error()
+	}
+	lines := strings.Split(strings.TrimSpace(ev.Stderr), "\n")
+	if len(lines) > lossStderrLines {
+		lines = lines[len(lines)-lossStderrLines:]
+	}
+	stderr := strings.Join(lines, "\n")
+	if stderr == "" {
+		stderr = lossNone
+	}
+	return "exit error: " + exit + "\nstderr tail:\n" + stderr
+}
+
+// waitForRoom makes lost wait for its host to have room, as the verdict of resume_when_room says: the host's load and
+// memory at or under the verdict's bounds. The wait reads the load once each lossRoomInterval (see lossRoomTick), until an
+// owner's Say or Resume ends it (see endLossWait).
+func (m *Manager) waitForRoom(ctx context.Context, place placedHost, lost lostExit, verdict LossVerdict) {
+	wait := &lossWait{place: place, lost: lost, verdict: verdict}
+	m.mu.Lock()
+	m.lossWaits[lost.row.ID] = wait
+	m.mu.Unlock()
+	m.armRoom(ctx, wait)
+}
+
+// armRoom arms the timer that reads the load of wait's host once lossRoomInterval passes (see lossRoomTick), and keeps its
+// stop for endLossWait. A wait that ends before its timer is armed has the timer stopped at once.
+func (m *Manager) armRoom(ctx context.Context, wait *lossWait) {
+	stop := m.afterFunc(lossRoomInterval, func() { m.lossRoomTick(ctx, wait) })
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lossWaits[wait.lost.row.ID] != wait {
+		stop()
+		return
+	}
+	wait.stop = stop
+}
+
+// lossRoomTick is the timer of wait. It reads the load of wait's host and, when the load is at or under both of the
+// verdict's bounds, resumes the row as a loss that the owner has been told of (see resumeHostBack). Any other reading, or
+// a failed one, arms the next interval. It does nothing once the wait has ended or the manager has closed.
+func (m *Manager) lossRoomTick(ctx context.Context, wait *lossWait) {
+	select {
+	case <-m.idleQuit:
+		return
+	default:
+	}
+	if !m.waiting(wait) {
+		return
+	}
+	load, err := m.readLoad(ctx, wait.place.name)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read load of host waited on", "session", wait.lost.row.ID, "err", err)
+	}
+	bounds := wait.verdict
+	if err == nil && load.LoadPercent <= bounds.MaxLoadPercent && load.MemoryPercent <= bounds.MaxMemoryPercent {
+		if m.takeLossWait(wait) {
+			m.resumeHostBack(ctx, wait.place, wait.lost.row, wait.lost.class, true)
+		}
+		return
+	}
+	m.armRoom(ctx, wait)
+}
+
+// waiting reports whether wait is still the wait of its row, which no owner's call has ended.
+func (m *Manager) waiting(wait *lossWait) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lossWaits[wait.lost.row.ID] == wait
+}
+
+// takeLossWait takes wait out of the waits when it is still one, and reports whether it was. A timer resumes its row only
+// while its wait stands.
+func (m *Manager) takeLossWait(wait *lossWait) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lossWaits[wait.lost.row.ID] != wait {
+		return false
+	}
+	delete(m.lossWaits, wait.lost.row.ID)
+	return true
+}
+
+// endLossWait ends the wait of the lost row id, when it has one, and stops its timer. An owner's Say or Resume acts on the
+// row itself (see Say), so the wait must not resume it as well.
+func (m *Manager) endLossWait(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	found, ok := m.lossWaits[id]
+	if !ok {
+		return
+	}
+	delete(m.lossWaits, id)
+	if found.stop != nil {
+		found.stop()
+	}
+}
+
+// markResumed records that the manager resumes the row id, so that a loss of it is judged unless a turn of its session
+// ends first (see lostResumed). It is called before the resume's prompt is sent, so a turn that the prompt starts is one
+// that ends after it.
+func (m *Manager) markResumed(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lostResumed[id] = false
+}
+
+// noteTurnEnded records that the pump of session id recorded a turn's end. It does so for a row the manager resumed, and
+// for no other (see lostResumed).
+func (m *Manager) noteTurnEnded(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, resumed := m.lostResumed[id]; resumed {
+		m.lostResumed[id] = true
+	}
+}

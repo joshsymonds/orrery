@@ -19,10 +19,11 @@ type lossClass struct {
 }
 
 // lostExit is the exit of a live session whose holder ended with no exit record. row is the session's row as it was
-// before the exit, and class is how the exit is recorded.
+// before the exit, class is how the exit is recorded, and ended is how its holder ended, for a LossJudge (see endedOf).
 type lostExit struct {
 	row   store.EngineRow
 	class lossClass
+	ended string
 }
 
 // rowReachable reports whether the host row names reads reachable now. A host that names no host this controller runs
@@ -39,15 +40,21 @@ func (l lostExit) changes() store.EngineChanges {
 	return store.EngineChanges{State: &l.class.state, Question: &question, Reason: &l.class.reason}
 }
 
-// settleLoss tells the owner of row, the session of a lost exit that live ran, its state and reason in class. It is the
-// one place a loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing (see
-// tellOwner). A session whose turn was working, and that resumable accepts, is interrupted by its host's absence: when
-// the host reads reachable now, it is resumed once live's pump has ended. Otherwise it is held pending on the host
-// until the host's reach returns (see holdHostBack), and the owner is told of the interruption now.
-func (m *Manager) settleLoss(ctx context.Context, live *liveSession, row store.EngineRow, class lossClass) {
+// settleLoss tells the owner of lost.row, the session of a lost exit that live ran, its state and reason in lost.class.
+// It is the one place a loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing
+// (see tellOwner). A session whose turn was working, and that resumableOf accepts, is recovered. A lost one is settled
+// by settleLost. An interrupted one, interrupted by its host's absence, is resumed once live's pump has ended when the
+// host reads reachable now. Otherwise it is held pending on the host until the host's reach returns (see holdHostBack),
+// and the owner is told of the interruption now.
+func (m *Manager) settleLoss(ctx context.Context, live *liveSession, lost lostExit) {
+	row, class := lost.row, lost.class
 	place, err := m.hostOf(row)
-	if class.state != stateInterrupted || err != nil || !m.resumable(ctx, row) {
+	if err != nil || !m.resumableOf(ctx, row, class) {
 		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+		return
+	}
+	if class.state == stateLost {
+		m.settleLost(ctx, live, place, lost)
 		return
 	}
 	reachable, changed := place.host.Reach()
@@ -57,7 +64,7 @@ func (m *Manager) settleLoss(ctx context.Context, live *liveSession, row store.E
 		return
 	}
 	m.resumes.Add(1)
-	go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, place, row)
+	go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, place, row, class)
 }
 
 // LossChoice is what a LossJudge decides to do with a lost session.
