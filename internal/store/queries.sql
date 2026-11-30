@@ -2641,3 +2641,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'standing');
 -- name: EndStandingEpicWait :exec
 UPDATE epic_waits SET state = 'ended', ended = sqlc.arg(ended), ended_by = sqlc.arg(ended_by)
 WHERE epic = sqlc.arg(epic) AND state = 'standing';
+
+-- name: SetEpicWaitWake :exec
+UPDATE epic_waits SET seen = sqlc.arg(seen), wakes = sqlc.arg(wakes)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);

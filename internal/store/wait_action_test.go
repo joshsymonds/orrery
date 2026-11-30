@@ -131,7 +131,7 @@ func TestWaitActionHolds(t *testing.T) {
 		want := Wait{
 			Epic: waitEpic, Seq: 1, For: "main", Until: waitUntil(), Decision: "action-1-1", Start: closeAt(),
 			Check: 10 * time.Minute, Max: 2 * time.Hour, NextCheck: closeAt().Add(10 * time.Minute),
-			Deadline: closeAt().Add(2 * time.Hour), State: "standing",
+			Deadline: closeAt().Add(2 * time.Hour), Seen: []string{}, State: "standing",
 		}
 		if got := standingWaitOf(t, s); !reflect.DeepEqual(got, want) {
 			t.Errorf("standing wait = %+v, want %+v", got, want)
@@ -248,7 +248,7 @@ func TestWaitActionHolds(t *testing.T) {
 		want := Wait{
 			Epic: waitEpic, Seq: 2, For: "release", Until: waitUntil(), Decision: "action-1-2", Start: closeAt(),
 			Check: 5 * time.Minute, Max: 3 * time.Hour, NextCheck: closeAt().Add(5 * time.Minute),
-			Deadline: closeAt().Add(3 * time.Hour), State: "standing",
+			Deadline: closeAt().Add(3 * time.Hour), Seen: []string{}, State: "standing",
 		}
 		if got := standingWaitOf(t, s); !reflect.DeepEqual(got, want) {
 			t.Errorf("standing wait after the replacement = %+v, want %+v", got, want)

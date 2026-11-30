@@ -15976,6 +15976,28 @@ func (q *Queries) SetEpicTurnStop(ctx context.Context, arg SetEpicTurnStopParams
 	return err
 }
 
+const setEpicWaitWake = `-- name: SetEpicWaitWake :exec
+UPDATE epic_waits SET seen = ?1, wakes = ?2
+WHERE epic = ?3 AND seq = ?4
+`
+
+type SetEpicWaitWakeParams struct {
+	Seen  string
+	Wakes int64
+	Epic  string
+	Seq   int64
+}
+
+func (q *Queries) SetEpicWaitWake(ctx context.Context, arg SetEpicWaitWakeParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicWaitWake,
+		arg.Seen,
+		arg.Wakes,
+		arg.Epic,
+		arg.Seq,
+	)
+	return err
+}
+
 const setEvidenceCaptureGrant = `-- name: SetEvidenceCaptureGrant :exec
 UPDATE evidence_captures SET grant_id = ?, holder = ? WHERE id = ?
 `

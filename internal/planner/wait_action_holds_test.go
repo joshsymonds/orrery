@@ -58,7 +58,8 @@ func TestWaitActionHoldsThroughATurn(t *testing.T) {
 		Epic: runnerEpicID, Seq: 1, For: "main",
 		Until:    []store.WaitCondition{{Repository: runnerRepo, Ref: "main", Path: "docs/contract.md"}},
 		Decision: "action-1-1", Start: claimedAt(), Check: 10 * time.Minute, Max: 2 * time.Hour,
-		NextCheck: claimedAt().Add(10 * time.Minute), Deadline: claimedAt().Add(2 * time.Hour), State: "standing",
+		NextCheck: claimedAt().Add(10 * time.Minute), Deadline: claimedAt().Add(2 * time.Hour), Seen: []string{},
+		State: "standing",
 	}
 	got, found, err := s.StandingWait(ctx, runnerEpicID)
 	if err != nil || !found {

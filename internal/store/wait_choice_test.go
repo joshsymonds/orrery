@@ -114,7 +114,7 @@ func TestWaitChoiceHoldsInStore(t *testing.T) {
 		wantWait := Wait{
 			Epic: choiceEpic, Seq: 1, For: "main", Until: holdUntil(), Decision: "D3", Start: at,
 			Check: 10 * time.Minute, Max: 2 * time.Hour, NextCheck: at.Add(10 * time.Minute),
-			Deadline: at.Add(2 * time.Hour), State: "standing",
+			Deadline: at.Add(2 * time.Hour), Seen: []string{}, State: "standing",
 		}
 		if wait := choiceWaitOf(t, s, choiceEpic); !reflect.DeepEqual(wait, wantWait) {
 			t.Errorf("standing wait = %+v, want %+v", wait, wantWait)
@@ -169,7 +169,7 @@ func TestWaitChoiceHoldsInStore(t *testing.T) {
 		want := Wait{
 			Epic: choiceEpic, Seq: 1, For: "main", Until: holdUntil(), Decision: "D3", Start: at,
 			Check: 5 * time.Minute, Max: time.Hour, NextCheck: at.Add(5 * time.Minute),
-			Deadline: at.Add(time.Hour), State: "standing",
+			Deadline: at.Add(time.Hour), Seen: []string{}, State: "standing",
 		}
 		if got := choiceWaitOf(t, s, choiceEpic); !reflect.DeepEqual(got, want) {
 			t.Errorf("standing wait = %+v, want %+v", got, want)
@@ -194,7 +194,7 @@ func TestWaitChoiceHoldsInStore(t *testing.T) {
 		timed := Wait{
 			Epic: choiceEpic, Seq: 1, For: "main", Until: holdUntil(), Decision: "D3", Start: at,
 			Check: 10 * time.Minute, Max: 2 * time.Hour, NextCheck: at.Add(10 * time.Minute),
-			Deadline: at.Add(2 * time.Hour), State: "standing",
+			Deadline: at.Add(2 * time.Hour), Seen: []string{}, State: "standing",
 		}
 		if got := choiceWaitOf(t, s, choiceEpic); !reflect.DeepEqual(got, timed) {
 			t.Errorf("standing wait of the timed choice = %+v, want %+v", got, timed)
@@ -202,7 +202,7 @@ func TestWaitChoiceHoldsInStore(t *testing.T) {
 		defaulted := Wait{
 			Epic: choiceDefaults, Seq: 1, For: "main", Until: holdUntil(), Decision: "D3", Start: at,
 			Check: 30 * time.Minute, Max: 8 * time.Hour, NextCheck: at.Add(30 * time.Minute),
-			Deadline: at.Add(8 * time.Hour), State: "standing",
+			Deadline: at.Add(8 * time.Hour), Seen: []string{}, State: "standing",
 		}
 		if got := choiceWaitOf(t, s, choiceDefaults); !reflect.DeepEqual(got, defaulted) {
 			t.Errorf("standing wait of the defaulted choice = %+v, want %+v", got, defaulted)

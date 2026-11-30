@@ -118,6 +118,8 @@ type Store interface {
 	LatestStall(ctx context.Context, epic string) (store.EpicStall, bool, error)
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error
 	ParkStall(ctx context.Context, epic, reason string, mark store.StallMark, at time.Time) error
+	StandingWaits(ctx context.Context) ([]store.Wait, error)
+	WakeWait(ctx context.Context, epic string, seq int64, condition int, phase string, at time.Time) error
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.
@@ -403,13 +405,16 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 	return open
 }
 
-// passEpics runs one pass over epics: the held pass first (see passHeld), then their amendments, their flows, and the
-// planner for those given a plan turn or planner-parked. Pass passes every listed epic, and a wake passes the open epics
-// it names. A closed epic and a held epic are passed over: neither has a flow decision or a planner pass, and an epic the
-// held pass starts is passed as the store holds it then. Once the planner has been passed, each epic that started
-// nothing and may stall is checked for a stall (see passStalls), with the rows its walk last decided on.
+// passEpics runs one pass over epics: the held pass first (see passHeld), then the standing waits of every epic (see
+// passWaits), then their amendments, their flows, and the planner for those given a plan turn or planner-parked. Pass
+// passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
+// pass names, so a wake that names only another epic, or only a closed one, still judges them. A closed epic and a held
+// epic are passed over: neither has a flow decision or a planner pass, and an epic the held pass starts is passed as
+// the store holds it then. Once the planner has been passed, each epic that started nothing and may stall is checked
+// for a stall (see passStalls), with the rows its walk last decided on.
 func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	epics = r.passHeld(ctx, epics)
+	r.passWaits(ctx)
 	r.passAmendments(ctx, epics)
 	states, statesErr := r.store.OpenNodeRunStates(ctx)
 	if statesErr != nil {

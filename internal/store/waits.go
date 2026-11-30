@@ -50,9 +50,11 @@ type WaitTimes struct {
 	Max   time.Duration
 }
 
-// Wait is a standing wait of an epic, as its row holds it: the spec it was made from, the decision that made it, when it
-// started, when it is checked next and when its deadline falls, how many checks and wakes it has had, and its state.
-// DeadlineQuestion is the seq of the question the deadline asked, 0 when none did.
+// Wait is a standing wait of an epic, as its row holds it: the spec it was made from, the decision that made it, when
+// it started, when it is checked next and when its deadline falls, how many checks and wakes it has had, what each
+// condition last showed, and its state. Seen holds the phase each condition of Until last showed, in the order of
+// Until, for the sights the wait has woken the planner for. DeadlineQuestion is the seq of the question the deadline
+// asked, 0 when none did.
 type Wait struct {
 	Epic             string
 	Seq              int64
@@ -66,8 +68,15 @@ type Wait struct {
 	Deadline         time.Time
 	Checks           int64
 	Wakes            int64
+	Seen             []string
 	State            string
 	DeadlineQuestion int64
+}
+
+// SawPhase reports whether the wait has woken the planner for condition, its index in Until, at phase: the phase the
+// condition last showed is phase.
+func (w Wait) SawPhase(condition int, phase string) bool {
+	return condition < len(w.Seen) && w.Seen[condition] == phase
 }
 
 // The reasons ReadWaitSpec's refusal lines give after their field.
@@ -212,11 +221,15 @@ func waitOf(row sqlcgen.EpicWait) (Wait, error) {
 	if err := json.Unmarshal([]byte(row.Until), &until); err != nil {
 		return Wait{}, fmt.Errorf("until of wait %d of epic %s: %w", row.Seq, row.Epic, err)
 	}
+	var seen []string
+	if err := json.Unmarshal([]byte(row.Seen), &seen); err != nil {
+		return Wait{}, fmt.Errorf("seen of wait %d of epic %s: %w", row.Seq, row.Epic, err)
+	}
 	return Wait{
 		Epic: row.Epic, Seq: row.Seq, For: row.Words, Until: until, Decision: row.Decision,
 		Start: time.Unix(row.Start, 0), Check: time.Duration(row.CheckEvery) * time.Second,
 		Max: time.Duration(row.MaxWait) * time.Second, NextCheck: time.Unix(row.NextCheck, 0),
-		Deadline: time.Unix(row.Deadline, 0), Checks: row.Checks, Wakes: row.Wakes, State: row.State,
+		Deadline: time.Unix(row.Deadline, 0), Checks: row.Checks, Wakes: row.Wakes, Seen: seen, State: row.State,
 		DeadlineQuestion: row.DeadlineQuestion,
 	}, nil
 }
@@ -432,4 +445,103 @@ func conditionText(condition WaitCondition) string {
 // clockOf formats the unix second as the UTC time a tell names.
 func clockOf(second int64) string {
 	return time.Unix(second, 0).UTC().Format(time.RFC3339)
+}
+
+// WakeWait adds the pending trigger that wakes the planner of epic for condition, the index in until of the standing
+// wait seq, which names an epic now in phase, and records that sight, in one write. The trigger is wait:<seq>:<n>, with
+// n the wait's wakes plus one, and the wait counts the wake. The wait stays standing until the planner acts. The write
+// writes nothing when the wait is no longer standing or is not seq, when the named epic is no longer in phase, or when
+// the wait has woken the planner for that sight already. An unknown epic is ErrNoEpic, and a condition that names no
+// epic is an error.
+func (s *Store) WakeWait(ctx context.Context, epic string, seq int64, condition int, phase string, at time.Time) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		wait, found, err := standingWaitIn(ctx, queries, epic)
+		if err != nil || !found || wait.Seq != seq {
+			return err
+		}
+		if condition < 0 || condition >= len(wait.Until) || wait.Until[condition].Epic == "" {
+			return fmt.Errorf("condition %d of wait %d of epic %s names no epic", condition, seq, epic)
+		}
+		head, err := epicHead(ctx, queries, wait.Until[condition].Epic)
+		if err != nil {
+			return err
+		}
+		if head.Phase != phase || wait.SawPhase(condition, phase) {
+			return nil
+		}
+		seen := make([]string, len(wait.Until))
+		copy(seen, wait.Seen)
+		seen[condition] = phase
+		encoded, err := json.Marshal(seen)
+		if err != nil {
+			return fmt.Errorf("encode seen of wait %d of epic %s: %w", seq, epic, err)
+		}
+		wakes := wait.Wakes + 1
+		if err = queries.SetEpicWaitWake(ctx, sqlcgen.SetEpicWaitWakeParams{
+			Seen: string(encoded), Wakes: wakes, Epic: epic, Seq: seq,
+		}); err != nil {
+			return fmt.Errorf("record wake of wait %d of epic %s: %w", seq, epic, err)
+		}
+		id := fmt.Sprintf("wait:%d:%d", seq, wakes)
+		return insertTrigger(ctx, queries, epic, id, waitWakeCause(wait, condition, phase, at), at)
+	})
+}
+
+// waitWakeCause returns the cause of the trigger that wakes the planner for condition of wait, which the named epic
+// showed at phase at at: the wait's words, the condition, what was seen and the time left to the wait's deadline.
+func waitWakeCause(wait Wait, condition int, phase string, at time.Time) string {
+	left := max(wait.Deadline.Sub(at), 0)
+	return fmt.Sprintf(
+		"Waiting for %q, and its condition {epic: %s} holds: the epic is %s. %s left to the deadline.",
+		wait.For, wait.Until[condition].Epic, phase, left.Round(time.Second),
+	)
+}
+
+// standingWaitIn returns the standing wait epic holds, as the caller's write reads it, and false when it holds none.
+func standingWaitIn(ctx context.Context, queries *sqlcgen.Queries, epic string) (Wait, bool, error) {
+	row, err := queries.GetStandingEpicWait(ctx, epic)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Wait{}, false, nil
+	}
+	if err != nil {
+		return Wait{}, false, fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
+	}
+	wait, err := waitOf(row)
+	if err != nil {
+		return Wait{}, false, err
+	}
+	return wait, true, nil
+}
+
+// retryWaitingEpic retries epic in the caller's write, as RetryEpic does, and ends its standing wait first when it
+// holds one. The wait ends in the same write as the retry, whatever the retry does. With no standing wait, it is
+// retryEpicIn. When retryEpicIn refuses, the refusal changes nothing, and the write adds the pending trigger
+// wait-retry:<seq>, which wakes the planner and says the retry ended the wait and changed nothing, in place of the
+// refusal. Any other error is returned.
+func retryWaitingEpic(ctx context.Context, queries *sqlcgen.Queries, epic string, maker Maker, at time.Time) error {
+	wait, found, err := standingWaitIn(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return retryEpicIn(ctx, queries, epic, at)
+	}
+	by := "retry by " + maker.Phrase()
+	if err = queries.EndStandingEpicWait(ctx, sqlcgen.EndStandingEpicWaitParams{
+		Ended: at.Unix(), EndedBy: by, Epic: epic,
+	}); err != nil {
+		return fmt.Errorf("end the standing wait of epic %s: %w", epic, err)
+	}
+	err = retryEpicIn(ctx, queries, epic, at)
+	var refusal RefusalError
+	if !errors.As(err, &refusal) {
+		return err
+	}
+	cause := fmt.Sprintf(
+		"Retry by %s ended the wait for %q, and changed nothing: %s.",
+		maker.Phrase(),
+		wait.For,
+		refusal,
+	)
+	return insertTrigger(ctx, queries, epic, fmt.Sprintf("wait-retry:%d", wait.Seq), cause, at)
 }
