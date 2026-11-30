@@ -113,8 +113,8 @@ type EvidenceArtifact struct {
 // GateCost is what a gate's run measured: the CPU time it used, in microseconds, and the peak memory it held, in
 // bytes. A run that was not measured has no GateCost, which is a nil *GateCost wherever one is kept.
 type GateCost struct {
-	CPUUsec   int64 `json:"cpu_usec"`
-	PeakBytes int64 `json:"peak_bytes"`
+	CPUUsec   int64 `json:"cpuUsec"`
+	PeakBytes int64 `json:"peakBytes"`
 }
 
 // costColumns returns the cpu_usec and peak_bytes columns that hold cost: both NULL when cost is nil, which is not

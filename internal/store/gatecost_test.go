@@ -138,7 +138,7 @@ func TestGateCostKeptStepCheckJSONKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal measured check: %v", err)
 	}
-	if !strings.Contains(string(measured), `"cost":{"cpu_usec":1500000,"peak_bytes":67108864}`) {
+	if !strings.Contains(string(measured), `"cost":{"cpuUsec":1500000,"peakBytes":67108864}`) {
 		t.Errorf("measured check JSON = %s, want its cost under the key cost", measured)
 	}
 
