@@ -47,6 +47,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -1068,6 +1069,10 @@ type sessionHost struct {
 	captures   *enginehost.Captures  // the capture runner over the store, the steps and the pools, nil without a store
 	gatherers  *enginehost.Gatherers // the gatherer runner over the store and the steps, nil without a store
 
+	// hostClients holds the node client of each hosts.toml host by name, whose host state the grants broker samples (see
+	// startBroker).
+	hostClients map[string]*node.Client
+
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
@@ -1599,6 +1604,16 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		Environ:     os.Environ(),
 		Logger:      logger,
 		HolderAlive: holderLives,
+		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
+			if host == hostName {
+				return hostload.LocalState()
+			}
+			client, ok := h.hostClients[host]
+			if !ok {
+				return grants.HostState{}, fmt.Errorf("no agent for host %q", host)
+			}
+			return client.HostState(ctx)
+		},
 		Expect: func(ctx context.Context, project string, kind grants.Kind, argv []string) (grants.Expectation, error) {
 			cost, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
 			if err != nil {
@@ -2086,8 +2101,8 @@ func appendPassLine(ctx context.Context, logger *slog.Logger, path string) {
 // newWakes builds the caller-event delivery over st, the loop the Steps engine's stored wake calls (see storedWake). It
 // is built before the Steps engine, so the wake reaches it from the first stored hold.
 // The caller-event delivery wakes a pane on a remote host through the clients of the hosts file, by way of paneWaiters.
-// It also sets the processes the grants broker follows for the grants of each of those hosts (see grantHosts), which
-// startBroker hands the broker.
+// It also sets the processes the grants broker follows for the grants of each of those hosts (see grantHosts), and the
+// clients the broker samples their state through, which startBroker hands the broker.
 func (h *sessionHost) newWakes(
 	st *store.Store,
 	opts options,
@@ -2095,6 +2110,7 @@ func (h *sessionHost) newWakes(
 	logger *slog.Logger,
 ) {
 	h.grantHosts = grantHosts(clients)
+	h.hostClients = clients
 	opts.paneAgents = paneWaiters(clients)
 	h.newCallerEvents(st, opts, logger)
 }
