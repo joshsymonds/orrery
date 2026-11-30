@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // loopSettled returns once the loop has taken the return the test handed it and has handled it, and once the writer has
@@ -25,7 +28,7 @@ func (f *stepLoopFixture) loopSettled(t *testing.T) {
 	f.settle(t)
 }
 
-func TestStepLoopSaveRetryStoresRoundAndContinues(t *testing.T) {
+func TestStepLoopSaveRetryStoresRoundAndRepeatKey(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	f.start(t)
@@ -37,13 +40,15 @@ func TestStepLoopSaveRetryStoresRoundAndContinues(t *testing.T) {
 		t.Fatalf("Continue called %d times, want 1 for the failing return", got)
 	}
 	row := f.row(t)
-	if row.LoopRound != 1 || row.LoopContinues != 1 {
-		t.Fatalf("loop round %d continues %d, want 1 and 1 after a failing return is sent back",
-			row.LoopRound, row.LoopContinues)
+	key, lines, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; row.LoopRound != 1 || key == "" ||
+		!reflect.DeepEqual(row.LoopFailures, want) {
+		t.Fatalf("loop round %d rounds sent back %+v, want round 1 and %+v after it is sent back",
+			row.LoopRound, row.LoopFailures, want)
 	}
 }
 
-func TestStepLoopSaveFailedContinueStoresNoRaisedCount(t *testing.T) {
+func TestStepLoopSaveFailedContinueStoresNoRepeatKey(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, errors.New("session refused"))
 	_, done := f.start(t)
@@ -55,18 +60,19 @@ func TestStepLoopSaveFailedContinueStoresNoRaisedCount(t *testing.T) {
 	if row.End != stepLoopEndFailed {
 		t.Fatalf("end = %q, want failed", row.End)
 	}
-	if row.LoopRound != 1 || row.LoopContinues != 0 {
-		t.Fatalf("loop round %d continues %d, want 1 and 0: the round's return stores the count before the retry, "+
-			"and a raised count is stored only once its Continue is sent", row.LoopRound, row.LoopContinues)
+	if row.LoopRound != 1 || len(row.LoopFailures) != 0 {
+		t.Fatalf("loop round %d rounds sent back %+v, want round 1 and none: the round's return stores the loop "+
+			"before the retry, and the round's key is stored only in the write of the prompt that sends it back",
+			row.LoopRound, row.LoopFailures)
 	}
 }
 
-func TestStepLoopSaveReturnCommitStoresRoundAndContinuesAtChecksFailed(t *testing.T) {
+func TestStepLoopSaveRepeatStoresRoundAndKeyOfRoundBeforeAtChecksFailed(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	_, done := f.start(t)
 
-	for range 4 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":1}`)})
 	}
 	waitRunEnd(t, done)
@@ -75,9 +81,11 @@ func TestStepLoopSaveReturnCommitStoresRoundAndContinuesAtChecksFailed(t *testin
 	if row.End != stepLoopEndChecksFailed {
 		t.Fatalf("end = %q, want checks_failed", row.End)
 	}
-	if row.LoopRound != 4 || row.LoopContinues != 3 {
-		t.Fatalf("loop round %d continues %d, want 4 and 3 at the fourth return that ends checks_failed",
-			row.LoopRound, row.LoopContinues)
+	key, lines, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; row.LoopRound != 2 ||
+		!reflect.DeepEqual(row.LoopFailures, want) {
+		t.Fatalf("loop round %d rounds sent back %+v, want round 2 and %+v, the round 2 repeated",
+			row.LoopRound, row.LoopFailures, want)
 	}
 }
 
@@ -190,8 +198,9 @@ func TestStepLoopSaveJudgeSendBackStoresJudgeSent(t *testing.T) {
 	if got := len(f.sessions.continuedTexts()); got != 1 {
 		t.Fatalf("Continue called %d times, want 1 for the judge's send-back", got)
 	}
-	if row := f.row(t); !row.LoopJudgeSent {
-		t.Fatal("loop judge sent = false after the judge sent the step back, want true")
+	if row := f.row(t); !slices.Equal(row.LoopJudged, []string{""}) {
+		t.Fatalf("loop judged trees = %q after the judge sent a read-only step back, want its empty tree",
+			row.LoopJudged)
 	}
 }
 

@@ -122,7 +122,7 @@ func deadlineArmed(t *testing.T, b *Broker, pool, member string) bool {
 	t.Helper()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	use, ok := b.pools[pool]
+	use, ok := b.pools[poolKey{host: testHost, name: pool}]
 	if !ok {
 		t.Fatalf("pool %s is not in use", pool)
 	}

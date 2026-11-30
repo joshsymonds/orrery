@@ -25,7 +25,10 @@ public  final class DesignStep extends
     status_ = "";
     report_ = "";
     verdict_ = "";
+    reason_ = "";
+    reads_ = emptyProtobufList();
   }
+  private int bitField0_;
   public static final int STEP_FIELD_NUMBER = 1;
   private java.lang.String step_;
   /**
@@ -502,6 +505,327 @@ public  final class DesignStep extends
   private void clearCreated() {
 
     created_ = 0L;
+  }
+
+  public static final int ENDED_FIELD_NUMBER = 9;
+  private long ended_;
+  /**
+   * <pre>
+   * When the step ended, in unix seconds; zero while it runs.
+   * </pre>
+   *
+   * <code>int64 ended = 9 [json_name = "ended"];</code>
+   * @return The ended.
+   */
+  @java.lang.Override
+  public long getEnded() {
+    return ended_;
+  }
+  /**
+   * <pre>
+   * When the step ended, in unix seconds; zero while it runs.
+   * </pre>
+   *
+   * <code>int64 ended = 9 [json_name = "ended"];</code>
+   * @param value The ended to set.
+   */
+  private void setEnded(long value) {
+    
+    ended_ = value;
+  }
+  /**
+   * <pre>
+   * When the step ended, in unix seconds; zero while it runs.
+   * </pre>
+   *
+   * <code>int64 ended = 9 [json_name = "ended"];</code>
+   */
+  private void clearEnded() {
+
+    ended_ = 0L;
+  }
+
+  public static final int REASON_FIELD_NUMBER = 10;
+  private java.lang.String reason_;
+  /**
+   * <pre>
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   * </pre>
+   *
+   * <code>string reason = 10 [json_name = "reason"];</code>
+   * @return The reason.
+   */
+  @java.lang.Override
+  public java.lang.String getReason() {
+    return reason_;
+  }
+  /**
+   * <pre>
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   * </pre>
+   *
+   * <code>string reason = 10 [json_name = "reason"];</code>
+   * @return The bytes for reason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getReasonBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(reason_);
+  }
+  /**
+   * <pre>
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   * </pre>
+   *
+   * <code>string reason = 10 [json_name = "reason"];</code>
+   * @param value The reason to set.
+   */
+  private void setReason(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    reason_ = value;
+  }
+  /**
+   * <pre>
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   * </pre>
+   *
+   * <code>string reason = 10 [json_name = "reason"];</code>
+   */
+  private void clearReason() {
+
+    reason_ = getDefaultInstance().getReason();
+  }
+  /**
+   * <pre>
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   * </pre>
+   *
+   * <code>string reason = 10 [json_name = "reason"];</code>
+   * @param value The bytes for reason to set.
+   */
+  private void setReasonBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    reason_ = value.toStringUtf8();
+
+  }
+
+  public static final int READS_FIELD_NUMBER = 11;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead> reads_;
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead> getReadsList() {
+    return reads_;
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepReadOrBuilder> 
+      getReadsOrBuilderList() {
+    return reads_;
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  @java.lang.Override
+  public int getReadsCount() {
+    return reads_.size();
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead getReads(int index) {
+    return reads_.get(index);
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepReadOrBuilder getReadsOrBuilder(
+      int index) {
+    return reads_.get(index);
+  }
+  private void ensureReadsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead> tmp = reads_;
+    if (!tmp.isModifiable()) {
+      reads_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  private void setReads(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead value) {
+    java.util.Objects.requireNonNull(value);
+    ensureReadsIsMutable();
+    reads_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  private void addReads(io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead value) {
+    java.util.Objects.requireNonNull(value);
+    ensureReadsIsMutable();
+    reads_.add(value);
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  private void addReads(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead value) {
+    java.util.Objects.requireNonNull(value);
+    ensureReadsIsMutable();
+    reads_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  private void addAllReads(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead> values) {
+    ensureReadsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, reads_);
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  private void clearReads() {
+    reads_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  private void removeReads(int index) {
+    ensureReadsIsMutable();
+    reads_.remove(index);
+  }
+
+  public static final int STEELMAN_FIELD_NUMBER = 12;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn steelman_;
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  @java.lang.Override
+  public boolean hasSteelman() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn getSteelman() {
+    return steelman_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.getDefaultInstance() : steelman_;
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  private void setSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+    java.util.Objects.requireNonNull(value);
+    steelman_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+    java.util.Objects.requireNonNull(value);
+    if (steelman_ != null &&
+        steelman_ != io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.getDefaultInstance()) {
+      steelman_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.newBuilder(steelman_).mergeFrom(value).buildPartial();
+    } else {
+      steelman_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  private void clearSteelman() {
+    steelman_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep parseFrom(
@@ -1099,6 +1423,348 @@ public  final class DesignStep extends
       return this;
     }
 
+    /**
+     * <pre>
+     * When the step ended, in unix seconds; zero while it runs.
+     * </pre>
+     *
+     * <code>int64 ended = 9 [json_name = "ended"];</code>
+     * @return The ended.
+     */
+    @java.lang.Override
+    public long getEnded() {
+      return instance.getEnded();
+    }
+    /**
+     * <pre>
+     * When the step ended, in unix seconds; zero while it runs.
+     * </pre>
+     *
+     * <code>int64 ended = 9 [json_name = "ended"];</code>
+     * @param value The ended to set.
+     * @return This builder for chaining.
+     */
+    public Builder setEnded(long value) {
+      copyOnWrite();
+      instance.setEnded(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When the step ended, in unix seconds; zero while it runs.
+     * </pre>
+     *
+     * <code>int64 ended = 9 [json_name = "ended"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearEnded() {
+      copyOnWrite();
+      instance.clearEnded();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Why the step failed or ended without a return; empty while it runs, and when it returned.
+     * </pre>
+     *
+     * <code>string reason = 10 [json_name = "reason"];</code>
+     * @return The reason.
+     */
+    @java.lang.Override
+    public java.lang.String getReason() {
+      return instance.getReason();
+    }
+    /**
+     * <pre>
+     * Why the step failed or ended without a return; empty while it runs, and when it returned.
+     * </pre>
+     *
+     * <code>string reason = 10 [json_name = "reason"];</code>
+     * @return The bytes for reason.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getReasonBytes() {
+      return instance.getReasonBytes();
+    }
+    /**
+     * <pre>
+     * Why the step failed or ended without a return; empty while it runs, and when it returned.
+     * </pre>
+     *
+     * <code>string reason = 10 [json_name = "reason"];</code>
+     * @param value The reason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReason(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setReason(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Why the step failed or ended without a return; empty while it runs, and when it returned.
+     * </pre>
+     *
+     * <code>string reason = 10 [json_name = "reason"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReason() {
+      copyOnWrite();
+      instance.clearReason();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why the step failed or ended without a return; empty while it runs, and when it returned.
+     * </pre>
+     *
+     * <code>string reason = 10 [json_name = "reason"];</code>
+     * @param value The bytes for reason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReasonBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setReasonBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead> getReadsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getReadsList());
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    @java.lang.Override
+    public int getReadsCount() {
+      return instance.getReadsCount();
+    }/**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead getReads(int index) {
+      return instance.getReads(index);
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder setReads(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead value) {
+      copyOnWrite();
+      instance.setReads(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder setReads(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead.Builder builderForValue) {
+      copyOnWrite();
+      instance.setReads(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder addReads(io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead value) {
+      copyOnWrite();
+      instance.addReads(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder addReads(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead value) {
+      copyOnWrite();
+      instance.addReads(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder addReads(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead.Builder builderForValue) {
+      copyOnWrite();
+      instance.addReads(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder addReads(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead.Builder builderForValue) {
+      copyOnWrite();
+      instance.addReads(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder addAllReads(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead> values) {
+      copyOnWrite();
+      instance.addAllReads(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder clearReads() {
+      copyOnWrite();
+      instance.clearReads();
+      return this;
+    }
+    /**
+     * <pre>
+     * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+     * step runs.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+     */
+    public Builder removeReads(int index) {
+      copyOnWrite();
+      instance.removeReads(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    @java.lang.Override
+    public boolean hasSteelman() {
+      return instance.hasSteelman();
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn getSteelman() {
+      return instance.getSteelman();
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder setSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+      copyOnWrite();
+      instance.setSteelman(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder setSteelman(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.Builder builderForValue) {
+      copyOnWrite();
+      instance.setSteelman(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder mergeSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+      copyOnWrite();
+      instance.mergeSteelman(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder clearSteelman() {  copyOnWrite();
+      instance.clearSteelman();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignStep)
   }
   @java.lang.Override
@@ -1115,6 +1781,7 @@ public  final class DesignStep extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "step_",
             "kind_",
             "subject_",
@@ -1123,10 +1790,16 @@ public  final class DesignStep extends
             "verdict_",
             "counted_",
             "created_",
+            "ended_",
+            "reason_",
+            "reads_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead.class,
+            "steelman_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0002";
+              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0002\t\u0002\n\u0208\u000b\u001b" +
+              "\f\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

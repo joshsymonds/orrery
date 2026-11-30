@@ -9,6 +9,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/releasestep"
 )
 
 // epicTestBase returns the commit the synthetic repository at repo is at: the base a valid contract starts from. It
@@ -208,6 +209,29 @@ func TestCheckEpicRefusesBase(t *testing.T) {
 			want:   "base: not a commit in the repository",
 		},
 	})
+}
+
+// TestCheckEpicFetchesABaseOnlyOriginHolds names a base pushed to origin after the controller's checkout last fetched. The
+// check fetches origin, so the base resolves and the contract passes, and the checkout then holds it.
+func TestCheckEpicFetchesABaseOnlyOriginHolds(t *testing.T) {
+	t.Parallel()
+	repo := stepGitTestRepo(t)
+	origin := t.TempDir()
+	stepGitTestRun(t, origin, "clone", "-q", repo, ".")
+	stepGitTestWrite(t, origin, "later", "pushed\n")
+	stepGitTestRun(t, origin, "add", "later")
+	stepGitTestRun(t, origin, "commit", "-q", "-m", "later")
+	later := stepGitTestRun(t, origin, "rev-parse", "HEAD")
+	stepGitTestRun(t, repo, "remote", "add", releasestep.Remote, origin)
+
+	req := epicTestRequest(repo)
+	req.Contract.Base = later
+	if err := checkEpic(t.Context(), hostexec.NewLocal(), req.Contract, req.Decisions, epicTestGetenv); err != nil {
+		t.Fatalf("checkEpic(base only origin holds) = %v, want nil", err)
+	}
+	if _, err := stepGitResolve(t.Context(), hostexec.NewLocal(), repo, later); err != nil {
+		t.Fatalf("after the check the checkout does not hold %s: %v", later, err)
+	}
 }
 
 func TestCheckEpicRefusesGates(t *testing.T) {

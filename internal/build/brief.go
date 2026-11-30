@@ -52,7 +52,8 @@ const reviewDeclaredHeading = "Gate-needed changes the implementer declared (eac
 // earlier tries declared, when they declared any, its evidence with the line on how the evidence judge reads it, the
 // Requirements it covers, the epic's Must Not Ship entries, the rules the epic's task-stage
 // reviewers judge by, the red run's exit and verdict with the end of its stdout log and, when redStderr is not empty,
-// the end of its stderr log, the note from the previous try when failure is set, and the closing instructions:
+// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when a
+// climb stored it (previousTryLines), and the closing instructions:
 // continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
 // the start commit, and what each return status means. The brief names no epic, turn or owner decision: the
 // Deliverable carries every decision the implementer must follow.
@@ -135,7 +136,7 @@ func Brief(
 		}
 	}
 	if failure != "" {
-		lines = append(lines, "From your previous try on this task: "+failure)
+		lines = append(lines, previousTryLines(task, failure)...)
 	}
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
@@ -157,6 +158,33 @@ func Brief(
 			"name each one in needs_files.",
 	)
 	return strings.Join(lines, "\n")
+}
+
+// previousTryLines returns the brief's lines on the failure of the task's previous try: `From your previous try on this
+// task: <failure>`, then, when a climb stored failure as the cause of the rung the task is on and that rung names the
+// step it came from, the line that names the step and the commands that read its checks whole. A failure the climb cut
+// keeps its head, the lines before the stream it quotes, and its end, and the step's checks keep all of its output.
+func previousTryLines(task store.EpicTask, failure string) []string {
+	note := "From your previous try on this task: " + failure
+	step := failureStep(task, failure)
+	if step == "" {
+		return []string{note}
+	}
+	return []string{note, fmt.Sprintf("That failure came from step %s, whose checks keep its whole output: "+
+		"`orrery step status %s` lists them, and `orrery step check %s <check>` reads one, 40 lines at a time from "+
+		"its end; `--before N` pages back and `--match TEXT` keeps only the lines that hold TEXT.", step, step, step)}
+}
+
+// failureStep returns the step the rung the task is on names, when that rung's cause is failure: the step whose
+// failure climbed the task onto it. It returns "" when no such rung names a step, as for a failure no climb stored.
+func failureStep(task store.EpicTask, failure string) string {
+	rung := store.RungOf(task.Build)
+	for _, stored := range task.Rungs {
+		if stored.Rung == rung && stored.Cause == failure {
+			return stored.Step
+		}
+	}
+	return ""
 }
 
 // reviewerRules returns the must and must-not rules of the epic's enabled task-stage reviewers, each as
@@ -320,7 +348,8 @@ const reviewEvidenceHeading = "Evidence (the task's own evidence and the conclus
 
 // reviewEvidenceLines renders, for a task reviewer, the task's own evidence item as a bullet, or none when it has no
 // conclusion. A capture renders as `T<seq>: <conclusion> (capture: <argv>)`, supplied files as `T<seq>: <conclusion>
-// (supplied: <files>)`, and a closure item as `T<seq>: <conclusion> (closure: the round's closure check settles it)`.
+// (supplied: <files>)`, and a closure item as `T<seq>: <conclusion> (closure: the round's closure check settles it; a
+// closure task changes only tests)`.
 // The reviewer judges the task's change and its tests as a whole, so the contract's evidence for each Requirement the
 // task claims is not listed.
 func reviewEvidenceLines(task store.EpicTask) []string {
@@ -337,7 +366,8 @@ func reviewEvidenceLine(id string, item evidence.Item) (string, bool) {
 	case item.Conclusion == "":
 		return "", false
 	case item.Kind == evidence.KindClosure:
-		return id + ": " + item.Conclusion + " (closure: the round's closure check settles it)", true
+		return id + ": " + item.Conclusion + " (closure: the round's closure check settles it; a closure task changes " +
+			"only tests)", true
 	case len(item.Capture) > 0:
 		return id + ": " + item.Conclusion + " (capture: " + shellWords(item.Capture) + ")", true
 	default:
@@ -361,13 +391,14 @@ func requirementLines(declared []store.EpicRequirement, ids []string) []string {
 // evidenceLines renders the conclusion of a task's evidence item, then the capture it runs or the files a person
 // supplies in its place, then the line on how the evidence judge reads that capture's output or those files. A closure
 // item has neither: evidenceLines renders instead the line that it runs no red and no green and that the round's
-// closure check settles it, then the conclusion that check must find.
+// closure check settles it, the line that a closure task changes only tests, then the conclusion that check must find.
 func evidenceLines(item evidence.Item) []string {
 	if item.Kind == evidence.KindClosure {
 		return []string{
 			"Closure: this task runs no red and no green, and no evidence judge reads it. After the gate passes and " +
 				"the reviewers judge your commit, the round's closure check settles it: it judges each open finding " +
 				"of the round again on the integrated change.",
+			"A closure task changes only tests: change no file that is not a test.",
 			"What that check must find: " + item.Conclusion,
 		}
 	}

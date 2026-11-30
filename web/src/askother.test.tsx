@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import { Ask, type AskProps } from "./ask";
 import { epicAsk } from "./askmodel";
 import { EpicQuestionSchema, EpicSchema, type Epic, type EpicQuestion } from "./gen/orrery/v1/epics_pb";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // now is the instant every Ask in these tests is drawn at.
 const now = 1_794_700_000;
@@ -85,7 +85,7 @@ test("OtherWhereRead: an epic question that offers other draws the Something els
 test("OtherWhereRead: an epic question that does not offer other draws no Something else words choice", async () => {
   await withTree(<Ask {...baseProps({ model: epicAsk(epic, question({ offersOther: false })) })} />, async (container) => {
     assert.deepEqual(optionNames(container), ["partial", "composite"]);
-    assert.equal(container.querySelector('textarea[aria-label="answer"]'), null, "a text box is drawn with no Something else");
+    assertNone(container.querySelector('textarea[aria-label="answer"]'), "a text box is drawn with no Something else");
   });
 });
 

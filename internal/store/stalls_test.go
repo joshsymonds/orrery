@@ -168,7 +168,7 @@ func TestEpicStallWakesRecordsTheStallWithItsMarkAndPendingTrigger(t *testing.T)
 	}
 }
 
-func TestEpicStallParksOpensAStallQuestionWithTheReason(t *testing.T) {
+func TestEpicStallParksWakeThePlannerWithTheReason(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openStallStore(t)
@@ -179,18 +179,23 @@ func TestEpicStallParksOpensAStallQuestionWithTheReason(t *testing.T) {
 		t.Fatalf("ParkStall: %v", err)
 	}
 	parked, class := storedParkOf(t, s)
-	if parked != reason || class != string(ParkClassStall) {
-		t.Errorf("park of %s = %q, class %q; want %q, class %q", stallEpic, parked, class, reason, ParkClassStall)
+	if parked != reason || class != string(ParkClassStall) || ParkClassStall.OpensQuestion() {
+		t.Errorf("park of %s = %q, class %q; want %q, class %q, a planner class", stallEpic, parked, class, reason,
+			ParkClassStall)
 	}
-	questions := storedStrings(t, s,
-		`SELECT text FROM epic_questions WHERE epic = ? AND label = ? AND state = 'open' ORDER BY seq`,
-		stallEpic, ParkLabel)
-	if !reflect.DeepEqual(questions, []string{reason}) {
-		t.Errorf("open park questions = %q, want %q", questions, []string{reason})
+	questions := storedStrings(t, s, `SELECT text FROM epic_questions WHERE epic = ? ORDER BY seq`, stallEpic)
+	if len(questions) != 0 {
+		t.Errorf("questions = %q, want none: the planner answers a stall park", questions)
 	}
 	tells := storedStrings(t, s, `SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`, stallEpic)
-	if !reflect.DeepEqual(tells, []string{reason}) {
-		t.Errorf("tells = %q, want %q", tells, []string{reason})
+	if len(tells) != 0 {
+		t.Errorf("tells = %q, want none", tells)
+	}
+	triggers := storedStrings(t, s,
+		`SELECT id || ' ' || cause FROM epic_triggers WHERE epic = ? AND state = 'pending' AND id LIKE 'park:%'`,
+		stallEpic)
+	if len(triggers) != 1 || !strings.HasSuffix(triggers[0], " "+reason) {
+		t.Errorf("pending park triggers = %q, want one whose cause is %q", triggers, reason)
 	}
 	latest, ok, err := s.LatestStall(ctx, stallEpic)
 	if err != nil {
@@ -199,6 +204,33 @@ func TestEpicStallParksOpensAStallQuestionWithTheReason(t *testing.T) {
 	want := EpicStall{Seq: 1, At: stallAt(), Mark: mark, Parked: true}
 	if !ok || !reflect.DeepEqual(latest, want) {
 		t.Errorf("LatestStall = %+v, %v; want %+v, true", latest, ok, want)
+	}
+}
+
+// TestEpicStallParksJoinOneChain checks that the stall parks of an epic join one chain, so the planner's turn on a
+// later stall park reads the earlier one in its park history, and the streak line counts the stall that came back
+// after the retry with no progress.
+func TestEpicStallParksJoinOneChain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openStallStore(t)
+	const first, second = "idle with no plan run to wake", "idle again: the last stall changed nothing"
+	if err := s.ParkStall(ctx, stallEpic, first, StallMark{Tasks: 1}, stallAt()); err != nil {
+		t.Fatalf("ParkStall: %v", err)
+	}
+	if err := s.RetryEpic(ctx, stallEpic, Maker{By: MakerOwner}, stallAt()); err != nil {
+		t.Fatalf("RetryEpic: %v", err)
+	}
+	if err := s.ParkStall(ctx, stallEpic, second, StallMark{Tasks: 1}, stallAt()); err != nil {
+		t.Fatalf("second ParkStall: %v", err)
+	}
+	history, err := s.ParkHistory(ctx, stallEpic)
+	if err != nil {
+		t.Fatalf("ParkHistory: %v", err)
+	}
+	if history.Park != second || !reflect.DeepEqual(history.Earlier, []string{first}) || history.Streak != 1 {
+		t.Errorf("park history = %+v, want %q held with %q before it on its chain, and a streak of 1: the stall came "+
+			"back with no progress since the first", history, second, first)
 	}
 }
 
@@ -211,15 +243,39 @@ func TestEpicStallParksRetryEndsThePark(t *testing.T) {
 	if err := s.ParkStall(ctx, stallEpic, reason, StallMark{Tasks: 1}, stallAt()); err != nil {
 		t.Fatalf("ParkStall: %v", err)
 	}
+	before := storedStrings(t, s, `SELECT id || ' ' || state FROM epic_triggers WHERE epic = ? ORDER BY id`, stallEpic)
 	if err := s.RetryEpic(ctx, stallEpic, Maker{By: MakerOwner}, stallAt()); err != nil {
 		t.Fatalf("RetryEpic: %v", err)
 	}
 	if parked, _ := storedParkOf(t, s); parked != "" {
 		t.Errorf("park of %s after retry = %q, want none", stallEpic, parked)
 	}
-	cause, state, created := storedTrigger(t, s, "stall-retry:1")
-	if !strings.Contains(cause, "the stall park was retried") || state != "pending" || created != stallAt().Unix() {
-		t.Errorf("trigger stall-retry:1 = cause %q, state %q, created %d; want a cause saying the stall park"+
-			" was retried, pending, created %d", cause, state, created, stallAt().Unix())
+	after := storedStrings(t, s, `SELECT id || ' ' || state FROM epic_triggers WHERE epic = ? ORDER BY id`, stallEpic)
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("triggers after retry = %q, want %q: the park's own trigger wakes the planner, and the retry adds "+
+			"none", after, before)
+	}
+}
+
+// TestEpicStallParkTriggerCarriesTheWholeReason: a planner park's trigger carries its whole reason, so a stall cause
+// past TurnReasonMax bytes, one line for each of many idle tasks, reaches the planner whole, while the epic's park and
+// its park row keep the reason cut.
+func TestEpicStallParkTriggerCarriesTheWholeReason(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openStallStore(t)
+	reason := "no progress since the last pass" + strings.Repeat("\n- T9 \"a task\": stage implement; no hold", 60)
+	if len(reason) <= TurnReasonMax {
+		t.Fatalf("reason is %d bytes, want it past TurnReasonMax", len(reason))
+	}
+	if err := s.ParkStall(ctx, stallEpic, reason, StallMark{Tasks: 1}, stallAt()); err != nil {
+		t.Fatalf("ParkStall: %v", err)
+	}
+	causes := storedStrings(t, s, `SELECT cause FROM epic_triggers WHERE epic = ? AND id LIKE 'park:%'`, stallEpic)
+	if len(causes) != 1 || causes[0] != reason {
+		t.Errorf("park trigger causes = %d of lengths %v, want one with the whole reason", len(causes), causes)
+	}
+	if parked, _ := storedParkOf(t, s); len(parked) > TurnReasonMax {
+		t.Errorf("epic park reason is %d bytes, want it cut to %d", len(parked), TurnReasonMax)
 	}
 }

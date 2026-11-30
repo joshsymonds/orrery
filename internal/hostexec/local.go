@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Local is the Host for this machine: git, the file system and the session holders run directly on it.
@@ -60,6 +61,44 @@ func (*Local) Git(ctx context.Context, call GitCall) ([]byte, error) {
 		}
 	}
 	return out, fmt.Errorf("hostexec: git %s: %w", strings.Join(call.Args, " "), err)
+}
+
+// commandWaitDelay bounds how long Command waits, once its ctx ends, for the program's output to finish, so a child that
+// keeps the output open does not hold the run.
+const commandWaitDelay = 5 * time.Second
+
+// Command runs call.Argv in call.Dir with no shell, in the host's environment. It feeds the program nothing and captures its
+// stdout and stderr. The program runs in a process group of its own, which is killed when ctx ends. A non-zero exit or a kill
+// returns a *CommandError; a program that could not start returns a wrapped error that is not one.
+func (*Local) Command(ctx context.Context, call CommandCall) ([]byte, error) {
+	if len(call.Argv) == 0 {
+		return nil, errors.New("hostexec: command with no argv")
+	}
+	//nolint:gosec // G204: the argv is the one the caller names on purpose, such as a runner's state argv from the project file.
+	cmd := exec.CommandContext(ctx, call.Argv[0], call.Argv[1:]...)
+	cmd.Dir = call.Dir
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = commandWaitDelay
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	err := cmd.Run()
+	out := stdout.Bytes()
+	if err == nil {
+		return out, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return out, &CommandError{
+			Argv:     call.Argv,
+			ExitCode: exitErr.ExitCode(),
+			Stdout:   out,
+			Stderr:   stderr.Bytes(),
+			Err:      err,
+		}
+	}
+	return out, fmt.Errorf("hostexec: command %s: %w", strings.Join(call.Argv, " "), err)
 }
 
 // ReadFile reads the file at path.
@@ -186,6 +225,14 @@ func (*Local) MkdirAll(_ context.Context, path string, perm fs.FileMode) error {
 func (*Local) Remove(_ context.Context, path string) error {
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("hostexec: remove: %w", err)
+	}
+	return nil
+}
+
+// Rename renames the file at from to to, replacing a file at to in one step, as os.Rename does on the same file system.
+func (*Local) Rename(_ context.Context, from, to string) error {
+	if err := os.Rename(from, to); err != nil {
+		return fmt.Errorf("hostexec: rename: %w", err)
 	}
 	return nil
 }

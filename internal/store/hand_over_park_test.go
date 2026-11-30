@@ -7,6 +7,14 @@ import (
 	"testing"
 )
 
+// handOverQuestionOf returns the open park question of a park the planner handed over with text, at seq 1. The planner
+// held the park when the owner's question opened, so the question offers other.
+func handOverQuestionOf(text string) EpicQuestion {
+	question := parkQuestionOf(1, text)
+	question.OffersOther = true
+	return question
+}
+
 // handOverAction is the planner action that hands the park its epic holds to the owner, for reason.
 func handOverAction(reason string) EpicActionInput {
 	return EpicActionInput{Kind: ActionHandOver, Reason: reason}
@@ -136,7 +144,7 @@ func TestHandOverPark(t *testing.T) {
 		if epic := closeRow(t, s, claimEpic); epic.Parked != "" {
 			t.Errorf("park after the owner's retry = %q %q, want none", epic.ParkClass, epic.Parked)
 		}
-		if run := runAtPath(t, s, retryBoundCheck); run.State != NodeRunning || run.Attempt != 2 {
+		if run := runAtPath(t, s, parkedCheck); run.State != NodeRunning || run.Attempt != 2 {
 			t.Errorf("check run after the owner's retry = %+v, want running at attempt 2", run)
 		}
 	})
@@ -189,7 +197,7 @@ func TestHandOverParkOwnerRetryRerunsTheNodeRun(t *testing.T) {
 	); err != nil {
 		t.Fatalf("AnswerQuestion retry: %v", err)
 	}
-	if run := runAtPath(t, s, retryBoundCheck); run.State != NodeRunning || run.Attempt != 4 {
+	if run := runAtPath(t, s, parkedCheck); run.State != NodeRunning || run.Attempt != 4 {
 		t.Errorf("check run after the owner's retry = %+v, want running at attempt 4", run)
 	}
 }

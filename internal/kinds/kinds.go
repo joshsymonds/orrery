@@ -52,6 +52,9 @@ type Rows struct {
 	// Stranded holds, in seq order, the done tasks whose work a failed batch composed and the base a fresh task starts
 	// on does not hold, as interpret reads them. nil reads as none.
 	Stranded []int64
+	// Woken holds the ids of the epic's lost-dependency triggers, those that start LostTriggerPrefix, in any state, as
+	// interpret reads them while a build waits on its dependencies. nil reads as none.
+	Woken []string
 }
 
 // Reviewer is an enabled epic-stage reviewer: its name and whether its findings are verified.
@@ -60,10 +63,12 @@ type Reviewer struct {
 	Verify bool
 }
 
-// Unit is one step a review or closure run starts: its work id, its part, and the reviewer or finding it is for.
+// Unit is one step a review or closure run starts: its work id, its part, and the reviewer or finding it is for. A
+// verifier's unit also names RaisedBy, the step of the reviewer that raised its finding, whose test runs the verifier
+// reads.
 type Unit struct {
-	ID, Part, Reviewer string
-	Finding            store.LedgerFinding
+	ID, Part, Reviewer, RaisedBy string
+	Finding                      store.LedgerFinding
 }
 
 // ActionKind names what a kind does with its node run.
@@ -72,8 +77,9 @@ type ActionKind string
 // The actions a kind returns for its node run. ActNone leaves the run running. ActPrepare records the revision the
 // run's work runs at, ActStart starts work and ActRefs checks the refs the run was prepared with. ActCapture starts
 // Requirement captures, and ActRepro starts the reproductions of Requirements, with IDs and Items as for ActCapture.
-// ActAdvance moves the epic's branch to the run's candidate, and ActPark parks the run. ActHold pauses the epic once
-// for a review step its owner stopped. ActGap gives a build that waits for a lost dependency, whose Reason names it.
+// ActAdvance moves the epic's branch to the run's candidate. ActHold pauses the epic once for a review step its owner
+// stopped. ActWake wakes the planner for a build that waits on a lost dependency, with the trigger whose id is IDs[0]
+// and whose cause is Reason (awaitDependencies).
 // ActTaskIntegrator carries out one step of a conflicting task's integrator round of an integrate run, as the first of
 // its Items says: TaskStart, TaskRecord, TaskCompose or TaskFail. ActReproJudge carries out one step of the judge of an
 // integrate run's reproduction, as the first of its Items says: ReproJudgeStart or ReproJudgeRecord. ActTriage carries
@@ -90,9 +96,8 @@ const (
 	ActCapture        ActionKind = "capture"
 	ActRepro          ActionKind = "repro"
 	ActAdvance        ActionKind = "advance"
-	ActPark           ActionKind = "park"
 	ActHold           ActionKind = "hold"
-	ActGap            ActionKind = "gap"
+	ActWake           ActionKind = "wake"
 	ActTaskIntegrator ActionKind = "task_integrator"
 	ActReproJudge     ActionKind = "repro_judge"
 	ActTriage         ActionKind = "triage"
@@ -166,7 +171,6 @@ const (
 	outcomeFailed      = "failed"
 	runEnded           = "ended"
 	stepDone           = "done"
-	phaseMetAtBase     = "met_at_base"
 	phaseClean         = "clean"
 	phaseEndedWithGaps = "ended_with_gaps"
 	phaseReleased      = "released"
@@ -234,10 +238,10 @@ func anyTaskOpen(tasks []store.EpicTask) bool {
 	return false
 }
 
-// Decide returns end with no outcome when the run's task is not open on the epic. An open task that has not started
-// waits for the tasks it depends on, and only those: a design task holds a task only when the task names it in
-// depends_on. It returns gap when one of them is lost, naming the first lost one in its order, and none while one is
-// pending. A dependency that its batch composed is lost too when Rows.Stranded holds it: a failed batch
+// Decide returns end with no outcome when the run's task is not open on the epic. An open task that has not started,
+// and that no fail_task climbed before it started, waits for the tasks it depends on, and only those: a design task
+// holds a task only when the task names it in depends_on. A lost one wakes the planner once, and the build waits on
+// (awaitDependencies). A dependency that its batch composed is lost too when Rows.Stranded holds it: a failed batch
 // composed it, and the base a fresh task starts on does not hold its work. Otherwise it returns run when the epic has a
 // base and its phase is not ended, and none when it does not.
 func (Build) Decide(node Node, rows Rows) Action {
@@ -245,8 +249,8 @@ func (Build) Decide(node Node, rows Rows) Action {
 	if !open {
 		return Action{Kind: ActEnd}
 	}
-	if task.Build.Stage == "" {
-		if action, waiting := awaitDependencies(task.DependsOn, rows); waiting {
+	if task.Build.Stage == "" && task.Build.Attempt == 0 {
+		if action, waiting := awaitDependencies(task, rows); waiting {
 			return action
 		}
 	}
@@ -266,16 +270,25 @@ func openTask(tasks []store.EpicTask, seq int64) (store.EpicTask, bool) {
 	return store.EpicTask{}, false
 }
 
-// awaitDependencies decides a build of a task that has not started and depends on the tasks deps names. It returns the
-// gap action naming the first lost dependency in deps order, and waiting true. It returns none with waiting true while
-// a dependency is pending, and waiting false when every dependency is integrated. A dependency a failed batch composed
-// that the base does not hold (Rows.Stranded) is lost, as dependencyState reads it.
-func awaitDependencies(deps []int64, rows Rows) (Action, bool) {
+// LostTriggerPrefix is the prefix of the id of the trigger that wakes the planner for a task that waits on a lost
+// dependency (awaitDependencies).
+const LostTriggerPrefix = "lost:"
+
+// awaitDependencies decides a build of task, which has not started, while it waits on the tasks its DependsOn names, and
+// reports waiting true. A lost dependency (dependencyState) does not end the task: the build waits, and the planner is
+// woken to rewire, reopen or fail it. For the first lost dependency in DependsOn order whose trigger the epic does not
+// hold yet (Rows.Woken), it returns the wake of the trigger LostTrigger gives, and none once each lost dependency's
+// trigger is held, or on an epic in an ended phase, which takes no trigger. It returns none with waiting true while a
+// dependency is pending, and waiting false when every dependency is integrated.
+func awaitDependencies(task store.EpicTask, rows Rows) (Action, bool) {
 	pending := false
-	for _, seq := range deps {
+	for _, seq := range task.DependsOn {
 		lost, integrated := dependencyState(seq, rows)
 		if lost != "" {
-			return Action{Kind: ActGap, Reason: lost}, true
+			id, cause := LostTrigger(rows.Epic.ID, task, dependencyOf(seq, rows), lost)
+			if !slices.Contains(rows.Woken, id) && !Ended(rows.Epic.Phase) {
+				return Action{Kind: ActWake, IDs: []string{id}, Reason: cause}, true
+			}
 		}
 		pending = pending || !integrated
 	}
@@ -285,11 +298,35 @@ func awaitDependencies(deps []int64, rows Rows) (Action, bool) {
 	return Action{}, false
 }
 
+// LostTrigger returns the id and the cause of the trigger that wakes the planner because task waits on dep, which is
+// lost for why. The cause is `T<n> lost dependency T<m>: <why>`. The id is LostTriggerPrefix and a hash of the epic, the
+// task and its generation, the cause and dep's generation, so the same loss wakes the planner once, and a loss after
+// either task was reopened, or for another reason, wakes it again.
+func LostTrigger(epic string, task, dep store.EpicTask, why string) (string, string) {
+	cause := fmt.Sprintf("T%d lost dependency T%d: %s", task.Seq, dep.Seq, why)
+	id := store.NodeRunID(
+		epic,
+		fmt.Sprintf("T%d", task.Seq),
+		task.Generation,
+		fmt.Sprintf("%d %s", dep.Generation, cause),
+	)
+	return LostTriggerPrefix + id, cause
+}
+
+// dependencyOf returns the task with seq among the epic's tasks, and a task of that seq alone when there is none.
+func dependencyOf(seq int64, rows Rows) store.EpicTask {
+	i := slices.IndexFunc(rows.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+	if i < 0 {
+		return store.EpicTask{Seq: seq}
+	}
+	return rows.Epic.Tasks[i]
+}
+
 // dependencyState reports how the task with seq stands for a build that waits on it. lost is the reason it is lost, and
-// empty when it is not: it failed, it ended as a gap, its batch's ended integrate run left it out, that run's result
-// does not decode, or a failed batch composed it and the base a fresh task starts on does not hold its work, as
-// Rows.Stranded records. integrated reports whether an ended integrate run composed it and no failed batch left it
-// stranded. Neither means it is pending.
+// empty when it is not: it failed, it ended as a gap, its batch's ended integrate run's result does not decode, or a
+// failed batch composed it and the base a fresh task starts on does not hold its work, as Rows.Stranded records.
+// integrated reports whether an ended integrate run composed it and no failed batch left it stranded. Neither means it
+// is pending, as a task its batch left out is: the batch's end sends it back, and it builds again.
 func dependencyState(seq int64, rows Rows) (lost string, integrated bool) {
 	i := slices.IndexFunc(rows.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
 	if i < 0 {
@@ -298,9 +335,9 @@ func dependencyState(seq int64, rows Rows) (lost string, integrated bool) {
 	dep := rows.Epic.Tasks[i]
 	switch dep.Status {
 	case taskFailed:
-		return fmt.Sprintf("dependency T%d failed", seq), false
+		return "it failed", false
 	case taskGap:
-		return fmt.Sprintf("dependency T%d ended as a gap", seq), false
+		return "it ended as a gap", false
 	}
 	j := slices.IndexFunc(rows.Runs, func(run store.NodeRun) bool {
 		return run.Kind == kindIntegrate && run.Path == dep.Batch
@@ -311,13 +348,11 @@ func dependencyState(seq int64, rows Rows) (lost string, integrated bool) {
 	composed, err := composedSeqs(rows.Runs[j].Result)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("dependency T%d was claimed by a batch whose result does not decode", seq), false
+		return fmt.Sprintf("its batch %s has a result that does not decode", dep.Batch), false
 	case !slices.Contains(composed, seq):
-		return fmt.Sprintf("dependency T%d was left out of its batch", seq), false
+		return "", false
 	case slices.Contains(rows.Stranded, seq):
-		return fmt.Sprintf(
-			"dependency T%d was composed by a failed batch whose work the base does not hold", seq,
-		), false
+		return "a failed batch composed it, and the base a fresh task starts on does not hold its work", false
 	}
 	return "", true
 }
@@ -346,7 +381,7 @@ func composedSeqs(result string) ([]int64, error) {
 // in. Every other phase, the empty one included, is not ended.
 func Ended(phase string) bool {
 	switch phase {
-	case phaseMetAtBase, phaseClean, phaseEndedWithGaps, phaseReleased, phaseDone, phaseStopped:
+	case phaseClean, phaseEndedWithGaps, phaseReleased, phaseDone, phaseStopped:
 		return true
 	}
 	return store.IsClosedPhase(phase)

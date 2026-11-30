@@ -141,6 +141,22 @@ test("OpenColour a held design's tab is data-held=open, on var(--o-ground-open),
   );
 });
 
+test("InboxTree a design draws its state in its well only while it owns nothing, since its children say where it stands", async () => {
+  const withChild = withDesign(convoOf(followupsKey));
+  await draw(withChild, (container) => {
+    assertNone(container.querySelector(".design-state"), "a design with a child draws no state line");
+  });
+  // Round 8, section 4: a design that owns nothing says where it stands in the client's words, read from its record (started,
+  // researching, its questions for the owner), and no longer in the server's state phrase. With no record held, it says when
+  // it started.
+  const designs = withChild.designs ?? [];
+  const started = (node: DesignNode): DesignNode => ({ ...node, design: { ...node.design, created: BigInt(now - 30) } });
+  const bare: Convo = { ...withChild, designs: designs.map((node) => ({ ...started(node), hung: [] })) };
+  await draw(bare, (container) => {
+    assert.equal(container.querySelector(".design-well .design-state")?.textContent, "started just now", "a design that owns nothing says its state");
+  });
+});
+
 test("OpenColour the conversation's row is data-held=convo, on surface-page", () => {
   assert.equal(styleDeclaration('.inbox .row[data-held="convo"]', "background"), "var(--o-surface-page)", "the conversation's row is on the page's ground");
   return draw(
@@ -216,6 +232,21 @@ test("HeldLayout a press on a design's tab calls onSelect with the design's key"
       assert.ok(tab, "the design's tab is drawn");
       assert.equal(tab.getAttribute("role"), "link", "the tab is a link");
       tab.dispatchEvent(new Event("click"));
+      assert.deepEqual(pressed, ["design:design-a"], "the press calls onSelect with the design's key");
+    },
+    { onSelect: (key) => pressed.push(key) },
+  );
+});
+
+test("HeldLayout a press on a design's summary, what it is building under its tab, opens the design as the tab does", () => {
+  const pressed: string[] = [];
+  return draw(
+    withDesign(convoOf(followupsKey)),
+    (container) => {
+      const summary = container.querySelector<HTMLElement>(".design-well > .design-summary");
+      assert.ok(summary, "the design's summary is drawn as its page's first line");
+      assert.equal(summary.textContent, "Tide alerts", "the summary is the design's title");
+      summary.dispatchEvent(new Event("click"));
       assert.deepEqual(pressed, ["design:design-a"], "the press calls onSelect with the design's key");
     },
     { onSelect: (key) => pressed.push(key) },

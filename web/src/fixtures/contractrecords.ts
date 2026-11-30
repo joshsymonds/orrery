@@ -1,12 +1,15 @@
 // The contract records the fixture slices hold: the Contracts.Get of tidepool/tide-alerts in each state a contract can
 // be in. Each record is the contract's two versions, first written and then changed at the owner's asking, with the
-// decision the owner has to make and the states the contract has been through.
+// decision the owner has to make, the states the contract has been through, and what the server leaves to settle and
+// marks shown, as Contracts.Get gives them.
 
 import { create } from "@bufbuild/protobuf";
 
 import {
   ContractDecisionSchema,
+  ContractLeftSchema,
   ContractSchema,
+  ContractShownSchema,
   ContractStateChangeSchema,
   ContractVersionSchema,
   type ContractDecision,
@@ -23,6 +26,7 @@ import {
   EpicReleaseStepSchema,
   EpicRequirementSchema,
 } from "../gen/orrery/v1/epics_pb";
+import { RecordMakerSchema } from "../gen/orrery/v1/designs_pb";
 import { at } from "./clock";
 
 const tideId = "tidepool/tide-alerts";
@@ -93,7 +97,7 @@ function tideBody(second: boolean, approved: string, accepted: bigint) {
       create(EpicReleaseStepSchema, { step: "Merge the epic’s candidate into main, so the watcher ships.", target: "origin/main", undo: "revert the merge" }),
       create(EpicReleaseStepSchema, { step: "Turn alerts on for the harbour office, so they start receiving them.", target: "the office’s endpoint", undo: "none" }),
     ],
-    releaseThen: "Then: one real change to a table alerts the office once, within a minute.",
+    releaseThen: "one real change to a table alerts the office once, within a minute.",
     checks: "go test ./alerts/...; then the full gate, just check.",
     base: accepted === 0n ? "" : tideBase,
     accepted,
@@ -154,9 +158,23 @@ const firstProposed = create(ContractStateChangeSchema, {
   session: tideWriter,
   words: "",
   time: at("@14:15"),
+  maker: create(RecordMakerSchema, { kind: "conversation", session: tideWriter }),
 });
 
-// tideProposed is the contract as the owner first sees it: v2 proposed, with D1 open, after v1 was written.
+// unshown is what the server leaves of a severe contract whose release steps were not shown to the owner: S1 and S2.
+const unshown = [
+  create(ContractLeftSchema, { kind: "not_shown", ref: "S1", text: "release step not yet shown to the owner" }),
+  create(ContractLeftSchema, { kind: "not_shown", ref: "S2", text: "release step not yet shown to the owner" }),
+];
+
+// shownAt is the server's marks that the owner was shown both release steps of v2 at 14:38.
+const shownAt = [
+  create(ContractShownSchema, { version: 2n, row: "S1", time: at("@14:38") }),
+  create(ContractShownSchema, { version: 2n, row: "S2", time: at("@14:38") }),
+];
+
+// tideProposed is the contract as the owner first sees it: v2 proposed, with D1 open, after v1 was written, and its
+// release steps not yet shown.
 export const tideProposed: ContractsGetResponse = create(ContractsGetResponseSchema, {
   contract: tideContract("proposed", 2n, 1n, "@14:39"),
   versions: [
@@ -164,9 +182,10 @@ export const tideProposed: ContractsGetResponse = create(ContractsGetResponseSch
     tideVersion(2n, true, "@14:39", changedWords, "", "", 0n),
   ],
   states: [firstProposed],
+  left: [create(ContractLeftSchema, { kind: "decision", ref: "D1", text: "decision not yet answered" }), ...unshown],
 });
 
-// tideReady is the contract as proposed, with D1 answered and nothing left open.
+// tideReady is the contract as proposed, with D1 answered and its release steps shown, so nothing is left open.
 export const tideReady: ContractsGetResponse = create(ContractsGetResponseSchema, {
   contract: tideContract("proposed", 2n, 0n, "@14:39"),
   versions: [
@@ -174,7 +193,11 @@ export const tideReady: ContractsGetResponse = create(ContractsGetResponseSchema
     tideVersion(2n, true, "@14:39", changedWords, "The next two days only", "", 0n),
   ],
   states: [firstProposed],
+  shown: shownAt,
 });
+
+// tideUnshown is tideReady before its release steps were shown: the server leaves S1 and S2.
+export const tideUnshown: ContractsGetResponse = create(ContractsGetResponseSchema, { ...tideReady, shown: [], left: unshown });
 
 // tideAccepted is the contract accepted by its owner at v2, with the words the owner accepted it with.
 export const tideAccepted: ContractsGetResponse = create(ContractsGetResponseSchema, {
@@ -192,6 +215,7 @@ export const tideAccepted: ContractsGetResponse = create(ContractsGetResponseSch
       session: "",
       words: "Accept, with the next two days only.",
       time: at("@14:40"),
+      maker: create(RecordMakerSchema, { kind: "owner_serve" }),
     }),
   ],
 });
@@ -212,6 +236,7 @@ export const tideSetAside: ContractsGetResponse = create(ContractsGetResponseSch
       session: "",
       words: "Not until the pilots’ season ends.",
       time: at("@14:40"),
+      maker: create(RecordMakerSchema, { kind: "owner_serve" }),
     }),
   ],
 });

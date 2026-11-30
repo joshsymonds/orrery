@@ -19,14 +19,26 @@ func TestControlNotNowForwardsHeadlessAndPane(t *testing.T) {
 	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
 
 	headless := &orreryv1.NotNowRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
-	pane := &orreryv1.NotNowRequest{Kind: "pane", Id: "%3", QuestionHash: "synthetic-hash", Changed: 1700000000}
+	pane := &orreryv1.NotNowRequest{
+		Kind:         "pane",
+		Id:           "%3",
+		QuestionHash: "synthetic-hash",
+		Changed:      1700000000,
+		Host:         "vermissian",
+	}
 	for _, req := range []*orreryv1.NotNowRequest{headless, pane} {
 		if _, err := control.NotNow(t.Context(), connect.NewRequest(req)); err != nil {
 			t.Fatalf("NotNow %v: %v", req, err)
 		}
 	}
 	wantHeadless := &enginev1.NotNowRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
-	wantPane := &enginev1.NotNowRequest{Kind: "pane", Id: "%3", QuestionHash: "synthetic-hash", Changed: 1700000000}
+	wantPane := &enginev1.NotNowRequest{
+		Kind:         "pane",
+		Id:           "%3",
+		QuestionHash: "synthetic-hash",
+		Changed:      1700000000,
+		Host:         "vermissian",
+	}
 	calls := fake.recorded()
 	if len(calls) != 2 || !proto.Equal(calls[0], wantHeadless) || !proto.Equal(calls[1], wantPane) {
 		t.Fatalf("NotNow forwarded %v, want %v then %v", calls, wantHeadless, wantPane)
@@ -41,14 +53,26 @@ func TestControlNotNowBringBackForwardsHeadlessAndPane(t *testing.T) {
 	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
 
 	headless := &orreryv1.BringBackRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
-	pane := &orreryv1.BringBackRequest{Kind: "pane", Id: "%3", QuestionHash: "synthetic-hash", Changed: 1700000000}
+	pane := &orreryv1.BringBackRequest{
+		Kind:         "pane",
+		Id:           "%3",
+		QuestionHash: "synthetic-hash",
+		Changed:      1700000000,
+		Host:         "vermissian",
+	}
 	for _, req := range []*orreryv1.BringBackRequest{headless, pane} {
 		if _, err := control.BringBack(t.Context(), connect.NewRequest(req)); err != nil {
 			t.Fatalf("BringBack %v: %v", req, err)
 		}
 	}
 	wantHeadless := &enginev1.BringBackRequest{Kind: "headless", Id: synthSessionID, RequestId: "synthetic-request"}
-	wantPane := &enginev1.BringBackRequest{Kind: "pane", Id: "%3", QuestionHash: "synthetic-hash", Changed: 1700000000}
+	wantPane := &enginev1.BringBackRequest{
+		Kind:         "pane",
+		Id:           "%3",
+		QuestionHash: "synthetic-hash",
+		Changed:      1700000000,
+		Host:         "vermissian",
+	}
 	calls := fake.recorded()
 	if len(calls) != 2 || !proto.Equal(calls[0], wantHeadless) || !proto.Equal(calls[1], wantPane) {
 		t.Fatalf("BringBack forwarded %v, want %v then %v", calls, wantHeadless, wantPane)

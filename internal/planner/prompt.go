@@ -28,12 +28,10 @@ const (
 	turnFree     = "free"
 )
 
-// Held is what an epic holds when its planner turn is prompted. Chain is the chain of the planner park the epic holds,
-// the zero ParkChain when it holds none. Wait is the standing wait the epic holds, and Waiting is set when it holds one.
-// At is the time the turn is prompted, from which the Wait section gives the time left to the next check and the
-// deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
+// Held is what an epic holds when its planner turn is prompted. Wait is the standing wait the epic holds, and Waiting is set
+// when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
+// check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
 type Held struct {
-	Chain   store.ParkChain
 	Wait    store.Wait
 	Waiting bool
 	At      time.Time
@@ -43,11 +41,12 @@ type Held struct {
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the Requirements no live task claims, the evidence amendments, the triggers, the wait the turn was woken for
-// by a wait's trigger, the gap turns the turn was woken for when there are any, the planner park when the epic holds
-// one and its park chain, the spent lines and the failed turns that ran before turn. epic is read after the turn is
-// claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts
-// per label, spent are the spent lines of failed tasks (spentLines), and held is what the epic holds (Held). It returns
-// an error when a gate, a Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
+// by a wait's trigger, the gap turns the turn was woken for when there are any, the park chain when the epic holds a
+// planner park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so
+// its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts per label,
+// spent are the spent lines of failed tasks (spentLines), held is what the epic holds (Held), and history is the history
+// of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an error when a gate, a
+// Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -55,6 +54,7 @@ func Prompt(
 	follows []store.LabelFollow,
 	spent []SpentLine,
 	held Held,
+	history store.ParkHistory,
 ) (string, error) {
 	var out strings.Builder
 	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
@@ -87,11 +87,8 @@ func Prompt(
 	if len(held.Gaps) > 0 {
 		WriteSection(&out, "Gap turns", held.Gaps)
 	}
-	if plannerPark(epic) {
-		WriteSection(&out, "Planner park", plannerParkLines(epic))
-	}
-	if held.Chain.Seq != 0 {
-		WriteSection(&out, "Park chain", chainLines(held.Chain))
+	if history.Seq != 0 {
+		WriteSection(&out, "Park chain", chainLines(history))
 	}
 	spentText := make([]string, len(spent))
 	for i, line := range spent {
@@ -103,8 +100,9 @@ func Prompt(
 }
 
 // readingLines returns the Reading the epic section of the epic with id: that the prompt is a summary of the epic, the
-// read command with the epic's id and what it reads, the parts it names, the item each item part reads, and the paging
-// flags.
+// read command with the epic's id and what it reads, the parts it names, the item each item part reads, the paging
+// flags, and the commands that read the whole output of the step a rung's failure came from, which a cut failure keeps
+// only the first line and the end of.
 func readingLines(id string) []string {
 	return []string{
 		"This prompt is a summary of the epic. The planner may run `orrery epic get " + id + " --part <part>` to read",
@@ -113,6 +111,11 @@ func readingLines(id string) []string {
 		"Read one item with `--part task --task T<n>`, `--part question --question Q<n>`, " +
 			"`--part decision --decision <id>` or `--part turn --turn <n>`.",
 		"Page a part with `--offset` and `--limit`: a list part counts items, and a text part counts runes.",
+		"A long failure keeps its leading lines, up to the output it quotes, and the end of that output around a " +
+			"`[<n> bytes cut]` line. A rung names the step its " +
+			"failure came from, whose checks keep the whole output: `orrery step status <step>` lists them, and " +
+			"`orrery step check <step> <check>` reads one, 40 lines at a time from its end; `--before N` pages back " +
+			"and `--match TEXT` keeps only the lines that hold TEXT.",
 	}
 }
 
@@ -189,11 +192,16 @@ func ListLines(label string, items []string) []string {
 	return append([]string{label + ":"}, items...)
 }
 
-// failureItems returns each failure as its id, rating and text, then its response.
+// failureItems returns each failure as its id, rating and text, then its response, which leads with the failure's verb
+// when the contract names one.
 func failureItems(failures []store.EpicFailure) []string {
 	items := make([]string, 0, 2*len(failures))
 	for _, f := range failures {
-		items = append(items, fmt.Sprintf("- %s [%s]: %s", f.ID, f.Rating, f.Text), "  response: "+f.Response)
+		response := f.Response
+		if f.Verb != "" {
+			response = f.Verb + ": " + f.Response
+		}
+		items = append(items, fmt.Sprintf("- %s [%s]: %s", f.ID, f.Rating, f.Text), "  response: "+response)
 	}
 	return items
 }
@@ -275,13 +283,27 @@ func nameList(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// premiseItems returns each premise as its id and text, then its if-wrong clause.
+// premiseItems returns each premise as its id and text, then its if-wrong clause, which leads with whether what the
+// owner asked for survives the premise being wrong when the contract says.
 func premiseItems(premises []store.EpicPremise) []string {
 	items := make([]string, 0, 2*len(premises))
 	for _, p := range premises {
-		items = append(items, fmt.Sprintf("- %s: %s", p.ID, p.Text), "  if wrong: "+p.IfWrong)
+		items = append(items, fmt.Sprintf("- %s: %s", p.ID, p.Text), "  if wrong: "+survivalIfWrong(p))
 	}
 	return items
+}
+
+// survivalIfWrong returns the if-wrong clause of p, led by `survives:` or `cannot survive:` when p says whether what
+// the owner asked for survives it being wrong.
+func survivalIfWrong(premise store.EpicPremise) string {
+	switch {
+	case premise.Survives == nil:
+		return premise.IfWrong
+	case *premise.Survives:
+		return "survives: " + premise.IfWrong
+	default:
+		return "cannot survive: " + premise.IfWrong
+	}
 }
 
 // exclusionItems returns each exclusion as a bullet.
@@ -621,13 +643,17 @@ func triggerTokens(triggers []store.EpicTrigger) map[string]bool {
 	return tokens
 }
 
-// rungLine returns rung as `  rung n kind`, then ` moved by moved_by: cause` when a failure moved the task onto it,
-// then ` (gate gate: assertion)` when it has a gate, then ` -> outcome` when it has an outcome and `: reason` when it
-// has a reason.
+// rungLine returns rung as `  rung n kind`, then ` moved by moved_by: cause` when a failure moved the task onto it, with
+// ` from step <step>` after moved_by when the rung names the step the failure came from, then ` (gate gate: assertion)`
+// when it has a gate, then ` -> outcome` when it has an outcome and `: reason` when it has a reason.
 func rungLine(rung store.TaskRung) string {
 	line := fmt.Sprintf("  rung %d %s", rung.Rung, rung.Kind)
 	if rung.MovedBy != "" {
-		line += fmt.Sprintf(" moved by %s: %s", rung.MovedBy, rung.Cause)
+		from := ""
+		if rung.Step != "" {
+			from = " from step " + rung.Step
+		}
+		line += fmt.Sprintf(" moved by %s%s: %s", rung.MovedBy, from, rung.Cause)
 	}
 	if rung.Gate != "" {
 		line += fmt.Sprintf(" (gate %s: %s)", rung.Gate, rung.Assertion)
@@ -681,22 +707,36 @@ func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
 	return lines, nil
 }
 
-// chainLines returns the Park chain section of a turn whose epic holds a planner park: the park as `Park: reason`. Then the
-// earlier parks of the chain, or the line that the park starts its chain when there are none. Then the planner actions on
-// the chain, each with its outcome. When the chain has an earlier park, the changes since the chain's previous park come
-// last. Each list is `- item` lines under its label, or its label with None when it has none.
-func chainLines(chain store.ParkChain) []string {
-	lines := []string{"Park: " + chain.Park}
-	if len(chain.Earlier) == 0 {
+// chainLines returns the Park chain section of a turn whose epic holds a planner park: the park as `Park: reason`. Then
+// the earlier parks of its chain, or the line that the park starts its chain when there are none. Then the planner
+// actions on the chain with their outcomes. When the chain has an earlier park, the changes since the chain's previous
+// park follow, and the streak line when planner parks came before this one with no progress since (streakLine). Each
+// list is `- item` lines under its label, or its label with None when it has none.
+func chainLines(history store.ParkHistory) []string {
+	lines := []string{"Park: " + history.Park}
+	if len(history.Earlier) == 0 {
 		lines = append(lines, "This park starts its chain.")
 	} else {
-		lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(chain.Earlier))...)
+		lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(history.Earlier))...)
 	}
-	lines = append(lines, ListLines("Planner actions on this chain", bulletItems(chain.Actions))...)
-	if len(chain.Earlier) > 0 {
-		lines = append(lines, ListLines("Changed since the chain's previous park", bulletItems(chain.Changes))...)
+	lines = append(lines, ListLines("Planner actions on this chain", bulletItems(history.Actions))...)
+	if len(history.Earlier) > 0 {
+		lines = append(lines, ListLines("Changed since the chain's previous park", bulletItems(history.Changes))...)
+	}
+	if history.Streak > 0 {
+		lines = append(lines, streakLine(history.Streak))
 	}
 	return lines
+}
+
+// streakLine returns the line of the Park chain section that says how many planner parks came in a row before this
+// one, streak, with no progress since the first of them.
+func streakLine(streak int) string {
+	parks := "the planner park before this one"
+	if streak > 1 {
+		parks = fmt.Sprintf("the first of the %d planner parks before this one", streak)
+	}
+	return "No progress since " + parks + ": no node run or release step passed, and the stored base did not move."
 }
 
 // bulletItems returns each of texts as `- text`.
@@ -811,17 +851,6 @@ func timeLeft(when, now time.Time) string {
 		return "overdue"
 	}
 	return left.Round(time.Second).String()
-}
-
-// plannerPark reports whether epic holds a planner park: a park whose class the planner answers, rather than the owner
-// or a steerer's question (see store.ParkClass.OpensQuestion).
-func plannerPark(epic store.EpicRow) bool {
-	return epic.Parked != "" && !epic.ParkClass.OpensQuestion()
-}
-
-// plannerParkLines returns the Planner park section's lines: the class of the park the planner answers and its reason.
-func plannerParkLines(epic store.EpicRow) []string {
-	return []string{"Class: " + string(epic.ParkClass), "Reason: " + epic.Parked}
 }
 
 // failureLines returns the failed turns that ran before turn, as `- turn n: reason` in turn order: the latest turns before

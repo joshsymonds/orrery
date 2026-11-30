@@ -10,7 +10,10 @@ import { EvidenceRunSchema } from "./gen/orrery/v1/epics_pb";
 
 const ignore = () => {};
 
-const epic = { id: "tidepool/tide-alerts", onOpen: ignore };
+// epic is the door of the contract's epic: its name, where it stands in its row's words and tone, and its press.
+const epic = { name: "tide-alerts", words: "building · 16 min", tone: "live" as const, onOpen: ignore };
+// ended is the same epic's door once it has ended short.
+const ended = { name: "tide-alerts", words: "ended short", tone: "attention" as const, onOpen: ignore };
 
 // greenRun is the green evidence run that proves a requirement: its phase and that it passed.
 const greenRun = (id: string) =>
@@ -54,7 +57,7 @@ export const ContractWork: Stories = {
   ),
   ended: () => (
     <Work
-      epic={epic}
+      epic={ended}
       work={[
         create(ContractRequirementWorkSchema, {
           id: "R1",

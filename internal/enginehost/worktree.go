@@ -55,6 +55,57 @@ func addStepWorktree(ctx context.Context, host hostexec.Host, repoDir, path, rev
 	return nil
 }
 
+// captureReset readies the capture worktree at commit, at worktree on host, for a capture to start in. Each file the capture
+// keeps is removed first, so an earlier capture's copy of it is not kept. The worktree is then reset to commit, which
+// restores each tracked file, and untracked files that git does not ignore are removed. Ignored files are left, since build
+// output is kept from one capture to the next.
+func captureReset(ctx context.Context, host hostexec.Host, worktree, commit string, files []string) error {
+	root, openErr := host.EvalSymlinks(ctx, worktree)
+	if openErr != nil {
+		return fmt.Errorf("open worktree %s: %w", worktree, openErr)
+	}
+	for _, file := range files {
+		if err := removeCaptureFile(ctx, host, worktree, root, file); err != nil {
+			return err
+		}
+	}
+	revision, err := stepGitResolve(ctx, host, worktree, commit)
+	if err != nil {
+		return fmt.Errorf("resolve commit %q in worktree %s: %w", commit, worktree, err)
+	}
+	if _, err = stepGit(ctx, host, worktree, "reset", "--hard", revision); err != nil {
+		return fmt.Errorf("reset worktree %s: %w", worktree, err)
+	}
+	if _, err = stepGit(ctx, host, worktree, "clean", "-fd"); err != nil {
+		return fmt.Errorf("clean worktree %s: %w", worktree, err)
+	}
+	return nil
+}
+
+// removeCaptureFile removes path, a file a capture keeps, from the worktree whose resolved path is root. A path that is not
+// inside the worktree, and the worktree itself, is not removed, since none of the capture's files is there. A path whose
+// directory resolves outside the worktree is refused, since removing it would delete what a symbolic link on the way points
+// at. A path that is absent is not an error.
+func removeCaptureFile(ctx context.Context, host hostexec.Host, worktree, root, path string) error {
+	if !filepath.IsLocal(path) || filepath.Clean(path) == "." {
+		return nil
+	}
+	full := filepath.Join(worktree, path)
+	dir, err := host.EvalSymlinks(ctx, filepath.Dir(full))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("resolve directory of %s: %w", path, err)
+	case dir != root && !strings.HasPrefix(dir, root+string(filepath.Separator)):
+		return fmt.Errorf("%s resolves outside worktree %s", path, worktree)
+	}
+	if err = host.RemoveAll(ctx, full); err != nil {
+		return fmt.Errorf("remove %s from worktree %s: %w", path, worktree, err)
+	}
+	return nil
+}
+
 // removeStepWorktree removes the worktree at path on host even when it has local changes, and drops git's record of it.
 // git refuses to remove the main working tree or a directory that is not a worktree, so only that path is touched.
 // When git refuses and path is absent, the worktree is already gone and the call returns nil.

@@ -25,21 +25,21 @@ const gatewayCallerKeyEnv = "PATCHBAY_CALLER_KEY_FILE"
 const gatewayListeningPrefix = "orrery gateway: listening on "
 
 // runGateway runs `orrery gateway`. It serves the Claude traffic gateway on the loopback address --listen names, which
-// is gateway.DefaultListen when it names none, until SIGINT, SIGTERM or the end of ctx. Then it shuts down and returns
-// nil.
+// is gateway.DefaultListen when it names none, serving at most the --capacity requests at once, gateway.DefaultCapacity
+// when it names none, until SIGINT, SIGTERM or the end of ctx. Then it shuts down and returns nil.
 func runGateway(ctx context.Context, args []string, stderr io.Writer, getenv func(string) string) error {
-	listen, err := parseGatewayFlags(args)
+	parsed, err := parseGatewayFlags(args)
 	if err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	// The listener is bound first, so an address server.Listen refuses leaves nothing behind: no ledger, no reader.
-	ln, err := server.Listen(ctx, listen)
+	ln, err := server.Listen(ctx, parsed.listen)
 	if err != nil {
 		return fmt.Errorf("gateway: %w", err)
 	}
-	gw, closeGateway, err := openGateway(ctx, stderr, getenv)
+	gw, closeGateway, err := openGateway(ctx, stderr, getenv, parsed.capacity)
 	if err != nil {
 		return errors.Join(err, ln.Close())
 	}
@@ -58,27 +58,41 @@ func runGateway(ctx context.Context, args []string, stderr io.Writer, getenv fun
 	return errors.Join(serveErr, closeGateway())
 }
 
-// parseGatewayFlags reads the flags of `orrery gateway` and returns the address it listens on.
-func parseGatewayFlags(args []string) (string, error) {
+// gatewayFlags is what the flags of `orrery gateway` name: the address it listens on, and how many requests it serves at
+// once.
+type gatewayFlags struct {
+	listen   string
+	capacity int
+}
+
+// parseGatewayFlags reads the flags of `orrery gateway`: --listen, the address it listens on, and --capacity, how many
+// requests it serves at once, which must be a positive whole number.
+func parseGatewayFlags(args []string) (gatewayFlags, error) {
 	flags := flag.NewFlagSet("orrery gateway", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	listen := flags.String("listen", gateway.DefaultListen, "loopback address to serve on")
+	capacity := flags.Int("capacity", gateway.DefaultCapacity, "how many requests to serve at once")
 	if err := flags.Parse(args); err != nil {
-		return "", usagef("gateway: %w", err)
+		return gatewayFlags{}, usagef("gateway: %w", err)
 	}
 	if flags.NArg() > 0 {
-		return "", usagef("gateway: unexpected argument %q", flags.Arg(0))
+		return gatewayFlags{}, usagef("gateway: unexpected argument %q", flags.Arg(0))
 	}
-	return *listen, nil
+	if *capacity < 1 {
+		return gatewayFlags{}, usagef("gateway: --capacity %d is not a positive number of requests", *capacity)
+	}
+	return gatewayFlags{listen: *listen, capacity: *capacity}, nil
 }
 
-// openGateway builds the gateway over the route registry in the store that getenv locates, and reads the registry
-// once. It returns the gateway and the function that closes the reader and the ledger, which the caller runs once the
-// gateway has stopped. A gateway that cannot be built closes what it opened before it returns its error.
+// openGateway builds the gateway over the route registry in the store that getenv locates, serving at most capacity
+// requests at once, and reads the registry once. It returns the gateway and the function that closes the reader and the
+// ledger, which the caller runs once the gateway has stopped. A gateway that cannot be built closes what it opened
+// before it returns its error.
 func openGateway(
 	ctx context.Context,
 	stderr io.Writer,
 	getenv func(string) string,
+	capacity int,
 ) (*gateway.Gateway, func() error, error) {
 	storePath, err := store.Path(getenv)
 	if err != nil {
@@ -103,6 +117,7 @@ func openGateway(
 		Logger:        logger,
 		CallerKeyFile: getenv(gatewayCallerKeyEnv),
 		Getenv:        getenv,
+		Capacity:      capacity,
 		// A sigv4 seat signs with the credentials the aws CLI exports for its profile, read on each request.
 		AWSCredentials: func(ctx context.Context, profile string) (awssig.Credentials, error) {
 			return awssig.LoadCredentials(ctx, profile, getenv)

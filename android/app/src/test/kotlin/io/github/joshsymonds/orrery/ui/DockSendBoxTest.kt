@@ -60,6 +60,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val PANE_ID = "%3"
+private const val PANE_HOST = "example-host"
 private const val TEXT_PATH = "/orrery.v1.Panes/SendText"
 private const val OTHER_PANE_ID = "%2"
 private const val DRAFT = "first line\nsecond line"
@@ -146,7 +147,7 @@ class DockSendBoxTest {
         assertEquals("POST", request.method)
         assertEquals(TEXT_PATH, request.rawPath)
         assertEquals(
-            SendTextRequest.newBuilder().setPane(PANE_ID).setText(DRAFT).build(),
+            SendTextRequest.newBuilder().setPane(PANE_ID).setHost(PANE_HOST).setText(DRAFT).build(),
             SendTextRequest.parseFrom(request.body),
         )
     }
@@ -256,7 +257,7 @@ class DockSendBoxTest {
                 LazyColumn(Modifier.weight(1f)) {
                     items(LIST_ROWS) { row -> Text("row $row") }
                 }
-                DockBox(draft = box, paneId = PANE_ID, client = client, edge = ComposeEdge.IDLE, hint = HINT)
+                DockBox(draft = box, paneId = PANE_ID, paneHost = PANE_HOST, client = client, edge = ComposeEdge.IDLE, hint = HINT)
             }
         }
         composeRule.waitForIdle()
@@ -309,7 +310,7 @@ class DockSendBoxTest {
         val request = server.requests.single()
         assertEquals(TEXT_PATH, request.rawPath)
         assertEquals(
-            SendTextRequest.newBuilder().setPane(OTHER_PANE_ID).setText(OTHER_DRAFT).build(),
+            SendTextRequest.newBuilder().setPane(OTHER_PANE_ID).setHost(PANE_HOST).setText(OTHER_DRAFT).build(),
             SendTextRequest.parseFrom(request.body),
         )
     }
@@ -358,7 +359,7 @@ class DockSendBoxTest {
     @Test
     fun boxGivenNoEdgeTagsTheFieldIdle() {
         composeRule.setContent {
-            DockBox(draft = rememberDockDraft(PANE_ID), client = OrreryClient(server.baseUrl), paneId = PANE_ID)
+            DockBox(draft = rememberDockDraft(PANE_ID), client = OrreryClient(server.baseUrl), paneId = PANE_ID, paneHost = PANE_HOST)
         }
         composeRule.waitForIdle()
 
@@ -567,6 +568,7 @@ class DockSendBoxTest {
                 DockBox(
                     draft = box,
                     paneId = paneId.value,
+                    paneHost = PANE_HOST,
                     client = client,
                     edge = edge,
                     maxFieldHeight = maxFieldHeight,
@@ -578,6 +580,7 @@ class DockSendBoxTest {
                 DockBox(
                     draft = box,
                     paneId = paneId.value,
+                    paneHost = PANE_HOST,
                     client = client,
                     edge = edge,
                     maxFieldHeight = maxFieldHeight,

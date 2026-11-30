@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestDesignHeldEpicStoredHeld(t *testing.T) {
 			proposeAcceptInDesign(t, s, heldContract, "Held contract", contractProposedAt+60)
 			for _, predecessor := range tc.predecessors {
 				if err := s.AddDesignEdge(
-					ctx, heldDesign, heldContract, predecessor, time.Unix(contractProposedAt+80, 0),
+					ctx, heldDesign, heldContract, predecessor, "", time.Unix(contractProposedAt+80, 0),
 				); err != nil {
 					t.Fatalf("AddDesignEdge after %s: %v", predecessor, err)
 				}
@@ -111,7 +112,7 @@ func TestDesignHeldEpicNoPredecessorStartsAsToday(t *testing.T) {
 					designProposal("/work/synthetic-repo", "Idle contract", contractProposedAt+5),
 				)
 				if err := s.AddDesignEdge(
-					t.Context(), heldDesign, idleContract, heldContract, time.Unix(contractProposedAt+10, 0),
+					t.Context(), heldDesign, idleContract, heldContract, "", time.Unix(contractProposedAt+10, 0),
 				); err != nil {
 					t.Fatalf("AddDesignEdge: %v", err)
 				}
@@ -152,6 +153,7 @@ func TestDesignHeldEpicPredecessorPhaseDecidesHold(t *testing.T) {
 		{phase: store.PhaseClosedShipped, want: "accepted"},
 		{phase: store.PhaseClosedSuperseded, want: store.PhaseHeld},
 		{phase: store.PhaseClosedAbandoned, want: store.PhaseHeld},
+		{phase: store.PhaseStopped, want: store.PhaseHeld},
 	}
 	for _, tc := range cases {
 		t.Run(tc.phase, func(t *testing.T) {
@@ -167,7 +169,7 @@ func TestDesignHeldEpicPredecessorPhaseDecidesHold(t *testing.T) {
 			}
 			proposeAcceptInDesign(t, s, heldContract, "Held contract", contractProposedAt+40)
 			if err := s.AddDesignEdge(
-				ctx, heldDesign, heldContract, predecessor, time.Unix(contractProposedAt+60, 0),
+				ctx, heldDesign, heldContract, predecessor, "", time.Unix(contractProposedAt+60, 0),
 			); err != nil {
 				t.Fatalf("AddDesignEdge: %v", err)
 			}
@@ -183,5 +185,69 @@ func TestDesignHeldEpicPredecessorPhaseDecidesHold(t *testing.T) {
 				t.Fatalf("epic phase = %q, want %q", row.Phase, tc.want)
 			}
 		})
+	}
+}
+
+// TestDesignHeldEpicsReadsWhenEachPredecessorStateBegan asserts that HeldEpics lists a held epic with each predecessor's
+// contract state and the time it was written, its epic's phase and the time the epic entered it, or no epic and no
+// time, and with the epic's newest held question: its seq, text, state and choice.
+func TestDesignHeldEpicsReadsWhenEachPredecessorStateBegan(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := openEpicCallStore(t)
+	newDesign(t, s, heldDesign)
+	proposeAcceptInDesign(t, s, idleContract, "Idle contract", contractProposedAt)
+	proposeAcceptInDesign(t, s, runningContract, "Running contract", contractProposedAt+20)
+	if err := s.CreateContractEpic(ctx, contractEpicRow(runningContract, contractProposedAt+40), 1); err != nil {
+		t.Fatalf("CreateContractEpic of the running predecessor: %v", err)
+	}
+	stoppedAt := time.Unix(contractProposedAt+50, 0)
+	if err := s.EndEpic(ctx, runningContract, store.PhaseStopped, "Stopped.", nil, stoppedAt); err != nil {
+		t.Fatalf("EndEpic %s stopped: %v", runningContract, err)
+	}
+	proposeAcceptInDesign(t, s, heldContract, "Held contract", contractProposedAt+60)
+	for _, predecessor := range []string{idleContract, runningContract} {
+		if err := s.AddDesignEdge(
+			ctx, heldDesign, heldContract, predecessor, "", time.Unix(contractProposedAt+80, 0),
+		); err != nil {
+			t.Fatalf("AddDesignEdge after %s: %v", predecessor, err)
+		}
+	}
+	if err := s.CreateContractEpic(ctx, contractEpicRow(heldContract, contractProposedAt+100), 1); err != nil {
+		t.Fatalf("CreateContractEpic: %v", err)
+	}
+	for i, text := range []string{"First held question.", "Second held question."} {
+		read := store.HeldQuestion{}
+		if i > 0 {
+			read = store.HeldQuestion{Seq: int64(i), State: store.QuestionOpen}
+		}
+		if err := s.AskHeldEpic(ctx, heldContract, read, text, time.Unix(contractProposedAt+120, 0)); err != nil {
+			t.Fatalf("AskHeldEpic %q: %v", text, err)
+		}
+	}
+
+	held, err := s.HeldEpics(ctx)
+	if err != nil {
+		t.Fatalf("HeldEpics: %v", err)
+	}
+	if len(held) != 1 {
+		t.Fatalf("held epics = %+v, want one", held)
+	}
+	want := []store.HeldPredecessor{
+		{
+			Contract: idleContract, ContractState: store.ContractAccepted,
+			StateAt: time.Unix(contractProposedAt+10, 0),
+		},
+		{
+			Contract: runningContract, ContractState: store.ContractAccepted, EpicPhase: store.PhaseStopped,
+			StateAt: time.Unix(contractProposedAt+30, 0), PhaseAt: stoppedAt,
+		},
+	}
+	if got := held[0].Predecessors; !reflect.DeepEqual(got, want) {
+		t.Errorf("predecessors = %+v, want %+v", got, want)
+	}
+	wantQuestion := store.HeldQuestion{Seq: 2, Text: "Second held question.", State: store.QuestionOpen}
+	if got := held[0].Question; got != wantQuestion {
+		t.Errorf("held question = %+v, want %+v", got, wantQuestion)
 	}
 }

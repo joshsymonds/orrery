@@ -53,19 +53,24 @@ internal fun search(projects: List<Project>, query: String): List<Project> {
 }
 
 /**
- * What waits on you in one conversation: its own row when the row is waiting, and each thing under it or under its
- * designs that counts. An archived conversation counts nothing.
+ * What waits on you in one conversation: its own row when the row waits, which it does too while a design it works has
+ * questions open; with no row, each design it is while that design has questions open; and each thing under it or under
+ * its designs that counts. An archived conversation counts nothing.
  */
 private fun waitingThings(convo: Convo): Int {
     if (convo.pane?.archived == true) return 0
-    val ownWaiting = convo.pane?.let { waitsOnYou(it) } == true
-    return (if (ownWaiting) 1 else 0) + convo.allHung.count { countsHung(it, ownWaiting) }
+    val ownWaiting = rowWaits(convo)
+    val designs = if (convo.pane == null) convo.designs.count { designWaits(it) } else 0
+    return (if (ownWaiting) 1 else 0) + designs + convo.allHung.count { countsHung(it, ownWaiting) }
 }
 
-/** The design blocks with the kids that wait under them; a block with none waiting is dropped. */
+/**
+ * The design blocks with the kids that wait under them. A block is kept while it waits of itself or a kid of it waits,
+ * so a design whose only ask is its open questions stays with nothing under it.
+ */
 private fun waitingDesigns(designs: List<DesignBlock>): List<DesignBlock> = designs.mapNotNull { block ->
     val kids = block.kids.filter { waits(it) }
-    if (kids.isEmpty()) null else block.copy(kids = kids)
+    if (kids.isEmpty() && !designWaits(block)) null else block.copy(kids = kids)
 }
 
 /**
@@ -110,7 +115,7 @@ private fun matches(words: List<String>, fields: List<String>): Boolean {
 
 private fun rowFields(project: Project, convo: Convo): List<String> {
     val pane = convo.pane ?: return projectFields(project)
-    return listOf(pane.label.ifEmpty { pane.summary }, pane.state, pane.host) + projectFields(project)
+    return listOf(pane.label, pane.state, pane.host) + projectFields(project)
 }
 
 private fun hungFields(project: Project, hung: Hung): List<String> = when (hung) {

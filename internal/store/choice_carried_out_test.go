@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,9 +40,15 @@ func carriedOutRows() []carriedOutRow {
 			check: checkParkRetryOrchestrator},
 		{name: "park/retry/handed_over", label: ParkLabel, class: ParkClassHandedOver, choice: ChoiceRetry,
 			check: checkParkRetryHandedOver},
-		{name: "park/retry/stall", label: ParkLabel, class: ParkClassStall, choice: ChoiceRetry,
-			check: checkParkRetryStall},
+		{
+			name:   "park/retry/unclassed",
+			label:  ParkLabel,
+			class:  "",
+			choice: ChoiceRetry,
+			check:  checkParkRetryUnclassed,
+		},
 		{name: "park/other", label: ParkLabel, class: ParkClassBranch, choice: ChoiceOther, check: checkParkOther},
+		{name: "park/stall", class: ParkClassStall, check: checkParkStall},
 		{name: "wait-deadline/wait", label: WaitDeadlineLabel, choice: ChoiceWait, check: checkWaitDeadlineWait},
 		{name: "wait-deadline/retry", label: WaitDeadlineLabel, choice: ChoiceRetry, check: checkWaitDeadlineRetry},
 		{name: "wait-deadline/close", label: WaitDeadlineLabel, choice: ChoiceClose, check: checkWaitDeadlineClose},
@@ -83,19 +90,18 @@ func TestChoiceCarriedOut(t *testing.T) {
 	})
 }
 
-// parkClassesDeclared are the park classes park.go declares.
+// parkClassesDeclared are the park classes park.go declares, and the empty class of a park stored before 00050_park_class.sql.
 func parkClassesDeclared() []ParkClass {
 	return []ParkClass{
-		ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove, ParkClassMetAtBase, ParkClassOrchestrator,
-		ParkClassHandedOver, ParkClassStall, ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt,
-		ParkClassReleaseStep,
+		ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove, ParkClassOrchestrator, ParkClassHandedOver,
+		ParkClassStall, ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassReleaseStep, "",
 	}
 }
 
-// opensParkQuestion reports whether a park of class opens a park question that this table answers. release_owner_stop
-// opens none, and the met-at-base question and the final park are left as they are, so neither has a row.
+// opensParkQuestion reports whether a park of class opens a park question that this table answers: a question class or the
+// empty class. release_owner_stop opens none, and neither does a planner class such as stall.
 func opensParkQuestion(class ParkClass) bool {
-	if class == ParkClassReleaseOwnerStop || class == ParkClassMetAtBase {
+	if class == ParkClassReleaseOwnerStop {
 		return false
 	}
 	return class.OpensQuestion()
@@ -417,6 +423,13 @@ func checkParkRetryPlain(t *testing.T, class ParkClass, reason string) {
 	requireNoStallRetry(t, s)
 }
 
+// checkParkRetryUnclassed answers retry to the park question of a park stored with the empty class, which a park question
+// answers as it answers any question class. The retry ends the park and adds the answer's trigger.
+func checkParkRetryUnclassed(t *testing.T) {
+	t.Helper()
+	checkParkRetryPlain(t, "", "the park predates its class")
+}
+
 func checkParkRetryRefMove(t *testing.T) {
 	t.Helper()
 	checkParkRetryPlain(t, ParkClassRefMove, "the ref guard parked the epic's ref as unexplained")
@@ -438,16 +451,16 @@ func checkParkRetryHandedOver(t *testing.T) {
 	answerPark(t, s, handOverAction("the verdict cannot come"))
 	answerAs(t, s, claimEpic, carriedPlannerDecision, "", 1, ChoiceRetry, answeredAt())
 
-	if run := runAtPath(t, s, retryBoundCheck); run.State != NodeRunning || run.Attempt != 2 {
+	if run := runAtPath(t, s, parkedCheck); run.State != NodeRunning || run.Attempt != 2 {
 		t.Errorf("run after the retry = state %q attempt %d, want running at attempt 2", run.State, run.Attempt)
 	}
 	requireParkEnded(t, s, ChoiceRetry)
 	requireNoStallRetry(t, s)
 }
 
-// checkParkRetryStall answers retry to the park question of a stall. The retry ends the park and adds the trigger
-// stall-retry:1, which wakes the planner, as RetryEpic does for a stall park.
-func checkParkRetryStall(t *testing.T) {
+// checkParkStall parks the epic as a stall. A stall park is the planner's to settle: it opens no park question and adds
+// no tell, and adds the pending trigger park:1 whose cause is its reason, which wakes the planner.
+func checkParkStall(t *testing.T) {
 	t.Helper()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
@@ -455,10 +468,17 @@ func checkParkRetryStall(t *testing.T) {
 	if err := s.ParkStall(context.Background(), claimEpic, reason, StallMark{Tasks: 1}, claimedAt()); err != nil {
 		t.Fatalf("ParkStall: %v", err)
 	}
-	answerAs(t, s, claimEpic, carriedPlannerDecision, "", 1, ChoiceRetry, answeredAt())
-
-	requireParkEnded(t, s, ChoiceRetry)
-	requireTriggerPending(t, s, "stall-retry:1")
+	if epic := closeRow(t, s, claimEpic); epic.Parked != reason || epic.ParkClass != ParkClassStall {
+		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassStall, reason)
+	}
+	if got := questionsOf(t, s); len(got) != 0 {
+		t.Errorf("questions = %+v, want none: a stall park is the planner's to settle", got)
+	}
+	ids := storedStrings(t, s,
+		`SELECT id FROM epic_triggers WHERE epic = ? AND state = ? AND cause = ?`, claimEpic, triggerPending, reason)
+	if len(ids) != 1 || !strings.HasPrefix(ids[0], "park:") {
+		t.Errorf("pending triggers with the stall's reason = %v, want one park:<n> trigger", ids)
+	}
 }
 
 // checkParkOther answers other to the park question of a branch park, which offers other because the epic runs a plan. The
@@ -645,7 +665,7 @@ func heldEpicOpen(t *testing.T) *Store {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	return s
@@ -666,7 +686,7 @@ func checkHeldStart(t *testing.T) {
 		t.Fatalf("HeldEpics: %v", err)
 	}
 	i := slices.IndexFunc(held, func(epic HeldEpic) bool { return epic.ID == claimEpic })
-	if i < 0 || held[i].Answer != ChoiceStart {
+	if i < 0 || held[i].Question.Choice != ChoiceStart {
 		t.Errorf("held epics = %+v, want %s answered %q for the held pass", held, claimEpic, ChoiceStart)
 	}
 }

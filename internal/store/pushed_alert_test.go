@@ -44,34 +44,33 @@ func TestPushedAlertRowsReopen(t *testing.T) {
 		}
 	}
 
-	// Each row sets exactly one of Pane, Session, Epic, Limit and Alert.
+	// Each row sets exactly one of Pane, Session, Epic and Alert.
 	session := PushedRow{Session: "session-a", Time: 1_700_000_010}
 	pane := PushedRow{Pane: "%3", Time: 1_700_000_000}
 	epic := PushedRow{Epic: "epic-a", Time: 1_700_000_015}
-	weekly := PushedRow{Limit: "weekly", Time: 1_700_000_020}
 	diskFull := PushedRow{Alert: "disk-full", Time: 1_700_000_040}
 	apiLatency := PushedRow{Alert: "api-latency", Time: 1_700_000_050}
 
-	for _, row := range []PushedRow{diskFull, weekly, pane, epic, apiLatency, session} {
+	for _, row := range []PushedRow{diskFull, pane, epic, apiLatency, session} {
 		if err := s.PutPushed(ctx, row); err != nil {
 			t.Fatalf("PutPushed %+v: %v", row, err)
 		}
 	}
-	// Pane and session rows list first, then epic rows, then limit rows; alert rows follow last, ordered by alert.
-	wantRows("after puts", []PushedRow{session, pane, epic, weekly, apiLatency, diskFull})
+	// Pane and session rows list first, then epic rows; alert rows follow last, ordered by alert.
+	wantRows("after puts", []PushedRow{session, pane, epic, apiLatency, diskFull})
 
 	reopen()
-	wantRows("after reopen", []PushedRow{session, pane, epic, weekly, apiLatency, diskFull})
+	wantRows("after reopen", []PushedRow{session, pane, epic, apiLatency, diskFull})
 
 	// Putting the alert row again replaces its time; it does not add a second row.
 	diskFull.Time = 1_700_000_500
 	if err := s.PutPushed(ctx, diskFull); err != nil {
 		t.Fatalf("PutPushed %+v again: %v", diskFull, err)
 	}
-	wantRows("after alert row replaced", []PushedRow{session, pane, epic, weekly, apiLatency, diskFull})
+	wantRows("after alert row replaced", []PushedRow{session, pane, epic, apiLatency, diskFull})
 
 	reopen()
-	wantRows("after alert row replaced and reopen", []PushedRow{session, pane, epic, weekly, apiLatency, diskFull})
+	wantRows("after alert row replaced and reopen", []PushedRow{session, pane, epic, apiLatency, diskFull})
 
 	// Deleting one alert row removes only that row; an alert that is not stored is not an error.
 	if err := s.DeletePushedAlert(ctx, diskFull.Alert); err != nil {
@@ -80,8 +79,8 @@ func TestPushedAlertRowsReopen(t *testing.T) {
 	if err := s.DeletePushedAlert(ctx, "memory-pressure"); err != nil {
 		t.Fatalf("DeletePushedAlert of absent alert: got %v, want nil", err)
 	}
-	wantRows("after deleting alert row", []PushedRow{session, pane, epic, weekly, apiLatency})
+	wantRows("after deleting alert row", []PushedRow{session, pane, epic, apiLatency})
 
 	reopen()
-	wantRows("after deleting alert row and reopen", []PushedRow{session, pane, epic, weekly, apiLatency})
+	wantRows("after deleting alert row and reopen", []PushedRow{session, pane, epic, apiLatency})
 }

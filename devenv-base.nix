@@ -26,6 +26,8 @@ in
     pkgs.golangci-lint
     pkgs.goose
     pkgs.gopls
+    # inotifywait: scripts/gate-remote-test.sh waits on file events, never on a clock.
+    pkgs.inotify-tools
     pkgs.jq
     pkgs.just
     pkgs.nodejs
@@ -55,7 +57,12 @@ in
   # seconds on. cgo finds its header and library through CGO_CFLAGS and CGO_LDFLAGS, and the rpath lets the test
   # binaries and the binaries the tests build load it. Every go build, test and lint in the shell takes the tags from
   # GOFLAGS.
-  env.GOFLAGS = "-tags=sqlite_preupdate_hook,libsqlite3";
+  #
+  # -trimpath keeps the checkout's directory out of what Go compiles, and so out of the build cache's keys. Without it
+  # each worktree's packages are cached under that worktree's path, and every new worktree (a task's, an evidence
+  # capture's, a node check's) compiles the whole module again, however warm the shared cache is. With it, worktrees at
+  # the same source share each compiled package.
+  env.GOFLAGS = "-trimpath -tags=sqlite_preupdate_hook,libsqlite3";
   env.CGO_CFLAGS = "-O2 -g -I${pkgs.sqlite.dev}/include";
   env.CGO_LDFLAGS = "-L${pkgs.sqlite.out}/lib -Wl,-rpath,${pkgs.sqlite.out}/lib";
 

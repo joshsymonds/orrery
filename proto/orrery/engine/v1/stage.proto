@@ -21,6 +21,17 @@ service Stage {
   // Answer stores an answer to a question of a design, with the maker it came from, and returns the question.
   rpc Answer(StageAnswerRequest) returns (StageAnswerResponse);
 
+  // Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+  // and reaches the working conversation, and returns the thread line it logged.
+  rpc Say(StageSayRequest) returns (StageSayResponse);
+
+  // Reply stores the working conversation's reply in an open question's thread, and returns the thread line it logged.
+  rpc Reply(StageReplyRequest) returns (StageReplyResponse);
+
+  // AnswerDecision stores the owner's answer to a decision of a contract, with the maker it came from, and returns the
+  // version it was stored on and the answer as stored.
+  rpc AnswerDecision(AnswerDecisionRequest) returns (AnswerDecisionResponse);
+
   // Dispose stores a disposition of a ledger item of a design, with the maker it came from, and returns the item.
   rpc Dispose(DisposeRequest) returns (DisposeResponse);
 
@@ -102,6 +113,46 @@ message StageStep {
 
   // True when the step counts toward the design's budget of passes.
   bool counted = 11;
+
+  // When the step ended, in unix seconds; zero while it runs.
+  int64 ended = 12;
+
+  // Why the step failed or ended without a return; empty while it runs, and when it returned.
+  string reason = 13;
+
+  // The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+  // step runs.
+  repeated StageStepRead reads = 14;
+
+  // The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+  StageSteelmanReturn steelman = 15;
+}
+
+// StageStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
+message StageStepRead {
+  // The contract the step was read over.
+  string contract = 1;
+
+  // The contract's version the step was read over; 0 for a draft.
+  int64 version = 2;
+}
+
+// StageOption is one option of a question, with what the option means for the design.
+message StageOption {
+  // The option's label, as the owner picks it.
+  string label = 1;
+
+  // What the option means, in the planner's words; empty when the question gave the option no description.
+  string description = 2;
+}
+
+// StageRowRef names one row of a contract's body, as a question concerns it.
+message StageRowRef {
+  // The id of the contract the row belongs to.
+  string contract = 1;
+
+  // The row's id within the contract.
+  string row = 2;
 }
 
 // StageQuestion is a question a design's stage asks, about one of its contracts, with its answer once one is given.
@@ -135,6 +186,23 @@ message StageQuestion {
 
   // When the question was answered, in unix seconds; zero while the question is open.
   int64 answered = 10;
+
+  // The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+  // and for a question stored before choices were recorded.
+  repeated StageOption choices = 11;
+
+  // Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+  string reason = 12;
+
+  // The contract rows the question concerns; empty when it concerns none.
+  repeated StageRowRef concerns = 13;
+
+  // Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+  // before places were recorded.
+  string place = 14;
+
+  // The ledger item the question was raised for, empty for none.
+  string finding = 15;
 }
 
 // StageLedgerItem is a finding a design's stage raised, with its disposition once one is given.
@@ -174,6 +242,139 @@ message StageLedgerItem {
 
   // Closure's note on the item, empty until closure gives one.
   string closure_note = 12;
+
+  // The contract rows the item concerns; empty when it concerns none.
+  repeated StageRowRef affects = 13;
+
+  // The question raised for the item, as Ask gave it; zero for none.
+  int64 question = 14;
+
+  // Every disposition the item was given, oldest first; empty while the item is open.
+  repeated StageDisposition dispositions = 15;
+
+  // The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+  // disposition notes no revision, and while the item is open.
+  string revised = 16;
+
+  // When the newest disposition was given, in unix seconds; zero while the item is open.
+  int64 disposed = 17;
+}
+
+// StageDisposition is one disposition a ledger item was given, with the maker it came from.
+message StageDisposition {
+  // The disposition: adopted, rejected or deferred.
+  string disposition = 1;
+
+  // Why the item was rejected or deferred; empty otherwise.
+  string reason = 2;
+
+  // The boundary the item was deferred to; empty unless it was deferred.
+  string boundary = 3;
+
+  // The revision note of the disposition: what the contract was revised to for the item. Empty when none is noted.
+  string revised = 4;
+
+  // Who gave the disposition and the evidence it rests on.
+  StageMaker maker = 5;
+
+  // When the disposition was given, in unix seconds.
+  int64 at = 6;
+}
+
+// StageSteelmanReturn is the typed return of one steelman pass a design's stage kept: its verdict, its strongest case
+// and alternative, and the findings, ledger words and concerns the pass raised.
+message StageSteelmanReturn {
+  // The pass's status: done, or blocked when the verdict is BLOCKED.
+  string status = 1;
+
+  // The pass the return is for: discovery or closure.
+  string pass = 2;
+
+  // The pass's verdict: READY, REVISE, NEEDS_DECISION, BLOCKED, STILL_OPEN or CHANGE_INDUCED_CONCERN.
+  string verdict = 3;
+
+  // The strongest case the pass makes for the contract.
+  string strongest_case = 4;
+
+  // The strongest alternative the pass sets against the contract.
+  string strongest_alternative = 5;
+
+  // The evidence the pass rests on and what it covered.
+  string evidence_and_coverage = 6;
+
+  // What the pass did not inspect: the areas it omitted, could not reach or deliberately bounded. Empty when none.
+  string not_inspected = 7;
+
+  // What the pass asks for from the owner or the conversation. Empty when it asks for none.
+  string asks_for = 8;
+
+  // What the pass is blocked on; set when the verdict is BLOCKED, and empty otherwise.
+  string blocked_on = 9;
+
+  // The findings a discovery pass raised, oldest first; empty for a closure pass.
+  repeated StageSteelmanFinding findings = 10;
+
+  // The closure pass's word on each ledger item it checked; empty for a discovery pass.
+  repeated StageSteelmanWord ledger = 11;
+
+  // The concerns a closure pass raised; empty for a discovery pass.
+  repeated StageSteelmanConcern concerns = 12;
+}
+
+// StageSteelmanFinding is one finding a discovery pass raised: the contract element it concerns, its impact, the
+// evidence for it, and the smallest contract change that resolves or records it.
+message StageSteelmanFinding {
+  // The finding's id, as the pass gave it.
+  string id = 1;
+
+  // The id of the contract element the finding concerns.
+  string contract = 2;
+
+  // What the finding would change if it held.
+  string impact = 3;
+
+  // The evidence the finding rests on.
+  string evidence = 4;
+
+  // The smallest change to the contract that resolves or records the finding.
+  string change = 5;
+
+  // The contract rows the finding concerns; empty when it concerns none.
+  repeated StageRowRef affects = 6;
+}
+
+// StageSteelmanConcern is one concern a closure pass raised: the contract element it concerns, the text of the
+// concern, the evidence for it, and the smallest contract change that resolves it.
+message StageSteelmanConcern {
+  // The concern's id, as the pass gave it.
+  string id = 1;
+
+  // The id of the contract element the concern concerns.
+  string contract = 2;
+
+  // The text of the concern.
+  string text = 3;
+
+  // The evidence the concern rests on.
+  string evidence = 4;
+
+  // The smallest change to the contract that resolves the concern.
+  string change = 5;
+
+  // The contract rows the concern concerns; empty when it concerns none.
+  repeated StageRowRef affects = 6;
+}
+
+// StageSteelmanWord is a closure pass's word on one ledger item it checked, with its note.
+message StageSteelmanWord {
+  // The id of the ledger item the word is on.
+  string id = 1;
+
+  // The word: satisfied or not_satisfied.
+  string word = 2;
+
+  // The pass's note on the item.
+  string note = 3;
 }
 
 // StageApproach is an approach a design's stage weighs, with its trade-offs and whether the planner recommends it.
@@ -295,6 +496,10 @@ message StageLogLine {
 
   // The words the line was logged with.
   string words = 7;
+
+  // Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+  // were given, or when they were given before places were recorded.
+  string place = 8;
 }
 
 // StageRowWrite is a write to a row of a contract's body, as a design's stage recorded it.
@@ -452,6 +657,18 @@ message AskRequest {
 
   // The option the planner recommends.
   string recommendation = 5;
+
+  // The options the owner may choose between, each with its description.
+  repeated StageOption choices = 6;
+
+  // Why the planner recommends the recommendation.
+  string reason = 7;
+
+  // The contract rows the question concerns; empty when it concerns none.
+  repeated StageRowRef concerns = 8;
+
+  // The ledger item the question is raised for, empty for none.
+  string finding = 9;
 }
 
 // AskResponse carries the question stored by Ask.
@@ -476,12 +693,45 @@ message StageAnswerRequest {
 
   // Who answers the question and the evidence the answer rests on.
   StageMaker maker = 5;
+
+  // Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+  string place = 6;
+
+  // The seq of the owner's thread line the answer settles from, or 0 when the answer settles from no line.
+  int64 line = 7;
 }
 
 // StageAnswerResponse carries the question stored by Answer.
 message StageAnswerResponse {
   // The stored question, with its answer.
   StageQuestion question = 1;
+}
+
+// AnswerDecisionRequest asks for an answer to a decision of a contract to be stored.
+message AnswerDecisionRequest {
+  // The contract the decision is on.
+  string contract = 1;
+
+  // The id of the decision, as the contract gives it.
+  string decision = 2;
+
+  // The answer's words.
+  string answer = 3;
+
+  // True when the answer is the recommendation the decision gives, in which case answer is empty.
+  bool accept = 4;
+
+  // Who answers the decision and the evidence the answer rests on.
+  StageMaker maker = 5;
+}
+
+// AnswerDecisionResponse carries the answer stored by AnswerDecision.
+message AnswerDecisionResponse {
+  // The contract version the answer was stored on.
+  int64 version = 1;
+
+  // The answer's words, as stored.
+  string answer = 2;
 }
 
 // DisposeRequest asks for a disposition of a ledger item of a design to be stored.
@@ -503,6 +753,9 @@ message DisposeRequest {
 
   // Who gives the disposition and the evidence it rests on.
   StageMaker maker = 6;
+
+  // What the contract was revised to for the item. Empty when the disposition notes no revision.
+  string revised = 7;
 }
 
 // DisposeResponse carries the ledger item stored by Dispose.
@@ -710,4 +963,43 @@ message ContinueDesignResponse {
 
   // The sessions row id of the session that continues the stage.
   string session = 2;
+}
+
+// StageSayRequest carries something the owner says in an open question's thread that is not an answer.
+message StageSayRequest {
+  // The design the question belongs to.
+  string design = 1;
+
+  // The id of the question, as Ask gave it.
+  int64 question = 2;
+
+  // The owner's words.
+  string words = 3;
+
+  // Where the owner said the words: design, contract or phone.
+  string place = 4;
+}
+
+// StageSayResponse carries the thread line Say logged.
+message StageSayResponse {
+  // The line Say logged.
+  StageLogLine line = 1;
+}
+
+// StageReplyRequest carries the working conversation's reply in an open question's thread.
+message StageReplyRequest {
+  // The design the question belongs to.
+  string design = 1;
+
+  // The id of the question, as Ask gave it.
+  int64 question = 2;
+
+  // The reply's words.
+  string words = 3;
+}
+
+// StageReplyResponse carries the thread line Reply logged.
+message StageReplyResponse {
+  // The line Reply logged.
+  StageLogLine line = 1;
 }

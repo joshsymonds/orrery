@@ -148,7 +148,7 @@ func TestHousekeepWakeSessionHeadlinesReadNothingWithoutAWrite(t *testing.T) {
 	st := epicTestStore(t)
 	applySessionEvents(t, st, time.Unix(sessionTestStamp, 0))
 	if err := st.SetSessionHeadline(
-		t.Context(), sessionTestID, "Synthetic headline.", time.Unix(sessionTestStamp+60, 0),
+		t.Context(), sessionTestID, "Synthetic headline.", "", time.Unix(sessionTestStamp+60, 0),
 	); err != nil {
 		t.Fatalf("SetSessionHeadline: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestHousekeepDeadlineHeadlineHeldUntilItsIntervalPasses(t *testing.T) {
 	st := newHeadlineFakeStore()
 	st.addSession("e-held", "p")
 	st.endTurn("e-held", start, store.RecentTurn{Role: "assistant", Text: "first"})
-	if err := st.SetSessionHeadline(t.Context(), "e-held", "Headlined", start); err != nil {
+	if err := st.SetSessionHeadline(t.Context(), "e-held", "Headlined", "", start); err != nil {
 		t.Fatalf("SetSessionHeadline: %v", err)
 	}
 	haiku := &headlineFakeHaiku{reply: json.RawMessage(`{"headline":"Held headline."}`)}

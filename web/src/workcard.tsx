@@ -1,15 +1,28 @@
 import type { JSX } from "preact";
 
+import { designName } from "./convorow";
+import {
+  type ChildTone,
+  childState,
+  designAsks,
+  designNowSentence,
+  designStateWords,
+  isReleasedWords,
+  orderWaitOf,
+  runningStepsOf,
+  startWords,
+} from "./designrows";
 import { EpicMark } from "./epicmark";
-import { type MarkDetail, epicRowWords, markDetailOf } from "./epicrow";
+import { type MarkDetail, epicRowWords, markDetailOf, nodeMarkDetail, unreachedMark } from "./epicrow";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { Icon } from "./glyphs";
 import { HostLabel } from "./hostlabel";
 import { type Need, epicNeeds } from "./needs";
+import { clock } from "./reader";
 import { nowSentenceOf } from "./recordwords";
 import { trackPart, trackParts } from "./status";
-import type { EpicNode, Hung } from "./tree";
+import type { DesignNode, EpicNode, Hung } from "./tree";
 
 // The contract state that waits to be read and accepted.
 const proposedState = "proposed";
@@ -158,6 +171,148 @@ export function WorkCard({ card, onOpen }: { card: CardModel; onOpen: (key: stri
         <span>{card.count}</span>
         <button type="button" class="link end">
           Open
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// DesignLine is one contract of a design's card: the key its line opens, which is the tree's thing for the contract, or
+// the design's own when the tree holds none, its name, its mark (an epic's detail, or null for the contract's document), its
+// state in words with its tone, and when it starts in the design's order.
+export interface DesignLine {
+  key: string;
+  name: string;
+  mark: MarkDetail | null;
+  words: string;
+  tone: ChildTone;
+  start: string;
+}
+
+// DesignWorkCardModel is a design's card on its project's page (round 8, section 4; D17, D18): the key the card opens, the
+// design's short name, the card's tone, its state pill's words, what it is doing in a sentence, a line for each contract,
+// what it asks of the owner ("" when nothing), and its foot: when it started and how many contracts it has.
+export interface DesignWorkCardModel {
+  key: string;
+  name: string;
+  tone: "attention" | "live" | "ok" | "";
+  state: string;
+  now: string;
+  lines: DesignLine[];
+  asks: string;
+  foot: string;
+}
+
+// designWorkCardOf reads the card of a design in the tree at now, in unix seconds. Its lines are its contracts in their start
+// order; a contract whose epic the tree holds leads with the epic's rim, grey while the start order holds it, and the rest
+// with the contract's document. The card asks in attention when the design asks something, is live while a contract is
+// built or a step of its stage runs, and ok once every contract not set aside has released.
+export function designWorkCardOf(node: DesignNode, now: number): DesignWorkCardModel {
+  const design = node.design;
+  const contracts = [...design.contracts].sort((left, right) => Number(left.position - right.position));
+  const lines = contracts.map((contract): DesignLine => {
+    const hung = node.hung.find((thing) => {
+      const id = thing.kind === "epic" ? thing.listed.id : thing.contract.id;
+      return id === contract.id || (contract.epic !== "" && id === contract.epic);
+    });
+    const epic = hung?.kind === "epic" && hung.contract?.state !== "proposed" ? hung : null;
+    const held = epic !== null && orderWaitOf(design, contract.id) !== "";
+    const state = childState(design, contract, epic?.listed.releaseTag ?? "");
+    return {
+      key: hung?.key ?? node.key,
+      name: contract.id.slice(contract.id.lastIndexOf("/") + 1),
+      mark: epic === null ? null : held ? unreachedMark(nodeMarkDetail(epic)) : nodeMarkDetail(epic),
+      words: state.words,
+      tone: state.tone,
+      start: startWords(contract),
+    };
+  });
+  const asks = designAsks(design, node.record);
+  const open = contracts.filter((contract) => contract.state !== "set_aside");
+  const live = lines.some((line) => line.tone === "live") || runningStepsOf(design.id, node.record).length > 0;
+  const released = open.length > 0 && lines.every((line) => isReleasedWords(line.words) || line.words === "set aside");
+  const accepted = open.length > 0 && open.every((contract) => contract.state === "accepted");
+  const count = contracts.length === 1 ? "1 contract" : `${contracts.length} contracts`;
+  return {
+    key: node.key,
+    name: designName(design.id),
+    tone: asks !== "" ? "attention" : live ? "live" : released ? "ok" : "",
+    state: designStateWords(design, node.record, now),
+    now: designNowSentence(design, node.record),
+    lines,
+    asks,
+    foot: [`started ${clock(design.created)}`, contracts.length === 0 ? "" : accepted ? `${count}, all accepted` : count]
+      .filter((part) => part !== "")
+      .join(" · "),
+  };
+}
+
+// DesignWorkCard draws a design on its project's page as one card, never a card per contract (D17, D18; round 8, section 4). Its
+// top is the design's tab, its mark and short name on the page's ground, with its state as a pill toned by the card's tone
+// beside it; under the tab, on the same ground, is its page: what it is doing, then a line for each contract, led by its mark
+// (the epic's rim once accepted, else the contract's document), with its name, its state in words toned as it stands, when it
+// starts, and a chevron. Then what it asks of the owner with Open, and its foot: when it started and its contracts, with Open
+// the design. The card, Open and Open the design each call onOpen with the design's key, and a line with its own key.
+export function DesignWorkCard({ card, onOpen }: { card: DesignWorkCardModel; onOpen: (key: string) => void }): JSX.Element {
+  const pillTone = card.tone === "attention" ? "waiting" : card.tone === "live" ? "working" : card.tone === "ok" ? "ok" : "idle";
+  return (
+    <div
+      class={card.tone === "" ? "wcard dcard" : `wcard dcard ${card.tone}`}
+      role="link"
+      data-key={card.key}
+      onClick={() => onOpen(card.key)}
+    >
+      <div class="dfile">
+        <div class="top">
+          <span class="dtab">
+            <Icon name="design" mark="design-mark" />
+            <span class="slug">{card.name}</span>
+          </span>
+          <span class={`end pill tone-${pillTone}`}>{card.state}</span>
+        </div>
+        {(card.now !== "" || card.lines.length > 0) && (
+          <div class="dkids" aria-label={`what ${card.name} owns`}>
+            {card.now !== "" && <p class="now">{card.now}</p>}
+            {card.lines.map((line) => (
+              <button
+                key={line.name}
+                type="button"
+                class="dkid"
+                data-key={line.key}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpen(line.key);
+                }}
+              >
+                {line.mark === null ? (
+                  <span class="cmark" data-tone={line.tone}>
+                    <Icon name="doc" />
+                  </span>
+                ) : (
+                  <EpicMark detail={line.mark} size={24} />
+                )}
+                <span class="nm">{line.name}</span>
+                <span class={`st is-${line.tone}`}>{line.words}</span>
+                <span class="af">{line.start}</span>
+                <Icon name="chevronRight" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {card.asks !== "" && (
+        <div class="asks">
+          <Icon name="question" />
+          <span>{card.asks}</span>
+          <button type="button" class="btn act">
+            Open
+          </button>
+        </div>
+      )}
+      <div class="foot">
+        <span>{card.foot}</span>
+        <button type="button" class="link end">
+          Open the design
         </button>
       </div>
     </div>

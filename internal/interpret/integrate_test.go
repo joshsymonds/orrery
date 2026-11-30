@@ -204,7 +204,7 @@ func (w *integrateWorld) endRed() {
 		w.t.Fatalf("RecordEvidenceCapture %s: %v", id, err)
 	}
 	verdict := store.EvidenceVerdict{
-		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", 0, evidence.VerdictFails),
+		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", evidence.VerdictFails),
 		At: runClock(),
 	}
 	if err := w.s.RecordEvidenceVerdict(ctx, id, verdict); err != nil {
@@ -580,7 +580,7 @@ func TestBuiltInEpicReachesBuiltThenWaitsAtReview(t *testing.T) {
 	}
 	// No reviewer is registered here, so the review never ends, and the idle epic with no plan run is parked by a stall.
 	epic := epicOf(t, s)
-	if epic.ParkClass != store.ParkClassStall || !strings.HasSuffix(epic.Parked, "; no plan run was running") {
+	if epic.ParkClass != store.ParkClassStall || !strings.Contains(epic.Parked, "; no plan run was running") {
 		t.Errorf("epic park = %q of class %q, want a stall park with no plan run running", epic.Parked, epic.ParkClass)
 	}
 	for _, run := range runsOf(t, s) {

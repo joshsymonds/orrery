@@ -140,7 +140,7 @@ func TestWriteExitRoundTrip(t *testing.T) {
 
 func TestWriteExitMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "exit.json")
-	if err := WriteExit(path, Exit{Reason: ReasonIdle, Code: 0}); err != nil {
+	if err := WriteExit(path, Exit{Reason: ReasonStopped, Code: 0}); err != nil {
 		t.Fatalf("WriteExit: %v", err)
 	}
 
@@ -174,7 +174,7 @@ func TestWriteExitLeavesNoTemporaryFile(t *testing.T) {
 	}
 	assertDirNames(t, dir, "exit.json")
 
-	if err := WriteExit(path, Exit{Reason: ReasonIdle, Code: 2}); !errors.Is(err, ErrExitExists) {
+	if err := WriteExit(path, Exit{Reason: ReasonStopped, Code: 2}); !errors.Is(err, ErrExitExists) {
 		t.Fatalf("second WriteExit: err = %v, want ErrExitExists", err)
 	}
 	assertDirNames(t, dir, "exit.json")

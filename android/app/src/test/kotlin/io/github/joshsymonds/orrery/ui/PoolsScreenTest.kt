@@ -40,6 +40,7 @@ class PoolsScreenTest {
     private companion object {
         const val NOW = 1_700_000_000L
         const val POOL = "example-pool"
+        const val HOST = "example-host"
         const val PROJECT = "/home/user/alpha"
         const val PROJECT_DIR = "alpha"
         const val OTHER_PROJECT = "/home/user/beta"
@@ -85,13 +86,13 @@ class PoolsScreenTest {
                 recompose.intValue
                 PoolsScreen(client = OrreryClient(server.baseUrl), onBack = {}, now = { NOW })
             }
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
             val loadsBefore = statusCalls(server)
 
             composeRule.runOnIdle { recompose.intValue++ }
 
             composeRule.awaitUntil("a load nobody asked for") { statusCalls(server) > loadsBefore }
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
         }
     }
 
@@ -109,7 +110,7 @@ class PoolsScreenTest {
                 recompose.intValue
                 PoolsScreen(client = client, onBack = {}, now = { NOW })
             }
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
             val runsBefore = contentRuns.get()
 
             composeRule.runOnIdle { recompose.intValue++ }
@@ -131,7 +132,8 @@ class PoolsScreenTest {
 
     /** Asserts the one chip under the member [member] that reads [state] carries [tone]. */
     private fun assertChipTone(member: String, state: String, tone: ChipTone) {
-        composeRule.onNode(hasText(state) and hasAnyAncestor(hasTestTag("member:$member")), useUnmergedTree = true)
+        val row = hasAnyAncestor(hasTestTag("member:$HOST:$member"))
+        composeRule.onNode(hasText(state) and row, useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(ChipToneKey, tone))
     }
 
@@ -184,6 +186,7 @@ class PoolsScreenTest {
             .addPools(
                 PoolStatusProto.newBuilder()
                     .setName(POOL)
+                    .setHost(HOST)
                     .setCap(2)
                     .addAllMembers(members)
                     .addAllWaiters(waiters),
@@ -203,7 +206,7 @@ class PoolsScreenTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status(listOf(freeMember(FREE))))
             setScreen(server, onBack = { backs.incrementAndGet() })
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
 
             assertEquals(1, countNodes(hasTestTag("crumb:0") and hasText("Pools")))
             composeRule.onNodeWithTag("title-back").performClick()
@@ -223,10 +226,10 @@ class PoolsScreenTest {
                 ),
             )
             setScreen(server)
-            awaitTag("member:$GRANTED")
+            awaitTag("member:$HOST:$GRANTED")
 
-            assertEquals(1, textUnder("pool:$POOL", POOL.uppercase()))
-            assertEquals(1, textUnder("pool:$POOL", "3 members · 1 waiting"))
+            assertEquals(1, textUnder("pool:$HOST:$POOL", POOL.uppercase()))
+            assertEquals(1, textUnder("pool:$HOST:$POOL", "on $HOST · 3 members · 1 waiting"))
         }
     }
 
@@ -235,9 +238,9 @@ class PoolsScreenTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status(listOf(freeMember(FREE))))
             setScreen(server)
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
 
-            assertEquals(1, textUnder("pool:$POOL", "1 member"))
+            assertEquals(1, textUnder("pool:$HOST:$POOL", "on $HOST · 1 member"))
         }
     }
 
@@ -246,13 +249,13 @@ class PoolsScreenTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status(listOf(freeMember(FREE))))
             setScreen(server)
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
 
-            assertEquals(1, textUnder("member:$FREE", FREE))
-            assertEquals(1, textUnder("member:$FREE", "awake"))
+            assertEquals(1, textUnder("member:$HOST:$FREE", FREE))
+            assertEquals(1, textUnder("member:$HOST:$FREE", "awake"))
             assertChipTone(FREE, "awake", ChipTone.Live)
-            assertEquals(1, textUnder("member:$FREE", "free"))
-            assertEquals(1, textUnder("member:$FREE", "Hold"))
+            assertEquals(1, textUnder("member:$HOST:$FREE", "free"))
+            assertEquals(1, textUnder("member:$HOST:$FREE", "Hold"))
         }
     }
 
@@ -261,11 +264,11 @@ class PoolsScreenTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status(listOf(grantedMember(GRANTED))))
             setScreen(server)
-            awaitTag("member:$GRANTED")
+            awaitTag("member:$HOST:$GRANTED")
 
-            assertEquals(1, textUnder("member:$GRANTED", "granted to $PROJECT_DIR · make test · 2m"))
+            assertEquals(1, textUnder("member:$HOST:$GRANTED", "granted to $PROJECT_DIR · make test · 2m"))
             assertChipTone(GRANTED, "admitted", ChipTone.Live)
-            assertEquals(1, textUnder("member:$GRANTED", "Hold"))
+            assertEquals(1, textUnder("member:$HOST:$GRANTED", "Hold"))
         }
     }
 
@@ -274,9 +277,9 @@ class PoolsScreenTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status(listOf(grantedMember(STOPPING, stopping = true))))
             setScreen(server)
-            awaitTag("member:$STOPPING")
+            awaitTag("member:$HOST:$STOPPING")
 
-            assertEquals(1, textUnder("member:$STOPPING", "granted to $PROJECT_DIR · make test · 2m · stopping"))
+            assertEquals(1, textUnder("member:$HOST:$STOPPING", "granted to $PROJECT_DIR · make test · 2m · stopping"))
         }
     }
 
@@ -288,11 +291,12 @@ class PoolsScreenTest {
                 status(listOf(grantedMember(GRANTED, heldSince = NOW - 10_800))),
             )
             setScreen(server)
-            awaitTag("member:$GRANTED")
+            awaitTag("member:$HOST:$GRANTED")
 
-            assertEquals(1, textUnder("member:$GRANTED", "granted to $PROJECT_DIR · make test · 2m\nheld by you · 3h"))
+            val lines = "granted to $PROJECT_DIR · make test · 2m\nheld by you · 3h"
+            assertEquals(1, textUnder("member:$HOST:$GRANTED", lines))
             assertChipTone(GRANTED, "admitted", ChipTone.Attention)
-            assertEquals(1, textUnder("member:$GRANTED", "Free"))
+            assertEquals(1, textUnder("member:$HOST:$GRANTED", "Free"))
         }
     }
 
@@ -301,12 +305,12 @@ class PoolsScreenTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status(listOf(heldMember(HELD, NOW - 10_800))))
             setScreen(server)
-            awaitTag("member:$HELD")
+            awaitTag("member:$HOST:$HELD")
 
-            assertEquals(1, textUnder("member:$HELD", "held by you · 3h"))
+            assertEquals(1, textUnder("member:$HOST:$HELD", "held by you · 3h"))
             assertChipTone(HELD, "awake", ChipTone.Attention)
-            assertEquals(1, textUnder("member:$HELD", "Free"))
-            assertEquals(0, textUnder("member:$HELD", "Hold"))
+            assertEquals(1, textUnder("member:$HOST:$HELD", "Free"))
+            assertEquals(0, textUnder("member:$HOST:$HELD", "Hold"))
         }
     }
 
@@ -325,7 +329,7 @@ class PoolsScreenTest {
                 ),
             )
             setScreen(server)
-            awaitTag("member:$ADMITTING")
+            awaitTag("member:$HOST:$ADMITTING")
 
             assertChipTone(ASLEEP, "asleep", ChipTone.Neutral)
             assertChipTone(UNAVAILABLE, "unavailable", ChipTone.Bad)
@@ -339,11 +343,11 @@ class PoolsScreenTest {
         FakeOrreryServer().use { server ->
             server.respond(POOLS_STATUS, status(listOf(freeMember(FREE)), waiters = listOf(waiter(1))))
             setScreen(server)
-            awaitTag("waiter:$POOL:1")
+            awaitTag("waiter:$HOST:$POOL:1")
 
-            assertEquals(1, textUnder("waiter:$POOL:1", "#1 $OTHER_DIR"))
-            assertEquals(1, textUnder("waiter:$POOL:1", "make · needs 2"))
-            assertEquals(1, textUnder("waiter:$POOL:1", "waiting 30s"))
+            assertEquals(1, textUnder("waiter:$HOST:$POOL:1", "#1 $OTHER_DIR"))
+            assertEquals(1, textUnder("waiter:$HOST:$POOL:1", "make · needs 2"))
+            assertEquals(1, textUnder("waiter:$HOST:$POOL:1", "waiting 30s"))
         }
     }
 
@@ -355,18 +359,18 @@ class PoolsScreenTest {
                 status(
                     members = listOf(heldMember(HELD, NOW - 10_800)),
                     holds = listOf(
-                        PoolHoldProto.newBuilder().setMember(HELD).setSince(NOW - 10_800).build(),
-                        PoolHoldProto.newBuilder().setMember(ORPHAN).setSince(NOW - 172_800).build(),
+                        PoolHoldProto.newBuilder().setMember(HELD).setHost(HOST).setSince(NOW - 10_800).build(),
+                        PoolHoldProto.newBuilder().setMember(ORPHAN).setHost(HOST).setSince(NOW - 172_800).build(),
                     ),
                 ),
             )
             setScreen(server)
-            awaitTag("outside-hold:$ORPHAN")
+            awaitTag("outside-hold:$HOST:$ORPHAN")
 
             assertEquals(1, countNodes(hasText("HOLDS OUTSIDE ANY POOL")))
-            assertEquals(1, textUnder("outside-hold:$ORPHAN", "held by you · 2d"))
-            assertEquals(1, textUnder("outside-hold:$ORPHAN", "Free"))
-            assertEquals(0, countNodes(hasTestTag("outside-hold:$HELD")))
+            assertEquals(1, textUnder("outside-hold:$HOST:$ORPHAN", "on $HOST · held by you · 2d"))
+            assertEquals(1, textUnder("outside-hold:$HOST:$ORPHAN", "Free"))
+            assertEquals(0, countNodes(hasTestTag("outside-hold:$HOST:$HELD")))
         }
     }
 
@@ -390,16 +394,17 @@ class PoolsScreenTest {
             )
             server.respond(POOLS_HOLD, PoolsHoldResponse.getDefaultInstance())
             setScreen(server)
-            awaitTag("member:$FREE")
-            assertEquals(1, textUnder("member:$FREE", "Hold"))
+            awaitTag("member:$HOST:$FREE")
+            assertEquals(1, textUnder("member:$HOST:$FREE", "Hold"))
 
-            composeRule.onNodeWithTag("member-action:$FREE").performClick()
+            composeRule.onNodeWithTag("member-action:$HOST:$FREE").performClick()
 
-            composeRule.awaitUntil { textUnder("member:$FREE", "held by you · 0s") == 1 }
+            composeRule.awaitUntil { textUnder("member:$HOST:$FREE", "held by you · 0s") == 1 }
             val hold = server.requests.single { it.rawPath == POOLS_HOLD }
             assertEquals(FREE, PoolsHoldRequest.parseFrom(hold.body).member)
+            assertEquals(HOST, PoolsHoldRequest.parseFrom(hold.body).host)
             assertEquals(2, statusCalls(server))
-            assertEquals(1, textUnder("member:$FREE", "Free"))
+            assertEquals(1, textUnder("member:$HOST:$FREE", "Free"))
         }
     }
 
@@ -409,21 +414,24 @@ class PoolsScreenTest {
             server.respondStatusTwice(
                 first = status(
                     members = listOf(freeMember(FREE)),
-                    holds = listOf(PoolHoldProto.newBuilder().setMember(ORPHAN).setSince(NOW - 60).build()),
+                    holds = listOf(
+                        PoolHoldProto.newBuilder().setMember(ORPHAN).setHost(HOST).setSince(NOW - 60).build(),
+                    ),
                 ),
                 later = status(listOf(freeMember(FREE))),
             )
             server.respond(POOLS_FREE, PoolsFreeResponse.getDefaultInstance())
             setScreen(server)
-            awaitTag("outside-hold:$ORPHAN")
+            awaitTag("outside-hold:$HOST:$ORPHAN")
 
-            composeRule.onNodeWithTag("outside-hold-action:$ORPHAN").performClick()
+            composeRule.onNodeWithTag("outside-hold-action:$HOST:$ORPHAN").performClick()
 
             // The reload shows Loading first, which also hides the hold, so wait for the reloaded members.
-            composeRule.awaitUntil { statusCalls(server) == 2 && countNodes(hasTestTag("member:$FREE")) == 1 }
-            assertEquals(0, countNodes(hasTestTag("outside-hold:$ORPHAN")))
+            composeRule.awaitUntil { statusCalls(server) == 2 && countNodes(hasTestTag("member:$HOST:$FREE")) == 1 }
+            assertEquals(0, countNodes(hasTestTag("outside-hold:$HOST:$ORPHAN")))
             val free = server.requests.single { it.rawPath == POOLS_FREE }
             assertEquals(ORPHAN, PoolsFreeRequest.parseFrom(free.body).member)
+            assertEquals(HOST, PoolsFreeRequest.parseFrom(free.body).host)
         }
     }
 
@@ -436,16 +444,17 @@ class PoolsScreenTest {
             )
             server.respond(POOLS_FREE, PoolsFreeResponse.getDefaultInstance())
             setScreen(server)
-            awaitTag("member:$HELD")
-            assertEquals(1, textUnder("member:$HELD", "Free"))
+            awaitTag("member:$HOST:$HELD")
+            assertEquals(1, textUnder("member:$HOST:$HELD", "Free"))
 
-            composeRule.onNodeWithTag("member-action:$HELD").performClick()
+            composeRule.onNodeWithTag("member-action:$HOST:$HELD").performClick()
 
-            composeRule.awaitUntil { textUnder("member:$HELD", "free") == 1 }
+            composeRule.awaitUntil { textUnder("member:$HOST:$HELD", "free") == 1 }
             val free = server.requests.single { it.rawPath == POOLS_FREE }
             assertEquals(HELD, PoolsFreeRequest.parseFrom(free.body).member)
+            assertEquals(HOST, PoolsFreeRequest.parseFrom(free.body).host)
             assertEquals(2, statusCalls(server))
-            assertEquals(1, textUnder("member:$HELD", "Hold"))
+            assertEquals(1, textUnder("member:$HOST:$HELD", "Hold"))
         }
     }
 
@@ -458,13 +467,14 @@ class PoolsScreenTest {
             )
             server.respond(POOLS_FREE, PoolsFreeResponse.getDefaultInstance())
             setScreen(server)
-            awaitTag("member:$SECOND_HELD")
+            awaitTag("member:$HOST:$SECOND_HELD")
 
-            composeRule.onNodeWithTag("member-action:$SECOND_HELD").performClick()
+            composeRule.onNodeWithTag("member-action:$HOST:$SECOND_HELD").performClick()
 
             composeRule.awaitUntil { statusCalls(server) == 2 }
             val free = server.requests.single { it.rawPath == POOLS_FREE }
             assertEquals(SECOND_HELD, PoolsFreeRequest.parseFrom(free.body).member)
+            assertEquals(HOST, PoolsFreeRequest.parseFrom(free.body).host)
         }
     }
 
@@ -474,13 +484,50 @@ class PoolsScreenTest {
             server.respond(POOLS_STATUS, status(listOf(freeMember(FREE), freeMember(SECOND_FREE))))
             server.respond(POOLS_HOLD, PoolsHoldResponse.getDefaultInstance())
             setScreen(server)
-            awaitTag("member:$SECOND_FREE")
+            awaitTag("member:$HOST:$SECOND_FREE")
 
-            composeRule.onNodeWithTag("member-action:$SECOND_FREE").performClick()
+            composeRule.onNodeWithTag("member-action:$HOST:$SECOND_FREE").performClick()
 
             composeRule.awaitUntil { statusCalls(server) == 2 }
             val hold = server.requests.single { it.rawPath == POOLS_HOLD }
             assertEquals(SECOND_FREE, PoolsHoldRequest.parseFrom(hold.body).member)
+            assertEquals(HOST, PoolsHoldRequest.parseFrom(hold.body).host)
+        }
+    }
+
+    @Test
+    fun poolsOfOneNameOnTwoHostsAreTwoPoolsAndAHoldPostsTheTappedRowsHost() {
+        FakeOrreryServer().use { server ->
+            val other = "example-other-host"
+            val ownPool = PoolStatusProto.newBuilder().setName(POOL).setHost(HOST).setCap(1)
+                .addMembers(heldMember(FREE, NOW - 60))
+            val otherPool = PoolStatusProto.newBuilder().setName(POOL).setHost(other).setCap(1)
+                .addMembers(freeMember(FREE))
+            server.respond(
+                POOLS_STATUS,
+                PoolsStatusResponse.newBuilder()
+                    .addPools(ownPool)
+                    .addPools(otherPool)
+                    .addHolds(PoolHoldProto.newBuilder().setMember(FREE).setHost(HOST).setSince(NOW - 60))
+                    .build(),
+            )
+            server.respond(POOLS_HOLD, PoolsHoldResponse.getDefaultInstance())
+            setScreen(server)
+            awaitTag("member:$other:$FREE")
+
+            assertEquals(1, textUnder("pool:$HOST:$POOL", "on $HOST · 1 member"))
+            assertEquals(1, textUnder("pool:$other:$POOL", "on $other · 1 member"))
+            assertEquals(1, textUnder("member:$HOST:$FREE", "Free"))
+            assertEquals(1, textUnder("member:$other:$FREE", "Hold"))
+            // The hold names HOST's member, which is in a pool in use, so it is not listed outside any pool.
+            assertEquals(0, countNodes(hasTestTag("outside-hold:$HOST:$FREE")))
+
+            composeRule.onNodeWithTag("member-action:$other:$FREE").performClick()
+
+            composeRule.awaitUntil { statusCalls(server) == 2 }
+            val hold = server.requests.single { it.rawPath == POOLS_HOLD }
+            assertEquals(FREE, PoolsHoldRequest.parseFrom(hold.body).member)
+            assertEquals(other, PoolsHoldRequest.parseFrom(hold.body).host)
         }
     }
 
@@ -490,19 +537,22 @@ class PoolsScreenTest {
             server.respondStatusTwice(
                 first = status(
                     members = listOf(heldMember(HELD, NOW - 10_800)),
-                    holds = listOf(PoolHoldProto.newBuilder().setMember(ORPHAN).setSince(NOW - 60).build()),
+                    holds = listOf(
+                        PoolHoldProto.newBuilder().setMember(ORPHAN).setHost(HOST).setSince(NOW - 60).build(),
+                    ),
                 ),
                 later = status(listOf(freeMember(HELD))),
             )
             server.respond(POOLS_FREE, PoolsFreeResponse.getDefaultInstance())
             setScreen(server)
-            awaitTag("outside-hold:$ORPHAN")
+            awaitTag("outside-hold:$HOST:$ORPHAN")
 
-            composeRule.onNodeWithTag("outside-hold-action:$ORPHAN").performClick()
+            composeRule.onNodeWithTag("outside-hold-action:$HOST:$ORPHAN").performClick()
 
             composeRule.awaitUntil { statusCalls(server) == 2 }
             val free = server.requests.single { it.rawPath == POOLS_FREE }
             assertEquals(ORPHAN, PoolsFreeRequest.parseFrom(free.body).member)
+            assertEquals(HOST, PoolsFreeRequest.parseFrom(free.body).host)
         }
     }
 
@@ -512,16 +562,16 @@ class PoolsScreenTest {
             server.respond(POOLS_STATUS, status(listOf(freeMember(FREE))))
             server.fail(POOLS_HOLD, Code.INTERNAL_ERROR, "boom")
             setScreen(server)
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
 
-            composeRule.onNodeWithTag("member-action:$FREE").performClick()
+            composeRule.onNodeWithTag("member-action:$HOST:$FREE").performClick()
 
-            awaitText("Could not hold $FREE.")
-            composeRule.onNodeWithText("Could not hold $FREE.")
+            awaitText("Could not hold $FREE on $HOST.")
+            composeRule.onNodeWithText("Could not hold $FREE on $HOST.")
                 .assert(SemanticsMatcher.expectValue(NoteToneKey, NoteTone.Error))
             composeRule.awaitUntil { statusCalls(server) == 2 }
-            awaitTag("member:$FREE")
-            assertEquals(1, textUnder("member:$FREE", "free"))
+            awaitTag("member:$HOST:$FREE")
+            assertEquals(1, textUnder("member:$HOST:$FREE", "free"))
             assertEquals(0, countNodes(hasText("Could not load the pools.")))
         }
     }
@@ -532,17 +582,17 @@ class PoolsScreenTest {
             server.respond(POOLS_STATUS, status(listOf(heldMember(HELD, NOW - 10_800))))
             server.fail(POOLS_FREE, Code.INTERNAL_ERROR, "boom")
             setScreen(server)
-            awaitTag("member:$HELD")
+            awaitTag("member:$HOST:$HELD")
 
-            composeRule.onNodeWithTag("member-action:$HELD").performClick()
+            composeRule.onNodeWithTag("member-action:$HOST:$HELD").performClick()
 
-            awaitText("Could not free $HELD.")
-            composeRule.onNodeWithText("Could not free $HELD.")
+            awaitText("Could not free $HELD on $HOST.")
+            composeRule.onNodeWithText("Could not free $HELD on $HOST.")
                 .assert(SemanticsMatcher.expectValue(NoteToneKey, NoteTone.Error))
             composeRule.awaitUntil { statusCalls(server) == 2 }
-            awaitTag("member:$HELD")
-            assertEquals(1, textUnder("member:$HELD", "held by you · 3h"))
-            assertEquals(1, textUnder("member:$HELD", "Free"))
+            awaitTag("member:$HOST:$HELD")
+            assertEquals(1, textUnder("member:$HOST:$HELD", "held by you · 3h"))
+            assertEquals(1, textUnder("member:$HOST:$HELD", "Free"))
             assertEquals(0, countNodes(hasText("Could not load the pools.")))
         }
     }
@@ -559,7 +609,7 @@ class PoolsScreenTest {
             server.respond(POOLS_STATUS, status(listOf(freeMember(FREE))))
             composeRule.onNodeWithText("Retry").performClick()
 
-            awaitTag("member:$FREE")
+            awaitTag("member:$HOST:$FREE")
         }
     }
 

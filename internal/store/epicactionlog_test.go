@@ -131,7 +131,7 @@ func actionLogCases() []actionLogCase {
 		},
 		{
 			name: "retry node refused", epic: claimEpic,
-			refusal: "node plan/S9/check of epic " + claimEpic + " is not parked",
+			refusal: "node plan/S9/check of epic " + claimEpic + " is not parked" + retryNothing,
 			setup:   actionLogCreate,
 			call: func(s *Store) error {
 				return s.RetryNode(context.Background(), claimEpic, "plan/S9/check", owner, actionLogAt())

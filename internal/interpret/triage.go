@@ -57,9 +57,9 @@ func (r *Runner) triage(ctx context.Context, epic store.EpicRow, act Action, at 
 // when it names no triage agent, at the triaged check's revision in the epic's repository, labeled with the run's path
 // so the run's rows read it. Its prompt states the facts of the failure (triageFacts), and its return check is
 // kinds.TriageFailures, so a quote the check's output does not hold is sent back to be fixed. A role that does not
-// resolve, and a start refused for good, record the triage change with why at once, so the check fails as it would with
-// no triage and the start is not tried again. Any other start error is returned, and the start is tried again on the
-// next pass.
+// resolve, and a start refused for good, would be refused the same way on every later try, so nothing can judge the
+// failure: the triage is recorded change at once with why, the check fails as it would with no triage, and the planner
+// reads why. Any other start error is returned, and the start is tried again on the next pass.
 func (r *Runner) startTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if r.steps == nil {
 		return missingService("steps")
@@ -123,8 +123,8 @@ func readoptTriageCheck(
 	}, nil
 }
 
-// recordTriage records the triage act names once its step has ended, as kinds.JudgeTriage judges the step's row against
-// the triaged check, within the verdicts a rerun may still follow, the action's items after its mode and gate.
+// recordTriage records the triage act names once the try of its step that act names has ended, as kinds.JudgeTriage
+// judges the step's row against the triaged check.
 func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	row, err := r.taskStep(ctx, epic.ID, act.Path, act.IDs[0])
 	if err != nil {
@@ -134,13 +134,13 @@ func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Actio
 	if err != nil {
 		return fmt.Errorf("read check %s of epic %s: %w", act.IDs[1], epic.ID, err)
 	}
-	triage := kinds.JudgeTriage(check, row, act.Items[2:])
+	triage := kinds.JudgeTriage(check, row)
 	triage.Check, triage.Path, triage.Step = check.ID, act.Path, row.ID
 	return r.storeTriage(ctx, epic, triage, at)
 }
 
-// refuseTriage records the triage act names as change with reason, the triage whose step never started. Its step is the
-// id the step would have run under.
+// refuseTriage records the triage act names as change with reason, the triage whose step could never start. Its step is
+// the id the step would have run under.
 func (r *Runner) refuseTriage(ctx context.Context, epic store.EpicRow, act Action, reason string, at time.Time) error {
 	return r.storeTriage(ctx, epic, store.GateTriage{
 		Check: act.IDs[1], Path: act.Path, Step: act.IDs[0], Verdict: kinds.TriageChange, Reason: reason,

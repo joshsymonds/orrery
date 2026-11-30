@@ -37,18 +37,19 @@ func ParseState(s string) (State, error) {
 
 // Per-pane tmux option names, set at pane scope. Values are single-line.
 const (
-	OptionID            = "@orrery_id"
-	OptionState         = "@orrery_state"
-	OptionChanged       = "@orrery_changed"
-	OptionSeen          = "@orrery_seen"
-	OptionQuestion      = "@orrery_question"
-	OptionSummary       = "@orrery_summary"
-	OptionLabel         = "@orrery_label"
-	OptionContext       = "@orrery_context"
-	OptionDir           = "@orrery_dir"
-	OptionClaudeSession = "@orrery_claude_session"
-	OptionTranscript    = "@orrery_transcript"
-	OptionTool          = "@orrery_tool"
+	OptionID                  = "@orrery_id"
+	OptionState               = "@orrery_state"
+	OptionChanged             = "@orrery_changed"
+	OptionSeen                = "@orrery_seen"
+	OptionQuestion            = "@orrery_question"
+	OptionSummary             = "@orrery_summary"
+	OptionConversationSummary = "@orrery_conversation_summary"
+	OptionLabel               = "@orrery_label"
+	OptionContext             = "@orrery_context"
+	OptionDir                 = "@orrery_dir"
+	OptionClaudeSession       = "@orrery_claude_session"
+	OptionTranscript          = "@orrery_transcript"
+	OptionTool                = "@orrery_tool"
 	// OptionTurnStart holds the unix seconds of the newest UserPromptSubmit. The state options move only when the
 	// state changes, so a prompt sent to a pane that is already working leaves OptionChanged at the earlier turn's
 	// start. This option moves on every prompt.
@@ -73,6 +74,9 @@ const ShellSessionPrefix = "_orrery-shell-"
 // struct tag, so the camel-case rule of the tag linter does not apply to it.
 const claudeSessionKey = "claude_session"
 
+// conversationSummaryKey is the wire key of Pane.ConversationSummary, read and written as claudeSessionKey is.
+const conversationSummaryKey = "conversation_summary"
+
 // Pane is one element of the `orrery list --json` array.
 type Pane struct {
 	ID            string `json:"id"`
@@ -93,12 +97,16 @@ type Pane struct {
 	Activity      int64  `json:"activity"`
 	Tool          string `json:"tool"`
 	Held          bool   `json:"held"`
+	// ConversationSummary is the pane's @orrery_conversation_summary option. It is not a struct tag, so the wire key is
+	// conversationSummaryKey, written after claude_session when set.
+	ConversationSummary string `json:"-"`
 }
 
 // paneFields is Pane without its methods, so encoding and decoding it uses the field tags.
 type paneFields Pane
 
-// MarshalJSON encodes the tagged fields in declaration order, then claude_session as the last key.
+// MarshalJSON encodes the tagged fields in declaration order, then claude_session as the next key, then
+// conversation_summary when it is set.
 func (p Pane) MarshalJSON() ([]byte, error) {
 	fields, err := json.Marshal(paneFields(p))
 	if err != nil {
@@ -112,11 +120,19 @@ func (p Pane) MarshalJSON() ([]byte, error) {
 	out := bytes.Clone(fields[:len(fields)-1])
 	out = append(out, `,"`+claudeSessionKey+`":`...)
 	out = append(out, session...)
+	if p.ConversationSummary != "" {
+		summary, summaryErr := json.Marshal(p.ConversationSummary)
+		if summaryErr != nil {
+			return nil, fmt.Errorf("encode %s: %w", conversationSummaryKey, summaryErr)
+		}
+		out = append(out, `,"`+conversationSummaryKey+`":`...)
+		out = append(out, summary...)
+	}
 	return append(out, '}'), nil
 }
 
-// UnmarshalJSON decodes the tagged fields, then reads claude_session by its constant key. An
-// absent key leaves ClaudeSession empty. A key whose value is not a JSON string is an error.
+// UnmarshalJSON decodes the tagged fields, then reads claude_session and conversation_summary by their constant keys.
+// An absent key leaves its field empty. A key whose value is not a JSON string is an error.
 func (p *Pane) UnmarshalJSON(data []byte) error {
 	var fields paneFields
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -127,19 +143,33 @@ func (p *Pane) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("decode pane keys: %w", err)
 	}
 	*p = Pane(fields)
-	raw, ok := keys[claudeSessionKey]
+	session, err := stringKey(keys, claudeSessionKey)
+	if err != nil {
+		return err
+	}
+	summary, err := stringKey(keys, conversationSummaryKey)
+	if err != nil {
+		return err
+	}
+	p.ClaudeSession, p.ConversationSummary = session, summary
+	return nil
+}
+
+// stringKey decodes the value of key in keys as a string. An absent key gives "", and a value that is not a JSON
+// string, null included, is an error.
+func stringKey(keys map[string]json.RawMessage, key string) (string, error) {
+	raw, ok := keys[key]
 	if !ok {
-		return nil
+		return "", nil
 	}
 	if bytes.Equal(raw, []byte("null")) {
-		return fmt.Errorf("decode %s: value is null, want a string", claudeSessionKey)
+		return "", fmt.Errorf("decode %s: value is null, want a string", key)
 	}
-	var session string
-	if err := json.Unmarshal(raw, &session); err != nil {
-		return fmt.Errorf("decode %s: %w", claudeSessionKey, err)
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return "", fmt.Errorf("decode %s: %w", key, err)
 	}
-	p.ClaudeSession = session
-	return nil
+	return value, nil
 }
 
 // Environment variable names and the value that marks a summarizer process.

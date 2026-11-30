@@ -199,6 +199,31 @@ func TestCorrectAnswerReturnsToCorrectingGapQuestion(t *testing.T) {
 	}
 }
 
+// TestOtherAnswerRefusedOnGapQuestion checks that other is refused on a gaps question, which offers no other (ErrNoChoice),
+// so the answer writes nothing: the epic stays ended with gaps and no correction trigger is written. The owner's words
+// reach the planner through correct, as TestCorrectAnswerReturnsToCorrectingGapQuestion checks.
+func TestOtherAnswerRefusedOnGapQuestion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	endClaimEpicWithGaps(t, s)
+	before := triggersOf(t, s)
+
+	at := claimedAt().Add(time.Minute)
+	_, err := s.AnswerQuestion(ctx, claimEpic, "owner-other", "Rename the flag first", 1, ChoiceOther,
+		Maker{By: MakerOwner}, at)
+	if !errors.Is(err, ErrNoChoice) {
+		t.Fatalf("AnswerQuestion other = %v, want ErrNoChoice", err)
+	}
+	if row := storedEpicRow(t, s); row.Phase != "ended_with_gaps" {
+		t.Errorf("phase after other = %q, want ended_with_gaps", row.Phase)
+	}
+	if got := triggersOf(t, s); !reflect.DeepEqual(got, before) {
+		t.Errorf("triggers after other = %+v, want %+v as before", got, before)
+	}
+}
+
 // TestCloseAnswerAbandonsGapQuestion checks that answering close to the gaps question closes the epic abandoned.
 func TestCloseAnswerAbandonsGapQuestion(t *testing.T) {
 	t.Parallel()

@@ -55,22 +55,28 @@ func openHeldOf(t *testing.T) (*Store, string) {
 	s, _ := openPendingStore(t)
 	addPendingEngines(t, s, "engine-1")
 	createHeldEpic(t, s)
-	if err := s.AskHeldEpic(context.Background(), claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(
+		context.Background(),
+		claimEpic,
+		HeldQuestion{},
+		heldQuestionText,
+		claimedAt(),
+	); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	return s, "start, close"
 }
 
-// openStallParkOf returns a store whose claimEpic holds the stall park of an epic with no plan run, and the choices its
-// question offers.
-func openStallParkOf(t *testing.T) (*Store, string) {
+// openBranchParkOf returns a store whose claimEpic holds a branch park, a question park, on an epic with no plan run and
+// no planner park to read it, and the choice its question offers.
+func openBranchParkOf(t *testing.T) (*Store, string) {
 	t.Helper()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
-	if err := s.ParkStall(
-		context.Background(), claimEpic, "no plan run was running", StallMark{}, completedAt(),
+	if err := s.ParkEpic(
+		context.Background(), claimEpic, ParkClassBranch, "the epic's branch moved", completedAt(),
 	); err != nil {
-		t.Fatalf("ParkStall: %v", err)
+		t.Fatalf("ParkEpic: %v", err)
 	}
 	return s, "retry"
 }
@@ -148,9 +154,9 @@ func TestOtherWhereReadOffered(t *testing.T) {
 		}
 	})
 
-	t.Run("stall_park_without_plan_run", func(t *testing.T) {
+	t.Run("branch_park_without_plan_run", func(t *testing.T) {
 		t.Parallel()
-		s, _ := openStallParkOf(t)
+		s, _ := openBranchParkOf(t)
 		otherQuestionOf(t, s, ParkLabel, false)
 	})
 
@@ -162,7 +168,7 @@ func TestOtherWhereReadOffered(t *testing.T) {
 		}{
 			{"gaps question", openGapsOf},
 			{"held question", openHeldOf},
-			{"stall park without plan run", openStallParkOf},
+			{"branch park without plan run", openBranchParkOf},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {

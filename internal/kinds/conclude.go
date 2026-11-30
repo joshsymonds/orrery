@@ -16,7 +16,8 @@ const ActGapRound ActionKind = "gap_round"
 // Conclude is the conclude kind. Its run ends the epic once no gap is live: passed, with the phase clean when the
 // review and the epic's tasks leave no gap, and ended_with_gaps otherwise, with an output that names each gap and a
 // question the owner answers. A gap is one the review left (GapList), or a task that ended as a gap. While a due gap is
-// live, the run gives a gap round, which gives each due gap a planner turn.
+// live, the run gives a gap round, which gives each due gap a planner turn. A gap stays live until the planner declares it
+// unresolvable, however many gap rounds it was given.
 type Conclude struct{}
 
 // Decide ends the epic passed, or asks for a gap round. With no gap in GapList of the review and the epic's tasks, its
@@ -69,14 +70,15 @@ func dueGaps(live []Gap, rows Rows) []Gap {
 }
 
 // gapDue reports whether the gap with key is due a planner turn: it has had none, or the epic's StallMark has moved since
-// its last turn, or a kick came since that turn. A retry moves the mark, since it appends an action the mark counts, so
+// its last turn, or a kick came since that turn. The mark a gap turn holds is the counts of tasks, node runs and actions
+// (StallMark.Counts), so only those are compared. A retry moves the mark, since it appends an action the mark counts, so
 // only a kick, which moves no count, is read from the epic's decisions.
 func gapDue(key string, rows Rows) bool {
 	last, given := lastGapTurn(key, rows.GapTurns)
 	if !given {
 		return true
 	}
-	return rows.Mark != last.Mark || kickedSince(rows.Epic.Decisions, last.Created)
+	return rows.Mark.Counts() != last.Mark || kickedSince(rows.Epic.Decisions, last.Created)
 }
 
 // lastGapTurn returns the turn of key with the highest Turn among turns, and whether key has one.
@@ -98,17 +100,6 @@ func kickedSince(decisions []store.EpicDecision, at time.Time) bool {
 	})
 }
 
-// GapTurnCount returns how many planner turns the gap with key was given, among turns.
-func GapTurnCount(key string, turns []store.GapTurn) int {
-	count := 0
-	for _, turn := range turns {
-		if turn.Gap == key {
-			count++
-		}
-	}
-	return count
-}
-
 // declaredBy returns the declaration among declarations that names the gap with key, and whether there is one.
 func declaredBy(key string, declarations []store.GapDeclaration) (store.GapDeclaration, bool) {
 	for _, declaration := range declarations {
@@ -122,8 +113,8 @@ func declaredBy(key string, declarations []store.GapDeclaration) (store.GapDecla
 // GapEnding returns the body and the gaps question of an ending with gaps. The body is EndingBody of ended_with_gaps
 // over the reason of each gap of GapList and the decided findings. The question has one entry per gap, in GapList
 // order: the gap's reason, then ` (` and its parts joined with `; ` and `)` when it has parts. The parts are
-// `planner: <reason>` when the latest turn declared the gap, then `turn <n>: <reason>` for each planner turn the gap
-// was given. The question recommends release when every gap is declared with release, and otherwise correct for the
+// `planner: <reason>` when the latest turn declared the gap, then `gap round G<n>: <reason>` for each gap round that
+// gave the gap a turn. The question recommends release when every gap is declared with release, and otherwise correct for the
 // gaps not declared with release.
 func GapEnding(rows Rows) (string, store.GapsQuestion) {
 	gaps := GapList(rows.Review, rows.Epic.Tasks)
@@ -153,7 +144,7 @@ func gapEntry(gap Gap, rows Rows) string {
 	}
 	for _, turn := range rows.GapTurns {
 		if turn.Gap == gap.Key {
-			parts = append(parts, fmt.Sprintf("turn %d: %s", turn.Turn, turn.Reason))
+			parts = append(parts, fmt.Sprintf("gap round G%d: %s", turn.Turn, turn.Reason))
 		}
 	}
 	if len(parts) == 0 {
@@ -191,8 +182,8 @@ func decidedLines(decided []string) []string {
 }
 
 // Gaps returns the reasons of the gaps of review that GapList lists before the task gaps, in GapList's order: that no
-// review ran, each reviewer's gap verdict, and then each ledger finding's undetermined verifier, undetermined closures
-// and, when it is still open after every round, the rounds it stayed open.
+// review ran, each reviewer's gap verdict, and then each ledger finding's undetermined verifier and, when no closure
+// closed it, its latest closure's round when that closure is undetermined, or else the rounds it stayed open.
 func Gaps(review store.Review) []string {
 	return gapReasons(reviewGaps(review))
 }

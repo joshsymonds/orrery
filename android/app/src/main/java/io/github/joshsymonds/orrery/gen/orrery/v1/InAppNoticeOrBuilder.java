@@ -107,4 +107,15 @@ public interface InAppNoticeOrBuilder extends
    * @return The block.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.NoticeBlock getBlock();
+
+  /**
+   * <pre>
+   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+   * contract's contract_propose call. It is 0 when none.
+   * </pre>
+   *
+   * <code>int64 message = 6 [json_name = "message"];</code>
+   * @return The message.
+   */
+  long getMessage();
 }

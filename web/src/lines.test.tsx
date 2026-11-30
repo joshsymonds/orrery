@@ -123,7 +123,7 @@ test("Shapes: a failed result marks its tool line with a cross, and a succeeded 
   await withDom(
     <ToolLine item={call("Bash", "make")} result={resultOf("c1", "built")} running={false} query="" current={-1} />,
     (container) => {
-      assert.equal(container.querySelector(".fail"), null, "the succeeded line draws no cross");
+      assertNone(container.querySelector(".fail"), "the succeeded line draws no cross");
     },
   );
 });
@@ -160,7 +160,7 @@ test("Shapes: a running call draws the running mark and no rail", async () => {
     const line = container.querySelector('[data-shape="line"]');
     assert.equal(line?.classList.contains("running"), true, "the line is drawn running");
     assert.equal(line?.querySelector(".running-mark")?.textContent, "running", "the running mark is drawn");
-    assert.equal(line?.querySelector(".rail"), null, "a running line carries no rail");
+    assertNone(line?.querySelector(".rail"), "a running line carries no rail");
   });
 });
 

@@ -99,4 +99,24 @@ public interface DesignDecisionOrBuilder extends
    * @return The time.
    */
   long getTime();
+
+  /**
+   * <pre>
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   * </pre>
+   *
+   * <code>string contract = 6 [json_name = "contract"];</code>
+   * @return The contract.
+   */
+  java.lang.String getContract();
+  /**
+   * <pre>
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   * </pre>
+   *
+   * <code>string contract = 6 [json_name = "contract"];</code>
+   * @return The bytes for contract.
+   */
+  com.google.protobuf.ByteString
+      getContractBytes();
 }

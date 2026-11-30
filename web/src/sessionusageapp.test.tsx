@@ -403,7 +403,8 @@ test("SessionUsagePanel", async (t) => {
       assertNone(panelOf(container), "a second press on the readout shuts it");
     }));
 
-  await t.test("the Usage panel and a list panel shut each other", (st) =>
+  // Round 8 (D11, section 4): a running thing opens as a card held in the conversation, where round 6 opened a list panel.
+  await t.test("the Usage panel and a running thing's card shut each other", (st) =>
     withApp(st.signal, { row: sessionListRow(), answers: [{ totals: sessionTotals }] }, async ({ container, transport }) => {
       await openConversation(
         st.signal,
@@ -413,14 +414,15 @@ test("SessionUsagePanel", async (t) => {
         "orr-api",
       );
       await answered(st.signal, transport, 0);
+      const card = () => container.querySelector('article.held-card[data-kind="running"]:not([data-move="leave"])');
       await clickOn(container, 'section[aria-label="reader"] .title-row .usage-readout');
       assert.ok(panelOf(container) !== null, "the Usage panel is open");
       await clickOn(container, ".activity-line");
-      assertNone(panelOf(container), "opening a list panel shuts the Usage panel");
-      assert.ok(container.querySelector('aside[aria-label="Sub-agents"]') !== null, "the list panel is open");
+      assertNone(panelOf(container), "holding a running thing open shuts the Usage panel");
+      assert.ok(card() !== null, "the running thing's card is held");
       await clickOn(container, 'section[aria-label="reader"] .title-row .usage-readout');
       assert.ok(panelOf(container) !== null, "the Usage panel opens again");
-      assertNone(container.querySelector('aside[aria-label="Sub-agents"]'), "opening the Usage panel shuts the list panel");
+      assertNone(card(), "opening the Usage panel folds the running thing's card back");
     }));
 
   await t.test("a read that answers no totals shuts the panel, and a later read with totals does not reopen it", (st) =>

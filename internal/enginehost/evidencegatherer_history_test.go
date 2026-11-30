@@ -64,9 +64,9 @@ func gathererTestAddJudged(t *testing.T, st *store.Store, repo string, run gathe
 	}
 }
 
-// gathererTestHistory stores, at commit in repo, four judged runs of R1 in turn, one of R2, and a run of R1 that ended
-// with no verdict. The first of R1 is the oldest, so a block that lists the latest three leaves it out; the third has
-// a judge reason of two lines; the fourth names no capture.
+// gathererTestHistory stores, at commit in repo, five judged runs of R1 in turn, one of R2, and a run of R1 that ended
+// with no verdict. The third of R1 has a judge reason of two lines, the fourth names no capture, and the fifth was
+// judged undetermined, with what its judge found missing.
 func gathererTestHistory(t *testing.T, st *store.Store, repo, commit string) {
 	t.Helper()
 	noTests := []string{"go", "test", "-run", "TestMissing", "./..."}
@@ -81,35 +81,41 @@ func gathererTestHistory(t *testing.T, st *store.Store, repo, commit string) {
 			reason: "no test matched TestMissing.\nThe log has no === RUN line.", created: 4},
 		{id: "judged-4", item: "R1", phase: evidence.PhaseRed, verdict: "holds", reason: "supplied by hand",
 			created: 5},
+		{id: "judged-5", item: "R1", phase: evidence.PhaseGreen, argv: []string{"quiet"}, verdict: "undetermined",
+			reason: "the log names no test; missing evidence: the output of TestMarker", created: 6},
 	} {
 		run.commit = commit
 		gathererTestAddJudged(t, st, repo, run)
 	}
 	if err := st.AddEvidenceRun(t.Context(), store.EvidenceRun{
 		ID: "unjudged", Epic: gathererTestEpic, Item: "R1", Revision: commit, Phase: evidence.PhaseRed,
-		Source: evidence.SourceCaptured, State: "ended", Created: time.Unix(1700000006, 0),
+		Source: evidence.SourceCaptured, State: "ended", Created: time.Unix(1700000007, 0),
 	}); err != nil {
 		t.Fatalf("AddEvidenceRun unjudged: %v", err)
 	}
 }
 
 // gathererTestHistoryLines are the lines a block of an R1 brief gives for the runs gathererTestHistory stores at
-// commit: the latest three judged runs of R1, oldest first, with the argv each capture ran.
+// commit: every judged run of R1, oldest first, with the argv each capture ran, the undetermined one among them.
 func gathererTestHistoryLines(commit string) string {
 	return "  earlier judged runs of R1, oldest first:\n" +
+		"    judged-1 at " + commit + ", phase red: argv [\"oldest\"], exit 0, verdict fails: the oldest\n" +
 		"    judged-2 at " + commit + ", phase red: argv [\"go\",\"test\",\"-run\",\"TestMissing\",\"./...\"], exit 0, " +
 		"verdict fails: the run matched no test: every package printed [no tests to run]\n" +
 		"    judged-3 at " + commit + ", phase green: argv [\"go\",\"test\",\"-run\",\"TestMissing\",\"./...\"], " +
 		"exit 1, verdict fails: no test matched TestMissing.\n      The log has no === RUN line.\n" +
 		"    judged-4 at " + commit + ", phase red: no capture, brief argv [\"/bin/sh\",\"-c\",\"brief judged-4\"], " +
-		"exit 0, verdict holds: supplied by hand"
+		"exit 0, verdict holds: supplied by hand\n" +
+		"    judged-5 at " + commit + ", phase green: argv [\"quiet\"], exit 0, verdict undetermined: " +
+		"the log names no test; missing evidence: the output of TestMarker"
 }
 
 // TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem starts a gatherer for a brief of R1 over an epic that
-// holds judged runs of R1 and R2 and a run of R1 with no verdict. The brief's block lists the latest three judged runs
-// of R1, oldest first, each with its revision, phase, the argv its capture ran, its exit, verdict and judge reason, and
-// leaves out the oldest, the run of R2 and the run with no verdict. The prompt states the rule for an earlier run whose
-// command ran no test, and that a brief whose tests are not at its commit yet is captured as given.
+// holds judged runs of R1 and R2 and a run of R1 with no verdict. The brief's block lists every judged run of R1, the
+// oldest and the undetermined one among them, oldest first, each with its revision, phase, the argv its capture ran,
+// its exit, verdict and judge reason, and leaves out the run of R2 and the run with no verdict. The prompt states the
+// rule for an earlier run whose command ran no test, and that a brief whose tests are not at its commit yet is captured
+// as given.
 func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)
@@ -128,19 +134,20 @@ func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 		"  When an earlier judged run of a brief's item was judged not to show its conclusion because its command " +
 			"ran no test, or not the tests the conclusion names, the same command at a commit with the same tests " +
 			"shows the same. Change the command so it runs what the conclusion names: a capture may run any argv, " +
-			"not only the brief's capture argv. When no command at the brief's commit can show it although the tests " +
-			"its conclusion names are there, leave the brief without a capture, and say in the note that the item's " +
-			"evidence needs amending, naming the item and the judge's reason.\n",
-		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or " +
-			"before a later task adds them, run the brief's capture argv as given. A run that finds no test, such as " +
-			"pytest's exit 5, is the evidence that the conclusion does not hold there yet; the judge records it, so " +
-			"never leave such a brief without a capture.\n",
+			"not only the brief's capture argv. When no command at the brief's commit can show it, leave the brief " +
+			"with `orrery evidence leave`, and a reason that names the item and the judge's reason and says that the " +
+			"item's evidence needs amending.\n",
+		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or before a " +
+			"later task adds them, the brief may take any capture that shows its tests are not there yet, the cheapest " +
+			"the gatherer judges will show it, such as its capture argv narrowed to the packages it names. A run that " +
+			"finds no test, such as pytest's exit 5, is the evidence that the conclusion does not hold there yet; the " +
+			"judge records it. Such a brief is never left without a capture.\n",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	for _, left := range []string{"    judged-1 at", "    judged-other at", "    unjudged at"} {
+	for _, left := range []string{"    judged-other at", "    unjudged at"} {
 		if strings.Contains(prompt, left) {
 			t.Errorf("prompt lists %q, which the brief's block leaves out:\n%s", left, prompt)
 		}
@@ -148,7 +155,8 @@ func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 }
 
 // TestGathererDeliversTheEarlierJudgedRunsWithABrief files a brief of R1 while the gatherer runs, over an epic that
-// holds judged runs of R1. The block delivered for it lists the same earlier judged runs a prompt's block does.
+// holds judged runs of R1. The block delivered for it lists the same earlier judged runs a prompt's block does, and the
+// runners follow it.
 func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)
@@ -173,8 +181,9 @@ func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 	g.Close()
 
 	text := deliveries.requests()[0].Text
-	if !strings.HasPrefix(text, "Brief brief-2:\n") || !strings.HasSuffix(text, "\n"+gathererTestHistoryLines(base)) {
-		t.Fatalf("delivered block = %q, want brief-2's block ending in its earlier judged runs:\n%s",
+	history := "\n" + gathererTestHistoryLines(base) + "\n\nRunners."
+	if !strings.HasPrefix(text, "Brief brief-2:\n") || !strings.Contains(text, history) {
+		t.Fatalf("delivered text = %q, want brief-2's block ending in its earlier judged runs, then the runners:\n%s",
 			text, gathererTestHistoryLines(base))
 	}
 }

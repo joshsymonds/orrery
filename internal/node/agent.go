@@ -233,8 +233,8 @@ func (a *Agent) admit(ctx context.Context, conn net.Conn, login string) error {
 // dispatch answers req, which an admitted peer sent on conn. Its version is checked first. Attach splices conn onto
 // the session's holder, gate-attach onto a gate's holder, gone streams the holder's spool after its Response, and end
 // answers once the holder has ended. Panes serves the agent's HostPanes over HTTP on conn, and watch-panes streams its
-// events, as servePanes and watchPanes describe. A git op runs as gitRun describes. Every other op is answered with one
-// Response, as answer gives it.
+// events, as servePanes and watchPanes describe. A git op runs as gitRun describes, and a command op as commandRun does.
+// Every other op is answered with one Response, as answer gives it.
 func (a *Agent) dispatch(ctx context.Context, conn net.Conn, reader *bufio.Reader, req Request) {
 	if req.Version != Version {
 		a.reply(ctx, conn, Response{
@@ -258,6 +258,8 @@ func (a *Agent) dispatch(ctx context.Context, conn net.Conn, reader *bufio.Reade
 		a.watchPanes(ctx, conn, reader)
 	case OpGit:
 		a.gitRun(ctx, conn, reader, req)
+	case OpCommand:
+		a.commandRun(ctx, conn, reader, req)
 	default:
 		a.reply(ctx, conn, a.answer(ctx, req))
 	}
@@ -298,6 +300,8 @@ func (a *Agent) answer(ctx context.Context, req Request) Response {
 		return a.folder(req)
 	case OpWakePane:
 		return a.wakePane(ctx, req)
+	case OpDeclinePane:
+		return a.declinePane(ctx, req)
 	default:
 		return a.answerHostOp(ctx, req)
 	}
@@ -395,6 +399,26 @@ func (a *Agent) wakePane(ctx context.Context, req Request) Response {
 		return Response{Code: CodeFailed, Message: err.Error()}
 	}
 	return Response{Woke: woke}
+}
+
+// declinePane declines the question req.QuestionHash names on pane req.Pane, through the agent's HostPanes. A refusal
+// because the question is not open answers CodeQuestionNotOpen, one because the pane is in a tmux mode CodePaneInMode,
+// and any other failure, or an agent with no HostPanes, CodeFailed.
+func (a *Agent) declinePane(ctx context.Context, req Request) Response {
+	if a.cfg.Panes == nil {
+		return noPanes()
+	}
+	err := a.cfg.Panes.DeclinePane(ctx, req.Pane, req.QuestionHash)
+	switch {
+	case err == nil:
+		return Response{}
+	case errors.Is(err, ErrQuestionNotOpen):
+		return Response{Code: CodeQuestionNotOpen, Message: err.Error()}
+	case errors.Is(err, ErrPaneInMode):
+		return Response{Code: CodePaneInMode, Message: err.Error()}
+	default:
+		return Response{Code: CodeFailed, Message: err.Error()}
+	}
 }
 
 // servePanes answers an OpPanes Request with no Code, then serves conn as HTTP/1.1 over the agent's Panes handler until

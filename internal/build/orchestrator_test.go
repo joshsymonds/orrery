@@ -3,6 +3,7 @@ package build
 import (
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -46,9 +47,14 @@ func orchDone(ret string) *store.StepRow {
 	return &store.StepRow{ID: "orch-step", End: endDone, Status: statusDone, Result: ret}
 }
 
-// orchFail is the fallback of orchReturned: the task fails as it did before the orchestrator.
-func orchFail() Action {
-	return Action{Kind: ActFail, Reason: "returned needs_context: the spec is short", NeedsFiles: []string{"b.go"}}
+// orchKey returns the decision key of the orchestrator return ret carried out on view.
+func orchKey(t *testing.T, view View, ret string) string {
+	t.Helper()
+	parsed, ok := parseOrchestratorReturn(ret)
+	if !ok {
+		t.Fatalf("return %s does not decode", ret)
+	}
+	return decisionKey(view, parsed)
 }
 
 // openPeer returns open task seq owning files, at implement.
@@ -325,12 +331,12 @@ func TestOrchestratorCheckRefusesStateTheEngineCannotCarryOut(t *testing.T) {
 func TestDecideRoutesRequestsToTheOrchestrator(t *testing.T) {
 	t.Parallel()
 	implement := store.TaskBuild{
-		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, NoVerdict: 1, Step: orchImplStep,
-		RedRun: "red-run",
+		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: orchImplStep,
+		RedRun: "red-run", NoVerdicts: withSeen("", "impl-step-0", "earlier-key"),
 	}
 	orchestrating := implement
 	orchestrating.Stage = StageOrchestrate
-	orchestrating.NoVerdict = 0
+	orchestrating.NoVerdicts = ""
 	ownedOnly := &store.StepRow{
 		ID:     orchImplStep,
 		End:    endChecksFailed,
@@ -349,13 +355,15 @@ func TestDecideRoutesRequestsToTheOrchestrator(t *testing.T) {
 			{Round: 4, Name: "clean", OK: false}, {Round: 4, Name: checkOwned, OK: false},
 		},
 	}
-	const spentOwnedFailure = "checks_failed: owned: b.go is not owned"
 	const spentBothFailure = "checks_failed: owned; clean"
-	exhausted := implement
-	exhausted.Decisions = decisionLimit
+	decidedThrice := implement
+	decidedThrice.Decisions = 3
+	orchestratingAgain := decidedThrice
+	orchestratingAgain.Stage = StageOrchestrate
+	orchestratingAgain.NoVerdicts = ""
 	runDecideCases(t, Decide, []decideCase{
 		{
-			name: "blocked with decisions left moves to orchestrate",
+			name: "blocked moves to orchestrate",
 			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: implement}, Step: &store.StepRow{
 				ID: orchImplStep, End: endReturned, Status: "blocked", Result: `{"status":"blocked","summary":"s"}`,
 			}},
@@ -372,9 +380,9 @@ func TestDecideRoutesRequestsToTheOrchestrator(t *testing.T) {
 			want: Action{Kind: ActFail, Reason: spentBothFailure},
 		},
 		{
-			name: "checks_failed failing only owned with no decisions left spends the attempt",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: exhausted}, Step: ownedOnly},
-			want: Action{Kind: ActFail, Reason: spentOwnedFailure},
+			name: "checks_failed failing only owned after three decisions moves to orchestrate for a fourth",
+			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: decidedThrice}, Step: ownedOnly},
+			want: Action{Kind: ActMove, Next: orchestratingAgain},
 		},
 	})
 }
@@ -417,12 +425,51 @@ func TestDecideOrchestrate(t *testing.T) {
 	cycleRet := orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{8}})
 	waiter := openPeer(8)
 	waiter.Task.Build.Held, waiter.Task.Build.After = HeldWaiting, "3"
-	fallback := orchFail()
 	question := store.EpicQuestionInput{
 		Label: "capture-broken", Text: "T3 (contract-cannot-hold): R1's capture exits 2 as written",
 		Choices:     []store.EpicChoice{{ID: "edit", Does: "edit the contract"}, {ID: "end", Does: "end it"}},
 		Recommended: "edit", Why: "nothing in the epic can change the capture", Confidence: "high",
 	}
+	integratedFour := Peer{Task: store.EpicTask{Seq: 4, Status: taskDone}, State: Integrated, Composed: "c4"}
+	waitFourRet := orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{4}})
+	rerun.Decided = withSeen("", "T3-request-1", orchKey(t, orchView(0, orchDone(rerunRet)), rerunRet))
+	waiting.Decided = withSeen("", "T3-request-1", orchKey(t, orchView(0, orchDone(waitRet)), waitRet))
+	grantedRerun.Decided = withSeen("", "T3-request-1", orchKey(t, orchView(0, orchDone(grantRet)), grantRet))
+	waitingOnFour.Decided = withSeen("", "T3-request-1",
+		orchKey(t, orchView(0, orchDone(waitFourRet)), waitFourRet))
+	// noDecision returns the build an orchestrator step of view that decided nothing, ending end or refused for
+	// refusals, reruns the orchestrator with: the unit's next rerun, with the end's key added.
+	noDecision := func(view View, end string, refusals ...string) store.TaskBuild {
+		next := view.Task.Build
+		next.Rerun++
+		next.NoVerdicts = withSeen(next.NoVerdicts, view.Step.ID, orchestratorNoDecisionKey(view, end, refusals))
+		return next
+	}
+	cycled := orchView(0, orchDone(cycleRet), waiter)
+	lostWait := orchView(0, orchDone(orchReturn(t, map[string]any{
+		"decision": "rerun", "after_tasks": []int64{4},
+	})), Peer{Task: store.EpicTask{Seq: 4, Status: taskFailed}, State: Lost, Why: "failed"})
+	undecodable := orchView(0, orchDone("not json"))
+	failedStep := orchView(0, &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"})
+	failedAgain := orchView(0, &store.StepRow{ID: "orch-step-2", End: "failed", Reason: "claude exited again"})
+	failedAgain.Task.Build = noDecision(failedStep, "failed")
+	silentAfter := orchView(0, &store.StepRow{ID: "orch-step-2", End: "silent", Reason: "no event for ten minutes"})
+	silentAfter.Task.Build = noDecision(failedStep, "failed")
+	repeatedPark := failedAgain.Task.Build
+	repeatedPark.Held = HeldParked
+	repeatedReason := "T3 orchestrator orch-step-2 ended failed with no decision to carry out (claude exited again), " +
+		"as orch-step did on the same request and state, so the request is undecided, orreryd does not run the " +
+		"orchestrator again until the park is retried, and no rung was spent; retry_epic runs the orchestrator " +
+		"again, and fail_task climbs the task. The request: returned needs_context: the spec is short"
+	parked := orchBuild(0)
+	parked.Held = HeldParked
+	blockedReason := "T3 orchestrator orch-step returned blocked, so the implementer's request is undecided and no " +
+		"rung was spent; retry_epic runs the orchestrator again with this turn's decisions in its prompt, and " +
+		"fail_task climbs the task. It lacks: a.go:3 calls b. The request: returned needs_context: the spec is short"
+	blockedReturned := orchView(0, &store.StepRow{
+		ID: "orch-step", End: endReturned, Status: statusBlocked,
+		Result: orchReturn(t, map[string]any{"status": "blocked"}),
+	})
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "no step starts the orchestrator under its derived id",
@@ -437,9 +484,11 @@ func TestDecideOrchestrate(t *testing.T) {
 			want: Action{Kind: ActNone},
 		},
 		{
-			name: "no step with three decisions made settles as before the orchestrator",
-			view: orchView(decisionLimit, nil),
-			want: fallback,
+			name: "no step with three decisions made starts a fourth orchestrator under its derived id",
+			view: orchView(3, nil),
+			want: Action{
+				Kind: ActStartStep, Unit: StageOrchestrate, ID: StepID(decideEpic, 3, StageOrchestrate, 1, 2, 3, 0),
+			},
 		},
 		{
 			name: "a running step waits",
@@ -493,7 +542,6 @@ func TestDecideOrchestrate(t *testing.T) {
 				Next:     asked,
 				Reason:   question.Text,
 				Question: &question,
-				Fallback: &fallback,
 				Decision: &store.TaskDecision{
 					ID:   "T3-request-1",
 					Text: "T3 ask (contract-cannot-hold): the code says so",
@@ -501,19 +549,15 @@ func TestDecideOrchestrate(t *testing.T) {
 			},
 		},
 		{
-			name: "a wait that became a cycle while the step ran settles as before, naming the refusal",
-			view: orchView(0, orchDone(cycleRet), waiter),
+			name: "a wait that became a cycle while the step ran decides nothing and reruns the orchestrator",
+			view: cycled,
 			want: Action{
-				Kind: ActFail, NeedsFiles: []string{"b.go"},
-				Reason: "returned needs_context: the spec is short; orreryd refused the orchestrator's rerun: " +
-					"after_tasks[0]: T8 waits on this task",
+				Kind: ActMove, Next: noDecision(cycled, endDone, "after_tasks[0]: T8 waits on this task"),
 			},
 		},
 		{
 			name: "a wait for a task integrated while the step ran is carried out, and resolves on the next pass",
-			view: orchView(0, orchDone(orchReturn(t, map[string]any{
-				"decision": "rerun", "after_tasks": []int64{4},
-			})), Peer{Task: store.EpicTask{Seq: 4, Status: taskDone}, State: Integrated, Composed: "c4"}),
+			view: orchView(0, orchDone(waitFourRet), integratedFour),
 			want: Action{
 				Kind: ActDecide, Next: waitingOnFour, Version: nothing,
 				Decision: &store.TaskDecision{
@@ -522,35 +566,45 @@ func TestDecideOrchestrate(t *testing.T) {
 			},
 		},
 		{
-			name: "a wait for a task that failed while the step ran settles as before, naming the refusal",
-			view: orchView(0, orchDone(orchReturn(t, map[string]any{
-				"decision": "rerun", "after_tasks": []int64{4},
-			})), Peer{Task: store.EpicTask{Seq: 4, Status: taskFailed}, State: Lost, Why: "failed"}),
-			want: Action{
-				Kind: ActFail, NeedsFiles: []string{"b.go"},
-				Reason: "returned needs_context: the spec is short; orreryd refused the orchestrator's rerun: " +
-					"after_tasks[0]: T4 is neither open nor accepted and waiting to be integrated",
-			},
+			name: "a wait for a task that failed while the step ran decides nothing and reruns the orchestrator",
+			view: lostWait,
+			want: Action{Kind: ActMove, Next: noDecision(lostWait, endDone,
+				"after_tasks[0]: T4 is neither open nor accepted and waiting to be integrated")},
 		},
 		{
-			name: "a blocked return settles as before the orchestrator",
+			name: "a blocked return parks the task for the planner with what it lacks, and climbs no rung",
+			view: blockedReturned,
+			want: Action{Kind: ActPark, Next: parked, Reason: blockedReason},
+		},
+		{
+			name: "a blocked return on a step that ended done parks the same way",
 			view: orchView(0, orchDone(orchReturn(t, map[string]any{"status": "blocked"}))),
-			want: fallback,
+			want: Action{Kind: ActPark, Next: parked, Reason: blockedReason},
 		},
 		{
-			name: "a return that does not decode settles as before the orchestrator",
-			view: orchView(0, orchDone("not json")),
-			want: fallback,
+			name: "a return that does not decode decides nothing and reruns the orchestrator, climbing no rung",
+			view: undecodable,
+			want: Action{Kind: ActMove, Next: noDecision(undecodable, endDone)},
 		},
 		{
-			name: "a failed step settles as before the orchestrator",
-			view: orchView(0, &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"}),
-			want: fallback,
+			name: "a failed step decides nothing and reruns the orchestrator, climbing no rung",
+			view: failedStep,
+			want: Action{Kind: ActMove, Next: noDecision(failedStep, "failed")},
+		},
+		{
+			name: "a silent step after a failed one ended otherwise and reruns the orchestrator again",
+			view: silentAfter,
+			want: Action{Kind: ActMove, Next: noDecision(silentAfter, "silent")},
+		},
+		{
+			name: "a failed step after a failed one on the same request parks for the planner, climbing no rung",
+			view: failedAgain,
+			want: Action{Kind: ActPark, Next: repeatedPark, Reason: repeatedReason},
 		},
 		{
 			name: "a step the engine ended on a restart reruns the unit",
 			view: orchView(1, &store.StepRow{ID: "orch-step", End: endEngineRestarted}),
-			want: Action{Kind: ActMove, Next: restarted},
+			want: restartedRerun(restarted),
 		},
 		{
 			name: "a stopped step holds the build stopped",
@@ -560,19 +614,134 @@ func TestDecideOrchestrate(t *testing.T) {
 	})
 }
 
+// TestDecideOrchestrateFallbackForAnOwnedCheckSpendsTheAttempt: the request's fallback, which names the request in a
+// decision's record and in a park, spends the attempt for an implementer step that failed only its owned check.
 func TestDecideOrchestrateFallbackForAnOwnedCheckSpendsTheAttempt(t *testing.T) {
 	t.Parallel()
-	view := orchView(0, orchDone(orchReturn(t, map[string]any{"status": "blocked"})))
+	view := orchView(0, &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"})
 	view.Returned = &store.StepRow{ID: orchImplStep, End: endChecksFailed, Reason: "owned: b.go"}
-	runDecideCases(t, Decide, []decideCase{{
-		name: "a blocked return on an owned-only request spends the attempt", view: view,
-		want: Action{Kind: ActFail, Reason: "checks_failed: owned: b.go"},
-	}})
+	if got, want := requestFallback(
+		view,
+	), (Action{Kind: ActFail, Reason: "checks_failed: owned: b.go"}); !reflect.DeepEqual(
+		got,
+		want,
+	) {
+		t.Errorf("requestFallback of an owned-only request = %+v, want %+v", got, want)
+	}
+}
+
+// TestDecideOrchestrateHandsARepeatedDecisionToThePlanner: a rerun, grant or re-brief that would send the implementer
+// back exactly as any decision orreryd carried out since the task last parked did is not carried out: the task parks
+// for the planner with that fact, naming the decision it repeats, counting no decision and spending no rung. The same
+// decision after a new commit, another request, another rung or another spec is carried out.
+func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
+	t.Parallel()
+	rerunRet := orchReturn(t, map[string]any{"decision": "rerun"})
+	grantRet := orchReturn(t, map[string]any{"decision": "grant", "version": filesVersion("b.go")})
+	// decided returns the view of a build that carried out ret at head c1 as T3-request-1, now deciding ret again at head.
+	decided := func(ret, head string) View {
+		view := orchView(1, orchDone(ret))
+		view.Head, view.Tree = "c1", "tree-c1"
+		view.Task.Build.Decided = withSeen("", "T3-request-1", orchKey(t, view, ret))
+		view.Head, view.Tree = head, "tree-"+head
+		return view
+	}
+	parked := orchBuild(1)
+	parked.Held = HeldParked
+	repeat := decided(rerunRet, "c1")
+	parked.Decided = repeat.Task.Build.Decided
+	want := Action{Kind: ActPark, Next: parked, Reason: "T3 orchestrator orch-step returned rerun on the same state " +
+		"as T3-request-1, the rerun orreryd carried out since the task last parked, so it was not carried out: the " +
+		"implementer would run again under the same spec, at the same tree tree-c1, after the same request. retry_epic " +
+		"runs the orchestrator again with this turn's decisions in its prompt and carries out its decision even when " +
+		"it repeats, and fail_task climbs the task. The request: returned needs_context: the spec is short"}
+	if got := Decide(repeat); !reflect.DeepEqual(got, want) {
+		t.Errorf("the same rerun at the same commit = %+v, want %+v", got, want)
+	}
+	// A rerun at c1 after reruns at c1 and then c2 repeats the first, not the last, so it parks too.
+	alternating := decided(rerunRet, "c2")
+	alternating.Task.Build.Decided = withSeen(alternating.Task.Build.Decided, "T3-request-2",
+		orchKey(t, alternating, rerunRet))
+	alternating.Head, alternating.Tree = "c1", "tree-c1"
+	if got := Decide(alternating); got.Kind != ActPark || !strings.Contains(got.Reason, "as T3-request-1, the rerun") {
+		t.Errorf("a rerun at c1 after reruns at c1 and c2 = %v %q, want a park naming T3-request-1", got.Kind,
+			got.Reason)
+	}
+	// An amend or an empty commit moves HEAD and leaves the tree: no change, so the rerun parks too.
+	amended := decided(rerunRet, "c2")
+	amended.Tree = "tree-c1"
+	if got := Decide(amended); got.Kind != ActPark {
+		t.Errorf("the same rerun at a new commit with the same tree = %v, want a park", got.Kind)
+	}
+	if got := Decide(decided(grantRet, "c1")); got.Kind != ActPark || got.Next.Decisions != 1 {
+		t.Errorf("the same grant at the same commit = %v with %d decisions, want a park counting none", got.Kind,
+			got.Next.Decisions)
+	}
+	moved := map[string]View{
+		"a new commit": decided(rerunRet, "c2"),
+		"another request": func() View {
+			view := decided(rerunRet, "c1")
+			view.Returned = &store.StepRow{
+				ID: orchImplStep, End: endReturned, Status: "needs_context",
+				Result: `{"status":"needs_context","summary":"the spec is short","needs_files":["c.go"]}`,
+			}
+			return view
+		}(),
+		"another rung": func() View {
+			view := decided(rerunRet, "c1")
+			view.Task.Build.Attempt = 2
+			return view
+		}(),
+		"another spec": func() View {
+			view := decided(rerunRet, "c1")
+			view.Task.Deliverable = "a new deliverable"
+			return view
+		}(),
+		"another decision": func() View {
+			view := decided(rerunRet, "c1")
+			view.Step = orchDone(orchReturn(t, map[string]any{"decision": "rerun", "version": versionWith(
+				map[string]any{"changed": []string{"deliverable"}, "deliverable": "read b.go:3"},
+			)}))
+			return view
+		}(),
+	}
+	for name, view := range moved {
+		got := Decide(view)
+		if got.Kind != ActDecide || got.Next.Decisions != 2 || got.Next.Decided == view.Task.Build.Decided {
+			t.Errorf("the rerun after %s = %v with %d decisions, want it carried out under a new key", name, got.Kind,
+				got.Next.Decisions)
+		}
+	}
+	// The summary is the implementer's wording of the same request, and is not compared.
+	reworded := decided(rerunRet, "c1")
+	reworded.Returned = &store.StepRow{
+		ID: orchImplStep, End: endReturned, Status: "needs_context",
+		Result: `{"status":"needs_context","summary":"the spec is still short","needs_files":["b.go"]}`,
+	}
+	if got := Decide(reworded); got.Kind != ActPark {
+		t.Errorf("the same rerun after a reworded request = %v, want a park", got.Kind)
+	}
+	// A checks_failed request's reason numbers its rounds, which differ between two runs that fail the owned check
+	// alike, so the request is compared by its failed checks, not its reason.
+	ownedRequest := func(reason string) *store.StepRow {
+		return &store.StepRow{
+			ID: orchImplStep, End: endChecksFailed, Reason: reason,
+			Checks: []store.StepCheck{{Round: 2, Name: checkOwned, Detail: "b.go is not owned"}},
+		}
+	}
+	renumbered := decided(rerunRet, "c1")
+	renumbered.Returned = ownedRequest("round 3 repeated round 2: owned: b.go is not owned")
+	renumbered.Task.Build.Decided = withSeen("", "T3-request-1", orchKey(t, renumbered, rerunRet))
+	renumbered.Returned = ownedRequest("round 2 repeated round 1: owned: b.go is not owned")
+	if got := Decide(renumbered); got.Kind != ActPark {
+		t.Errorf("the same rerun after an owned-only request whose rounds are numbered otherwise = %v, want a park",
+			got.Kind)
+	}
 }
 
 func TestDecideOrchestrateWithoutTheImplementerStepFails(t *testing.T) {
 	t.Parallel()
-	view := orchView(decisionLimit, nil)
+	view := orchView(0, &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"})
 	view.Returned = nil
 	runDecideCases(t, Decide, []decideCase{{
 		name: "a missing implementer step fails the task", view: view,
@@ -580,13 +749,20 @@ func TestDecideOrchestrateWithoutTheImplementerStepFails(t *testing.T) {
 	}})
 }
 
-func TestDecideStartErrorOfOrchestrateSettlesAsBefore(t *testing.T) {
+// An orchestrator that did not start settles nothing: its unit reruns free under its next rerun, so the request is
+// decided by an orchestrator once one starts, and the task climbs no rung.
+func TestStartFaultOfOrchestrateRerunsTheOrchestrator(t *testing.T) {
 	t.Parallel()
-	got := DecideStartError(orchView(0, nil), errGitRefused)
-	want := orchFail()
-	want.Reason += "; orchestrate did not start: git refused the write"
-	if !slices.Equal([]string{got.Reason}, []string{want.Reason}) || got.Kind != ActFail {
-		t.Errorf("DecideStartError = %+v, want %+v", got, want)
+	view := orchView(0, nil)
+	got := startFault(view, errGitRefused)
+	next := view.Task.Build
+	next.Rerun++
+	want := Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
+		Position: buildPosition(view.Task, next), Keys: []string{"orchestrate start"},
+		Wait: faultWait,
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("startFault = %+v, want %+v", got, want)
 	}
 }
 
@@ -625,21 +801,65 @@ func TestDecideWaitAndAsked(t *testing.T) {
 			want: Action{Kind: ActResume, Next: resumed, Revision: "new-base"},
 		},
 		{
-			name: "a waited task that failed fails the build",
+			name: "a waited task that failed keeps the build waiting, and wakes the planner with the loss",
 			view: wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"}, integrated(5)),
-			want: Action{Kind: ActFail, Reason: "T3 waited on T4, which failed"},
+			want: lostWait(t, waiting, store.EpicTask{Seq: 4, Status: "failed"}, "failed",
+				"T3 waits after T4 (after_tasks), which failed"),
 		},
 		{
-			name: "a waited task left out of its batch fails the build",
-			view: wait(integrated(4), Peer{
+			name: "a waited task left out of its batch keeps the build waiting while another is still pending",
+			view: wait(openPeer(4), Peer{
 				Task: store.EpicTask{Seq: 5, Status: taskDone}, State: Lost, Why: "was left out of its batch: overlap",
 			}),
-			want: Action{Kind: ActFail, Reason: "T3 waited on T5, which was left out of its batch: overlap"},
+			want: lostWait(t, waiting, store.EpicTask{Seq: 5, Status: taskDone}, "was left out of its batch: overlap",
+				"T3 waits after T5 (after_tasks), which was left out of its batch: overlap"),
 		},
 		{
-			name: "a waited task that is not stored fails the build",
+			name: "a waited task that is not stored keeps the build waiting, and wakes the planner",
 			view: wait(integrated(4)),
-			want: Action{Kind: ActFail, Reason: "T3 waited on T5, which is not a task of the epic"},
+			want: lostWait(t, waiting, store.EpicTask{Seq: 5}, "is not a task of the epic",
+				"T3 waits after T5 (after_tasks), which is not a task of the epic"),
+		},
+		{
+			name: "a loss whose trigger the epic holds has woken the planner: the build waits, moving nothing",
+			view: func() View {
+				v := wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"},
+					integrated(5))
+				v.Task.Build.Failure = "T3 waits after T4 (after_tasks), which failed"
+				v.Woken = []string{afterLost(v, store.EpicTask{Seq: 4, Status: "failed"}, "failed").ID}
+				return v
+			}(),
+			want: Action{Kind: ActNone},
+		},
+		{
+			name: "a loss again for the same reason after the task was reopened wakes the planner again",
+			view: func() View {
+				v := wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed", Generation: 1}, State: Lost,
+					Why: "failed"}, integrated(5))
+				v.Task.Build.Failure = "T3 waits after T4 (after_tasks), which failed"
+				v.Woken = []string{afterLost(v, store.EpicTask{Seq: 4, Status: "failed"}, "failed").ID}
+				return v
+			}(),
+			want: func() Action {
+				reopened := waiting
+				reopened.Failure = "T3 waits after T4 (after_tasks), which failed"
+				trigger := afterLost(View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: reopened}},
+					store.EpicTask{Seq: 4, Status: "failed", Generation: 1}, "failed")
+				return Action{Kind: ActMove, Next: reopened, Triggers: []store.NodeTrigger{trigger}}
+			}(),
+		},
+		{
+			name: "a build whose waited tasks were all lost resumes on the new base",
+			view: func() View {
+				v := wait()
+				v.Task.Build.After = ""
+				return v
+			}(),
+			want: Action{Kind: ActResume, Next: func() store.TaskBuild {
+				b := resumed
+				b.After = ""
+				return b
+			}(), Revision: "new-base"},
 		},
 		{
 			name: "a paused epic does not resume",
@@ -657,6 +877,22 @@ func TestDecideWaitAndAsked(t *testing.T) {
 			want: Action{Kind: ActMove, Next: released},
 		},
 	})
+}
+
+// lostMove returns waiting as a lost dependency moves it: still held waiting, now on after, with cause added to its
+// failure.
+// lostWait returns the move of a build waiting as waiting, for task 3 of decideEpic, on dep, which is lost for why: the
+// build keeps waiting, with its failure gaining cause, and one trigger with that cause, under the lost-dependency id
+// scheme, wakes the planner.
+func lostWait(t *testing.T, waiting store.TaskBuild, dep store.EpicTask, why, cause string) Action {
+	t.Helper()
+	trigger := afterLost(View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: waiting}}, dep, why)
+	if trigger.Cause != cause || !strings.HasPrefix(trigger.ID, "lost:") {
+		t.Fatalf("afterLost = %+v, want the cause %q under a lost: id", trigger, cause)
+	}
+	next := waiting
+	next.Failure = joinFailure(waiting.Failure, cause)
+	return Action{Kind: ActMove, Next: next, Triggers: []store.NodeTrigger{trigger}}
 }
 
 func TestIntegrationOfReadsTheBatchThatClaimedTheTask(t *testing.T) {
@@ -726,17 +962,13 @@ func TestOrchestratorCheckGrantsAHeldFileWithOrWithoutItsHolders(t *testing.T) {
 	}
 }
 
-func TestOrchestratorCheckRefusesAnAskAsTheLastDecision(t *testing.T) {
+func TestOrchestratorCheckAcceptsAnAskAfterAnyNumberOfDecisions(t *testing.T) {
 	t.Parallel()
 	ask := json.RawMessage(orchReturn(t, map[string]any{"decision": "ask", "question": askQuestion()}))
-	for decisions, want := range map[int64][]string{
-		0: nil,
-		decisionLimit - 1: {"decision: an ask is the task's last decision, and no decision would be left to act on " +
-			"the answer"},
-	} {
+	for _, decisions := range []int64{0, 2, 3, 9} {
 		task := store.EpicTask{Seq: 3, Status: taskOpen, Build: store.TaskBuild{Decisions: decisions}}
-		if got := OrchestratorCheck(task, []Peer{{Task: task}})(ask); !slices.Equal(got, want) {
-			t.Errorf("ask after %d decisions: check = %q, want %q", decisions, got, want)
+		if got := OrchestratorCheck(task, []Peer{{Task: task}})(ask); len(got) != 0 {
+			t.Errorf("ask after %d decisions: check = %q, want none", decisions, got)
 		}
 	}
 }
@@ -755,6 +987,40 @@ func TestAnsweredFollowsReplacementsToTheirAnswerOrTheirOvertaking(t *testing.T)
 	for seq, want := range map[int64]bool{1: false, 2: false, 3: true, 5: true, 6: true, 7: true, 9: true} {
 		if got := answered(questions, seq); got != want {
 			t.Errorf("answered(Q%d) = %v, want %v", seq, got, want)
+		}
+	}
+}
+
+// TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime: the role text says orreryd grants a needs_context
+// request by rule each time it names files the task does not own, carries out every grant and every decision however
+// many came before, hands only an exact repeat of a decision carried out since the last park or ask to the planner,
+// runs again a turn that decided nothing until it repeats, and sends a blocked return to the planner; it names no count
+// of decisions or re-briefs.
+func TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{
+		"orreryd grants a needs_context return the files it names by rule each time it names files the task does " +
+			"not own, however many grants came before",
+		"orreryd carries out every grant that adds files, however many came before",
+		"orreryd carries out every decision you return, however many came before, except a rerun, grant or " +
+			"re_brief that would send the implementer back exactly as one it carried out since the task last parked " +
+			"or asked did",
+		"That one is not carried out, and orreryd hands the task to the planner with that fact.",
+		"A turn that ends with no decision, or whose decision orreryd refuses when it carries it out because the " +
+			"state changed while it ran, spends no rung: orreryd runs you again on the state as it is then",
+		"A turn that ends as an earlier one on the same request did, the same way or refused alike, hands the task " +
+			"to the planner.",
+		"A blocked return decides nothing and spends no rung: orreryd wakes the planner with your evidence",
+	} {
+		if !strings.Contains(OrchestratorRole, want) {
+			t.Errorf("orchestrator role does not say %q", want)
+		}
+	}
+	for _, old := range []string{
+		"orreryd allows three decisions", "as the task's third", "one re_brief per failure", "the one it last carried out",
+	} {
+		if strings.Contains(OrchestratorRole, old) {
+			t.Errorf("orchestrator role still says %q", old)
 		}
 	}
 }

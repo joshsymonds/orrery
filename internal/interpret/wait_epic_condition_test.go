@@ -177,7 +177,7 @@ func TestWaitConditionWakesOnEpics(t *testing.T) {
 	t.Run("each_phase_holds", func(t *testing.T) {
 		t.Parallel()
 		for _, phase := range []string{
-			phaseReleased, phaseDone, phaseEndedWithGaps, phaseMetAtBase, store.PhaseClosedShipped,
+			phaseReleased, phaseDone, phaseEndedWithGaps, store.PhaseClosedShipped,
 		} {
 			t.Run(phase, func(t *testing.T) {
 				t.Parallel()

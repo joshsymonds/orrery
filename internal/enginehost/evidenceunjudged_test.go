@@ -116,9 +116,9 @@ func TestUnjudgedJudgesARevisionWithAnotherTree(t *testing.T) {
 	}
 }
 
-// TestUnjudgedReadoptRecordsAGreenNonZeroExitWithoutAJudge resumes a judging green run whose capture exited 2 and which
-// holds no judge step. It is recorded fails without a judge, with the reason greenExitReason gives.
-func TestUnjudgedReadoptRecordsAGreenNonZeroExitWithoutAJudge(t *testing.T) {
+// TestUnjudgedReadoptJudgesAGreenNonZeroExit resumes a judging green run whose capture exited 2 and which holds no judge step.
+// The exit is no verdict, so a judge starts, holds, and is the verdict recorded, which passes.
+func TestUnjudgedReadoptJudgesAGreenNonZeroExit(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceRunRepo(t, "exit 2\n")
 	st := epicTestStore(t)
@@ -129,18 +129,52 @@ func TestUnjudgedReadoptRecordsAGreenNonZeroExitWithoutAJudge(t *testing.T) {
 	); err != nil {
 		t.Fatalf("RecordEvidenceCapture: %v", err)
 	}
-	steps := &evidenceRunSteps{}
+	steps := &evidenceRunSteps{judges: []evidenceRunJudge{evidenceRunHolds()}}
 	ev := evidenceRunNew(t, st, steps)
 
 	if err := ev.Resume(t.Context()); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 	got := evidenceRunSettled(t, engineOf(ev), st, "exited")
-	if got.Verdict != evidence.VerdictFails || got.Passed || got.Judges != 0 || got.JudgeReason != greenExitReason(2) {
-		t.Fatalf("run = verdict %q passed %t judges %d reason %q, want fails, not passed, no judge, the exit reason",
-			got.Verdict, got.Passed, got.Judges, got.JudgeReason)
+	if got.Exit != 2 || got.Verdict != evidence.VerdictHolds || !got.Passed || got.Judges != 1 {
+		t.Fatalf("run = exit %d verdict %q passed %t judges %d, want exit 2, holds, passed, one judge",
+			got.Exit, got.Verdict, got.Passed, got.Judges)
 	}
-	if n := steps.startCount(); n != 0 {
-		t.Fatalf("%d judge steps started, want none", n)
+	if n := steps.startCount(); n != 1 {
+		t.Fatalf("%d judge steps started, want one", n)
+	}
+}
+
+// TestUnjudgedJudgesARetriedRunAfresh attaches the same command at the same revision to a second brief of the item,
+// after the first was judged, as the reuse test does, but a retry of its node started the second. The retry is there to
+// have it ruled on again, so no verdict is reused: its own judge rules, and its reason is that judge's.
+func TestUnjudgedJudgesARetriedRunAfresh(t *testing.T) {
+	t.Parallel()
+	repo, base := captureTestRepo(t)
+	st := epicTestStore(t)
+	steps := &evidenceRunSteps{judges: []evidenceRunJudge{
+		briefJudgeHolds(briefJudgeReason), briefJudgeHolds("judged again after the retry"),
+	}}
+	ev := briefJudgeNew(t, st, steps, nil)
+	rig, captures := unjudgedTestJudgeFirst(t, st, ev, repo, base)
+	if err := st.AddEvidenceRun(t.Context(), store.EvidenceRun{
+		ID: unjudgedTestSecond, Epic: captureTestEpic, Item: "R1", Revision: base, Phase: evidence.PhaseGreen,
+		Source: evidence.SourceCaptured, State: store.RunWaiting, Spec: briefJudgeItem(), Retried: true,
+		Created: time.Unix(1700000000, 0),
+	}); err != nil {
+		t.Fatalf("AddEvidenceRun %s: %v", unjudgedTestSecond, err)
+	}
+	capture := evidenceAttachGathererCapture(t, rig, captures, base, []string{unjudgedTestSecond})
+	if _, err := ev.Attach(t.Context(), captureTestGatherer, capture.ID, []string{unjudgedTestSecond}); err != nil {
+		t.Fatalf("Attach capture %s: %v", capture.ID, err)
+	}
+
+	run := evidenceRunSettled(t, engineOf(ev), st, unjudgedTestSecond)
+	if !run.Retried || run.Judges != 1 || run.JudgeReason != "judged again after the retry" {
+		t.Fatalf("retried brief = retried %t judges %d reason %q, want its own judge's reason",
+			run.Retried, run.Judges, run.JudgeReason)
+	}
+	if n := steps.startCount(); n != 2 {
+		t.Fatalf("%d judge steps started, want one per brief", n)
 	}
 }

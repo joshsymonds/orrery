@@ -50,7 +50,7 @@ class InboxTreeRowsTest {
     private fun paneOf(
         label: String = "Lamp",
         state: String = "working",
-        summary: String = "",
+        conversationSummary: String = "",
         changed: Long = NOW - 120,
         newestReply: Long = 0L,
         seen: Long = 0L,
@@ -63,7 +63,8 @@ class InboxTreeRowsTest {
         cwd = "/home/user/lighthouse",
         command = "",
         state = state,
-        summary = summary,
+        summary = "",
+        conversationSummary = conversationSummary,
         label = label,
         changed = changed,
         seen = seen,
@@ -158,7 +159,7 @@ class InboxTreeRowsTest {
 
     @Test
     fun aConversationRowShowsItsTitleItsAgeAndItsSecondLine() {
-        setRow(convo(pane = paneOf(label = "Lamp", state = "done", summary = "Waiting on a synthetic plan.")))
+        setRow(convo(pane = paneOf(label = "Lamp", state = "done", conversationSummary = "Waiting on a synthetic plan.")))
 
         assertTagShown("convo:$CONVO_KEY")
         assertTextShown("Lamp")
@@ -198,29 +199,34 @@ class InboxTreeRowsTest {
         assertTagAbsent("convo:$CONVO_KEY")
     }
 
+    // Re-specified for round 8 (D2): the name stands alone on the first line and the count follows the words on the
+    // second. The old reading drew "rota-export · 0 of 0 proven" first.
     @Test
     fun anEpicHangsUnderItsConversationWithItsMarkNameWordsAndQuestion() {
         val asked = listOf(EpicQuestionRow(id = "Q1", text = "Which branch?", turn = 1L, asked = NOW - 120))
         setRow(convo(hung = listOf(epicNode(epic(), asked))))
 
         assertTagShown("hung:epic:$EPIC_ID")
-        assertTextShown("rota-export · 0 of 0 proven")
-        assertTextShown("planning · 49 min")
+        assertTextShown("rota-export")
+        assertTextShown("planning · 49 min · 0 of 0 tasks done")
         assertTextShown("? waits on your answer · 2 min")
         composeRule.onNodeWithTag("epicmark:$EPIC_ID", useUnmergedTree = true)
             .assert(hasContentDescription("no requirements yet"))
     }
 
+    // Re-specified for round 8 (D2), as above.
     @Test
     fun anEpicNothingBlockingDrawsItsNewestSentenceAsItsThirdLine() {
         val epic = epic()
         setRow(convo(hung = listOf(EpicNode(epic, detail(epic).copy(newest = "Wrote the release notes."), contract = null))))
 
-        assertTextShown("rota-export · 0 of 0 proven")
-        assertTextShown("planning · 49 min")
+        assertTextShown("rota-export")
+        assertTextShown("planning · 49 min · 0 of 0 tasks done")
         assertTextShown("Wrote the release notes.")
     }
 
+    // Re-specified for round 8 (D6, D7): a contract's words say its care, not its age, and with nothing left it is ready
+    // for you to read and accept. The old reading said "· 3 min ago" and "waits to be read and accepted".
     @Test
     fun aProposedContractDrawsItsMarkNameVersionWordsAndAsk() {
         setRow(convo(hung = listOf(contractNode())))
@@ -229,8 +235,8 @@ class InboxTreeRowsTest {
         assertTagShown("mark:contract:$CONTRACT_ID")
         assertTextShown("tide-alerts")
         assertTextShown("v3")
-        assertTextShown("contract · proposed · 3 min ago")
-        assertTextShown("? waits to be read and accepted")
+        assertTextShown("contract · proposed")
+        assertTextShown("? ready for you to read and accept")
         assertTagAbsent("epicmark:$CONTRACT_ID")
     }
 

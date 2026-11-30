@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -66,33 +67,70 @@ func TestStepLoopReturnCheckRefusalIsSentBackThenPassingReturnEndsDone(t *testin
 	}
 }
 
-func TestStepLoopReturnCheckFourRefusalsEndChecksFailed(t *testing.T) {
+func TestStepLoopReturnCheckRepeatedRefusalEndsChecksFailed(t *testing.T) {
 	t.Parallel()
 	check := &returnCheckRecorder{}
 	f := newStepDoneFixture(t, func(cfg *stepRunConfig) { cfg.returnCheck = check.check })
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(judgeLoopDone(returnCheckRefused))
 	}
 	waitRunEnd(t, done)
 
-	if got := len(f.sessions.continuedTexts()); got != stepLoopMaxContinues {
-		t.Fatalf("Continue called %d times, want %d", got, stepLoopMaxContinues)
+	if got := len(f.sessions.continuedTexts()); got != 1 {
+		t.Fatalf("Continue called %d times, want 1", got)
 	}
 	row := f.row(t)
 	if row.End != stepLoopEndChecksFailed {
 		t.Fatalf("end = %q, want checks_failed", row.End)
 	}
-	const reason = "return: plan owns no file; plan cites no requirement"
+	const reason = "round 2 repeated round 1: the same checks failed with the same lines; " +
+		"return: plan owns no file; plan cites no requirement"
 	if row.Reason != reason {
 		t.Errorf("reason = %q, want %q", row.Reason, reason)
 	}
-	for round := 1; round <= stepLoopMaxContinues+1; round++ {
+	for round := 1; round <= stepLoopRepeatRounds; round++ {
 		got := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, round), stepLoopReturnName)
 		if got.OK || got.Detail != "plan owns no file; plan cites no requirement" {
 			t.Errorf("round %d return check = %+v, want it failing with the failure lines", round, got)
 		}
+	}
+}
+
+// TestStepLoopReturnCheckChangingRefusalsAreSentBackUntilOnePasses runs a step whose return check, as a planner's does,
+// refuses five returns, each with a line of its own, and then passes the sixth. Each refusal differs from the one
+// before it, so each is sent back, and the sixth return ends the step done.
+func TestStepLoopReturnCheckChangingRefusalsAreSentBackUntilOnePasses(t *testing.T) {
+	t.Parallel()
+	check := func(value json.RawMessage) []string {
+		var ret struct {
+			Note string `json:"note"`
+		}
+		if err := json.Unmarshal(value, &ret); err != nil || strings.HasPrefix(ret.Note, "draft") {
+			return []string{"plan " + ret.Note + ": is a draft"}
+		}
+		return nil
+	}
+	f := newStepDoneFixture(t, func(cfg *stepRunConfig) { cfg.returnCheck = check })
+	_, done := f.start(t)
+
+	const refusals = 5
+	for i := range refusals {
+		f.run.Return(judgeLoopDone(fmt.Sprintf("draft %c", 'a'+i)))
+	}
+	f.run.Return(judgeLoopDone("final"))
+	waitRunEnd(t, done)
+
+	continued := f.sessions.continuedTexts()
+	if len(continued) != refusals {
+		t.Fatalf("Continue called %d times, want %d", len(continued), refusals)
+	}
+	if !strings.Contains(continued[refusals-1], "- return: plan draft e: is a draft") {
+		t.Errorf("last Continue text %q does not carry the fifth refusal", continued[refusals-1])
+	}
+	if row := f.row(t); row.End != stepLoopEndDone || row.Status != stepLoopDone {
+		t.Fatalf("end = %q status %q reason %q, want done DONE", row.End, row.Status, row.Reason)
 	}
 }
 

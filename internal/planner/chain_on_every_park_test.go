@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -59,7 +60,7 @@ func answerRoundStop(t *testing.T, s *store.Store, n int) {
 // runner epic.
 func plannerPrompt(t *testing.T, s *store.Store) string {
 	t.Helper()
-	steps := boundSteps{fakeSteps: newFakeSteps(), result: boundReturn("", retryAction)}
+	steps := parkSteps{fakeSteps: newFakeSteps(), result: parkReturn("", retryAction)}
 	var reads atomic.Int64
 	runner := New(runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
 	runner.Pass(context.Background())
@@ -118,4 +119,57 @@ func TestChainOnEveryParkInThePrompt(t *testing.T) {
 			"## Spent lines\n",
 		)
 	})
+}
+
+// parkReturn is a planner return that waits, with questions and actions, each a list of JSON objects joined by commas.
+func parkReturn(questions, actions string) string {
+	return `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[` + questions + `],"actions":[` +
+		actions + `],"outcome":"wait"}`
+}
+
+// parkSteps is a Steps whose steps end as done as soon as they start, each with result.
+type parkSteps struct {
+	*fakeSteps
+	result string
+}
+
+// Start starts the step on the embedded fakeSteps and ends it as done with result.
+func (s parkSteps) Start(ctx context.Context, start enginehost.StepStart) (string, error) {
+	id, err := s.fakeSteps.Start(ctx, start)
+	if err != nil {
+		return "", err
+	}
+	s.end(id, store.StepRow{End: "done", Result: s.result})
+	return id, nil
+}
+
+// TestChainOnEveryParkPromptShowsTheChain checks that a turn whose epic holds a planner park and was given gap turns has
+// the Park chain section after the Gap turns section and before the Spent lines, with the park, its chain's earlier
+// parks, the actions on it and what changed since its previous park.
+func TestChainOnEveryParkPromptShowsTheChain(t *testing.T) {
+	t.Parallel()
+	history := store.ParkHistory{
+		Seq: 3, Park: "release step 1 failed: blocked",
+		Earlier: []string{"merge of origin's commit c1 conflicts", "release step 1 failed: blocked"},
+		Actions: []string{"resume release: the restart cut the step short (taken)"},
+		Changes: []string{"stored base: unchanged at b1", "release steps passed since: none"},
+	}
+	held := Held{Gaps: []string{"gap reviewer:floor: turn 1 of the gap"}}
+	prompt, err := Prompt(syntheticEpic(), 2, syntheticTriggers(), nil, nil, held, history)
+	if err != nil {
+		t.Fatalf("Prompt: %v", err)
+	}
+	inOrder(t, prompt,
+		"## Gap turns\n",
+		"## Park chain\nPark: release step 1 failed: blocked\n"+
+			"Earlier parks on this chain:\n"+
+			"- merge of origin's commit c1 conflicts\n"+
+			"- release step 1 failed: blocked\n"+
+			"Planner actions on this chain:\n"+
+			"- resume release: the restart cut the step short (taken)\n"+
+			"Changed since the chain's previous park:\n"+
+			"- stored base: unchanged at b1\n"+
+			"- release steps passed since: none\n",
+		"## Spent lines\n",
+	)
 }

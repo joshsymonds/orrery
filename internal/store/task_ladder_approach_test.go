@@ -164,7 +164,7 @@ func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 			},
 			task:    1,
 			summary: "change approach of task 1",
-			refusal: "task 1 of epic " + climbEpic + " is on rung 2, not rung 4",
+			refusal: "task 1 of epic " + climbEpic + " is on rung 2, not rung 4; send_back reopens it at implement with your reason as its failure, and fail_task climbs it one rung",
 		},
 		{
 			name: "a task that is not open",
@@ -198,7 +198,7 @@ func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 			},
 			task:    1,
 			summary: "change approach of task 1",
-			refusal: "task 1 of epic " + climbEpic + " already has a change of approach",
+			refusal: "task 1 of epic " + climbEpic + " already has a change of approach; send_back reopens it at implement with your reason as its failure, and fail_task climbs it one rung",
 		},
 		{
 			name: "a file the task already owns",

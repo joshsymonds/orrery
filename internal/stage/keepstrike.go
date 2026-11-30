@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -174,15 +175,16 @@ func removalKey(row string) (byte, int) {
 }
 
 // additionWriteError returns the error Keep or Strike answers with for err, which the store returned for contract. A
-// refused addition is an invalid argument that names it, a contract that is not proposed is a failed precondition named
-// state: not proposed, a contract no one holds is not found, and any other error is internal.
+// refused addition is an invalid argument that names it, a contract that is not proposed, or a draft, is a failed
+// precondition with enginehost.NotProposedRefusal's message for its state, a contract no one holds is not found, and
+// any other error is internal.
 func additionWriteError(err error, contract string) error {
 	var refusal *rowError
 	switch {
 	case errors.As(err, &refusal):
 		return refuse(connect.CodeInvalidArgument, refusal.Error())
 	case errors.Is(err, store.ErrContractState):
-		return refuse(connect.CodeFailedPrecondition, "state: not proposed")
+		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal(enginehost.StateOf(err)))
 	case errors.Is(err, store.ErrNoContract):
 		return errors.Join(connect.NewError(connect.CodeNotFound, err))
 	default:

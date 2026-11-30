@@ -85,6 +85,7 @@ func (s sessionsServer) ListHeadless(
 		// Only the listed state takes the busy set. The fields above read the stored state.
 		session.State = busyState(reads.busy, row.ID, session.State)
 		session.Designs = conversationDesigns(designs, row.ID)
+		session.ContextFigure = s.contexts.figure(transcriptPath(s.home, row.Dir, row.ClaudeSession))
 		sessions = append(sessions, session)
 	}
 	return connect.NewResponse(&orreryv1.ListHeadlessResponse{Sessions: sessions}), nil
@@ -101,17 +102,19 @@ func headlessMessage(row store.HeadlessRow) (*orreryv1.HeadlessSession, error) {
 		return nil, err
 	}
 	return &orreryv1.HeadlessSession{
-		Id:          row.ID,
-		Dir:         row.Dir,
-		Label:       sessionLabel(row.Dir, row.Title, row.FirstPrompt),
-		Headline:    headlineOf(row),
-		State:       row.State,
-		Changed:     changed,
-		Seen:        seen,
-		Summary:     headlessSummary(row),
-		Question:    row.Question,
-		NewestReply: row.NewestReply,
-		Host:        row.Host,
+		Id:                  row.ID,
+		Dir:                 row.Dir,
+		Label:               sessionLabel(row.Dir, row.Title, row.FirstPrompt),
+		Headline:            headlineOf(row),
+		ConversationSummary: row.ConversationSummary,
+		State:               row.State,
+		Changed:             changed,
+		Seen:                seen,
+		Summary:             headlessSummary(row),
+		Question:            row.Question,
+		NewestReply:         row.NewestReply,
+		Host:                row.Host,
+		Started:             row.Started,
 	}, nil
 }
 

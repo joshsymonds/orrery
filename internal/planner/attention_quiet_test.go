@@ -78,7 +78,7 @@ func TestQuietImplementerTellGetsNoNoticeAndStaysInTheEpic(t *testing.T) {
 			s := openRunnerStore(t)
 			createRunnerEpic(t, s)
 			endWorkTurn(t, s, claimedAt())
-			tellRunner(t, s, tc.text, claimedAt().Add(time.Second))
+			tellRunnerTo(t, s, tc.text, store.TellNone, claimedAt().Add(time.Second))
 			router := &fakeAttentionRouter{}
 
 			attentionOver(s, router).pass(ctx)
@@ -121,7 +121,7 @@ func TestQuietImplementerTellAfterAnAnsweredQuestionLeavesTheEpicNeedingNothing(
 		claimedAt()); err != nil {
 		t.Fatalf("AnswerQuestion: %v", err)
 	}
-	tellRunner(t, s, implementerMoveText, claimedAt().Add(time.Second))
+	tellRunnerTo(t, s, implementerMoveText, store.TellNone, claimedAt().Add(time.Second))
 
 	attention.pass(ctx)
 
@@ -143,7 +143,7 @@ func TestQuietImplementerTellBesideTheEndingTellNotifiesOnlyTheEnding(t *testing
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
 	endWorkTurn(t, s, claimedAt())
-	tellRunner(t, s, implementerMoveText, claimedAt().Add(time.Second))
+	tellRunnerTo(t, s, implementerMoveText, store.TellNone, claimedAt().Add(time.Second))
 	if err := s.EndEpic(
 		ctx, runnerEpicID, "released", "Released. No gaps.", nil, claimedAt().Add(2*time.Second),
 	); err != nil {
@@ -242,37 +242,6 @@ func TestQuietParkNeedTellWithItsTurnToldRoutesOneNotice(t *testing.T) {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
 	want := parkNoticeWant(retryAdvice + "\nparked: " + implementerMoveText)
-	if got := shownOf(t, router.notices[0]); !reflect.DeepEqual(got, want) {
-		t.Errorf("notice = %+v, want %+v", got, want)
-	}
-}
-
-func TestQuietParkNeedFinalParkTellLeadsWithItsReason(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openRunnerStore(t)
-	createRunnerEpic(t, s)
-	settledRunner(t, s)
-	// Ending at the base sets the phase a final park reads, and its ending tell is routed and told before the park.
-	if err := s.EndEpic(
-		ctx, runnerEpicID, "met_at_base", "Met at the base.", nil, claimedAt().Add(time.Second),
-	); err != nil {
-		t.Fatalf("EndEpic met_at_base: %v", err)
-	}
-	attentionOver(s, &fakeAttentionRouter{}).pass(ctx)
-	if err := s.ParkEpic(
-		ctx, runnerEpicID, store.ParkClassBranch, "budget spent", claimedAt().Add(2*time.Second),
-	); err != nil {
-		t.Fatalf("ParkEpic: %v", err)
-	}
-	router := &fakeAttentionRouter{}
-
-	attentionOver(s, router).pass(ctx)
-
-	if len(router.notices) != 1 {
-		t.Fatalf("notices after the final park = %d, want exactly one", len(router.notices))
-	}
-	want := parkNoticeWant("parked: budget spent\nQ1 park:\n  other: answer in your own words")
 	if got := shownOf(t, router.notices[0]); !reflect.DeepEqual(got, want) {
 		t.Errorf("notice = %+v, want %+v", got, want)
 	}

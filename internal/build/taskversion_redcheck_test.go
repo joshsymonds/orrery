@@ -56,7 +56,7 @@ func addCheckingRun(f *passFixture, id, verdict string) {
 		f.t.Fatalf("RecordEvidenceCapture: %v", err)
 	}
 	if err := f.store.RecordEvidenceVerdict(f.ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(evidence.PhaseRed, "", 0, verdict),
+		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(evidence.PhaseRed, "", verdict),
 		At: at,
 	}); err != nil {
 		f.t.Fatalf("RecordEvidenceVerdict: %v", err)
@@ -83,6 +83,7 @@ func TestTaskVersionEvidenceChangeRunsRedAtTheTaskBase(t *testing.T) {
 	f.pass()
 	want := passRun{
 		id: RunID(passEpic, 1, StageRed, 1, 1), epic: passEpic, seq: 1, revision: task.Build.Base, phase: StageRed,
+		retried: true,
 	}
 	if got := f.lastRun(); got != want {
 		t.Errorf("last evidence run = %+v, want %+v", got, want)

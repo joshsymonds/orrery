@@ -162,9 +162,9 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 // send_back reopens the task at implement on rung 1 with the reason as its failure, as sendBack does, rerun_review
 // records a rerun of the epic's review for the action's reviewer, as rerunReview does, reopen_design adds the design
 // task that revises the action's task, as reopenDesign does, which also replans a stopped release, split divides the
-// action's task into its descendants, as splitTask does, and hand_over hands the planner park its epic holds to the owner,
-// as handOver does. wait stores the epic's standing wait as takeWait does. Any other action taken ends the epic's
-// standing wait in this write.
+// action's task into its descendants, as splitTask does, and hand_over hands the planner park its epic holds to the
+// owner, as handOver does. wait stores the epic's standing wait as takeWait does. Any other action taken ends the
+// epic's standing wait in this write.
 //
 // A close returns the step of the turn it ended and each step of the epic with no end. A fail_task and a send_back
 // return the open steps of the task they move. Every other action returns none.
@@ -176,7 +176,8 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 //
 // A RefusalError from the control writes nothing of the control, and an action on a closed epic is refused the same way.
 // A second write then marks the action refused, appends a decision holding the refusal and the reason, and adds a pending
-// trigger whose cause names the action and the refusal, so the planner takes another turn. A refused action returns no
+// trigger whose cause names the action and the refusal, so the planner takes another turn, however many of its actions
+// were refused before. A refused action returns no
 // steps and no error. Any other error is returned with nothing written, so the action stays pending for the next pass.
 // An action that is not pending changes nothing.
 func (s *Store) CarryOutAction(ctx context.Context, action PlannerAction, at time.Time) ([]string, error) {
@@ -243,7 +244,9 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 	retries := action.Kind == ActionRetryNode || (action.Kind == ActionRetryEpic && head.Phase != PhaseStopped)
 	if retries && head.Parked != "" && ParkClass(head.ParkClass).OpensQuestion() {
 		return nil, RefusalError(fmt.Sprintf(
-			"epic %s holds a %s park, which its park question answers; the planner does not retry it",
+			"epic %s holds a %s park, which its park question answers; the planner does not retry it: the answer "+
+				"retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry "+
+				"the park, such as send_back, fail_task or amend_evidence, is carried out",
 			action.Epic,
 			head.ParkClass,
 		))
@@ -384,7 +387,7 @@ func reopenTask(
 	at time.Time,
 ) error {
 	from := buildOf(task)
-	cause := capTurnText(reason)
+	cause := CapTurnText(reason)
 	if err := setTaskStatus(ctx, queries, epic, task.Seq, taskOpen); err != nil {
 		return err
 	}
@@ -518,7 +521,8 @@ func changeApproach(ctx context.Context, queries *sqlcgen.Queries, action Planne
 		return RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
 	}
 	if rung := buildOf(task).Attempt; rung != ApproachRung {
-		return RefusalError(fmt.Sprintf("task %d of epic %s is on rung %d, not rung %d",
+		return RefusalError(fmt.Sprintf("task %d of epic %s is on rung %d, not rung %d; send_back reopens it at "+
+			"implement with your reason as its failure, and fail_task climbs it one rung",
 			action.Task, action.Epic, rung, ApproachRung))
 	}
 	rows, err := queries.ListEpicTaskVersions(ctx, action.Epic)
@@ -530,7 +534,8 @@ func changeApproach(ctx context.Context, queries *sqlcgen.Queries, action Planne
 		return fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
 	}
 	if ApproachStands(versions[action.Task]) {
-		return RefusalError(fmt.Sprintf("task %d of epic %s already has a change of approach",
+		return RefusalError(fmt.Sprintf("task %d of epic %s already has a change of approach; send_back reopens it "+
+			"at implement with your reason as its failure, and fail_task climbs it one rung",
 			action.Task, action.Epic))
 	}
 	err = refuseApproachFiles(ctx, queries, action)
@@ -598,7 +603,7 @@ func failPlannedTask(
 		return nil, RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
 	}
 	from := buildOf(task)
-	cause := capTurnText(action.Reason)
+	cause := CapTurnText(action.Reason)
 	to := ClimbedBuild(from, min(RungOf(from)+1, GapRung), cause)
 	move := RungMove{MovedBy: MovedByFailTask, Cause: cause, Step: from.Step}
 	err = checkClimb(action.Epic, action.Task, from, to, move)
@@ -663,9 +668,10 @@ func openTaskSteps(ctx context.Context, queries *sqlcgen.Queries, epic string, s
 
 // refuseAction records the refusal of action in the caller's write: the action is marked refused with the refusal and the
 // park it answers, a decision holds the refusal and the planner's reason, and for amend_evidence the Requirement's item
-// and the item the action asked for, and then a pending trigger whose cause names the action and the refusal is added, so
-// the planner is woken with it and no refusal sends a park to the owner. An epic in a final phase gets no trigger, as no
-// epic there does (insertTrigger): an action a planner close left behind it is refused with its decision and wakes no one.
+// and the item the action asked for, and a pending trigger whose cause names the action and the refusal wakes the
+// planner. A refusal counts toward nothing: the park's history lists it with the chain's other actions (ParkHistory).
+// An epic in a final phase gets no trigger, as no epic there does (insertTrigger): an action a planner close left
+// behind it is refused with its decision and wakes no one.
 func refuseAction(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, refusal RefusalError, at time.Time,
 ) error {

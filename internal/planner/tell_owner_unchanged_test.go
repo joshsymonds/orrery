@@ -214,12 +214,13 @@ func TestTellOwnerUnchangedSteererDeliveryKeepsOwnerNoticeAndToldMark(t *testing
 	}
 }
 
-// TestTellOwnerUnchangedSilentMoveRoutesNoOwnerNotice: a silent move tell routes no owner notice, and is marked told.
+// TestTellOwnerUnchangedSilentMoveRoutesNoOwnerNotice: a tell for no one, a ref move's, routes no owner notice, and is
+// marked told.
 func TestTellOwnerUnchangedSilentMoveRoutesNoOwnerNotice(t *testing.T) {
 	t.Parallel()
 	s := openRunnerStore(t)
 	createTellEpic(t, s, "")
-	tellEpic(t, s, "T1 implementer moved to a fresh worktree")
+	tellEpicTo(t, s, "T1 implementer moved to a fresh worktree", store.TellNone)
 	router := &fakeAttentionRouter{}
 
 	attentionOver(s, router).pass(t.Context())

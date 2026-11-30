@@ -2,8 +2,8 @@ package planner
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -60,46 +61,67 @@ func TestRunnerFailedEndStoresReasonCappedAndFreesTrigger(t *testing.T) {
 	}
 }
 
-func TestPlannerInfoThreeFailingTurnsInARowLeaveTheEpicUnparked(t *testing.T) {
+// TestPlannerTurnFailingAsTheRunBeforeOnTheSameTriggersHandsOff is the no-progress backstop of a planner step that
+// ends failed: a turn that fails as a turn of the run of failed turns before it did, its reason equal once normalized
+// though its step ids differ, on triggers those turns claimed too, is freed and parks the epic, so no further turn
+// starts to fail alike. A turn that claimed a trigger the failed run had not, a kick here, fails as any turn does.
+func TestPlannerTurnFailingAsTheRunBeforeOnTheSameTriggersHandsOff(t *testing.T) {
 	t.Parallel()
-	s := openRunnerStore(t)
-	createRunnerEpic(t, s)
-	steps := newFakeSteps()
-	steps.watchStore(s)
-	var reads atomic.Int64
-	runner := runRunner(t, runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
+	for _, tc := range []struct {
+		name  string
+		kick  bool
+		parks bool
+	}{
+		{name: "nothing new", parks: true},
+		{name: "a kick between", kick: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := openRunnerStore(t)
+			createRunnerEpic(t, s)
+			steps := newFakeSteps()
+			steps.watchStore(s)
+			var reads atomic.Int64
+			runner := runRunner(t, runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
 
-	for n := 1; n <= 3; n++ {
-		waitForStarts(t, steps, n)
-		steps.end(fmt.Sprintf("step-%d", n), store.StepRow{End: "checks_failed", Reason: "tasks[0] wrong"})
-		waitFor(
-			t,
-			&steps.changeNotice,
-			fmt.Sprintf("turn %d to fail", n),
-			func() bool { return epicOf(t, s).Turns[n-1].State == "failed" },
-		)
-		runner.Pass(t.Context())
-	}
-	waitForStarts(t, steps, 4)
+			waitForStarts(t, steps, 1)
+			steps.end("step-1", store.StepRow{End: "checks_failed", Reason: "tasks[0] wrong in step a1b2c3d4e5"})
+			waitFor(t, &steps.changeNotice, "turn 1 to fail", func() bool {
+				return epicOf(t, s).Turns[0].State == "failed"
+			})
+			if tc.kick {
+				if err := s.KickEpic(t.Context(), runnerEpicID, "try another way", store.Maker{By: store.MakerOwner},
+					claimedAt()); err != nil {
+					t.Fatalf("KickEpic: %v", err)
+				}
+			}
+			runner.Pass(t.Context())
+			waitForStarts(t, steps, 2)
+			steps.end("step-2", store.StepRow{End: "checks_failed", Reason: "tasks[0] wrong in step f6e7d8c9b0"})
+			waitFor(t, &steps.changeNotice, "turn 2 to end", func() bool {
+				turns := epicOf(t, s).Turns
+				return len(turns) == 2 && turns[1].State != "running"
+			})
 
-	if parked := epicOf(t, s).Parked; parked != "" {
-		t.Errorf("epic Parked after three failed turns = %q, want unparked", parked)
-	}
-	history, err := s.EpicHistory(context.Background(), runnerEpicID)
-	if err != nil {
-		t.Fatalf("EpicHistory: %v", err)
-	}
-	texts := make([]string, 0, len(history.Tells))
-	for _, tell := range history.Tells {
-		texts = append(texts, tell.Text)
-	}
-	want := []string{
-		"planner turn 1 failed: checks_failed: tasks[0] wrong",
-		"planner turn 2 failed: checks_failed: tasks[0] wrong",
-		"planner turn 3 failed: checks_failed: tasks[0] wrong",
-	}
-	if !reflect.DeepEqual(texts, want) {
-		t.Errorf("tells after three failed turns = %q, want %q", texts, want)
+			epic := epicOf(t, s)
+			if !tc.parks {
+				if epic.Parked != "" || epic.Turns[1].State != "failed" {
+					t.Fatalf("epic parked %q with turn 2 %+v, want turn 2 failed and no park", epic.Parked,
+						epic.Turns[1])
+				}
+				return
+			}
+			want := "the planner's turn failed again as the turns before it did, on the same triggers: " +
+				"checks_failed: tasks[0] wrong in step f6e7d8c9b0"
+			if epic.Parked != want || epic.ParkClass != store.ParkClassOrchestrator || epic.Turns[1].State != "free" {
+				t.Fatalf("epic parked %q as %q with turn 2 %+v, want %q as %q and turn 2 freed", epic.Parked,
+					epic.ParkClass, epic.Turns[1], want, store.ParkClassOrchestrator)
+			}
+			runner.Pass(t.Context())
+			if turns := epicOf(t, s).Turns; len(turns) != 2 {
+				t.Errorf("turns after another pass = %d, want no third turn for the parked epic", len(turns))
+			}
+		})
 	}
 }
 
@@ -222,6 +244,66 @@ func TestRunnerRefusedAgentStartFreesTurnAndParksEpicWithErrorText(t *testing.T)
 			}
 			if n := len(steps.started()); n != 0 {
 				t.Errorf("steps started = %d, want 0", n)
+			}
+		})
+	}
+}
+
+// TestRunnerStartFailingAsTheTurnBeforeParksForTheOwner: a planner step whose start fails fails its turn, and the next
+// turn's start that fails with the same error, compared normalized, frees that turn and parks the epic with the error,
+// so no third turn starts. A host that does not answer fails every turn and parks nothing, since it is left to come back.
+func TestRunnerStartFailingAsTheTurnBeforeParksForTheOwner(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		err   error
+		parks bool
+	}{
+		{name: "the same error", err: errors.New("agents: read /home/x/.claude/agents: refused"), parks: true},
+		{name: "a host that does not answer", err: fmt.Errorf("resolve agent: %w", holderhost.ErrUnreachable)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := openRunnerStore(t)
+			createRunnerEpic(t, s)
+			steps := newFakeSteps()
+			steps.watchStore(s)
+			steps.startErr = tc.err
+			var reads atomic.Int64
+			runner := runRunner(t, runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
+			failed := "start planner step: " + tc.err.Error()
+			waitFor(t, &steps.changeNotice, "turn 1 to fail", func() bool {
+				turns := epicOf(t, s).Turns
+				return len(turns) == 1 && turns[0].State == "failed" && turns[0].Reason == failed
+			})
+
+			runner.Pass(t.Context())
+			waitFor(t, &steps.changeNotice, "turn 2 to end", func() bool {
+				turns := epicOf(t, s).Turns
+				return len(turns) == 2 && turns[1].State != "running"
+			})
+			epic := epicOf(t, s)
+			if !tc.parks {
+				if epic.Parked != "" || epic.Turns[1].State != "failed" {
+					t.Fatalf(
+						"epic parked %q with turn 2 %+v, want turn 2 failed and no park",
+						epic.Parked,
+						epic.Turns[1],
+					)
+				}
+				return
+			}
+			want := "the planner cannot start: its turn failed to start again as the turn before it did: " + failed
+			if epic.Parked != want || epic.ParkClass != store.ParkClassOrchestrator {
+				t.Fatalf("epic parked %q as %q, want %q as %q", epic.Parked, epic.ParkClass, want,
+					store.ParkClassOrchestrator)
+			}
+			if turn := epic.Turns[1]; turn.State != "free" {
+				t.Errorf("turn 2 = %+v, want it freed with the park", turn)
+			}
+			runner.Pass(t.Context())
+			if turns := epicOf(t, s).Turns; len(turns) != 2 {
+				t.Errorf("turns after another pass = %d, want no third turn for a parked epic", len(turns))
 			}
 		})
 	}

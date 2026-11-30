@@ -1,6 +1,8 @@
 package io.github.joshsymonds.orrery.ui
 
+import io.github.joshsymonds.orrery.api.ContractLeftRow
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRow
@@ -21,28 +23,38 @@ internal sealed interface Hung {
  * A listed epic hung under its conversation. [detail] is its loaded detail, null until it loads; [contract] is the
  * contract of its id when Contracts.List holds one, drawn with the epic. Its host is the epic's own, with an empty one
  * read as the serving host when the tree is placed. [hosts] is the host status the tree was read with, which says
- * whether the epic's host and the hosts of its steps answer.
+ * whether the epic's host and the hosts of its steps answer. [left] is what Contracts.Get says that contract still
+ * needs before it can be accepted, null when it was not read.
  */
 internal data class EpicNode(
     val epic: EpicRow,
     val detail: EpicDetail?,
     val contract: ContractRow?,
     val hosts: List<HostEntry> = emptyList(),
+    val left: List<ContractLeftRow>? = null,
 ) : Hung {
     override val key: String = "epic:${epic.id}"
     override val host: String get() = epic.host
 }
 
-/** A contract hung under the conversation that wrote it, or on its own row, on the host of that conversation. */
-internal data class ContractNode(val contract: ContractRow, override val host: String = "") : Hung {
+/**
+ * A contract hung under the conversation that wrote it, or on its own row, on the host of that conversation. [left] is
+ * what Contracts.Get says it still needs before it can be accepted, null when it was not read.
+ */
+internal data class ContractNode(
+    val contract: ContractRow,
+    override val host: String = "",
+    val left: List<ContractLeftRow>? = null,
+) : Hung {
     override val key: String = "contract:${contract.id}"
 }
 
 /**
- * A design drawn in the tree: its [design] row and the [kids] hung under it. Not a [Hung]: a design is a block of its
- * own, not a row that hangs under a conversation.
+ * A design drawn in the tree: its [design] row, the [kids] hung under it, and its [record] from Designs.Get when the
+ * inbox holds it, which says what it asks and what of its stage runs. Not a [Hung]: a design is a block of its own, not
+ * a row that hangs under a conversation.
  */
-internal data class DesignBlock(val design: DesignRow, val kids: List<Hung>) {
+internal data class DesignBlock(val design: DesignRow, val kids: List<Hung>, val record: DesignRecordRow? = null) {
     val key: String = "design:${design.id}"
 }
 
@@ -65,7 +77,7 @@ internal data class Convo(
 internal val Convo.allHung: List<Hung> get() = hung + designs.flatMap { it.kids }
 
 /**
- * A card of the tree: [convos] in the tree, ranked, and [ended] behind its ended line, newest first. [dir] is the
+ * A card of the tree: [convos] in the tree's order, and [ended] behind its ended line, newest ended first. [dir] is the
  * absolute directory, empty for a repository card and the No directory card; [path] is the directory with home as ~.
  * [reachable] is whether [host] answers in the host status; a card on a host that does not answer draws it unreachable.
  */
@@ -88,15 +100,10 @@ internal fun Pane.unread(): Boolean = newestReply > seen
 
 private const val SHELL_SESSION_PREFIX = "_orrery-shell-"
 private const val STATE_WAITING = "waiting"
-private const val STATE_WORKING = "working"
 private const val CONTRACT_PROPOSED = "proposed"
 private const val CONTRACT_ACCEPTED = "accepted"
 private const val NO_DIRECTORY_KEY = "nodir"
 private const val NO_DIRECTORY_NAME = "No directory"
-private const val RANK_WAITING = 0
-private const val RANK_UNSEEN = 1
-private const val RANK_WORKING = 2
-private const val RANK_REST = 3
 private val HOME_PARENTS = setOf("home", "Users")
 private val WORKTREE_SUFFIXES = listOf(".worktrees", "-worktrees")
 private val HEX_SUFFIX = Regex("-[0-9a-f]{7}$")
@@ -105,9 +112,12 @@ private val HEX_SUFFIX = Regex("-[0-9a-f]{7}$")
 internal fun convoKeyOf(pane: Pane): String =
     if (pane.headless) "session:${pane.id}" else "pane:${pane.host}:${pane.id}"
 
+/** The id epics, contracts and designs name a conversation by: its headless session's id, or its tmux pane's orrery id. */
+internal fun conversationIdOf(pane: Pane): String = if (pane.headless) pane.id else pane.orreryId
+
 /** A conversation: a tmux pane or a headless session, with the id that epics and contracts name it by. */
 private class Conversation(val pane: Pane, val archived: Boolean, val place: CardPlace) {
-    val id: String = if (pane.headless) pane.id else pane.orreryId
+    val id: String = conversationIdOf(pane)
     val key: String = convoKeyOf(pane)
 }
 
@@ -138,7 +148,8 @@ private class Slot(
     fun toConvo(): Convo = Convo(key, pane, hung.toList(), folded.sortedByDescending { it.epic.changed }, designs.toList())
 }
 
-private class Ranked(val project: Project, val best: Int, val newest: Long, val noDirectory: Boolean)
+/** A card of a tree with the mark that sorts the No directory card last. */
+private class Card(val project: Project, val noDirectory: Boolean)
 
 /** The rows of a tree, keyed by the card they sit in, whether they are ended, and their key. */
 private class Slots {
@@ -162,21 +173,18 @@ private class Slots {
     fun projects(): List<Project> {
         val cards = rows.values.groupBy { it.place.key }.values.map { slots ->
             val place = slots.first().place
-            val convos = slots.filterNot { it.ended }.map { it.toConvo() }
-                .sortedWith(compareBy<Convo> { rankOf(it) }.thenByDescending { changedOf(it) })
-            val ended = slots.filter { it.ended }.map { it.toConvo() }.sortedByDescending { changedOf(it) }
-            Ranked(
-                Project(place.key, place.dir, place.name, place.path, place.host, convos, ended),
-                convos.minOfOrNull { rankOf(it) } ?: (RANK_REST + 1),
-                (convos + ended).maxOfOrNull { changedOf(it) } ?: 0L,
-                place.noDirectory,
-            )
+            val convos = treeOrder(slots.filterNot { it.ended }.map { it.toConvo() })
+            val ended = slots.filter { it.ended }.map { it.toConvo() }
+                .sortedWith(compareByDescending<Convo> { endedAtOf(it) }.thenBy { it.key })
+            Card(Project(place.key, place.dir, place.name, place.path, place.host, convos, ended), place.noDirectory)
         }
         return cards
             .sortedWith(
-                compareBy<Ranked> { it.noDirectory }
-                    .thenBy { it.best }
-                    .thenByDescending { it.newest },
+                compareBy<Card> { it.noDirectory }
+                    .thenBy { it.project.name.lowercase() }
+                    .thenBy { it.project.path }
+                    .thenBy { it.project.host }
+                    .thenBy { it.project.key },
             )
             .map { it.project }
     }
@@ -193,7 +201,11 @@ private class Index(
     val contracts: List<ContractRow>,
     val conversations: List<Conversation>,
     val hosts: List<HostEntry>,
+    private val lefts: Map<String, List<ContractLeftRow>>,
 ) {
+    /** The No directory card on the serving host, where a design with nothing else to place it by sits. */
+    val noDirectory: CardPlace = CardPlace("$host|$NO_DIRECTORY_KEY", "", NO_DIRECTORY_NAME, "", host, noDirectory = true)
+
     private val byId: Map<String, Conversation> = conversations.filter { it.id.isNotEmpty() }.associateBy { it.id }
     private val contractsById: Map<String, ContractRow> = contracts.associateBy { it.id }
     private val listedIds: Set<String> = epics.map { it.id }.toSet()
@@ -209,14 +221,17 @@ private class Index(
     /** The conversation an id names when a view draws it: archived for the archived view, unarchived for the inbox. */
     fun drawnTarget(id: String, archived: Boolean): Conversation? = target(id)?.takeIf { it.archived == archived }
 
-    fun node(epic: EpicRow): EpicNode =
-        EpicNode(epic, details[epic.id], contractsById[epic.id]?.takeIf { it.state == CONTRACT_PROPOSED }, hosts)
+    fun node(epic: EpicRow): EpicNode {
+        val proposed = contractsById[epic.id]?.takeIf { it.state == CONTRACT_PROPOSED }
+        return EpicNode(epic, details[epic.id], proposed, hosts, proposed?.let { lefts[it.id] })
+    }
 
     /** The host a contract runs on: its conversation's when one is listed, else the serving host. */
     fun hostOfContract(contract: ContractRow): String =
         target(contract.conversation)?.pane?.host?.ifEmpty { host } ?: host
 
-    fun contractNode(contract: ContractRow): ContractNode = ContractNode(contract, hostOfContract(contract))
+    fun contractNode(contract: ContractRow): ContractNode =
+        ContractNode(contract, hostOfContract(contract), lefts[contract.id])
 
     /** An epic's card is on its own host, which [inboxTree] has read the serving host into when the epic had none. */
     fun placeOfEpic(epic: EpicRow): CardPlace =
@@ -242,15 +257,18 @@ private class Index(
  */
 private class Item(val hung: Hung, val place: CardPlace, val ended: Boolean, val row: Conversation?)
 
-/** A design a view draws: its [block], the conversation row it sits on (null for its own row), and the [kids] it takes. */
-private class PlannedDesign(val block: DesignBlock, val row: Conversation?, val kids: List<Item>)
+/**
+ * A design a view draws: its [block], the conversation row it sits on (null for its own row), the [kids] it takes, and
+ * the [place] its own row sits in.
+ */
+private class PlannedDesign(val block: DesignBlock, val row: Conversation?, val kids: List<Item>, val place: CardPlace)
 
 /**
  * Places each conversation and what hangs under it in the inbox: live work and the ended line. An epic or contract whose
  * conversation is not listed, or is archived, draws on its own row in its project. Each conversation draws in one row,
  * behind the ended line when serve marks it ended and in the tree otherwise.
  */
-private fun placeInbox(index: Index, slots: Slots, designs: List<DesignRow>) {
+private fun placeInbox(index: Index, slots: Slots, designs: List<DesignRow>, records: Map<String, DesignRecordRow>) {
     // An ended epic carrying a proposed contract stays in the tree: the contract's ask is live work.
     val proposedIds = index.shownContracts.filter { it.state == CONTRACT_PROPOSED }.map { it.id }.toSet()
     val liveShown = index.epics.filter { !it.archived && (it.live || it.id in proposedIds) }
@@ -283,7 +301,7 @@ private fun placeInbox(index: Index, slots: Slots, designs: List<DesignRow>) {
             )
         }
     }
-    val planned = planDesigns(index, items, designs, inbox = true)
+    val planned = planDesigns(index, items, designs, records, inbox = true)
     placeItems(slots, items, takenKeys(planned), behind)
     placeDesigns(slots, planned, behind)
 }
@@ -293,7 +311,7 @@ private fun placeInbox(index: Index, slots: Slots, designs: List<DesignRow>) {
  * whose conversation is not archived on its own row. A contract shows here only under an archived conversation, and a
  * design only on its archived conversation's row.
  */
-private fun placeArchived(index: Index, slots: Slots, designs: List<DesignRow>) {
+private fun placeArchived(index: Index, slots: Slots, designs: List<DesignRow>, records: Map<String, DesignRecordRow>) {
     for (conversation in index.conversations.filter { it.archived }) slots.conversation(conversation, ended = false)
 
     val visible = index.epics.filter { epic -> index.target(epic.steering)?.archived == true || epic.archived }
@@ -315,44 +333,61 @@ private fun placeArchived(index: Index, slots: Slots, designs: List<DesignRow>) 
             add(Item(index.contractNode(contract), index.placeOfContract(contract), ended = false, row = row))
         }
     }
-    val planned = planDesigns(index, items, designs, inbox = false)
+    val planned = planDesigns(index, items, designs, records, inbox = false)
     placeItems(slots, items, takenKeys(planned), emptySet())
     placeDesigns(slots, planned, emptySet())
 }
 
 /**
  * Plans the designs a view draws, in the order they were created: each design of a conversation the view draws, and in
- * the inbox also each design whose conversation is not drawn but whose kids are. A design takes the items its contracts
- * name, by id or by epic, in position order, and an item one design takes is no other design's kid.
+ * the inbox also each design whose conversation is not drawn but whose kids are, or whose record holds questions open,
+ * since it still waits on the owner (an archived conversation's design among them). Only the stand-in the server makes
+ * for a contract proposed with no design is left out. A design takes the items its contracts name, by id or by epic, in
+ * position order, and an item one design takes is no other design's kid.
  */
-private fun planDesigns(index: Index, items: List<Item>, designs: List<DesignRow>, inbox: Boolean): List<PlannedDesign> {
+private fun planDesigns(
+    index: Index,
+    items: List<Item>,
+    designs: List<DesignRow>,
+    records: Map<String, DesignRecordRow>,
+    inbox: Boolean,
+): List<PlannedDesign> {
     val claimed = mutableSetOf<String>()
     val planned = mutableListOf<PlannedDesign>()
-    val ordered = designs.filterNot { it.ofOne }.sortedWith(compareBy<DesignRow> { it.created }.thenBy { it.id })
+    val ordered = designs.filterNot { isStandIn(it) }.sortedWith(compareBy<DesignRow> { it.created }.thenBy { it.id })
     for (design in ordered) {
         val row = index.drawnTarget(design.conversation, archived = !inbox)
         val kids = kidsOf(design, items, claimed)
-        if (row == null && (!inbox || kids.isEmpty())) continue
+        val record = records[design.id]
+        val asks = recordQuestionsOf(record).isNotEmpty()
+        if (row == null && (!inbox || (kids.isEmpty() && !asks))) continue
         claimed += kids.map { it.hung.key }
-        planned += PlannedDesign(DesignBlock(design, kids.map { it.hung }), row, kids)
+        // A design on its own row sits in the project of its first kid; one with none, placed because it waits, in its
+        // conversation's project when the list holds that conversation, and in No directory otherwise.
+        val place = kids.firstOrNull()?.place ?: index.target(design.conversation)?.place ?: index.noDirectory
+        planned += PlannedDesign(DesignBlock(design, kids.map { it.hung }, record), row, kids, place)
     }
     return planned
 }
 
 /**
  * A design's kids: for each of its contracts in position order, the items its id names and then the items its epic
- * names, each once, and never one that another design took.
+ * names, each once, and never one that another design took. The things of each contract whose epic shipped come after
+ * the rest, in the same order, so a released epic is quiet at the foot of its design.
  */
 private fun kidsOf(design: DesignRow, items: List<Item>, taken: Set<String>): List<Item> {
     val kids = mutableListOf<Item>()
+    val shipped = mutableListOf<Item>()
     for (contract in design.contracts.sortedBy { it.position }) {
+        val into = if (standOf(contract, design.contracts).key == StandKey.RELEASED) shipped else kids
         for (id in listOf(contract.id, contract.epic)) {
             for (item in items) {
-                if (id.isNotEmpty() && idOf(item.hung) == id && item.hung.key !in taken && item !in kids) kids.add(item)
+                val drawn = item in kids || item in shipped
+                if (id.isNotEmpty() && idOf(item.hung) == id && item.hung.key !in taken && !drawn) into.add(item)
             }
         }
     }
-    return kids
+    return kids + shipped
 }
 
 /** The keys of every kid the planned designs take. */
@@ -384,8 +419,8 @@ private fun placeItems(slots: Slots, items: List<Item>, taken: Set<String>, behi
 }
 
 /**
- * Draws each planned design: on its conversation's row, wherever serve places that row, or on its own row in the project
- * of its first kid, behind the ended line only when every kid has ended.
+ * Draws each planned design: on its conversation's row, wherever serve places that row, or on its own row in its place,
+ * behind the ended line only when it has kids and every one has ended.
  */
 private fun placeDesigns(slots: Slots, planned: List<PlannedDesign>, behind: Set<Conversation>) {
     for (design in planned) {
@@ -393,7 +428,8 @@ private fun placeDesigns(slots: Slots, planned: List<PlannedDesign>, behind: Set
         if (row != null) {
             slots.conversation(row, ended = row in behind).designs.add(design.block)
         } else {
-            slots.ownDesign(design.kids.first().place, design.block, ended = design.kids.all { it.ended })
+            val ended = design.kids.isNotEmpty() && design.kids.all { it.ended }
+            slots.ownDesign(design.place, design.block, ended = ended)
         }
     }
 }
@@ -401,8 +437,11 @@ private fun placeDesigns(slots: Slots, planned: List<PlannedDesign>, behind: Set
 /**
  * Places the archived view or the inbox, and returns the tree the view draws from the rows, epics, contracts and designs:
  * conversations grouped by project, with what steers each hung under it, each design a block under the conversation
- * that works it, the ended line behind each project, and both ranked. [hosts] is the host status the tree reads reach
- * from: a card, a headless session, an epic and a step on a host that does not answer draw unreachable.
+ * that works it, the ended line behind each project, and both in the tree's order. [hosts] is the host status the tree
+ * reads reach from: a card, a headless session, an epic and a step on a host that does not answer draw unreachable.
+ * [records] are the designs' records from Designs.Get the inbox holds, by id: a design's block reads what it asks and
+ * what runs for it from its record, and a design whose record asks is kept with nothing under it. [lefts] are what each
+ * proposed contract still needs before it can be accepted, by id, which its row's blocker names.
  */
 internal fun inboxTree(
     panes: List<Pane>,
@@ -414,6 +453,8 @@ internal fun inboxTree(
     view: TreeView,
     designs: List<DesignRow> = emptyList(),
     hosts: List<HostEntry> = emptyList(),
+    records: Map<String, DesignRecordRow> = emptyMap(),
+    lefts: Map<String, List<ContractLeftRow>> = emptyMap(),
 ): List<Project> {
     val drawn = panes.filterNot { it.session.startsWith(SHELL_SESSION_PREFIX) }.filter { drawsAsConversation(it) }
     val conversations = drawn.map { pane ->
@@ -426,11 +467,11 @@ internal fun inboxTree(
             placeOfConversation(pane, host),
         )
     }
-    val index = Index(host, details, epics.map { it.hostedOn(host) }, contracts, conversations, hosts)
+    val index = Index(host, details, epics.map { it.hostedOn(host) }, contracts, conversations, hosts, lefts)
     val slots = Slots()
     when (view) {
-        TreeView.INBOX -> placeInbox(index, slots, designs)
-        TreeView.ARCHIVED -> placeArchived(index, slots, designs)
+        TreeView.INBOX -> placeInbox(index, slots, designs, records)
+        TreeView.ARCHIVED -> placeArchived(index, slots, designs, records)
     }
     return slots.projects().map { it.copy(reachable = reachableOf(hosts, it.host)) }
 }
@@ -464,25 +505,57 @@ internal fun archivedOf(pane: Pane, archivedIds: Set<String>): Boolean =
 /** Whether a pane waits on you: it is waiting, not archived, and its owner has not put its question off. */
 internal fun waitsOnYou(pane: Pane): Boolean = pane.state == STATE_WAITING && !pane.archived && !pane.putOff
 
-/** Whether a conversation waits on you: its own row waits, or something hung under it or under its designs does. */
+/** Whether a design waits on you of itself: its record holds questions with no answer yet. */
+internal fun designWaits(block: DesignBlock): Boolean = recordQuestionsOf(block.record).isNotEmpty()
+
+// The states of a row whose conversation is at rest: it is not working, and has neither failed nor stopped, so the owner
+// can answer it.
+private val RESTING_STATES = setOf("", "done", "idle", "waiting", "interrupted")
+
+/**
+ * Whether a conversation's row turns to waiting because a design it works has questions open (round 8, section 4): its
+ * row is drawn and at rest, and is not archived, put off or ended, and one of its designs waits. The design's questions
+ * are asked in this conversation, so it is the conversation that waits while they are open.
+ */
+internal fun asksThroughDesign(convo: Convo): Boolean {
+    val pane = convo.pane ?: return false
+    val resting = pane.state in RESTING_STATES && !pane.archived && !pane.putOff && !pane.ended
+    return resting && convo.designs.any { designWaits(it) }
+}
+
+/** Whether a conversation's own row waits on you: the row waits, or it turns to waiting through its design. */
+internal fun rowWaits(convo: Convo): Boolean = convo.pane?.let { waitsOnYou(it) } == true || asksThroughDesign(convo)
+
+/**
+ * Whether a conversation waits on you: its row waits on you, something hung under it or under its designs does, or, with
+ * no row, the design it is waits.
+ */
 internal fun convoWaits(convo: Convo): Boolean =
-    convo.pane?.let { waitsOnYou(it) } == true || convo.allHung.any { waits(it) }
+    rowWaits(convo) || convo.allHung.any { waits(it) } || (convo.pane == null && convo.designs.any { designWaits(it) })
 
-private fun rankOf(convo: Convo): Int = when {
-    convoWaits(convo) -> RANK_WAITING
-    convo.pane?.unread() == true -> RANK_UNSEEN
-    convo.pane?.state == STATE_WORKING -> RANK_WORKING
-    else -> RANK_REST
+/**
+ * The order of a project's rows in the tree. No state a conversation takes moves its row: conversations come by when they
+ * started, newest first, a conversation with no start after every one that has one, ties by key; then the stand-ins, the
+ * rows with no conversation, oldest first by the earliest thing each holds, ties by key.
+ */
+private fun treeOrder(rows: List<Convo>): List<Convo> {
+    val (conversations, standIns) = rows.partition { it.pane != null }
+    return conversations.sortedWith(compareByDescending<Convo> { it.pane?.started ?: 0L }.thenBy { it.key }) +
+        standIns.sortedWith(compareBy<Convo> { createdOf(it) }.thenBy { it.key })
 }
 
-/** A row's change: its pane's, or for a row with no pane its newest thing under it, design kids included. */
-private fun changedOf(convo: Convo): Long =
-    convo.pane?.changed ?: convo.allHung.maxOfOrNull { changedOfHung(it) } ?: 0L
+/** When a stand-in was first made: the earliest epic, contract or design it holds, a design's kids included. */
+private fun createdOf(convo: Convo): Long =
+    (convo.allHung.map { createdOfHung(it) } + convo.designs.map { it.design.created }).minOrNull() ?: 0L
 
-private fun changedOfHung(hung: Hung): Long = when (hung) {
-    is EpicNode -> hung.epic.changed
-    is ContractNode -> hung.contract.changed
+private fun createdOfHung(hung: Hung): Long = when (hung) {
+    is EpicNode -> hung.epic.created
+    is ContractNode -> hung.contract.created
 }
+
+/** A row's ended-line time: its conversation's ended time, or a stand-in's newest phase among its ended epics. */
+private fun endedAtOf(convo: Convo): Long =
+    convo.pane?.endedAt ?: convo.allHung.filterIsInstance<EpicNode>().maxOfOrNull { it.epic.phaseAt } ?: 0L
 
 /**
  * The card a conversation sits in: its directory on its host, or the No directory card on its host when it has none. A

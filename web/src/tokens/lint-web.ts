@@ -34,7 +34,8 @@ interface TokenSet {
 
 let tokenSet: TokenSet | undefined;
 // The --o- names tokens.css defines, the two page breakpoints tokens.json's layout names, and the container breakpoints
-// it names: the conversation head's own width, and the meter cell's line.
+// it names: the conversation head's own width, the meter cell's line, and the phone's breakpoint, under which a held
+// card lays its tables out as the phone does (round 8, contract.js: the card in the middle is a container).
 function tokens(): TokenSet {
   if (tokenSet === undefined) {
     const { layout } = JSON.parse(read("web/visual/system/tokens.json")) as {
@@ -43,7 +44,7 @@ function tokens(): TokenSet {
     tokenSet = {
       defined: new Set([...read("web/src/tokens.css").matchAll(/(--o-[a-z0-9-]+)\s*:/g)].map((m) => m[1])),
       breakpoints: new Set([layout.breakpointPhone, layout.breakpointNarrow]),
-      containerBreakpoints: new Set([layout.breakpointHeadNarrow, layout.meterCellLine]),
+      containerBreakpoints: new Set([layout.breakpointHeadNarrow, layout.meterCellLine, layout.breakpointPhone]),
     };
   }
   return tokenSet;
@@ -104,7 +105,7 @@ export function lintCss(file: string, css: string): Problem[] {
     if (/^\s*@container/.test(text)) {
       for (const [, digits] of text.matchAll(/(\d+)px/g)) {
         if (containerBreakpoints.has(Number(digits))) continue;
-        fail(line, `${digits}px is not a container breakpoint token: use breakpointHeadNarrow or meterCellLine`);
+        fail(line, `${digits}px is not a container breakpoint token: use breakpointHeadNarrow, meterCellLine or breakpointPhone`);
       }
       return;
     }

@@ -8,6 +8,81 @@ import (
 	"database/sql"
 )
 
+type ArchivedMetAtBase struct {
+	Epic         string
+	Question     int64
+	Path         string
+	Attempt      int64
+	Requirements string
+	RunAdded     int64
+	Archived     int64
+}
+
+type ArchivedMetAtBaseDrop struct {
+	Epic        string
+	Position    int64
+	Requirement string
+	DroppedBy   int64
+	Archived    int64
+}
+
+type ArchivedMetAtBaseEpic struct {
+	ID          string
+	Phase       string
+	ClosedBy    string
+	Parked      string
+	ParkClass   string
+	Paused      int64
+	PauseSource string
+	Archived    int64
+}
+
+type ArchivedMetAtBaseQuestion struct {
+	Epic        string
+	Seq         int64
+	State       string
+	Choices     string
+	Recommended string
+	Why         string
+	Confidence  string
+	Archived    int64
+}
+
+type ArchivedNoticeHistoryLimit struct {
+	ID       int64
+	Pane     string
+	Session  string
+	Epic     string
+	LimitKey string
+	Alert    string
+	State    string
+	Title    string
+	Body     string
+	Block    string
+	BlockRef string
+	Time     int64
+	Read     bool
+	Host     string
+	Archived int64
+}
+
+type ArchivedReleaseIntegratorRound struct {
+	Epic     string
+	Part     string
+	Position int64
+	Attempt  int64
+	Step     string
+	Start    string
+	Head     string
+	Finish   string
+	Commits  string
+	Evidence string
+	Passed   bool
+	Reason   string
+	At       int64
+	Archived int64
+}
+
 type ArchivedRow struct {
 	Kind         string
 	ID           string
@@ -139,6 +214,10 @@ type Design struct {
 	Conversation string
 	Created      int64
 	Host         string
+	Idea         string
+	IdeaMessages string
+	IdeaWriter   string
+	IdeaAt       int64
 }
 
 type DesignApproach struct {
@@ -218,6 +297,7 @@ type DesignDisposition struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Revised     string
 }
 
 type DesignEdge struct {
@@ -225,6 +305,7 @@ type DesignEdge struct {
 	Contract string
 	After    string
 	Created  int64
+	Reason   string
 }
 
 type DesignLog struct {
@@ -236,6 +317,16 @@ type DesignLog struct {
 	What    string
 	Ids     string
 	Words   string
+	Place   string
+}
+
+type DesignNoticesTold struct {
+	Design   string
+	Epic     string
+	Contract string
+	Question string
+	Step     string
+	Told     int64
 }
 
 type DesignQuestion struct {
@@ -255,6 +346,11 @@ type DesignQuestion struct {
 	Delegation     string
 	Answerer       string
 	Answered       int64
+	Choices        string
+	Reason         string
+	Concerns       string
+	Place          string
+	Finding        string
 }
 
 type DesignStep struct {
@@ -275,11 +371,19 @@ type DesignStepRead struct {
 }
 
 type DueResume struct {
-	ID     string
-	Kind   string
-	Target string
-	Resets int64
-	State  string
+	ID      string
+	Kind    string
+	Target  string
+	Resets  int64
+	State   string
+	Probe   int64
+	Since   int64
+	Attempt int64
+	Blind   int64
+	Stuck   int64
+	Told    int64
+	Account string
+	Chain   int64
 }
 
 type EnginePromptFailed struct {
@@ -340,6 +444,7 @@ type Epic struct {
 	ParkClass        string
 	Steerer          string
 	Host             string
+	ReleaseTag       string
 }
 
 type EpicAction struct {
@@ -428,17 +533,20 @@ type EpicFailure struct {
 	Text     string
 	Rating   string
 	Response string
+	Verb     string
 }
 
 type EpicGapTurn struct {
-	Epic    string
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created int64
-	Tasks   int64
-	Runs    int64
-	Actions int64
+	Epic      string
+	Gap       string
+	Turn      int64
+	Reason    string
+	Created   int64
+	Base      string
+	Signature string
+	Tasks     int64
+	Runs      int64
+	Actions   int64
 }
 
 type EpicGate struct {
@@ -479,14 +587,6 @@ type EpicLedger struct {
 	Reason     string
 }
 
-type EpicMetAtBase struct {
-	Epic         string
-	Question     int64
-	Path         string
-	Attempt      int64
-	Requirements string
-}
-
 type EpicNodeCheck struct {
 	ID           string
 	Epic         string
@@ -507,6 +607,7 @@ type EpicNodeCheck struct {
 	Ended        int64
 	KeyLines     string
 	OnController int64
+	Step         string
 }
 
 type EpicNodeRun struct {
@@ -540,9 +641,9 @@ type EpicPark struct {
 	Chain      int64
 	Reason     string
 	Created    int64
-	State      string
 	StoredBase string
 	Candidate  string
+	State      string
 }
 
 type EpicParkQuestionRun struct {
@@ -557,6 +658,7 @@ type EpicPremise struct {
 	ID       string
 	Text     string
 	IfWrong  string
+	Survives sql.NullInt64
 }
 
 type EpicQuestion struct {
@@ -616,14 +718,13 @@ type EpicReleaseStep struct {
 }
 
 type EpicRequirement struct {
-	Epic      string
-	Position  int64
-	ID        string
-	Text      string
-	Evidence  string
-	Kind      string
-	Item      string
-	DroppedBy int64
+	Epic     string
+	Position int64
+	ID       string
+	Text     string
+	Evidence string
+	Kind     string
+	Item     string
 }
 
 type EpicReview struct {
@@ -705,6 +806,9 @@ type EpicStall struct {
 	Runs    int64
 	Actions int64
 	Parked  int64
+	Park    int64
+	Base    string
+	Halted  int64
 }
 
 type EpicTask struct {
@@ -720,7 +824,6 @@ type EpicTask struct {
 	Base        string
 	Attempt     int64
 	Rerun       int64
-	NoVerdict   int64
 	Held        string
 	Step        string
 	RedRun      string
@@ -738,13 +841,15 @@ type EpicTask struct {
 	AfterTasks  string
 	Question    int64
 	GateChanges string
-	Rebriefs    string
+	Decided     string
 	Notes       string
 	Generation  int64
 	DependsOn   string
 	Kind        string
 	Revises     int64
 	SplitFrom   int64
+	NoVerdicts  string
+	Fault       string
 }
 
 type EpicTaskContribute struct {
@@ -838,19 +943,6 @@ type EpicTaskTestChange struct {
 	Path     string
 }
 
-type EpicTaskTestRun struct {
-	Epic       string
-	Task       int64
-	Generation int64
-	Attempt    int64
-	Review     int64
-	Position   int64
-	Command    string
-	Revision   string
-	Step       string
-	Output     string
-}
-
 type EpicTaskVersion struct {
 	Epic        string
 	Task        int64
@@ -879,6 +971,7 @@ type EpicTell struct {
 	Told             int64
 	Question         int64
 	SteererDelivered int64
+	Audience         string
 }
 
 type EpicTrigger struct {
@@ -961,6 +1054,11 @@ type EvidenceArtifact struct {
 	Size     int64
 }
 
+type EvidenceBriefGatherer struct {
+	Run  string
+	Step string
+}
+
 type EvidenceCapture struct {
 	ID           string
 	Epic         string
@@ -985,6 +1083,7 @@ type EvidenceCapture struct {
 	Delivered    int64
 	Created      int64
 	Ended        int64
+	Started      int64
 }
 
 type EvidenceCaptureBrief struct {
@@ -1003,11 +1102,13 @@ type EvidenceCaptureFile struct {
 }
 
 type EvidenceGatherer struct {
-	Epic    string
-	Seq     int64
-	Step    string
-	Started int64
-	Ended   int64
+	Epic      string
+	Seq       int64
+	Step      string
+	Started   int64
+	Ended     int64
+	Progress  int64
+	EndReason string
 }
 
 type EvidenceRun struct {
@@ -1037,7 +1138,7 @@ type EvidenceRun struct {
 	StderrBytes int64
 	Capture     string
 	Gatherer    string
-	Gatherers   int64
+	Retried     int64
 }
 
 type GateTriage struct {
@@ -1065,6 +1166,7 @@ type Grant struct {
 }
 
 type GrantMember struct {
+	Host     string
 	Member   string
 	GrantID  string
 	Pool     string
@@ -1072,6 +1174,7 @@ type GrantMember struct {
 }
 
 type Hold struct {
+	Host   string
 	Member string
 	Since  int64
 }
@@ -1089,6 +1192,7 @@ type IntegrateRound struct {
 	Outcome     string
 	Failure     string
 	Created     int64
+	Signature   string
 }
 
 type LlmAccount struct {
@@ -1102,20 +1206,25 @@ type LlmAccount struct {
 }
 
 type NoticeHistory struct {
-	ID       int64
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Time     int64
-	Read     bool
-	Host     string
+	ID             int64
+	Pane           string
+	Session        string
+	Epic           string
+	Alert          string
+	State          string
+	Title          string
+	Body           string
+	Block          string
+	BlockRef       string
+	Time           int64
+	Read           bool
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Message        int64
 }
 
 type PaneSend struct {
@@ -1127,21 +1236,25 @@ type PaneSend struct {
 }
 
 type PendingNotice struct {
-	ID          int64
-	Pane        string
-	Session     string
-	State       string
-	Time        int64
-	Phase       string
-	Due         int64
-	DelayServed bool
-	WatchLogged bool
-	SourceKind  string
-	Source      []byte
-	Silent      bool
-	Epic        string
-	LimitKey    string
-	Host        string
+	ID             int64
+	Pane           string
+	Session        string
+	State          string
+	Time           int64
+	Phase          string
+	Due            int64
+	DelayServed    bool
+	WatchLogged    bool
+	SourceKind     string
+	Source         []byte
+	Silent         bool
+	Epic           string
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 type PendingNoticeID struct {
@@ -1207,11 +1320,6 @@ type PushedEpicNotice struct {
 	Time int64
 }
 
-type PushedLimitNotice struct {
-	LimitKey string
-	Time     int64
-}
-
 type PushedNotice struct {
 	Pane    string
 	Session string
@@ -1224,6 +1332,7 @@ type PutOffQuestion struct {
 	SessionID string
 	Question  string
 	PutOffAt  int64
+	Host      string
 }
 
 type ReproRuling struct {
@@ -1234,6 +1343,7 @@ type ReproRuling struct {
 	Verdict    string
 	Reason     string
 	Created    int64
+	StepEnd    string
 }
 
 type RouteBinding struct {
@@ -1276,37 +1386,39 @@ type RouteSeat struct {
 }
 
 type Session struct {
-	ID              string
-	Server          string
-	Pane            string
-	State           string
-	Changed         string
-	Seen            string
-	Question        string
-	Summary         string
-	Label           string
-	Context         string
-	Tool            string
-	ClaudeSession   string
-	Transcript      string
-	Kind            string
-	Dir             string
-	Reason          string
-	Consumed        sql.NullInt64
-	ReplayFrom      int64
-	Background      bool
-	TurnOutput      string
-	PromptsFrom     int64
-	Title           string
-	Headline        string
-	HeadlineAt      int64
-	Awaited         bool
-	LatestReply     string
-	NewestReplyAt   int64
-	FirstPromptText string
-	LatestRequestID string
-	Held            bool
-	Host            string
+	ID                  string
+	Server              string
+	Pane                string
+	State               string
+	Changed             string
+	Seen                string
+	Question            string
+	Summary             string
+	Label               string
+	Context             string
+	Tool                string
+	ClaudeSession       string
+	Transcript          string
+	Kind                string
+	Dir                 string
+	Reason              string
+	Consumed            sql.NullInt64
+	ReplayFrom          int64
+	Background          bool
+	TurnOutput          string
+	PromptsFrom         int64
+	Title               string
+	Headline            string
+	HeadlineAt          int64
+	Awaited             bool
+	LatestReply         string
+	NewestReplyAt       int64
+	FirstPromptText     string
+	LatestRequestID     string
+	Held                bool
+	Host                string
+	Started             int64
+	ConversationSummary string
 }
 
 type Step struct {
@@ -1338,12 +1450,10 @@ type Step struct {
 	GateSource      string
 	GateNeeds       string
 	LoopRound       int64
-	LoopContinues   int64
 	LoopNudge       string
 	LoopOwnerNudge  string
 	LoopNudged      bool
 	LoopHeld        bool
-	LoopJudgeSent   bool
 	LoopSeq         int64
 	GateGrant       string
 	GateHolder      string
@@ -1365,6 +1475,10 @@ type Step struct {
 	LinesRemoved    int64
 	Host            string
 	Purpose         string
+	LoopFailures    string
+	LoopJudged      string
+	Unjudged        int64
+	Fault           string
 }
 
 type StepListing struct {
@@ -1395,9 +1509,4 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
-}
-
-type ToldLimitStep struct {
-	LimitKey string
-	Step     string
 }

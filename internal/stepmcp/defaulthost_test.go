@@ -73,10 +73,10 @@ func TestDefaultHostDesignCreateToolSendsHost(t *testing.T) {
 	}{
 		{
 			name: "named",
-			args: `{"id":"design-one","title":"Design one","host":"` + defaultHostNamed + `"}`,
+			args: `{"id":"design-one","title":"Design one","idea":"Synthetic idea.","host":"` + defaultHostNamed + `"}`,
 			want: defaultHostNamed,
 		},
-		{name: "omitted", args: `{"id":"design-one","title":"Design one"}`, want: ""},
+		{name: "omitted", args: `{"id":"design-one","title":"Design one","idea":"Synthetic idea."}`, want: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

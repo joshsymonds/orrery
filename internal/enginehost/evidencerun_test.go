@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -373,34 +372,25 @@ func TestEvidenceRunGreenExitZeroHoldsPasses(t *testing.T) {
 	}
 }
 
-// TestEvidenceRunGreenExitOneFailsWithoutAJudge runs a green item that exits 1. Green passes only at exit 0, so no judge
-// starts: the run is recorded fails, not passed, with a reason that names the exit and how a conclusion expecting another
-// exit wraps its command.
-func TestEvidenceRunGreenExitOneFailsWithoutAJudge(t *testing.T) {
+// TestEvidenceRunGreenExitOneJudgesTheVerdict runs a green item that exits 1, whose judge finds the conclusion holds. The exit
+// is no verdict, so a judge starts, and its holds is the verdict recorded, which passes.
+func TestEvidenceRunGreenExitOneJudgesTheVerdict(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceRunRepo(t, "exit 1\n")
 	st := epicTestStore(t)
 	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
-	steps := &evidenceRunSteps{}
+	steps := &evidenceRunSteps{judges: []evidenceRunJudge{evidenceRunHolds()}}
 	ev := evidenceRunNew(t, st, steps)
 
 	_, got := evidenceRunOnce(t, ev, st, head, evidence.PhaseGreen)
-	if got.Exit != 1 || got.Verdict != evidence.VerdictFails || got.Passed || got.Judges != 0 {
+	if got.Exit != 1 || got.Verdict != evidence.VerdictHolds || !got.Passed || got.Judges != 1 {
 		t.Fatalf(
-			"run = exit %d verdict %q passed %t judges %d, want exit 1, fails, not passed, no judge",
+			"run = exit %d verdict %q passed %t judges %d, want exit 1, holds, passed, one judge",
 			got.Exit, got.Verdict, got.Passed, got.Judges,
 		)
 	}
-	if n := steps.startCount(); n != 0 {
-		t.Fatalf("%d judge steps started, want none", n)
-	}
-	if got.JudgeReason != greenExitReason(1) {
-		t.Fatalf("reason = %q, want %q", got.JudgeReason, greenExitReason(1))
-	}
-	for _, want := range []string{"exited 1", "exits 0", "`! git grep"} {
-		if !strings.Contains(got.JudgeReason, want) {
-			t.Errorf("reason %q lacks %q", got.JudgeReason, want)
-		}
+	if n := steps.startCount(); n != 1 {
+		t.Fatalf("%d judge steps started, want one", n)
 	}
 }
 
@@ -428,45 +418,133 @@ func TestEvidenceRunTimedOutCaptureStartsNoJudge(t *testing.T) {
 	}
 }
 
-// TestEvidenceRunTwoNoVerdictEndsThenHoldsRecordsHolds gives two judges no verdict and a third that holds. The third
-// judge's verdict is recorded, after three judges.
-func TestEvidenceRunTwoNoVerdictEndsThenHoldsRecordsHolds(t *testing.T) {
+// TestEvidenceRunJudgesThatEachEndAnotherWayAreFollowedWithNoCount gives three judges no answer, each ending another
+// way than the one before it, and a fourth that holds. Each made progress over the one before it, so each is followed
+// by another on the same kept output, past any count, and the fourth judge's verdict is recorded.
+func TestEvidenceRunJudgesThatEachEndAnotherWayAreFollowedWithNoCount(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceRunRepo(t, "exit 0\n")
 	st := epicTestStore(t)
 	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
 	steps := &evidenceRunSteps{judges: []evidenceRunJudge{
-		evidenceRunNoVerdict("first"), evidenceRunNoVerdict("second"), evidenceRunHolds(),
+		evidenceRunNoVerdict("first"),
+		{end: store.StepRow{End: "overtime", Reason: "second"}},
+		{end: store.StepRow{End: stepLoopEndChecksFailed, Reason: "third"}},
+		evidenceRunHolds(),
 	}}
 	ev := evidenceRunNew(t, st, steps)
 
 	_, got := evidenceRunOnce(t, ev, st, head, evidence.PhaseGreen)
-	if got.Verdict != evidence.VerdictHolds || !got.Passed || got.Judges != 3 || steps.startCount() != 3 {
-		t.Fatalf("run = verdict %q passed %t judges %d starts %d, want holds, passed, three judges",
+	if got.Verdict != evidence.VerdictHolds || !got.Passed || got.Judges != 4 || steps.startCount() != 4 {
+		t.Fatalf("run = verdict %q passed %t judges %d starts %d, want holds, passed, four judges",
 			got.Verdict, got.Passed, got.Judges, steps.startCount())
 	}
 }
 
-// TestEvidenceRunThreeNoVerdictEndsRecordNoVerdict gives three judges no verdict. The run records no verdict, its last
-// end as the reason, and starts no fourth judge.
-func TestEvidenceRunThreeNoVerdictEndsRecordNoVerdict(t *testing.T) {
+// TestEvidenceRunJudgeEndingAsAnEarlierOneRecordsNoVerdict gives judges no answer until one ends as an earlier judge
+// did: the one just before it, or one before that after a judge that ended another way. That judge made no progress on
+// the same kept output, so no further judge starts, and the run records no verdict with its reason and the fact that an
+// earlier judge ended the same way, whatever reason each gave.
+func TestEvidenceRunJudgeEndingAsAnEarlierOneRecordsNoVerdict(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		judges []evidenceRunJudge
+	}{
+		{"the judge before it", []evidenceRunJudge{
+			evidenceRunNoVerdict("claude exited 1 after 12s"), evidenceRunNoVerdict("last"), evidenceRunHolds(),
+		}},
+		{"a judge before the one before it", []evidenceRunJudge{
+			evidenceRunNoVerdict("claude exited 1 after 12s"), {end: store.StepRow{End: "overtime", Reason: "limit"}},
+			evidenceRunNoVerdict("last"), evidenceRunHolds(),
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo, head := evidenceRunRepo(t, "exit 0\n")
+			st := epicTestStore(t)
+			evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+			steps := &evidenceRunSteps{judges: tc.judges}
+			ev := evidenceRunNew(t, st, steps)
+
+			_, got := evidenceRunOnce(t, ev, st, head, evidence.PhaseGreen)
+			starts, want := steps.startCount(), len(tc.judges)-1
+			const wantReason = "failed: last; an earlier judge ended failed too, on the same kept output, so orrery " +
+				"judged it no further"
+			if got.Verdict != "" || got.Passed || got.JudgeReason != wantReason || got.Judges != want ||
+				starts != want {
+				t.Fatalf("run = verdict %q passed %t reason %q judges %d starts %d, want no verdict, not passed, "+
+					"reason %q, %d judges", got.Verdict, got.Passed, got.JudgeReason, got.Judges, starts, wantReason, want)
+			}
+		})
+	}
+}
+
+// TestEvidenceRunUndeterminedJudgeIsAnAnswer gives a judge that ends gate_failed with an undetermined result, naming
+// its evidence and what is missing. That is the judge's answer: the run is recorded undetermined at once, with that
+// reasoning, not passed, and no second judge starts on the same kept output.
+func TestEvidenceRunUndeterminedJudgeIsAnAnswer(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceRunRepo(t, "exit 0\n")
 	st := epicTestStore(t)
 	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
 	steps := &evidenceRunSteps{judges: []evidenceRunJudge{
-		evidenceRunNoVerdict("first"), evidenceRunNoVerdict("second"), evidenceRunNoVerdict("third"),
+		{end: store.StepRow{
+			End: stepLoopEndGateFailed, Reason: "undetermined: the build passes",
+			Result: `{"status":"done","results":[{"assertion":"the build passes","kind":"must",` +
+				`"result":"undetermined","evidence":"the log names no test"}],"findings":[],` +
+				`"missing_evidence":["the output of TestBuild"," "]}`,
+		}},
+		evidenceRunHolds(),
 	}}
 	ev := evidenceRunNew(t, st, steps)
 
 	_, got := evidenceRunOnce(t, ev, st, head, evidence.PhaseGreen)
-	starts := steps.startCount()
-	const wantReason = "failed: third"
-	if got.Verdict != "" || got.Passed || got.JudgeReason != wantReason || got.Judges != 3 || starts != 3 {
-		t.Fatalf(
-			"run = verdict %q passed %t reason %q judges %d starts %d, want no verdict, not passed, reason %q, three",
-			got.Verdict, got.Passed, got.JudgeReason, got.Judges, starts, wantReason,
-		)
+	const wantReason = "the log names no test; missing evidence: the output of TestBuild"
+	if got.Verdict != evidence.VerdictUndetermined || got.Passed || got.JudgeReason != wantReason ||
+		got.Judges != 1 || steps.startCount() != 1 {
+		t.Fatalf("run = verdict %q passed %t reason %q judges %d starts %d, want undetermined, not passed, "+
+			"reason %q, one judge", got.Verdict, got.Passed, got.JudgeReason, got.Judges, steps.startCount(), wantReason)
+	}
+}
+
+// TestEvidenceRunJudgesARestartEndedAreNotCompared gives two judges that a restart ended, then one that holds. A
+// restart's end was not the judge's doing, so the second is not compared with the first, and the third judge's verdict
+// is recorded.
+func TestEvidenceRunJudgesARestartEndedAreNotCompared(t *testing.T) {
+	t.Parallel()
+	repo, head := evidenceRunRepo(t, "exit 0\n")
+	st := epicTestStore(t)
+	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+	restarted := evidenceRunJudge{end: store.StepRow{End: stepRestartedEnd}}
+	steps := &evidenceRunSteps{judges: []evidenceRunJudge{restarted, restarted, evidenceRunHolds()}}
+	ev := evidenceRunNew(t, st, steps)
+
+	_, got := evidenceRunOnce(t, ev, st, head, evidence.PhaseGreen)
+	if got.Verdict != evidence.VerdictHolds || got.Judges != 3 || steps.startCount() != 3 {
+		t.Fatalf("run = verdict %q judges %d starts %d, want holds after three judges",
+			got.Verdict, got.Judges, steps.startCount())
+	}
+}
+
+// TestEvidenceRunJudgeThatDoesNotStartRecordsNoVerdict gives a judge whose start is refused. A next start would be
+// refused the same way, so the run records no verdict at once, with the refusal, and no other judge starts.
+func TestEvidenceRunJudgeThatDoesNotStartRecordsNoVerdict(t *testing.T) {
+	t.Parallel()
+	repo, head := evidenceRunRepo(t, "exit 0\n")
+	st := epicTestStore(t)
+	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+	steps := &evidenceRunSteps{judges: []evidenceRunJudge{
+		{err: errors.New("agent reviewer is not defined")}, evidenceRunHolds(),
+	}}
+	ev := evidenceRunNew(t, st, steps)
+
+	_, got := evidenceRunOnce(t, ev, st, head, evidence.PhaseGreen)
+	const wantReason = "the judge did not start: agent reviewer is not defined"
+	if got.Verdict != "" || got.JudgeReason != wantReason || got.Judges != 0 || steps.startCount() != 1 {
+		t.Fatalf("run = verdict %q reason %q judges %d starts %d, want no verdict, reason %q, one start",
+			got.Verdict, got.JudgeReason, got.Judges, steps.startCount(), wantReason)
 	}
 }
 
@@ -495,18 +573,18 @@ func TestEvidenceRunJudgeStoppedByPauseStartsAgainOnResume(t *testing.T) {
 	}
 }
 
-// TestEvidenceRunPausedStopSpendsNoTry pauses the epic as its first judge starts, and then gives two judges no verdict and a
-// fourth that holds. The judge the pause stopped spends no attempt, so the fourth judge is the third attempt and its verdict
-// is recorded.
-func TestEvidenceRunPausedStopSpendsNoTry(t *testing.T) {
+// TestEvidenceRunPausedStopIsNotCompared pauses the epic as its first judge starts, so the judge ends stopped, and then
+// gives a judge that ends stopped with the epic resumed, and a third that holds. The judge the pause stopped is not
+// compared, since its end was not the judge's doing, so the second, though it ended stopped too, is followed by the
+// third, whose verdict is recorded.
+func TestEvidenceRunPausedStopIsNotCompared(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceRunRepo(t, "exit 0\n")
 	st := epicTestStore(t)
 	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
 	steps := &evidenceRunSteps{judges: []evidenceRunJudge{
 		evidenceRunStoppedByPause(t, st),
-		evidenceRunNoVerdict("first"),
-		evidenceRunNoVerdict("second"),
+		{end: store.StepRow{End: stepStoppedEnd, Reason: "stopped by its step's owner"}},
 		evidenceRunHolds(),
 	}}
 	waits := newEvidenceRunWaits()
@@ -520,8 +598,8 @@ func TestEvidenceRunPausedStopSpendsNoTry(t *testing.T) {
 	eng := engineOf(ev)
 	evidenceRunResumeEpic(t, eng, st, waits)
 	got := evidenceRunSettled(t, eng, st, started.ID)
-	if got.Verdict != evidence.VerdictHolds || !got.Passed || got.Judges != 4 || steps.startCount() != 4 {
-		t.Fatalf("run = verdict %q passed %t judges %d starts %d, want holds, passed, four judges",
+	if got.Verdict != evidence.VerdictHolds || !got.Passed || got.Judges != 3 || steps.startCount() != 3 {
+		t.Fatalf("run = verdict %q passed %t judges %d starts %d, want holds, passed, three judges",
 			got.Verdict, got.Passed, got.Judges, steps.startCount())
 	}
 }

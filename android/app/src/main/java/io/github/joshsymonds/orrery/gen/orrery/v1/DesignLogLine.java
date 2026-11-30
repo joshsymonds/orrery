@@ -23,6 +23,7 @@ public  final class DesignLogLine extends
     what_ = "";
     ids_ = emptyProtobufList();
     words_ = "";
+    place_ = "";
   }
   private int bitField0_;
   public static final int SEQ_FIELD_NUMBER = 1;
@@ -495,6 +496,78 @@ public  final class DesignLogLine extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     words_ = value.toStringUtf8();
+
+  }
+
+  public static final int PLACE_FIELD_NUMBER = 8;
+  private java.lang.String place_;
+  /**
+   * <pre>
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 8 [json_name = "place"];</code>
+   * @return The place.
+   */
+  @java.lang.Override
+  public java.lang.String getPlace() {
+    return place_;
+  }
+  /**
+   * <pre>
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 8 [json_name = "place"];</code>
+   * @return The bytes for place.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getPlaceBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(place_);
+  }
+  /**
+   * <pre>
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 8 [json_name = "place"];</code>
+   * @param value The place to set.
+   */
+  private void setPlace(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    place_ = value;
+  }
+  /**
+   * <pre>
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 8 [json_name = "place"];</code>
+   */
+  private void clearPlace() {
+
+    place_ = getDefaultInstance().getPlace();
+  }
+  /**
+   * <pre>
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 8 [json_name = "place"];</code>
+   * @param value The bytes for place to set.
+   */
+  private void setPlaceBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    place_ = value.toStringUtf8();
 
   }
 
@@ -1085,6 +1158,80 @@ public  final class DesignLogLine extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+     * were given, or when they were given before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 8 [json_name = "place"];</code>
+     * @return The place.
+     */
+    @java.lang.Override
+    public java.lang.String getPlace() {
+      return instance.getPlace();
+    }
+    /**
+     * <pre>
+     * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+     * were given, or when they were given before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 8 [json_name = "place"];</code>
+     * @return The bytes for place.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getPlaceBytes() {
+      return instance.getPlaceBytes();
+    }
+    /**
+     * <pre>
+     * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+     * were given, or when they were given before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 8 [json_name = "place"];</code>
+     * @param value The place to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlace(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setPlace(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+     * were given, or when they were given before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 8 [json_name = "place"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlace() {
+      copyOnWrite();
+      instance.clearPlace();
+      return this;
+    }
+    /**
+     * <pre>
+     * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+     * were given, or when they were given before places were recorded.
+     * </pre>
+     *
+     * <code>string place = 8 [json_name = "place"];</code>
+     * @param value The bytes for place to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlaceBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPlaceBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignLogLine)
   }
   @java.lang.Override
@@ -1109,10 +1256,11 @@ public  final class DesignLogLine extends
             "what_",
             "ids_",
             "words_",
+            "place_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0001\u0001\u0007\u0007\u0000\u0001\u0000\u0001\u0002\u0002\u0002" +
-              "\u0003\u1009\u0000\u0004\u0208\u0005\u0208\u0006\u021a\u0007\u0208";
+              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0001\u0000\u0001\u0002\u0002\u0002\u0003\u1009" +
+              "\u0000\u0004\u0208\u0005\u0208\u0006\u021a\u0007\u0208\b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

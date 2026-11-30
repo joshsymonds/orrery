@@ -402,4 +402,24 @@ public interface PaneOrBuilder extends
    * @return The unreachable.
    */
   boolean getUnreachable();
+
+  /**
+   * <pre>
+   * The pane's &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  java.lang.String getConversationSummary();
+  /**
+   * <pre>
+   * The pane's &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  com.google.protobuf.ByteString
+      getConversationSummaryBytes();
 }

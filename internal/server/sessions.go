@@ -26,6 +26,8 @@ import (
 // steps, whose callers list as working while done, and a nil steps names none.
 // stepped, when set, is called with the session id of each WatchConversation step before the step reads the session. A
 // test sets it to count the reads of its streams. It is nil in production.
+// contexts is the cache of the context figures that List and ListHeadless serve their rows. newSessionsHandler makes
+// it, so the calls of one server share it.
 type sessionsServer struct {
 	reader      *store.Reader
 	home        string
@@ -38,6 +40,7 @@ type sessionsServer struct {
 	sendTimeout time.Duration
 	shutdown    <-chan struct{}
 	stepped     func(id string)
+	contexts    *contextCache
 }
 
 // List answers every session row and the event seq they are current to, both from one store snapshot. Store
@@ -71,6 +74,7 @@ func (s sessionsServer) List(
 	sessions := make([]*orreryv1.Session, 0, len(snap.Sessions))
 	for _, row := range snap.Sessions {
 		session := sessionMessage(row)
+		session.ContextFigure = s.contexts.figure(row.Fields.Transcript)
 		mark := marks[archiveKey{kind: archiveKindSession, id: row.ID}]
 		changed := sessionChanged(row.Fields.Changed)
 		// A pane row ages by the seven-day floor in any state, and once it has ended for endedAge, whether or not it was
@@ -99,19 +103,21 @@ func listError(code connect.Code, message string) error {
 // sessionMessage converts one sessions row to its proto message.
 func sessionMessage(row store.Session) *orreryv1.Session {
 	return &orreryv1.Session{
-		Id:            row.ID,
-		Server:        row.Server,
-		Pane:          row.Pane,
-		State:         row.Fields.State,
-		Changed:       row.Fields.Changed,
-		Seen:          row.Fields.Seen,
-		Question:      row.Fields.Question,
-		Summary:       row.Fields.Summary,
-		Label:         row.Fields.Label,
-		Context:       row.Fields.Context,
-		Tool:          row.Fields.Tool,
-		ClaudeSession: row.Fields.ClaudeSession,
-		Transcript:    row.Fields.Transcript,
+		Id:                  row.ID,
+		Server:              row.Server,
+		Pane:                row.Pane,
+		State:               row.Fields.State,
+		Changed:             row.Fields.Changed,
+		Seen:                row.Fields.Seen,
+		Question:            row.Fields.Question,
+		Summary:             row.Fields.Summary,
+		Label:               row.Fields.Label,
+		Context:             row.Fields.Context,
+		Tool:                row.Fields.Tool,
+		ClaudeSession:       row.Fields.ClaudeSession,
+		Transcript:          row.Fields.Transcript,
+		Started:             row.Started,
+		ConversationSummary: row.Fields.ConversationSummary,
 	}
 }
 
@@ -138,6 +144,7 @@ func newSessionsHandler(
 	service := sessionsServer{
 		reader: reader, home: home, now: now, steps: steps, epics: epics, changes: changes, newTimer: newTimer,
 		keepalive: keepalive, sendTimeout: sendTimeout, shutdown: shutdown,
+		contexts: newContextCache(readTranscriptContext),
 	}
 	path, handler := orreryv1connect.NewSessionsHandler(service, opts...)
 	return path, withResponseWriter(handler)

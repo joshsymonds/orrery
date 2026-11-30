@@ -3,6 +3,7 @@ package interpret
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,15 +218,32 @@ func TestWaitIsNotStall(t *testing.T) {
 		rig.wake.edit = func(flow *store.EpicFlow) { flow.Waiting = false }
 		clock.advance(waitStallCheck)
 		rig.runner.Pass(ctx)
-		const want = "no progress since the last pass; phase " + runPhase + "; open tasks: none; " +
-			"running node runs: review; no plan run was running"
+		// The stall park is a planner park: its reason is the stall's cause, which says why the epic is idle, and it
+		// wakes the planner with a park trigger and opens no question.
+		const want = "no progress since the last pass; phase " + runPhase + "; running node runs: review; " +
+			"no plan run was running\n" +
+			"no plan run is running, and one starts only when the walk reaches a plan node; the walk waits at: review " +
+			"(review, running); no run there is one a retry reruns, so no retry moves the walk\n" +
+			"open tasks: none"
 		row := epicOf(t, rig.store)
 		if row.Parked != want {
 			t.Errorf("park reason = %q, want %q", row.Parked, want)
 		}
-		if row.ParkClass != store.ParkClassStall {
-			t.Errorf("park class = %q, want %q", row.ParkClass, store.ParkClassStall)
+		if row.ParkClass != store.ParkClassStall || row.ParkClass.OpensQuestion() {
+			t.Errorf("park class = %q, want %q, a planner class", row.ParkClass, store.ParkClassStall)
+		}
+		if len(row.Questions) != 0 {
+			t.Errorf("questions after the stall park = %+v, want none", row.Questions)
 		}
 		parkStallOf(t, rig.store, 1)
+		history, err := rig.store.EpicHistory(ctx, runEpic)
+		if err != nil {
+			t.Fatalf("EpicHistory of %s: %v", runEpic, err)
+		}
+		if !slices.ContainsFunc(history.Triggers, func(trigger store.EpicTrigger) bool {
+			return strings.HasPrefix(trigger.ID, "park:") && trigger.Cause == want && trigger.State == "pending"
+		}) {
+			t.Errorf("triggers = %+v, want the pending park trigger with the park reason", history.Triggers)
+		}
 	})
 }

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"time"
 
@@ -18,25 +17,17 @@ var ErrNoTell = errors.New("no tell")
 // stateStopped is the state internal/enginehost/record.go:18 records for a stopped session.
 const stateStopped = "stopped"
 
-// refMoveText matches the text of a tell that reports a ref move: an implementer's, which build writes as `T<n>
-// implementer moved …`, or a workflow node's, which interpret writes as `workflow node <path> moved …`.
-var refMoveText = regexp.MustCompile(`^(T[0-9]+ implementer|workflow node \S+) moved `)
-
-// SilentMoveTell reports whether a tell with text, which holds a park question when hasQuestion is set, is a silent move
-// tell: a ref move that carries no park question. Such a tell is stored and marked told, and it notifies no owner, so
-// it is not the epic's latest tell either.
-func SilentMoveTell(text string, hasQuestion bool) bool {
-	return !hasQuestion && refMoveText.MatchString(text)
-}
-
 // EpicAttention is what an epic needs from its owner or its steerer: its phase, the reason of its park when the park
-// opens a park question (a planner park reads empty, since the planner answers it), whether it is paused, the
-// lowest release step its release runs failed (0 when none did), its open questions in seq order, its untold tells in
-// seq order, the time of its newest tell that is not silent (see SilentMoveTell), its latest ended turn with the number
-// of questions that turn asked, and whether its steerer hears it. Heard is true when the epic has a steerer whose
-// sessions row exists and is not stopped. It is false when the epic has no steerer, when the steerer's row is gone,
-// and when the row is stopped. While it is true, an open question that is not escalated is the steerer's to answer
-// (SteererHolds), and the owner is not asked it.
+// opens a park question (a planner park reads empty, since the planner answers it), whether it is paused, the lowest
+// release step its release runs failed (0 when none did), its open questions in seq order, its untold tells in seq
+// order, the time of its newest tell the owner is told (see TellAudience.OwnerTold), its latest ended turn with the
+// number of questions that turn asked, and whether its steerer hears it. Heard is true when the epic has a steerer
+// whose sessions row exists and is not stopped. It is false when the epic has no steerer, when the steerer's row is
+// gone, and when the row is stopped. While it is true, an open question that is not escalated is the steerer's to
+// answer (SteererHolds), and the owner is not asked it. Resumes is true when a due row of the epic is still due, so a
+// usage limit that paused it is resumed without the owner. Stuck holds the stuck due rows of the epic and of its steps
+// that are still due: limits their resumes met again with nothing showing the account usable, which the owner is told
+// of once.
 type EpicAttention struct {
 	Epic        string
 	Title       string
@@ -50,6 +41,8 @@ type EpicAttention struct {
 	Latest      EpicTurn
 	LatestAsked int
 	Heard       bool
+	Resumes     bool
+	Stuck       []DueResume
 }
 
 // Attention returns one entry per epic with at least one turn or at least one untold tell, ordered by epic id. An epic
@@ -123,17 +116,21 @@ func attentionOf(
 	if err != nil {
 		return EpicAttention{}, fmt.Errorf("steerer: %w", err)
 	}
+	resumes, err := epicResumes(ctx, queries, id)
+	if err != nil {
+		return EpicAttention{}, err
+	}
+	stuck, err := queries.ListStuckDueResumesOfEpic(ctx, id)
+	if err != nil {
+		return EpicAttention{}, fmt.Errorf("list stuck due resumes: %w", err)
+	}
 	entry := EpicAttention{
 		Epic: head.ID, Title: head.Title, Phase: head.Phase,
 		Parked: questionPark(head.Parked, head.ParkClass), Paused: head.Paused != 0,
-		FailedStep: failedReleaseStep(releases), Open: questions, Tells: untold, Heard: heard,
+		FailedStep: failedReleaseStep(releases), Open: questions, Tells: untold, Heard: heard, Resumes: resumes,
+		Stuck: mapInOrder(stuck, dueResumeOf),
 	}
-	for _, tell := range slices.Backward(tells) {
-		if !SilentMoveTell(tell.Text, tell.Question != 0) {
-			entry.LatestTell = time.Unix(tell.At, 0)
-			break
-		}
-	}
+	entry.LatestTell = latestOwnerTell(tells, heard)
 	if noEnded {
 		return entry, nil
 	}
@@ -150,6 +147,27 @@ func attentionOf(
 	entry.Latest = latest
 	entry.LatestAsked = int(asked)
 	return entry, nil
+}
+
+// latestOwnerTell returns the time of the newest of tells that the owner of an epic is told, which a steering session
+// hears when heard is set (TellAudience.OwnerTold), or the zero time when the owner is told none.
+func latestOwnerTell(tells []sqlcgen.EpicTell, heard bool) time.Time {
+	for _, tell := range slices.Backward(tells) {
+		if TellAudience(tell.Audience).OwnerTold(heard) {
+			return time.Unix(tell.At, 0)
+		}
+	}
+	return time.Time{}
+}
+
+// epicResumes reports whether epic has a due row that is still due, so a usage limit that paused it is resumed without
+// the owner.
+func epicResumes(ctx context.Context, queries *sqlcgen.Queries, epic string) (bool, error) {
+	due, err := queries.CountOpenDueResumesOf(ctx, sqlcgen.CountOpenDueResumesOfParams{Kind: dueKindEpic, Target: epic})
+	if err != nil {
+		return false, fmt.Errorf("count due resumes: %w", err)
+	}
+	return due > 0, nil
 }
 
 // steererHeard reports whether epic has a steerer whose sessions row exists and is not stopped. It reads the steerer
@@ -178,7 +196,12 @@ func untoldTellsOf(
 		if tell.Told != 0 {
 			continue
 		}
-		untold := EpicTell{Seq: tell.Seq, Text: tell.Text, At: time.Unix(tell.At, 0)}
+		untold := EpicTell{
+			Seq:      tell.Seq,
+			Text:     tell.Text,
+			At:       time.Unix(tell.At, 0),
+			Audience: TellAudience(tell.Audience),
+		}
 		if tell.Question != 0 {
 			stored, err := queries.GetEpicQuestion(ctx, sqlcgen.GetEpicQuestionParams{Epic: epic, Seq: tell.Question})
 			if err != nil {

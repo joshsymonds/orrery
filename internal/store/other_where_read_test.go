@@ -108,7 +108,7 @@ func otherWhereCases() []otherWhereCase {
 			openWaitDeadlineKind(true)},
 		{"gaps question", false, []string{ChoiceRelease, ChoiceCorrect, ChoiceClose}, openGapsKind},
 		{"held question", false, []string{ChoiceStart, ChoiceClose}, openHeldKind},
-		{"stall park without a plan run", false, []string{ChoiceRetry}, openStallKind},
+		{"branch park without a plan run", false, []string{ChoiceRetry}, openBranchKind},
 		{"wait deadline with no plan run", false, []string{ChoiceWait, ChoiceRetry, ChoiceClose},
 			openWaitDeadlineKind(false)},
 	}
@@ -128,10 +128,10 @@ func openHeldKind(t *testing.T) (*Store, string, int64) {
 	return s, claimEpic, 1
 }
 
-// openStallKind returns the store openStallParkOf returns, with its epic and the seq of its stall park's question.
-func openStallKind(t *testing.T) (*Store, string, int64) {
+// openBranchKind returns the store openBranchParkOf returns, with its epic and the seq of its branch park's question.
+func openBranchKind(t *testing.T) (*Store, string, int64) {
 	t.Helper()
-	s, _ := openStallParkOf(t)
+	s, _ := openBranchParkOf(t)
 	return s, claimEpic, 1
 }
 

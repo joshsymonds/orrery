@@ -175,13 +175,8 @@ class UsageSheetTest {
                     title = "Tide table cache warm-up",
                     context = ConversationContext(tokens = 86_000L, window = 1_000_000L),
                     note = "",
-                    goal = "",
-                    lines = emptyList(),
-                    asking = "",
-                    badges = emptyList(),
                     fold = fold,
                     onBack = {},
-                    onOpenEpic = {},
                     onHide = {},
                     onShow = {},
                     usage = usage,
@@ -280,7 +275,7 @@ class UsageSheetTest {
     private fun setPaneScreen(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client, clock = { FIXED_NOW_SECONDS }) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS }) }
         }
     }
 

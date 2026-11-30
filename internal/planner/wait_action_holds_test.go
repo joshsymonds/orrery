@@ -31,7 +31,7 @@ func TestWaitActionHoldsThroughATurn(t *testing.T) {
 	waitFor(t, &steps.changeNotice, "a planner step to start", func() bool { return len(steps.started()) == 1 })
 	waitFor(t, &steps.changeNotice, "step-1 recorded on turn 1", func() bool { return stepOneOnTurnOne(t, s) })
 
-	steps.end("step-1", store.StepRow{End: "done", Result: string(waitReturn(t, "wait", waitHoldArgs))})
+	steps.end("step-1", store.StepRow{End: "done", Result: string(waitActionReturn(t, "wait", waitHoldArgs))})
 	waitFor(
 		t,
 		&steps.changeNotice,

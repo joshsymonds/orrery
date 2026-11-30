@@ -16,6 +16,8 @@ type HeadlessRow struct {
 	Title string
 	// Headline is the session's stored headline, or "" until one is written.
 	Headline string
+	// ConversationSummary is the session's stored conversation summary, or "" until one is written.
+	ConversationSummary string
 	// FirstPrompt is the text of the session's oldest engine_prompt event, or "" when it has none.
 	FirstPrompt string
 	// Reply is the text of the newest engine_block of kind text with an empty parentToolUseId, or "" when none.
@@ -27,6 +29,10 @@ type HeadlessRow struct {
 	RequestID string
 	// Host is the orrery name of the host the session runs on, or "" when none is named.
 	Host string
+	// Started is the unix seconds the session started, or 0 when none is stored.
+	Started int64
+	// ClaudeSession is the Claude session id the session runs under, or "" when none is stored.
+	ClaudeSession string
 }
 
 // HeadlessSessions reads the headless engine sessions with an event at or after cutoff, in id order, each with its
@@ -69,8 +75,9 @@ func readHeadlessSessions(ctx context.Context, db *sql.DB, cutoff int64) ([]Head
 		headless = append(headless, HeadlessRow{
 			ID: row.ID, Dir: row.Dir, State: row.State, Changed: row.Changed, Seen: row.Seen,
 			Question: row.Question, Reason: row.Reason, Title: row.Title, Headline: row.Headline,
-			FirstPrompt: row.FirstPrompt, Reply: row.Reply, NewestReply: row.NewestReply, RequestID: row.RequestID,
-			Host: row.Host,
+			ConversationSummary: row.ConversationSummary, FirstPrompt: row.FirstPrompt, Reply: row.Reply,
+			NewestReply: row.NewestReply, RequestID: row.RequestID, Host: row.Host, Started: row.Started,
+			ClaudeSession: row.ClaudeSession,
 		})
 	}
 	return headless, nil

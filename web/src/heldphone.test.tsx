@@ -16,6 +16,7 @@ import type { Address } from "./router";
 import type { Row } from "./rows";
 import type { SeenClock } from "./seen";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { turn, until } from "./testwait";
 
 // Each test's name carries the token HeldLayout: under 760px an opened epic, contract or design is the phone's sheet, set under
 // its conversation's head, and the head's work link for it is lit. The checks read the DOM only, and each test mounts App at
@@ -287,13 +288,16 @@ test("HeldLayout: under 760px a contract opens the same way, as the sheet under 
 test("HeldLayout: under 760px a design opens the same way, as the sheet under its conversation's head with its contracts drawn in it, its work link lit", (t) =>
   mountApp(t.signal, { rows: [designRow()], designs: [tide], address: sessionAddress }, async ({ container }) => {
     assertNone(sheetOf(container), "no design is held before the press");
-    await press(required(container, '.convo-head .wlink[title="Open Tide alerts"]'));
+    await press(required(container, '.convo-head .wlink[title="Open tide"]'));
     const sheet = sheetOf(container);
     assert.ok(sheet !== null, "the design is held as the sheet");
     assert.equal(sheet.dataset.kind, "design", "the sheet holds the design");
-    assert.equal(sheet.querySelectorAll(".design-card-contract").length, 2, "the sheet draws the design's two contracts");
+    // Round 8's page shows its loading line alone until Designs.Get answers; its contracts follow the record.
+    await until(t.signal, () => sheet.querySelectorAll("button.tr.design-contract").length === 2, "the sheet draws the design's two contracts", {
+      step: () => act(turn),
+    });
     checkUnderHead(container, sheet);
-    assertLitOnly(container, "Open Tide alerts");
+    assertLitOnly(container, "Open tide");
   }));
 
 test("HeldLayout: under 760px the sheet's X closes an epic back to its conversation, with the reader drawn, its link unlit, and the cursor on the conversation's row", (t) =>
@@ -321,7 +325,7 @@ test("HeldLayout: under 760px the sheet's X closes a contract back to its conver
 
 test("HeldLayout: under 760px the sheet's X closes a design back to its conversation, with the reader drawn and its link unlit", (t) =>
   mountApp(t.signal, { rows: [designRow()], designs: [tide], address: sessionAddress }, async ({ container }) => {
-    await press(required(container, '.convo-head .wlink[title="Open Tide alerts"]'));
+    await press(required(container, '.convo-head .wlink[title="Open tide"]'));
     await press(required(container, ".held-sheet .held-close"));
     assertNone(sheetOf(container), "the X closes the sheet");
     assert.ok(container.querySelector(".reader") !== null, "the conversation's reader is drawn again");

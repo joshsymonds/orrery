@@ -82,6 +82,7 @@ class InboxTreeScreenTest {
 
     private var openedPane: Pane? = null
     private var openedEpic: String? = null
+    private var openedSheet: Pair<Pane, SheetSubject>? = null
     private var backOwner: OnBackPressedDispatcherOwner? = null
 
     private fun projectTag(dir: String): String = "project:$HOST|$dir"
@@ -208,10 +209,10 @@ class InboxTreeScreenTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = { openedPane = it },
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     onOpenEpic = { openedEpic = it },
+                    onOpenSheet = { pane, subject -> openedSheet = pane to subject },
                     now = { NOW },
                     state = state,
                 )
@@ -541,8 +542,10 @@ class InboxTreeScreenTest {
         }
     }
 
+    // Re-specified for round 8 (F1): an epic its drawn conversation steers opens as the sheet over that conversation; the
+    // old reading opened the round 6 epic screen. An epic on its own row still opens its page.
     @Test
-    fun aTapOnAnEpicOpensIt() {
+    fun aTapOnAnEpicOpensItAsTheSheetOverItsConversation() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
@@ -552,12 +555,32 @@ class InboxTreeScreenTest {
 
             composeRule.onNodeWithTag(hungTag("epic:$EPIC_ID")).performClick()
 
-            assertEquals(EPIC_ID, openedEpic)
+            assertNull(openedEpic)
+            assertEquals("%1", openedSheet?.first?.id)
+            assertEquals("epic:$EPIC_ID", openedSheet?.second?.key)
         }
     }
 
     @Test
-    fun aTapOnAStepOpensItsEpic() {
+    fun aTapOnAnEpicOnItsOwnRowOpensItsPage() {
+        FakeOrreryServer().use { server ->
+            serveDefaults(server)
+            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
+            server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(liveEpic("")).build())
+            setScreen(server)
+            awaitNode(hasTestTag(hungTag("epic:$EPIC_ID")))
+
+            composeRule.onNodeWithTag(hungTag("epic:$EPIC_ID")).performClick()
+
+            assertEquals(EPIC_ID, openedEpic)
+            assertNull(openedSheet)
+        }
+    }
+
+    // Re-specified for round 8 (F1): a step opens its epic, which its drawn conversation steers, as the sheet over that
+    // conversation.
+    @Test
+    fun aTapOnAStepOpensItsEpicAsTheSheetOverItsConversation() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
@@ -570,7 +593,9 @@ class InboxTreeScreenTest {
 
             composeRule.onNodeWithTag("step:$STEP_ID").performClick()
 
-            assertEquals(EPIC_ID, openedEpic)
+            assertNull(openedEpic)
+            assertEquals("%1", openedSheet?.first?.id)
+            assertEquals("epic:$EPIC_ID", openedSheet?.second?.key)
         }
     }
 

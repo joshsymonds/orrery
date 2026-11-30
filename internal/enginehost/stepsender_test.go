@@ -150,10 +150,9 @@ func TestStepRetrySendsBackWithItsRound(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	_, done := f.start(t)
-	failing := session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":1}`)}
-
-	f.run.Return(failing)
-	f.run.Return(failing)
+	// The two failing returns fail in other ways, so the second does not repeat the first and is sent back too.
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":1}`)})
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`[]`)})
 	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
 	waitRunEnd(t, done)
 

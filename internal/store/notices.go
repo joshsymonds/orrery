@@ -15,30 +15,36 @@ type ToldMark struct {
 	Seq        int64
 	Tell       bool
 	Escalation bool
+	// Due, when not empty, names the stuck due row the notice tells of, and the mark is that row's told mark.
+	Due string
 }
 
-// NoticeRow is one pending notice. Exactly one of Pane, Session and Epic names what it is about. Host is the orrery
-// name of the pane's host, set with Pane and only with Pane. Limit names the usage limit a notice is about, and is
-// empty for every other notice. Time is the unix second the notice was recorded. Due is the unix millisecond its phase
-// timer runs out, 0 for none. Phase and SourceKind are stored as given; the store does not interpret them. A non-nil
-// Told is not stored: PutNotice applies it, and the rows Notices returns carry none.
+// NoticeRow is one pending notice. Exactly one of Pane, Session and Epic names what it is about, or Design is set with
+// exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, and none of the others. Host is the orrery
+// name of the pane's host, set with Pane and only with Pane. Time is the unix second the notice was recorded. Due is the
+// unix millisecond its phase timer runs out, 0 for none. Phase and SourceKind are stored as given; the store does not
+// interpret them. A non-nil Told is not stored: PutNotice applies it, and the rows Notices returns carry none.
 type NoticeRow struct {
-	ID          int64
-	Host        string
-	Pane        string
-	Session     string
-	State       string
-	Time        int64
-	Phase       string
-	Due         int64
-	DelayServed bool
-	WatchLogged bool
-	SourceKind  string
-	Source      []byte
-	Silent      bool
-	Epic        string
-	Limit       string
-	Told        *ToldMark
+	ID             int64
+	Host           string
+	Pane           string
+	Session        string
+	State          string
+	Time           int64
+	Phase          string
+	Due            int64
+	DelayServed    bool
+	WatchLogged    bool
+	SourceKind     string
+	Source         []byte
+	Silent         bool
+	Epic           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Told           *ToldMark
 }
 
 // PutNotice inserts the row named by row.ID, or replaces every column of the row already stored under that id. It
@@ -49,7 +55,9 @@ func (s *Store) PutNotice(ctx context.Context, row NoticeRow) error {
 		if err := queries.UpsertPendingNotice(ctx, sqlcgen.UpsertPendingNoticeParams{
 			ID: row.ID, Pane: row.Pane, Session: row.Session, State: row.State, Time: row.Time, Phase: row.Phase,
 			Due: row.Due, DelayServed: row.DelayServed, WatchLogged: row.WatchLogged, SourceKind: row.SourceKind,
-			Source: row.Source, Silent: row.Silent, Epic: row.Epic, LimitKey: row.Limit, Host: row.Host,
+			Source: row.Source, Silent: row.Silent, Epic: row.Epic, Host: row.Host,
+			Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
+			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
 		}); err != nil {
 			return fmt.Errorf("put notice %d: %w", row.ID, err)
 		}
@@ -67,6 +75,12 @@ func (s *Store) PutNotice(ctx context.Context, row NoticeRow) error {
 // turn, tell or question that does not exist is an error matching ErrNoTurn, ErrNoTell or ErrNoQuestion, which fails
 // that write.
 func markToldIn(ctx context.Context, queries *sqlcgen.Queries, told ToldMark) error {
+	if told.Due != "" {
+		if err := queries.MarkDueResumeTold(ctx, told.Due); err != nil {
+			return fmt.Errorf("mark due resume %s told: %w", told.Due, err)
+		}
+		return nil
+	}
 	if told.Escalation {
 		rows, err := queries.SetEpicQuestionEscalationTold(ctx, sqlcgen.SetEpicQuestionEscalationToldParams{
 			Epic: told.Epic, Seq: told.Seq,
@@ -120,7 +134,9 @@ func (s *Store) Notices(ctx context.Context) ([]NoticeRow, error) {
 		out = append(out, NoticeRow{
 			ID: row.ID, Host: row.Host, Pane: row.Pane, Session: row.Session, State: row.State, Time: row.Time,
 			Phase: row.Phase, Due: row.Due, DelayServed: row.DelayServed, WatchLogged: row.WatchLogged,
-			SourceKind: row.SourceKind, Source: row.Source, Silent: row.Silent, Epic: row.Epic, Limit: row.LimitKey,
+			SourceKind: row.SourceKind, Source: row.Source, Silent: row.Silent, Epic: row.Epic,
+			Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
+			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
 		})
 	}
 	return out, nil

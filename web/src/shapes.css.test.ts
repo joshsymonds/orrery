@@ -223,6 +223,7 @@ test("Shapes: the Reply is plain, with no ground, border or padding around it", 
   assert.equal(declaredValue(rules, ".reader .reply", "background"), undefined);
   assert.equal(declaredValue(rules, ".reader .reply", "border"), undefined);
   assert.equal(declaredValue(rules, ".reader .reply", "padding"), undefined);
+  assert.equal(declaredValue(rules, ".reader .reply", "max-width"), undefined, "a reply runs the column's whole width, as a tool's line does");
 });
 
 test("Shapes: a Markdown heading is no larger than the title size", () => {

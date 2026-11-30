@@ -52,11 +52,12 @@ func TestJudgeCarryNoVerdictCarries(t *testing.T) {
 }
 
 // TestJudgeCarryNoVerdictStillFails: a capture that did not run, timed out or exited non-zero is a cause as today, even
-// for a Requirement green at the stored base, so the integrate fails with its capture failed. With no verdict it shows
-// nothing about the Requirement, so it is not read as a regression from green.
+// for a Requirement green at the stored base, so the integrate fails with its capture failed and why: not captured with
+// its reason, or not judged with the judge's. With no verdict it shows nothing about the Requirement, so it is not read
+// as a regression from green.
 func TestJudgeCarryNoVerdictStillFails(t *testing.T) {
 	t.Parallel()
-	const want = "R1 capture failed"
+	const notJudged = "R1 capture failed: not judged: " + judgeGaveNone
 	didNotRun := noVerdictRun(workID("capture R1"))
 	didNotRun.NotCaptured = "the capture command is missing"
 	timedOut := noVerdictRun(workID("capture R1"))
@@ -68,17 +69,20 @@ func TestJudgeCarryNoVerdictStillFails(t *testing.T) {
 		{
 			"did not run", node,
 			restingRows(gatesPassed(), didNotRun, greenCapture("capture R2", true)),
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: want},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: "R1 capture failed: not captured: the capture command is missing",
+			},
 		},
 		{
 			"timed out", node,
 			restingRows(gatesPassed(), timedOut, greenCapture("capture R2", true)),
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: want},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: notJudged},
 		},
 		{
 			"exited non-zero", node,
 			restingRows(gatesPassed(), exitedNonZero, greenCapture("capture R2", true)),
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: want},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: notJudged},
 		},
 	})
 }

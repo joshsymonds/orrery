@@ -95,7 +95,7 @@ func TestAmendSteererChangesConclusionAndKind(t *testing.T) {
 	}
 	if err := st.RecordEvidenceVerdict(ctx, red, store.EvidenceVerdict{
 		Verdict: evidence.VerdictFails, Reason: "the judge read the log",
-		Passed: evidence.Passed(evidence.PhaseRed, "", 1, evidence.VerdictFails), At: at,
+		Passed: evidence.Passed(evidence.PhaseRed, "", evidence.VerdictFails), At: at,
 	}); err != nil {
 		t.Fatalf("RecordEvidenceVerdict %s: %v", red, err)
 	}

@@ -16,9 +16,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import io.github.joshsymonds.orrery.api.BackgroundTask
+import io.github.joshsymonds.orrery.api.ConversationItem
+import io.github.joshsymonds.orrery.api.DesignRecordRow
+import io.github.joshsymonds.orrery.api.DesignRow
+import io.github.joshsymonds.orrery.api.DesignStageRow
+import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +33,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// The lines above the composer (round 8, D1; section 4), read from invented background tasks at a fixed clock, and the
+// running thing a line opens as the phone sheet. Read through the semantics tree alone.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,25 +52,35 @@ class ActivityLinesTest {
         status: String = "running",
         subagentType: String = "",
         activity: String = "",
+        design: String = "",
+        toolUseId: String = "",
     ): BackgroundTask = BackgroundTask(
         id = id,
         type = type,
         status = status,
         description = description,
+        toolUseId = toolUseId,
         subagentType = subagentType,
         activity = activity,
         started = started,
         ended = 0L,
+        design = design,
+    )
+
+    private fun record(design: String, vararg steps: DesignStepRow) = DesignRecordRow(
+        design = DesignRow(design, "A synthetic design", "", 0L, false, "", emptyList()),
+        stage = DesignStageRow(steps = steps.toList()),
     )
 
     private fun setLines(
         tasks: List<BackgroundTask>,
-        onOpen: (BackgroundTask) -> Unit = {},
-        onMore: () -> Unit = {},
+        records: Map<String, DesignRecordRow> = emptyMap(),
+        open: String? = null,
+        onOpen: (String) -> Unit = {},
     ) {
         composeRule.setContent {
             MaterialTheme {
-                ActivityLines(tasks = tasks, now = now, onOpen = onOpen, onMore = onMore)
+                ActivityLines(lines = activityOf(tasks, records), now = now, open = open, onOpen = onOpen)
             }
         }
     }
@@ -74,6 +93,17 @@ class ActivityLinesTest {
     private fun contentDescriptionsOf(tag: String): List<String> = composeRule.onNodeWithTag(tag)
         .fetchSemanticsNode()
         .config[SemanticsProperties.ContentDescription]
+
+    private fun styleOf(text: String, parent: String) = composeRule.onNode(
+        hasText(text) and hasAnyAncestor(hasTestTag(parent)),
+        useUnmergedTree = true,
+    ).fetchSemanticsNode().let { node ->
+        composeRule.runOnIdle {
+            val found = mutableListOf<TextLayoutResult>()
+            requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(found)
+            found
+        }.single().layoutInput.style
+    }
 
     @Test
     fun drawsNoLinesNodeWhenNothingRuns() {
@@ -144,19 +174,23 @@ class ActivityLinesTest {
     fun theWhoIsBoldInTheFirstInk() {
         setLines(listOf(task("a1", "Map the rail", now - 125, subagentType = "Explore")))
 
-        val who = composeRule.onNode(
-            hasText("Explore") and hasAnyAncestor(hasTestTag("activity:a1")),
-            useUnmergedTree = true,
-        ).fetchSemanticsNode()
-        val layouts = composeRule.runOnIdle {
-            val found = mutableListOf<TextLayoutResult>()
-            requireNotNull(who.config[SemanticsActions.GetTextLayoutResult].action).invoke(found)
-            found
-        }
-        val style = layouts.single().layoutInput.style
+        val style = styleOf("Explore", "activity:a1")
 
         assertEquals(OrreryTokens.Font.Weight.bold, style.fontWeight)
         assertEquals(OrreryTokens.Ink.one, style.color)
+    }
+
+    @Test
+    fun aShellsCommandIsMachineTextAndAnAgentsWhatIsReadingText() {
+        setLines(
+            listOf(
+                task("a1", "Map the rail", now - 125, subagentType = "Explore"),
+                task("s1", "npm run dev", now - 30, type = "shell"),
+            ),
+        )
+
+        assertEquals(OrreryMono, styleOf("npm run dev", "activity:s1").fontFamily)
+        assertEquals(OrreryTokens.Type.small.fontFamily, styleOf("Map the rail", "activity:a1").fontFamily)
     }
 
     @Test
@@ -196,8 +230,10 @@ class ActivityLinesTest {
         composeRule.onNodeWithTag("activity-more").assertTextEquals("and 2 more running")
     }
 
+    // Re-specified for round 8 (I3): a line opens its running thing as the phone sheet, by its key, and "and N more
+    // running" opens the first of the rest the same way. Round 6 opened a bottom sheet of the task, or of every task.
     @Test
-    fun tappingALineOpensItsTaskAndTheMoreLineCallsOnMore() {
+    fun tappingALineOpensItsKeyAndTheMoreLineOpensTheFirstOfTheRest() {
         val tasks = listOf(
             task("r1", "one", now - 10),
             task("r2", "two", now - 500),
@@ -205,9 +241,8 @@ class ActivityLinesTest {
             task("r4", "four", now - 50),
             task("r5", "five", now - 100),
         )
-        val opened = mutableListOf<BackgroundTask>()
-        var more = 0
-        setLines(tasks, onOpen = { opened += it }, onMore = { more++ })
+        val opened = mutableListOf<String>()
+        setLines(tasks, onOpen = { opened += it })
 
         composeRule.onNodeWithTag("activity:r3")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
@@ -216,7 +251,107 @@ class ActivityLinesTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .performClick()
 
-        assertEquals(listOf(tasks[2]), opened)
-        assertEquals(1, more)
+        assertEquals(listOf("r3", "r4"), opened)
+    }
+
+    @Test
+    fun theOpenThingsLineIsLitAndDrawnEvenPastTheFirstThree() {
+        setLines(
+            listOf(
+                task("r1", "one", now - 10),
+                task("r2", "two", now - 500),
+                task("r3", "three", now - 300),
+                task("r4", "four", now - 50),
+                task("r5", "five", now - 100),
+            ),
+            open = "r1",
+        )
+
+        val selected = { tag: String -> composeRule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.Selected] }
+        assertEquals(true, selected("activity:r1"))
+        assertEquals(false, selected("activity:r2"))
+        composeRule.onNodeWithTag("activity-more").assertTextEquals("and 1 more running")
+    }
+
+    @Test
+    fun aDesignsStepsComeFirstThenAgentsThenShellsEachInStartOrder() {
+        val lines = activityOf(
+            listOf(
+                task("s1", "npm run dev", now - 900, type = "shell"),
+                task("a2", "second agent", now - 100),
+                task("p1", "discovery · the four drafts", now - 50, type = "step", design = "o/tide"),
+                task("a1", "first agent", now - 400),
+                task("p0", "How many tables change?", now - 60, type = "step", design = "o/tide"),
+            ),
+            emptyMap(),
+        )
+
+        assertEquals(listOf("p0", "p1", "a1", "a2", "s1"), lines.map { it.key })
+    }
+
+    @Test
+    fun aStepWithNoRecordIsTheSteelmanForAPassAndElseAScoutWithTheWorkingGlyph() {
+        setLines(
+            listOf(
+                task("p1", "discovery · the four drafts", now - 50, type = "step", design = "o/tide"),
+                task("p0", "How many tables change?", now - 60, type = "step", design = "o/tide"),
+            ),
+        )
+
+        assertEquals(listOf("steelman", "discovery · the four drafts", "0:50"), textsOf("activity:p1"))
+        assertEquals(listOf("scout", "How many tables change?", "1:00"), textsOf("activity:p0"))
+        assertEquals(listOf("working"), contentDescriptionsOf("activity:p1"))
+    }
+
+    @Test
+    fun aStepItsDesignsRecordHoldsGoesByItsKindsWordAndItsSubjectsFirstLine() {
+        val records = mapOf(
+            "o/tide" to record(
+                "o/tide",
+                DesignStepRow(step = "p0", kind = "reproduce", subject = "go test ./push\nthen more", status = "running"),
+            ),
+        )
+
+        setLines(listOf(task("p0", "go test ./push", now - 60, type = "step", design = "o/tide")), records)
+
+        assertEquals(listOf("reproduce", "go test ./push", "1:00"), textsOf("activity:p0"))
+    }
+
+    @Test
+    fun anAgentsRunningThingIsBriefedByTheAgentCallThatStartedIt() {
+        val line = activityOf(listOf(task("a1", "Map the rail", now - 125, toolUseId = "tu-1")), emptyMap()).single()
+        val call = ConversationItem(
+            kind = "tool",
+            time = 0L,
+            text = "",
+            tool = "Agent",
+            input = "Map every caller of the rail.",
+            id = "tu-1",
+            error = false,
+        )
+
+        val thing = runningThingOf(line, null, listOf(call))
+
+        assertEquals("running:a1", thing?.key)
+        assertEquals("Map every caller of the rail.", thing?.brief)
+        assertEquals("this conversation’s turn", thing?.starter)
+    }
+
+    @Test
+    fun aDesignsRunningStepIsBriefedByItsSubjectAndStartedByItsDesign() {
+        val step = DesignStepRow(step = "p0", kind = "research", subject = "How many tables?", created = now - 60, status = "running")
+
+        val thing = runningThingOf(null, "o/tide-alerts" to step, emptyList())
+
+        assertEquals("scout", thing?.who)
+        assertEquals("How many tables?", thing?.brief)
+        assertEquals("the design tide-alerts", thing?.starter)
+    }
+
+    @Test
+    fun aStepThatHasEndedWithNoLineIsNoRunningThing() {
+        val step = DesignStepRow(step = "p0", kind = "research", subject = "How many tables?", status = "done")
+
+        assertNull(runningThingOf(null, "o/tide" to step, emptyList()))
     }
 }

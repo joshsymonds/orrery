@@ -36,13 +36,14 @@ type Commands interface {
 	Answer(ctx context.Context, id, requestID, answer string) error
 	OwnerInterrupt(ctx context.Context, id string) ([]string, error)
 	Decline(ctx context.Context, id, requestID string) ([]string, error)
-	DeclinePane(ctx context.Context, pane, questionHash string) error
+	DeclinePane(ctx context.Context, host, pane, questionHash string) error
 	Stop(ctx context.Context, id string) error
 	Seen(ctx context.Context, id string) error
 	Resume(ctx context.Context, id string) error
 	Withdraw(ctx context.Context, id, promptID string) ([]string, error)
 	NotNow(ctx context.Context, req PutOffRequest) error
 	BringBack(ctx context.Context, req PutOffRequest) error
+	Rename(ctx context.Context, id, title string) error
 }
 
 // Listen returns a listener on the engine socket at socketPath. daemon.Listen creates the socket directory and
@@ -67,6 +68,8 @@ type ServeConfig struct {
 	Evidence  EvidenceCommands
 	Captures  CaptureCommands
 	Attacher  AttachCommands
+	Lister    CaptureListCommands
+	Leaver    LeaveCommands
 	Notices   NoticeSource
 	Crons     CronCommands
 	Changes   *ChangeFeed
@@ -150,9 +153,13 @@ func NewHandler(cfg ServeConfig) http.Handler {
 			epics: cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
 			placement: cfg.Placement, roots: cfg.Roots,
 		}, opts...)
-	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(&poolService{pools: cfg.Pools}, opts...)
+	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
+		&poolService{pools: cfg.Pools, callerHost: cfg.CallerHost}, opts...)
 	evidencePath, evidenceHandler := enginev1connect.NewEvidenceHandler(
-		&evidenceService{evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher}, opts...)
+		&evidenceService{
+			evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
+			lister: cfg.Lister, leaver: cfg.Leaver,
+		}, opts...)
 	noticesPath, noticesHandler := enginev1connect.NewNoticesHandler(&noticesService{notices: cfg.Notices}, opts...)
 	cronsPath, cronsHandler := enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...)
 	changesPath, changesHandler := NewChangesHandler(cfg.Changes, opts...)
@@ -194,8 +201,9 @@ func NewHandler(cfg ServeConfig) http.Handler {
 // A nil cfg.PaneSends refuses every PaneSends RPC as unavailable, a nil cfg.Accounts refuses every Accounts RPC as
 // unavailable, a nil cfg.Designs refuses every Designs RPC as unavailable, and a nil cfg.Stage answers every Stage RPC
 // as unimplemented. A nil cfg.Fleet refuses every Fleet RPC as unavailable. A nil cfg.Captures refuses CaptureEvidence
-// as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. The other fields keep Serve's nil
-// rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as cfg.CallerHost sets
+// as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A nil cfg.Lister refuses ListCaptures
+// as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The other fields keep Serve's nil rules,
+// and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as cfg.CallerHost sets
 // it, so no caller names another host.
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{
@@ -349,7 +357,7 @@ func (s *service) Interrupt(
 	return connect.NewResponse(&v1.InterruptResponse{Texts: texts}), nil
 }
 
-// Decline routes by kind. A pane is declined by its question_hash with no step check, since a step is never a pane, and
+// Decline routes by kind. A pane is declined by its question_hash on its host with no step check, since a step is never a pane, and
 // answers no texts. A headless call, or one with an empty kind, is refused on a step id and otherwise declined by its
 // request_id. Any other kind is an InvalidArgument.
 func (s *service) Decline(
@@ -361,7 +369,12 @@ func (s *service) Decline(
 	}
 	switch kind := req.Msg.GetKind(); kind {
 	case store.PutOffPane:
-		if err := s.commands.DeclinePane(ctx, req.Msg.GetId(), req.Msg.GetQuestionHash()); err != nil {
+		if err := s.commands.DeclinePane(
+			ctx,
+			req.Msg.GetHost(),
+			req.Msg.GetId(),
+			req.Msg.GetQuestionHash(),
+		); err != nil {
 			return nil, commandError(err)
 		}
 		return connect.NewResponse(&v1.DeclineResponse{}), nil
@@ -380,6 +393,24 @@ func (s *service) Decline(
 			fmt.Errorf("decline kind %q is neither %s nor %s", kind, store.PutOffHeadless, store.PutOffPane),
 		))
 	}
+}
+
+// Rename sets a headless session's title to the owner's words. A step is refused as Stop refuses it, and the title is
+// cleaned and stored by Commands.Rename.
+func (s *service) Rename(
+	ctx context.Context,
+	req *connect.Request[v1.RenameRequest],
+) (*connect.Response[v1.RenameResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := s.refuseStep(ctx, req.Msg.GetId()); err != nil {
+		return nil, err
+	}
+	if err := s.commands.Rename(ctx, req.Msg.GetId(), req.Msg.GetTitle()); err != nil {
+		return nil, commandError(err)
+	}
+	return connect.NewResponse(&v1.RenameResponse{}), nil
 }
 
 func (s *service) Stop(
@@ -450,6 +481,7 @@ func (s *service) NotNow(
 ) (*connect.Response[v1.NotNowResponse], error) {
 	put := PutOffRequest{
 		Kind:         req.Msg.GetKind(),
+		Host:         req.Msg.GetHost(),
 		ID:           req.Msg.GetId(),
 		RequestID:    req.Msg.GetRequestId(),
 		QuestionHash: req.Msg.GetQuestionHash(),
@@ -470,6 +502,7 @@ func (s *service) BringBack(
 ) (*connect.Response[v1.BringBackResponse], error) {
 	put := PutOffRequest{
 		Kind:         req.Msg.GetKind(),
+		Host:         req.Msg.GetHost(),
 		ID:           req.Msg.GetId(),
 		RequestID:    req.Msg.GetRequestId(),
 		QuestionHash: req.Msg.GetQuestionHash(),
@@ -504,7 +537,7 @@ func commandError(err error) error {
 		code = connect.CodeNotFound
 	case errors.Is(err, ErrBadDir), errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrBadModel),
 		errors.Is(err, ErrBadID), errors.Is(err, ErrBadAnswer), errors.Is(err, session.ErrUnverifiedAnswer),
-		errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost):
+		errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost), errors.Is(err, store.ErrBadTitle):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, ErrNotResumable), errors.Is(err, ErrUnknownPrompt), errors.Is(err, ErrQuestionNotOpen),
 		errors.Is(err, ErrPaneInMode):

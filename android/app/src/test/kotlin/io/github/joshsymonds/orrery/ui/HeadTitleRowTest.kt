@@ -5,9 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
@@ -46,6 +47,8 @@ class HeadTitleRowTest {
         note: String = "",
         title: String = "Tide table cache warm-up",
         host: String = "",
+        unreachable: Boolean = false,
+        work: List<WorkLink> = emptyList(),
     ) {
         composeRule.setContent {
             HeadTitleRow(
@@ -57,8 +60,10 @@ class HeadTitleRowTest {
                 onMore = { moreOpen = true },
                 moreOpen = moreOpen,
                 onDismissMore = { moreOpen = false },
-                onHideHeader = { hideCalls++ },
+                items = listOf(MenuEntry("Hide the header", "head-menu-hide") { hideCalls++ }),
                 host = host,
+                unreachable = unreachable,
+                work = work,
             )
         }
     }
@@ -72,22 +77,74 @@ class HeadTitleRowTest {
         composeRule.onAllNodesWithTag("host-label").assertCountEquals(0)
     }
 
+    // Round 8 (D7, audit 1 H7): the host is named once. While the head names it (the machine's band is not drawn) it is
+    // "on" and the host after the project, on the project line, where it was a label of its own after the project.
     @Test
-    fun theHostIsTheRowsLabelAfterTheDir() {
+    fun theHostIsNamedOnTheProjectLineAfterOn() {
         setRow(host = "halyard")
 
-        composeRule.onNodeWithTag("host-label").assertTextEquals("halyard")
-        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool")
+        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on halyard")
+        composeRule.onAllNodesWithTag("host-label", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithTag("host-unreachable", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
-    fun theRowDrawsBackDirTitleAndMoreAndNoState() {
+    fun anUnreachableHostKeepsItsMarkOnTheProjectLine() {
+        setRow(host = "halyard", unreachable = true)
+
+        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on halyard")
+        composeRule.onNode(hasTestTag("host-unreachable") and hasAnyAncestor(hasTestTag("head-title")))
+            .assertTextEquals("unreachable")
+    }
+
+    // Round 8 (D7, audit 1 H3 and H4): Back and More are raised icon buttons, where they were the bare "‹" and "⋯", so the
+    // row's words are the project and the title alone, and the two controls are named for the reader.
+    @Test
+    fun theRowDrawsTheDirAndTitleAndBackAndMoreAsNamedButtons() {
         setRow()
 
         val texts = composeRule.onAllNodes(hasAnyAncestor(hasTestTag("head-title")), useUnmergedTree = true)
             .fetchSemanticsNodes()
             .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
-        assertEquals(setOf("‹", "tidepool", "Tide table cache warm-up", "⋯"), texts.toSet())
+        assertEquals(setOf("tidepool", "Tide table cache warm-up"), texts.toSet())
+        listOf("head-back" to "Back", "head-more" to "More").forEach { (tag, name) ->
+            val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode().config
+            assertEquals(listOf(name), node[SemanticsProperties.ContentDescription])
+            assertEquals(Role.Button, node[SemanticsProperties.Role])
+        }
+    }
+
+    @Test
+    fun backAndMoreAreTouchSquares() {
+        setRow()
+
+        listOf("head-back", "head-more").forEach { tag ->
+            val bounds = composeRule.onNodeWithTag(tag).getBoundsInRoot()
+            assertEquals(OrreryTokens.Size.controlTouch, bounds.right - bounds.left)
+            assertEquals(OrreryTokens.Size.controlTouch, bounds.bottom - bounds.top)
+        }
+    }
+
+    // Round 8 (audit 1 H8, audit 3 G4): the work links follow the project after a middot in ink 4.
+    @Test
+    fun theWorkLinksFollowTheProjectAfterAMiddot() {
+        val link = WorkLink("epic:repo/tide", WorkKind.EPIC, "repo/tide", "tide", WorkFace.Epic(epicMarkOf(emptyList(), "")))
+        setRow(work = listOf(link))
+
+        composeRule.onNodeWithTag("head-work-sep").assertTextEquals("·")
+        val dir = composeRule.onNodeWithTag("head-dir").getBoundsInRoot()
+        val sep = composeRule.onNodeWithTag("head-work-sep").getBoundsInRoot()
+        val links = composeRule.onNodeWithTag("work-links").getBoundsInRoot()
+        assertTrue("the middot follows the project", sep.left >= dir.right)
+        assertTrue("the links follow the middot", links.left >= sep.right)
+        assertEquals(OrreryTokens.Ink.four, textColour("head-work-sep"))
+    }
+
+    @Test
+    fun noWorkLinksDrawNoMiddot() {
+        setRow()
+
+        composeRule.onAllNodesWithTag("head-work-sep").assertCountEquals(0)
     }
 
     @Test
@@ -115,8 +172,10 @@ class HeadTitleRowTest {
         assertTrue("the title is cut short at its second line", layout.isLineEllipsized(1))
     }
 
+    // Round 8 (audit 1 H8, components.css .touch .titlerow .heading .dirline): the project line is small type at regular
+    // weight in the place colour, where round 7 drew it in the inbox's project name style, body and bold.
     @Test
-    fun theRowDrawsNoOrreryIconOrCountAndOpensOnTheProjectNameInTheInboxsProjectNameStyle() {
+    fun theRowDrawsNoOrreryIconOrCountAndOpensOnTheProjectLineSmallRegularInThePlaceColour() {
         setRow()
 
         val inRow = hasAnyAncestor(hasTestTag("head-title"))
@@ -126,8 +185,8 @@ class HeadTitleRowTest {
             .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
         assertTrue("no count in the row: $texts", texts.none { text -> text.isNotEmpty() && text.all(Char::isDigit) })
         val dir = textLayout("head-dir").layoutInput.style
-        assertEquals(ProjectNameStyle.fontSize, dir.fontSize)
-        assertEquals(ProjectNameStyle.fontWeight, dir.fontWeight)
+        assertEquals(OrreryTokens.Type.small.fontSize, dir.fontSize)
+        assertEquals(OrreryTokens.Font.Weight.regular, dir.fontWeight)
         assertSpanColours("head-dir", listOf(OrreryTokens.Role.place))
     }
 
@@ -170,16 +229,17 @@ class HeadTitleRowTest {
     }
 
     @Test
-    fun moreOpensAMenuHoldingHideTheHeader() {
+    fun moreOpensAMenuHoldingFindThenItsItems() {
         setRow()
 
         composeRule.onAllNodesWithTag("head-menu-hide").assertCountEquals(0)
         composeRule.onNodeWithTag("head-more").performClick()
+        composeRule.onNodeWithTag("head-menu-find").assertTextEquals("Find")
         composeRule.onNodeWithTag("head-menu-hide").assertTextEquals("Hide the header")
     }
 
     @Test
-    fun hideTheHeaderCallsOnHideHeaderAndClosesTheMenu() {
+    fun anItemRunsAndClosesTheMenu() {
         setRow()
 
         composeRule.onNodeWithTag("head-more").performClick()
@@ -200,10 +260,10 @@ class HeadTitleRowTest {
 
     @Test
     fun aNonEmptyNoteDrawsUnderTheRow() {
-        setRow(note = "Could not archive this session: the server did not answer. Nothing changed.")
+        setRow(note = "Could not archive this conversation: the server did not answer. Nothing changed.")
 
         composeRule.onNodeWithTag("head-note")
-            .assertTextEquals("Could not archive this session: the server did not answer. Nothing changed.")
+            .assertTextEquals("Could not archive this conversation: the server did not answer. Nothing changed.")
         val row = composeRule.onNodeWithTag("head-title").fetchSemanticsNode().boundsInRoot
         val note = composeRule.onNodeWithTag("head-note").fetchSemanticsNode().boundsInRoot
         assertTrue("note must sit under the row: note=${note.top} row=${row.bottom}", note.top >= row.bottom)
@@ -223,6 +283,9 @@ class HeadTitleRowTest {
         checkNotNull(node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action).invoke(layouts)
         return layouts.single()
     }
+
+    // The colour a tagged text is laid out in.
+    private fun textColour(tag: String): Color = textLayout(tag).layoutInput.style.color
 
     // The colours a tagged text draws in, read from its annotated spans in the semantics tree.
     private fun assertSpanColours(tag: String, expected: List<Color>) {

@@ -111,6 +111,32 @@ test("two live epics and one folded: each live epic is asked for by id, the fold
   assert.equal(result.details.get(liveGamma.id)?.epic?.slug, "gamma");
 });
 
+test("an ended epic a design owns is asked for once, so its row can draw its count and mark, and an ended epic no design owns never is", async () => {
+  const calls: Call[] = [];
+  const owned = { ...foldedBeta, id: "repo-b/owned", slug: "owned" };
+  const archivedOwned = { ...foldedBeta, id: "repo-b/archived", slug: "archived", archived: true };
+  const design = {
+    id: "repo-b/design",
+    title: "A design",
+    contracts: [
+      { id: "repo-b/owned", title: "Owned", state: "accepted", position: "1", epic: owned.id, epicPhase: "released" },
+      { id: "repo-b/archived", title: "Archived", state: "accepted", position: "2", epic: archivedOwned.id, epicPhase: "released" },
+    ],
+  };
+  const list = ok({ epics: [liveAlpha, foldedBeta, owned, archivedOwned], designs: [design] });
+  const clients = clientsFor(fakeEpics(list, { [liveAlpha.id]: ok(detailOf(liveAlpha)), [owned.id]: ok(detailOf(owned)) }, calls));
+
+  const first = await loadEpics(clients, new Map(), changedOnly);
+  assert.deepEqual(idsOf(calls, getPath), [liveAlpha.id, owned.id].sort(), "the owned ended epic is asked for; the others are not");
+  assert.equal(first.details.get(owned.id)?.epic?.slug, "owned", "its detail is held");
+  assert.equal(first.details.has(foldedBeta.id), false, "an ended epic no design owns holds no detail");
+  assert.equal(first.details.has(archivedOwned.id), false, "an archived epic holds no detail");
+
+  calls.length = 0;
+  await loadEpics(clients, first.held, changedOnly);
+  assert.deepEqual(idsOf(calls, getPath), [], "an unchanged ended epic is not asked for again");
+});
+
 test("one Get fails: the other epic's detail is kept, the failed epic is left out, and the error stays empty", async () => {
   const calls: Call[] = [];
   const clients = clientsFor(

@@ -475,7 +475,10 @@ type DeclineRequest struct {
 	// The question's kind: "headless" or "pane". Empty means headless.
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The pane's Pane.question_hash. Empty for headless.
-	QuestionHash  string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
+	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
+	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// controller's own host.
+	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -534,6 +537,13 @@ func (x *DeclineRequest) GetKind() string {
 func (x *DeclineRequest) GetQuestionHash() string {
 	if x != nil {
 		return x.QuestionHash
+	}
+	return ""
+}
+
+func (x *DeclineRequest) GetHost() string {
+	if x != nil {
+		return x.Host
 	}
 	return ""
 }
@@ -949,7 +959,10 @@ type NotNowRequest struct {
 	// The pane's Pane.question_hash. Empty for headless.
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
-	Changed       int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// controller's own host.
+	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1019,6 +1032,13 @@ func (x *NotNowRequest) GetChanged() int64 {
 	return 0
 }
 
+func (x *NotNowRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
 // NotNowResponse acknowledges a not-now mark. It has no fields.
 type NotNowResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1068,7 +1088,10 @@ type BringBackRequest struct {
 	// The pane's Pane.question_hash. Empty for headless.
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
-	Changed       int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// controller's own host.
+	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1138,6 +1161,13 @@ func (x *BringBackRequest) GetChanged() int64 {
 	return 0
 }
 
+func (x *BringBackRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
 // BringBackResponse acknowledges a bring-back. It has no fields.
 type BringBackResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1175,6 +1205,98 @@ func (*BringBackResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{21}
 }
 
+// RenameRequest names the headless session to rename and its new title.
+type RenameRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The headless session's id, 32 lowercase hex digits.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The title the owner gave the session, in the owner's words.
+	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameRequest) Reset() {
+	*x = RenameRequest{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameRequest) ProtoMessage() {}
+
+func (x *RenameRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameRequest.ProtoReflect.Descriptor instead.
+func (*RenameRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *RenameRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RenameRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+// RenameResponse acknowledges a rename. It has no fields.
+type RenameResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameResponse) Reset() {
+	*x = RenameResponse{}
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameResponse) ProtoMessage() {}
+
+func (x *RenameResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameResponse.ProtoReflect.Descriptor instead.
+func (*RenameResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{23}
+}
+
 // PaneSendsRecordRequest names one text serve sent to a pane.
 type PaneSendsRecordRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1190,7 +1312,7 @@ type PaneSendsRecordRequest struct {
 
 func (x *PaneSendsRecordRequest) Reset() {
 	*x = PaneSendsRecordRequest{}
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1202,7 +1324,7 @@ func (x *PaneSendsRecordRequest) String() string {
 func (*PaneSendsRecordRequest) ProtoMessage() {}
 
 func (x *PaneSendsRecordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1215,7 +1337,7 @@ func (x *PaneSendsRecordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneSendsRecordRequest.ProtoReflect.Descriptor instead.
 func (*PaneSendsRecordRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{22}
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PaneSendsRecordRequest) GetPane() string {
@@ -1248,7 +1370,7 @@ type PaneSendsRecordResponse struct {
 
 func (x *PaneSendsRecordResponse) Reset() {
 	*x = PaneSendsRecordResponse{}
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1260,7 +1382,7 @@ func (x *PaneSendsRecordResponse) String() string {
 func (*PaneSendsRecordResponse) ProtoMessage() {}
 
 func (x *PaneSendsRecordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_engine_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_engine_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1273,7 +1395,7 @@ func (x *PaneSendsRecordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneSendsRecordResponse.ProtoReflect.Descriptor instead.
 func (*PaneSendsRecordResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{23}
+	return file_orrery_engine_v1_engine_proto_rawDescGZIP(), []int{25}
 }
 
 var File_orrery_engine_v1_engine_proto protoreflect.FileDescriptor
@@ -1306,13 +1428,14 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x10InterruptRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\")\n" +
 	"\x11InterruptResponse\x12\x14\n" +
-	"\x05texts\x18\x01 \x03(\tR\x05texts\"x\n" +
+	"\x05texts\x18\x01 \x03(\tR\x05texts\"\x8c\x01\n" +
 	"\x0eDeclineRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12#\n" +
-	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\"'\n" +
+	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\x12\x12\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\"'\n" +
 	"\x0fDeclineResponse\x12\x14\n" +
 	"\x05texts\x18\x01 \x03(\tR\x05texts\"\x1d\n" +
 	"\vStopRequest\x12\x0e\n" +
@@ -1328,28 +1451,34 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\"(\n" +
 	"\x10WithdrawResponse\x12\x14\n" +
-	"\x05texts\x18\x01 \x03(\tR\x05texts\"\x91\x01\n" +
+	"\x05texts\x18\x01 \x03(\tR\x05texts\"\xa5\x01\n" +
 	"\rNotNowRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x03 \x01(\tR\trequestId\x12#\n" +
 	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\x12\x18\n" +
-	"\achanged\x18\x05 \x01(\x03R\achanged\"\x10\n" +
-	"\x0eNotNowResponse\"\x94\x01\n" +
+	"\achanged\x18\x05 \x01(\x03R\achanged\x12\x12\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\"\x10\n" +
+	"\x0eNotNowResponse\"\xa8\x01\n" +
 	"\x10BringBackRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x03 \x01(\tR\trequestId\x12#\n" +
 	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\x12\x18\n" +
-	"\achanged\x18\x05 \x01(\x03R\achanged\"\x13\n" +
-	"\x11BringBackResponse\"X\n" +
+	"\achanged\x18\x05 \x01(\x03R\achanged\x12\x12\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\"\x13\n" +
+	"\x11BringBackResponse\"5\n" +
+	"\rRenameRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\"\x10\n" +
+	"\x0eRenameResponse\"X\n" +
 	"\x16PaneSendsRecordRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
 	"\x06client\x18\x03 \x01(\tR\x06client\"\x19\n" +
-	"\x17PaneSendsRecordResponse2\xda\x06\n" +
+	"\x17PaneSendsRecordResponse2\xa7\a\n" +
 	"\x06Engine\x12H\n" +
 	"\x05Start\x12\x1e.orrery.engine.v1.StartRequest\x1a\x1f.orrery.engine.v1.StartResponse\x12B\n" +
 	"\x03Say\x12\x1c.orrery.engine.v1.SayRequest\x1a\x1d.orrery.engine.v1.SayResponse\x12K\n" +
@@ -1361,7 +1490,8 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\x06Resume\x12\x1f.orrery.engine.v1.ResumeRequest\x1a .orrery.engine.v1.ResumeResponse\x12Q\n" +
 	"\bWithdraw\x12!.orrery.engine.v1.WithdrawRequest\x1a\".orrery.engine.v1.WithdrawResponse\x12K\n" +
 	"\x06NotNow\x12\x1f.orrery.engine.v1.NotNowRequest\x1a .orrery.engine.v1.NotNowResponse\x12T\n" +
-	"\tBringBack\x12\".orrery.engine.v1.BringBackRequest\x1a#.orrery.engine.v1.BringBackResponse2j\n" +
+	"\tBringBack\x12\".orrery.engine.v1.BringBackRequest\x1a#.orrery.engine.v1.BringBackResponse\x12K\n" +
+	"\x06Rename\x12\x1f.orrery.engine.v1.RenameRequest\x1a .orrery.engine.v1.RenameResponse2j\n" +
 	"\tPaneSends\x12]\n" +
 	"\x06Record\x12(.orrery.engine.v1.PaneSendsRecordRequest\x1a).orrery.engine.v1.PaneSendsRecordResponseB\xcb\x01\n" +
 	"\x14com.orrery.engine.v1B\vEngineProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
@@ -1378,7 +1508,7 @@ func file_orrery_engine_v1_engine_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_engine_proto_rawDescData
 }
 
-var file_orrery_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_orrery_engine_v1_engine_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_orrery_engine_v1_engine_proto_goTypes = []any{
 	(*StartRequest)(nil),            // 0: orrery.engine.v1.StartRequest
 	(*StartResponse)(nil),           // 1: orrery.engine.v1.StartResponse
@@ -1402,8 +1532,10 @@ var file_orrery_engine_v1_engine_proto_goTypes = []any{
 	(*NotNowResponse)(nil),          // 19: orrery.engine.v1.NotNowResponse
 	(*BringBackRequest)(nil),        // 20: orrery.engine.v1.BringBackRequest
 	(*BringBackResponse)(nil),       // 21: orrery.engine.v1.BringBackResponse
-	(*PaneSendsRecordRequest)(nil),  // 22: orrery.engine.v1.PaneSendsRecordRequest
-	(*PaneSendsRecordResponse)(nil), // 23: orrery.engine.v1.PaneSendsRecordResponse
+	(*RenameRequest)(nil),           // 22: orrery.engine.v1.RenameRequest
+	(*RenameResponse)(nil),          // 23: orrery.engine.v1.RenameResponse
+	(*PaneSendsRecordRequest)(nil),  // 24: orrery.engine.v1.PaneSendsRecordRequest
+	(*PaneSendsRecordResponse)(nil), // 25: orrery.engine.v1.PaneSendsRecordResponse
 }
 var file_orrery_engine_v1_engine_proto_depIdxs = []int32{
 	0,  // 0: orrery.engine.v1.Engine.Start:input_type -> orrery.engine.v1.StartRequest
@@ -1417,21 +1549,23 @@ var file_orrery_engine_v1_engine_proto_depIdxs = []int32{
 	16, // 8: orrery.engine.v1.Engine.Withdraw:input_type -> orrery.engine.v1.WithdrawRequest
 	18, // 9: orrery.engine.v1.Engine.NotNow:input_type -> orrery.engine.v1.NotNowRequest
 	20, // 10: orrery.engine.v1.Engine.BringBack:input_type -> orrery.engine.v1.BringBackRequest
-	22, // 11: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
-	1,  // 12: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
-	3,  // 13: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
-	5,  // 14: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
-	7,  // 15: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
-	9,  // 16: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
-	11, // 17: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
-	13, // 18: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
-	15, // 19: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
-	17, // 20: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
-	19, // 21: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
-	21, // 22: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
-	23, // 23: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
-	12, // [12:24] is the sub-list for method output_type
-	0,  // [0:12] is the sub-list for method input_type
+	22, // 11: orrery.engine.v1.Engine.Rename:input_type -> orrery.engine.v1.RenameRequest
+	24, // 12: orrery.engine.v1.PaneSends.Record:input_type -> orrery.engine.v1.PaneSendsRecordRequest
+	1,  // 13: orrery.engine.v1.Engine.Start:output_type -> orrery.engine.v1.StartResponse
+	3,  // 14: orrery.engine.v1.Engine.Say:output_type -> orrery.engine.v1.SayResponse
+	5,  // 15: orrery.engine.v1.Engine.Answer:output_type -> orrery.engine.v1.AnswerResponse
+	7,  // 16: orrery.engine.v1.Engine.Interrupt:output_type -> orrery.engine.v1.InterruptResponse
+	9,  // 17: orrery.engine.v1.Engine.Decline:output_type -> orrery.engine.v1.DeclineResponse
+	11, // 18: orrery.engine.v1.Engine.Stop:output_type -> orrery.engine.v1.StopResponse
+	13, // 19: orrery.engine.v1.Engine.Seen:output_type -> orrery.engine.v1.SeenResponse
+	15, // 20: orrery.engine.v1.Engine.Resume:output_type -> orrery.engine.v1.ResumeResponse
+	17, // 21: orrery.engine.v1.Engine.Withdraw:output_type -> orrery.engine.v1.WithdrawResponse
+	19, // 22: orrery.engine.v1.Engine.NotNow:output_type -> orrery.engine.v1.NotNowResponse
+	21, // 23: orrery.engine.v1.Engine.BringBack:output_type -> orrery.engine.v1.BringBackResponse
+	23, // 24: orrery.engine.v1.Engine.Rename:output_type -> orrery.engine.v1.RenameResponse
+	25, // 25: orrery.engine.v1.PaneSends.Record:output_type -> orrery.engine.v1.PaneSendsRecordResponse
+	13, // [13:26] is the sub-list for method output_type
+	0,  // [0:13] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
 	0,  // [0:0] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name
@@ -1448,7 +1582,7 @@ func file_orrery_engine_v1_engine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_engine_proto_rawDesc), len(file_orrery_engine_v1_engine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

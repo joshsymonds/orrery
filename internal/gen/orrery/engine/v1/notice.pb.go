@@ -21,8 +21,9 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
-// pane and only with pane.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
+// design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
+// and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
 type NoticeKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The tmux pane id, % followed by digits.
@@ -31,12 +32,23 @@ type NoticeKey struct {
 	Session string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	// The epic's id.
 	Epic string `protobuf:"bytes,3,opt,name=epic,proto3" json:"epic,omitempty"`
-	// The usage limit, its kind and reset as kind@unix-seconds.
-	Limit string `protobuf:"bytes,4,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The alert's name.
 	Alert string `protobuf:"bytes,5,opt,name=alert,proto3" json:"alert,omitempty"`
 	// The orrery name of the pane's host. It is set with pane and only with pane.
-	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	// The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+	// names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+	// host.
+	Design string `protobuf:"bytes,7,opt,name=design,proto3" json:"design,omitempty"`
+	// The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+	DesignEpic string `protobuf:"bytes,8,opt,name=design_epic,json=designEpic,proto3" json:"design_epic,omitempty"`
+	// The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+	// part.
+	DesignContract string `protobuf:"bytes,9,opt,name=design_contract,json=designContract,proto3" json:"design_contract,omitempty"`
+	// The question's id, Q<n>, for a notice about a question of the design. Set with design and no other design part.
+	DesignQuestion string `protobuf:"bytes,10,opt,name=design_question,json=designQuestion,proto3" json:"design_question,omitempty"`
+	// The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+	DesignStep    string `protobuf:"bytes,11,opt,name=design_step,json=designStep,proto3" json:"design_step,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -92,13 +104,6 @@ func (x *NoticeKey) GetEpic() string {
 	return ""
 }
 
-func (x *NoticeKey) GetLimit() string {
-	if x != nil {
-		return x.Limit
-	}
-	return ""
-}
-
 func (x *NoticeKey) GetAlert() string {
 	if x != nil {
 		return x.Alert
@@ -109,6 +114,41 @@ func (x *NoticeKey) GetAlert() string {
 func (x *NoticeKey) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *NoticeKey) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *NoticeKey) GetDesignEpic() string {
+	if x != nil {
+		return x.DesignEpic
+	}
+	return ""
+}
+
+func (x *NoticeKey) GetDesignContract() string {
+	if x != nil {
+		return x.DesignContract
+	}
+	return ""
+}
+
+func (x *NoticeKey) GetDesignQuestion() string {
+	if x != nil {
+		return x.DesignQuestion
+	}
+	return ""
+}
+
+func (x *NoticeKey) GetDesignStep() string {
+	if x != nil {
+		return x.DesignStep
 	}
 	return ""
 }
@@ -180,7 +220,10 @@ type InAppNotice struct {
 	// The notice's body.
 	Body string `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
 	// The block of the epic's page the notice opens on; unset opens the epic view.
-	Block         *NoticeBlock `protobuf:"bytes,5,opt,name=block,proto3" json:"block,omitempty"`
+	Block *NoticeBlock `protobuf:"bytes,5,opt,name=block,proto3" json:"block,omitempty"`
+	// The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+	// contract's contract_propose call. It is 0 when none.
+	Message       int64 `protobuf:"varint,6,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -248,6 +291,13 @@ func (x *InAppNotice) GetBlock() *NoticeBlock {
 		return x.Block
 	}
 	return nil
+}
+
+func (x *InAppNotice) GetMessage() int64 {
+	if x != nil {
+		return x.Message
+	}
+	return 0
 }
 
 // NoticesWatchRequest opens the in-app notice stream. It has no fields.
@@ -472,7 +522,10 @@ type ListedNotice struct {
 	// When the router delivered the notice, in unix seconds.
 	Time int64 `protobuf:"varint,6,opt,name=time,proto3" json:"time,omitempty"`
 	// Whether the owner has read the notice.
-	Read          bool `protobuf:"varint,7,opt,name=read,proto3" json:"read,omitempty"`
+	Read bool `protobuf:"varint,7,opt,name=read,proto3" json:"read,omitempty"`
+	// The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+	// contract's contract_propose call. It is 0 when none.
+	Message       int64 `protobuf:"varint,8,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -554,6 +607,13 @@ func (x *ListedNotice) GetRead() bool {
 		return x.Read
 	}
 	return false
+}
+
+func (x *ListedNotice) GetMessage() int64 {
+	if x != nil {
+		return x.Message
+	}
+	return 0
 }
 
 // NoticesListRequest asks for the notice history. It has no fields.
@@ -717,23 +777,31 @@ var File_orrery_engine_v1_notice_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/notice.proto\x12\x10orrery.engine.v1\"\x8d\x01\n" +
+	"\x1dorrery/engine/v1/notice.proto\x12\x10orrery.engine.v1\"\xb0\x02\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x12\n" +
 	"\x04epic\x18\x03 \x01(\tR\x04epic\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\tR\x05limit\x12\x14\n" +
 	"\x05alert\x18\x05 \x01(\tR\x05alert\x12\x12\n" +
-	"\x04host\x18\x06 \x01(\tR\x04host\"3\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\x12\x16\n" +
+	"\x06design\x18\a \x01(\tR\x06design\x12\x1f\n" +
+	"\vdesign_epic\x18\b \x01(\tR\n" +
+	"designEpic\x12'\n" +
+	"\x0fdesign_contract\x18\t \x01(\tR\x0edesignContract\x12'\n" +
+	"\x0fdesign_question\x18\n" +
+	" \x01(\tR\x0edesignQuestion\x12\x1f\n" +
+	"\vdesign_step\x18\v \x01(\tR\n" +
+	"designStepJ\x04\b\x04\x10\x05R\x05limit\"3\n" +
 	"\vNoticeBlock\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
-	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xb1\x01\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xcb\x01\n" +
 	"\vInAppNotice\x12-\n" +
 	"\x03key\x18\x01 \x01(\v2\x1b.orrery.engine.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x04 \x01(\tR\x04body\x123\n" +
-	"\x05block\x18\x05 \x01(\v2\x1d.orrery.engine.v1.NoticeBlockR\x05block\"\x15\n" +
+	"\x05block\x18\x05 \x01(\v2\x1d.orrery.engine.v1.NoticeBlockR\x05block\x12\x18\n" +
+	"\amessage\x18\x06 \x01(\x03R\amessage\"\x15\n" +
 	"\x13NoticesWatchRequest\"\x8c\x01\n" +
 	"\x14NoticesWatchResponse\x125\n" +
 	"\x05shown\x18\x01 \x01(\v2\x1d.orrery.engine.v1.InAppNoticeH\x00R\x05shown\x123\n" +
@@ -741,7 +809,7 @@ const file_orrery_engine_v1_notice_proto_rawDesc = "" +
 	"\x06change\"C\n" +
 	"\x12NoticesSeenRequest\x12-\n" +
 	"\x03key\x18\x01 \x01(\v2\x1b.orrery.engine.v1.NoticeKeyR\x03key\"\x15\n" +
-	"\x13NoticesSeenResponse\"\xda\x01\n" +
+	"\x13NoticesSeenResponse\"\xf4\x01\n" +
 	"\fListedNotice\x12-\n" +
 	"\x03key\x18\x01 \x01(\v2\x1b.orrery.engine.v1.NoticeKeyR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
@@ -749,7 +817,8 @@ const file_orrery_engine_v1_notice_proto_rawDesc = "" +
 	"\x04body\x18\x04 \x01(\tR\x04body\x123\n" +
 	"\x05block\x18\x05 \x01(\v2\x1d.orrery.engine.v1.NoticeBlockR\x05block\x12\x12\n" +
 	"\x04time\x18\x06 \x01(\x03R\x04time\x12\x12\n" +
-	"\x04read\x18\a \x01(\bR\x04read\"\x14\n" +
+	"\x04read\x18\a \x01(\bR\x04read\x12\x18\n" +
+	"\amessage\x18\b \x01(\x03R\amessage\"\x14\n" +
 	"\x12NoticesListRequest\"O\n" +
 	"\x13NoticesListResponse\x128\n" +
 	"\anotices\x18\x01 \x03(\v2\x1e.orrery.engine.v1.ListedNoticeR\anotices\"\x17\n" +

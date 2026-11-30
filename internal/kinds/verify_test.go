@@ -346,7 +346,7 @@ func TestIntegrateSkippedGates(t *testing.T) {
 			Rows{Epic: epic, Checks: []store.NodeCheck{failedCheck("done 2")}},
 			Action{
 				Kind: ActTriage, IDs: []string{workID("triage done 2"), workID("done 2")},
-				Items: []string{TriageStart, "just lint", TriageEnvironment, TriageFlake},
+				Items: []string{TriageStart, "just lint"},
 			}},
 		{
 			"a gate that ran and failed fails the batch with the choice",
@@ -453,7 +453,7 @@ func TestIntegrateRoundVerification(t *testing.T) {
 				Triages: []store.GateTriage{changeTriaged(roundWork("done 1"))},
 			},
 			Action{
-				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1"}, Tasks: []int64{2},
+				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1", "gate just check exit 2"}, Tasks: []int64{2},
 				Output: "Done gate just check failed on commit m1: it exited 2.\n" + changeNote + "\n" +
 					"verification ran Done gate just check: code changed\nverification skipped Done gate just lint: x",
 			}},

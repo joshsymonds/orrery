@@ -52,15 +52,6 @@ class OrreryClientNoticesTest {
                     )
                     .addNotices(
                         ListedNotice.newBuilder()
-                            .setKey(NoticeKey.newBuilder().setLimit("five_hour@1700000000"))
-                            .setState("limited")
-                            .setTitle("Limit reached")
-                            .setBody("Resets soon")
-                            .setTime(100L)
-                            .setRead(true),
-                    )
-                    .addNotices(
-                        ListedNotice.newBuilder()
                             .setKey(NoticeKey.newBuilder().setAlert("disk"))
                             .setState("alerted")
                             .setTitle("Disk alert")
@@ -79,7 +70,6 @@ class OrreryClientNoticesTest {
                         pane = "%7",
                         session = "",
                         epic = "",
-                        limit = "",
                         alert = "",
                         state = "waiting",
                         title = "Pane waiting",
@@ -93,7 +83,6 @@ class OrreryClientNoticesTest {
                         pane = "",
                         session = "example-session-1",
                         epic = "",
-                        limit = "",
                         alert = "",
                         state = "done",
                         title = "Session done",
@@ -107,7 +96,6 @@ class OrreryClientNoticesTest {
                         pane = "",
                         session = "",
                         epic = "example-epic",
-                        limit = "",
                         alert = "",
                         state = "waiting",
                         title = "Release step",
@@ -121,21 +109,6 @@ class OrreryClientNoticesTest {
                         pane = "",
                         session = "",
                         epic = "",
-                        limit = "five_hour@1700000000",
-                        alert = "",
-                        state = "limited",
-                        title = "Limit reached",
-                        body = "Resets soon",
-                        blockKind = "",
-                        blockRef = "",
-                        time = 100L,
-                        read = true,
-                    ),
-                    NoticeRow(
-                        pane = "",
-                        session = "",
-                        epic = "",
-                        limit = "",
                         alert = "disk",
                         state = "alerted",
                         title = "Disk alert",
@@ -162,7 +135,6 @@ class OrreryClientNoticesTest {
                 pane = "",
                 session = "",
                 epic = "example-epic",
-                limit = "",
                 alert = "",
                 state = "waiting",
                 title = "Release step",
@@ -259,6 +231,83 @@ class OrreryClientNoticesTest {
         }
     }
 
+    // Round 8 (audit 1 N5): a design's notice carries the design and the one part of it the notice is about, and the seq of
+    // the message in the design's conversation that asks.
+    @Test
+    fun aDesignNoticeCarriesItsDesignItsPartAndTheMessageThatAsks() {
+        FakeOrreryServer().use { server ->
+            server.respond(
+                NOTICES_LIST,
+                NoticesListResponse.newBuilder()
+                    .addNotices(
+                        ListedNotice.newBuilder()
+                            .setKey(NoticeKey.newBuilder().setDesign(DESIGN).setDesignQuestion("Q3"))
+                            .setState("waiting")
+                            .setTitle("Synthetic design · Q3")
+                            .setBody("Who should hear about a change?")
+                            .setBlock(NoticeBlock.newBuilder().setKind("question").setRef("Q3"))
+                            .setTime(400L)
+                            .setRead(false)
+                            .setMessage(42L),
+                    )
+                    .addNotices(
+                        ListedNotice.newBuilder()
+                            .setKey(NoticeKey.newBuilder().setDesign(DESIGN).setDesignEpic("example-repo/example-epic"))
+                            .setState("done")
+                            .setTitle("Synthetic contract")
+                            .setTime(300L)
+                            .setRead(true),
+                    )
+                    .build(),
+            )
+
+            val (question, released) = OrreryClient(server.baseUrl).notices()
+
+            assertEquals(DESIGN, question.design)
+            assertEquals("Q3", question.designQuestion)
+            assertEquals(listOf("", "", ""), listOf(question.designEpic, question.designContract, question.designStep))
+            assertEquals(42L, question.message)
+            assertEquals(listOf("", "", "", ""), listOf(question.pane, question.session, question.epic, question.alert))
+            assertEquals(DESIGN, released.design)
+            assertEquals("example-repo/example-epic", released.designEpic)
+            assertEquals("", released.epic)
+            assertEquals(0L, released.message)
+        }
+    }
+
+    @Test
+    fun aDesignNoticeRowSeenPostsTheDesignAndItsPart() {
+        FakeOrreryServer().use { server ->
+            server.respond(NOTICES_SEEN, NoticesSeenResponse.getDefaultInstance())
+            val row = NoticeRow(
+                pane = "",
+                session = "",
+                epic = "",
+                alert = "",
+                state = "waiting",
+                title = "Synthetic design · steelman",
+                body = "",
+                blockKind = "",
+                blockRef = "",
+                time = 200L,
+                read = false,
+                design = DESIGN,
+                designStep = "example-step",
+            )
+
+            OrreryClient(server.baseUrl).noticeRowSeen(row)
+
+            val request = server.requests.single()
+            assertNoticesRequest(NOTICES_SEEN, request)
+            assertEquals(
+                NoticesSeenRequest.newBuilder()
+                    .setKey(NoticeKey.newBuilder().setDesign(DESIGN).setDesignStep("example-step"))
+                    .build(),
+                NoticesSeenRequest.parseFrom(request.body),
+            )
+        }
+    }
+
     private fun assertNoticesRequest(procedure: String, request: RecordedRequest) {
         assertEquals("POST", request.method)
         assertEquals(procedure, request.rawPath)
@@ -270,5 +319,6 @@ class OrreryClientNoticesTest {
         const val NOTICES_LIST = "/orrery.v1.Notices/List"
         const val NOTICES_SEEN = "/orrery.v1.Notices/Seen"
         const val NOTICES_READ_ALL = "/orrery.v1.Notices/ReadAll"
+        const val DESIGN = "example-repo/example-design"
     }
 }

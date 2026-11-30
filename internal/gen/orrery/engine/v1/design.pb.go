@@ -29,7 +29,11 @@ type CreateDesignRequest struct {
 	// The design's title.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// The orrery name of the host the design's steps run on. Empty takes hosts.toml's default host, else the controller.
-	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	// The design's idea: what was asked, as the Director wrote it. Empty for a design of one.
+	Idea string `protobuf:"bytes,4,opt,name=idea,proto3" json:"idea,omitempty"`
+	// The unix seconds of the owner's messages the idea came from.
+	Messages      []int64 `protobuf:"varint,5,rep,packed,name=messages,proto3" json:"messages,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -83,6 +87,20 @@ func (x *CreateDesignRequest) GetHost() string {
 		return x.Host
 	}
 	return ""
+}
+
+func (x *CreateDesignRequest) GetIdea() string {
+	if x != nil {
+		return x.Idea
+	}
+	return ""
+}
+
+func (x *CreateDesignRequest) GetMessages() []int64 {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
 }
 
 // CreateDesignResponse carries the design stored by CreateDesign.
@@ -315,7 +333,9 @@ type OrderDesignRequest struct {
 	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
 	// The contracts the contract starts after, all of the same design. They replace its earlier ones, and empty names
 	// none.
-	After         []string `protobuf:"bytes,3,rep,name=after,proto3" json:"after,omitempty"`
+	After []string `protobuf:"bytes,3,rep,name=after,proto3" json:"after,omitempty"`
+	// Why the contract starts after the contracts in after. Empty gives none.
+	Reason        string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -371,6 +391,13 @@ func (x *OrderDesignRequest) GetAfter() []string {
 	return nil
 }
 
+func (x *OrderDesignRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 // OrderDesignResponse carries the design OrderDesign returns.
 type OrderDesignResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -417,6 +444,116 @@ func (x *OrderDesignResponse) GetDesign() *StoredDesign {
 	return nil
 }
 
+// SetDesignIdeaRequest asks for the idea of a design to be stored, replacing any idea it held.
+type SetDesignIdeaRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The design the idea belongs to.
+	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	// The design's idea: what was asked, as the Director wrote it.
+	Idea string `protobuf:"bytes,2,opt,name=idea,proto3" json:"idea,omitempty"`
+	// The unix seconds of the owner's messages the idea came from.
+	Messages      []int64 `protobuf:"varint,3,rep,packed,name=messages,proto3" json:"messages,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDesignIdeaRequest) Reset() {
+	*x = SetDesignIdeaRequest{}
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDesignIdeaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDesignIdeaRequest) ProtoMessage() {}
+
+func (x *SetDesignIdeaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDesignIdeaRequest.ProtoReflect.Descriptor instead.
+func (*SetDesignIdeaRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_design_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SetDesignIdeaRequest) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *SetDesignIdeaRequest) GetIdea() string {
+	if x != nil {
+		return x.Idea
+	}
+	return ""
+}
+
+func (x *SetDesignIdeaRequest) GetMessages() []int64 {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+// SetDesignIdeaResponse carries the design SetDesignIdea returns.
+type SetDesignIdeaResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The stored design.
+	Design        *StoredDesign `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDesignIdeaResponse) Reset() {
+	*x = SetDesignIdeaResponse{}
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDesignIdeaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDesignIdeaResponse) ProtoMessage() {}
+
+func (x *SetDesignIdeaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDesignIdeaResponse.ProtoReflect.Descriptor instead.
+func (*SetDesignIdeaResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_design_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SetDesignIdeaResponse) GetDesign() *StoredDesign {
+	if x != nil {
+		return x.Design
+	}
+	return nil
+}
+
 // StoredDesign is a design as stored: its contracts and the order they start in.
 type StoredDesign struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -442,7 +579,7 @@ type StoredDesign struct {
 
 func (x *StoredDesign) Reset() {
 	*x = StoredDesign{}
-	mi := &file_orrery_engine_v1_design_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -454,7 +591,7 @@ func (x *StoredDesign) String() string {
 func (*StoredDesign) ProtoMessage() {}
 
 func (x *StoredDesign) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_design_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,7 +604,7 @@ func (x *StoredDesign) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredDesign.ProtoReflect.Descriptor instead.
 func (*StoredDesign) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_design_proto_rawDescGZIP(), []int{8}
+	return file_orrery_engine_v1_design_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *StoredDesign) GetId() string {
@@ -526,6 +663,61 @@ func (x *StoredDesign) GetHost() string {
 	return ""
 }
 
+// StoredDesignEdge is one contract a contract starts after, with the reason it starts after it.
+type StoredDesignEdge struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the contract the contract starts after.
+	After string `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
+	// Why the contract starts after it. Empty when none is given.
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StoredDesignEdge) Reset() {
+	*x = StoredDesignEdge{}
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StoredDesignEdge) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StoredDesignEdge) ProtoMessage() {}
+
+func (x *StoredDesignEdge) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StoredDesignEdge.ProtoReflect.Descriptor instead.
+func (*StoredDesignEdge) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_design_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *StoredDesignEdge) GetAfter() string {
+	if x != nil {
+		return x.After
+	}
+	return ""
+}
+
+func (x *StoredDesignEdge) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 // StoredDesignContract is a contract as its design holds it: its place in the start order and the contracts it starts
 // after.
 type StoredDesignContract struct {
@@ -545,14 +737,17 @@ type StoredDesignContract struct {
 	// The id of the epic made from the contract, or empty when none has been made.
 	Epic string `protobuf:"bytes,7,opt,name=epic,proto3" json:"epic,omitempty"`
 	// The phase of that epic, or empty when none has been made.
-	EpicPhase     string `protobuf:"bytes,8,opt,name=epic_phase,json=epicPhase,proto3" json:"epic_phase,omitempty"`
+	EpicPhase string `protobuf:"bytes,8,opt,name=epic_phase,json=epicPhase,proto3" json:"epic_phase,omitempty"`
+	// The edges this contract starts after, in the order after lists them, each with its reason. Empty when ordered with
+	// none.
+	StartsAfter   []*StoredDesignEdge `protobuf:"bytes,9,rep,name=starts_after,json=startsAfter,proto3" json:"starts_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StoredDesignContract) Reset() {
 	*x = StoredDesignContract{}
-	mi := &file_orrery_engine_v1_design_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +759,7 @@ func (x *StoredDesignContract) String() string {
 func (*StoredDesignContract) ProtoMessage() {}
 
 func (x *StoredDesignContract) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_design_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_design_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +772,7 @@ func (x *StoredDesignContract) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredDesignContract.ProtoReflect.Descriptor instead.
 func (*StoredDesignContract) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_design_proto_rawDescGZIP(), []int{9}
+	return file_orrery_engine_v1_design_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StoredDesignContract) GetId() string {
@@ -636,15 +831,24 @@ func (x *StoredDesignContract) GetEpicPhase() string {
 	return ""
 }
 
+func (x *StoredDesignContract) GetStartsAfter() []*StoredDesignEdge {
+	if x != nil {
+		return x.StartsAfter
+	}
+	return nil
+}
+
 var File_orrery_engine_v1_design_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_design_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/design.proto\x12\x10orrery.engine.v1\"O\n" +
+	"\x1dorrery/engine/v1/design.proto\x12\x10orrery.engine.v1\"\x7f\n" +
 	"\x13CreateDesignRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04host\"N\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12\x12\n" +
+	"\x04idea\x18\x04 \x01(\tR\x04idea\x12\x1a\n" +
+	"\bmessages\x18\x05 \x03(\x03R\bmessages\"N\n" +
 	"\x14CreateDesignResponse\x126\n" +
 	"\x06design\x18\x01 \x01(\v2\x1e.orrery.engine.v1.StoredDesignR\x06design\"\"\n" +
 	"\x10GetDesignRequest\x12\x0e\n" +
@@ -653,12 +857,19 @@ const file_orrery_engine_v1_design_proto_rawDesc = "" +
 	"\x06design\x18\x01 \x01(\v2\x1e.orrery.engine.v1.StoredDesignR\x06design\"\x14\n" +
 	"\x12ListDesignsRequest\"O\n" +
 	"\x13ListDesignsResponse\x128\n" +
-	"\adesigns\x18\x01 \x03(\v2\x1e.orrery.engine.v1.StoredDesignR\adesigns\"^\n" +
+	"\adesigns\x18\x01 \x03(\v2\x1e.orrery.engine.v1.StoredDesignR\adesigns\"v\n" +
 	"\x12OrderDesignRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x14\n" +
-	"\x05after\x18\x03 \x03(\tR\x05after\"M\n" +
+	"\x05after\x18\x03 \x03(\tR\x05after\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"M\n" +
 	"\x13OrderDesignResponse\x126\n" +
+	"\x06design\x18\x01 \x01(\v2\x1e.orrery.engine.v1.StoredDesignR\x06design\"^\n" +
+	"\x14SetDesignIdeaRequest\x12\x16\n" +
+	"\x06design\x18\x01 \x01(\tR\x06design\x12\x12\n" +
+	"\x04idea\x18\x02 \x01(\tR\x04idea\x12\x1a\n" +
+	"\bmessages\x18\x03 \x03(\x03R\bmessages\"O\n" +
+	"\x15SetDesignIdeaResponse\x126\n" +
 	"\x06design\x18\x01 \x01(\v2\x1e.orrery.engine.v1.StoredDesignR\x06design\"\xf9\x01\n" +
 	"\fStoredDesign\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -668,7 +879,10 @@ const file_orrery_engine_v1_design_proto_rawDesc = "" +
 	"\x06of_one\x18\x05 \x01(\bR\x05ofOne\x12\x14\n" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x12D\n" +
 	"\tcontracts\x18\a \x03(\v2&.orrery.engine.v1.StoredDesignContractR\tcontracts\x12\x12\n" +
-	"\x04host\x18\b \x01(\tR\x04host\"\xd7\x01\n" +
+	"\x04host\x18\b \x01(\tR\x04host\"@\n" +
+	"\x10StoredDesignEdge\x12\x14\n" +
+	"\x05after\x18\x01 \x01(\tR\x05after\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x9e\x02\n" +
 	"\x14StoredDesignContract\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1e\n" +
@@ -680,12 +894,14 @@ const file_orrery_engine_v1_design_proto_rawDesc = "" +
 	"\x05after\x18\x06 \x03(\tR\x05after\x12\x12\n" +
 	"\x04epic\x18\a \x01(\tR\x04epic\x12\x1d\n" +
 	"\n" +
-	"epic_phase\x18\b \x01(\tR\tepicPhase2\xf6\x02\n" +
+	"epic_phase\x18\b \x01(\tR\tepicPhase\x12E\n" +
+	"\fstarts_after\x18\t \x03(\v2\".orrery.engine.v1.StoredDesignEdgeR\vstartsAfter2\xd8\x03\n" +
 	"\aDesigns\x12]\n" +
 	"\fCreateDesign\x12%.orrery.engine.v1.CreateDesignRequest\x1a&.orrery.engine.v1.CreateDesignResponse\x12T\n" +
 	"\tGetDesign\x12\".orrery.engine.v1.GetDesignRequest\x1a#.orrery.engine.v1.GetDesignResponse\x12Z\n" +
 	"\vListDesigns\x12$.orrery.engine.v1.ListDesignsRequest\x1a%.orrery.engine.v1.ListDesignsResponse\x12Z\n" +
-	"\vOrderDesign\x12$.orrery.engine.v1.OrderDesignRequest\x1a%.orrery.engine.v1.OrderDesignResponseB\xcb\x01\n" +
+	"\vOrderDesign\x12$.orrery.engine.v1.OrderDesignRequest\x1a%.orrery.engine.v1.OrderDesignResponse\x12`\n" +
+	"\rSetDesignIdea\x12&.orrery.engine.v1.SetDesignIdeaRequest\x1a'.orrery.engine.v1.SetDesignIdeaResponseB\xcb\x01\n" +
 	"\x14com.orrery.engine.v1B\vDesignProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
@@ -700,38 +916,45 @@ func file_orrery_engine_v1_design_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_design_proto_rawDescData
 }
 
-var file_orrery_engine_v1_design_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_orrery_engine_v1_design_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_orrery_engine_v1_design_proto_goTypes = []any{
-	(*CreateDesignRequest)(nil),  // 0: orrery.engine.v1.CreateDesignRequest
-	(*CreateDesignResponse)(nil), // 1: orrery.engine.v1.CreateDesignResponse
-	(*GetDesignRequest)(nil),     // 2: orrery.engine.v1.GetDesignRequest
-	(*GetDesignResponse)(nil),    // 3: orrery.engine.v1.GetDesignResponse
-	(*ListDesignsRequest)(nil),   // 4: orrery.engine.v1.ListDesignsRequest
-	(*ListDesignsResponse)(nil),  // 5: orrery.engine.v1.ListDesignsResponse
-	(*OrderDesignRequest)(nil),   // 6: orrery.engine.v1.OrderDesignRequest
-	(*OrderDesignResponse)(nil),  // 7: orrery.engine.v1.OrderDesignResponse
-	(*StoredDesign)(nil),         // 8: orrery.engine.v1.StoredDesign
-	(*StoredDesignContract)(nil), // 9: orrery.engine.v1.StoredDesignContract
+	(*CreateDesignRequest)(nil),   // 0: orrery.engine.v1.CreateDesignRequest
+	(*CreateDesignResponse)(nil),  // 1: orrery.engine.v1.CreateDesignResponse
+	(*GetDesignRequest)(nil),      // 2: orrery.engine.v1.GetDesignRequest
+	(*GetDesignResponse)(nil),     // 3: orrery.engine.v1.GetDesignResponse
+	(*ListDesignsRequest)(nil),    // 4: orrery.engine.v1.ListDesignsRequest
+	(*ListDesignsResponse)(nil),   // 5: orrery.engine.v1.ListDesignsResponse
+	(*OrderDesignRequest)(nil),    // 6: orrery.engine.v1.OrderDesignRequest
+	(*OrderDesignResponse)(nil),   // 7: orrery.engine.v1.OrderDesignResponse
+	(*SetDesignIdeaRequest)(nil),  // 8: orrery.engine.v1.SetDesignIdeaRequest
+	(*SetDesignIdeaResponse)(nil), // 9: orrery.engine.v1.SetDesignIdeaResponse
+	(*StoredDesign)(nil),          // 10: orrery.engine.v1.StoredDesign
+	(*StoredDesignEdge)(nil),      // 11: orrery.engine.v1.StoredDesignEdge
+	(*StoredDesignContract)(nil),  // 12: orrery.engine.v1.StoredDesignContract
 }
 var file_orrery_engine_v1_design_proto_depIdxs = []int32{
-	8, // 0: orrery.engine.v1.CreateDesignResponse.design:type_name -> orrery.engine.v1.StoredDesign
-	8, // 1: orrery.engine.v1.GetDesignResponse.design:type_name -> orrery.engine.v1.StoredDesign
-	8, // 2: orrery.engine.v1.ListDesignsResponse.designs:type_name -> orrery.engine.v1.StoredDesign
-	8, // 3: orrery.engine.v1.OrderDesignResponse.design:type_name -> orrery.engine.v1.StoredDesign
-	9, // 4: orrery.engine.v1.StoredDesign.contracts:type_name -> orrery.engine.v1.StoredDesignContract
-	0, // 5: orrery.engine.v1.Designs.CreateDesign:input_type -> orrery.engine.v1.CreateDesignRequest
-	2, // 6: orrery.engine.v1.Designs.GetDesign:input_type -> orrery.engine.v1.GetDesignRequest
-	4, // 7: orrery.engine.v1.Designs.ListDesigns:input_type -> orrery.engine.v1.ListDesignsRequest
-	6, // 8: orrery.engine.v1.Designs.OrderDesign:input_type -> orrery.engine.v1.OrderDesignRequest
-	1, // 9: orrery.engine.v1.Designs.CreateDesign:output_type -> orrery.engine.v1.CreateDesignResponse
-	3, // 10: orrery.engine.v1.Designs.GetDesign:output_type -> orrery.engine.v1.GetDesignResponse
-	5, // 11: orrery.engine.v1.Designs.ListDesigns:output_type -> orrery.engine.v1.ListDesignsResponse
-	7, // 12: orrery.engine.v1.Designs.OrderDesign:output_type -> orrery.engine.v1.OrderDesignResponse
-	9, // [9:13] is the sub-list for method output_type
-	5, // [5:9] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	10, // 0: orrery.engine.v1.CreateDesignResponse.design:type_name -> orrery.engine.v1.StoredDesign
+	10, // 1: orrery.engine.v1.GetDesignResponse.design:type_name -> orrery.engine.v1.StoredDesign
+	10, // 2: orrery.engine.v1.ListDesignsResponse.designs:type_name -> orrery.engine.v1.StoredDesign
+	10, // 3: orrery.engine.v1.OrderDesignResponse.design:type_name -> orrery.engine.v1.StoredDesign
+	10, // 4: orrery.engine.v1.SetDesignIdeaResponse.design:type_name -> orrery.engine.v1.StoredDesign
+	12, // 5: orrery.engine.v1.StoredDesign.contracts:type_name -> orrery.engine.v1.StoredDesignContract
+	11, // 6: orrery.engine.v1.StoredDesignContract.starts_after:type_name -> orrery.engine.v1.StoredDesignEdge
+	0,  // 7: orrery.engine.v1.Designs.CreateDesign:input_type -> orrery.engine.v1.CreateDesignRequest
+	2,  // 8: orrery.engine.v1.Designs.GetDesign:input_type -> orrery.engine.v1.GetDesignRequest
+	4,  // 9: orrery.engine.v1.Designs.ListDesigns:input_type -> orrery.engine.v1.ListDesignsRequest
+	6,  // 10: orrery.engine.v1.Designs.OrderDesign:input_type -> orrery.engine.v1.OrderDesignRequest
+	8,  // 11: orrery.engine.v1.Designs.SetDesignIdea:input_type -> orrery.engine.v1.SetDesignIdeaRequest
+	1,  // 12: orrery.engine.v1.Designs.CreateDesign:output_type -> orrery.engine.v1.CreateDesignResponse
+	3,  // 13: orrery.engine.v1.Designs.GetDesign:output_type -> orrery.engine.v1.GetDesignResponse
+	5,  // 14: orrery.engine.v1.Designs.ListDesigns:output_type -> orrery.engine.v1.ListDesignsResponse
+	7,  // 15: orrery.engine.v1.Designs.OrderDesign:output_type -> orrery.engine.v1.OrderDesignResponse
+	9,  // 16: orrery.engine.v1.Designs.SetDesignIdea:output_type -> orrery.engine.v1.SetDesignIdeaResponse
+	12, // [12:17] is the sub-list for method output_type
+	7,  // [7:12] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_design_proto_init() }
@@ -745,7 +968,7 @@ func file_orrery_engine_v1_design_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_design_proto_rawDesc), len(file_orrery_engine_v1_design_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
