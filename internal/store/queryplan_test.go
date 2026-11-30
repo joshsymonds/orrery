@@ -80,6 +80,9 @@ func TestReaderQueryPlans(t *testing.T) {
 			"ListDesignApproachChoices", "GetDesign", "GetLoneContract", "ListDesignContracts", "ListDesignEdges",
 			"ListContractRowWrites", "ListContractStates",
 		},
+		"PinsSnapshot": {
+			"ListAccountPins", "GetAccountDefault", "ListConversationDirs",
+		},
 		"Close": {},
 	}
 	checkReaderMethodsListed(t, readerQueries)

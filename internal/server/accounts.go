@@ -26,9 +26,9 @@ const accountCommandsUnavailable = "account command service unavailable"
 const accountsReadMessage = "read accounts"
 
 // accountsServer answers orrery.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. Add,
-// Rename and Remove forward to commands with no caller headers, so orreryd records the owner as the one who made each
-// change. A nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
-// rpcretry.NeverConnected accepts its error, as the contract commands are. The group, default and limit rpcs are not
+// Rename, Remove and SetDefault forward to commands with no caller headers, so orreryd records the owner as the one who
+// made each change. A nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only
+// while rpcretry.NeverConnected accepts its error, as the contract commands are. The group and limit rpcs are not
 // served yet, so the embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
 type accountsServer struct {
 	orreryv1connect.UnimplementedAccountsHandler
@@ -126,6 +126,27 @@ func (a accountsServer) Remove(
 		return nil, err
 	}
 	return connect.NewResponse(&orreryv1.AccountsRemoveResponse{}), nil
+}
+
+// SetDefault forwards the default account to orreryd, which stores it or, for an empty account, unsets the default.
+func (a accountsServer) SetDefault(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsSetDefaultRequest],
+) (*connect.Response[orreryv1.AccountsSetDefaultResponse], error) {
+	_, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"set default account",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.SetDefaultResponse], error) {
+			return c.SetDefault(ctx, connect.NewRequest(&enginev1.SetDefaultRequest{Account: req.Msg.GetAccount()}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsSetDefaultResponse{}), nil
 }
 
 // forwardAccount runs call against the accounts command client and returns orreryd's reply. A nil client answers
