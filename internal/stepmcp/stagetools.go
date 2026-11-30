@@ -47,14 +47,14 @@ type designStageArgs struct {
 // question offers its options: bare labels, or labels with what each means. Reason and Concerns say why the
 // recommendation is recommended and which contract rows the question concerns.
 type designAskArgs struct {
-	Design         string             `json:"design"                 jsonschema:"the design or contract the question is on"`
-	Contract       string             `json:"contract,omitempty"     jsonschema:"the contract the question concerns, or empty"`
-	Text           string             `json:"text"                   jsonschema:"the question's text"`
-	Options        []string           `json:"options,omitempty"      jsonschema:"the options the owner may choose between, as bare labels; give either options or choices, not both"`
-	Choices        []designAskChoice  `json:"choices,omitempty"      jsonschema:"the options the owner may choose between, each with its description; give either options or choices, not both"`
-	Recommendation string             `json:"recommendation"         jsonschema:"the option the planner recommends"`
-	Reason         string             `json:"reason,omitempty"       jsonschema:"why the planner recommends the recommendation"`
-	Concerns       []designAskConcern `json:"concerns,omitempty"     jsonschema:"the contract rows the question concerns, each by its contract and row id"`
+	Design         string             `json:"design"             jsonschema:"the design or contract the question is on"`
+	Contract       string             `json:"contract,omitempty" jsonschema:"the contract the question concerns, or empty"`
+	Text           string             `json:"text"               jsonschema:"the question's text"`
+	Options        []string           `json:"options,omitempty"  jsonschema:"the options the owner may choose between, as bare labels; give either options or choices, not both"`
+	Choices        []designAskChoice  `json:"choices,omitempty"  jsonschema:"the options the owner may choose between, each with its description; give either options or choices, not both"`
+	Recommendation string             `json:"recommendation"     jsonschema:"the option the planner recommends"`
+	Reason         string             `json:"reason,omitempty"   jsonschema:"why the planner recommends the recommendation"`
+	Concerns       []designAskConcern `json:"concerns,omitempty" jsonschema:"the contract rows the question concerns, each by its contract and row id"`
 }
 
 // designAskChoice is one of design_ask's choices, described for its input schema.

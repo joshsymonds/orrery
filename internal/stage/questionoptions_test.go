@@ -103,7 +103,10 @@ func TestStageQuestionOptionsExplainBareOptionsStoreAndServeWithoutChoices(t *te
 	stored := storedQuestions(t, fx)
 	if len(stored) != 1 || !reflect.DeepEqual(stored[0].Options, questionOptions()) || len(stored[0].Choices) != 0 ||
 		stored[0].Reason != "" || len(stored[0].Concerns) != 0 {
-		t.Fatalf("stored questions = %+v, want one question with its options and no choices, reason or concerns", stored)
+		t.Fatalf(
+			"stored questions = %+v, want one question with its options and no choices, reason or concerns",
+			stored,
+		)
 	}
 
 	reply, err := fx.service.GetStage(t.Context(), connect.NewRequest(&v1.GetStageRequest{Design: stageDesign}))

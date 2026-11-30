@@ -208,18 +208,18 @@ func stageQuestionOf(question store.DesignQuestion) *v1.StageQuestion {
 	return message
 }
 
-// stageOptionsOf returns the StageOption of each choice, in the order given, or nil for none.
+// stageOptionsOf returns the StageOption of each choice, in the order given, or none for no choices.
 func stageOptionsOf(choices []store.QuestionChoice) []*v1.StageOption {
-	var options []*v1.StageOption
+	options := make([]*v1.StageOption, 0, len(choices))
 	for _, choice := range choices {
 		options = append(options, &v1.StageOption{Label: choice.Label, Description: choice.Description})
 	}
 	return options
 }
 
-// stageRowRefsOf returns the StageRowRef of each concerned row, in the order given, or nil for none.
+// stageRowRefsOf returns the StageRowRef of each concerned row, in the order given, or none for no rows.
 func stageRowRefsOf(concerns []store.QuestionRow) []*v1.StageRowRef {
-	var refs []*v1.StageRowRef
+	refs := make([]*v1.StageRowRef, 0, len(concerns))
 	for _, concern := range concerns {
 		refs = append(refs, &v1.StageRowRef{Contract: concern.Contract, Row: concern.Row})
 	}
