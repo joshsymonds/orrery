@@ -2990,8 +2990,8 @@ func noExitRecord(ev session.Exited) bool {
 // interrupted when its host went away with the record, which the error reports as HostGone, or when the row's host
 // reads unreachable now. Otherwise the host answered and the holder left no record, so the session is lost.
 func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass {
-	var noRecord holder.NoExitRecordError
-	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord.HostGone
+	var noRecord *holder.NoExitRecordError
+	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord != nil && noRecord.HostGone
 	if hostGone || !m.rowReachable(row) {
 		return lossClass{state: stateInterrupted, reason: hostAbsenceReason(row.Host)}
 	}
