@@ -266,41 +266,44 @@ public  final class PinsResolveEntry extends
   }
 
   public static final int MOVES_FIELD_NUMBER = 5;
-  private boolean moves_;
+  private long moves_;
   /**
    * <pre>
-   * Whether removing the directory's own pin would send its requests to another account.
+   * The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+   * them now; 0 when the directory has a pin of its own.
    * </pre>
    *
-   * <code>bool moves = 5 [json_name = "moves"];</code>
+   * <code>int64 moves = 5 [json_name = "moves"];</code>
    * @return The moves.
    */
   @java.lang.Override
-  public boolean getMoves() {
+  public long getMoves() {
     return moves_;
   }
   /**
    * <pre>
-   * Whether removing the directory's own pin would send its requests to another account.
+   * The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+   * them now; 0 when the directory has a pin of its own.
    * </pre>
    *
-   * <code>bool moves = 5 [json_name = "moves"];</code>
+   * <code>int64 moves = 5 [json_name = "moves"];</code>
    * @param value The moves to set.
    */
-  private void setMoves(boolean value) {
+  private void setMoves(long value) {
     
     moves_ = value;
   }
   /**
    * <pre>
-   * Whether removing the directory's own pin would send its requests to another account.
+   * The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+   * them now; 0 when the directory has a pin of its own.
    * </pre>
    *
-   * <code>bool moves = 5 [json_name = "moves"];</code>
+   * <code>int64 moves = 5 [json_name = "moves"];</code>
    */
   private void clearMoves() {
 
-    moves_ = false;
+    moves_ = 0L;
   }
 
   public static final int FALLBACK_ACCOUNT_FIELD_NUMBER = 6;
@@ -831,36 +834,39 @@ public  final class PinsResolveEntry extends
 
     /**
      * <pre>
-     * Whether removing the directory's own pin would send its requests to another account.
+     * The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+     * them now; 0 when the directory has a pin of its own.
      * </pre>
      *
-     * <code>bool moves = 5 [json_name = "moves"];</code>
+     * <code>int64 moves = 5 [json_name = "moves"];</code>
      * @return The moves.
      */
     @java.lang.Override
-    public boolean getMoves() {
+    public long getMoves() {
       return instance.getMoves();
     }
     /**
      * <pre>
-     * Whether removing the directory's own pin would send its requests to another account.
+     * The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+     * them now; 0 when the directory has a pin of its own.
      * </pre>
      *
-     * <code>bool moves = 5 [json_name = "moves"];</code>
+     * <code>int64 moves = 5 [json_name = "moves"];</code>
      * @param value The moves to set.
      * @return This builder for chaining.
      */
-    public Builder setMoves(boolean value) {
+    public Builder setMoves(long value) {
       copyOnWrite();
       instance.setMoves(value);
       return this;
     }
     /**
      * <pre>
-     * Whether removing the directory's own pin would send its requests to another account.
+     * The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+     * them now; 0 when the directory has a pin of its own.
      * </pre>
      *
-     * <code>bool moves = 5 [json_name = "moves"];</code>
+     * <code>int64 moves = 5 [json_name = "moves"];</code>
      * @return This builder for chaining.
      */
     public Builder clearMoves() {
@@ -1079,7 +1085,7 @@ public  final class PinsResolveEntry extends
           };
           java.lang.String info =
               "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0007\u0005\u0007\u0006\u0208\u0007\u0208\b\u0002";
+              "\u0004\u0007\u0005\u0002\u0006\u0208\u0007\u0208\b\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

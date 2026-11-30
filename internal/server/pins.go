@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -20,12 +22,17 @@ import (
 // pinsReadMessage is the internal message of a pin listing the store fails to read.
 const pinsReadMessage = "read pins"
 
+// pinsHomeMessage is the internal message of a Resolve asked for the parents of a directory when the serving user's home
+// directory cannot be read.
+const pinsHomeMessage = "read home directory"
+
 // pinsServer answers orrery.v1.Pins. List reads the store reader, and counts each pin's conversations on host, the
-// serving host, with accountroute.Resolve; a nil reader answers it unavailable. Put and Remove forward to commands
-// with no caller headers, so orreryd records the owner as the one who made each change; a nil commands answers them
-// unavailable. Each forwarded call runs under timeout and is retried only while rpcretry.NeverConnected accepts its
-// error. Put answers the pin as orreryd stored it, with its conversations counted from the store after the write. The
-// rpc Resolve is not served yet, so the embedded Unimplemented handler answers it CodeUnimplemented, naming the rpc.
+// serving host, with accountroute.Resolve; a nil reader answers it unavailable. Resolve reads the same snapshot and
+// answers each directory it names with accountroute.Resolve, the function the gateway chooses an account with. Put and
+// Remove forward to commands with no caller headers, so orreryd records the owner as the one who made each change; a
+// nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
+// rpcretry.NeverConnected accepts its error. Put answers the pin as orreryd stored it, with its conversations counted
+// from the store after the write.
 type pinsServer struct {
 	orreryv1connect.UnimplementedPinsHandler
 	reader   *store.Reader
@@ -113,6 +120,128 @@ func (p pinsServer) Remove(
 		return nil, err
 	}
 	return connect.NewResponse(&orreryv1.PinsRemoveResponse{}), nil
+}
+
+// Resolve answers the directory given, then with parents each parent of it up to the serving user's home directory,
+// nearest first, then with known every directory the serving host knows, as the request asks. Each directory is answered
+// once, at its first place. Each entry holds the account the directory uses, the pin holding it, whether the directory
+// has a pin of its own, and the conversations a pin on it would move. The directory must be an absolute, clean path.
+func (p pinsServer) Resolve(
+	ctx context.Context,
+	req *connect.Request[orreryv1.PinsResolveRequest],
+) (*connect.Response[orreryv1.PinsResolveResponse], error) {
+	dir := req.Msg.GetDir()
+	if err := accountroute.Clean(dir); err != nil {
+		return nil, listError(connect.CodeInvalidArgument, err.Error())
+	}
+	if p.reader == nil {
+		return nil, listError(connect.CodeUnavailable, accountStoreUnavailable)
+	}
+	snap, err := p.reader.PinsSnapshot(ctx, p.host)
+	if err != nil {
+		return nil, accountReadError(err, pinsReadMessage)
+	}
+	dirs := []string{dir}
+	if req.Msg.GetParents() {
+		home, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			return nil, listError(connect.CodeInternal, pinsHomeMessage)
+		}
+		dirs = append(dirs, parentsUpTo(dir, filepath.Clean(home))...)
+	}
+	if req.Msg.GetKnown() {
+		dirs = append(dirs, knownDirs(snap)...)
+	}
+	resolver := newPinsResolver(snap)
+	seen := make(map[string]bool, len(dirs))
+	entries := make([]*orreryv1.PinsResolveEntry, 0, len(dirs))
+	for _, named := range dirs {
+		if seen[named] {
+			continue
+		}
+		seen[named] = true
+		entries = append(entries, resolver.entry(named))
+	}
+	return connect.NewResponse(&orreryv1.PinsResolveResponse{Entries: entries}), nil
+}
+
+// parentsUpTo returns each parent of dir up to home, nearest first, with home last. A dir that home does not hold, and
+// home itself, have no parents.
+func parentsUpTo(dir, home string) []string {
+	if dir == home || !accountroute.Holds(home, dir) {
+		return nil
+	}
+	var parents []string
+	for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {
+		parents = append(parents, parent)
+		if parent == home {
+			return parents
+		}
+	}
+}
+
+// knownDirs returns every directory the snapshot's host knows, in order: its pane and headless directories, its step
+// workspaces, and the directories of the pins. Each is cleaned, so that a directory written two ways is answered once.
+func knownDirs(snap store.PinsSnapshot) []string {
+	dirs := make([]string, 0, len(snap.ConversationDirs)+len(snap.StepDirs)+len(snap.Pins))
+	for _, dir := range snap.ConversationDirs {
+		dirs = append(dirs, filepath.Clean(dir))
+	}
+	for _, dir := range snap.StepDirs {
+		dirs = append(dirs, filepath.Clean(dir))
+	}
+	for _, pin := range snap.Pins {
+		dirs = append(dirs, pin.Dir)
+	}
+	return dirs
+}
+
+// pinsResolver answers directories from one snapshot: the pins and default accountroute.Resolve chooses an account
+// with, and the conversations of the serving host, which a pin on a directory would move.
+type pinsResolver struct {
+	pins           []accountroute.Pin
+	defaultAccount string
+	conversations  []string
+}
+
+// newPinsResolver returns the resolver of snap, with each conversation directory cleaned as countConversations cleans it.
+func newPinsResolver(snap store.PinsSnapshot) pinsResolver {
+	conversations := make([]string, 0, len(snap.ConversationDirs))
+	for _, dir := range snap.ConversationDirs {
+		conversations = append(conversations, filepath.Clean(dir))
+	}
+	return pinsResolver{pins: snap.Pins, defaultAccount: snap.Default, conversations: conversations}
+}
+
+// entry answers dir: the account its requests use and the pin holding it, whether it has a pin of its own, and the
+// conversations a pin on it would move. The failover fields stay empty.
+func (r pinsResolver) entry(dir string) *orreryv1.PinsResolveEntry {
+	held := accountroute.Resolve(r.pins, r.defaultAccount, dir)
+	pinned := slices.ContainsFunc(r.pins, func(pin accountroute.Pin) bool { return pin.Dir == dir })
+	return &orreryv1.PinsResolveEntry{
+		Dir:     dir,
+		Account: held.Account,
+		Pin:     held.Pin,
+		Pinned:  pinned,
+		Moves:   r.moves(dir, pinned),
+	}
+}
+
+// moves counts the conversations a pin on dir would take from the pin or default holding them now: those that, with a pin
+// on dir added, accountroute.Resolve gives to that pin. A directory with a pin of its own moves none, because that pin
+// already holds its conversations.
+func (r pinsResolver) moves(dir string, pinned bool) int64 {
+	if pinned {
+		return 0
+	}
+	withPin := slices.Concat(r.pins, []accountroute.Pin{{Dir: dir}})
+	var moves int64
+	for _, conversation := range r.conversations {
+		if accountroute.Resolve(withPin, r.defaultAccount, conversation).Pin == dir {
+			moves++
+		}
+	}
+	return moves
 }
 
 // conversationsOf returns the conversations on the serving host that the store holds for the pin on dir, which is zero

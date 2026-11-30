@@ -2527,15 +2527,17 @@ func (*PinsRemoveResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{44}
 }
 
-// PinsResolveRequest names the directories to resolve.
+// PinsResolveRequest names the directory to resolve, and whether to resolve the directories around it too.
 type PinsResolveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The directory a conversation runs in, which is resolved first.
+	// The directory a conversation runs in, which is resolved first: an absolute, clean path.
 	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
-	// The parent directories of dir, which are resolved after it, in the order given.
-	Parents []string `protobuf:"bytes,2,rep,name=parents,proto3" json:"parents,omitempty"`
-	// The other directories orrery knows, which are resolved after the parents, in the order given.
-	Known         []string `protobuf:"bytes,3,rep,name=known,proto3" json:"known,omitempty"`
+	// Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+	// outside the home directory has no parents.
+	Parents bool `protobuf:"varint,2,opt,name=parents,proto3" json:"parents,omitempty"`
+	// Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+	// directories, and the directories of the pins.
+	Known         bool `protobuf:"varint,3,opt,name=known,proto3" json:"known,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2577,18 +2579,18 @@ func (x *PinsResolveRequest) GetDir() string {
 	return ""
 }
 
-func (x *PinsResolveRequest) GetParents() []string {
+func (x *PinsResolveRequest) GetParents() bool {
 	if x != nil {
 		return x.Parents
 	}
-	return nil
+	return false
 }
 
-func (x *PinsResolveRequest) GetKnown() []string {
+func (x *PinsResolveRequest) GetKnown() bool {
 	if x != nil {
 		return x.Known
 	}
-	return nil
+	return false
 }
 
 // PinsResolveResponse carries one entry for each directory the request named.
@@ -2649,8 +2651,9 @@ type PinsResolveEntry struct {
 	Pin string `protobuf:"bytes,3,opt,name=pin,proto3" json:"pin,omitempty"`
 	// Whether the directory has a pin of its own.
 	Pinned bool `protobuf:"varint,4,opt,name=pinned,proto3" json:"pinned,omitempty"`
-	// Whether removing the directory's own pin would send its requests to another account.
-	Moves bool `protobuf:"varint,5,opt,name=moves,proto3" json:"moves,omitempty"`
+	// The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+	// them now; 0 when the directory has a pin of its own.
+	Moves int64 `protobuf:"varint,5,opt,name=moves,proto3" json:"moves,omitempty"`
 	// The failover account the directory's requests would take while its account is limited, empty when none has
 	// headroom on the claim or when the account is not limited.
 	FallbackAccount string `protobuf:"bytes,6,opt,name=fallback_account,json=fallbackAccount,proto3" json:"fallback_account,omitempty"`
@@ -2720,11 +2723,11 @@ func (x *PinsResolveEntry) GetPinned() bool {
 	return false
 }
 
-func (x *PinsResolveEntry) GetMoves() bool {
+func (x *PinsResolveEntry) GetMoves() int64 {
 	if x != nil {
 		return x.Moves
 	}
-	return false
+	return 0
 }
 
 func (x *PinsResolveEntry) GetFallbackAccount() string {
@@ -2907,8 +2910,8 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\x12PinsRemoveResponse\"V\n" +
 	"\x12PinsResolveRequest\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x18\n" +
-	"\aparents\x18\x02 \x03(\tR\aparents\x12\x14\n" +
-	"\x05known\x18\x03 \x03(\tR\x05known\"L\n" +
+	"\aparents\x18\x02 \x01(\bR\aparents\x12\x14\n" +
+	"\x05known\x18\x03 \x01(\bR\x05known\"L\n" +
 	"\x13PinsResolveResponse\x125\n" +
 	"\aentries\x18\x01 \x03(\v2\x1b.orrery.v1.PinsResolveEntryR\aentries\"\xf7\x01\n" +
 	"\x10PinsResolveEntry\x12\x10\n" +
@@ -2916,7 +2919,7 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x10\n" +
 	"\x03pin\x18\x03 \x01(\tR\x03pin\x12\x16\n" +
 	"\x06pinned\x18\x04 \x01(\bR\x06pinned\x12\x14\n" +
-	"\x05moves\x18\x05 \x01(\bR\x05moves\x12)\n" +
+	"\x05moves\x18\x05 \x01(\x03R\x05moves\x12)\n" +
 	"\x10fallback_account\x18\x06 \x01(\tR\x0ffallbackAccount\x12%\n" +
 	"\x0efallback_claim\x18\a \x01(\tR\rfallbackClaim\x12%\n" +
 	"\x0efallback_until\x18\b \x01(\x03R\rfallbackUntil2\xff\b\n" +
