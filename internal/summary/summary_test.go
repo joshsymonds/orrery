@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -534,8 +535,11 @@ func TestSummarizerStamp(t *testing.T) {
 	const stampURL = "http://127.0.0.1:9/ctx/example"
 	models := map[string]string{"example": "example-stamp-model", exampleContext: exampleModel}
 	stampBody := `{"env":{"ANTHROPIC_BASE_URL":"` + stampURL + `","EXAMPLE_SETTING":"example-value"}}`
-	stampSettings := `{"disableAllHooks":true,"env":{"ANTHROPIC_BASE_URL":"` + stampURL +
-		`","EXAMPLE_SETTING":"example-value"},"claudeMdExcludes":["` + exampleMemory + `"]}`
+	// stampSettingsFor is the --settings value of a run whose stamp names base as its base URL.
+	stampSettingsFor := func(base string) string {
+		return `{"disableAllHooks":true,"env":{"ANTHROPIC_BASE_URL":"` + base +
+			`","EXAMPLE_SETTING":"example-value"},"claudeMdExcludes":["` + exampleMemory + `"]}`
+	}
 	t.Setenv("ANTHROPIC_BASE_URL", "https://proxy.example.com/ctx/leftover")
 
 	t.Run("stamp above dir wins over base url", func(t *testing.T) {
@@ -549,11 +553,12 @@ func TestSummarizerStamp(t *testing.T) {
 		if err := r.s.Summarize(t.Context(), job); err != nil {
 			t.Fatalf("Summarize: %v", err)
 		}
-		want := argvFor("example-stamp-model", stampSettings, exampleSystem)
+		named := "http://127.0.0.1:9/dir/" + url.PathEscape(dir) + "/ctx/example"
+		want := argvFor("example-stamp-model", stampSettingsFor(named), exampleSystem)
 		if got := onlyCall(t, r.bin).args; got != want {
 			t.Fatalf("argv = %q, want %q", got, want)
 		}
-		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + stampURL})
+		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + named})
 	})
 
 	t.Run("request dir reaches the stamp", func(t *testing.T) {
@@ -566,11 +571,12 @@ func TestSummarizerStamp(t *testing.T) {
 		req.Dir = dir
 		r.s.Request(t.Context(), req)
 		waitIdle(t, r.s)
-		want := argvFor("example-stamp-model", stampSettings, exampleLabelSys)
+		named := "http://127.0.0.1:9/dir/" + url.PathEscape(dir) + "/ctx/example"
+		want := argvFor("example-stamp-model", stampSettingsFor(named), exampleLabelSys)
 		if got := onlyCall(t, r.bin).args; got != want {
 			t.Fatalf("argv = %q, want %q", got, want)
 		}
-		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + stampURL})
+		assertEnv(t, r.bin, []string{"ORRERY_SUMMARIZER=1", "ANTHROPIC_BASE_URL=" + named})
 	})
 
 	t.Run("no stamp carries base url in settings", func(t *testing.T) {

@@ -2828,7 +2828,7 @@ func (r *relay) summarize(ctx context.Context, transition daemon.Transition) <-c
 	req := summary.Request{
 		PaneID:         transition.PaneID,
 		BaseURL:        transition.BaseURL,
-		Dir:            transition.Cwd,
+		Dir:            r.paneDir(ctx, transition),
 		TranscriptPath: transition.Transcript,
 	}
 	if transition.To == protocol.StateDone {
@@ -2956,7 +2956,8 @@ func newRelay(cfg route.Config, hub *relay) *relay {
 
 // judgeDone returns the Judge of a done transition: the verdict on the Stop hook's last assistant message. The call
 // runs against the URL and env of the context stamp in effect for the transition's cwd under the relay's home, or else
-// against the transition's base URL, as the summarizer does. A stamp that cannot be read fails the judge without a call.
+// against the transition's base URL, as the summarizer does, with the pane's directory named in that URL. A stamp that
+// cannot be read fails the judge without a call.
 func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (route.Verdict, error) {
 	message := transition.LastMessage
 	return func(ctx context.Context) (route.Verdict, error) {
@@ -2970,8 +2971,27 @@ func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (r
 		} else if baseURL != "" {
 			env = map[string]string{envAnthropicBaseURL: baseURL}
 		}
-		return r.judge.Done(ctx, baseURL, env, message)
+		return r.judge.DoneIn(ctx, r.paneDir(ctx, transition), baseURL, env, message)
 	}
+}
+
+// paneDir returns the directory of transition's pane: the cwd its update carried, or else the cwd the pane stores, which
+// an update with no cwd leaves in place. It returns "" when neither is known, and logs a read that fails.
+func (r *relay) paneDir(ctx context.Context, transition daemon.Transition) string {
+	if transition.Cwd != "" {
+		return transition.Cwd
+	}
+	client, err := tmuxClient(transition.Server)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+	dir, _, err := client.PaneOption(ctx, transition.PaneID, protocol.OptionCwd)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+	return dir
 }
 
 // watching reports whether the transition's pane is watched: a read report named it within readWindow, or a client of
