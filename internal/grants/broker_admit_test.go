@@ -63,13 +63,13 @@ func (h *admitHosts) set(host string, state HostState) {
 	h.states[host] = state
 }
 
-// update changes the state host reads by change.
-func (h *admitHosts) update(host string, change func(*HostState)) {
+// update changes the state the broker's own host, testHost, reads by change.
+func (h *admitHosts) update(change func(*HostState)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state := h.states[host]
+	state := h.states[testHost]
 	change(&state)
-	h.states[host] = state
+	h.states[testHost] = state
 }
 
 // readsOf returns how many times host has been read.
@@ -194,7 +194,7 @@ func TestBrokerAdmitWhenItFitsRampsA28RequestAFewAtATime(t *testing.T) {
 			t.Fatalf("no granted run is left to show its memory at step %d", k)
 		}
 		shown[name] = true
-		hosts.update(testHost, func(state *HostState) { state.Scopes[scopeOf(name)] = admitPeak })
+		hosts.update(func(state *HostState) { state.Scopes[scopeOf(name)] = admitPeak })
 		timers.fireAfter(t, sampleInterval)
 		awaitQuiet(b, ends)
 		if got, want := len(runNames(b)), min(requests, 3+k); got != want {
@@ -228,7 +228,7 @@ func TestBrokerAdmitWhenItFitsAdmitsWhenSessionsFreeTheirMemory(t *testing.T) {
 	if got := runNames(b); len(got) != 0 {
 		t.Fatalf("runs %v granted while the sessions hold the memory, want none", got)
 	}
-	hosts.update(testHost, func(state *HostState) { state.MemAvailable = admitMemory })
+	hosts.update(func(state *HostState) { state.MemAvailable = admitMemory })
 	timers.fireAfter(t, sampleInterval)
 	awaitQuiet(b, ends)
 	if got := runNames(b); !slices.Equal(got, []string{"a"}) {
@@ -264,7 +264,7 @@ func TestBrokerAdmitWhenItFitsHoldsEveryRequestDuringAMemoryStall(t *testing.T) 
 	if got := runNames(b); len(got) != 0 {
 		t.Fatalf("runs %v granted during a memory stall, want none", got)
 	}
-	hosts.update(testHost, func(state *HostState) { state.PressureSomeAvg10 = 0 })
+	hosts.update(func(state *HostState) { state.PressureSomeAvg10 = 0 })
 	timers.fireAfter(t, sampleInterval)
 	awaitQuiet(b, ends)
 	if got := runNames(b); !slices.Equal(got, []string{"a", "b"}) {
@@ -295,7 +295,7 @@ func TestBrokerAdmitWhenItFitsJudgesARequestByItsOwnHost(t *testing.T) {
 	if got := runNames(b); !slices.Equal(got, []string{"b"}) {
 		t.Fatalf("runs %v granted with %s stalled, want [b], the request from %s", got, testHost, otherHost)
 	}
-	hosts.update(testHost, func(state *HostState) { state.PressureSomeAvg10 = 0 })
+	hosts.update(func(state *HostState) { state.PressureSomeAvg10 = 0 })
 	timers.fireAfter(t, sampleInterval)
 	awaitQuiet(b, ends)
 	if got := runNames(b); !slices.Equal(got, []string{"a", "b"}) {
