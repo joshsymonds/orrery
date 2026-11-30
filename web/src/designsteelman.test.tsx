@@ -8,8 +8,8 @@ import { act } from "preact/test-utils";
 import type { RowAbout } from "./contracts";
 import { DesignSteelman, type DesignSteelmanProps } from "./designsteelman";
 import { at } from "./fixtures/clock";
-import { allSettled, closureStep, directorOnly, discoveryStep, ledgerOf, logLines, researchSteps } from "./fixtures/design";
-import { DesignStageSchema, RecordMakerSchema, type DesignStage } from "./gen/orrery/v1/designs_pb";
+import { allSettled, closureStep, directorOnly, discoveryStep, endedPass, ledgerOf, logLines, researchSteps } from "./fixtures/design";
+import { DesignStageSchema, DesignStepReadSchema, DesignStepSchema, RecordMakerSchema, type DesignStage, type DesignStep } from "./gen/orrery/v1/designs_pb";
 import { noticeClock } from "./noticewords";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
@@ -340,6 +340,54 @@ test("Steelman: with every finding decided and closure still to run, the end say
       textOf([...container.querySelectorAll(".inote")].at(-1)),
       "Every finding has its disposition. The Director is revising the drafts; closure runs by itself when they are revised.",
     );
+  }));
+
+// readPass is a pass's step as the server holds it once it ended at the time given, with the records it read: each
+// contract and the version of it read, 0 for a draft.
+function readPass(step: DesignStep, ended: string, reads: [string, number][]): DesignStep {
+  return create(DesignStepSchema, {
+    ...endedPass(step, ended),
+    reads: reads.map(([contract, version]) => create(DesignStepReadSchema, { contract, version: BigInt(version) })),
+  });
+}
+
+test("Steelman: a returned pass says when it ended and the drafts it read", () => {
+  const discovery = readPass(discoveryStep("READY"), "@14:20", [
+    ["tidepool/change-feed", 0],
+    ["tidepool/office-alerts", 0],
+  ]);
+  return withSteelman({ stage: stage({ steps: [discovery] }) }, (container) => {
+    const line = container.querySelector('.passline[data-pass="discovery"]');
+    assert.equal(textOf(line), `Discovery returned ready ${noticeClock(discovery.ended)} · read the two drafts: change-feed and office-alerts`);
+    assert.equal(textOf(line?.querySelector(".ink-3")), `${noticeClock(discovery.ended)} · read the two drafts: change-feed and office-alerts`);
+  });
+});
+
+test("Steelman: a returned pass names the version of each contract it read, and a draft by its name alone", () => {
+  const closure = readPass(closureStep("READY"), "@15:02", [
+    ["tidepool/change-feed", 2],
+    ["tidepool/office-alerts", 0],
+  ]);
+  return withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION"), closure] }) }, (container) => {
+    const line = container.querySelector('[aria-label="Closure"] .passline');
+    assert.equal(textOf(line?.querySelector(".ink-3")), `${noticeClock(closure.ended)} · read change-feed v2 and office-alerts`);
+  });
+});
+
+test("Steelman: a pass that came back blocked says what it was given", () => {
+  const discovery = readPass(discoveryStep("BLOCKED"), "@14:20", [["tidepool/pilot-push", 0]]);
+  return withSteelman({ stage: stage({ steps: [discovery] }) }, (container) => {
+    const line = container.querySelector('.passline[data-pass="discovery"]');
+    assert.equal(textOf(line), `Discovery returned blocked ${noticeClock(discovery.ended)} · was given the draft pilot-push`);
+  });
+});
+
+test("Steelman: a returned pass whose record holds no reads says only its verdict", () =>
+  withSteelman({ stage: stage({ steps: [endedPass(discoveryStep("READY"), "@14:20")] }) }, (container) => {
+    const line = container.querySelector('.passline[data-pass="discovery"]');
+    assert.ok(line !== null, "the pass line is not drawn");
+    assert.equal(textOf(line), "Discovery returned ready");
+    assertNone(line.querySelector(".ink-3"), "a pass with no reads says what it read");
   }));
 
 test("Steelman: a stage with no pass, no ledger item and no skip draws nothing, and a research step is no pass", () =>
