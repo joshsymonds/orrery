@@ -69,6 +69,7 @@ class ProjectPageScreenTest {
     private var openedPane: Pane? = null
     private var openedEpic: String? = null
     private var openedContract: String? = null
+    private var openedSheet: Pair<Pane, SheetSubject>? = null
     private var newHere: Pair<String, String>? = null
     private var backed = false
 
@@ -169,7 +170,8 @@ class ProjectPageScreenTest {
                     onOpenEpic = { openedEpic = it },
                     onNewHere = { host, dir -> newHere = host to dir },
                     onBack = { backed = true },
-                    onOpenContract = { id, _ -> openedContract = id },
+                    onOpenContract = { id -> openedContract = id },
+                    onOpenSheet = { pane, subject -> openedSheet = pane to subject },
                     now = { NOW },
                 )
             }
@@ -262,8 +264,10 @@ class ProjectPageScreenTest {
         }
     }
 
+    // Re-specified for round 8 (F1): on the phone an epic its conversation steers opens as the sheet over that
+    // conversation, held under its work link, not as the round 6 epic screen.
     @Test
-    fun anEpicCardUnderItsConversationOpensTheEpic() {
+    fun anEpicCardUnderItsConversationOpensAsTheSheetOverItsConversation() {
         FakeOrreryServer().use { server ->
             serveAlphaWithAnEpic(server)
             setPage(server, ALPHA_KEY)
@@ -271,12 +275,16 @@ class ProjectPageScreenTest {
 
             composeRule.onNodeWithTag("card:epic:$EPIC_ID").performClick()
 
-            assertEquals(EPIC_ID, openedEpic)
+            assertNull(openedEpic)
+            assertEquals("%2", openedSheet?.first?.id)
+            assertEquals("epic:$EPIC_ID", openedSheet?.second?.key)
         }
     }
 
+    // Re-specified for round 8 (F1): a contract its conversation wrote opens as the sheet over that conversation; the old
+    // reading opened the round 6 contract screen.
     @Test
-    fun aContractCardShowsItsTitleAndOpensNothingWhenNoEpicHoldsIt() {
+    fun aContractCardShowsItsTitleAndOpensAsTheSheetOverItsConversation() {
         FakeOrreryServer().use { server ->
             serveDefaults(server)
             server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
@@ -292,6 +300,9 @@ class ProjectPageScreenTest {
 
             assertNull(openedEpic)
             assertNull(openedPane)
+            assertNull(openedContract)
+            assertEquals("%1", openedSheet?.first?.id)
+            assertEquals("contract:$CONTRACT_ID", openedSheet?.second?.key)
         }
     }
 
