@@ -55,8 +55,9 @@ func TestNoExitRecordInterruptsGone(t *testing.T) {
 	if !errors.Is(err, ErrNoExitRecord) || !errors.As(err, &noExit) {
 		t.Fatalf("Wait of a holder with no exit record = %v, want a NoExitRecordError matching ErrNoExitRecord", err)
 	}
-	if noExit.Where != dir || noExit.Host != "" || noExit.HostGone {
-		t.Fatalf("NoExitRecordError = %+v, want Where %q with no host and HostGone false", *noExit, dir)
+	record := filepath.Join(dir, ExitName)
+	if noExit.Where != record || noExit.Host != "" || noExit.HostGone {
+		t.Fatalf("NoExitRecordError = %+v, want Where %q with no host and HostGone false", *noExit, record)
 	}
 }
 
