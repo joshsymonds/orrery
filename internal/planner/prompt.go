@@ -165,11 +165,16 @@ func ListLines(label string, items []string) []string {
 	return append([]string{label + ":"}, items...)
 }
 
-// failureItems returns each failure as its id, rating and text, then its response.
+// failureItems returns each failure as its id, rating and text, then its response, which leads with the failure's verb
+// when the contract names one.
 func failureItems(failures []store.EpicFailure) []string {
 	items := make([]string, 0, 2*len(failures))
 	for _, f := range failures {
-		items = append(items, fmt.Sprintf("- %s [%s]: %s", f.ID, f.Rating, f.Text), "  response: "+f.Response)
+		response := f.Response
+		if f.Verb != "" {
+			response = f.Verb + ": " + f.Response
+		}
+		items = append(items, fmt.Sprintf("- %s [%s]: %s", f.ID, f.Rating, f.Text), "  response: "+response)
 	}
 	return items
 }
@@ -251,13 +256,27 @@ func nameList(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// premiseItems returns each premise as its id and text, then its if-wrong clause.
+// premiseItems returns each premise as its id and text, then its if-wrong clause, which leads with whether what the
+// owner asked for survives the premise being wrong when the contract says.
 func premiseItems(premises []store.EpicPremise) []string {
 	items := make([]string, 0, 2*len(premises))
 	for _, p := range premises {
-		items = append(items, fmt.Sprintf("- %s: %s", p.ID, p.Text), "  if wrong: "+p.IfWrong)
+		items = append(items, fmt.Sprintf("- %s: %s", p.ID, p.Text), "  if wrong: "+survivalIfWrong(p))
 	}
 	return items
+}
+
+// survivalIfWrong returns the if-wrong clause of p, led by `survives:` or `cannot survive:` when p says whether what
+// the owner asked for survives it being wrong.
+func survivalIfWrong(premise store.EpicPremise) string {
+	switch {
+	case premise.Survives == nil:
+		return premise.IfWrong
+	case *premise.Survives:
+		return "survives: " + premise.IfWrong
+	default:
+		return "cannot survive: " + premise.IfWrong
+	}
 }
 
 // exclusionItems returns each exclusion as a bullet.
