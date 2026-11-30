@@ -24,7 +24,8 @@ const (
 	StepStageLimited = "limited"
 )
 
-// StepCheck is one check a step's return ran, in the round it ran in.
+// StepCheck is one check a step's return ran, in the round it ran in. Cost is what a gate check's run measured, nil
+// when it was not measured, and a stored check without the cost key reads as not measured.
 type StepCheck struct {
 	Round  int    `json:"round"`
 	Name   string `json:"name"`
@@ -33,7 +34,8 @@ type StepCheck struct {
 	Stdout string `json:"stdout,omitempty"`
 	Stderr string `json:"stderr,omitempty"`
 	// Log is the file a failed gate check's output was kept in, under the gate state directory. Any other check has none.
-	Log string `json:"log,omitempty"`
+	Log  string    `json:"log,omitempty"`
+	Cost *GateCost `json:"cost,omitempty"`
 }
 
 // StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number, its repeat key, which

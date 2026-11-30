@@ -45,7 +45,8 @@ type GathererLeft struct {
 // in id order. Limit is the
 // time limit in seconds. State is running until the capture ends, and Grant and Holder name the pool grant and holder it
 // runs under. Started is when that grant was recorded, and is zero until then. Artifacts are the files it kept, in
-// order, and Delivered is set once the step that asked for it has been told it ended.
+// order, and Delivered is set once the step that asked for it has been told it ended. Cost is what the capture's run
+// measured, set by RecordCaptureEnd, and nil when it was not measured or the capture still runs.
 // Times are stored at whole seconds, and Ended is zero while the capture runs.
 type Capture struct {
 	ID          string
@@ -74,6 +75,7 @@ type Capture struct {
 	Created     time.Time
 	Started     time.Time
 	Ended       time.Time
+	Cost        *GateCost
 }
 
 // EvidenceGatherer is one gatherer step of an epic, numbered by Seq in the order the epic started them. Ended is zero
@@ -142,10 +144,11 @@ func (s *Store) RecordCaptureEnd(ctx context.Context, id string, end EvidenceCap
 		if err := requireCaptureState(ctx, queries, id, captureRunning); err != nil {
 			return err
 		}
+		cpuUsec, peakBytes := costColumns(end.Cost)
 		if err := queries.RecordEvidenceCaptureEnd(ctx, sqlcgen.RecordEvidenceCaptureEndParams{
 			Exit: int64(end.Exit), TimedOut: boolInt(end.TimedOut), NotCaptured: end.NotCaptured, LogHash: end.LogHash,
-			LogBytes: end.LogBytes, StderrHash: end.StderrHash, StderrBytes: end.StderrBytes, Ended: end.At.Unix(),
-			ID: id,
+			LogBytes: end.LogBytes, StderrHash: end.StderrHash, StderrBytes: end.StderrBytes, CpuUsec: cpuUsec,
+			PeakBytes: peakBytes, Ended: end.At.Unix(), ID: id,
 		}); err != nil {
 			return fmt.Errorf("record end of capture %s: %w", id, err)
 		}
@@ -286,6 +289,7 @@ func captureWith(
 		LogHash: stored.LogHash, LogBytes: stored.LogBytes, StderrHash: stored.StderrHash,
 		StderrBytes: stored.StderrBytes, Artifacts: mapInOrder(files, captureArtifactOf),
 		Delivered: stored.Delivered != 0, Created: time.Unix(stored.Created, 0),
+		Cost: costOf(stored.CpuUsec, stored.PeakBytes),
 	}
 	if stored.Started != 0 {
 		capture.Started = time.Unix(stored.Started, 0)

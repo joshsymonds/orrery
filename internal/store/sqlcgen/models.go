@@ -603,6 +603,8 @@ type EpicNodeCheck struct {
 	KeyLines     string
 	OnController int64
 	Step         string
+	CpuUsec      sql.NullInt64
+	PeakBytes    sql.NullInt64
 }
 
 type EpicNodeRun struct {
@@ -1057,6 +1059,8 @@ type EvidenceCapture struct {
 	Created      int64
 	Ended        int64
 	Started      int64
+	CpuUsec      sql.NullInt64
+	PeakBytes    sql.NullInt64
 }
 
 type EvidenceCaptureBrief struct {
