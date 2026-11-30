@@ -17,12 +17,13 @@ const runningStatus = "running"
 
 // GetStage returns the stage of the design: the steps its design_steps rows record, oldest first, each with its step
 // row's status and report, and the questions its design_questions rows record, oldest first, each with its answer once
-// it has one. A steelman step carries its pass's verdict and whether the pass counts. It also returns the design's
-// ledger, read as readLedger reads it, whether the ledger is frozen, and whether the discovery and closure passes
-// counted and whether the closure was skipped. It also returns the design's log, oldest first, and its approaches,
-// oldest first, with its choice of an approach, which is unset until one is stored. It also returns the design's
-// delegations, oldest first, each with the decisions the conversation made under it. A design no step names has no
-// steps, one no question names has no questions, one no line names has no log, and one no delegation names has none.
+// it has one. A steelman step carries its pass's verdict, whether the pass counts, and its typed return. It also
+// returns the design's ledger, read as readLedger reads it, whether the ledger is frozen, and whether the discovery and
+// closure passes counted and whether the closure was skipped. It also returns the design's log, oldest first, and its
+// approaches, oldest first, with its choice of an approach, which is unset until one is stored. It also returns the
+// design's delegations, oldest first, each with the decisions the conversation made under it. A design no step names
+// has no steps, one no question names has no questions, one no line names has no log, and one no delegation names
+// has none.
 func (s *Service) GetStage(
 	ctx context.Context,
 	req *connect.Request[v1.GetStageRequest],
@@ -108,7 +109,8 @@ func countedPasses(steps []*v1.StageStep) (bool, bool) {
 }
 
 // readStageStep returns the StageStep of row, the design step row, read with its step row from the store. A steelman
-// step's verdict and whether it counts come from its kept return. An ended step also carries the records it read.
+// step's verdict, whether it counts and its typed return come from its kept return. An ended step also carries the
+// records it read.
 func (s *Service) readStageStep(ctx context.Context, row store.DesignStep) (*v1.StageStep, error) {
 	step, err := s.cfg.Store.Step(ctx, row.Step)
 	if err != nil {
@@ -122,6 +124,14 @@ func (s *Service) readStageStep(ctx context.Context, row store.DesignStep) (*v1.
 				row.Kind, row.Step, row.Design, passErr)
 		}
 		message.Verdict, message.Counted = verdict, counted
+		if step.Result != "" {
+			ret, decodeErr := DecodeSteelman(step.Result)
+			if decodeErr != nil {
+				return nil, fmt.Errorf("decode return of %s step %s of design %s: %w",
+					row.Kind, row.Step, row.Design, decodeErr)
+			}
+			message.Steelman = steelmanMessageOf(ret)
+		}
 	}
 	if step.End != "" {
 		reads, readsErr := s.cfg.Store.StepReadsOf(ctx, row.Step)
@@ -131,6 +141,47 @@ func (s *Service) readStageStep(ctx context.Context, row store.DesignStep) (*v1.
 		message.Reads = stageStepReadsOf(reads)
 	}
 	return message, nil
+}
+
+// steelmanMessageOf returns the StageSteelmanReturn of ret: every field of the pass, with each finding's and concern's
+// affected rows, each concern's evidence and change, and the closure pass's ledger words.
+func steelmanMessageOf(ret SteelmanReturn) *v1.StageSteelmanReturn {
+	message := &v1.StageSteelmanReturn{
+		Status:               ret.Status,
+		Pass:                 ret.Pass,
+		Verdict:              ret.Verdict,
+		StrongestCase:        ret.StrongestCase,
+		StrongestAlternative: ret.StrongestAlternative,
+		EvidenceAndCoverage:  ret.EvidenceAndCoverage,
+		NotInspected:         ret.NotInspected,
+		AsksFor:              ret.AsksFor,
+		BlockedOn:            ret.BlockedOn,
+	}
+	for _, finding := range ret.Findings {
+		message.Findings = append(message.Findings, &v1.StageSteelmanFinding{
+			Id: finding.ID, Contract: finding.Contract, Impact: finding.Impact, Evidence: finding.Evidence,
+			Change: finding.Change, Affects: steelmanRowRefsOf(finding.Affects),
+		})
+	}
+	for _, item := range ret.Ledger {
+		message.Ledger = append(message.Ledger, &v1.StageSteelmanWord{Id: item.ID, Word: item.Word, Note: item.Note})
+	}
+	for _, concern := range ret.Concerns {
+		message.Concerns = append(message.Concerns, &v1.StageSteelmanConcern{
+			Id: concern.ID, Contract: concern.Contract, Text: concern.Text, Evidence: concern.Evidence,
+			Change: concern.Change, Affects: steelmanRowRefsOf(concern.Affects),
+		})
+	}
+	return message
+}
+
+// steelmanRowRefsOf returns the StageRowRef of each contract row a finding or a concern concerns, in the order given.
+func steelmanRowRefsOf(refs []SteelmanRowRef) []*v1.StageRowRef {
+	messages := make([]*v1.StageRowRef, 0, len(refs))
+	for _, ref := range refs {
+		messages = append(messages, &v1.StageRowRef{Contract: ref.Contract, Row: ref.Row})
+	}
+	return messages
 }
 
 // stageStepOf returns the StageStep of the design step row and its step row. The step is running while it has not
