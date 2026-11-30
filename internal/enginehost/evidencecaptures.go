@@ -32,6 +32,16 @@ var errCapturesClosed = errors.New("capture runner is closed")
 // ended, or it was never started here.
 var ErrCaptureNotUnderWay = errors.New("capture is not under way")
 
+// wardenCancelError is the cause a capture's drive is cancelled with when the warden cancels the capture. It is the reason the
+// warden gave, and its Error is the NotCaptured the capture's end records (see Captures.Cancel). It is not errGateDetach,
+// so the gate the drive runs is stopped, not left running.
+type wardenCancelError string
+
+// Error returns the NotCaptured a capture the warden cancelled records: store.NotCapturedWardenCancel and the reason.
+func (w wardenCancelError) Error() string {
+	return store.NotCapturedWardenCancel + string(w)
+}
+
 // captureDeliverRetry is how long a capture's end waits before it is delivered again to a step that is busy or running its
 // gate.
 const captureDeliverRetry = 5 * time.Second
@@ -128,6 +138,9 @@ type Captures struct {
 	closed  bool
 	cancels map[string]context.CancelCauseFunc
 	drives  sync.WaitGroup
+	// shut is closed by Close. The end of a capture the warden cancelled is recorded and delivered under a context that
+	// ends with it (see endContext), since the warden's cancel has already ended the drive's own context.
+	shut chan struct{}
 }
 
 // NewCaptures returns a Captures for cfg. Its blobs are kept under StateDir/evidence/blobs, the directory an Evidence keeps its
@@ -175,6 +188,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 		now:      now,
 		logger:   logger,
 		cancels:  map[string]context.CancelCauseFunc{},
+		shut:     make(chan struct{}),
 	}
 }
 
@@ -293,9 +307,13 @@ func resumeOrder(left, right store.Capture) int {
 
 // Close cancels every drive and waits for each to return. Under a gate scope each drive is canceled with errGateDetach, which
 // leaves its capture's gate running under its holder for a restarted orreryd to re-adopt, and records nothing for it. Without
-// one the cancel kills the gate. Capture returns an error from then on.
+// one the cancel kills the gate. Close also ends the context a warden-cancelled end is recorded under (see endContext).
+// Capture returns an error from then on.
 func (c *Captures) Close() {
 	c.mu.Lock()
+	if !c.closed {
+		close(c.shut)
+	}
 	c.closed = true
 	var cause error
 	if c.captures.gateScope != "" {
@@ -550,7 +568,7 @@ func (c *Captures) runTurn(
 
 // settle records the end a drive of capture ran to, and delivers it. A drive that returned an error, which is a gate that
 // detached, records nothing, and neither does one cut short before its gate launched: a restart takes up both. launched is
-// whether the capture's gate launched.
+// whether the capture's gate launched. A drive the warden cancelled is settled by settleCancelled, whatever it left.
 func (c *Captures) settle(
 	ctx context.Context,
 	capture store.Capture,
@@ -558,6 +576,11 @@ func (c *Captures) settle(
 	err error,
 	launched bool,
 ) {
+	var warden wardenCancelError
+	if errors.As(context.Cause(ctx), &warden) {
+		c.settleCancelled(ctx, capture, end, err, warden)
+		return
+	}
 	if err != nil {
 		c.logger.InfoContext(ctx, "capture left for a restart", "capture", capture.ID, "err", err)
 		return
@@ -570,6 +593,50 @@ func (c *Captures) settle(
 		return
 	}
 	c.deliverEnd(ctx, endedCapture(capture, end))
+}
+
+// settleCancelled records the end of a capture the warden cancelled as cancelled, with the warden's reason, and delivers it, as
+// settle does. It does so whatever the drive left: a capture cancelled while it waited for its turn or its grant never
+// launched its gate, and one cancelled while its gate ran has had that gate stopped. The drive's own reason and error are
+// logged, since the warden's reason replaces them. The end is recorded and delivered under endContext, so the cancel of the
+// drive does not stop it.
+func (c *Captures) settleCancelled(
+	ctx context.Context,
+	capture store.Capture,
+	end store.EvidenceCapture,
+	err error,
+	warden wardenCancelError,
+) {
+	c.logger.InfoContext(
+		ctx,
+		"capture cancelled by the warden",
+		"capture", capture.ID,
+		"drive_reason", end.NotCaptured,
+		"err", err,
+	)
+	endCtx, stop := c.endContext(ctx)
+	defer stop()
+	end.NotCaptured = warden.Error()
+	end.At = c.now()
+	if !c.recordEnd(endCtx, capture.ID, end) {
+		return
+	}
+	c.deliverEnd(endCtx, endedCapture(capture, end))
+}
+
+// endContext returns the context a capture the warden cancelled is recorded and delivered under. It keeps the values of ctx,
+// and the cancel of ctx does not end it, but Close does, as it ends every drive. The caller calls the returned stop once it
+// has settled the capture.
+func (c *Captures) endContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	endCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go func() {
+		select {
+		case <-c.shut:
+			cancel()
+		case <-endCtx.Done():
+		}
+	}()
+	return endCtx, cancel
 }
 
 // recordEnd stores end as the end of the capture with id, retrying a write the store refuses until it lands or ctx ends. It
@@ -775,11 +842,23 @@ func (c *Captures) finish(id string) {
 	}
 }
 
-// Cancel cancels the capture id, which is under way on this runner, and records reason as the reason it was cancelled. The
-// capture ends with a NotCaptured that starts with store.NotCapturedWardenCancel. A capture that is not under way gives
-// ErrCaptureNotUnderWay.
-func (c *Captures) Cancel(_ context.Context, _, _ string) error {
-	return errors.ErrUnsupported
+// Cancel cancels the capture id, which is under way on this runner, and records reason as the reason the warden cancelled it.
+// The capture ends with a NotCaptured that starts with store.NotCapturedWardenCancel, whether it is waiting for its turn, waiting
+// for its grant or running its gate, and its briefs are settled and its step told it ended (see settleCancelled). A capture
+// that is not under way gives ErrCaptureNotUnderWay. Once Close has been called Cancel gives errCapturesClosed, since the drives
+// then end without the warden's reason.
+func (c *Captures) Cancel(_ context.Context, id, reason string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return fmt.Errorf("cancel capture %s: %w", id, errCapturesClosed)
+	}
+	cancel, driven := c.cancels[id]
+	if !driven {
+		return fmt.Errorf("cancel capture %s: %w", id, ErrCaptureNotUnderWay)
+	}
+	cancel(wardenCancelError(reason))
+	return nil
 }
 
 var _ CaptureCommands = (*Captures)(nil)
