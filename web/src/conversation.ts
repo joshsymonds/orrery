@@ -86,13 +86,14 @@ export function prependOlder(held: Conversation, page: SessionsOlderResponse | O
   };
 }
 
-// shownItems returns the items a page draws: the conversation's items without each prompt item whose prompt id is in its
-// queued set, in any state, or in its unsent set. Such a prompt is not drawn as sent until the stream drops it from the
-// queue. It returns the items themselves when none is hidden.
+// shownItems returns the items a page draws: the conversation's own items, without each item of a sub-agent, which has a
+// parent, the tool use of the call that started it, since the sub-agent's running card lists those (round 8, D11, section 4),
+// and without each prompt item whose prompt id is in its queued set, in any state, or in its unsent set. Such a prompt is
+// not drawn as sent until the stream drops it from the queue. It returns the items themselves when none is hidden.
 export function shownItems(conversation: Conversation): ConversationItem[] {
   const hidden = new Set([...conversation.queued.map((message) => message.promptId), ...conversation.unsent]);
   const kept = conversation.items.filter(
-    (item) => !(item.kind === "prompt" && item.promptId !== "" && hidden.has(item.promptId)),
+    (item) => item.parent === "" && !(item.kind === "prompt" && item.promptId !== "" && hidden.has(item.promptId)),
   );
   return kept.length === conversation.items.length ? conversation.items : kept;
 }
