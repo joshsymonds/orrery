@@ -595,9 +595,6 @@ internal data class RecordLook(
     val link: RecordLink,
 )
 
-/** A design's short name: its id past the last slash. */
-internal fun designShortName(id: String): String = id.substringAfterLast('/')
-
 private val questionNumberPattern = Regex("""^Q(\d+)$""")
 private val sentenceEnd = Regex("""[.!?…]$""")
 private val revisedPattern = Regex("""^revised to version (\d+)$""")

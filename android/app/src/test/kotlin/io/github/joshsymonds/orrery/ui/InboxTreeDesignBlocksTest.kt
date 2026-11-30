@@ -389,7 +389,7 @@ class InboxTreeDesignBlocksTest {
     @Test
     fun anEpicsBlockerWrapsToTwoLinesBeforeItIsCut() {
         val question = EpicQuestionRow(id = "Q1", text = "Which branch?", turn = 1L, asked = NOW - 120)
-        val detail = EpicDetail(epic(LOOSE_ID), emptyList(), emptyList(), listOf(question))
+        val detail = EpicDetail(epic(LOOSE_ID), emptyList(), questions = listOf(question))
         setCard(convo(emptyList(), hung = listOf(EpicNode(epic(LOOSE_ID), detail, null))))
 
         val blocker = layoutOf(
