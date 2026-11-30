@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -18,6 +19,12 @@ type RoutesSnapshot struct {
 	Routes        llmroutes.Registry
 	Default       string
 	AccountTokens map[string]string
+
+	// Pins holds every directory pin, ordered by directory. A request's directory is held by the longest pin holding it.
+	Pins []accountroute.Pin
+
+	// Accounts maps the id of every stored account to its kind and seat.
+	Accounts map[string]AccountRouting
 
 	// Directories maps the Claude session of each stored orrery session to the directory the session works in: the
 	// stored dir of a pane or headless session, and the workspace of a step session, never its worktree. A session with
@@ -34,8 +41,16 @@ type RoutesSnapshot struct {
 	SessionDirectory func(ctx context.Context, claudeSession string) (string, bool, error)
 }
 
-// RoutesSnapshot reads the route registry, the default account, the tokens of the accounts and the session
-// directories, in one read transaction. It is the gateway's one token-bearing read, and it is Go-only: nothing else
+// AccountRouting is what the gateway routes by for one stored account: its kind, and the seat it names. Seat is the
+// seat a billed account bills, and the empty string for a subscription account.
+type AccountRouting struct {
+	Kind string
+	Seat string
+}
+
+// RoutesSnapshot reads the route registry, the default account, the pins, the kind and seat of each account, the tokens
+// of the accounts and the session directories, in one read transaction. It is the gateway's one token-bearing read, and
+// it is Go-only: nothing else
 // returns a token. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It
 // never creates the file or its directory, and it never writes the database.
 func (r *Reader) RoutesSnapshot(ctx context.Context) (RoutesSnapshot, error) {
@@ -68,6 +83,22 @@ func readRoutesSnapshot(ctx context.Context, queries *sqlcgen.Queries) (RoutesSn
 	for _, row := range rows {
 		accountTokens[row.ID] = row.Token
 	}
+	accountRows, err := queries.ListLLMAccounts(ctx)
+	if err != nil {
+		return RoutesSnapshot{}, fmt.Errorf("list llm accounts: %w", err)
+	}
+	accounts := make(map[string]AccountRouting, len(accountRows))
+	for _, row := range accountRows {
+		accounts[row.ID] = AccountRouting{Kind: row.Kind, Seat: row.Seat}
+	}
+	pinRows, err := queries.ListAccountPins(ctx)
+	if err != nil {
+		return RoutesSnapshot{}, fmt.Errorf("list account pins: %w", err)
+	}
+	pins := make([]accountroute.Pin, 0, len(pinRows))
+	for _, row := range pinRows {
+		pins = append(pins, accountroute.Pin{Dir: row.Dir, Account: row.Account, Created: row.Created})
+	}
 	directoryRows, err := queries.ListClaudeSessionDirectories(ctx)
 	if err != nil {
 		return RoutesSnapshot{}, fmt.Errorf("list claude session directories: %w", err)
@@ -92,6 +123,8 @@ func readRoutesSnapshot(ctx context.Context, queries *sqlcgen.Queries) (RoutesSn
 		Routes:         routes,
 		Default:        defaultAccount,
 		AccountTokens:  accountTokens,
+		Pins:           pins,
+		Accounts:       accounts,
 		Directories:    directories,
 		StepWorkspaces: stepWorkspaces,
 	}, nil

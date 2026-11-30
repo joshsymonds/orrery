@@ -180,12 +180,43 @@ func (g *Gateway) serveModels(w http.ResponseWriter, r *http.Request, route mode
 		return
 	}
 
-	if route.single {
-		g.showModel(w, r, route, snap, res, bindings)
+	account, ok := g.modelsAccount(w, r, &snap, res)
+	if !ok {
 		return
 	}
 
-	g.listModels(w, r, snap, res, bindings)
+	if route.single {
+		g.showModel(w, r, route, snap, res, bindings, account)
+		return
+	}
+
+	g.listModels(w, r, snap, res, bindings, account)
+}
+
+// modelsAccount returns the account a models request is sent with: the account its loopback pin names when it pins one,
+// and otherwise the account its directory resolves to. A refused pin is answered, and reports false.
+func (g *Gateway) modelsAccount(
+	w http.ResponseWriter,
+	r *http.Request,
+	snap *store.RoutesSnapshot,
+	res Resolution,
+) (string, bool) {
+	route, err := g.requestAccount(r, snap, nil)
+	if err != nil {
+		g.abort(r.Context(), w, http.StatusServiceUnavailable, errorTypeAPI, msgAccountUnresolved, err)
+		return "", false
+	}
+
+	pin, refused := pinnedToken(r, res.Seat, snap.AccountTokens)
+	if refused != nil {
+		g.abort(r.Context(), w, refused.status, refused.errType, refused.message, refused.err)
+		return "", false
+	}
+	if pin != "" {
+		return r.Header.Get(accountPinHeader), true
+	}
+
+	return route.Account, true
 }
 
 // checkModelsKey refuses a request to a named context's model endpoints that does not present the caller key. With no
@@ -248,6 +279,7 @@ func (g *Gateway) listModels(
 	snap store.RoutesSnapshot,
 	res Resolution,
 	bindings []publicBinding,
+	account string,
 ) {
 	if !answersFromAnthropic(res.Seat) {
 		g.writeModelsJSON(w, r, g.synthesizedList(r.Context(), bindings, res.Seat))
@@ -276,7 +308,7 @@ func (g *Gateway) listModels(
 		}
 	}
 
-	listing := g.upstreamModels(r, snap.Default, snap.AccountTokens)
+	listing := g.upstreamModels(r, account, snap.AccountTokens)
 
 	for _, entry := range listing.Data {
 		id := entryID(entry)
@@ -328,6 +360,7 @@ func (g *Gateway) showModel(
 	snap store.RoutesSnapshot,
 	res Resolution,
 	bindings []publicBinding,
+	account string,
 ) {
 	for _, binding := range bindings {
 		if binding.selector == route.id {
@@ -337,7 +370,7 @@ func (g *Gateway) showModel(
 	}
 
 	if answersFromAnthropic(res.Seat) {
-		g.relayModel(w, r, snap.AccountTokens, snap.Default, route.rest)
+		g.relayModel(w, r, snap.AccountTokens, account, route.rest)
 		return
 	}
 

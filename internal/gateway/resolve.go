@@ -87,6 +87,22 @@ func Resolve(reg llmroutes.Registry, contextName, model string, obs *Observation
 	}, nil
 }
 
+// servedBy returns res with the seat named seatID in place of the seat it went through, for a request whose account is
+// billed: the billed account's seat serves it, and no binding chose that seat. It returns an error when reg defines no
+// seat named seatID.
+func servedBy(reg llmroutes.Registry, res Resolution, seatID string) (Resolution, error) {
+	seat, ok := findSeat(reg.Seats, seatID)
+	if !ok {
+		return Resolution{}, fmt.Errorf("gateway: billed account names seat %q, which is not defined", seatID)
+	}
+	res.SeatID = seatID
+	res.Seat = cloneSeat(seat)
+	res.Selector = ""
+	res.Subagent = false
+
+	return res, nil
+}
+
 // choose returns the id of the seat a request goes through, the selector that chose it, and whether subagent routing
 // chose it. A marked subagent is routed by its context's Subagents when the context has them, and any other request
 // takes the context's exact model binding, then its default seat.
