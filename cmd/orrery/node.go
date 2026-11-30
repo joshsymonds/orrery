@@ -25,6 +25,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostload"
@@ -301,7 +302,10 @@ func newNodeAgent(
 		Local:      hostexec.NewLocal(),
 		Secret:     secret,
 		WakePane:   cli.WakePane,
-		Logger:     logger,
+		HostState: func(context.Context) (grants.HostState, error) {
+			return hostload.LocalState()
+		},
+		Logger: logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: %w", err)
