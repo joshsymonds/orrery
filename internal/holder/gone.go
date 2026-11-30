@@ -89,11 +89,12 @@ func (g *Gone) Detach() error {
 }
 
 // Wait returns nil when the child exited with status 0, "exit status N" when it exited with status N, and "signal: NAME"
-// when a signal ended it, as Process.Wait reports them. Without an exit record it returns an error that names the record.
+// when a signal ended it, as Process.Wait reports them. Without an exit record it returns a *NoExitRecordError that names
+// the holder's directory.
 func (g *Gone) Wait() error {
 	switch {
 	case g.exit == nil:
-		return fmt.Errorf("holder: no exit record %s in %s", ExitName, g.dir)
+		return &NoExitRecordError{Where: g.dir}
 	case g.exit.Signal != "":
 		return errors.New("signal: " + g.exit.Signal)
 	case g.exit.Code != 0:

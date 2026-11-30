@@ -487,9 +487,13 @@ type nodeLink struct {
 	done  chan struct{}
 	exit  holder.Exit
 	found bool
+	// left reports that an end watch call failed, other than with holder.ErrGone, before the end was answered, so the
+	// agent did not answer. It is set before done closes.
+	left bool
 }
 
 var _ holder.Link = (*nodeLink)(nil)
+var _ holder.HostLeaver = (*nodeLink)(nil)
 
 // Dial opens a connection to the session's holder, and returns it once the agent has spliced it onto the holder. The
 // returned connection stays open after ctx ends.
@@ -543,8 +547,15 @@ func (l *nodeLink) Exit() (holder.Exit, bool) {
 	return l.exit, l.found
 }
 
+// HostLeft returns the agent's name, and whether the agent did not answer the end watch before the holder's end was
+// known. It is meaningful once Done has closed.
+func (l *nodeLink) HostLeft() (string, bool) {
+	return l.client.cfg.Name, l.left
+}
+
 // watchEnd asks the agent's end op until the holder's end is known, and then closes done. The end op answers only once
-// the holder has ended, so a request that outlasts Bound is asked again, and so is one the agent could not answer.
+// the holder has ended, so a request that outlasts Bound is asked again, and so is one the agent could not answer. A
+// call that fails before the end is answered records that the agent did not answer.
 func (l *nodeLink) watchEnd() {
 	for {
 		resp, err := l.client.call(context.Background(), Request{Version: Version, Op: OpEnd, Session: l.id})
@@ -559,6 +570,7 @@ func (l *nodeLink) watchEnd() {
 			close(l.done)
 			return
 		}
+		l.left = true
 		l.client.cfg.Logger.Debug("node: end watch", "host", l.client.cfg.Name, "session", l.id, "err", err)
 		<-l.client.cfg.Clock.After(l.client.cfg.Bound / retriesPerBound)
 	}
@@ -598,11 +610,12 @@ func (g *nodeGone) Stop() error {
 }
 
 // Wait returns nil when the child exited with status 0, "exit status N" when it exited with status N, and "signal: NAME"
-// when a signal ended it, as holder.Gone.Wait reports them. Without an exit record it returns an error.
+// when a signal ended it, as holder.Gone.Wait reports them. Without an exit record it returns a *holder.NoExitRecordError
+// that names the host.
 func (g *nodeGone) Wait() error {
 	switch {
 	case g.exit == nil:
-		return fmt.Errorf("node: no exit record for the session on %s", g.host)
+		return &holder.NoExitRecordError{Host: g.host}
 	case g.exit.Signal != "":
 		return errors.New("signal: " + g.exit.Signal)
 	case g.exit.Code != 0:
