@@ -66,17 +66,18 @@ type AccountStore interface {
 	Routes(ctx context.Context) (llmroutes.Registry, error)
 }
 
-// Accounts is what orreryd's Accounts service answers with. Store holds the accounts and the route registry. Now is the
+// Accounts is what orreryd's Accounts service answers with. Store holds the accounts and the route registry. Questions
+// carries out the owner's answers to limit questions, and a nil Questions answers AnswerLimit as unavailable. Now is the
 // clock an account's creation time is read from, and must be set. NewID mints an account's id; nil mints 32 lowercase
 // hex digits from crypto/rand.
 type Accounts struct {
-	Store AccountStore
-	Now   func() time.Time
-	NewID func() string
+	Store     AccountStore
+	Now       func() time.Time
+	NewID     func() string
+	Questions *LimitQuestions
 }
 
-// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The limit
-// RPCs are not served, so the embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
+// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable.
 type accountService struct {
 	enginev1connect.UnimplementedAccountsHandler
 	accounts *Accounts
@@ -298,6 +299,35 @@ func (s *accountService) SetDefault(
 		return nil, accountStoreError(err)
 	}
 	return connect.NewResponse(&v1.SetDefaultResponse{}), nil
+}
+
+// limitQuestionsUnavailableMessage is the refusal of an AnswerLimit when orreryd has no limit questions to answer.
+const limitQuestionsUnavailableMessage = "limit questions unavailable"
+
+// AnswerLimit carries out the owner's answer to a limit question: the request's choice is the account the limited
+// account's requests run on while the limit holds, or empty to wait. An answer to a question that is not open, or to a
+// choice it does not offer, is refused, and names why; nothing is stored then.
+func (s *accountService) AnswerLimit(
+	ctx context.Context,
+	req *connect.Request[v1.AnswerLimitRequest],
+) (*connect.Response[v1.AnswerLimitResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if s.accounts.Questions == nil {
+		return nil, refuseEpic(connect.CodeUnavailable, limitQuestionsUnavailableMessage)
+	}
+	err := s.accounts.Questions.Answer(ctx, req.Msg.GetAccount(), req.Msg.GetReset_(), req.Msg.GetChoice())
+	switch {
+	case err == nil:
+	case errors.Is(err, accountroute.ErrQuestionWithdrawn):
+		return nil, refuseEpic(connect.CodeFailedPrecondition, err.Error())
+	case errors.Is(err, accountroute.ErrChoiceNotOffered):
+		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
+	default:
+		return nil, accountStoreError(err)
+	}
+	return connect.NewResponse(&v1.AnswerLimitResponse{}), nil
 }
 
 // PutPin pins the request's directory to the request's account. With a from, the pin on that directory moves to the

@@ -173,11 +173,11 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 
 // routeRequest returns the seat a request is served through and where the request is placed: the directory it resolves
 // to, the account that directory uses with the pin that holds it, and the account the request runs on. A forward request
-// with no header pin runs on the account a failover chooses when its resolved account is limited. A forward seat is
-// served through the seat of its account when that account is billed, since a billed account holds no token to send. A
-// request that pins an account itself keeps its forward seat, since the pinned account is the one it runs on. Any other
-// request keeps the seat its context chose. A failed directory read or a billed seat the registry does not define is an
-// error.
+// with no header pin runs on the account the owner's standing answer names, or on the account a failover chooses, when
+// its resolved account is limited (limitPlacement). A forward seat is served through the seat of its account when that
+// account is billed, since a billed account holds no token to send. A request that pins an account itself keeps its
+// forward seat, since the pinned account is the one it runs on. Any other request keeps the seat its context chose. A
+// failed directory read or a billed seat the registry does not define is an error.
 func (g *Gateway) routeRequest(
 	r *http.Request,
 	snap *store.RoutesSnapshot,
@@ -192,10 +192,7 @@ func (g *Gateway) routeRequest(
 	place := placement{directory: dir, route: route, account: route.Account}
 	pinned := len(r.Header.Values(accountPinHeader)) > 0
 	if res.Seat.AuthMode == llmroutes.AuthForward && !pinned {
-		if failover, ok := g.failoverFor(snap, route.Account); ok {
-			place.account = failover.Account
-			place.reason = accountroute.FailoverReason(failover.Claim, failover.Until)
-		}
+		place = g.limitPlacement(snap, place)
 	}
 
 	acct := snap.Accounts[place.account]

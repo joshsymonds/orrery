@@ -61,12 +61,14 @@ func TestReaderQueryPlans(t *testing.T) {
 		"Accounts":            {"ListLLMAccounts"},
 		"Default":             {"GetAccountDefault"},
 		"Routes":              {"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings"},
+		"LimitAnswers":        {"ListAccountLimitAnswers"},
 		"ContractLeft": {
 			"GetContractListing", "GetContractVersion", "GetContractDesign", "ListDesignQuestions",
 			"ListContractRowWrites", "ListContractRefusals", "GetContractWorking", "ListContractShown",
 		},
 		"RoutesSnapshot": {
 			"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings", "GetAccountDefault",
+			"ListAccountLimitAnswers",
 		},
 		"Design":    {},
 		"Designs":   {},

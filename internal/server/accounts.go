@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -36,11 +37,13 @@ const accountsReadMessage = "read accounts"
 // too, and a nil ledger answers a listing of billed accounts unavailable. Add, Rename, Remove, SetDefault and the group
 // rpcs forward to commands with no caller headers, so orreryd records the owner as the one who made each change. A nil
 // commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
-// rpcretry.NeverConnected accepts its error, as the contract commands are. The limit rpcs are not served yet, so the
-// embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
+// rpcretry.NeverConnected accepts its error, as the contract commands are. LimitQuestions judges the questions the host's
+// conversations raise, from the store, the ledger's readings and the same rules orreryd raises them by, and AnswerLimit
+// forwards the answer to commands. host is the serving host, whose conversations the questions are judged for.
 type accountsServer struct {
 	orreryv1connect.UnimplementedAccountsHandler
 	reader   *store.Reader
+	host     string
 	ledger   *ledger.Reader
 	commands enginev1connect.AccountsClient
 	timeout  time.Duration
@@ -345,6 +348,104 @@ func (a accountsServer) SetDefault(
 	return connect.NewResponse(&orreryv1.AccountsSetDefaultResponse{}), nil
 }
 
+// limitQuestionsReadMessage is the internal message of a limit question read the store fails to answer.
+const limitQuestionsReadMessage = "read limit questions"
+
+// limitQuestionsLedgerMessage is the message of a limit question read whose readings the ledger fails to read.
+const limitQuestionsLedgerMessage = "read the ledger"
+
+// LimitQuestions answers the open limit questions of the host's conversations, each with its choices, by the rules orreryd
+// raises them by.
+func (a accountsServer) LimitQuestions(
+	ctx context.Context,
+	_ *connect.Request[orreryv1.AccountsLimitQuestionsRequest],
+) (*connect.Response[orreryv1.AccountsLimitQuestionsResponse], error) {
+	if a.reader == nil {
+		return nil, listError(connect.CodeUnavailable, accountStoreUnavailable)
+	}
+	state, err := a.limitState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	questions := make([]*orreryv1.LimitQuestion, 0)
+	for _, question := range accountroute.Questions(state) {
+		questions = append(questions, limitQuestionMessage(question))
+	}
+	return connect.NewResponse(&orreryv1.AccountsLimitQuestionsResponse{Questions: questions}), nil
+}
+
+// limitState reads what the limit questions are judged from: the pins, the default account and the conversations of the
+// host, the accounts, the standing answers, and the readings the ledger holds. A serve with no ledger holds no readings,
+// so no account is limited.
+func (a accountsServer) limitState(ctx context.Context) (accountroute.LimitState, error) {
+	snap, err := a.reader.PinsSnapshot(ctx, a.host)
+	if err != nil {
+		return accountroute.LimitState{}, accountReadError(err, limitQuestionsReadMessage)
+	}
+	accounts, err := a.reader.Accounts(ctx)
+	if err != nil {
+		return accountroute.LimitState{}, accountReadError(err, limitQuestionsReadMessage)
+	}
+	answers, err := a.reader.LimitAnswers(ctx)
+	if err != nil {
+		return accountroute.LimitState{}, accountReadError(err, limitQuestionsReadMessage)
+	}
+	var readings []ledger.Reading
+	if a.ledger != nil {
+		readings, err = a.ledger.Readings(ctx)
+		if err != nil {
+			return accountroute.LimitState{}, listError(connect.CodeUnavailable, limitQuestionsLedgerMessage)
+		}
+	}
+
+	return accountroute.LimitState{
+		Members:       store.LimitMembers(accounts),
+		Pins:          snap.Pins,
+		Default:       snap.Default,
+		Conversations: snap.ConversationDirs,
+		Readings:      readings,
+		Answers:       store.LimitAnswerRoutes(answers),
+		Now:           a.clock.Now().Unix(),
+	}, nil
+}
+
+// limitQuestionMessage converts question to its LimitQuestion, each choice with the id and name of its account, whether
+// it is billed, and whether it waits.
+func limitQuestionMessage(question accountroute.Question) *orreryv1.LimitQuestion {
+	choices := make([]*orreryv1.LimitChoice, 0, len(question.Choices))
+	for _, choice := range question.Choices {
+		choices = append(choices, &orreryv1.LimitChoice{
+			Id: choice.Account, Account: choice.Name, Billed: choice.Billed, Wait: choice.Wait,
+		})
+	}
+	return &orreryv1.LimitQuestion{
+		Account: question.Account, Claim: question.Claim, Reset_: question.Until, Choices: choices,
+	}
+}
+
+// AnswerLimit forwards the answer to a limit question to orreryd, which stores it or refuses it, and answers as orreryd does.
+func (a accountsServer) AnswerLimit(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsAnswerLimitRequest],
+) (*connect.Response[orreryv1.AccountsAnswerLimitResponse], error) {
+	_, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"answer limit",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.AnswerLimitResponse], error) {
+			return c.AnswerLimit(ctx, connect.NewRequest(&enginev1.AnswerLimitRequest{
+				Account: req.Msg.GetAccount(), Reset_: req.Msg.GetReset_(), Choice: req.Msg.GetChoice(),
+			}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsAnswerLimitResponse{}), nil
+}
+
 // forwardAccount runs call against the accounts command client and returns orreryd's reply. A nil client answers
 // unavailable. A call whose connection was never made is retried under timeout while rpcretry.NeverConnected accepts
 // its error, on clock. A failed call's error is named op and translated as translateError does.
@@ -402,10 +503,12 @@ func accountGroupMessage(group store.AccountGroup) *orreryv1.AccountGroup {
 }
 
 // newAccountsHandler returns the path and handler of the Accounts service, reading accounts from reader, the billed
-// accounts' seat fingerprints from ledger, and forwarding its commands to commands, as accountsServer does. A zero
-// timeout is defaultControlTimeout. Each request reads at most maxControlBody bytes.
+// accounts' seat fingerprints from ledger, and forwarding its commands to commands, as accountsServer does. host is the
+// serving host, whose conversations the limit questions are judged for. A zero timeout is defaultControlTimeout. Each
+// request reads at most maxControlBody bytes.
 func newAccountsHandler(
 	reader *store.Reader,
+	host string,
 	ledger *ledger.Reader,
 	commands enginev1connect.AccountsClient,
 	timeout time.Duration,
@@ -417,7 +520,7 @@ func newAccountsHandler(
 	}
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
 	return orreryv1connect.NewAccountsHandler(
-		accountsServer{reader: reader, ledger: ledger, commands: commands, timeout: timeout, clock: clock},
+		accountsServer{reader: reader, host: host, ledger: ledger, commands: commands, timeout: timeout, clock: clock},
 		options...,
 	)
 }

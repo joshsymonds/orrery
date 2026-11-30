@@ -6191,6 +6191,39 @@ func (q *Queries) ListAccountGroups(ctx context.Context) ([]ListAccountGroupsRow
 	return items, nil
 }
 
+const listAccountLimitAnswers = `-- name: ListAccountLimitAnswers :many
+SELECT account, reset, claim, choice, answered FROM account_limit_answers ORDER BY account, reset
+`
+
+func (q *Queries) ListAccountLimitAnswers(ctx context.Context) ([]AccountLimitAnswer, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountLimitAnswers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccountLimitAnswer
+	for rows.Next() {
+		var i AccountLimitAnswer
+		if err := rows.Scan(
+			&i.Account,
+			&i.Reset,
+			&i.Claim,
+			&i.Choice,
+			&i.Answered,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAccountPins = `-- name: ListAccountPins :many
 SELECT dir, account, created FROM account_pins ORDER BY dir
 `
