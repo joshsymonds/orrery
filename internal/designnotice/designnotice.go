@@ -1,6 +1,7 @@
-// Package designnotice raises the design notices of the owner's calls: a question the owner has not answered, a proposed
-// contract, an epic that shipped, and a held epic that cannot start. A pass reads the store on each tick and routes each
-// notice once, under its design key, through the router. It ends a notice whose cause is gone.
+// Package designnotice raises the design notices of the owner's calls: a question the owner has not answered, a steelman
+// return that needs the owner's decision, a proposed contract, an epic that shipped, and a held epic that cannot start.
+// A pass reads the store on each tick and routes each notice once, under its design key, through the router. It ends a
+// notice whose cause is gone.
 package designnotice
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/orrery/internal/stage"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -23,6 +25,7 @@ const SourceKind = "design"
 // The kinds of design notice. Each is the kind its stored data names.
 const (
 	kindQuestion = "question"
+	kindSteelman = "steelman"
 	kindContract = "contract"
 	kindReleased = "released"
 	kindHeld     = "held"
@@ -35,7 +38,8 @@ const blockQuestion = "question"
 const defaultTick = 5 * time.Second
 
 // Store is what a Pass reads the designs, questions, held epics and stored notices through, and the design notices it
-// has told. *store.Store satisfies it.
+// has told. *store.Store satisfies it. A Store that also reads a design's ledger, as *store.Store does, has its steelman
+// notices raised too; one that does not raises none.
 type Store interface {
 	Designs(ctx context.Context) ([]store.DesignRecord, error)
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
@@ -64,13 +68,15 @@ type Config struct {
 	Logger *slog.Logger
 }
 
-// Pass raises the design notices whose causes hold and ends the ones whose causes are gone.
+// Pass raises the design notices whose causes hold and ends the ones whose causes are gone. ledgers reads the steelman
+// returns of designs, and is nil when the Store does not read a design's ledger.
 type Pass struct {
-	store  Store
-	router Router
-	tick   time.Duration
-	now    func() time.Time
-	logger *slog.Logger
+	store   Store
+	ledgers stage.LedgerStore
+	router  Router
+	tick    time.Duration
+	now     func() time.Time
+	logger  *slog.Logger
 }
 
 // designNotice is a design notice as it is stored: its kind, and what the desk shows of it. It is the Source data of the
@@ -115,6 +121,9 @@ type owner struct {
 // NewPass returns a Pass for cfg.
 func NewPass(cfg Config) *Pass {
 	pass := &Pass{store: cfg.Store, router: cfg.Router, tick: cfg.Tick, now: cfg.Now, logger: cfg.Logger}
+	if ledgers, ok := cfg.Store.(stage.LedgerStore); ok {
+		pass.ledgers = ledgers
+	}
 	if pass.tick <= 0 {
 		pass.tick = defaultTick
 	}
@@ -167,7 +176,8 @@ func (p *Pass) Once(ctx context.Context) {
 }
 
 // candidatesOf returns the design notices whose causes hold now: each proposed contract, each epic that shipped, each
-// unanswered question, and each held epic with an open held question of a design. A held epic in no design has none.
+// unanswered question, each steelman return that needs the owner's decision, and each held epic with an open held
+// question of a design. A held epic in no design has none.
 func (p *Pass) candidatesOf(ctx context.Context) ([]candidate, error) {
 	records, err := p.store.Designs(ctx)
 	if err != nil {
@@ -191,6 +201,11 @@ func (p *Pass) candidatesOf(ctx context.Context) ([]candidate, error) {
 			return nil, fmt.Errorf("list questions of design %s: %w", record.ID, questionsErr)
 		}
 		candidates = append(candidates, questionCandidates(record, questions)...)
+		steelman, steelmanErr := p.steelmanCandidates(ctx, record)
+		if steelmanErr != nil {
+			return nil, steelmanErr
+		}
+		candidates = append(candidates, steelman...)
 	}
 	for _, epic := range held {
 		if own, ok := owners[epic.ID]; ok && heldOpen(epic) {
