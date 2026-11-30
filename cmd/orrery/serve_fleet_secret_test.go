@@ -128,7 +128,7 @@ func fleetSecretFileWith(t *testing.T, data string) string {
 }
 
 // fleetSecretStatus writes the host status command that serve runs for Host.Status: one that prints an empty list of
-// stats, so Host.Status goes on to ask each listed agent for its load.
+// stats, so serve reads no host's stats of its own.
 func fleetSecretStatus(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "host-status")
@@ -151,17 +151,21 @@ func TestFleetSecretServe(t *testing.T) {
 			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText),
 			"--host-status-cmd", fleetSecretStatus(t))
 
-		// Host.Status asks each listed agent for its load, which is the call that reaches the agent.
-		hostClient := orreryv1connect.NewHostClient(
+		// Panes.Screen of a pane that the listed agent serves is forwarded to that agent, which is the call that still
+		// reaches it, since Host.Status answers from stored reports. The fake agent answers with a failure, so the call
+		// fails.
+		panesClient := orreryv1connect.NewPanesClient(
 			&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-		if _, err := hostClient.Status(ctx, connect.NewRequest(&orreryv1.HostStatusRequest{})); err != nil {
-			t.Fatalf("Host.Status: %v", err)
+		if _, err := panesClient.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
+			Pane: "%1", Host: fleetSecretAgentName,
+		})); err == nil {
+			t.Fatal("Panes.Screen of the agent answered, want the failure that the fake agent sends")
 		}
 
 		req := agent.receive(t)
-		if req.Version != node.Version || req.Op != node.OpLoad {
+		if req.Version != node.Version || req.Op != node.OpPanes {
 			t.Errorf("the agent's request = version %q op %q, want version %q op %q",
-				req.Version, req.Op, node.Version, node.OpLoad)
+				req.Version, req.Op, node.Version, node.OpPanes)
 		}
 		if req.Secret != fleetSecretText {
 			t.Errorf("the agent's request carries secret %q, want the flag's file's %q", req.Secret, fleetSecretText)

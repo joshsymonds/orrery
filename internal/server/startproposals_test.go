@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/server"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // proposeUnreachable is the orrery name of the host whose address nothing listens on.
@@ -101,12 +102,13 @@ func startProposeAgent(t *testing.T, host, root string, load node.Load) *node.Cl
 	})
 }
 
-// unreachableClient returns the client of host c, whose address refuses connections. Its clock has fired already, so
-// the client's bound passes at once and each refused dial is given up.
-func unreachableClient(t *testing.T) *node.Client {
+// reportedClient returns the client of the host named name, whose address refuses connections. A proposal reads each
+// host's stored report and never asks the host, so the client is never called. Its clock has fired already, so a call
+// that did reach it would give up at once.
+func reportedClient(t *testing.T, name string) *node.Client {
 	t.Helper()
 	return node.NewClient(node.ClientConfig{
-		Name:    proposeUnreachable,
+		Name:    name,
 		Address: refusedAddress(t),
 		Dial:    (&net.Dialer{}).DialContext,
 		Clock:   instantClock{},
@@ -116,13 +118,21 @@ func unreachableClient(t *testing.T) *node.Client {
 
 // startProposeServer returns the guarded handler of a Propose test, and the path the fake claude writes its stdin to.
 // The controller is routingController, with its folders under root and its load proposeControllerLoad. Host b is
-// routingHost, with its folders under bRoot and its load proposeHostLoad, and host c is unreachable. The fake claude
+// routingHost, heard now, with the folders bFolders and the load proposeHostLoad in its stored report. Host c,
+// proposeUnreachable, was last heard 61 s before now, with a folder and a load in its stored report. The fake claude
 // prints reply.
-func startProposeServer(t *testing.T, root, bRoot, reply string) (http.Handler, string) {
+func startProposeServer(t *testing.T, root string, bFolders []string, reply string) (http.Handler, string) {
 	t.Helper()
 	claude, stdin := installProposeClaude(t, reply)
 	tmux := newTmuxClient(t)
 	cfg := open.Config{Tmux: tmux, Claude: claude, Root: root, Home: t.TempDir()}
+	bLoad := proposeHostLoad()
+	path := seedReports(t,
+		storedReport{host: routingHost, heard: time.Unix(reportUnix, 0),
+			heartbeat: statusHeartbeat(bLoad.LoadPercent, bLoad.MemoryPercent, bFolders...)},
+		storedReport{host: proposeUnreachable, heard: time.Unix(reportStaleUnix, 0),
+			heartbeat: statusHeartbeat(statusCLoad, statusCMemory, "/stale/dir-c1")},
+	)
 	handler, err := server.New(server.Config{
 		Logins:    []string{allowedLogin},
 		Tmux:      tmux,
@@ -131,9 +141,11 @@ func startProposeServer(t *testing.T, root, bRoot, reply string) (http.Handler, 
 		HostName:  routingController,
 		LocalLoad: func() (node.Load, error) { return proposeControllerLoad(), nil },
 		Hosts: []*node.Client{
-			startProposeAgent(t, routingHost, bRoot, proposeHostLoad()),
-			unreachableClient(t),
+			reportedClient(t, routingHost),
+			reportedClient(t, proposeUnreachable),
 		},
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -175,17 +187,16 @@ func requireProposals(t *testing.T, want, got []*orreryv1.StartProposal) {
 	}
 }
 
-// TestStartProposalsReachableHostsOnly proposes over the controller and host b, while host c answers nothing. The
-// stdin the model reads holds the folders and loads of the controller and of b, and does not name c.
+// TestStartProposalsReachableHostsOnly proposes over the controller and host b, whose report is current, while host
+// c's report is 61 s old. The stdin the model reads holds the folders and loads of the controller and of b, and does
+// not name c.
 func TestStartProposalsReachableHostsOnly(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	bRoot := t.TempDir()
 	controllerDir := filepath.Join(root, "dir-a1")
-	hostDir := filepath.Join(bRoot, "dir-b1")
+	hostDir := filepath.Join(t.TempDir(), "dir-b1")
 	mkdirAt(t, controllerDir)
-	mkdirAt(t, hostDir)
-	handler, stdin := startProposeServer(t, root, bRoot, "a "+controllerDir+"\n")
+	handler, stdin := startProposeServer(t, root, []string{hostDir}, "a "+controllerDir+"\n")
 
 	if _, err := propose(t, handler, "example text"); err != nil {
 		t.Fatalf("Picker.Propose: %v", err)
@@ -215,14 +226,13 @@ func TestStartProposalsRankedAndFiltered(t *testing.T) {
 	controllerDir := filepath.Join(root, "dir-a1")
 	hostDir := filepath.Join(bRoot, "dir-b1")
 	mkdirAt(t, controllerDir)
-	mkdirAt(t, hostDir)
 	reply := strings.Join([]string{
 		"c " + controllerDir,
 		"b " + filepath.Join(bRoot, "absent"),
 		"b " + hostDir,
 		"a " + controllerDir,
 	}, "\n") + "\n"
-	handler, _ := startProposeServer(t, root, bRoot, reply)
+	handler, _ := startProposeServer(t, root, []string{hostDir}, reply)
 
 	got, err := propose(t, handler, "example text")
 	if err != nil {
@@ -256,7 +266,7 @@ func TestStartProposalsTypedFolderOnChosenHost(t *testing.T) {
 // TestStartProposalsBlankText proposes blank text, which answers invalid_argument, and runs no model.
 func TestStartProposalsBlankText(t *testing.T) {
 	t.Parallel()
-	handler, stdin := startProposeServer(t, t.TempDir(), t.TempDir(), "")
+	handler, stdin := startProposeServer(t, t.TempDir(), nil, "")
 
 	_, err := propose(t, handler, " \t ")
 	assertConnectError(t, err, connect.CodeInvalidArgument, "bad request")
