@@ -45,7 +45,6 @@ private const val CONTRACTS_LIST_PATH = "/orrery.v1.Contracts/List"
 private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
 private const val CONTRACT_TITLE = "Synthetic contract title"
-private const val DESIGN_ID = "synthetic-design"
 /** The start of the accept bar's note while the contract's conversation has ended (round 8, design-convo-ended). */
 private const val ENDED_NOTE = "Its conversation has ended"
 private const val CALL_ID = "synthetic-call"
@@ -79,11 +78,13 @@ class ContractAddressTest {
     }
 
     /**
-     * A design of one the conversation works: its one contract, [RECORD_ID], with no epic made from it, so the design's
-     * work link opens the contract.
+     * The stand-in the server makes for the contract [RECORD_ID] the conversation proposed with no design: its id is its
+     * one contract's, with no epic made from it, so the contract's own work link opens it. Round 8 (audit 1 H12, audit 3
+     * G3): only the stand-in gives way to its contract; a real design of one contract, as this fixture once served under
+     * another id, is linked as a design.
      */
     private fun ofOneDesign(): Design = Design.newBuilder()
-        .setId(DESIGN_ID)
+        .setId(RECORD_ID)
         .setTitle("Synthetic design")
         .setConversation(CONTRACT_SESSION)
         .setCreated(NOW - 120)
@@ -206,26 +207,12 @@ class ContractAddressTest {
     }
 
     @Test
-    fun theBandLineOpensTheContractLiveAndBackReturnsToTheConversation() {
-        serveSession(state = "waiting")
-        val controller = launch()
-        awaitNode(hasTestTag("band-contract:$RECORD_ID"))
-
-        composeRule.onNodeWithTag("band-contract:$RECORD_ID").performClick()
-
-        awaitContractScreen()
-        awaitNode(hasTestTag("contract-talk:R1"))
-
-        controller.get().onBackPressedDispatcher.onBackPressed()
-        awaitConversationAgain()
-    }
-
-    @Test
     fun theTranscriptLineOpensTheContractLiveAndBackReturnsToTheConversation() {
         serveSession(state = "waiting")
         val controller = launch()
-        // The band line shows once the conversation's contracts are listed, which a transcript line needs to be live.
-        awaitNode(hasTestTag("band-contract:$RECORD_ID"))
+        // The contract's work link shows once the conversation's contracts are listed, which a transcript line needs to be
+        // live. (Round 8, D9: the band line that once said so is gone with the band.)
+        awaitNode(hasTestTag("work-link:contract:$RECORD_ID"))
         awaitNode(hasTestTag("contract-line:$RECORD_ID"))
 
         composeRule.onNodeWithTag("contract-line:$RECORD_ID").performClick()

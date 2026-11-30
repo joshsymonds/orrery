@@ -114,13 +114,18 @@ internal data class DecisionLineView(
     val epic: String?,
 )
 
-/** One chip of the band of a design's contracts: the contract's [id], its short [name], where it stands, and its marks. */
+/**
+ * One chip of the band of a design's contracts (contract.js contractBand): the contract's [id], its short [name], the
+ * short [words] of its stand in their [tone] (standOf), whether it is the [current] one, and the [rim] of its epic once
+ * it has one.
+ */
 internal data class BandChip(
     val id: String,
     val name: String,
-    val state: ChipState,
+    val words: String,
+    val tone: WordTone,
     val current: Boolean,
-    val epic: String,
+    val rim: EpicMarkModel?,
 )
 
 /**
@@ -175,6 +180,7 @@ internal data class ContractInput(
     val epic: EpicDetail? = null,
     val writer: String? = null,
     val zone: ZoneId = ZoneId.systemDefault(),
+    val rimOf: (String) -> EpicMarkModel? = { null },
 )
 
 /** Each stored version as a body, oldest first. */
@@ -305,13 +311,22 @@ private fun delegatedOf(design: DesignRecordRow?, contract: String, zone: ZoneId
 }
 
 /** The band of the [listed] design's contracts in start order, with [id] current; each proposed one stands by its Get. */
-private fun bandOf(listed: DesignRow?, id: String, record: ContractRecordRow, siblings: Map<String, ContractRecordRow>) =
-    listed?.let { design ->
-        inStartOrder(design).map { contract ->
-            val get = if (contract.id == id) record else siblings[contract.id]
-            BandChip(contract.id, contractSlug(contract.id), chipStateOf(contract, design, get), contract.id == id, contract.epic)
-        }
-    }.orEmpty()
+private fun bandOf(
+    listed: DesignRow?,
+    id: String,
+    record: ContractRecordRow?,
+    siblings: Map<String, ContractRecordRow>,
+    rimOf: (String) -> EpicMarkModel?,
+): List<BandChip> {
+    // The stand-in of a contract proposed with no design is no design: its contract has no band (audit 1 H12).
+    val design = listed?.takeUnless(::isStandIn) ?: return emptyList()
+    val gets = if (record == null) siblings else siblings + (id to record)
+    return inStartOrder(design).map { contract ->
+        val stand = standOf(contract, design.contracts, gets)
+        val rim = contract.epic.takeIf { it.isNotEmpty() }?.let { epic -> rimOf(epic) ?: epicMarkOf(emptyList(), "") }
+        BandChip(contract.id, contractSlug(contract.id), stand.words, stand.tone, contract.id == id, rim)
+    }
+}
 
 /**
  * What the contract page draws from [input] (web/src/contractrecord.tsx). It draws the working copy while the Director
@@ -454,7 +469,7 @@ internal fun contractViewOf(input: ContractInput): ContractView {
         foot = foot,
         canSetAside = isNewest && (proposed || (accepted && !input.hasEpic)) && newest != null,
         canReopen = isNewest && contract.state == "set_aside",
-        band = bandOf(input.listed, contract.id, record, input.siblings),
+        band = bandOf(input.listed, contract.id, record, input.siblings, input.rimOf),
         delegated = delegatedOf(input.design, contract.id, zone),
     )
 }
@@ -482,7 +497,7 @@ private fun epicLineWords(
         val state = epic?.let(::epicStateOf).orEmpty()
         return "${state.ifEmpty { "accepted" }}$proven"
     }
-    val state = chipStateOf(member, listed, record).word
+    val state = standOf(member, listed.contracts, mapOf(member.id to record)).words
     return if (state.startsWith("waits")) state else "$state$proven"
 }
 
@@ -534,7 +549,9 @@ internal class RecordWays(
  * belongs to, as Designs.Get serves it, and [listed] as the designs list holds it; [thread] draws one of the design's
  * questions. [live] is whether the conversation that works it is live; [writerOf] names the conversation that wrote it, by
  * its id, and is called off the main thread. [now], in unix seconds, is what a held requirement's wait reads. [missing],
- * when given, is drawn in place of the not-proposed note for a contract Contracts.Get does not hold.
+ * when given, is drawn in place of the not-proposed note for a contract Contracts.Get does not hold. [onRead] is given each
+ * Get as it lands, so what holds the contract's head reads the same one. [rimOf] is the rim of an epic, by its id, that
+ * a band chip leads with, when the caller holds its detail.
  *
  * Accept re-reads the contract at the press and sends one Accept only while it is still proposed at the version drawn; a
  * newer version sends nothing and says so. Set aside, Reopen, Keep and Strike each send one call, nothing shows done until
@@ -555,6 +572,8 @@ internal fun ContractRecord(
     stamp: Any? = null,
     now: () -> Long = { System.currentTimeMillis() / MILLIS_PER_SECOND },
     missing: (@Composable () -> Unit)? = null,
+    onRead: (ContractRecordRow) -> Unit = {},
+    rimOf: (String) -> EpicMarkModel? = { null },
 ) {
     val scope = rememberCoroutineScope()
     var read by remember(id) { mutableStateOf<RecordRead>(RecordRead.Loading) }
@@ -621,15 +640,24 @@ internal fun ContractRecord(
         }
     }
     if (current !is RecordRead.Read) {
-        if (current == RecordRead.Missing && missing != null) {
-            missing()
+        // The band is read from the design's listing, so it stands while the contract is read, or cannot be.
+        val band = bandOf(listed, id, null, siblings, rimOf)
+        val note: @Composable (Modifier) -> Unit = { noteModifier ->
+            if (current == RecordRead.Missing && missing != null) missing() else ContractPageNote(current, noteModifier, ways.onTalk)
+        }
+        if (band.isEmpty()) {
+            note(modifier)
         } else {
-            ContractPageNote(current, modifier, ways.onTalk)
+            Column(modifier = modifier) {
+                Box(Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight)) { ContractBand(band, ways.onOpenContract) }
+                note(Modifier)
+            }
         }
         return
     }
     val record = current.record
     val epic = current.epic
+    LaunchedEffect(record) { onRead(record) }
     val view = contractViewOf(
         ContractInput(
             record = record,
@@ -644,6 +672,7 @@ internal fun ContractRecord(
             hasEpic = epic != null,
             epic = epic,
             writer = writer,
+            rimOf = rimOf,
         ),
     )
 

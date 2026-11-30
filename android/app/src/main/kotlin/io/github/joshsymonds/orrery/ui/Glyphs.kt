@@ -88,6 +88,12 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
     LOCK("M4.5 7.5h7V13h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2"),
     /** Round 8's after: a link in the start order. */
     AFTER("M3 3v6a2 2 0 0 0 2 2h8M10 8l3 3-3 3"),
+    /** Round 8's back, as icons.js draws it: the raised Back that leads a phone's title row. */
+    BACK("M10 3 5 8l5 5"),
+    /** Round 8's close: the X at the right of a sheet's head. */
+    CLOSE("M4 4l8 8M12 4l-8 8"),
+    /** Round 8's goal: the head of a running thing's "What it is for". */
+    GOAL("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"),
     /** Round 8's design icon, as web/visual/wireframe/round8/js/icons.js draws it. */
     DESIGN(
         "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" +
@@ -130,6 +136,25 @@ fun IconButton(
     ) {
         GlyphIcon(glyph, OrreryTokens.Ink.two)
         badge()
+    }
+}
+
+/**
+ * Round 8's raised icon button on touch (D7: Back and More on the phone are raised): a square a touch control wide on the
+ * raised ground, its [glyph] in the first ink, named [description] for the reader since it shows no words.
+ */
+@Composable
+fun RaisedIconButton(glyph: Glyph, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(OrreryTokens.Size.controlTouch)
+            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
+            .background(OrreryTokens.Surface.raised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(glyph, OrreryTokens.Ink.one)
     }
 }
 

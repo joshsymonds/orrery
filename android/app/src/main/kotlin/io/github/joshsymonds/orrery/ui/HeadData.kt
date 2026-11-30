@@ -7,7 +7,17 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The epics a conversation steers, in listing order, and the Get detail of each one that has a detail. */
+/**
+ * The epics that the conversation [conversationId] steers: the live ones first, then those that have ended, each in listing
+ * order, so an ended epic the conversation steered stays reachable from it. An empty id steers nothing.
+ */
+fun steeredEpics(conversationId: String, epics: List<EpicRow>): List<EpicRow> {
+    if (conversationId.isEmpty()) return emptyList()
+    val steered = epics.filter { it.steering == conversationId }
+    return steered.filter { it.live } + steered.filterNot { it.live }
+}
+
+/** The epics a conversation steers, live ones first, and the Get detail of each one that has a detail. */
 data class HeadEpics(val steered: List<EpicRow>, val details: Map<String, EpicDetail>)
 
 /**

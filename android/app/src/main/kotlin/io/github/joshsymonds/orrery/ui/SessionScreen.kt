@@ -37,8 +37,8 @@ import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.HostEntry
+import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
@@ -63,76 +63,11 @@ private val ENDED_STATES = setOf(STEER_STOPPED, STEER_FAILED)
 /** The states a conversation has ended in: a contract it proposed opens read-only from it. */
 internal val ENDED_CONVERSATION_STATES = setOf("stopped", "failed")
 
-/** The band lines of [conversation]'s waiting contracts, the proposed ones it proposed, in list order. */
-internal fun contractBandLines(contracts: List<ContractRow>, conversation: String): List<ContractBandLine> =
-    if (conversation.isEmpty()) {
-        emptyList()
-    } else {
-        contracts
-            .filter { it.state == "proposed" && it.conversation == conversation }
-            .map { contract ->
-                val words = listedLeftWords(contract.openDecisions.toInt(), contract.care)
-                ContractBandLine(contract.id, contractSlug(contract.id), words)
-            }
-    }
-
 /** Whether a contract the conversation shows opens live: the conversation is shown and has not stopped or failed. */
 internal fun conversationLive(pane: Pane?): Boolean = pane != null && pane.state !in ENDED_CONVERSATION_STATES
 
 /** The key of the phone sheet's list that "+N" opens: the lit value of "+N" while the list is open. */
 internal const val WORK_ALL = "all"
-
-/**
- * The design blocks [conversation] draws in its work sheet, in the order the server lists them: each design it works that
- * is not a design of one, with its kids in the order of their positions. A kid is the held epic its contract names, as the
- * inbox tree draws it, else the contract when Contracts.List holds it proposed, or accepted with no held epic of its id.
- * A contract that is neither is left out.
- */
-internal fun designBlocksOf(
-    conversation: String,
-    designs: List<DesignRow>,
-    held: HeadEpics,
-    contracts: List<ContractRow>,
-): List<DesignBlock> {
-    if (conversation.isEmpty()) return emptyList()
-    val heldIds = held.steered.map { it.id }.toSet()
-    return designs.filter { it.conversation == conversation && !it.ofOne }.map { design ->
-        val kids: List<Hung> = design.contracts.sortedBy { it.position }.mapNotNull { contract ->
-            val epic = held.steered.firstOrNull { it.id == contract.epic }
-            if (epic != null) {
-                epicNodeOf(epic, held, contracts)
-            } else {
-                contracts.firstOrNull { it.id == contract.id && isShownContract(it, heldIds) }?.let { ContractNode(it) }
-            }
-        }
-        DesignBlock(design, kids)
-    }
-}
-
-/**
- * The loose epics [conversation] draws in its work sheet: the epics it steers that no design of it carries in a contract,
- * a design of one's included, as the work links name them.
- */
-internal fun looseEpicsOf(
-    conversation: String,
-    designs: List<DesignRow>,
-    held: HeadEpics,
-    contracts: List<ContractRow>,
-): List<Hung> {
-    if (conversation.isEmpty()) return emptyList()
-    val carried = designs.filter { it.conversation == conversation }
-        .flatMap { design -> design.contracts.map { it.epic } }
-        .toSet()
-    return held.steered.filter { it.id !in carried }.map { epicNodeOf(it, held, contracts) }
-}
-
-// The node of a held epic, with its detail when it is held and the proposed contract of its id, as the inbox tree draws it.
-private fun epicNodeOf(epic: EpicRow, held: HeadEpics, contracts: List<ContractRow>): EpicNode =
-    EpicNode(epic, held.details[epic.id], contracts.firstOrNull { it.id == epic.id }?.takeIf { it.state == "proposed" })
-
-// Whether a listed contract is shown in the tree: proposed, or accepted with no held epic of its id.
-private fun isShownContract(contract: ContractRow, heldIds: Set<String>): Boolean =
-    contract.state == "proposed" || (contract.state == "accepted" && contract.id !in heldIds)
 
 /**
  * A labelled step's session on the step screen: its owner's calls are Hold and Stop, and a message to it
@@ -190,16 +125,17 @@ internal fun StepTitleRow(
  * folded into what the screen holds, and a failed stream reconnects after the seq it holds, so the
  * conversation resumes where it stopped. A stream that ends without error reconnects the same way.
  *
- * The screen shows the session's head, whose title row names the work the session links: each design it works, and the
- * epics and contracts of its designs of one. A link opens its design, contract or epic as the phone sheet under the head,
- * over the chat, the activity lines and the dock; "+N" opens every design's block with the loose epics it steers. The
- * sheet's epic and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and
- * [onOpenContract], and steer through [onSteered].
+ * The screen shows the session's head, whose title row names the work the session links (each design it works, the epics
+ * it steers and the contracts it proposed that no design holds) and whose machine's band draws the host it runs on. A link
+ * opens its design, contract or epic as the phone sheet under the head, over the chat, the activity lines and the dock;
+ * "+N" opens the list of every design and what has no design. The sheet's epic and contract bodies open a step, a task's
+ * phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract], and steer through [onSteered].
  * The conversation follows with each unfinished main-thread block after the items (a thinking block as a line, a text
  * block as a live reply), its background tasks, and each message it sent that the conversation does not hold yet as a
  * sending block, then the open request's Ask after the last item. Above the dock its running tasks are lines (a line opens
- * its task's list, "and N more running" every running task's). The head's epics, designs and host are read while the
- * screen is started, and the head folds as the pane screen's does. The dock under the
+ * its task's running sheet and is lit while it is open, "and N more running" the list of every running task). The head's
+ * epics, designs and host are read while the screen is started, and the head folds as the pane screen's does. The dock
+ * under the
  * conversation says the session's state from the stream, with its controls and its queue; Send posts the
  * draft as a prompt through [SessionSender]. Reading the conversation marks the session seen.
  *
@@ -209,7 +145,7 @@ internal fun StepTitleRow(
  * end is the conversation's last block. [onOpenTask] is a task crumb's or chip's tap, with the phase the task is in.
  * [reason] is the listed row's summary, which the dock shows when the session failed.
  *
- * A contract the conversation shows (its band line, its transcript line) calls [onOpenContract] with its id
+ * A contract the conversation shows on a transcript line calls [onOpenContract] with its id
  * and whether it opens live. [about] is the row's About the dock shows; a send posts it as [aboutMessage] and then
  * calls [onClearAbout], and the dock's Not about this calls [onClearAbout] too.
  * A headless session that has stopped or failed, or a session no pane or headless session carries any more, while it
@@ -252,6 +188,8 @@ fun SessionScreen(
     var sheetDrawn by remember(sessionId) { mutableStateOf(false) }
     // The tasks an activity line opened: its one task, or every running task behind "and N more running".
     var taskList by remember(sessionId) { mutableStateOf<List<BackgroundTask>?>(null) }
+    // The task whose running sheet an activity line opened, whose line is lit while it is open. Null while none is.
+    var runningKey by remember(sessionId) { mutableStateOf<String?>(null) }
     // The find bar while it is open: its query, and the current match of the matches the transcript holds.
     var finding by remember(sessionId) { mutableStateOf<FindSession?>(null) }
     val searchCache = remember { MarkdownCache() }
@@ -265,6 +203,10 @@ fun SessionScreen(
     var servingHost by remember(sessionId) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
     var hosts by remember(sessionId) { mutableStateOf<List<HostEntry>>(emptyList()) }
+    // The serving host's stats the machine's band draws, null until Host.Status has answered.
+    var hostStats by remember(sessionId) { mutableStateOf<List<HostStat>?>(null) }
+    // The note a head command that did not land leaves under the title row, empty for none.
+    var headNote by remember(sessionId) { mutableStateOf("") }
     var nowSeconds by remember { mutableLongStateOf(clock()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -322,6 +264,7 @@ fun SessionScreen(
                             host?.let {
                                 servingHost = it.host
                                 hosts = it.hosts
+                                hostStats = it.stats
                             }
                             delay(HEAD_POLL_MILLIS)
                         }
@@ -416,6 +359,7 @@ fun SessionScreen(
     JoinKeptReplies(draft = draft, host = pane?.host.orEmpty().ifEmpty { servingHost }, kind = "session", id = sessionId)
 
     val headHidden = rememberHeadHidden()
+    val machineHidden = rememberMachineHidden()
     val density = LocalDensity.current
     val ime = WindowInsets.ime
     val keyboardUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
@@ -423,24 +367,29 @@ fun SessionScreen(
     var tapped by remember(sessionId) { mutableStateOf(false) }
     // Whether the reader is at the newest line, as the conversation view follows it.
     var atNewest by remember(sessionId) { mutableStateOf(true) }
-    // A tap on the folded line holds only until the reader next moves between the newest line and the rest.
+    // Show the header from More holds only until the reader next moves between the newest line and the rest.
     LaunchedEffect(atNewest) { tapped = false }
     val fold = headFold(hidden = headHidden.value, atNewest = atNewest, tapped = tapped)
-    val steered = headEpics.steered
-    val lines = askLines(steered, headEpics.details)
-    val asking = askingWords(ownName = pane?.takeIf { ownAsks(it) }?.let { lastPathElement(it.cwd) }, lines = lines)
-    val bandLines = contractBandLines(contracts, sessionId)
-    // The work link, the band line and the transcript line of a contract the conversation proposed open live while it runs.
-    // A transcript line also needs the contract listed as this conversation's, so a line of another's stays read-only.
+    // The work link and the transcript line of a contract the conversation proposed open live while it runs. A transcript
+    // line also needs the contract listed as this conversation's, so a line of another's stays read-only.
     val live = conversationLive(pane)
-    val openContract: (String) -> Unit = { id -> onOpenContract(id, live) }
     val openTranscriptContract: (String) -> Unit = { id ->
         onOpenContract(id, live && contracts.any { it.id == id && it.conversation == sessionId })
     }
+    // The head's More: the machine's band, and Archive while the inbox offers it for this conversation. A landed archive
+    // shows its toast with Undo; one that did not land leaves its note under the title row.
+    val archive = headArchiveOf(pane, client, scope, toast) { headNote = it }
+    val menu = HeadMenu(
+        machineShown = !machineHidden.value,
+        onToggleMachine = { machineHidden.value = !machineHidden.value },
+        onArchive = archive,
+    )
+    val machine = pane?.let { machineOf(it.host, servingHost, hostStats, hosts, unreachable) }
     // The work links of the conversation, and the phone sheet one of them opened: the link it lights is lit while it is open.
-    val work = workLinksOf(sessionId, designs, steered)
+    val work = workLinksOf(sessionId, designs, headEpics, contracts)
     val stages = remember(client, sessionId) { DesignStages(client, scope) }
-    val record = SheetRecord(client, sessionId, work, designs, headEpics, contracts, nowSeconds, stages, pane)
+    val gets = remember(client, sessionId) { ContractGets() }
+    val record = SheetRecord(client, sessionId, work, designs, headEpics, contracts, nowSeconds, stages, gets, pane)
     // The entry a design's thread asked the conversation to bring into view, each ask a step of its own.
     var convoReveal by remember(sessionId) { mutableStateOf<ConvoReveal?>(null) }
     val revealInConversation: (String) -> Unit = { key -> convoReveal = ConvoReveal(key, (convoReveal?.step ?: 0) + 1) }
@@ -508,16 +457,11 @@ fun SessionScreen(
                         host = shown.host.ifEmpty { servingHost },
                         title = shown.label.ifEmpty { shown.command },
                         context = conversation?.context,
-                        note = if (refreshFailed) REFRESH_FAILED else "",
-                        goal = conversation?.goal.orEmpty(),
-                        lines = lines,
-                        asking = asking,
-                        badges = headBadges(steered, lines, conversation?.background.orEmpty()),
+                        note = if (refreshFailed) REFRESH_FAILED else headNote,
                         fold = fold,
                         onBack = onBack,
-                        onOpenEpic = onOpenEpic,
-                        contracts = bandLines,
-                        onOpenContract = openContract,
+                        machine = machine,
+                        menu = menu,
                         onHide = { headHidden.value = true },
                         onShow = {
                             headHidden.value = false
@@ -617,8 +561,9 @@ fun SessionScreen(
                 ActivityLines(
                     tasks = conversation?.background.orEmpty(),
                     now = nowSeconds,
-                    onOpen = { task -> taskList = listOf(task) },
+                    onOpen = { task -> runningKey = task.id },
                     onMore = { taskList = conversation?.background.orEmpty().filter { it.status == "running" } },
+                    lit = runningKey,
                 )
                 Dock(
                     facts = dockFactsOf(
@@ -660,6 +605,14 @@ fun SessionScreen(
                 tasks = tasks,
                 now = nowSeconds,
                 onDismiss = { taskList = null },
+            )
+        }
+        // The running thing's sheet, while its task still runs: once it ends its line goes, and its sheet with it.
+        conversation?.background.orEmpty().firstOrNull { it.id == runningKey && it.status == "running" }?.let { task ->
+            RunningSheet(
+                thing = runningThingOf(task, conversation?.items.orEmpty()),
+                now = nowSeconds,
+                onClose = { runningKey = null },
             )
         }
         usage.SheetIfOpen()

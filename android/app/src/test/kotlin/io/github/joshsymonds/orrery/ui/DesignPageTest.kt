@@ -247,7 +247,7 @@ class DesignPageTest {
     fun theCurrentStageIsInAttentionWhileTheDesignWaitsOnTheOwnerAndLiveOtherwise() {
         draw(record(stage = stage(questions = listOf(question(1L)))))
 
-        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Questions").assert(SemanticsMatcher.expectValue(StageToneKey, Tone.ATTENTION))
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Questions").assert(SemanticsMatcher.expectValue(StageToneKey, WordTone.ATTENTION))
     }
 
     @Test
@@ -255,7 +255,7 @@ class DesignPageTest {
         draw(record(stage = stage(steps = listOf(step("r1", "research", status = "running")))))
 
         composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Research")
-            .assert(SemanticsMatcher.expectValue(StageToneKey, Tone.LIVE))
+            .assert(SemanticsMatcher.expectValue(StageToneKey, WordTone.LIVE))
             .assertTextEquals("Research", "1 scout out")
     }
 

@@ -217,7 +217,7 @@ internal fun VerdictChip(verdict: String) {
     val look = VERDICT_LOOKS[verdict]
     Chip(
         verdictWord(verdict),
-        chipToneOf(look?.tone ?: Tone.NONE),
+        chipToneOf(look?.tone ?: WordTone.QUIET),
         modifier = Modifier.semantics {
             set(VerdictKey, verdict)
             contentDescription = "the steelman returned $verdict"

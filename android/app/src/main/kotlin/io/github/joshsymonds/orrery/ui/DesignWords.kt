@@ -35,19 +35,6 @@ internal class DesignFacts(
     val contracts: List<DesignContractRow> get() = record.design.contracts
 }
 
-/** A tone a pill, a chip, a stage or a word takes: live, attention, ok, bad, the engine's, or none. */
-internal enum class Tone { NONE, LIVE, ATTENTION, OK, BAD, ENGINE }
-
-/** The chip tone of a [Tone]. */
-internal fun chipToneOf(tone: Tone): ChipTone = when (tone) {
-    Tone.NONE -> ChipTone.Neutral
-    Tone.LIVE -> ChipTone.Live
-    Tone.ATTENTION -> ChipTone.Attention
-    Tone.OK -> ChipTone.Ok
-    Tone.BAD -> ChipTone.Bad
-    Tone.ENGINE -> ChipTone.Engine
-}
-
 // ---------- numbers in words ----------
 
 private val NUMBER_WORDS = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
@@ -296,15 +283,15 @@ internal fun passStandOf(stage: DesignStageRow, pass: Pass): PassStand {
 }
 
 /** A steelman verdict in plain words, as round 8 words it, with its chip's tone and icon (O.VERDICTS in design.js). */
-internal data class VerdictLook(val word: String, val tone: Tone, val glyph: Glyph)
+internal data class VerdictLook(val word: String, val tone: WordTone, val glyph: Glyph)
 
 internal val VERDICT_LOOKS: Map<String, VerdictLook> = mapOf(
-    "READY" to VerdictLook("ready", Tone.OK, Glyph.CHECK),
-    "REVISE" to VerdictLook("revise", Tone.NONE, Glyph.EDIT),
-    "NEEDS_DECISION" to VerdictLook("needs your decision", Tone.ATTENTION, Glyph.QUESTION),
-    "BLOCKED" to VerdictLook("blocked", Tone.BAD, Glyph.CROSS),
-    "STILL_OPEN" to VerdictLook("still open", Tone.NONE, Glyph.QUESTION),
-    "CHANGE_INDUCED_CONCERN" to VerdictLook("a change raised a concern", Tone.NONE, Glyph.WARN),
+    "READY" to VerdictLook("ready", WordTone.OK, Glyph.CHECK),
+    "REVISE" to VerdictLook("revise", WordTone.QUIET, Glyph.EDIT),
+    "NEEDS_DECISION" to VerdictLook("needs your decision", WordTone.ATTENTION, Glyph.QUESTION),
+    "BLOCKED" to VerdictLook("blocked", WordTone.BAD, Glyph.CROSS),
+    "STILL_OPEN" to VerdictLook("still open", WordTone.QUIET, Glyph.QUESTION),
+    "CHANGE_INDUCED_CONCERN" to VerdictLook("a change raised a concern", WordTone.QUIET, Glyph.WARN),
 )
 
 /** A verdict in plain words, or as it is when round 8 does not name it. */
@@ -355,21 +342,21 @@ internal fun whoSkipped(log: List<DesignLogRow>): String =
 // ---------- the contracts of a design ----------
 
 /** How a contract of a design stands, before and after acceptance, by its epic once it has one. */
-internal enum class StandKey(val words: String, val tone: Tone, val node: NodeTone) {
-    PROPOSED("proposed", Tone.ATTENTION, NodeTone.ATTENTION),
-    READY("proposed · nothing left", Tone.ATTENTION, NodeTone.ATTENTION),
-    REVISING("being revised", Tone.LIVE, NodeTone.LIVE),
-    REFUSED("refused by the checks", Tone.BAD, NodeTone.BAD),
-    ASIDE("set aside", Tone.NONE, NodeTone.ASIDE),
-    ACCEPTED("accepted", Tone.OK, NodeTone.OK),
-    WAITING("waits its turn", Tone.NONE, NodeTone.QUIET),
-    BLOCKED("cannot start", Tone.ATTENTION, NodeTone.ATTENTION),
-    BUILDING("building", Tone.LIVE, NodeTone.LIVE),
-    RELEASING("releasing", Tone.ENGINE, NodeTone.ENGINE),
-    RELEASED("released", Tone.OK, NodeTone.OK),
-    GAPS("ended with gaps", Tone.ATTENTION, NodeTone.ATTENTION),
-    STOPPED("stopped", Tone.NONE, NodeTone.ASIDE),
-    CLOSED("closed", Tone.NONE, NodeTone.ASIDE),
+internal enum class StandKey(val words: String, val tone: WordTone, val node: NodeTone) {
+    PROPOSED("proposed", WordTone.ATTENTION, NodeTone.ATTENTION),
+    READY("proposed · nothing left", WordTone.ATTENTION, NodeTone.ATTENTION),
+    REVISING("being revised", WordTone.LIVE, NodeTone.LIVE),
+    REFUSED("refused by the checks", WordTone.BAD, NodeTone.BAD),
+    ASIDE("set aside", WordTone.QUIET, NodeTone.ASIDE),
+    ACCEPTED("accepted", WordTone.OK, NodeTone.OK),
+    WAITING("waits its turn", WordTone.QUIET, NodeTone.QUIET),
+    BLOCKED("cannot start", WordTone.ATTENTION, NodeTone.ATTENTION),
+    BUILDING("building", WordTone.LIVE, NodeTone.LIVE),
+    RELEASING("releasing", WordTone.ENGINE, NodeTone.ENGINE),
+    RELEASED("released", WordTone.OK, NodeTone.OK),
+    GAPS("ended with gaps", WordTone.ATTENTION, NodeTone.ATTENTION),
+    STOPPED("stopped", WordTone.QUIET, NodeTone.ASIDE),
+    CLOSED("closed", WordTone.QUIET, NodeTone.ASIDE),
 }
 
 /** The tone of a contract's doc mark: its state's colour, grey when set aside, quiet while it waits its turn. */
@@ -377,7 +364,7 @@ internal enum class NodeTone { ATTENTION, LIVE, BAD, OK, ASIDE, QUIET, ENGINE }
 
 /** A contract's stand: its key, its pill's words, and the line in attention that says what blocks it, "" when nothing does. */
 internal data class Stand(val key: StandKey, val words: String, val blocker: String) {
-    val tone: Tone get() = key.tone
+    val tone: WordTone get() = key.tone
 }
 
 // epicStandOf is the stand of an accepted contract's epic by its phase: held waits its turn, the track's phases build or
@@ -439,7 +426,11 @@ private fun standKeyOf(contract: DesignContractRow, get: ContractRecordRow?): St
  * proposed, after a predecessor that will not release cannot start, and says which one and why; a waiting one says what
  * it waits for; a proposed one what is left for the owner.
  */
-internal fun standOf(contract: DesignContractRow, contracts: List<DesignContractRow>, gets: Map<String, ContractRecordRow>): Stand {
+internal fun standOf(
+    contract: DesignContractRow,
+    contracts: List<DesignContractRow>,
+    gets: Map<String, ContractRecordRow> = emptyMap(),
+): Stand {
     var key = standKeyOf(contract, gets[contract.id])
     val predecessors = contract.after.mapNotNull { id -> contracts.firstOrNull { it.id == id } }
         .map { slugOf(it.id) to standKeyOf(it, gets[it.id]) }

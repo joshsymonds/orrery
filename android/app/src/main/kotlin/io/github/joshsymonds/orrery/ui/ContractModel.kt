@@ -352,68 +352,6 @@ internal fun lengthStatOf(length: ContractLengthRow): LengthStat {
 /** The message sent with a row's About: the row's name and text, then the draft. */
 fun aboutMessage(id: String, text: String, draft: String): String = "About $id: $text\n\n$draft"
 
-/** Where a contract of a design stands, in the band's short words, and its tone. */
-data class ChipState(val word: String, val tone: ChipTone)
-
-// The phases an epic ends in having shipped, and those it ends in without shipping.
-private val SHIPPED_PHASES = setOf("released", "done", "closed_shipped")
-private val LOST_PHASES = setOf("ended_with_gaps", "closed_abandoned", "closed_superseded")
-
-/** The contracts of [design] that [contract] starts after, by the ids its after names, in its order. */
-private fun predecessorsOf(contract: DesignContractRow, design: DesignRow): List<DesignContractRow> =
-    contract.after.flatMap { id -> design.contracts.filter { it.id == id } }
-
-/** Whether a contract will not ship: set aside, or its epic ended without shipping. */
-private fun lost(contract: DesignContractRow): Boolean = contract.state == "set_aside" || contract.epicPhase in LOST_PHASES
-
-/**
- * Where an accepted contract's epic stands, by its phase: waiting its turn after the contracts it starts after, or unable
- * to start when one of them will not ship; building; releasing; released; ended with gaps; stopped.
- */
-private fun epicState(contract: DesignContractRow, design: DesignRow): ChipState {
-    val phase = contract.epicPhase
-    if (phase == "held") {
-        val before = predecessorsOf(contract, design)
-        if (before.any(::lost)) return ChipState("cannot start", ChipTone.Attention)
-        val waiting = before.filter { it.epicPhase !in SHIPPED_PHASES }
-        return when {
-            waiting.size == 1 -> ChipState("waits for ${contractSlug(waiting.single().id)}", ChipTone.Neutral)
-            waiting.size > 1 -> ChipState("waits for ${countWord(waiting.size)}", ChipTone.Neutral)
-            else -> ChipState("waits its turn", ChipTone.Neutral)
-        }
-    }
-    return when (phase) {
-        in SHIPPED_PHASES -> ChipState("released", ChipTone.Ok)
-        "ended_with_gaps" -> ChipState("ended with gaps", ChipTone.Attention)
-        "stopped", "closed_abandoned", "closed_superseded" -> ChipState("stopped", ChipTone.Neutral)
-        "clean", "releasing" -> ChipState("releasing", ChipTone.Engine)
-        else -> ChipState("building", ChipTone.Live)
-    }
-}
-
-/**
- * Where a proposed contract stands, from its own Get when one was read: refused by the checks while a refusal is
- * unanswered, being revised while a working copy is written, "proposed · nothing left" when nothing is left to settle, and
- * proposed otherwise or with no Get.
- */
-fun proposedState(record: ContractRecordRow?): ChipState = when {
-    record == null -> ChipState("proposed", ChipTone.Attention)
-    refusalsOf(record).isNotEmpty() -> ChipState("refused by the checks", ChipTone.Bad)
-    record.stage.working != null -> ChipState("being revised", ChipTone.Live)
-    record.stage.left.isEmpty() -> ChipState("proposed · nothing left", ChipTone.Attention)
-    else -> ChipState("proposed", ChipTone.Attention)
-}
-
-/**
- * Where a contract of [design] stands, as its band chip says it: proposed, from its Get when one was read; set aside;
- * accepted with no epic yet; or its epic's state once it has one.
- */
-fun chipStateOf(contract: DesignContractRow, design: DesignRow, record: ContractRecordRow?): ChipState = when (contract.state) {
-    "set_aside" -> ChipState("set aside", ChipTone.Neutral)
-    "accepted" -> if (contract.epicPhase.isEmpty()) ChipState("accepted", ChipTone.Ok) else epicState(contract, design)
-    else -> proposedState(record)
-}
-
 /** A design's contracts in their start order, by position. */
 fun inStartOrder(design: DesignRow): List<DesignContractRow> = design.contracts.sortedBy { it.position }
 

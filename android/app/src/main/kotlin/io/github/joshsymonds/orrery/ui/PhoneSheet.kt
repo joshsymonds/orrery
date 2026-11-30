@@ -5,16 +5,18 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,9 +52,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRow
-import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
+import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -59,6 +63,7 @@ import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.foldFadeSpec
+import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import io.github.joshsymonds.orrery.ui.theme.riseFadeSpec
 import io.github.joshsymonds.orrery.ui.theme.riseSpec
 import io.github.joshsymonds.orrery.ui.theme.spec
@@ -88,17 +93,19 @@ internal sealed interface SheetSubject {
 internal const val SHEET_KIND_WORDS = "working on"
 
 /**
- * The content of the round 8 phone sheet's head, as round 8's recordPage draws it on touch: the [face] of the work link
- * (null for All, which draws the design glyph), the [faceKey] that names the face, the [up] name of the design the
- * thing belongs to (or null), the thing's [name] in bold under the kind word, and the [state] words on the second line,
- * empty for none.
+ * The content of the round 8 phone sheet's head, as round 8's recordPage draws it on touch: the [face] of the work link it
+ * hangs from (the design's dots for a design and for a contract or epic reached through one, an epic's rim, a contract's
+ * doc; null for All, which draws the design icon), the [faceKey] and [faceId] of the thing that face names, the [up] short
+ * name of the design the thing belongs to (or null), the thing's [name] in bold after the kind word, and the [pills] of
+ * the second line, empty for none.
  */
 internal data class SheetHead(
-    val face: WorkKind?,
+    val face: WorkFace?,
     val faceKey: String,
+    val faceId: String,
     val up: String?,
     val name: String,
-    val state: String,
+    val pills: List<HeldPill>,
 )
 
 /** The phone sheet's root node: the test tag, and the pose its node carries as [SheetPoseKey]. */
@@ -116,8 +123,11 @@ internal const val SHEET_UP_TAG = "sheet-up"
 /** The thing's name in bold on the phone sheet's head. */
 internal const val SHEET_NAME_TAG = "sheet-name"
 
-/** The second line of the phone sheet's head: the state words of the thing, empty for none. */
+/** The second line of the phone sheet's head: the pills of where the thing stands, drawn only when it has any. */
 internal const val SHEET_STATE_TAG = "sheet-state"
+
+/** The prefix of one pill of the head's second line; each is tagged with the prefix and its place on the line. */
+internal const val SHEET_PILL_TAG_PREFIX = "sheet-pill:"
 
 /** The close control at the end of the phone sheet's head, which dismisses the sheet. */
 internal const val SHEET_CLOSE_TAG = "sheet-close"
@@ -295,54 +305,7 @@ internal fun PhoneSheet(
                             RoundedCornerShape(topStart = OrreryTokens.Radius.three, bottomStart = OrreryTokens.Radius.three),
                         ),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = HEAD_INSET, end = HEAD_INSET, top = OrreryTokens.Space.eight),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().testTag(SHEET_HEAD_TAG),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-                        ) {
-                            SheetFace(head)
-                            Text(
-                                SHEET_KIND_WORDS,
-                                modifier = Modifier.testTag(SHEET_KIND_TAG),
-                                style = OrreryTokens.Type.label,
-                                color = OrreryTokens.Ink.three,
-                            )
-                            val up = head.up
-                            if (up != null && upClick != null) {
-                                Text(
-                                    up,
-                                    modifier = Modifier.testTag(SHEET_UP_TAG).clickable(onClick = upClick),
-                                    style = OrreryTokens.Type.body,
-                                    color = OrreryTokens.Ink.two,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text("/", style = OrreryTokens.Type.body, color = OrreryTokens.Ink.three)
-                            }
-                            Text(
-                                head.name,
-                                modifier = Modifier.testTag(SHEET_NAME_TAG).weight(1f),
-                                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                                color = OrreryTokens.Ink.one,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            SheetCloseButton(onClose)
-                        }
-                        if (head.state.isNotEmpty()) {
-                            Text(
-                                head.state,
-                                modifier = Modifier.padding(top = OrreryTokens.Space.two).testTag(SHEET_STATE_TAG),
-                                style = OrreryTokens.Type.small,
-                                color = OrreryTokens.Ink.three,
-                            )
-                        }
-                    }
+                    SheetHeadRows(head, upClick, onClose)
                     if (animated) {
                         AnimatedContent(
                             targetState = shown.subject,
@@ -423,13 +386,102 @@ private fun SheetBodyBox(
     }
 }
 
-// The face of the head: the design's glyph for a design and for All, the contract's mark for an epic or a contract.
+// The head of the sheet, as round 8's recordPage draws it on touch (components.css .rechead): its first line is the face of
+// the link it hangs from and the kind word in the label face, set off by a hairline on its right; the design it belongs to
+// as a link in the link colour and a slash in ink 4 when it has one; its name in bold; and the X at the right. Its second
+// line is its pills, wrapping. A hairline runs under the whole head.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SheetHeadRows(head: SheetHead, upClick: (() -> Unit)?, onClose: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val edge = OrreryTokens.Size.hairline.toPx()
+                drawLine(OrreryTokens.Line.soft, Offset(0f, size.height - edge / 2), Offset(size.width, size.height - edge / 2), edge)
+            }
+            .padding(start = HEAD_INSET, end = HEAD_INSET, top = OrreryTokens.Space.eight, bottom = OrreryTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag(SHEET_HEAD_TAG),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        ) {
+            Row(
+                modifier = Modifier
+                    .testTag(SHEET_KIND_DIVIDER_TAG)
+                    .drawBehind {
+                        val edge = OrreryTokens.Size.hairline.toPx()
+                        drawLine(OrreryTokens.Line.soft, Offset(size.width - edge / 2, 0f), Offset(size.width - edge / 2, size.height), edge)
+                    }
+                    .padding(end = OrreryTokens.Space.twelve),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            ) {
+                SheetFace(head)
+                Text(
+                    SHEET_KIND_WORDS.inLabelCase(),
+                    modifier = Modifier.testTag(SHEET_KIND_TAG),
+                    style = OrreryTokens.Type.label,
+                    color = OrreryTokens.Ink.three,
+                    maxLines = 1,
+                )
+            }
+            val up = head.up
+            if (up != null && upClick != null) {
+                Text(
+                    up,
+                    modifier = Modifier.testTag(SHEET_UP_TAG).clickable(onClick = upClick),
+                    style = OrreryTokens.Type.small,
+                    color = OrreryTokens.Role.ref,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("/", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.four)
+            }
+            Text(
+                head.name,
+                modifier = Modifier.testTag(SHEET_NAME_TAG).weight(1f),
+                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                color = OrreryTokens.Ink.one,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            SheetCloseButton(onClose)
+        }
+        if (head.pills.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().testTag(SHEET_STATE_TAG),
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            ) {
+                head.pills.forEachIndexed { index, pill ->
+                    Chip(pill.text, chipToneOf(pill.tone), Modifier.testTag(SHEET_PILL_TAG_PREFIX + index))
+                }
+            }
+        }
+    }
+}
+
+/** The tag of the kind word's cell, the face and "working on", which a hairline sets off on its right. */
+internal const val SHEET_KIND_DIVIDER_TAG = "sheet-kind-cell"
+
+/** A pill's tone as a chip's: the quiet tone is the plain chip. */
+internal fun chipToneOf(tone: WordTone): ChipTone = when (tone) {
+    WordTone.LIVE -> ChipTone.Live
+    WordTone.ATTENTION -> ChipTone.Attention
+    WordTone.QUIET -> ChipTone.Neutral
+    WordTone.ENGINE -> ChipTone.Engine
+    WordTone.OK -> ChipTone.Ok
+    WordTone.BAD -> ChipTone.Bad
+}
+
+// The face of the head: the face of the link it hangs from, and the design's icon for All.
 @Composable
 private fun SheetFace(head: SheetHead) {
-    when (head.face) {
-        null, WorkKind.DESIGN -> GlyphIcon(Glyph.DESIGN, OrreryTokens.Ink.one)
-        WorkKind.EPIC, WorkKind.CONTRACT -> ContractMark(head.faceKey)
-    }
+    val face = head.face
+    if (face == null) GlyphIcon(Glyph.DESIGN, OrreryTokens.Ink.one) else WorkFaceMark(head.faceKey, head.faceId, face, OrreryTokens.Size.gauge)
 }
 
 // The X arms of the close control, on the sixteen grid the round 8 glyphs are drawn on: from four to twelve, one and a
@@ -460,10 +512,28 @@ private fun SheetCloseButton(onClose: () -> Unit) {
 }
 
 /**
+ * The Contracts.Get answers a conversation's phone sheet has read, by contract id, held per conversation screen: a
+ * contract's body writes each read it makes, and the sheet's head reads its pills from the one it holds. Compose-observable,
+ * so the head follows each read as it lands.
+ */
+internal class ContractGets {
+    private val reads = mutableStateMapOf<String, ContractRecordRow>()
+
+    /** The newest Get of [id] the sheet has read, or null while none has. */
+    fun of(id: String): ContractRecordRow? = reads[id]
+
+    /** Holds [record] as the newest Get of its contract. */
+    fun hold(record: ContractRecordRow) {
+        reads[record.contract.id] = record
+    }
+}
+
+/**
  * The record a phone sheet draws its subjects from, as the conversation's screen holds it at [now] in unix seconds: the
  * conversation's [conversation] id, its [work] links, its [designs], the epics it steers with their details, and the
- * [contracts] listed. The designs are read, and their questions answered, through [stages]. [pane] is the conversation's
- * pane as the list holds it, which names the conversation on a design's door and says when it ended; null when unlisted.
+ * [contracts] listed. The designs are read, and their questions answered, through [stages]; the contracts' Gets the
+ * sheet read are held in [gets], which its head reads. [pane] is the conversation's pane as the list holds it, which names
+ * the conversation on a design's door and says whether it has [ended]; null when unlisted.
  */
 internal class SheetRecord(
     val client: OrreryClient,
@@ -474,75 +544,110 @@ internal class SheetRecord(
     val contracts: List<ContractRow>,
     val now: Long,
     val stages: DesignStages,
+    val gets: ContractGets,
     val pane: Pane? = null,
+) {
+    /** Whether the conversation has ended: its pane says so, or it stopped or failed. */
+    val ended: Boolean get() = pane != null && (pane.ended || !conversationLive(pane))
+}
+
+/**
+ * What the sheet shows of an open subject: the [subject], its [head], the design link its head's up names, which is [up]
+ * (null when the thing belongs to no design of the conversation). A contract's band of its design's contracts is its
+ * page's (ContractRecord), drawn in the body under the head.
+ */
+internal class SheetView(
+    val subject: SheetSubject,
+    val head: SheetHead,
+    val up: WorkLink?,
 )
 
 /**
- * What the sheet shows of an open subject: the [subject], its [head], and the design link its head's up names, which is
- * [up] (null when the thing belongs to no design of the conversation).
- */
-internal class SheetView(val subject: SheetSubject, val head: SheetHead, val up: WorkLink?)
-
-/**
  * The view of the open [subject] over [record], or null when no sheet is open. A design the conversation no longer draws
- * opens no sheet. "+N" opens the list, whose head names the number of work links.
+ * opens no sheet. "+N" opens the list, whose head is the design icon and names the number of things it holds.
  */
 internal fun sheetViewOf(subject: SheetSubject?, record: SheetRecord): SheetView? = when (subject) {
     null -> null
-    SheetSubject.All -> SheetView(
-        SheetSubject.All,
-        SheetHead(face = null, faceKey = WORK_ALL, up = null, name = "${record.work.size} things", state = ""),
-        up = null,
-    )
+    SheetSubject.All -> {
+        val things = designBlocksOf(record.conversation, record.designs, record.held, record.contracts).size +
+            looseEpicsOf(record.conversation, record.designs, record.held, record.contracts).size
+        SheetView(
+            SheetSubject.All,
+            SheetHead(face = null, faceKey = WORK_ALL, faceId = "", up = null, name = "$things things", pills = emptyList()),
+            up = null,
+        )
+    }
     is SheetSubject.Thing -> thingViewOf(subject, record)
 }
 
-// The view of a design, contract or epic: a design's name and state line from its block, an epic's slug and state from
-// its detail when it is loaded, a contract's id past the slash and the state words its inbox row draws.
+// The view of a design, contract or epic (round 8, recordPage on touch; web/src/heldcard.tsx HeldSheet). A design is
+// named by its short name and faced by its dots, with its pills read from its contracts or, before it has any, from its
+// record. A contract or an epic reached through a design is faced by that design's dots, and its up names the design; an
+// epic with no design is faced by its rim, a contract with no design by its doc in its stand's tone. An epic's pills are
+// its state and its blocker; a contract's is its one pill, and its band holds its design's contracts.
 private fun thingViewOf(subject: SheetSubject.Thing, record: SheetRecord): SheetView? {
     val link = subject.link
+    val owner = owningDesignOf(link, record)
     val up = upLinkOf(link, record)
-    val head = when (link.kind) {
+    val ownerFace = owner?.let { WorkFace.Design(designDots(it)) }
+    return when (link.kind) {
         WorkKind.DESIGN -> {
             val design = designBlocksOf(record.conversation, record.designs, record.held, record.contracts)
                 .firstOrNull { it.key == link.key }?.design ?: return null
-            SheetHead(WorkKind.DESIGN, link.key, null, designNameOf(design), designStateLineOf(design))
+            val pills = designPills(design, loadedRecordOf(record, design.id), record.now, record.ended)
+            SheetView(subject, SheetHead(WorkFace.Design(designDots(design)), link.key, link.id, null, designShortNameOf(design), pills), null)
         }
         WorkKind.EPIC -> {
             val detail = record.held.details[link.id]
             val epic = detail?.epic ?: record.held.steered.firstOrNull { it.id == link.id }
-            SheetHead(
-                face = WorkKind.EPIC,
+            val face = ownerFace ?: epic?.let { epicLinkOf(it, detail).face } ?: link.face
+            val head = SheetHead(
+                face = face,
                 faceKey = link.key,
+                faceId = link.id,
                 up = up?.name,
                 name = epic?.slug ?: link.name,
-                state = detail?.let { statePillOf(it, record.now).word }.orEmpty(),
+                pills = detail?.let { epicPills(it, record.now) }.orEmpty(),
             )
+            SheetView(subject, head, up)
         }
-        WorkKind.CONTRACT -> SheetHead(
-            face = WorkKind.CONTRACT,
-            faceKey = link.key,
-            up = up?.name,
-            name = link.name,
-            state = record.contracts.firstOrNull { it.id == link.id }
-                ?.let { epicRowWords(ContractNode(it), record.now).words }.orEmpty(),
-        )
+        WorkKind.CONTRACT -> {
+            val get = record.gets.of(link.id)
+            val listed = record.contracts.firstOrNull { it.id == link.id } ?: get?.contract
+            val heldContract = owner?.let { design ->
+                design.contracts.firstOrNull { it.id == link.id }?.let { HeldContract(it, design.contracts) }
+            }
+            val face = ownerFace ?: listed?.let { WorkFace.Contract(contractTone(it, get, null)) } ?: link.face
+            val head = SheetHead(
+                face = face,
+                faceKey = link.key,
+                faceId = link.id,
+                up = up?.name,
+                name = link.name,
+                pills = listed?.let { contractPills(it, get, heldContract, record.now) }.orEmpty(),
+            )
+            SheetView(subject, head, up)
+        }
     }
-    return SheetView(subject, head, up)
 }
 
-// The design link of the design a contract or epic belongs to: the link of a design the conversation works, which is not
-// a design of one. Null for a design, which has no design above it, and for a contract or epic of none.
+// The record of [design] once its read has answered, else null.
+private fun loadedRecordOf(record: SheetRecord, design: String): DesignRecordRow? =
+    (record.stages.loadOf(design) as? DesignLoad.Loaded)?.record
+
+// The link of the design that holds the contract or epic [link] names, as the conversation's work links hold it: the
+// sheet's up. Null when no design of the conversation holds it, or the conversation does not link that design.
 private fun upLinkOf(link: WorkLink, record: SheetRecord): WorkLink? {
     val owner = owningDesignOf(link, record) ?: return null
     return record.work.firstOrNull { it.kind == WorkKind.DESIGN && it.id == owner.id }
 }
 
-// The design of the conversation, not a design of one, that holds the contract or epic [link] names.
+// The design of the conversation, not the stand-in a contract with no design is given, that holds the contract or epic
+// [link] names.
 private fun owningDesignOf(link: WorkLink, record: SheetRecord): DesignRow? {
     if (link.kind == WorkKind.DESIGN) return null
     return record.designs.firstOrNull { design ->
-        design.conversation == record.conversation && !design.ofOne && design.contracts.any { contract ->
+        design.conversation == record.conversation && !isStandIn(design) && design.contracts.any { contract ->
             if (link.kind == WorkKind.EPIC) contract.epic == link.id else contract.id == link.id
         }
     }
@@ -600,14 +705,20 @@ internal fun SheetBody(subject: SheetSubject, record: SheetRecord, actions: Shee
     }
 }
 
+// The list "+N" opens. A design's head says what its record says once it is read, so each design with no contracts yet,
+// whose words come from its record alone, is read as the list opens.
 @Composable
 private fun AllBody(record: SheetRecord, actions: SheetActions) {
     val blocks = designBlocksOf(record.conversation, record.designs, record.held, record.contracts)
     val loose = looseEpicsOf(record.conversation, record.designs, record.held, record.contracts)
+    val unread = blocks.filter { it.design.contracts.isEmpty() }.map { it.design.id }
+    LaunchedEffect(unread) { unread.forEach(record.stages::start) }
     WorkSheetBody(
         designs = blocks,
         loose = loose,
         now = record.now,
+        recordOf = { id -> loadedRecordOf(record, id) },
+        onOpenDesign = { block -> actions.show(SheetSubject.Thing(designLinkOf(block.design))) },
         onOpen = { kidKey -> openedKid(blocks.flatMap { it.kids } + loose, kidKey, actions.show) },
     )
 }
@@ -651,13 +762,13 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
             val design = load.record.design
             // When the conversation ended, 0 when the time is not known; null while it runs, or while the list does not
             // hold its pane yet, which says nothing of whether it ended.
-            val endedAt = record.pane?.takeIf { it.ended || !conversationLive(it) }?.endedAt?.coerceAtLeast(0L)
+            val endedAt = record.pane?.takeIf { record.ended }?.endedAt?.coerceAtLeast(0L)
             val reveal = stages.revealed?.takeIf { it.design == link.id }
             DesignPage(
                 record = load.record,
                 now = record.now,
                 thread = { question -> DesignQuestionThread(stages, load.record, question, actions) },
-                onOpenContract = { id -> actions.show(SheetSubject.Thing(contractLinkById(id))) },
+                onOpenContract = { id -> design.contracts.firstOrNull { it.id == id }?.let { actions.show(SheetSubject.Thing(contractLinkOf(it))) } },
                 modifier = padded,
                 card = DesignCardFacts(
                     listed = record.contracts,
@@ -709,15 +820,12 @@ private fun DesignQuestionThread(stages: DesignStages, record: DesignRecordRow, 
 // The name a design's door gives a conversation the list does not hold.
 private const val CONVERSATION_WORDS = "this conversation"
 
-// The link of a contract a design page opens: the contract itself, named as the inbox names a contract, by its id past the
-// slash. An accepted contract opens on its work.
-private fun contractLinkById(id: String): WorkLink = WorkLink("contract:$id", WorkKind.CONTRACT, id, id.substringAfter('/'))
-
 // A contract's page on the sheet: round 8's one contract page (ContractRecord), with the design it belongs to read through
 // the design stages, so its questions are drawn and answered there, its band names the design's other contracts, and its
 // record reads again each time the design's read changes. Its row Abouts fold the sheet back to the conversation, the band
 // and the work switch the sheet to another contract or the epic, and the writer link folds back to this conversation or
-// opens the one that wrote it. The body is tagged as the sheet's contract body has always been.
+// opens the one that wrote it. Each Get it reads is held for the sheet's head. The body is tagged as the sheet's contract
+// body has always been.
 @Composable
 private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetActions) {
     val stages = record.stages
@@ -742,14 +850,15 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
             onTalk = if (actions.live) actions.fold else null,
             onAbout = if (actions.live) aboutAndFold else null,
             onOpenEpic = { epic ->
-                val slug = record.held.details[epic]?.epic?.slug ?: link.name
-                actions.show(SheetSubject.Thing(WorkLink("epic:$epic", WorkKind.EPIC, epic, slug)))
+                val detail = record.held.details[epic]
+                val mark = epicMarkOf(detail?.requirements.orEmpty(), detail?.centre.orEmpty())
+                actions.show(SheetSubject.Thing(WorkLink("epic:$epic", WorkKind.EPIC, epic, detail?.epic?.slug ?: link.name, WorkFace.Epic(mark))))
             },
             onOpenWriter = { conversation ->
                 if (conversation == record.conversation) actions.fold() else actions.onSteered(conversation)
             },
             onOpenContract = { other ->
-                actions.show(SheetSubject.Thing(WorkLink("contract:$other", WorkKind.CONTRACT, other, contractSlug(other))))
+                (design?.design ?: owner)?.contracts?.firstOrNull { it.id == other }?.let { actions.show(SheetSubject.Thing(contractLinkOf(it))) }
             },
             onOpenDesign = up?.let { design -> { actions.show(SheetSubject.Thing(design)) } },
         ),
@@ -757,6 +866,8 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
         modifier = Modifier.fillMaxSize().testTag(CONTRACT_SCREEN_TAG),
         stamp = load,
         now = { record.now },
+        onRead = record.gets::hold,
+        rimOf = { epic -> record.held.details[epic]?.let { epicMarkOf(it.requirements, it.centre) } },
     )
 }
 
@@ -767,8 +878,14 @@ private fun openedKid(hungs: List<Hung>, kidKey: String, show: (SheetSubject) ->
     hungs.firstOrNull { it.key == kidKey }?.let { show(SheetSubject.Thing(linkOfKid(it))) }
 }
 
-// A kid as the work link it opens: an epic's, or a contract's, named as the work links name them.
+// A kid as the work link it opens: an epic's, or a contract's, named and faced as the work links name and face them.
 private fun linkOfKid(hung: Hung): WorkLink = when (hung) {
-    is EpicNode -> WorkLink(hung.key, WorkKind.EPIC, hung.epic.id, hung.epic.slug)
-    is ContractNode -> WorkLink(hung.key, WorkKind.CONTRACT, hung.contract.id, hung.contract.id.substringAfter('/'))
+    is EpicNode -> epicLinkOf(hung.epic, hung.detail)
+    is ContractNode -> WorkLink(
+        hung.key,
+        WorkKind.CONTRACT,
+        hung.contract.id,
+        contractSlug(hung.contract.id),
+        WorkFace.Contract(contractFaceTone(hung.contract)),
+    )
 }

@@ -4,12 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
@@ -29,7 +28,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,20 +46,18 @@ private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val FIXED_NOW_SECONDS = 1_800_000_000L
 private const val FIXTURE_SEEN = 4102444900L
 private const val REPLY_COUNT = 40
-private const val BAND_GOAL_TAG = "band-goal"
 private const val SYNTHETIC_GOAL = "synthetic goal text"
 private const val DOCK_STATE_TAG = "dock-state"
-private const val COMPOSER_TAG = "composer"
 private const val CONVERSATION_LIST_TAG = "conversation-list"
-private const val COMPACT_ASKING_TAG = "compact-asking"
 private const val EPIC_REPOSITORY = "example-repo"
 private const val CREATED_EPIC = "example-repo/rota-export"
 private const val STEERED_EPIC = "example-repo/tide-bake"
 private const val OTHER_CONVERSATION = "synthetic-other-conversation"
 
+/** The head of a pane's conversation against what the server serves: what it no longer draws, and what it links. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1000dp")
-class BandGoalScreenTest {
+class HeadSteeredScreenTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
@@ -155,38 +151,39 @@ class BandGoalScreenTest {
         composeRule.waitForIdle()
     }
 
+    // Round 8 (D9, 2026-11-26): the goal and the ask lines under the title went with the subject band, so nothing under the
+    // title row names the goal; it is not in the dock either.
     @Test
-    fun theGoalIsInTheBandAboveTheComposerAndNotInTheDock() {
+    fun theGoalIsDrawnNowhereInTheHeadOrTheDock() {
         FakeOrreryServer().use { server ->
             servePane(server, state = "working", conversation = conversationOf(goal = SYNTHETIC_GOAL))
             setScreen(server)
             awaitNewestReply()
 
-            composeRule.onNodeWithTag(BAND_GOAL_TAG).assertIsDisplayed()
-            val goal = composeRule.onNodeWithText(SYNTHETIC_GOAL, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val band = composeRule.onNodeWithTag(BAND_GOAL_TAG).fetchSemanticsNode().boundsInRoot
-            val composer = composeRule.onNodeWithTag(COMPOSER_TAG).fetchSemanticsNode().boundsInRoot
             composeRule.onNodeWithTag(DOCK_STATE_TAG).assertIsDisplayed()
-            assertTrue("the goal sits inside the band", goal.top >= band.top && goal.bottom <= band.bottom)
-            assertTrue("the band sits above the composer", band.bottom <= composer.top)
+            composeRule.onAllNodesWithText(SYNTHETIC_GOAL, useUnmergedTree = true).assertCountEquals(0)
         }
     }
 
+    // The steered epic was once a line under the title; it is now the conversation's work link (D9), and the rule that an
+    // epic another conversation steers is not this one's still holds there, scrolled back as well as at the newest line.
     @Test
-    fun anEpicThisPaneCreatedButAnotherConversationSteersNeverShows() {
+    fun anEpicThisPaneCreatedButAnotherConversationSteersIsNeverLinked() {
         FakeOrreryServer().use { server ->
             servePane(server, state = "working", conversation = conversationOf(goal = SYNTHETIC_GOAL))
             serveEpics(server)
             setScreen(server)
             awaitNewestReply()
-            // The steered epic's line appears only once the refresh has read the listing, so the created epic's
-            // absence is decided by then.
-            composeRule.awaitExactlyOne(hasTestTag("band-line:$STEERED_EPIC"))
-            composeRule.onAllNodesWithTag("band-line:$CREATED_EPIC").assertCountEquals(0)
+            // The steered epic's link appears only once the refresh has read the listing, so the created epic's absence is
+            // decided by then.
+            composeRule.awaitExactlyOne(hasTestTag("work-link:epic:$STEERED_EPIC"))
+            composeRule.onAllNodesWithTag("work-link:epic:$CREATED_EPIC").assertCountEquals(0)
+            composeRule.onAllNodesWithTag("work-link-all").assertCountEquals(0)
 
             scrollToOldest()
 
-            composeRule.onNodeWithTag(COMPACT_ASKING_TAG, useUnmergedTree = true).assertTextEquals("tide-bake asks")
+            composeRule.onNodeWithTag("work-link:epic:$STEERED_EPIC").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("work-link:epic:$CREATED_EPIC").assertCountEquals(0)
         }
     }
 }

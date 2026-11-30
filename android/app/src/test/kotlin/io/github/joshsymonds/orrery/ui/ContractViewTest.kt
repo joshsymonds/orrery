@@ -357,8 +357,8 @@ class ContractViewTest {
 
         assertEquals(listOf("office-alerts", "history"), band.map { it.name })
         assertEquals(listOf(true, false), band.map { it.current })
-        assertEquals("proposed · nothing left", band.first().state.word)
-        assertEquals("proposed", band.last().state.word)
+        assertEquals("proposed · nothing left", band.first().words)
+        assertEquals("proposed", band.last().words)
     }
 
     @Test

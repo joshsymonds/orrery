@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -285,7 +286,7 @@ internal fun ContractPage(view: ContractView, parts: PageParts, modifier: Modifi
                 .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
             verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen),
         ) {
-            if (view.band.isNotEmpty()) Band(view.band, parts.ways.onOpenContract)
+            if (view.band.isNotEmpty()) ContractBand(view.band, parts.ways.onOpenContract)
             view.delegated?.let { DelegatedBanner(it, onDecided = parts.ways.onOpenDesign) }
             view.reopened?.let { InlineNote(it, NoteTone.Quiet, Modifier.testTag(CONTRACT_REOPENED_TAG)) }
             view.older?.let { (drawn, newest) -> OlderBanner(drawn, newest, parts.onReadNewest) }
@@ -310,26 +311,25 @@ internal fun ContractPage(view: ContractView, parts: PageParts, modifier: Modifi
  * one led by its epic's rim, the one open marked current; a press on another opens it.
  */
 @Composable
-private fun Band(chips: List<BandChip>, onOpen: ((String) -> Unit)?) {
+internal fun ContractBand(chips: List<BandChip>, onOpen: ((String) -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .testTag(CONTRACT_BAND_TAG),
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
         chips.forEach { chip ->
             val shape = RoundedCornerShape(OrreryTokens.Radius.two)
             Row(
                 modifier = Modifier
-                    .border(
-                        OrreryTokens.Size.hairline,
-                        if (chip.current) OrreryTokens.Role.focus else OrreryTokens.Line.soft,
-                        shape,
-                    )
-                    .background(if (chip.current) OrreryTokens.Role.focusFill else OrreryTokens.Surface.page, shape)
+                    .clip(shape)
                     .then(
-                        if (!chip.current && onOpen != null) {
+                        if (chip.current) {
+                            Modifier
+                                .background(OrreryTokens.Surface.raised, shape)
+                                .border(OrreryTokens.Size.hairline, OrreryTokens.Role.focus, shape)
+                        } else if (onOpen != null) {
                             Modifier.clickable(role = Role.Button) { onOpen(chip.id) }
                         } else {
                             Modifier
@@ -337,32 +337,29 @@ private fun Band(chips: List<BandChip>, onOpen: ((String) -> Unit)?) {
                     )
                     .semantics(mergeDescendants = true) {
                         selected = chip.current
-                        set(ChipToneKey, chip.state.tone)
+                        set(ChipToneKey, chipToneOf(chip.tone))
                     }
                     .testTag(CONTRACT_BAND_CHIP_TAG_PREFIX + chip.id)
                     .padding(horizontal = OrreryTokens.Space.eight, vertical = OrreryTokens.Space.four),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
             ) {
-                if (chip.epic.isNotEmpty()) EpicMark(chip.epic, epicMarkOf(emptyList(), ""), OrreryTokens.Size.glyph)
-                Text(chip.name, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
-                Text(chip.state.word, style = OrreryTokens.Type.small, color = toneInk(chip.state.tone))
+                chip.rim?.let { EpicMark(chip.id, it, OrreryTokens.Size.glyph) }
+                Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
+                    Text(
+                        chip.name,
+                        style = OrreryTokens.Type.small.copy(
+                            fontWeight = if (chip.current) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
+                        ),
+                        color = if (chip.current) OrreryTokens.Ink.one else OrreryTokens.Ink.three,
+                        maxLines = 1,
+                    )
+                    Text(chip.words, style = OrreryTokens.Type.small, color = toneColourOf(chip.tone), maxLines = 1)
+                }
             }
         }
     }
 }
-
-/** The ink a tone's words take. */
-internal fun toneInk(tone: ChipTone): Color = when (tone) {
-    ChipTone.Neutral -> OrreryTokens.Ink.three
-    ChipTone.Ok -> OrreryTokens.Role.ok
-    ChipTone.Bad -> OrreryTokens.Role.bad
-    ChipTone.Attention -> OrreryTokens.Role.attention
-    ChipTone.Live -> OrreryTokens.Role.live
-    ChipTone.Engine -> OrreryTokens.Role.engine
-    ChipTone.New -> OrreryTokens.Role.new
-}
-
 
 /** The banner over an older version: which version of how many, that it is not the newest, and Read the newest. */
 @Composable

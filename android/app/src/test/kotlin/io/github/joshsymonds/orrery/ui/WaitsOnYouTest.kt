@@ -185,11 +185,12 @@ class WaitsOnYouTest {
         assertEquals(emptyList<Project>(), narrow(projects, Narrow.WAITING))
     }
 
+    // The folded head's ownAsks went with its line of asks (round 8, audit 1 H2); the rule it read is waitsOnYou's own.
     @Test
-    fun ownAsksLeavesOutAPutOffAndAnArchivedWaitingPane() {
-        assertFalse(ownAsks(pane("%1", "o1", "waiting", putOff = true)))
-        assertFalse(ownAsks(pane("%1", "o1", "waiting", archived = true)))
-        assertTrue(ownAsks(pane("%1", "o1", "waiting", putOff = false)))
+    fun waitsOnYouLeavesOutAPutOffAndAnArchivedWaitingPane() {
+        assertFalse(waitsOnYou(pane("%1", "o1", "waiting", putOff = true)))
+        assertFalse(waitsOnYou(pane("%1", "o1", "waiting", archived = true)))
+        assertTrue(waitsOnYou(pane("%1", "o1", "waiting", putOff = false)))
     }
 
     @Test

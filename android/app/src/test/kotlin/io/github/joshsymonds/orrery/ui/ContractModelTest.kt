@@ -295,30 +295,39 @@ class ContractModelTest {
         assertEquals("read by closure", passWords(VersionPass.CLOSURE))
     }
 
+    // The band's chips read a contract's stand as the design page does (standOf): a proposed one by what its Get leaves.
     @Test
     fun aProposedChipStandsByItsGet() {
-        assertEquals(ChipState("proposed", ChipTone.Attention), proposedState(null))
-        assertEquals(ChipState("proposed · nothing left", ChipTone.Attention), proposedState(record(version(1))))
+        val contract = designContract("office-alerts")
+        fun stand(get: ContractRecordRow?) = standOf(contract, listOf(contract), get?.let { mapOf(contract.id to it) }.orEmpty())
+
+        assertEquals("proposed" to WordTone.ATTENTION, stand(null).let { it.words to it.tone })
+        assertEquals("proposed · nothing left" to WordTone.ATTENTION, stand(record(version(1))).let { it.words to it.tone })
         val held = record(version(1), stage = ContractStageRow(left = listOf(left("addition", "A1"))))
-        assertEquals(ChipState("proposed", ChipTone.Attention), proposedState(held))
-        val revising = record(version(1), stage = ContractStageRow(working = ContractWorkingRow(version = 1, contract = body())))
-        assertEquals(ChipState("being revised", ChipTone.Live), proposedState(revising))
-        val refused = record(version(1), stage = ContractStageRow(refusals = listOf(ContractRefusalRow(version = 2, field = "R4"))))
-        assertEquals(ChipState("refused by the checks", ChipTone.Bad), proposedState(refused))
+        assertEquals("proposed" to WordTone.ATTENTION, stand(held).let { it.words to it.tone })
+        val revising = record(
+            version(1),
+            stage = ContractStageRow(working = ContractWorkingRow(version = 1, contract = body()), left = listOf(left("revising", ""))),
+        )
+        assertEquals("being revised" to WordTone.LIVE, stand(revising).let { it.words to it.tone })
+        val refused = record(
+            version(1),
+            stage = ContractStageRow(refusals = listOf(ContractRefusalRow(version = 2, field = "R4")), left = listOf(left("refused", "R4"))),
+        )
+        assertEquals("refused by the checks" to WordTone.BAD, stand(refused).let { it.words to it.tone })
     }
 
     @Test
     fun anAcceptedChipStandsByItsEpicAndWhatItStartsAfter() {
         val feed = designContract("change-feed", state = "accepted", phase = "building")
         val history = designContract("alert-history", state = "accepted", after = listOf("change-feed"), phase = "held")
-        val alerts = design(feed, history)
+        fun stand(contract: DesignContractRow, vararg all: DesignContractRow) = standOf(contract, all.toList()).let { it.words to it.tone }
 
-        assertEquals(ChipState("building", ChipTone.Live), chipStateOf(feed, alerts, null))
-        assertEquals(ChipState("waits for change-feed", ChipTone.Neutral), chipStateOf(history, alerts, null))
-        val aside = design(feed.copy(state = "set_aside"), history)
-        assertEquals(ChipState("cannot start", ChipTone.Attention), chipStateOf(history, aside, null))
-        assertEquals(ChipState("released", ChipTone.Ok), chipStateOf(feed.copy(epicPhase = "released"), alerts, null))
-        assertEquals(ChipState("set aside", ChipTone.Neutral), chipStateOf(feed.copy(state = "set_aside"), alerts, null))
+        assertEquals("building" to WordTone.LIVE, stand(feed, feed, history))
+        assertEquals("waits for change-feed" to WordTone.QUIET, stand(history, feed, history))
+        assertEquals("cannot start" to WordTone.ATTENTION, stand(history, feed.copy(state = "set_aside"), history))
+        assertEquals("released" to WordTone.OK, stand(feed.copy(epicPhase = "released"), feed, history))
+        assertEquals("set aside" to WordTone.QUIET, stand(feed.copy(state = "set_aside"), feed, history))
     }
 
     @Test

@@ -2,15 +2,18 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
@@ -49,7 +52,10 @@ class WorkLinkScreenTest {
         const val SESSION_ID = "synthetic-session"
         const val PANE_ID = "%7"
         const val ORRERY_ID = "synthetic-orrery-id"
-        const val DESIGN_ID = "synthetic-design"
+        const val DESIGN_ID = "synthetic-owner/synthetic-design"
+        // Round 8 (D22, audit 1 H10, audit 3 G1): a design's link reads its short name, its id past the last slash, where it
+        // read the design's title.
+        const val DESIGN_SHORT_NAME = "synthetic-design"
         const val DESIGN_TITLE = "Synthetic design"
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
@@ -212,7 +218,7 @@ class WorkLinkScreenTest {
 
             awaitNode(hasTestTag(DESIGN_LINK_TAG))
             assertInHeadTitle(DESIGN_LINK_TAG)
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_SHORT_NAME)
             assertNoTileStrip()
         }
     }
@@ -233,6 +239,33 @@ class WorkLinkScreenTest {
             awaitNode(hasTestTag("activity-lines"))
             awaitNode(hasTestTag("dock"))
             assertLinesAboveDock()
+        }
+    }
+
+    // Round 8 (D11, audit 1 S10): a running thing's line opens its own sheet, where it opened the list of every task, and
+    // the line is lit while the sheet is open; its X closes the sheet and the line is no longer lit.
+    @Test
+    fun anActivityLineOpensItsRunningSheetAndIsLitWhileItIsOpen() {
+        FakeOrreryServer().use { server ->
+            serveSession(server, background = listOf(backgroundTask("synthetic-agent", "agent", "running")))
+            serveHeadLists(server, SESSION_ID)
+            setSession(server)
+            awaitNode(hasTestTag("activity:synthetic-agent"))
+
+            composeRule.onNodeWithTag("activity:synthetic-agent").performClick()
+
+            awaitNode(hasTestTag(RUNNING_SHEET_TAG))
+            composeRule.onNodeWithTag("running-name", useUnmergedTree = true).assertTextEquals("agent · synthetic agent task")
+            composeRule.onNodeWithTag("running-pill", useUnmergedTree = true).assertTextEquals("running · 1:30")
+            composeRule.onAllNodes(hasTestTag("list-head"), useUnmergedTree = true).assertCountEquals(0)
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsSelected()
+
+            composeRule.onNodeWithTag(RUNNING_CLOSE_TAG).performSemanticsAction(SemanticsActions.OnClick)
+
+            composeRule.awaitUntil("the running sheet closes") {
+                composeRule.onAllNodes(hasTestTag(RUNNING_SHEET_TAG), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsNotSelected()
         }
     }
 
@@ -274,7 +307,7 @@ class WorkLinkScreenTest {
 
             awaitNode(hasTestTag(DESIGN_LINK_TAG))
             assertInHeadTitle(DESIGN_LINK_TAG)
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_SHORT_NAME)
             assertNoTileStrip()
         }
     }

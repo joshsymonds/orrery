@@ -119,7 +119,7 @@ internal const val DESIGN_READ_NOTE_TAG = "design-read-note"
 internal const val DESIGN_RETRY_TAG = "design-retry"
 
 /** Semantics key: the tone of the strip's current stage, attention while the design waits on the owner and live otherwise. */
-internal val StageToneKey = SemanticsPropertyKey<Tone>("StageTone")
+internal val StageToneKey = SemanticsPropertyKey<WordTone>("StageTone")
 
 /** Semantics key: a contract row's stand, as [StandKey]. */
 internal val StandKeyKey = SemanticsPropertyKey<StandKey>("Stand")
@@ -201,7 +201,7 @@ internal fun DesignPage(
             if (stage == null) {
                 Text(STAGE_NOT_SERVED, modifier = Modifier.testTag(DESIGN_STAGE_NOTE_TAG), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
             } else {
-                DesignStageStrip(reached, if (waitsOnOwner(facts)) Tone.ATTENTION else Tone.LIVE, stageWordsOf(facts, reached))
+                DesignStageStrip(reached, if (waitsOnOwner(facts)) WordTone.ATTENTION else WordTone.LIVE, stageWordsOf(facts, reached))
                 DesignSection("now", Glyph.CLOCK, SectionHue.LIVE, "Now", anchors) {
                     Text(
                         nowSentenceOf(facts, reached, door?.endedAt),
@@ -343,7 +343,7 @@ private fun DesignDoorLine(door: DesignDoor, now: Long) {
 // on the owner and live otherwise; each after it says not reached unless it has words of its own. Under every stage its
 // words, wrapping. Under the strip, the phone's line names the current stage and its words.
 @Composable
-private fun DesignStageStrip(reached: String, tone: Tone, words: Map<String, String>) {
+private fun DesignStageStrip(reached: String, tone: WordTone, words: Map<String, String>) {
     val current = if (reached == REACHED_DONE) DESIGN_STAGE_NAMES.size else DESIGN_STAGE_NAMES.indexOf(reached)
     Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
@@ -372,9 +372,9 @@ private fun DesignStageStrip(reached: String, tone: Tone, words: Map<String, Str
 }
 
 @Composable
-private fun DesignStageCell(name: String, state: StageState, tone: Tone, words: String, modifier: Modifier) {
+private fun DesignStageCell(name: String, state: StageState, tone: WordTone, words: String, modifier: Modifier) {
     val ink = when (state) {
-        StageState.NOW -> if (tone == Tone.ATTENTION) OrreryTokens.Role.attention else OrreryTokens.Role.live
+        StageState.NOW -> if (tone == WordTone.ATTENTION) OrreryTokens.Role.attention else OrreryTokens.Role.live
         StageState.DONE -> OrreryTokens.Ink.two
         StageState.AHEAD -> OrreryTokens.Ink.four
     }

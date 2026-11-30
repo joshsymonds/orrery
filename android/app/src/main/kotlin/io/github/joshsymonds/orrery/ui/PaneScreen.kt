@@ -43,6 +43,7 @@ import io.github.joshsymonds.orrery.api.Conversation
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.HostEntry
+import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
@@ -85,10 +86,10 @@ private val COMPOSE_MIN_CAP = OrreryTokens.Size.controlTouch
 private class Snapshot(val pane: Pane?, val conversation: Conversation?)
 
 /**
- * A `Host.Status` read: the serving host's name, which is empty when the host answers not_found, and the hosts the
- * status lists, with their reach.
+ * A `Host.Status` read: the serving host's name, which is empty when the host answers not_found, the serving host's
+ * [stats] the machine's band draws (cpu, ram, disk, net), and the hosts the status lists, with their reach.
  */
-internal class HostRead(val host: String, val hosts: List<HostEntry> = emptyList())
+internal class HostRead(val host: String, val hosts: List<HostEntry> = emptyList(), val stats: List<HostStat> = emptyList())
 
 /**
  * One tick's pane reads: the pane list, then the conversation when the pane's state is non-empty. The pane is the
@@ -127,14 +128,14 @@ internal suspend fun fetchHeadContracts(client: OrreryClient): List<ContractRow>
     }
 
 /**
- * One `Host.Status` read of the serving host's name and the hosts' reach. Null when the call fails, so the head keeps
- * the name and the reach it showed.
+ * One `Host.Status` read of the serving host's name, its stats and the hosts' reach. Null when the call fails, so the
+ * head keeps the name, the meters and the reach it showed.
  */
 internal suspend fun fetchHost(client: OrreryClient): HostRead? =
     withContext(Dispatchers.IO) {
         try {
             val status = client.host()
-            HostRead(status?.host.orEmpty(), status?.hosts.orEmpty())
+            HostRead(status?.host.orEmpty(), status?.hosts.orEmpty(), status?.stats.orEmpty())
         } catch (e: IOException) {
             null
         }
@@ -158,16 +159,15 @@ internal fun lastPathElement(path: String): String = path.trimEnd('/').substring
  * screen, always in view, and says the pane's state. Each newer read time the conversation reports is sent to the
  * server as the pane's read-up-to time.
  *
- * The head overlays the body, clipped to the body's bounds. It opens at the newest line, folds to its one line
- * while the reader is away from the newest line, and stays folded when the owner hides it until the owner taps
- * the folded line. Open, its title row names the work the pane's conversation links: a design's link opens its block in a
- * sheet, "+N" opens every block, an epic's link calls [onOpenEpic] with its id and a contract's [onOpenContract]. While
+ * The head overlays the body, clipped to the body's bounds. It opens at the newest line, with the machine's band under its
+ * title row, folds to its title row alone while the reader is away from the newest line, and stays folded when the owner
+ * hides it until he shows it again from More. Its title row names the work the pane's conversation links. While
  * the software keyboard is up the head folds away entirely, and the draft field is capped at a third of the screen
  * above the keyboard, so the conversation keeps the room between them. The quick keys
  * hide while the draft has text, so a reply in progress is one row above the keyboard.
  *
  * A work link opens its design, contract or epic as the phone sheet under the head, which covers the chat and the dock
- * and the quick keys while it is open; "+N" opens every design's block with the loose epics it steers. The sheet's epic
+ * and the quick keys while it is open; "+N" opens the list of every design and what has no design. The sheet's epic
  * and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract],
  * steer through [onSteered], and set the conversation's About through [onAbout].
  *
@@ -198,6 +198,10 @@ fun PaneScreen(
     var servingHost by remember(paneId, host) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
     var hosts by remember(paneId, host) { mutableStateOf<List<HostEntry>>(emptyList()) }
+    // The serving host's stats the machine's band draws, null until Host.Status has answered.
+    var hostStats by remember(paneId, host) { mutableStateOf<List<HostStat>?>(null) }
+    // The note a head command that did not land leaves under the title row, empty for none.
+    var headNote by remember(paneId, host) { mutableStateOf("") }
     var headEpics by remember(paneId, host) { mutableStateOf(HeadEpics(emptyList(), emptyMap())) }
     var contracts by remember(paneId, host) { mutableStateOf<List<ContractRow>>(emptyList()) }
     // The designs the pane's conversation works, as Designs.List serves them while the screen is started.
@@ -310,6 +314,7 @@ fun PaneScreen(
                                     status?.let {
                                         servingHost = it.host
                                         hosts = it.hosts
+                                        hostStats = it.stats
                                     }
                                     withTimeoutOrNull(POLL_INTERVAL_MILLIS) { refreshRequests.receive() }
                                 }
@@ -374,30 +379,27 @@ fun PaneScreen(
     val bodyReady = current == null || headMeasured
 
     val headHidden = rememberHeadHidden()
+    val machineHidden = rememberMachineHidden()
     var tapped by remember(paneId, host) { mutableStateOf(false) }
     // Whether the reader is at the newest line, as the conversation view follows it.
     var atNewest by remember(paneId, host) { mutableStateOf(true) }
-    // A tap on the folded line holds only until the reader next moves between the newest line and the rest.
+    // Show the header from More holds only until the reader next moves between the newest line and the rest.
     LaunchedEffect(atNewest) { tapped = false }
     val fold = headFold(hidden = headHidden.value, atNewest = atNewest, tapped = tapped)
-    val steered = headEpics.steered
-    val lines = askLines(steered, headEpics.details)
-    val asking = askingWords(ownName = current?.takeIf { ownAsks(it) }?.let { lastPathElement(it.cwd) }, lines = lines)
-    val bandLines = contractBandLines(contracts, current?.orreryId.orEmpty())
-    // The work link, the band line and the transcript line of a contract the conversation proposed open live while it runs.
-    // A transcript line also needs the contract listed as this conversation's, so a line of another's stays read-only.
+    // The work link and the transcript line of a contract the conversation proposed open live while it runs. A transcript
+    // line also needs the contract listed as this conversation's, so a line of another's stays read-only.
     val conversationId = current?.orreryId.orEmpty()
     // The conversation's usage: read as the screen opens and again when its turn ends, and drawn by the head's title row.
     val usage = rememberSessionUsage(client, conversationId, current?.state.orEmpty())
     val live = conversationLive(current)
-    val openContract: (String) -> Unit = { id -> onOpenContract(id, live) }
     val openTranscriptContract: (String) -> Unit = { id ->
         onOpenContract(id, live && contracts.any { it.id == id && it.conversation == conversationId })
     }
     // The work links of the conversation, and the phone sheet one of them opened: the link it lights is lit while it is open.
-    val work = workLinksOf(conversationId, designs, steered)
+    val work = workLinksOf(conversationId, designs, headEpics, contracts)
     val stages = remember(client, paneId) { DesignStages(client, scope) }
-    val record = SheetRecord(client, conversationId, work, designs, headEpics, contracts, nowSeconds, stages, current)
+    val gets = remember(client, paneId) { ContractGets() }
+    val record = SheetRecord(client, conversationId, work, designs, headEpics, contracts, nowSeconds, stages, gets, current)
     // The entry a design's thread asked the conversation to bring into view, each ask a step of its own.
     var convoReveal by remember(paneId) { mutableStateOf<ConvoReveal?>(null) }
     val revealInConversation: (String) -> Unit = { key -> convoReveal = ConvoReveal(key, (convoReveal?.step ?: 0) + 1) }
@@ -424,6 +426,15 @@ fun PaneScreen(
     // Whether the pane draws unreachable, by the inbox's rule, and the host its title row and dock name.
     val unreachable = current?.let { paneUnreachable(it, servingHost, hosts) } == true
     val paneHost = current?.host.orEmpty().ifEmpty { host }.ifEmpty { servingHost }
+    // The head's More: the machine's band, and Archive while the inbox offers it for this pane. A landed archive shows its
+    // toast with Undo; one that did not land leaves its note under the title row.
+    val archive = headArchiveOf(current, client, scope, toast) { headNote = it }
+    val menu = HeadMenu(
+        machineShown = !machineHidden.value,
+        onToggleMachine = { machineHidden.value = !machineHidden.value },
+        onArchive = archive,
+    )
+    val machine = current?.let { machineOf(paneHost, servingHost, hostStats, hosts, unreachable) }
 
     Column(modifier = modifier.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
         if (refreshFailed && current == null) {
@@ -530,16 +541,11 @@ fun PaneScreen(
                             host = shown.host.ifEmpty { servingHost },
                             title = shown.label.ifEmpty { shown.command },
                             context = conversation?.context,
-                            note = if (refreshFailed) REFRESH_FAILED else "",
-                            goal = conversation?.goal.orEmpty(),
-                            lines = lines,
-                            asking = asking,
-                            badges = headBadges(steered, lines, conversation?.background.orEmpty()),
+                            note = if (refreshFailed) REFRESH_FAILED else headNote,
                             fold = fold,
                             onBack = onBack,
-                            onOpenEpic = onOpenEpic,
-                            contracts = bandLines,
-                            onOpenContract = openContract,
+                            machine = machine,
+                            menu = menu,
                             onHide = { headHidden.value = true },
                             onShow = {
                                 headHidden.value = false

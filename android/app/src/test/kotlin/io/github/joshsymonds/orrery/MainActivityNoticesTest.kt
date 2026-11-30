@@ -313,13 +313,15 @@ class MainActivityNoticesTest {
         awaitNone(hasTestTag(NOTICES_BACK))
     }
 
+    // Round 8 (audit 1 N1, N2): a notice row says its directory and its words as one line, so a row is found by the words
+    // within it.
     @Test
     fun aPaneRowOpensItsPaneAndBackReturnsToNotices() {
         serveNotices(paneNotice())
         val controller = openNoticesFromHome()
-        awaitNode(hasText("alpha"))
+        awaitNode(hasText("alpha", substring = true))
 
-        composeRule.onNodeWithText("alpha").performClick()
+        composeRule.onNodeWithText("alpha", substring = true).performClick()
         awaitNode(hasTestTag("head-back"))
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -333,9 +335,9 @@ class MainActivityNoticesTest {
     fun aSessionRowOpensItsSessionAndBackReturnsToNotices() {
         serveNotices(sessionNotice())
         val controller = openNoticesFromHome()
-        awaitNode(hasText("beta"))
+        awaitNode(hasText("beta", substring = true))
 
-        composeRule.onNodeWithText("beta").performClick()
+        composeRule.onNodeWithText("beta", substring = true).performClick()
         awaitNode(hasTestTag("head-back"))
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -350,9 +352,9 @@ class MainActivityNoticesTest {
         serveEpicDetail()
         serveNotices(epicNotice(block = "question"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
         awaitShown("ask-question")
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -367,9 +369,9 @@ class MainActivityNoticesTest {
         serveEpicDetail()
         serveNotices(epicNotice(block = "contract"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
         awaitNode(hasTestTag("contract-page"))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
@@ -383,9 +385,9 @@ class MainActivityNoticesTest {
         serveEpicDetail(epic = endedEpic(), questions = emptyList())
         serveNotices(epicNotice(block = "report"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
         awaitShown("epic-summary")
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -400,9 +402,9 @@ class MainActivityNoticesTest {
         serveEpicDetail(questions = emptyList(), parked = "synthetic park")
         serveNotices(epicNotice(block = "release_step"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
         awaitShown("ask-option:1")
         awaitShown("epic-park-stop")
         awaitNone(hasTestTag(NOTICES_BACK))
@@ -432,9 +434,9 @@ class MainActivityNoticesTest {
     fun theAppHoldsNoNoticesWatchStream() {
         serveNotices(paneNotice(), sessionNotice())
         val controller = openNoticesFromHome()
-        awaitNode(hasText("alpha"))
+        awaitNode(hasText("alpha", substring = true))
 
-        composeRule.onNodeWithText("alpha").performClick()
+        composeRule.onNodeWithText("alpha", substring = true).performClick()
         awaitNode(hasTestTag("head-back"))
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(NOTICES_BACK))
