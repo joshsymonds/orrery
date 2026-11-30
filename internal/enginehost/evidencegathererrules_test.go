@@ -19,7 +19,7 @@ func TestGathererWeighsCost(t *testing.T) {
 		"Brief brief-a:\n  item: R3\n  phase: red\n  commit: 1a2b3c\n",
 		"Brief brief-b:\n  item: R4\n  phase: green\n  commit: 4d5e6f\n",
 	}
-	prompt := gathererPrompt("weigh-epic", runners, blocks)
+	prompt := gathererPrompt("weigh-epic", runners, nil, blocks)
 	for _, want := range []string{
 		"  orrery evidence captures --commit SHA: lists every capture at SHA, from every epic, " +
 			"with its state (queued, running or ended) and the briefs it answers.",

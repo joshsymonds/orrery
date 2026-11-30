@@ -71,7 +71,9 @@ type GathererStore interface {
 // the Host its project file is read through, and a nil Hosts is hostexec.LocalHosts. Getenv reads the environment a step
 // runs under. A nil Now is time.Now, and a nil Logger discards. After returns the channel a wake waits on before it reads an
 // epic again, and nil is time.After. NewTimer arms a timer that sends on its channel once, after a duration, and
-// returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Getenv is os.Getenv.
+// returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Getenv is os.Getenv. Worktree gives the path of the
+// worktree of an epic's repository at a commit, and the func that releases it, as Captures.WorktreeAt does; the state argvs
+// of the runners run in it.
 type GatherersConfig struct {
 	Store    GathererStore
 	Steps    EvidenceSteps
@@ -82,6 +84,7 @@ type GatherersConfig struct {
 	Logger   *slog.Logger
 	After    func(time.Duration) <-chan time.Time
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
+	Worktree func(ctx context.Context, epic, commit string) (string, func(), error)
 }
 
 // Gatherers starts the gatherer step of an epic whose briefs wait, watches it, and delivers each brief filed while it runs.
@@ -510,13 +513,36 @@ func gathererLeftReason(row store.StepRow) string {
 	return row.End + ": " + row.Reason
 }
 
-// briefText returns the block a gatherer is told of run, as block gives it, with the judged runs of the epic of row.
+// briefText returns the text a gatherer is told of run when it is delivered as an event: the block of run, as block gives it,
+// with the judged runs of the epic of row, then the runners the project names at the epic's base, with their states.
 func (g *Gatherers) briefText(ctx context.Context, row store.EpicRow, run store.EvidenceRun) (string, error) {
 	judged, err := g.judgedRuns(ctx, row.ID)
 	if err != nil {
 		return "", err
 	}
-	return g.block(ctx, row, run, judged)
+	block, err := g.block(ctx, row, run, judged)
+	if err != nil {
+		return "", err
+	}
+	runners, states, err := g.runnersAt(ctx, row)
+	if err != nil {
+		return "", err
+	}
+	return block + "\n\n" + strings.Join(runnerLines(runners, states), "\n"), nil
+}
+
+// runnersAt returns the runners the project of row names at its base, read on the host the epic lives on, and the state each
+// runner that names a state argv gives (see runnerStates).
+func (g *Gatherers) runnersAt(ctx context.Context, row store.EpicRow) ([]ProjectRunner, map[string]string, error) {
+	host, err := hostOfEpic(ctx, g.cfg.Store, g.cfg.Hosts, row.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runners of epic %s: %w", row.ID, err)
+	}
+	return runners, g.runnerStates(ctx, host, row, runners), nil
 }
 
 // block returns the block a gatherer is told of run, as briefBlock gives it: the brief, every capture at its commit in the
@@ -589,15 +615,11 @@ func (g *Gatherers) earlierJudged(
 }
 
 // prompt returns the prompt of the gatherer of the epic row describes, which holds the block of each brief of open, as
-// block gives it, and the runners the project names at the epic's base, read on the host the epic lives on.
+// block gives it, and the runners the project names at the epic's base, with their states (see runnersAt).
 func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.EvidenceRun) (string, error) {
-	host, err := hostOfEpic(ctx, g.cfg.Store, g.cfg.Hosts, row.ID)
+	runners, states, err := g.runnersAt(ctx, row)
 	if err != nil {
 		return "", err
-	}
-	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)
-	if err != nil {
-		return "", fmt.Errorf("runners of epic %s: %w", row.ID, err)
 	}
 	judged, err := g.judgedRuns(ctx, row.ID)
 	if err != nil {
@@ -612,7 +634,7 @@ func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.
 		}
 		blocks = append(blocks, text)
 	}
-	return gathererPrompt(row.ID, runners, blocks), nil
+	return gathererPrompt(row.ID, runners, states, blocks), nil
 }
 
 // briefBlock returns the lines that tell a gatherer of run: its run id, item, phase, commit, capture argv, limit,
@@ -685,13 +707,14 @@ func briefHistoryLines(history store.BriefHistory) []string {
 }
 
 // gathererPrompt returns the prompt of the gatherer of epic. It says what the gatherer is for, lists the runners a
-// capture can run under, with local first, names the orrery commands that capture, list, attach and leave evidence,
-// which the gatherer runs from its shell, since a step has no orrery MCP tools, and says that a capture reaches its
-// briefs when it ends, so the gatherer does not wait for it. It states the rules it gathers by: what a command costs,
-// how captures are shared, that a command an earlier judged run showed to run no test, or not the tests its conclusion
-// names, is changed rather than run again, and that a brief no command can show is left with `orrery evidence leave`
-// and a reason that names its item's evidence as needing amending. blocks are the briefs, each as briefBlock gives it.
-func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) string {
+// capture can run under, with local first and each runner's state (see runnerLines), names the orrery commands that
+// capture, list, attach and leave evidence, which the gatherer runs from its shell, since a step has no orrery MCP
+// tools, and says that a capture reaches its briefs when it ends, so the gatherer does not wait for it. It states the
+// rules it gathers by: what a command costs, how captures are shared, that a command an earlier judged run showed to run
+// no test, or not the tests its conclusion names, is changed rather than run again, and that a brief no command can show
+// is left with `orrery evidence leave` and a reason that names its item's evidence as needing amending. blocks are the
+// briefs, each as briefBlock gives it. states holds the state of each runner that names a state argv, by runner name.
+func gathererPrompt(epic string, runners []ProjectRunner, states map[string]string, blocks []string) string {
 	lines := make([]string, 0, 3+2*len(blocks)+len(runners)+13)
 	lines = append(lines,
 		"You are the evidence gatherer of epic "+epic+". Each brief below asks for evidence that one conclusion holds "+
@@ -704,16 +727,7 @@ func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) strin
 	for _, block := range blocks {
 		lines = append(lines, block, "")
 	}
-	lines = append(lines,
-		"Runners. A capture runs under one of these, and its argv prefix runs ahead of the capture's argv.",
-		"  local: always available, with no prefix.",
-	)
-	for _, runner := range runners {
-		lines = append(
-			lines,
-			fmt.Sprintf("  %s: argv prefix %s; note: %s", runner.Name, argvText(runner.Argv), runner.Note),
-		)
-	}
+	lines = append(lines, runnerLines(runners, states)...)
 	lines = append(
 		lines,
 		"",
@@ -763,6 +777,25 @@ func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) strin
 			"capture that captures nothing brings its brief back to a gatherer.",
 	)
 	return strings.Join(lines, "\n")
+}
+
+// runnerLines returns the lines that list the runners a capture can run under: a header that says what a runner is and how its
+// state is read, local, then each runner with its argv prefix and note, and with its state when states holds one for it.
+func runnerLines(runners []ProjectRunner, states map[string]string) []string {
+	lines := make([]string, 0, 2+len(runners))
+	lines = append(lines,
+		"Runners. A capture runs under one of these, and its argv prefix runs ahead of the capture's argv. A runner's "+
+			"state, where one is given, is the first line its state argv printed when this text was built.",
+		"  local: always available, with no prefix.",
+	)
+	for _, runner := range runners {
+		line := fmt.Sprintf("  %s: argv prefix %s; note: %s", runner.Name, argvText(runner.Argv), runner.Note)
+		if state, ok := states[runner.Name]; ok {
+			line += "; state: " + state
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // argvText returns argv as a list of quoted strings, the form a brief and a capture name a command in.

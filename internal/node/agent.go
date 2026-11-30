@@ -233,8 +233,8 @@ func (a *Agent) admit(ctx context.Context, conn net.Conn, login string) error {
 // dispatch answers req, which an admitted peer sent on conn. Its version is checked first. Attach splices conn onto
 // the session's holder, gate-attach onto a gate's holder, gone streams the holder's spool after its Response, and end
 // answers once the holder has ended. Panes serves the agent's HostPanes over HTTP on conn, and watch-panes streams its
-// events, as servePanes and watchPanes describe. A git op runs as gitRun describes. Every other op is answered with one
-// Response, as answer gives it.
+// events, as servePanes and watchPanes describe. A git op runs as gitRun describes, and a command op as commandRun does.
+// Every other op is answered with one Response, as answer gives it.
 func (a *Agent) dispatch(ctx context.Context, conn net.Conn, reader *bufio.Reader, req Request) {
 	if req.Version != Version {
 		a.reply(ctx, conn, Response{
@@ -258,6 +258,8 @@ func (a *Agent) dispatch(ctx context.Context, conn net.Conn, reader *bufio.Reade
 		a.watchPanes(ctx, conn, reader)
 	case OpGit:
 		a.gitRun(ctx, conn, reader, req)
+	case OpCommand:
+		a.commandRun(ctx, conn, reader, req)
 	default:
 		a.reply(ctx, conn, a.answer(ctx, req))
 	}

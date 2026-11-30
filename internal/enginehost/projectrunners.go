@@ -12,12 +12,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// ProjectRunner is one runner a project names: the name a capture asks for it by, the argv it runs, and a note on what
-// it is for.
+// ProjectRunner is one runner a project names: the name a capture asks for it by, the argv it runs, a note on what it is
+// for, and the state argv it names, if any, whose first line of stdout says the runner's state.
 type ProjectRunner struct {
-	Name string
-	Argv []string
-	Note string
+	Name  string
+	Argv  []string
+	Note  string
+	State []string
 }
 
 // projectRunnersKey is the key under the release table that holds the project's runners, an array of tables. The
@@ -32,13 +33,14 @@ var runnerNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // runnerKeys lists the keys a runner table holds. Any other key is refused.
 func runnerKeys() []string {
-	return []string{"name", "argv", "note"}
+	return []string{"name", "argv", "note", "state"}
 }
 
 // ParseProjectRunners returns the runners that a project's runners file in data names, in the order the file lists
 // them. A file with no release table, or a release table with no runners, names none. Each runner is a table under
 // release.runners with three keys: name, which matches [a-z][a-z0-9_]* and is neither "local" nor a name another
-// runner has; argv, a non-empty array of non-blank strings; and note, non-blank text. A file that is not TOML comes
+// runner has; argv, a non-empty array of non-blank strings; and note, non-blank text. A runner may also name state,
+// an argv of the same form as argv, whose first line of stdout gives the runner's state. A file that is not TOML comes
 // back wrapped. Any other key, and any value that is not of the form above, is refused with an *epicFieldError
 // naming the field.
 func ParseProjectRunners(data []byte) ([]ProjectRunner, error) {
@@ -144,7 +146,11 @@ func parseProjectRunner(i int, table map[string]any) (ProjectRunner, error) {
 	if err != nil {
 		return ProjectRunner{}, err
 	}
-	return ProjectRunner{Name: name, Argv: argv, Note: note}, nil
+	state, err := runnerState(path, table)
+	if err != nil {
+		return ProjectRunner{}, err
+	}
+	return ProjectRunner{Name: name, Argv: argv, Note: note, State: state}, nil
 }
 
 // runnerText returns the text at key of the runner table at path. The key must be present, must be a string, and must
@@ -173,9 +179,25 @@ func runnerArgv(path string, table map[string]any) ([]string, error) {
 	if !has {
 		return nil, &epicFieldError{field: field, reason: epicReasonMissing}
 	}
+	return runnerList(field, raw)
+}
+
+// runnerState returns the state argv of the runner table at path, or nil when the table names none. A state that is
+// present is checked as argv is.
+func runnerState(path string, table map[string]any) ([]string, error) {
+	raw, has := table["state"]
+	if !has {
+		return nil, nil
+	}
+	return runnerList(path+".state", raw)
+}
+
+// runnerList returns the strings of raw, the value of the key at field. It must be an array of strings that holds at
+// least one, and each string must not be blank after trimming.
+func runnerList(field string, raw any) ([]string, error) {
 	list, isList := raw.([]any)
 	if !isList {
-		return nil, &epicFieldError{field: field, reason: "not an array of strings"}
+		return nil, &epicFieldError{field: field, reason: reasonNotStrings}
 	}
 	if len(list) == 0 {
 		return nil, &epicFieldError{field: field, reason: epicReasonEmpty}

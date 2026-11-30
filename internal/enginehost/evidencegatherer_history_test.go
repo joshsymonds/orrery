@@ -150,7 +150,8 @@ func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 }
 
 // TestGathererDeliversTheEarlierJudgedRunsWithABrief files a brief of R1 while the gatherer runs, over an epic that
-// holds judged runs of R1. The block delivered for it lists the same earlier judged runs a prompt's block does.
+// holds judged runs of R1. The block delivered for it lists the same earlier judged runs a prompt's block does, and the
+// runners follow it.
 func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)
@@ -175,8 +176,9 @@ func TestGathererDeliversTheEarlierJudgedRunsWithABrief(t *testing.T) {
 	g.Close()
 
 	text := deliveries.requests()[0].Text
-	if !strings.HasPrefix(text, "Brief brief-2:\n") || !strings.HasSuffix(text, "\n"+gathererTestHistoryLines(base)) {
-		t.Fatalf("delivered block = %q, want brief-2's block ending in its earlier judged runs:\n%s",
+	history := "\n" + gathererTestHistoryLines(base) + "\n\nRunners."
+	if !strings.HasPrefix(text, "Brief brief-2:\n") || !strings.Contains(text, history) {
+		t.Fatalf("delivered text = %q, want brief-2's block ending in its earlier judged runs, then the runners:\n%s",
 			text, gathererTestHistoryLines(base))
 	}
 }
