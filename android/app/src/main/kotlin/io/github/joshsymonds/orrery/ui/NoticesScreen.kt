@@ -107,15 +107,16 @@ internal fun rememberNoticeRows(client: OrreryClient): NoticeRowsState {
 /**
  * The notice history by day: the head with Back, the title and Mark all read while any row is unread; then each day's
  * head and its rows, newest first, each led and worded as its notice says. A tap sends Seen for the row and hands it to
- * [onOpen], except an alert, which opens nothing. A read follows each Seen and ReadAll. [now] is in unix
- * seconds.
+ * [onOpen], except an alert, which opens nothing, and a design's notice, whose landing ([designLandingOf], read against
+ * the tree the leads come from) goes to [onOpenDesign]. A read follows each Seen and ReadAll. [now] is in unix seconds.
  */
 @Composable
-fun NoticesScreen(
+internal fun NoticesScreen(
     client: OrreryClient,
     onBack: () -> Unit,
     onOpen: (NoticeRow) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDesign: (DesignLanding) -> Unit = {},
     now: () -> Long = { System.currentTimeMillis() / 1000 },
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -210,7 +211,10 @@ fun NoticesScreen(
                                 onTap = {
                                     scope.launch {
                                         answered { client.noticeRowSeen(row) }
-                                        if (row.alert.isEmpty()) onOpen(row)
+                                        when {
+                                            row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row, tree))
+                                            row.alert.isEmpty() -> onOpen(row)
+                                        }
                                         notices.relist()
                                     }
                                 },
@@ -348,7 +352,9 @@ internal fun NoticeLeadMark(lead: NoticeLead, epicId: String, iconColour: Color 
 internal fun noticeKeys(rows: List<NoticeRow>): List<String> {
     val seen = HashMap<String, Int>()
     return rows.map { row ->
-        val base = listOf(row.host, row.pane, row.session, row.epic, row.alert).joinToString("|") + "@${row.time}"
+        val parts = listOf(row.host, row.pane, row.session, row.epic, row.alert) +
+            listOf(row.design, row.designEpic, row.designContract, row.designQuestion, row.designStep)
+        val base = parts.joinToString("|") + "@${row.time}"
         val occurrence = seen.getOrDefault(base, 0)
         seen[base] = occurrence + 1
         if (occurrence == 0) base else "$base#$occurrence"

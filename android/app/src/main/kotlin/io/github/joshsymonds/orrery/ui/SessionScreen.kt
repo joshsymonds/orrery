@@ -136,8 +136,9 @@ internal fun StepTitleRow(
  * its designs' steps first: a line opens its running thing as the phone sheet and is lit while it is open, and "and N
  * more running" opens the first of the rest. [openSheet] is the sheet the screen opens on, as a press on a design,
  * contract, epic or running step in the inbox's tree or on a project's page opens it over its conversation; null opens
- * the chat. The head's epics, designs and host are read while the screen is started, and the head folds as the pane
- * screen's does. The dock under the
+ * the chat. [openAsked] is a question a design's notice brings the chat to, once the conversation draws where the
+ * Director asked it. The head's epics, designs and host are read while the screen is started, and the head folds as the
+ * pane screen's does. The dock under the
  * conversation says the session's state from the stream, with its controls and its queue; Send posts the
  * draft as a prompt through [SessionSender]. Reading the conversation marks the session seen.
  *
@@ -174,6 +175,7 @@ internal fun SessionScreen(
     listedSteerer: (steering: String) -> Pane? = { _ -> null },
     onAbout: (RowAbout) -> Unit = {},
     openSheet: SheetSubject? = null,
+    openAsked: AskedQuestion? = null,
 ) {
     var streamed by remember(sessionId) { mutableStateOf<StreamedConversation?>(null) }
     var refreshFailed by remember(sessionId) { mutableStateOf(false) }
@@ -408,16 +410,10 @@ internal fun SessionScreen(
     // The entry a design's thread asked the conversation to bring into view, each ask a step of its own.
     var convoReveal by remember(sessionId) { mutableStateOf<ConvoReveal?>(null) }
     val revealInConversation: (String) -> Unit = { key -> convoReveal = ConvoReveal(key, (convoReveal?.step ?: 0) + 1) }
-    // The designs of the running steps, and of a running step the sheet opened on, are read so their lines and the sheet
-    // name each step by its record.
+    RevealAsked(openAsked, entries, revealInConversation)
     val running = sheet as? SheetSubject.Running
-    val stepDesigns = (background.map { it.design } + listOfNotNull(running?.design)).filter { it.isNotEmpty() }.toSet()
-    LaunchedEffect(stepDesigns) { stepDesigns.forEach(stages::start) }
-    val activity = activityOf(background, runningRecordsOf(running, record))
-    val openActivity: (String) -> Unit = { key ->
-        val line = activity.firstOrNull { it.key == key }
-        sheet = if (running?.id == key) null else SheetSubject.Running(key, line?.design.orEmpty())
-    }
+    val activity = conversationActivity(sheet, record)
+    val openActivity: (String) -> Unit = { key -> sheet = runningSheetAfter(sheet, key, activity) }
     // What the transcript's design records, epic events and step ends read; a record's link opens the sheet.
     val transcriptRecords = transcriptDesignRecords(stages, entries, designs.filter { it.conversation == sessionId }.map { it.id })
     val transcriptNow = remember(sessionId) { { nowSeconds } }

@@ -495,10 +495,7 @@ private class Records<T>(val records: Map<String, T>, val keys: Map<String, Stri
  * changes then; a change of a contract or an epic changes the listing.
  */
 internal fun designReadKey(design: DesignRow, panes: List<Pane>): String {
-    val row = panes.firstOrNull { pane ->
-        val id = if (pane.headless) pane.id else pane.orreryId
-        id.isNotEmpty() && id == design.conversation
-    }
+    val row = conversationOfDesign(design.conversation, panes)
     return "$design|${row?.changed ?: 0L}"
 }
 
@@ -558,7 +555,10 @@ private suspend fun readLefts(client: OrreryClient, contracts: List<ContractRow>
         Records(read.associate { it.first to it.second }, read.associate { it.first to it.third })
     }
 
-/** The rows the three lists answered with: the panes with their sessions' ended marks, and the archived sessions. */
+/**
+ * The rows the three lists answered with: the panes with their sessions' ended marks and context, and the archived
+ * sessions.
+ */
 private class RowLists(val panes: List<Pane>, val archived: Set<String>)
 
 /** Reads the panes, the headless sessions and the session marks. Throws [IOException] when one of them did not answer. */
@@ -574,6 +574,7 @@ private fun readRowLists(client: OrreryClient): RowLists {
                 endedAt = it.endedAt,
                 started = it.started,
                 conversationSummary = pane.conversationSummary.ifEmpty { it.conversationSummary },
+                context = it.context,
             )
         } ?: pane
     } + headless

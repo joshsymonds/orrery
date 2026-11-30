@@ -104,14 +104,7 @@ internal fun HeadTitleRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            bareContext(context)?.let { meter ->
-                Text(
-                    text = buildAnnotatedString { withStyle(SpanStyle(color = meter.color)) { append(meter.text) } },
-                    modifier = Modifier.testTag("head-context").semantics { contentDescription = meter.words },
-                    style = OrreryTokens.Type.small,
-                    maxLines = 1,
-                )
-            }
+            BareContextMeter(context, Modifier.testTag("head-context"))
             usage?.let { list ->
                 Text(
                     text = "usage ${dollars(list)}",
@@ -178,6 +171,22 @@ fun MoreMenu(
             items()
         }
     }
+}
+
+/**
+ * The bare context meter of [context], as round 8's ctx bare draws it in a conversation's head and on a project's row: its
+ * block bar and percent in the level's colour, named for the reader with its tokens of the window. Nothing when there is
+ * no figure.
+ */
+@Composable
+internal fun BareContextMeter(context: ConversationContext?, modifier: Modifier = Modifier) {
+    val meter = bareContext(context) ?: return
+    Text(
+        text = buildAnnotatedString { withStyle(SpanStyle(color = meter.color)) { append(meter.text) } },
+        modifier = modifier.semantics { contentDescription = meter.words },
+        style = OrreryTokens.Type.small,
+        maxLines = 1,
+    )
 }
 
 /**

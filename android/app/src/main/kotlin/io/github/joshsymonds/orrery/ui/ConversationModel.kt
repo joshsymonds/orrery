@@ -214,22 +214,25 @@ private fun firstSentence(body: String): String =
 /**
  * Folds the server's conversation items, oldest first, into the entries the transcript draws, by the kind-to-shape table:
  * a prompt by its sender, an event by its block, a call as a line, a run of three or more calls as one run line, and
- * the rules a change of local day, an interruption and a compaction draw. A `result` fills in the earlier call with the
- * same id and is otherwise dropped. Runs of three or more calls, with only results and notices between them, become one
- * group, and the notices that fell inside the run follow the group. A shorter run keeps its calls and notices in their
- * own order. A call that writes a contract and has a result that did not fail is its own contract line, and so is an
- * epic_create call with a result that did not fail, its created line; each ends the run before it, so it never joins a
- * group. A design item that records a question the Director asked is its design question, drawn as its thread; any
- * other design item is its design record, drawn as one line. A call whose failed result says another conversation works
- * the design it would change ends the run before it, and is followed by the line that says so. A day rule is drawn before an item whose local day, in [zone], differs from the item
- * before it, and before the first item when its day is not the day of [now] (unix seconds, the caller's clock). Any kind
- * not named draws nothing, and so does a prompt from a sender not named.
+ * the rules a change of local day, an interruption and a compaction draw. A sub-agent's own tool lines, the items with a
+ * parent, draw nothing here: they belong to the running sub-agent, whose running sheet lists them (round 8, D11, section
+ * 4). A `result` fills in the earlier call with the same id and is otherwise dropped. Runs of three or more calls, with
+ * only results and notices between them, become one group, and the notices that fell inside the run follow the group. A
+ * shorter run keeps its calls and notices in their own order. A call that writes a contract and has a result that did
+ * not fail is its own contract line, and so is an epic_create call with a result that did not fail, its created line;
+ * each ends the run before it, so it never joins a group. A design item that records a question the Director asked is
+ * its design question, drawn as its thread; any other design item is its design record, drawn as one line. A call whose
+ * failed result says another conversation works the design it would change ends the run before it, and is followed by
+ * the line that says so. A day rule is drawn before an item whose local day, in [zone], differs from the item before it,
+ * and before the first item when its day is not the day of [now] (unix seconds, the caller's clock). Any kind not named
+ * draws nothing, and so does a prompt from a sender not named.
  */
 fun foldConversation(
-    items: List<ConversationItem>,
+    held: List<ConversationItem>,
     now: Long,
     zone: ZoneId = ZoneId.systemDefault(),
 ): List<ConvoEntry> {
+    val items = held.filter { it.parent.isEmpty() }
     val outcomes = outcomesByCallIndex(items)
     val entries = mutableListOf<ConvoEntry>()
     // The open run: its calls as Tool entries, with the notices that arrived inside it, in order.

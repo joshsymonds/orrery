@@ -18,15 +18,16 @@ internal sealed interface NoticeLead {
 }
 
 /**
- * The tone a notice's rail and its lead take (round 8): attention while it waits on the owner, ok for an epic's report, bad
- * for a failure, and none otherwise.
+ * The tone a notice's rail and its lead take (round 8): attention while it waits on the owner, ok for an epic's report or a
+ * design's release, bad for a failure, and none otherwise.
  */
 internal enum class NoticeTone { ATTENTION, OK, BAD, NONE }
 
 /**
  * What a notice row says, as round 8's flat notice draws it (web/src/noticewords.ts noticeHead): its [lead], the [dir] its
- * first line begins with in the place colour (empty for an epic and an alert), [what] it says in bold, the [tone] of its
- * rail and its lead, and the [body] under it, the first line of what the server sent.
+ * first line begins with in the place colour (empty for an epic, an alert and a design no listed conversation works),
+ * [what] it says in bold, the [tone] of its rail and its lead, and the [body] under it, the first line of what the server
+ * sent.
  */
 internal data class NoticeWords(
     val lead: NoticeLead,
@@ -45,6 +46,7 @@ private const val BLOCK_REPORT = "report"
 private const val BLOCK_CONTRACT = "contract"
 private const val STATE_WAITING = "waiting"
 private const val STATE_FAILED = "failed"
+private const val STATE_DONE = "done"
 private const val STATE_IDLE = "idle"
 private val DAY_HEAD: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
@@ -54,8 +56,32 @@ internal fun noticeWordsOf(row: NoticeRow, tree: TreeData?, now: Long): NoticeWo
     return when {
         row.alert.isNotEmpty() -> NoticeWords(NoticeLead.Icon(Glyph.BELL), "", row.title, NoticeTone.BAD, body)
         row.epic.isNotEmpty() -> epicNoticeWords(row, tree, now, body)
+        row.design.isNotEmpty() -> designNoticeWords(row, tree, body)
         else -> conversationNoticeWords(row, tree, body)
     }
+}
+
+// A design's notice (round 8, scenarios-notice.js N) leads by what of the design it is about: a question with the waiting
+// glyph, the steelman's return with the steel icon, a proposed contract with the doc, a released epic with the check and
+// an epic that cannot start with the question icon. It names the directory of the conversation that works the design,
+// else none, and says the server's title. It waits on the owner while it says waiting, and a release is ok.
+private fun designNoticeWords(row: NoticeRow, tree: TreeData?, body: String): NoticeWords {
+    val listed = tree?.designs?.firstOrNull { it.id == row.design }
+    val pane = listed?.let { conversationOfDesign(it.conversation, tree.panes) }
+    val dir = pane?.cwd.orEmpty().trimEnd('/').substringAfterLast('/')
+    val lead = when {
+        row.designQuestion.isNotEmpty() -> NoticeLead.State(STATE_WAITING)
+        row.designStep.isNotEmpty() -> NoticeLead.Icon(Glyph.STEEL)
+        row.designContract.isNotEmpty() -> NoticeLead.Icon(Glyph.DOC)
+        row.state == STATE_DONE -> NoticeLead.Icon(Glyph.CHECK)
+        else -> NoticeLead.Icon(Glyph.QUESTION)
+    }
+    val tone = when (row.state) {
+        STATE_WAITING -> NoticeTone.ATTENTION
+        STATE_DONE -> NoticeTone.OK
+        else -> NoticeTone.NONE
+    }
+    return NoticeWords(lead, dir, row.title, tone, body)
 }
 
 // An epic leads with the mark its inbox card draws and says its slug and its block's words. An epic the tree does not list

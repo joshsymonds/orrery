@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,6 +46,9 @@ internal const val RUNNING_STARTER_TAG = "running-starter"
 /** The tag of what a running thing is doing, on its sheet. */
 internal const val RUNNING_DOING_TAG = "running-doing"
 
+/** The tag of the list of a running sub-agent's own tool calls, on its sheet. */
+internal const val RUNNING_CALLS_TAG = "running-calls"
+
 /**
  * The design records [record]'s design stages hold for the designs a running [subject] or the conversation's running
  * steps run for, by id. A record not read yet is left out.
@@ -55,6 +59,31 @@ internal fun runningRecordsOf(subject: SheetSubject.Running?, record: SheetRecor
         .distinct()
         .mapNotNull { design -> (record.stages.loadOf(design) as? DesignLoad.Loaded)?.let { design to it.record } }
         .toMap()
+
+/**
+ * The activity lines of a conversation whose phone sheet is open on [sheet]: one for each thing [record]'s background
+ * tasks say runs, as [activityOf] gives them. The designs of its running steps, and of a running step the sheet is open
+ * on, are read into [record]'s stages, so the lines and the sheet name each step by its record. A headless session and a
+ * pane both read theirs this way.
+ */
+@Composable
+internal fun conversationActivity(sheet: SheetSubject?, record: SheetRecord): List<ActivityLine> {
+    val running = sheet as? SheetSubject.Running
+    val stepDesigns = (record.background.map { it.design } + listOfNotNull(running?.design)).filter { it.isNotEmpty() }.toSet()
+    LaunchedEffect(stepDesigns) { stepDesigns.forEach(record.stages::start) }
+    return activityOf(record.background, runningRecordsOf(running, record))
+}
+
+/**
+ * The sheet a press on the activity line [key] of [lines] leaves open over the conversation: none when [sheet] was open on
+ * that thing, else that thing's running sheet.
+ */
+internal fun runningSheetAfter(sheet: SheetSubject?, key: String, lines: List<ActivityLine>): SheetSubject? =
+    if ((sheet as? SheetSubject.Running)?.id == key) {
+        null
+    } else {
+        SheetSubject.Running(key, lines.firstOrNull { it.key == key }?.design.orEmpty())
+    }
 
 /** The running thing [subject] names in [record], or null when nothing of its id runs any more. */
 internal fun runningThingIn(subject: SheetSubject.Running, record: SheetRecord): RunningThing? {
@@ -99,9 +128,10 @@ internal fun runningViewOf(subject: SheetSubject.Running, record: SheetRecord): 
 
 /**
  * A running thing's body on the sheet. "What it is for" is its brief, as Markdown, a shell's command as machine text, then
- * a note that says what started it and when. "What it is doing" is the last thing it reported, as a running tool line with
- * its tool and its argument and the thing's clock; a thing that has reported nothing says it is running, with its clock.
- * A note says its line goes when it ends. A sub-agent's own tool lines are not served, so the line is its last report alone.
+ * a note that says what started it and when. "What it is doing" lists its sub-agent's own tool calls, oldest first, each
+ * as a tool line; the last one is running, with the thing's clock. A thing with no calls held draws the last thing it
+ * reported, as a running line with its tool and its argument and the thing's clock; a thing that has reported nothing
+ * says it is running, with its clock. A note says its line goes when it ends.
  */
 @Composable
 internal fun RunningBody(subject: SheetSubject.Running, record: SheetRecord) {
@@ -138,35 +168,58 @@ internal fun RunningThingBody(thing: RunningThing, now: Long, zone: ZoneId = Zon
         }
         InlineNote(startedWords(thing, zone), NoteTone.Quiet, Modifier.testTag(RUNNING_STARTER_TAG))
         RunningSection(Glyph.CLOCK, "What it is doing", OrreryTokens.Role.live)
-        Row(
-            modifier = Modifier.fillMaxWidth().testTag(RUNNING_DOING_TAG),
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val elapsed = clock(now - thing.started)
-            StateGlyph(if (shell) "idle" else "working")
-            if (thing.doing.isNotEmpty()) {
-                val tool = thing.doing.substringBefore(' ')
-                val rest = thing.doing.substringAfter(' ', "")
-                Text(
-                    tool,
-                    style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                    color = OrreryTokens.Ink.two,
-                )
-                Text(
-                    rest,
-                    modifier = Modifier.weight(1f),
-                    style = OrreryTokens.Type.small.copy(fontFamily = OrreryMono),
-                    color = OrreryTokens.Ink.two,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(elapsed, style = OrreryTokens.Type.small, color = OrreryTokens.Role.live)
-            } else {
-                Text("running for $elapsed", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
-            }
+        if (thing.calls.isNotEmpty()) {
+            RunningCalls(thing.calls, clock(now - thing.started))
+        } else {
+            RunningReport(thing, now)
         }
         InlineNote(RUNNING_NOTE, NoteTone.Quiet)
+    }
+}
+
+// The sub-agent's own [calls], oldest first, each as its tool line; the last is running, with the thing's [elapsed] clock.
+@Composable
+private fun RunningCalls(calls: List<ToolCall>, elapsed: String) {
+    Column(modifier = Modifier.fillMaxWidth().testTag(RUNNING_CALLS_TAG)) {
+        calls.forEachIndexed { index, call ->
+            val last = index == calls.lastIndex
+            ToolLine(call, running = last, expanded = emptySet(), onToggle = {}, tail = if (last) elapsed else null)
+        }
+    }
+}
+
+// The last thing a running [thing] reported at [now], as a running line with its tool, its argument and the thing's clock,
+// or that it is running, with its clock, when it has reported nothing.
+@Composable
+private fun RunningReport(thing: RunningThing, now: Long) {
+    val shell = thing.kind == RunKind.SHELL
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag(RUNNING_DOING_TAG),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val elapsed = clock(now - thing.started)
+        StateGlyph(if (shell) "idle" else "working")
+        if (thing.doing.isNotEmpty()) {
+            val tool = thing.doing.substringBefore(' ')
+            val rest = thing.doing.substringAfter(' ', "")
+            Text(
+                tool,
+                style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                color = OrreryTokens.Ink.two,
+            )
+            Text(
+                rest,
+                modifier = Modifier.weight(1f),
+                style = OrreryTokens.Type.small.copy(fontFamily = OrreryMono),
+                color = OrreryTokens.Ink.two,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(elapsed, style = OrreryTokens.Type.small, color = OrreryTokens.Role.live)
+        } else {
+            Text("running for $elapsed", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+        }
     }
 }
 

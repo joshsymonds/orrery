@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import io.github.joshsymonds.orrery.api.ConversationContext
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -315,11 +316,11 @@ private fun ConvoBlock(
 
 // A conversation's line, as its inbox row says it: its glyph (waiting while its design asks through it), its title, the
 // stored summary on two lines, or one line for a row that waits, failed, runs a tool, is unbound or unreachable, then its
-// age and a chevron. A tap opens it.
+// bare context meter when its row has a figure (round 8 pc-row, audit 3 K3), its age and a chevron. A tap opens it.
 @Composable
 private fun ConvoLine(convo: Convo, listed: Pane, now: Long, onOpen: (String) -> Unit) {
     val pane = drawnPaneOf(convo, listed)
-    PageLine(convo.key, glyphOfRow(pane), inboxTitleOf(pane), pane.changed, now, onOpen) {
+    PageLine(convo.key, glyphOfRow(pane), inboxTitleOf(pane), pane.changed, now, onOpen, pane.context) {
         if (keepsOneLine(pane)) {
             Text(
                 convoLineText(convo.copy(pane = pane), now),
@@ -354,7 +355,8 @@ private fun OwnDesignLine(convo: Convo, block: DesignBlock, now: Long, onOpen: (
     PageLine(convo.key, glyph, contractSlug(block.design.id), block.design.created, now, onOpen) {}
 }
 
-// One line of the page's Conversations: its glyph, its title over what [said] draws, its age, and a chevron.
+// One line of the page's Conversations: its glyph, its title over what [said] draws, the bare meter of its [context] when
+// it has one, its age, and a chevron.
 @Composable
 private fun PageLine(
     key: String,
@@ -363,6 +365,7 @@ private fun PageLine(
     changed: Long,
     now: Long,
     onOpen: (String) -> Unit,
+    context: ConversationContext? = null,
     said: @Composable () -> Unit,
 ) {
     Row(
@@ -385,6 +388,7 @@ private fun PageLine(
             )
             said()
         }
+        BareContextMeter(context, Modifier.testTag("project-convo-context:$key"))
         if (changed != 0L) {
             Text(
                 ageOf((now - changed).coerceAtLeast(0L)),

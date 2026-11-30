@@ -279,11 +279,14 @@ data class Pane(
     val unreachable: Boolean = false,
     /** The conversation's stored summary of what it is about and where it stands, at most two lines; "" when it has none. */
     val conversationSummary: String = "",
+    /** The row's context figure, read from its transcript; null when none was read, or from an older server. */
+    val context: ConversationContext? = null,
 )
 
 /**
  * One tracked session's marks from Sessions.List: its [id], whether the owner archived it, whether its conversation ended
- * and when, when the conversation [started], 0 when unknown, and its stored [conversationSummary], "" when it has none.
+ * and when, when the conversation [started], 0 when unknown, its stored [conversationSummary], "" when it has none, and
+ * its row's [context] figure, null when none was read.
  */
 data class SessionMark(
     val id: String,
@@ -292,6 +295,7 @@ data class SessionMark(
     val endedAt: Long,
     val started: Long,
     val conversationSummary: String,
+    val context: ConversationContext? = null,
 )
 
 data class PaneTool(val id: String, val name: String, val input: String, val start: Long)
@@ -349,6 +353,11 @@ data class ConversationItem(
     val designWhat: String = "",
     /** The ids a `design` item's stage record touched; empty on other kinds or when the item carries none. */
     val designIds: List<String> = emptyList(),
+    /**
+     * The tool use id of the sub-agent call a `tool` or `result` item belongs to; "" for the conversation's own lines, or
+     * from an older server.
+     */
+    val parent: String = "",
 )
 
 /**
@@ -373,14 +382,14 @@ data class QueuedItem(val promptId: String, val text: String, val state: String,
 /** A caller event held for a headless session, with what it [waits] on: speak, request or free. */
 data class PendingItem(val id: String, val kind: String, val waits: String)
 
-/** The pane's context usage: [tokens] in use out of a [window] of tokens. */
+/** A conversation's context usage: [tokens] in use out of a [window] of tokens. */
 data class ConversationContext(val tokens: Long, val window: Long)
 
 /**
- * A background task a headless session reported. [type] is "agent", "shell", or "step" for a step of one of its designs'
- * stages; [status] is "running", "done", "failed" or "stopped". [activity] is its latest activity, [subagentType] the
- * sub-agent an agent task runs, and [started] and [ended] are unix seconds, [ended] 0 while it runs. [design] is the id of
- * the design a step runs for, "" for any other task.
+ * A background task a conversation reported: a headless session from its events, a pane from its transcript. [type] is
+ * "agent", "shell", or "step" for a step of one of its designs' stages; [status] is "running", "done", "failed" or
+ * "stopped". [activity] is its latest activity, [subagentType] the sub-agent an agent task runs, and [started] and [ended]
+ * are unix seconds, [ended] 0 while it runs. [design] is the id of the design a step runs for, "" for any other task.
  */
 data class BackgroundTask(
     val id: String,
@@ -399,7 +408,7 @@ data class BackgroundTask(
  * [goal] is the pane's active Claude Code goal, or "" when there is none. [waiting] is the
  * queued messages, oldest first, or empty when there are none. [context] is the pane's
  * context usage, or null when the server predates it. [background] is the background tasks
- * a headless session reported, or empty when there are none.
+ * the conversation reported, a headless session's or a pane's, or empty when there are none.
  */
 data class Conversation(
     val origin: String,
@@ -415,8 +424,8 @@ data class Conversation(
  * [context] and [pane] are null when the state did not. [request] is the open request of a headless session, and
  * null when none is open or the stream is a pane's. [interrupting] is true while the owner's interrupt is recorded and
  * the session still works, and [interruptingSince] and [turnSince] are unix seconds, 0 when unknown. [pending] are the
- * caller events held for the session, oldest first. [background] is the background tasks of a headless session, and
- * empty when none are reported or the stream is a pane's.
+ * caller events held for the session, oldest first. [background] is the background tasks the conversation reported, a
+ * headless session's from its events and a pane's from its transcript, and empty when none are reported.
  */
 data class ConversationState(
     val origin: String,
@@ -675,9 +684,11 @@ data class EpicRow(
 
 /**
  * One notice in the notice history, from List. [pane], [session], [epic] and [alert] are the notice's key: exactly
- * one is set. [blockKind] and [blockRef] name the block of the epic's page the notice opens on, empty when it opens the
- * epic view. [time] is when the router delivered the notice, in unix seconds; [read] is whether the owner has read it.
- * [host] is the host the key's pane or session is on, empty for the controller's own.
+ * one is set, or else [design] with exactly one of its parts, [designEpic], [designContract], [designQuestion] (Q<n>) and
+ * [designStep], which names what of the design the notice is about. [blockKind] and [blockRef] name the block of the
+ * epic's page the notice opens on, empty when it opens the epic view. [time] is when the router delivered the notice, in
+ * unix seconds; [read] is whether the owner has read it. [host] is the host the key's pane or session is on, empty for the
+ * controller's own. [message] is the seq of the event in the design's working conversation that asks, 0 when none.
  */
 data class NoticeRow(
     val pane: String,
@@ -692,6 +703,12 @@ data class NoticeRow(
     val time: Long,
     val read: Boolean,
     val host: String = "",
+    val design: String = "",
+    val designEpic: String = "",
+    val designContract: String = "",
+    val designQuestion: String = "",
+    val designStep: String = "",
+    val message: Long = 0L,
 )
 
 /**
@@ -1270,6 +1287,7 @@ class OrreryClient(
                 endedAt = it.endedAt,
                 started = it.started,
                 conversationSummary = it.conversationSummary,
+                context = if (it.hasContextFigure()) it.contextFigure.toConversationContext() else null,
             )
         }
     }
@@ -1922,6 +1940,11 @@ class OrreryClient(
                 .setEpic(row.epic)
                 .setAlert(row.alert)
                 .setHost(row.host)
+                .setDesign(row.design)
+                .setDesignEpic(row.designEpic)
+                .setDesignContract(row.designContract)
+                .setDesignQuestion(row.designQuestion)
+                .setDesignStep(row.designStep)
                 .build(),
         )
     }
@@ -2112,6 +2135,12 @@ class OrreryClient(
             blockRef = block.ref,
             time = time,
             read = read,
+            design = key.design,
+            designEpic = key.designEpic,
+            designContract = key.designContract,
+            designQuestion = key.designQuestion,
+            designStep = key.designStep,
+            message = message,
         )
 
     private fun EpicProto.toEpicRow(): EpicRow =
@@ -2724,6 +2753,7 @@ class OrreryClient(
             endedAt = endedAt,
             started = started,
             conversationSummary = conversationSummary,
+            context = if (hasContextFigure()) contextFigure.toConversationContext() else null,
         )
 
     private fun ConversationItemProto.toConversationItem(): ConversationItem =
@@ -2750,6 +2780,7 @@ class OrreryClient(
             design = design.design,
             designWhat = design.what,
             designIds = design.idsList.toList(),
+            parent = parent,
         )
 
     private fun StepFactsProto.toStepFacts(): StepFacts =

@@ -31,7 +31,26 @@ class NoticeKeysTest {
         assertEquals(noticeKeys(listOf(older)).single(), noticeKeys(listOf(newer, older))[1])
     }
 
-    private fun row(pane: String = "", epic: String = "", host: String = "", time: Long) = NoticeRow(
+    // Two notices of one design about different parts are different notices, so each keeps a key of its own whatever
+    // else arrives (round 8, audit 1 N5).
+    @Test
+    fun aDesignsNoticesAboutTwoPartsKeepKeysOfTheirOwn() {
+        val question = row(design = "orrery/d1", designQuestion = "Q1", time = 100)
+        val contract = row(design = "orrery/d1", designContract = "orrery/c1", time = 100)
+
+        assertEquals(noticeKeys(listOf(question)).single(), noticeKeys(listOf(contract, question))[1])
+        assertEquals(noticeKeys(listOf(contract)).single(), noticeKeys(listOf(contract, question))[0])
+    }
+
+    private fun row(
+        pane: String = "",
+        epic: String = "",
+        host: String = "",
+        time: Long,
+        design: String = "",
+        designQuestion: String = "",
+        designContract: String = "",
+    ) = NoticeRow(
         pane = pane,
         session = "",
         epic = epic,
@@ -44,5 +63,8 @@ class NoticeKeysTest {
         time = time,
         read = false,
         host = host,
+        design = design,
+        designQuestion = designQuestion,
+        designContract = designContract,
     )
 }

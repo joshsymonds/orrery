@@ -62,6 +62,17 @@ class RunningSheetTest {
         error = false,
     )
 
+    private fun child(id: String, tool: String, input: String, parent: String) = ConversationItem(
+        kind = "tool",
+        time = STARTED,
+        text = "",
+        tool = tool,
+        input = input,
+        id = id,
+        error = false,
+        parent = parent,
+    )
+
     // The running thing of a task, as its line above the composer reads it.
     private fun thingOf(task: BackgroundTask, items: List<ConversationItem> = emptyList()): RunningThing =
         requireNotNull(runningThingOf(activityOf(listOf(task), emptyMap()).single(), null, items))
@@ -140,6 +151,49 @@ class RunningSheetTest {
         composeRule.onNode(hasText("Grep") and hasAnyAncestor(hasTestTag("running-doing")), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText("keeperFor\\(") and hasAnyAncestor(hasTestTag("running-doing")), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText(RUNNING_NOTE), useUnmergedTree = true).assertExists()
+    }
+
+    // Round 8 (audit 1 S11, I6; web/src/runningcard.tsx): the sub-agent's own tool lines, the tool items whose parent is
+    // the tool use that started it, are what it is doing, oldest first.
+    @Test
+    fun aSubAgentsOwnCallsAreItsCallsOldestFirst() {
+        val items = listOf(
+            call("toolu_1", "Find every caller"),
+            child("toolu_c1", "Grep", "keeperFor\\(", parent = "toolu_1"),
+            child("toolu_other", "Read", "elsewhere.go", parent = "toolu_9"),
+            child("toolu_c2", "Read", "internal/keeper.go", parent = "toolu_1"),
+        )
+
+        val thing = thingOf(agent, items)
+
+        assertEquals(listOf("toolu_c1", "toolu_c2"), thing.calls.map { it.id })
+        assertEquals(listOf("Grep", "Read"), thing.calls.map { it.name })
+        assertEquals(listOf("keeperFor\\(", "internal/keeper.go"), thing.calls.map { it.input })
+    }
+
+    @Test
+    fun aShellAndAnAgentWithNoCallsHeldHaveNone() {
+        val shell = agent.copy(type = "shell", subagentType = "", toolUseId = "")
+
+        assertEquals(emptyList<ToolCall>(), thingOf(shell, listOf(child("toolu_c1", "Grep", "x", parent = "toolu_1"))).calls)
+        assertEquals(emptyList<ToolCall>(), thingOf(agent).calls)
+    }
+
+    @Test
+    fun whatItIsDoingListsTheSubAgentsCallsAndTheLastRunsWithTheClock() {
+        val items = listOf(
+            child("toolu_c1", "Grep", "keeperFor", parent = "toolu_1"),
+            child("toolu_c2", "Read", "internal/keeper.go", parent = "toolu_1"),
+        )
+        setSheet(thingOf(agent, items))
+
+        val inCalls = hasAnyAncestor(hasTestTag(RUNNING_CALLS_TAG))
+        composeRule.onNode(hasText("Grep") and inCalls, useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("keeperFor") and inCalls, useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("internal/keeper.go") and inCalls, useUnmergedTree = true).assertExists()
+        assertEquals(1, composeRule.onAllNodes(hasText("running") and inCalls, useUnmergedTree = true).fetchSemanticsNodes().size)
+        composeRule.onNode(hasText("2:11") and inCalls, useUnmergedTree = true).assertExists()
+        assertEquals(0, composeRule.onAllNodes(hasTestTag(RUNNING_DOING_TAG), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test

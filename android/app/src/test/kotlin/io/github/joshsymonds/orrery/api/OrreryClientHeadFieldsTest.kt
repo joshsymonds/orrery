@@ -1,14 +1,18 @@
 package io.github.joshsymonds.orrery.api
 
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext as ConversationContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState as ConversationStateProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic as EpicProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.Session as SessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
 import io.github.joshsymonds.orrery.ui.StreamedConversation
 import io.github.joshsymonds.orrery.ui.applyDelta
 import kotlinx.coroutines.runBlocking
@@ -88,6 +92,63 @@ class OrreryClientHeadFieldsTest {
         }
     }
 
+    // Round 8 (audit 3 K3): Sessions.List and ListHeadless rows carry their context figure; a row with none has none.
+    @Test
+    fun rowsCarryTheirContextFigureAsServed() {
+        FakeOrreryServer().use { server ->
+            val figure = ConversationContextProto.newBuilder().setTokens(86_000).setWindow(200_000)
+            server.respond(
+                LIST_HEADLESS,
+                ListHeadlessResponse.newBuilder()
+                    .addSessions(HeadlessSessionProto.newBuilder().setId(SESSION_ID).setContextFigure(figure))
+                    .addSessions(HeadlessSessionProto.newBuilder().setId("example-bare"))
+                    .build(),
+            )
+            server.respond(
+                SESSIONS_LIST,
+                ListResponse.newBuilder()
+                    .addSessions(SessionProto.newBuilder().setId("example-tracked").setContextFigure(figure))
+                    .addSessions(SessionProto.newBuilder().setId("example-tracked-bare"))
+                    .build(),
+            )
+            val client = OrreryClient(server.baseUrl)
+
+            val headless = client.headless().map { it.context }
+            val marks = client.sessionMarks().map { it.context }
+
+            val read = ConversationContext(tokens = 86_000, window = 200_000)
+            assertEquals(listOf(read, null), headless)
+            assertEquals(listOf(read, null), marks)
+        }
+    }
+
+    // Round 8 (audit 1 S11, I7): a pane's stream reports its running background tasks as a session's does.
+    @Test
+    fun aPaneStreamCarriesItsBackgroundTasks() {
+        FakeOrreryServer().use { server ->
+            server.route(PANE_WATCH_CONVERSATION) { Reply.Stream(listOf(paneDeltaProto), StreamEnd.Clean) }
+            val delivered = mutableListOf<ConversationDelta>()
+
+            runBlocking {
+                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "", 0L) { delivered.add(it) }
+            }
+
+            val held = delivered.fold<ConversationDelta, StreamedConversation?>(null) { conversation, delta -> conversation.applyDelta(delta) }
+            assertEquals(running, held?.conversation?.background)
+        }
+    }
+
+    private val paneDeltaProto = WatchConversationResponse.newBuilder()
+        .setTranscript("example-transcript")
+        .setSeq(3L)
+        .setState(
+            ConversationStateProto.newBuilder()
+                .setOrigin("Example opening prompt.")
+                .addBackground(backgroundProto("example-agent", "agent", "running", "Example agent task."))
+                .addBackground(backgroundProto("example-shell", "shell", "running", "Example shell task.")),
+        )
+        .build()
+
     private val running = listOf(
         BackgroundTask(id = "example-agent", type = "agent", status = "running", description = "Example agent task."),
         BackgroundTask(id = "example-shell", type = "shell", status = "running", description = "Example shell task."),
@@ -137,5 +198,7 @@ class OrreryClientHeadFieldsTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val SESSION_WATCH_CONVERSATION = "/orrery.v1.Sessions/WatchConversation"
+        const val PANE_WATCH_CONVERSATION = "/orrery.v1.Panes/WatchConversation"
+        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
     }
 }
