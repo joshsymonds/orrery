@@ -724,16 +724,23 @@ func (q *Queries) CountSessionPrompts(ctx context.Context, sessionID string) (in
 
 const countUnreadNoticeHistory = `-- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND read = 0
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+    AND read = 0
 `
 
 type CountUnreadNoticeHistoryParams struct {
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
+	Host           string
+	Pane           string
+	Session        string
+	Epic           string
+	LimitKey       string
+	Alert          string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 func (q *Queries) CountUnreadNoticeHistory(ctx context.Context, arg CountUnreadNoticeHistoryParams) (int64, error) {
@@ -744,6 +751,11 @@ func (q *Queries) CountUnreadNoticeHistory(ctx context.Context, arg CountUnreadN
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -5484,23 +5496,29 @@ func (q *Queries) InsertLLMAccount(ctx context.Context, arg InsertLLMAccountPara
 }
 
 const insertNoticeHistory = `-- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertNoticeHistoryParams struct {
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Time     int64
+	Host           string
+	Pane           string
+	Session        string
+	Epic           string
+	LimitKey       string
+	Alert          string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	State          string
+	Title          string
+	Body           string
+	Block          string
+	BlockRef       string
+	Time           int64
+	Message        int64
 }
 
 func (q *Queries) InsertNoticeHistory(ctx context.Context, arg InsertNoticeHistoryParams) error {
@@ -5511,12 +5529,18 @@ func (q *Queries) InsertNoticeHistory(ctx context.Context, arg InsertNoticeHisto
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
 		arg.State,
 		arg.Title,
 		arg.Body,
 		arg.Block,
 		arg.BlockRef,
 		arg.Time,
+		arg.Message,
 	)
 	return err
 }
@@ -13725,17 +13749,23 @@ func (q *Queries) ListUnfinishedEngineText(ctx context.Context) ([]EngineText, e
 }
 
 const listUnreadNoticeHistoryKeys = `-- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, limit_key, alert FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert
+SELECT DISTINCT host, pane, session, epic, limit_key, alert, design, design_epic, design_contract, design_question, design_step
+FROM notice_history
+WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert, design, design_epic, design_contract, design_question, design_step
 `
 
 type ListUnreadNoticeHistoryKeysRow struct {
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
+	Host           string
+	Pane           string
+	Session        string
+	Epic           string
+	LimitKey       string
+	Alert          string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnreadNoticeHistoryKeysRow, error) {
@@ -13754,6 +13784,11 @@ func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnread
 			&i.Epic,
 			&i.LimitKey,
 			&i.Alert,
+			&i.Design,
+			&i.DesignEpic,
+			&i.DesignContract,
+			&i.DesignQuestion,
+			&i.DesignStep,
 		); err != nil {
 			return nil, err
 		}
@@ -14050,17 +14085,24 @@ func (q *Queries) MarkEvidenceCaptureDelivered(ctx context.Context, id string) e
 
 const markNoticeHistoryRead = `-- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND time <= ?
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+    AND time <= ?
 `
 
 type MarkNoticeHistoryReadParams struct {
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
-	Time     int64
+	Host           string
+	Pane           string
+	Session        string
+	Epic           string
+	LimitKey       string
+	Alert          string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Time           int64
 }
 
 func (q *Queries) MarkNoticeHistoryRead(ctx context.Context, arg MarkNoticeHistoryReadParams) error {
@@ -14071,6 +14113,11 @@ func (q *Queries) MarkNoticeHistoryRead(ctx context.Context, arg MarkNoticeHisto
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
 		arg.Time,
 	)
 	return err
@@ -16485,28 +16532,35 @@ func (q *Queries) UpdateStepWatch(ctx context.Context, arg UpdateStepWatchParams
 }
 
 const updateUnreadNoticeHistory = `-- name: UpdateUnreadNoticeHistory :execrows
-UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?
+UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
     WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ? AND newest.limit_key = ?
-        AND newest.alert = ?
+        AND newest.alert = ? AND newest.design = ? AND newest.design_epic = ? AND newest.design_contract = ?
+        AND newest.design_question = ? AND newest.design_step = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0
 `
 
 type UpdateUnreadNoticeHistoryParams struct {
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Time     int64
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
+	State          string
+	Title          string
+	Body           string
+	Block          string
+	BlockRef       string
+	Time           int64
+	Message        int64
+	Host           string
+	Pane           string
+	Session        string
+	Epic           string
+	LimitKey       string
+	Alert          string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 func (q *Queries) UpdateUnreadNoticeHistory(ctx context.Context, arg UpdateUnreadNoticeHistoryParams) (int64, error) {
@@ -16517,12 +16571,18 @@ func (q *Queries) UpdateUnreadNoticeHistory(ctx context.Context, arg UpdateUnrea
 		arg.Block,
 		arg.BlockRef,
 		arg.Time,
+		arg.Message,
 		arg.Host,
 		arg.Pane,
 		arg.Session,
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
 	)
 	if err != nil {
 		return 0, err
@@ -16731,30 +16791,37 @@ func (q *Queries) UpsertEpicSession(ctx context.Context, arg UpsertEpicSessionPa
 }
 
 const upsertPendingNotice = `-- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, limit_key, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, limit_key, host, design, design_epic, design_contract, design_question, design_step)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
-    silent = excluded.silent, epic = excluded.epic, limit_key = excluded.limit_key, host = excluded.host
+    silent = excluded.silent, epic = excluded.epic, limit_key = excluded.limit_key, host = excluded.host,
+    design = excluded.design, design_epic = excluded.design_epic, design_contract = excluded.design_contract,
+    design_question = excluded.design_question, design_step = excluded.design_step
 `
 
 type UpsertPendingNoticeParams struct {
-	ID          int64
-	Pane        string
-	Session     string
-	State       string
-	Time        int64
-	Phase       string
-	Due         int64
-	DelayServed bool
-	WatchLogged bool
-	SourceKind  string
-	Source      []byte
-	Silent      bool
-	Epic        string
-	LimitKey    string
-	Host        string
+	ID             int64
+	Pane           string
+	Session        string
+	State          string
+	Time           int64
+	Phase          string
+	Due            int64
+	DelayServed    bool
+	WatchLogged    bool
+	SourceKind     string
+	Source         []byte
+	Silent         bool
+	Epic           string
+	LimitKey       string
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 func (q *Queries) UpsertPendingNotice(ctx context.Context, arg UpsertPendingNoticeParams) error {
@@ -16774,6 +16841,11 @@ func (q *Queries) UpsertPendingNotice(ctx context.Context, arg UpsertPendingNoti
 		arg.Epic,
 		arg.LimitKey,
 		arg.Host,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
 	)
 	return err
 }
