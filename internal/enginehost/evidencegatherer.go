@@ -283,8 +283,7 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("open briefs of epic %s: %w", epic, err)
 	}
 	asks := g.pendingAsks(epic)
-	if !slices.ContainsFunc(open, func(run store.EvidenceRun) bool { return run.State == store.RunWaiting }) &&
-		len(asks) == 0 {
+	if !startable(open, asks) {
 		return store.EvidenceGatherer{}, nil, false, nil
 	}
 	id, err := g.nextGathererStep(ctx, epic)
@@ -314,11 +313,7 @@ func (g *Gatherers) start(ctx context.Context, epic string) (store.EvidenceGathe
 	if err != nil && step == "" {
 		return store.EvidenceGatherer{}, nil, false, fmt.Errorf("start gatherer of epic %s: %w", epic, err)
 	}
-	ids := make([]string, 0, len(asks))
-	for _, ask := range asks {
-		ids = append(ids, ask.id)
-	}
-	g.dropAsks(epic, ids...)
+	g.dropAsks(epic, asks...)
 	if err != nil {
 		// The step started and then failed, so it ends, and its end is recorded below as any end is.
 		g.cfg.Logger.WarnContext(ctx, "evidence gatherer started with an error", "epic", epic, "step", step, "err", err)
@@ -472,19 +467,9 @@ func (g *Gatherers) deliver(ctx context.Context, epic, step string, delivered ma
 		g.logFailure(ctx, err, "read epic of gatherer", "epic", epic, "step", step)
 		return false
 	}
-	busy := false
-	for _, ask := range g.pendingAsks(epic) {
-		err = g.cfg.Deliver(ctx, DeliverRequest{ID: step, Text: ask.text, PromptID: gathererAskPrefix + ask.id})
-		switch {
-		case err == nil:
-			g.dropAsks(epic, ask.id)
-		case errors.Is(err, ErrSessionBusy), errors.Is(err, ErrStepGating):
-			busy = true
-		case errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
-			return false
-		default:
-			g.logFailure(ctx, err, "deliver ask to gatherer", "epic", epic, "step", step)
-		}
+	busy, ended := g.deliverAsks(ctx, epic, step)
+	if ended {
+		return false
 	}
 	for _, run := range open {
 		if delivered[run.ID] {
@@ -806,7 +791,8 @@ func gathererPrompt(
 		lines = append(lines, block, "")
 	}
 	if len(asks) > 0 {
-		lines = append(lines,
+		lines = append(
+			lines,
 			"Messages from the warden of the host. Each names the briefs it is about and says what to narrow or combine "+
 				"for them; carry it out in the captures you start, within the rules below:",
 			"",
@@ -928,11 +914,38 @@ func (g *Gatherers) pendingAsks(epic string) []gathererAsk {
 	return slices.Clone(g.asks[epic])
 }
 
-// dropAsks removes the asks of epic whose ids are ids, once a gatherer holds them, by delivery or in its prompt.
-func (g *Gatherers) dropAsks(epic string, ids ...string) {
+// deliverAsks delivers to step each ask of epic that is kept, as an event whose PromptID is the ask's, and drops each one
+// delivered. It reports whether a delivery was refused as busy, so the caller tries again, and whether step has ended,
+// which the caller leaves to the watch to record.
+func (g *Gatherers) deliverAsks(ctx context.Context, epic, step string) (busy, ended bool) {
+	for _, ask := range g.pendingAsks(epic) {
+		err := g.cfg.Deliver(ctx, DeliverRequest{ID: step, Text: ask.text, PromptID: gathererAskPrefix + ask.id})
+		switch {
+		case err == nil:
+			g.dropAsks(epic, ask)
+		case errors.Is(err, ErrSessionBusy), errors.Is(err, ErrStepGating):
+			busy = true
+		case errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
+			return busy, true
+		default:
+			g.logFailure(ctx, err, "deliver ask to gatherer", "epic", epic, "step", step)
+		}
+	}
+	return busy, false
+}
+
+// startable reports whether a gatherer starts for an epic with open briefs and kept asks: one does when a brief waits or
+// an ask is kept.
+func startable(open []store.EvidenceRun, asks []gathererAsk) bool {
+	return len(asks) > 0 ||
+		slices.ContainsFunc(open, func(run store.EvidenceRun) bool { return run.State == store.RunWaiting })
+}
+
+// dropAsks removes the asks of epic that are among asks, once a gatherer holds them, by delivery or in its prompt.
+func (g *Gatherers) dropAsks(epic string, asks ...gathererAsk) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	kept := slices.DeleteFunc(g.asks[epic], func(ask gathererAsk) bool { return slices.Contains(ids, ask.id) })
+	kept := slices.DeleteFunc(g.asks[epic], func(held gathererAsk) bool { return slices.Contains(asks, held) })
 	if len(kept) == 0 {
 		delete(g.asks, epic)
 		return
