@@ -70,7 +70,9 @@ func seedDesignOfTwo(t *testing.T, st *store.Store) {
 	if err := st.ProposeContractInDesign(ctx, designTwoID, designSecondID, second); err != nil {
 		t.Fatalf("ProposeContractInDesign second: %v", err)
 	}
-	if err := st.AddDesignEdge(ctx, designTwoID, designSecondID, designFirstID, "", time.Unix(designTime, 0)); err != nil {
+	if err := st.AddDesignEdge(
+		ctx, designTwoID, designSecondID, designFirstID, "", time.Unix(designTime, 0),
+	); err != nil {
 		t.Fatalf("AddDesignEdge: %v", err)
 	}
 }

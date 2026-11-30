@@ -383,7 +383,9 @@ func TestStartAfterReasonStored(t *testing.T) {
 
 	order := func(contract, reason string, n int64) {
 		t.Helper()
-		if err := s.AddDesignEdge(ctx, design, contract, first, reason, time.Unix(contractProposedAt+n, 0)); err != nil {
+		if err := s.AddDesignEdge(
+			ctx, design, contract, first, reason, time.Unix(contractProposedAt+n, 0),
+		); err != nil {
 			t.Fatalf("AddDesignEdge %s after %s with reason %q: %v", contract, first, reason, err)
 		}
 	}

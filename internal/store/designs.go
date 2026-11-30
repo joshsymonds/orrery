@@ -249,15 +249,7 @@ func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after, re
 			return fmt.Errorf("list edges of design %s: %w", designID, err)
 		}
 		if hasDesignEdge(edges, contract, after) {
-			if reason == "" {
-				return nil
-			}
-			if err = queries.SetDesignEdgeReason(ctx, sqlcgen.SetDesignEdgeReasonParams{
-				Reason: reason, Contract: contract, After: after,
-			}); err != nil {
-				return fmt.Errorf("set reason of edge of contract %s in design %s: %w", contract, designID, err)
-			}
-			return nil
+			return setDesignEdgeReason(ctx, queries, designID, contract, after, reason)
 		}
 		if path := startsAfterPath(edges, after, contract); path != nil {
 			cycle := append([]string{contract}, path...)
@@ -270,6 +262,24 @@ func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after, re
 		}
 		return nil
 	})
+}
+
+// setDesignEdgeReason replaces the reason of the stored edge from contract to after of design designID with reason,
+// and writes nothing when reason is "". It returns an error that names the contract and the design when the write fails.
+func setDesignEdgeReason(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	designID, contract, after, reason string,
+) error {
+	if reason == "" {
+		return nil
+	}
+	if err := queries.SetDesignEdgeReason(ctx, sqlcgen.SetDesignEdgeReasonParams{
+		Reason: reason, Contract: contract, After: after,
+	}); err != nil {
+		return fmt.Errorf("set reason of edge of contract %s in design %s: %w", contract, designID, err)
+	}
+	return nil
 }
 
 // designIDHeld reports whether a design or a contract already holds id, read with queries.
