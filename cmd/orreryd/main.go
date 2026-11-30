@@ -182,6 +182,7 @@ type options struct {
 	metricsHandlers []connect.HandlerOption // set by startMetrics when metricsListen is set, nil otherwise
 	webhook         *alerts.Webhook         // the POST /alerts intake, set by startMetrics when metricsListen is set
 	metricsStop     func()                  // stops and waits for the metrics listener; set by startMetrics, nil otherwise
+	inboxStore      *store.Reader           // the store the host inbox gauge reads per scrape; set by run, nil when unnamed
 	notifySocket    string                  // the NOTIFY_SOCKET value orreryd started with, "" when unset
 	// holdReconcile is a test seam: reconcile calls it before it starts, and production leaves it nil.
 	holdReconcile func(ctx context.Context)
@@ -321,11 +322,23 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	// The recorder starts whether or not --metrics-listen is set, and stops when run returns.
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
 	defer opts.flight.Stop()
+	opts.inboxStore = inboxStoreReader(ctx, getenv, logger)
 	// The metrics address is bound before any socket exists, so a refused address fails before the daemon socket does.
 	if err := startMetrics(ctx, &opts, start, logger); err != nil {
 		return report(stdout, stderr, err)
 	}
 	return report(stdout, stderr, serve(ctx, opts, logger, getenv))
+}
+
+// inboxStoreReader returns a reader of the store that the host inbox gauge reads at each scrape. A store path that
+// cannot be named is logged, and nil is returned, so the gauge is off and orreryd serves on.
+func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *slog.Logger) *store.Reader {
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		logger.ErrorContext(ctx, "host inbox gauge off, serving anyway", "error", err)
+		return nil
+	}
+	return store.NewReader(storePath)
 }
 
 // startFlight starts the flight recorder over the traces directory beside the store, so a phase that takes longer than
@@ -901,7 +914,7 @@ func startMetrics(ctx context.Context, opts *options, start time.Time, logger *s
 	if err != nil {
 		return errors.Join(fmt.Errorf("metrics provider: %w", err), ln.Close())
 	}
-	daemon, err := telemetry.NewDaemon(ctx, provider, start)
+	daemon, err := telemetry.NewDaemon(ctx, provider, start, telemetry.WithInbox(opts.inboxStore, time.Now))
 	if err != nil {
 		return errors.Join(fmt.Errorf("metrics daemon: %w", err), ln.Close())
 	}

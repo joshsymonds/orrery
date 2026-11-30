@@ -20,6 +20,9 @@ import (
 	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // shutdownWait bounds how long Serve waits for in-flight scrapes once its context ends.
@@ -136,9 +139,31 @@ type Daemon struct {
 	storeSlowCalls   metric.Int64Counter
 }
 
+// DaemonOption adds to the series NewDaemon registers.
+type DaemonOption func(*daemonConfig)
+
+// daemonConfig is what the DaemonOptions set before NewDaemon registers its series.
+type daemonConfig struct {
+	inbox    *store.Reader
+	inboxNow func() time.Time
+}
+
+// WithInbox registers orrery_host_inbox_oldest_age_seconds, which reads reader at each collection and observes each
+// online host's oldest untaken inbox item at now. A nil reader registers nothing.
+func WithInbox(reader *store.Reader, now func() time.Time) DaemonOption {
+	return func(c *daemonConfig) {
+		c.inbox = reader
+		c.inboxNow = now
+	}
+}
+
 // NewDaemon registers the orreryd series on p and records start as the start timestamp. Every other series is present
-// at 0 until its method moves it.
-func NewDaemon(ctx context.Context, p *Provider, start time.Time) (*Daemon, error) {
+// at 0 until its method moves it. The options add the series they name.
+func NewDaemon(ctx context.Context, p *Provider, start time.Time, opts ...DaemonOption) (*Daemon, error) {
+	var cfg daemonConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	meter := p.meterProvider.Meter("github.com/joshsymonds/orrery/internal/telemetry")
 	startGauge, err := meter.Float64Gauge(
 		"orrery_start_timestamp_seconds",
@@ -188,6 +213,12 @@ func NewDaemon(ctx context.Context, p *Provider, start time.Time) (*Daemon, erro
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create store slow calls counter: %w", err)
+	}
+	if cfg.inbox != nil {
+		err = registerInboxGauge(meter, cfg.inbox, cfg.inboxNow)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	startGauge.Record(ctx, unixSeconds(start))
@@ -256,6 +287,53 @@ func (d *Daemon) WriterBacklog(ctx context.Context, age time.Duration) {
 		return
 	}
 	d.writerBacklogAge.Record(ctx, age.Seconds())
+}
+
+// registerInboxGauge registers orrery_host_inbox_oldest_age_seconds on meter. Each collection reads reader and observes
+// one value per online host: the seconds since the host's oldest untaken inbox item was queued, judged at now, or 0
+// when it has none. A host that is offline or was never heard is not observed, so it has no series.
+func registerInboxGauge(meter metric.Meter, reader *store.Reader, now func() time.Time) error {
+	_, err := meter.Float64ObservableGauge(
+		"orrery_host_inbox_oldest_age_seconds",
+		metric.WithDescription("Seconds since each online host's oldest untaken inbox item was queued, 0 when none."),
+		metric.WithFloat64Callback(func(ctx context.Context, o metric.Float64Observer) error {
+			return observeInbox(ctx, o, reader, now())
+		}),
+	)
+	if err != nil {
+		return fmt.Errorf("create host inbox age gauge: %w", err)
+	}
+	return nil
+}
+
+// observeInbox observes, at now, the oldest untaken inbox age of each host in reader's store that is online. A store
+// that is unavailable holds no reports, so nothing is observed for it.
+func observeInbox(ctx context.Context, observer metric.Float64Observer, reader *store.Reader, now time.Time) error {
+	reports, err := reader.HostReports(ctx)
+	if errors.Is(err, store.ErrUnavailable) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read host reports: %w", err)
+	}
+	stats, err := reader.InboxStats(ctx)
+	if errors.Is(err, store.ErrUnavailable) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read inbox stats: %w", err)
+	}
+	for _, report := range reports {
+		if !fleetctl.Online(report.Heard, now) {
+			continue
+		}
+		var age time.Duration
+		if stat, ok := stats[report.Host]; ok {
+			age = max(0, now.Sub(stat.FirstQueued))
+		}
+		observer.Observe(age.Seconds(), metric.WithAttributes(attribute.String("host", report.Host)))
+	}
+	return nil
 }
 
 // pushFailureClass names the class of a failed push by its HTTP status.
