@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.NoticeRow
@@ -16,6 +17,7 @@ import org.junit.Test
 class NoticesWordsTest {
     private companion object {
         const val SESSION_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        const val DESIGN_ID = "example-repo/tide-alerts"
         val NOW: Long = LocalDateTime.of(2026, 11, 20, 14, 0).toEpochSecond(ZoneOffset.UTC)
     }
 
@@ -28,6 +30,11 @@ class NoticesWordsTest {
         title: String = "",
         blockKind: String = "",
         body: String = "",
+        design: String = "",
+        designEpic: String = "",
+        designContract: String = "",
+        designQuestion: String = "",
+        designStep: String = "",
     ): NoticeRow = NoticeRow(
         pane = pane,
         session = session,
@@ -40,6 +47,11 @@ class NoticesWordsTest {
         blockRef = "",
         time = NOW,
         read = false,
+        design = design,
+        designEpic = designEpic,
+        designContract = designContract,
+        designQuestion = designQuestion,
+        designStep = designStep,
     )
 
     private fun epic(id: String, outcome: String, live: Boolean): EpicRow = EpicRow(
@@ -87,7 +99,63 @@ class NoticesWordsTest {
         panes: List<Pane> = emptyList(),
         archived: Set<String> = emptySet(),
         details: Map<String, EpicDetail> = emptyMap(),
-    ): TreeData = TreeData(panes, archived, epics.toList(), details, emptyList(), "")
+        designs: List<DesignRow> = emptyList(),
+    ): TreeData = TreeData(panes, archived, epics.toList(), details, emptyList(), "", designs)
+
+    // Round 8 (audit 1 N5; scenarios-notice.js N): a design's notice leads by what of the design it is about, names the
+    // directory of the conversation that works the design, says the server's title, and waits on him unless it is a
+    // release, which is ok.
+    @Test
+    fun aDesignsNoticesLeadByWhatTheyAreAboutAndNameItsConversationsDirectory() {
+        val design = DesignRow(
+            id = DESIGN_ID,
+            title = "tide-alerts",
+            conversation = SESSION_ID,
+            created = NOW,
+            ofOne = false,
+            state = "",
+            contracts = emptyList(),
+        )
+        val tree = treeOf(
+            panes = listOf(pane(SESSION_ID, "/home/user/tidepool", state = "working", headless = true)),
+            designs = listOf(design),
+        )
+        val rows = listOf(
+            row(design = DESIGN_ID, designQuestion = "Q1", state = "waiting", title = "tide-alerts · Q1", body = "Who hears?\nmore"),
+            row(design = DESIGN_ID, designStep = "example-step", state = "waiting", title = "tide-alerts · steelman"),
+            row(design = DESIGN_ID, designContract = "example-repo/change-feed", state = "waiting", title = "change-feed"),
+            row(design = DESIGN_ID, designEpic = "example-repo/change-feed", state = "done", title = "change-feed"),
+            row(design = DESIGN_ID, designEpic = "example-repo/alert-history", state = "waiting", title = "alert-history cannot start"),
+        )
+
+        val words = rows.map { noticeWordsOf(it, tree, NOW) }
+
+        assertEquals(
+            listOf(
+                NoticeLead.State("waiting"),
+                NoticeLead.Icon(Glyph.STEEL),
+                NoticeLead.Icon(Glyph.DOC),
+                NoticeLead.Icon(Glyph.CHECK),
+                NoticeLead.Icon(Glyph.QUESTION),
+            ),
+            words.map { it.lead },
+        )
+        assertEquals(List(5) { "tidepool" }, words.map { it.dir })
+        assertEquals(rows.map { it.title }, words.map { it.what })
+        assertEquals(
+            listOf(NoticeTone.ATTENTION, NoticeTone.ATTENTION, NoticeTone.ATTENTION, NoticeTone.OK, NoticeTone.ATTENTION),
+            words.map { it.tone },
+        )
+        assertEquals("Who hears?", words.first().body)
+    }
+
+    @Test
+    fun aDesignNoListedConversationWorksNamesNoDirectory() {
+        val words = noticeWordsOf(row(design = DESIGN_ID, designContract = "example-repo/change-feed", state = "waiting", title = "change-feed"), treeOf(), NOW)
+
+        assertEquals("", words.dir)
+        assertEquals("change-feed", words.what)
+    }
 
     // detailOf is an epic's detail with its centre state, and no requirements.
     private fun detailOf(epic: EpicRow, centre: String): EpicDetail =

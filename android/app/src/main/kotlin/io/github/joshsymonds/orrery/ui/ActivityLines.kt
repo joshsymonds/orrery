@@ -102,8 +102,9 @@ private fun lineOf(task: BackgroundTask, kind: RunKind, records: Map<String, Des
 /**
  * A running thing as the phone sheet draws it (round 8, D11, section 4): its [key], running:<id>; its [kind]; [who] it
  * is and [what] it is for, which the sheet's head names; its [brief], what it was started to do, in full where that is
- * held; when it [started], in unix seconds; what it is [doing] now, "" when it says nothing; and what started it, the
- * [starter] the note under the brief names.
+ * held; when it [started], in unix seconds; what it is [doing] now, "" when it says nothing; what started it, the
+ * [starter] the note under the brief names; and the [calls] its sub-agent made, oldest first, which its sheet lists, empty
+ * for a step and for a thing with no calls held.
  */
 internal data class RunningThing(
     val key: String,
@@ -115,6 +116,7 @@ internal data class RunningThing(
     val doing: String,
     val starter: String,
     val design: String,
+    val calls: List<ToolCall> = emptyList(),
 )
 
 /**
@@ -123,7 +125,8 @@ internal data class RunningThing(
  * the input of the Agent call that started it, read from the transcript by the tool use's id, and a shell's the call's
  * input the same way; else the brief is what the line says it is for. A step's brief is what it looks into, and a pass
  * that looks into nothing past its design is briefed by who it is and its design. An agent or a shell was started by the
- * conversation's turn, and a step by its design. Null when there is neither.
+ * conversation's turn, and a step by its design. Its sub-agent's own calls are the tool items whose parent is the tool use
+ * that started it, in the order the items hold them, as the web's runningcard reads them. Null when there is neither.
  */
 internal fun runningThingOf(
     line: ActivityLine?,
@@ -149,6 +152,12 @@ internal fun runningThingOf(
     }
     line ?: return null
     val call = if (line.toolUseId.isEmpty()) null else items.firstOrNull { it.kind == "tool" && it.id == line.toolUseId }
+    val calls = if (line.toolUseId.isEmpty()) {
+        emptyList()
+    } else {
+        items.filter { it.kind == "tool" && it.parent == line.toolUseId }
+            .map { ToolCall(id = it.id, name = it.tool, input = it.input, result = null, error = false, time = it.time) }
+    }
     return RunningThing(
         key = "$RUNNING_KEY_PREFIX${line.key}",
         kind = line.kind,
@@ -159,6 +168,7 @@ internal fun runningThingOf(
         doing = line.doing,
         starter = if (line.kind == RunKind.STEP) "the design ${contractSlug(line.design)}" else "this conversation’s turn",
         design = line.design,
+        calls = calls,
     )
 }
 

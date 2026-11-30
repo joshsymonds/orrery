@@ -112,9 +112,12 @@ private val HEX_SUFFIX = Regex("-[0-9a-f]{7}$")
 internal fun convoKeyOf(pane: Pane): String =
     if (pane.headless) "session:${pane.id}" else "pane:${pane.host}:${pane.id}"
 
+/** The id epics, contracts and designs name a conversation by: its headless session's id, or its tmux pane's orrery id. */
+internal fun conversationIdOf(pane: Pane): String = if (pane.headless) pane.id else pane.orreryId
+
 /** A conversation: a tmux pane or a headless session, with the id that epics and contracts name it by. */
 private class Conversation(val pane: Pane, val archived: Boolean, val place: CardPlace) {
-    val id: String = if (pane.headless) pane.id else pane.orreryId
+    val id: String = conversationIdOf(pane)
     val key: String = convoKeyOf(pane)
 }
 

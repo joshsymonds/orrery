@@ -171,7 +171,12 @@ internal fun lastPathElement(path: String): String = path.trimEnd('/').substring
  * and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract],
  * steer through [onSteered], and set the conversation's About through [onAbout]. [openSheet] is the sheet the screen
  * opens on, as a press on a design, contract, epic or running step in the inbox's tree or on a project's page opens it
- * over its conversation; null opens the chat.
+ * over its conversation; null opens the chat. [openAsked] is a question a design's notice brings the chat to, once the
+ * conversation draws where the Director asked it.
+ *
+ * Above the dock what runs for the pane's conversation are lines, as a headless session's screen draws them: the
+ * background tasks its stream reports, its designs' steps first. A line opens its running thing as the phone sheet and
+ * is lit while it is open; that sheet stands over the conversation, its lines and the dock, which stay drawn under it.
  *
  * [host] is the host the pane runs on, which every pane call names: pane ids repeat across hosts. An empty [host], as a
  * notice of the controller's own pane gives, takes the pane listed first with [paneId], and its calls name the host the
@@ -195,6 +200,7 @@ internal fun PaneScreen(
     listedSteerer: (steering: String) -> Pane? = { _ -> null },
     onSteered: (String) -> Unit = {},
     openSheet: SheetSubject? = null,
+    openAsked: AskedQuestion? = null,
 ) {
     var pane by remember(paneId, host) { mutableStateOf<Pane?>(null) }
     var conversation by remember(paneId, host) { mutableStateOf<Conversation?>(null) }
@@ -412,14 +418,16 @@ internal fun PaneScreen(
         stages,
         gets,
         current,
-        items = conversation?.items.orEmpty(),
+        conversation?.background.orEmpty(),
+        conversation?.items.orEmpty(),
     )
     // The entry a design's thread asked the conversation to bring into view, each ask a step of its own.
     var convoReveal by remember(paneId) { mutableStateOf<ConvoReveal?>(null) }
     val revealInConversation: (String) -> Unit = { key -> convoReveal = ConvoReveal(key, (convoReveal?.step ?: 0) + 1) }
-    // A pane reports nothing running, so a running step the sheet opened on is read from its design's record.
-    val runningDesign = (sheet as? SheetSubject.Running)?.design.orEmpty()
-    LaunchedEffect(runningDesign) { if (runningDesign.isNotEmpty()) stages.start(runningDesign) }
+    RevealAsked(openAsked, entries, revealInConversation)
+    // What runs for the conversation: its lines above the dock, and the running thing a line opens as the sheet.
+    val activity = conversationActivity(sheet, record)
+    val openActivity: (String) -> Unit = { key -> sheet = runningSheetAfter(sheet, key, activity) }
     // What the transcript's design records, epic events and step ends read; a record's link opens the sheet.
     val transcriptRecords = transcriptDesignRecords(
         stages,
@@ -461,77 +469,151 @@ internal fun PaneScreen(
     )
     val machine = current?.let { machineOf(paneHost, servingHost, hostStats, hosts, unreachable) }
 
+    // A running thing's sheet stands over the conversation, its lines above the dock and the dock, which stay drawn under
+    // it (design.css .sheet-scrim.rec.act); any other sheet covers the chat and takes the dock's place.
+    val dockDrawn = view == null || view.subject is SheetSubject.Running
     Column(modifier = modifier.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
         if (refreshFailed && current == null) {
             Text(REFRESH_FAILED)
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            // The body waits for the head's height, so its first layout already clears the head.
-            // Later changes of the padding (the head folding for the keyboard) are followed by
-            // the conversation while the reader is at the newest end.
-            if (bodyReady && showingConversation) {
-                val footer: @Composable () -> Unit = {
-                    AskHost(
-                        model = ask,
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    // The body waits for the head's height, so its first layout already clears the head.
+                    // Later changes of the padding (the head folding for the keyboard) are followed by
+                    // the conversation while the reader is at the newest end.
+                    if (bodyReady && showingConversation) {
+                        val footer: @Composable () -> Unit = {
+                            AskHost(
+                                model = ask,
+                                client = client,
+                                now = nowSeconds,
+                                onRefresh = refresh,
+                                onArchived = onArchived,
+                                life = askLife,
+                            )
+                        }
+                        ConversationView(
+                            entries,
+                            listState = listState,
+                            onFollowing = { atNewest = it },
+                            contentPadding = PaddingValues(top = bodyTop),
+                            footer = footer,
+                            endRequests = endRequests,
+                            seen = seenAtOpen,
+                            contracts = contracts,
+                            onOpenContract = openTranscriptContract,
+                            onOpenEpic = onOpenEpic,
+                            epicQuestion = { epic, question ->
+                                EpicQuestion(epicDetails[epic], question, nowSeconds, client)
+                            },
+                            designQuestion = { design, question ->
+                                ConversationDesignQuestion(stages, design, question, threadInDesign(work, stages, design, question) { sheet = it })
+                            },
+                            find = finding?.let { TranscriptFind(found, foundCurrent, it.step) },
+                            revealEntry = convoReveal,
+                            work = transcriptWork,
+                            onRead = { readUpTo ->
+                                scope.launch(Dispatchers.IO) {
+                                    try {
+                                        client.markSeen(paneId, paneHost, readUpTo)
+                                    } catch (e: IOException) {
+                                        Log.w(TAG, "could not mark $paneId seen", e)
+                                    }
+                                }
+                            },
+                        )
+                    } else if (bodyReady && current != null) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Text(
+                                text = "no conversation",
+                                modifier = Modifier
+                                    .testTag("no-conversation")
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
+                                        end = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
+                                        top = bodyTop,
+                                    ),
+                            )
+                            AskHost(
+                                model = ask,
+                                client = client,
+                                now = nowSeconds,
+                                onRefresh = refresh,
+                                onArchived = onArchived,
+                                life = askLife,
+                            )
+                        }
+                    }
+                    // At the foot of the body, above the dock, so it never covers the dock's input.
+                    ArchiveToast(
+                        state = toast,
                         client = client,
-                        now = nowSeconds,
-                        onRefresh = refresh,
-                        onArchived = onArchived,
-                        life = askLife,
+                        onUndone = refresh,
+                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
-                ConversationView(
-                    entries,
-                    listState = listState,
-                    onFollowing = { atNewest = it },
-                    contentPadding = PaddingValues(top = bodyTop),
-                    footer = footer,
-                    endRequests = endRequests,
-                    seen = seenAtOpen,
-                    contracts = contracts,
-                    onOpenContract = openTranscriptContract,
-                    onOpenEpic = onOpenEpic,
-                    epicQuestion = { epic, question ->
-                        EpicQuestion(epicDetails[epic], question, nowSeconds, client)
-                    },
-                    designQuestion = { design, question ->
-                        ConversationDesignQuestion(stages, design, question, threadInDesign(work, stages, design, question) { sheet = it })
-                    },
-                    find = finding?.let { TranscriptFind(found, foundCurrent, it.step) },
-                    revealEntry = convoReveal,
-                    work = transcriptWork,
-                    onRead = { readUpTo ->
-                        scope.launch(Dispatchers.IO) {
-                            try {
-                                client.markSeen(paneId, paneHost, readUpTo)
-                            } catch (e: IOException) {
-                                Log.w(TAG, "could not mark $paneId seen", e)
-                            }
-                        }
-                    },
-                )
-            } else if (bodyReady && current != null) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        text = "no conversation",
-                        modifier = Modifier
-                            .testTag("no-conversation")
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(
-                                start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
-                                end = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
-                                top = bodyTop,
-                            ),
-                    )
-                    AskHost(
-                        model = ask,
-                        client = client,
+                val draft = rememberDockDraft(paneId to host)
+                JoinKeptReplies(draft = draft, host = paneHost, kind = "pane", id = paneId)
+                if (dockDrawn) {
+                    finding?.let { session ->
+                        FindBar(
+                            query = session.query,
+                            count = found.size,
+                            current = foundCurrent,
+                            onQuery = { finding = FindSession(query = it, step = session.step + 1) },
+                            onNext = { finding = session.copy(current = stepFind(foundCurrent, found.size, 1), step = session.step + 1) },
+                            onPrevious = { finding = session.copy(current = stepFind(foundCurrent, found.size, -1), step = session.step + 1) },
+                            onClose = { finding = null },
+                            modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
+                        )
+                    }
+                    ActivityLines(
+                        lines = activity,
                         now = nowSeconds,
-                        onRefresh = refresh,
-                        onArchived = onArchived,
-                        life = askLife,
+                        open = (sheet as? SheetSubject.Running)?.id,
+                        onOpen = openActivity,
                     )
+                    Dock(
+                        facts = dockFactsOf(
+                            kind = if (current?.state.orEmpty().isEmpty()) DockKind.SHELL else DockKind.PANE,
+                            name = current?.cwd.orEmpty().trimEnd('/').substringAfterLast('/'),
+                            pane = current,
+                            streamed = held,
+                        ),
+                        nowSeconds = nowSeconds,
+                        client = client,
+                        draft = draft,
+                        send = { text ->
+                            val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
+                            val after = conversation?.items?.lastOrNull()
+                            client.sendComposed(paneId, paneHost, sent)
+                            scope.launch { sentTexts = sentTexts + SentText(sent, after) }
+                            if (about != null) onClearAbout()
+                        },
+                        paneId = paneId,
+                        paneHost = paneHost,
+                        about = about?.let { "${it.id} ${it.text}" },
+                        onClearAbout = onClearAbout,
+                        waiting = conversation?.waiting.orEmpty(),
+                        maxFieldHeight = composeCap,
+                        onDraftPresent = { draftPresent = it },
+                        onSend = { endRequests++ },
+                        unreachableHost = paneHost.takeIf { unreachable },
+                    )
+                    // A host that does not answer takes no keys, so its quick keys are not offered.
+                    if (!unreachable) {
+                        QuickKeys(
+                            paneId,
+                            paneHost,
+                            client,
+                            state = current?.state.orEmpty(),
+                            changed = current?.changed ?: 0L,
+                            draftPresent = draftPresent,
+                        )
+                    }
                 }
             }
             // The sheet sits under the head, from the head's bottom down over the chat, and the head draws over it.
@@ -590,67 +672,6 @@ internal fun PaneScreen(
                         }
                     }
                 }
-            }
-            // At the foot of the body, above the dock, so it never covers the dock's input.
-            ArchiveToast(
-                state = toast,
-                client = client,
-                onUndone = refresh,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-        val draft = rememberDockDraft(paneId to host)
-        JoinKeptReplies(draft = draft, host = paneHost, kind = "pane", id = paneId)
-        if (view == null) {
-            finding?.let { session ->
-                FindBar(
-                    query = session.query,
-                    count = found.size,
-                    current = foundCurrent,
-                    onQuery = { finding = FindSession(query = it, step = session.step + 1) },
-                    onNext = { finding = session.copy(current = stepFind(foundCurrent, found.size, 1), step = session.step + 1) },
-                    onPrevious = { finding = session.copy(current = stepFind(foundCurrent, found.size, -1), step = session.step + 1) },
-                    onClose = { finding = null },
-                    modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
-                )
-            }
-            Dock(
-                facts = dockFactsOf(
-                    kind = if (current?.state.orEmpty().isEmpty()) DockKind.SHELL else DockKind.PANE,
-                    name = current?.cwd.orEmpty().trimEnd('/').substringAfterLast('/'),
-                    pane = current,
-                    streamed = held,
-                ),
-                nowSeconds = nowSeconds,
-                client = client,
-                draft = draft,
-                send = { text ->
-                    val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
-                    val after = conversation?.items?.lastOrNull()
-                    client.sendComposed(paneId, paneHost, sent)
-                    scope.launch { sentTexts = sentTexts + SentText(sent, after) }
-                    if (about != null) onClearAbout()
-                },
-                paneId = paneId,
-                paneHost = paneHost,
-                about = about?.let { "${it.id} ${it.text}" },
-                onClearAbout = onClearAbout,
-                waiting = conversation?.waiting.orEmpty(),
-                maxFieldHeight = composeCap,
-                onDraftPresent = { draftPresent = it },
-                onSend = { endRequests++ },
-                unreachableHost = paneHost.takeIf { unreachable },
-            )
-            // A host that does not answer takes no keys, so its quick keys are not offered.
-            if (!unreachable) {
-                QuickKeys(
-                    paneId,
-                    paneHost,
-                    client,
-                    state = current?.state.orEmpty(),
-                    changed = current?.changed ?: 0L,
-                    draftPresent = draftPresent,
-                )
             }
         }
         usage.SheetIfOpen()

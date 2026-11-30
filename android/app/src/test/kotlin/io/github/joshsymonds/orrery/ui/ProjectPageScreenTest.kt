@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -18,6 +20,7 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
@@ -28,8 +31,10 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.Session
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,6 +56,7 @@ class ProjectPageScreenTest {
         const val REMOTE = "example-remote"
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
+        const val SESSIONS_LIST = "/orrery.v1.Sessions/List"
         const val EPICS_LIST = "/orrery.v1.Epics/List"
         const val EPICS_GET = "/orrery.v1.Epics/Get"
         const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
@@ -434,6 +440,43 @@ class ProjectPageScreenTest {
 
             assertEquals(1, countNodes(hasText(ALPHA_NAME) and hasAnyAncestor(hasTestTag(row))))
             assertEquals(1, countNodes(hasTestTag("project-convo-chevron:${paneKey("%1")}")))
+        }
+    }
+
+    // Round 8 (audit 3 K3, pc-row): a conversation's line draws the bare context meter of its row before its age: a tracked
+    // pane's from Sessions.List, a headless session's from ListHeadless. A row with no figure draws none.
+    @Test
+    fun aConversationsLineDrawsItsRowsContextBeforeItsAge() {
+        FakeOrreryServer().use { server ->
+            serveDefaults(server)
+            server.respond(
+                PANES_LIST,
+                panesOf(
+                    pane("%1", ALPHA, "idle", NOW - 60, NOW - 60, NOW - 60),
+                    pane("%2", ALPHA, "working", NOW - 90, NOW - 90, NOW - 90, ALPHA_SESSION),
+                ),
+            )
+            val tracked = Session.newBuilder()
+                .setId(ALPHA_SESSION)
+                .setContextFigure(ConversationContext.newBuilder().setTokens(86_000).setWindow(200_000))
+                .build()
+            server.respond(SESSIONS_LIST, ListResponse.newBuilder().addSessions(tracked).build())
+            val headlessRow = headless(ENDED_SESSION, ALPHA, "idle", NOW - 30).toBuilder()
+                .setContextFigure(ConversationContext.newBuilder().setTokens(160_000).setWindow(200_000))
+                .build()
+            server.respond(LIST_HEADLESS, ListHeadlessResponse.newBuilder().addSessions(headlessRow).build())
+            setPage(server, ALPHA_KEY)
+            val trackedMeter = "project-convo-context:${paneKey("%2")}"
+            awaitNode(hasTestTag(trackedMeter))
+
+            composeRule.onNodeWithTag(trackedMeter, useUnmergedTree = true).assertTextEquals("▰▰▱▱▱ 43%")
+            composeRule.onNodeWithTag(trackedMeter, useUnmergedTree = true).assert(hasContentDescription("context: 86k of a 200k window"))
+            composeRule.onNodeWithTag("project-convo-context:session:$ENDED_SESSION", useUnmergedTree = true).assertTextEquals("▰▰▰▰▱ 80%")
+            assertEquals(0, countNodes(hasTestTag("project-convo-context:${paneKey("%1")}")))
+            val meterRight = composeRule.onNodeWithTag(trackedMeter, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.right
+            val ageLeft = composeRule.onNode(hasText("1m") and hasAnyAncestor(hasTestTag(convoTag(paneKey("%2")))), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot.left
+            assertTrue("the meter stands before the age", meterRight <= ageLeft)
         }
     }
 

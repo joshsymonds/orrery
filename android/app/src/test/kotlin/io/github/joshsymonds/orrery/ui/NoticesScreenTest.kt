@@ -21,6 +21,8 @@ import io.github.joshsymonds.orrery.api.NoticeRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.Design
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
@@ -62,6 +64,8 @@ class NoticesScreenTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val EPICS_LIST = "/orrery.v1.Epics/List"
+        const val DESIGNS_LIST = "/orrery.v1.Designs/List"
+        const val DESIGN_ID = "example-repo/tide-alerts"
         const val UNREAD_WORDS = "unread"
         const val SIXTY_SECONDS = 60_000L
         const val NO_NOTICES = "No notices."
@@ -73,6 +77,7 @@ class NoticesScreenTest {
     val composeRule = mainThreadComposeRule()
 
     private val opened = mutableListOf<NoticeRow>()
+    private val landed = mutableListOf<DesignLanding>()
     private var backed = 0
 
     private fun notice(
@@ -168,6 +173,7 @@ class NoticesScreenTest {
                     client = client,
                     onBack = { backed++ },
                     onOpen = { opened.add(it) },
+                    onOpenDesign = { landed.add(it) },
                     now = { NOW },
                     zone = ZoneOffset.UTC,
                 )
@@ -285,6 +291,37 @@ class NoticesScreenTest {
 
             assertEquals(PANE_ID, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.pane)
             assertEquals(listOf(PANE_ID), opened.map { it.pane })
+        }
+    }
+
+    // Round 8 (audit 1 N5): a design's notice is led and worded as the page's other notices, naming the directory of the
+    // conversation that works the design; a tap sends Seen under the design's key and lands where the notice is about,
+    // here the question in that conversation.
+    @Test
+    fun aDesignsQuestionReadsItsTitleAndATapSendsSeenUnderItsKeyAndLandsAtTheQuestion() {
+        FakeOrreryServer().use { server ->
+            val question = notice({ it.setDesign(DESIGN_ID).setDesignQuestion("Q1") }, "waiting", "tide-alerts · Q1", NOW - 60, read = false)
+            serve(server, NoticesListResponse.newBuilder().addNotices(question).build())
+            server.respond(
+                DESIGNS_LIST,
+                DesignsListResponse.newBuilder()
+                    .addDesigns(Design.newBuilder().setId(DESIGN_ID).setTitle("tide-alerts").setConversation(SESSION_ID))
+                    .build(),
+            )
+            setScreen(server)
+            awaitText("beta tide-alerts · Q1")
+
+            composeRule.onNodeWithText("beta tide-alerts · Q1").performClick()
+            composeRule.awaitUntil("the design's question is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            settle()
+
+            val key = NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key
+            assertEquals(DESIGN_ID to "Q1", key.design to key.designQuestion)
+            assertEquals(listOf("", "", "", ""), listOf(key.pane, key.session, key.epic, key.alert))
+            assertEquals(0, opened.size)
+            val landing = landed.single() as DesignLanding.Conversation
+            assertEquals(SESSION_ID, landing.pane.id)
+            assertEquals(AskedQuestion(DESIGN_ID, "Q1"), landing.asked)
         }
     }
 
