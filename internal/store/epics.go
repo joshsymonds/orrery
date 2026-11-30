@@ -928,7 +928,8 @@ func (s *Store) AnswerEpic(
 // is in a final phase or the choice holds the epic to a wait (AnswerQuestionWaiting), the decision is appended with its
 // question, and the epic's changed moves to at. An answer to a park question that is not final also ends the park, as
 // RetryEpic does; a final park offers only other and stays parked. An answer to a gaps question carries out its choice
-// in the same write, as answerGapsQuestion gives.
+// in the same write, as answerGapsQuestion gives. A choice that declares releases resumes the stopped release of epic in
+// the same write, as answerReleases gives, and is refused when epic is not stopped.
 func (s *Store) AnswerQuestion(
 	ctx context.Context,
 	epic, id, text string,
@@ -988,7 +989,8 @@ func (s *Store) AnswerQuestionWaiting(
 // write too, as answerHeldQuestion gives. A choice that declares waits holds the epic to the wait the answer makes,
 // decided by id, in the same write, as insertAnswerWait gives, and adds no trigger for the answer. An answer to a
 // wait-deadline question carries out its choice in the same write, as answerWaitDeadline gives: only other adds the
-// answer's trigger, since wait, retry and close wake the planner, if at all, by what they carry out.
+// answer's trigger, since wait, retry and close wake the planner, if at all, by what they carry out. A choice that
+// declares releases resumes the stopped release in the same write, as answerReleases gives.
 func recordQuestionAnswer(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1030,7 +1032,7 @@ func recordQuestionAnswer(
 	if err != nil {
 		return EpicDecision{}, err
 	}
-	err = endParkByAnswer(ctx, queries, epic, answered, choice)
+	err = endParkByAnswer(ctx, queries, epic, answered, choice, at)
 	if err != nil {
 		return EpicDecision{}, err
 	}
@@ -1042,7 +1044,7 @@ func recordQuestionAnswer(
 	if err != nil {
 		return EpicDecision{}, err
 	}
-	err = answerWaitDeadline(ctx, queries, epic, id, answered, choice, maker, at)
+	err = carryOutAnswer(ctx, queries, epic, id, answered, choice, maker, at)
 	if err != nil {
 		return EpicDecision{}, err
 	}
@@ -1156,12 +1158,69 @@ func dropMetAtBase(
 	return err
 }
 
+// carryOutAnswer carries out choice, answered to the open question answered as decision id, in the caller's write, for the
+// two answers that act beyond the question's own record: a wait-deadline question's choice (answerWaitDeadline), and a choice
+// that declares a release (answerReleases).
+func carryOutAnswer(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic, id string,
+	answered sqlcgen.EpicQuestion,
+	choice string,
+	maker Maker,
+	at time.Time,
+) error {
+	if err := answerWaitDeadline(ctx, queries, epic, id, answered, choice, maker, at); err != nil {
+		return err
+	}
+	return answerReleases(ctx, queries, epic, answered, choice, maker, at)
+}
+
+// answerReleases carries out the release that choice declares on answered, when it declares one, in the caller's write:
+// the stopped release of epic resumes as ReleaseEpic resumes it, made by maker (releaseIn). An answer to a choice that
+// declares no release changes nothing here. A choice that declares a release on an epic that is not stopped is a
+// RefusalError, so the answer writes nothing.
+func answerReleases(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	answered sqlcgen.EpicQuestion,
+	choice string,
+	maker Maker,
+	at time.Time,
+) error {
+	declared, err := choicesOf(answered.Choices)
+	if err != nil {
+		return fmt.Errorf("choices of question %d on epic %s: %w", answered.Seq, epic, err)
+	}
+	index := slices.IndexFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice })
+	if index < 0 || !declared[index].Releases {
+		return nil
+	}
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	if head.Phase != PhaseStopped {
+		return RefusalError(fmt.Sprintf(
+			"question %d of epic %s: choice %s releases the epic, and epic %s is not stopped",
+			answered.Seq, epic, choice, epic))
+	}
+	return releaseIn(ctx, queries, epic, maker, at)
+}
+
 // endParkByAnswer ends the park of epic in the caller's write when answered, the question an answer has just closed, is
 // a park question and epic is not met_at_base. A retry answer first reruns the parked node run that the question names,
-// when it names one, and an answer of any other choice reruns nothing. An epic in met_at_base is left parked, as an end
-// leaves it.
+// when it names one, and an answer of any other choice reruns nothing. A retry that ends a stall park also adds the
+// pending trigger that wakes the planner, stamped at at (insertStallRetryTrigger), as RetryEpic does. An epic in met_at_base
+// is left parked, as an end leaves it.
 func endParkByAnswer(
-	ctx context.Context, queries *sqlcgen.Queries, epic string, answered sqlcgen.EpicQuestion, choice string,
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	answered sqlcgen.EpicQuestion,
+	choice string,
+	at time.Time,
 ) error {
 	if answered.Turn != 0 || answered.Label != ParkLabel {
 		return nil
@@ -1178,7 +1237,14 @@ func endParkByAnswer(
 	if head.Phase == phaseMetAtBase {
 		return nil
 	}
-	return endPark(ctx, queries, epic)
+	err = endPark(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	if choice == ChoiceRetry && ParkClass(head.ParkClass) == ParkClassStall {
+		return insertStallRetryTrigger(ctx, queries, epic, at)
+	}
+	return nil
 }
 
 // OpenQuestions returns the open questions of epic in seq order, nil when none is open.

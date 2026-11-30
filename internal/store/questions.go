@@ -77,7 +77,7 @@ const (
 // findings that choosing it settles with no code change. The closure round closes each finding the answered choice of
 // a question closes, citing the answer, and starts no verifier for it. Waits is the wait spec choosing it holds the epic
 // to, a JSON object written as a string and empty for none (ReadWaitSpec reads it). Releases is set on a choice that
-// releases the epic. Neither is read when a choice is carried out yet.
+// releases the epic, and its answer carries the release out (answerReleases).
 type EpicChoice struct {
 	ID       string   `json:"id"`
 	Does     string   `json:"does"`
