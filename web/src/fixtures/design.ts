@@ -58,9 +58,22 @@ const titles: Readonly<Record<string, string>> = {
 };
 const afters: Readonly<Record<string, string[]>> = { [feed]: [], [office]: [feed], [pilots]: [feed], [history]: [office, pilots] };
 
+type DesignInit = MessageInitShape<typeof DesignSchema>;
+type IdeaInit = Partial<Pick<DesignInit, "idea" | "ideaMessages" | "ideaWriter" | "ideaTime">>;
+
+// ideaOf is the idea the Director wrote from the owner's messages, as a design holds it once it is written: what was asked,
+// the owner's messages it came from (the newest is the later one), the session that wrote it and when. A design created
+// before the idea was recorded holds none, as designOf gives it with no idea.
+export const ideaOf: IdeaInit = {
+  idea: "Alert the harbour office and the pilots on shift when the publisher changes a tide table (`tables/publish.go`), so no pilot is shown yesterday’s table.",
+  ideaMessages: [at("@13:02"), at("@13:06")],
+  ideaWriter: conversationId,
+  ideaTime: at("@13:07"),
+};
+
 // designOf is the design as Designs.List and Designs.Get hold it, with the contracts given in start order, each in the
-// state given. With none it has no contract yet.
-export function designOf(states: Readonly<Record<string, ContractState>> = {}): Design {
+// state given. With none it has no contract yet. With an idea given (ideaOf) it holds that idea; with none it holds none.
+export function designOf(states: Readonly<Record<string, ContractState>> = {}, idea: IdeaInit = {}): Design {
   const contracts: ContractInit = Object.entries(states).map(([id, stand], index) => ({
     id,
     title: titles[id] ?? id,
@@ -78,6 +91,7 @@ export function designOf(states: Readonly<Record<string, ContractState>> = {}): 
     created: at("@13:02"),
     state: "drafting: 0 of 4 accepted",
     contracts,
+    ...idea,
   });
 }
 
