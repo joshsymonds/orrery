@@ -54,15 +54,18 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignChoice as DesignChoicePr
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract as DesignContractProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDecision as DesignDecisionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDelegation as DesignDelegationProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition as DesignDispositionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft as DesignDraftProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLedgerItem as DesignLedgerItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine as DesignLogLineProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion as DesignQuestionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage as DesignStageProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn as DesignSteelmanReturnProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep as DesignStepProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsContinueRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
@@ -1425,6 +1428,30 @@ class OrreryClient(
     }
 
     /**
+     * Gives the owner's [disposition] of the ledger item [item] of [design] from the page, as Designs.Dispose does: adopted,
+     * rejected with its [reason], or deferred to its [boundary] before the ledger freezes; revised_after_closure or
+     * accepted_as_risk with its [reason] after it. The server records it as the owner's through serve and tells the design's
+     * working conversation. A refused disposition, such as one a freeze rule does not take, answers
+     * [DesignDisposeResult.Refused] with the server's reason; a landed one answers [DesignDisposeResult.Done] with the item.
+     */
+    fun disposeDesignFinding(design: String, item: String, disposition: String, reason: String, boundary: String): DesignDisposeResult {
+        val request = DesignsDisposeRequest.newBuilder()
+            .setDesign(design)
+            .setItem(item)
+            .setDisposition(disposition)
+            .setReason(reason)
+            .setBoundary(boundary)
+            .build()
+        val response = try {
+            call(write = true) { standard.designs.dispose(request, CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in DESIGN_REFUSED) return DesignDisposeResult.Refused(e.message.orEmpty())
+            throw e
+        }
+        return DesignDisposeResult.Done(response.item.toDesignLedgerItemRow())
+    }
+
+    /**
      * Continues the design [id], whose conversation has ended, in a new conversation that starts with the design and its
      * log (Designs.Continue). The answer names the session that continues it. A refused continue answers
      * [SteerResult.Refused] with the server's reason.
@@ -2410,6 +2437,41 @@ class OrreryClient(
             ended = ended,
             reason = reason,
             reads = readsList.map { DesignStepReadRow(contract = it.contract, version = it.version) },
+            steelman = if (hasSteelman()) steelman.toDesignSteelmanReturnRow() else null,
+        )
+
+    private fun DesignSteelmanReturnProto.toDesignSteelmanReturnRow(): DesignSteelmanReturnRow =
+        DesignSteelmanReturnRow(
+            status = status,
+            pass = pass,
+            verdict = verdict,
+            strongestCase = strongestCase,
+            strongestAlternative = strongestAlternative,
+            evidenceAndCoverage = evidenceAndCoverage,
+            notInspected = notInspected,
+            asksFor = asksFor,
+            blockedOn = blockedOn,
+            findings = findingsList.map {
+                DesignSteelmanFindingRow(
+                    id = it.id,
+                    contract = it.contract,
+                    impact = it.impact,
+                    evidence = it.evidence,
+                    change = it.change,
+                    affects = it.affectsList.map { ref -> DesignRowRefRow(contract = ref.contract, row = ref.row) },
+                )
+            },
+            ledger = ledgerList.map { DesignSteelmanWordRow(id = it.id, word = it.word, note = it.note) },
+            concerns = concernsList.map {
+                DesignSteelmanConcernRow(
+                    id = it.id,
+                    contract = it.contract,
+                    text = it.text,
+                    evidence = it.evidence,
+                    change = it.change,
+                    affects = it.affectsList.map { ref -> DesignRowRefRow(contract = ref.contract, row = ref.row) },
+                )
+            },
         )
 
     private fun DesignQuestionProto.toDesignQuestionRow(designId: String): DesignQuestionRow =
@@ -2445,6 +2507,21 @@ class OrreryClient(
             maker = if (hasMaker()) maker.toRecordMakerRow() else null,
             closureWord = closureWord,
             closureNote = closureNote,
+            affects = affectsList.map { DesignRowRefRow(contract = it.contract, row = it.row) },
+            question = question,
+            dispositions = dispositionsList.map { it.toDesignDispositionRow() },
+            revised = revised,
+            disposed = disposed,
+        )
+
+    private fun DesignDispositionProto.toDesignDispositionRow(): DesignDispositionRow =
+        DesignDispositionRow(
+            disposition = disposition,
+            reason = reason,
+            boundary = boundary,
+            revised = revised,
+            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
+            time = time,
         )
 
     private fun ContractsGetResponse.toContractStageRow(): ContractStageRow =

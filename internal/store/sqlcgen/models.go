@@ -608,6 +608,8 @@ type EpicNodeCheck struct {
 	KeyLines     string
 	OnController int64
 	Step         string
+	CpuUsec      sql.NullInt64
+	PeakBytes    sql.NullInt64
 }
 
 type EpicNodeRun struct {
@@ -1084,6 +1086,8 @@ type EvidenceCapture struct {
 	Created      int64
 	Ended        int64
 	Started      int64
+	CpuUsec      sql.NullInt64
+	PeakBytes    sql.NullInt64
 }
 
 type EvidenceCaptureBrief struct {
@@ -1139,6 +1143,17 @@ type EvidenceRun struct {
 	Capture     string
 	Gatherer    string
 	Retried     int64
+}
+
+type GateCost struct {
+	ID        int64
+	Project   string
+	Kind      string
+	Argv      string
+	CpuUsec   int64
+	PeakBytes int64
+	Killed    int64
+	Ended     int64
 }
 
 type GateTriage struct {

@@ -782,7 +782,7 @@ private fun ThingBody(link: WorkLink, record: SheetRecord, actions: SheetActions
 
 // A design's page, drawn from its read: the record once Designs.Get has answered, with each contract's Contracts.Get as
 // they land; "Loading ‹name›…" while it is read; and when the read failed, that nothing was lost, with Try again, which
-// reads it again. Its questions answer through the design stages, its contract rows open their contracts and an accepted
+// reads it again. Its questions answer and its findings are decided through the design stages, its contract rows open their contracts and an accepted
 // one's epic row its epic, its door folds the sheet back to the conversation, and once that conversation has ended a
 // design still open continues in a new one, whose screen [SheetActions.onSteered] opens. A design no longer drawn draws
 // nothing, as its sheet is not open (see sheetViewOf).
@@ -828,6 +828,7 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
                 } else {
                     null
                 },
+                decide = stages.decideOf(link.id),
                 reveal = reveal?.question,
                 onRevealed = { reveal?.let(stages::revealDone) },
             )

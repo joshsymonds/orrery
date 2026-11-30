@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/engine/transport"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -223,13 +224,19 @@ func (r *recorder) ops(event session.Event) []store.EngineOp {
 	case session.TurnEnded:
 		return r.turnEnd(ev, protocol.StateDone, false)
 	case session.Exited:
-		clear(r.texts)
-		ops := r.stoppedTasks()
-		return append(ops, store.EngineTextClear{ID: r.id}, store.EnginePromptsDiscard{ID: r.id},
-			store.EngineSet{ID: r.id, Changes: exitChanges(ev)})
+		return r.exitedOps(exitChanges(ev))
 	default:
 		return nil
 	}
+}
+
+// exitedOps returns the store ops that record an exit with changes: the session's unfinished text is removed, each
+// task it still ran is recorded stopped, and each prompt it had not started is discarded.
+func (r *recorder) exitedOps(changes store.EngineChanges) []store.EngineOp {
+	clear(r.texts)
+	ops := r.stoppedTasks()
+	return append(ops, store.EngineTextClear{ID: r.id}, store.EnginePromptsDiscard{ID: r.id},
+		store.EngineSet{ID: r.id, Changes: changes})
 }
 
 // rateLimit returns the store op that records a rate limit that refuses the session's next turn, and nothing for any
@@ -577,7 +584,7 @@ func holdsExit(line session.Line) bool {
 }
 
 // exitChanges is the state an exited session takes: stopped when it exited cleanly, else failed with the reason of
-// exitFailure.
+// exitFailure. An exit with no exit record is a loss, which eventOps records with lostExit.changes instead.
 func exitChanges(ev session.Exited) store.EngineChanges {
 	reason, failed := exitFailure(ev)
 	if !failed {
@@ -589,9 +596,10 @@ func exitChanges(ev session.Exited) store.EngineChanges {
 }
 
 // exitFailure returns the reason a failed exit records: the errors that ended it and the last non-empty line of its
-// stderr. It reports false for a clean exit.
+// stderr. It reports false for a clean exit and for a loss, an exit with no exit record (see noExitRecord), which is
+// not a failure.
 func exitFailure(ev session.Exited) (string, bool) {
-	if ev.ExitErr == nil && ev.StreamErr == nil {
+	if cleanExit(ev) || noExitRecord(ev) {
 		return "", false
 	}
 	reason := errors.Join(ev.ExitErr, ev.StreamErr).Error()
@@ -599,6 +607,15 @@ func exitFailure(ev session.Exited) (string, bool) {
 		reason += ": " + line
 	}
 	return reason, true
+}
+
+// cleanExit reports whether ev is a process that exited on its own with status 0 and whose stdout ended at a line
+// boundary: nothing else ended it.
+func cleanExit(ev session.Exited) bool {
+	if ev.ExitErr != nil {
+		return false
+	}
+	return ev.StreamErr == nil || errors.Is(ev.StreamErr, transport.ErrStdoutEnded)
 }
 
 // lastStderrLine returns the last line of stderr that is not blank, trimmed, or "" when every line is blank.

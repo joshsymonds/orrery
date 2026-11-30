@@ -22,6 +22,7 @@ var errNodeChecksClosed = errors.New("node checks runner is closed")
 // NodeCheckStore is the store NodeChecks records its checks in. *store.Store satisfies it. OpenNodeChecks lists the
 // checks a restart takes up. Epic and EpicHost place an epic's check, and Step places a step's check.
 type NodeCheckStore interface {
+	GateCostLedger
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	AddNodeCheck(ctx context.Context, check store.NodeCheck, at time.Time) error
@@ -418,8 +419,9 @@ func (n *NodeChecks) request(
 			needs = append(needs, grants.Need{Pool: need.Pool, Count: int(need.Count)})
 		}
 	}
-	return stepGrant(
-		ctx, hostName, host, worktree, "node-check-"+check.ID, check.Argv, needs, stepGetenv(n.environ),
+	return gateGrant(
+		ctx, grants.KindNodeCheck, hostName, host, worktree, "node-check-"+check.ID, check.Argv, needs,
+		stepGetenv(n.environ),
 	)
 }
 
@@ -439,6 +441,7 @@ func (n *NodeChecks) gate(
 		Scope:    n.gateScope,
 		Started:  started,
 		Tail:     store.NodeOutputMax,
+		Ledger:   gateLedger{ledger: n.store, logger: n.logger},
 	}
 }
 
@@ -458,6 +461,7 @@ func (n *NodeChecks) end(
 		ended.Stdout = result.Stdout
 		ended.Stderr = result.Stderr
 		ended.KeyLines = result.KeyLines
+		ended.Cost = result.Cost
 	}
 	cleanErr := errors.Join(
 		removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree),

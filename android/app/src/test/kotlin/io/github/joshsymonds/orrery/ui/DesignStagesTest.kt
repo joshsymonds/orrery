@@ -8,6 +8,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLedgerItem
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage
@@ -15,6 +16,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsContinueRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsContinueResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayResponse
@@ -30,7 +33,8 @@ import org.junit.Test
 
 // The design stages a conversation's sheet reads through: a design's read brings each of its contracts' Contracts.Get
 // with it; words typed in a question's thread are said through Designs.Say and Accept answers through Designs.Answer,
-// each with the place it was given; and a design whose conversation ended continues in a new one through Designs.Continue. Each call is waited on
+// each with the place it was given; a finding is decided on the page through Designs.Dispose; and a design whose conversation
+// ended continues in a new one through Designs.Continue. Each call is waited on
 // by joining the jobs the stages started, never by a clock.
 class DesignStagesTest {
     private companion object {
@@ -42,6 +46,7 @@ class DesignStagesTest {
         const val CONTRACT_PATH = "/orrery.v1.Contracts/Get"
         const val SAY_PATH = "/orrery.v1.Designs/Say"
         const val ANSWER_PATH = "/orrery.v1.Designs/Answer"
+        const val DISPOSE_PATH = "/orrery.v1.Designs/Dispose"
         const val WORDS = "what does the office do today?"
     }
 
@@ -178,6 +183,41 @@ class DesignStagesTest {
             settle()
 
             assertEquals(emptyList<String>(), server.requests.map { it.rawPath })
+        }
+    }
+
+    @Test
+    fun aLandedDispositionGoesThroughDisposeWithItsWordsAndReadsTheDesignAgain() {
+        FakeOrreryServer().use { server ->
+            serveDesign(server)
+            server.respond(DISPOSE_PATH, DesignsDisposeResponse.newBuilder().setItem(DesignLedgerItem.newBuilder().setId("S1").setDisposition("rejected")).build())
+            val stages = DesignStages(OrreryClient(server.baseUrl), scope)
+
+            stages.dispose(DESIGN_ID, "S1", "rejected", "they share one berth", "")
+            settle()
+
+            val sent = server.requests.filter { it.rawPath == DISPOSE_PATH }.map { DesignsDisposeRequest.parseFrom(it.body) }
+            assertEquals(
+                listOf(listOf(DESIGN_ID, "S1", "rejected", "they share one berth", "")),
+                sent.map { listOf(it.design, it.item, it.disposition, it.reason, it.boundary) },
+            )
+            assertEquals(ThreadSend.Idle, stages.disposeOf(DESIGN_ID, "S1"))
+            assertTrue(stages.loadOf(DESIGN_ID) is DesignLoad.Loaded)
+        }
+    }
+
+    @Test
+    fun aRefusedDispositionSaysWhyOnItsFindingAlone() {
+        FakeOrreryServer().use { server ->
+            server.fail(DISPOSE_PATH, Code.FAILED_PRECONDITION, "the ledger is frozen: S1 takes only revised_after_closure or accepted_as_risk")
+            val stages = DesignStages(OrreryClient(server.baseUrl), scope)
+
+            stages.dispose(DESIGN_ID, "S1", "adopted", "", "")
+            settle()
+
+            assertEquals(ThreadSend.Failed("the ledger is frozen: S1 takes only revised_after_closure or accepted_as_risk"), stages.disposeOf(DESIGN_ID, "S1"))
+            assertEquals(ThreadSend.Idle, stages.disposeOf(DESIGN_ID, "S2"))
+            assertTrue(server.requests.none { it.rawPath == GET_PATH })
         }
     }
 

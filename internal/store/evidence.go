@@ -110,8 +110,34 @@ type EvidenceArtifact struct {
 	Size  int64
 }
 
+// GateCost is what a gate's run measured: the CPU time it used, in microseconds, and the peak memory it held, in
+// bytes. A run that was not measured has no GateCost, which is a nil *GateCost wherever one is kept.
+type GateCost struct {
+	CPUUsec   int64 `json:"cpuUsec"`
+	PeakBytes int64 `json:"peakBytes"`
+}
+
+// costColumns returns the cpu_usec and peak_bytes columns that hold cost: both NULL when cost is nil, which is not
+// measured.
+func costColumns(cost *GateCost) (sql.NullInt64, sql.NullInt64) {
+	if cost == nil {
+		return sql.NullInt64{}, sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: cost.CPUUsec, Valid: true}, sql.NullInt64{Int64: cost.PeakBytes, Valid: true}
+}
+
+// costOf returns the cost that the cpu_usec and peak_bytes columns of a row hold, and nil when either is NULL, since a
+// row written without a measurement holds NULL in both.
+func costOf(cpu, peak sql.NullInt64) *GateCost {
+	if !cpu.Valid || !peak.Valid {
+		return nil
+	}
+	return &GateCost{CPUUsec: cpu.Int64, PeakBytes: peak.Int64}
+}
+
 // EvidenceCapture is what a run's capture leaves: the exit and timeout of the capture, the reason it captured nothing
-// when it did not, the hash and size of its log, its artifacts, and when it finished.
+// when it did not, the hash and size of its log, its artifacts, when it finished, and what its run measured, nil when
+// it was not measured. RecordCaptureEnd stores Cost; RecordEvidenceCapture keeps none.
 type EvidenceCapture struct {
 	Exit        int
 	TimedOut    bool
@@ -122,6 +148,7 @@ type EvidenceCapture struct {
 	StderrBytes int64
 	Artifacts   []EvidenceArtifact
 	At          time.Time
+	Cost        *GateCost
 }
 
 // EvidenceVerdict is the judge's conclusion on a run: its verdict, the judge's reason, whether the run passed, and

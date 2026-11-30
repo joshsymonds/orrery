@@ -45,7 +45,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -196,6 +198,9 @@ type options struct {
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
+	// gateSliceWeight is a test seam: the function that sets the gate slice's CPUWeight as serve starts. Production
+	// leaves it nil, which is holderhost.SetGateSliceWeight.
+	gateSliceWeight func(ctx context.Context) error
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
@@ -788,6 +793,8 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	hub.attachVerdicts(st)
 	// The host follows write each hosts.toml host's panes into the open store, and stop before the store closes.
 	stopFollows := startHostFollows(ctx, st, getenv, logger, hub, fleetSecret)
+	// The gate slice takes its weight before the sessions and the gates they run start.
+	setGateSliceWeight(ctx, opts, logger)
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
 		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
@@ -804,6 +811,18 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	shutdownPhase(logger, "host follows", stopFollows)
 	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices)
 	return errors.Join(startErr, serveErr, sessionErr)
+}
+
+// setGateSliceWeight sets the gate slice's CPUWeight as the controller starts, through the gateSliceWeight seam of opts
+// when a test sets one. A failure is logged and serving goes on.
+func setGateSliceWeight(ctx context.Context, opts options, logger *slog.Logger) {
+	set := opts.gateSliceWeight
+	if set == nil {
+		set = holderhost.SetGateSliceWeight
+	}
+	if err := set(ctx); err != nil {
+		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
+	}
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
@@ -1050,6 +1069,10 @@ type sessionHost struct {
 	captures   *enginehost.Captures  // the capture runner over the store, the steps and the pools, nil without a store
 	gatherers  *enginehost.Gatherers // the gatherer runner over the store and the steps, nil without a store
 
+	// hostClients holds the node client of each hosts.toml host by name, whose host state the grants broker samples (see
+	// startBroker).
+	hostClients map[string]*node.Client
+
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
@@ -1202,6 +1225,7 @@ func startSessions(
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
 		host.newWakes(st, opts, clients, logger)
+		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{Claude: opts.claude, Environ: os.Environ()})
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
@@ -1217,10 +1241,10 @@ func startSessions(
 			Metrics:     opts.metrics,
 			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router, clients),
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(clients),
+			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(opts.orrery, clients),
 		})
 		host.startBroker(ctx, hostName, st, logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under.
-		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{Claude: opts.claude, Environ: os.Environ()})
 		host.newNodeChecks(st, stateDir, opts, childEnviron, hosts, hostName, logger)
 		steps := enginehost.NewSteps(enginehost.StepsConfig{
 			Sessions:     host.manager,
@@ -1274,6 +1298,22 @@ func startSessions(
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(clients)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+// hostLoadOf returns the HostLoad of the manager whose controller is named own. The controller's own host reads its
+// load from its proc filesystem (hostload.Local), and each remote host answers through its client's Load. A host that
+// is neither is an error.
+func hostLoadOf(own string, clients map[string]*node.Client) func(context.Context, string) (node.Load, error) {
+	return func(ctx context.Context, host string) (node.Load, error) {
+		if host == own {
+			return hostload.Local()
+		}
+		client, ok := clients[host]
+		if !ok {
+			return node.Load{}, fmt.Errorf("load of host %q: no such host", host)
+		}
+		return client.Load(ctx)
+	}
 }
 
 // rootListers returns each client of a hosts.toml host by the host's name, as the roots its agent lists. A create placed
@@ -1581,6 +1621,26 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		Environ:     os.Environ(),
 		Logger:      logger,
 		HolderAlive: holderLives,
+		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
+			if host == hostName {
+				return hostload.LocalState()
+			}
+			client, ok := h.hostClients[host]
+			if !ok {
+				return grants.HostState{}, fmt.Errorf("no agent for host %q", host)
+			}
+			return client.HostState(ctx)
+		},
+		Expect: func(ctx context.Context, project string, kind grants.Kind, argv []string) (grants.Expectation, error) {
+			cost, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
+			if err != nil {
+				return grants.Expectation{}, fmt.Errorf("read expected cost: %w", err)
+			}
+			if !measured {
+				return grants.Expectation{}, nil
+			}
+			return grants.Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, Measured: true}, nil
+		},
 	})
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
@@ -2061,8 +2121,8 @@ func appendPassLine(ctx context.Context, logger *slog.Logger, path string) {
 // newWakes builds the caller-event delivery over st, the loop the Steps engine's stored wake calls (see storedWake). It
 // is built before the Steps engine, so the wake reaches it from the first stored hold.
 // The caller-event delivery wakes a pane on a remote host through the clients of the hosts file, by way of paneWaiters.
-// It also sets the processes the grants broker follows for the grants of each of those hosts (see grantHosts), which
-// startBroker hands the broker.
+// It also sets the processes the grants broker follows for the grants of each of those hosts (see grantHosts), and the
+// clients the broker samples their state through, which startBroker hands the broker.
 func (h *sessionHost) newWakes(
 	st *store.Store,
 	opts options,
@@ -2070,6 +2130,7 @@ func (h *sessionHost) newWakes(
 	logger *slog.Logger,
 ) {
 	h.grantHosts = grantHosts(clients)
+	h.hostClients = clients
 	opts.paneAgents = paneWaiters(clients)
 	h.newCallerEvents(st, opts, logger)
 }

@@ -45,10 +45,10 @@ func gateHolderArgv(stateDir string, child proc.Config, seconds string) []string
 }
 
 // gateScopeArgs returns the arguments that put a gate's holder of testSession in its own user scope named unit, before
-// the holder's argv: scopeArgs's, with the gate's lower CPU weight.
+// the holder's argv: scopeArgs's, with the gate slice in place of the scope's own CPU weight.
 func gateScopeArgs(unit string) []string {
 	return []string{
-		"--user", "--scope", "--collect", "-p", "OOMPolicy=continue", "-p", "CPUWeight=20",
+		"--user", "--scope", "--collect", "-p", "OOMPolicy=continue", "--slice", GateSlice,
 		"--unit", unit,
 	}
 }

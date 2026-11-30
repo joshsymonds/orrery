@@ -1317,19 +1317,21 @@ func (q *Queries) DiscardUnstartedPrompts(ctx context.Context, id string) error 
 
 const endEpicNodeCheck = `-- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
-    ended = ?
+    cpu_usec = ?, peak_bytes = ?, ended = ?
 WHERE id = ? AND state = 'running'
 `
 
 type EndEpicNodeCheckParams struct {
-	Exit     int64
-	TimedOut int64
-	NotRun   string
-	Stdout   string
-	Stderr   string
-	KeyLines string
-	Ended    int64
-	ID       string
+	Exit      int64
+	TimedOut  int64
+	NotRun    string
+	Stdout    string
+	Stderr    string
+	KeyLines  string
+	CpuUsec   sql.NullInt64
+	PeakBytes sql.NullInt64
+	Ended     int64
+	ID        string
 }
 
 func (q *Queries) EndEpicNodeCheck(ctx context.Context, arg EndEpicNodeCheckParams) error {
@@ -1340,6 +1342,8 @@ func (q *Queries) EndEpicNodeCheck(ctx context.Context, arg EndEpicNodeCheckPara
 		arg.Stdout,
 		arg.Stderr,
 		arg.KeyLines,
+		arg.CpuUsec,
+		arg.PeakBytes,
 		arg.Ended,
 		arg.ID,
 	)
@@ -1547,6 +1551,31 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const expectedGateCost = `-- name: ExpectedGateCost :one
+SELECT cpu_usec, peak_bytes FROM gate_costs
+WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+ORDER BY argv = ?2 DESC, ended DESC, id DESC
+LIMIT 1
+`
+
+type ExpectedGateCostParams struct {
+	Project string
+	Argv    string
+	Kind    string
+}
+
+type ExpectedGateCostRow struct {
+	CpuUsec   int64
+	PeakBytes int64
+}
+
+func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
+	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Project, arg.Argv, arg.Kind)
+	var i ExpectedGateCostRow
+	err := row.Scan(&i.CpuUsec, &i.PeakBytes)
+	return i, err
 }
 
 const failIntegrateRound = `-- name: FailIntegrateRound :execrows
@@ -2171,7 +2200,7 @@ func (q *Queries) GetEpicHost(ctx context.Context, id string) (string, error) {
 }
 
 const getEpicNodeCheck = `-- name: GetEpicNodeCheck :one
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step FROM epic_node_checks WHERE id = ?
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes FROM epic_node_checks WHERE id = ?
 `
 
 func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeCheck, error) {
@@ -2198,6 +2227,8 @@ func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeChec
 		&i.KeyLines,
 		&i.OnController,
 		&i.Step,
+		&i.CpuUsec,
+		&i.PeakBytes,
 	)
 	return i, err
 }
@@ -2439,7 +2470,7 @@ func (q *Queries) GetEpicTurnStop(ctx context.Context, arg GetEpicTurnStopParams
 }
 
 const getEvidenceCapture = `-- name: GetEvidenceCapture :one
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started FROM evidence_captures WHERE id = ?
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE id = ?
 `
 
 func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCapture, error) {
@@ -2470,6 +2501,8 @@ func (q *Queries) GetEvidenceCapture(ctx context.Context, id string) (EvidenceCa
 		&i.Created,
 		&i.Ended,
 		&i.Started,
+		&i.CpuUsec,
+		&i.PeakBytes,
 	)
 	return i, err
 }
@@ -5624,6 +5657,33 @@ func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunPa
 	return err
 }
 
+const insertGateCost = `-- name: InsertGateCost :exec
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertGateCostParams struct {
+	Project   string
+	Kind      string
+	Argv      string
+	CpuUsec   int64
+	PeakBytes int64
+	Killed    int64
+	Ended     int64
+}
+
+func (q *Queries) InsertGateCost(ctx context.Context, arg InsertGateCostParams) error {
+	_, err := q.db.ExecContext(ctx, insertGateCost,
+		arg.Project,
+		arg.Kind,
+		arg.Argv,
+		arg.CpuUsec,
+		arg.PeakBytes,
+		arg.Killed,
+		arg.Ended,
+	)
+	return err
+}
+
 const insertGateTriage = `-- name: InsertGateTriage :exec
 INSERT INTO gate_triages (epic, check_id, path, step, verdict, evidence, citation, reason, created)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -7757,7 +7817,7 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 }
 
 const listEndedCapturesOfBrief = `-- name: ListEndedCapturesOfBrief :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started FROM evidence_captures
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures
 WHERE state = 'ended' AND id IN (SELECT b.capture FROM evidence_capture_briefs b WHERE b.run = ?)
 ORDER BY ended, id
 `
@@ -7796,6 +7856,8 @@ func (q *Queries) ListEndedCapturesOfBrief(ctx context.Context, run string) ([]E
 			&i.Created,
 			&i.Ended,
 			&i.Started,
+			&i.CpuUsec,
+			&i.PeakBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -8743,7 +8805,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 }
 
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step FROM epic_node_checks WHERE epic = ? ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
 
 func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNodeCheck, error) {
@@ -8776,6 +8838,8 @@ func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNo
 			&i.KeyLines,
 			&i.OnController,
 			&i.Step,
+			&i.CpuUsec,
+			&i.PeakBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -10999,7 +11063,7 @@ func (q *Queries) ListEvidenceCaptureFiles(ctx context.Context, capture string) 
 }
 
 const listEvidenceCapturesAt = `-- name: ListEvidenceCapturesAt :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE repository = ? AND commit_sha = ? ORDER BY created, id
 `
 
 type ListEvidenceCapturesAtParams struct {
@@ -11041,6 +11105,8 @@ func (q *Queries) ListEvidenceCapturesAt(ctx context.Context, arg ListEvidenceCa
 			&i.Created,
 			&i.Ended,
 			&i.Started,
+			&i.CpuUsec,
+			&i.PeakBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -12115,7 +12181,7 @@ func (q *Queries) ListOpenEpicAmendments(ctx context.Context) ([]EpicAmendment, 
 }
 
 const listOpenEpicNodeChecks = `-- name: ListOpenEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, error) {
@@ -12148,6 +12214,8 @@ func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, 
 			&i.KeyLines,
 			&i.OnController,
 			&i.Step,
+			&i.CpuUsec,
+			&i.PeakBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -13644,7 +13712,7 @@ func (q *Queries) ListRunningEpicTurns(ctx context.Context) ([]EpicTurn, error) 
 }
 
 const listRunningEvidenceCaptures = `-- name: ListRunningEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started FROM evidence_captures WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -13681,6 +13749,8 @@ func (q *Queries) ListRunningEvidenceCaptures(ctx context.Context) ([]EvidenceCa
 			&i.Created,
 			&i.Ended,
 			&i.Started,
+			&i.CpuUsec,
+			&i.PeakBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -14210,7 +14280,7 @@ func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFa
 }
 
 const listStepNodeChecks = `-- name: ListStepNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
 `
 
 func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNodeCheck, error) {
@@ -14243,6 +14313,8 @@ func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNo
 			&i.KeyLines,
 			&i.OnController,
 			&i.Step,
+			&i.CpuUsec,
+			&i.PeakBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -14483,7 +14555,7 @@ func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliver
 }
 
 const listUndeliveredEvidenceCaptures = `-- name: ListUndeliveredEvidenceCaptures :many
-SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
+SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE state = 'ended' AND delivered = 0 ORDER BY ended, id
 `
 
 func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]EvidenceCapture, error) {
@@ -14520,6 +14592,8 @@ func (q *Queries) ListUndeliveredEvidenceCaptures(ctx context.Context) ([]Eviden
 			&i.Created,
 			&i.Ended,
 			&i.Started,
+			&i.CpuUsec,
+			&i.PeakBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -15542,7 +15616,7 @@ func (q *Queries) RecordEpicNodeResult(ctx context.Context, arg RecordEpicNodeRe
 
 const recordEvidenceCaptureEnd = `-- name: RecordEvidenceCaptureEnd :exec
 UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash = ?, log_bytes = ?, stderr_hash = ?,
-    stderr_bytes = ?, state = 'ended', ended = ?
+    stderr_bytes = ?, cpu_usec = ?, peak_bytes = ?, state = 'ended', ended = ?
 WHERE id = ?
 `
 
@@ -15554,6 +15628,8 @@ type RecordEvidenceCaptureEndParams struct {
 	LogBytes    int64
 	StderrHash  string
 	StderrBytes int64
+	CpuUsec     sql.NullInt64
+	PeakBytes   sql.NullInt64
 	Ended       int64
 	ID          string
 }
@@ -15567,6 +15643,8 @@ func (q *Queries) RecordEvidenceCaptureEnd(ctx context.Context, arg RecordEviden
 		arg.LogBytes,
 		arg.StderrHash,
 		arg.StderrBytes,
+		arg.CpuUsec,
+		arg.PeakBytes,
 		arg.Ended,
 		arg.ID,
 	)

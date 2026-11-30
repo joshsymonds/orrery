@@ -166,7 +166,8 @@ internal class DesignCardFacts(
  * is the design and what it holds, read at [now] in unix seconds. [thread] draws a question's thread, [onOpenContract]
  * opens a contract by its id, [card] is what the contracts' rows draw beside it, [door] the conversation that works it,
  * [continuation] the way on once that conversation has ended (null while it runs or when the design is not open), and
- * [onAbout] makes an open finding the composer's About, absent when the conversation cannot take one. [reveal] is an
+ * [onAbout] makes an open finding the composer's About, absent when the conversation cannot take one, and [decide] decides
+ * a finding on the page, absent when the page offers no decision. [reveal] is an
  * anchor of the page to bring into view once drawn, a question's key or a section, and [onRevealed] hears it done. The
  * root node carries [DESIGN_PAGE_TAG].
  */
@@ -182,6 +183,7 @@ internal fun DesignPage(
     door: DesignDoor? = null,
     continuation: DesignContinuation? = null,
     onAbout: ((RowAbout) -> Unit)? = null,
+    decide: FindingDecide? = null,
     reveal: String? = null,
     onRevealed: () -> Unit = {},
 ) {
@@ -235,7 +237,7 @@ internal fun DesignPage(
             }
             DecidedForYou(record, anchors, onOpenContract = onOpenContract, onGo = goTo)
             DesignContracts(record.design, card, now, anchors, onOpenContract)
-            if (stage != null) DesignSteelman(stage, record.log, now, anchors, record.design.id, onAbout)
+            if (stage != null) DesignSteelman(stage, record.log, now, anchors, record.design.id, onAbout, decide)
             DesignApproaches(record.approaches, record.choice, shownStage.steps, anchors)
             if (stage != null) DesignQuestions(stage.questions, anchors, thread)
             if (stage != null) DesignResearch(stage, now, anchors)

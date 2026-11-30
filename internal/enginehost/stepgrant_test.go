@@ -97,6 +97,7 @@ func TestStepsStartNamedGateCarriesItsGrant(t *testing.T) {
 		Needs:     []grants.Need{{Pool: "gpu", Count: 1}},
 		ClientPID: os.Getpid(),
 		Command:   []string{shell, "-c", "exit 0"},
+		Kind:      grants.KindStepGate,
 	}
 	if !reflect.DeepEqual(run.grant, want) {
 		t.Fatalf("run grant = %+v, want %+v", run.grant, want)

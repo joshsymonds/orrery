@@ -1474,7 +1474,7 @@ UPDATE evidence_captures SET grant_id = ?, holder = ?, started = ? WHERE id = ?;
 
 -- name: RecordEvidenceCaptureEnd :exec
 UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash = ?, log_bytes = ?, stderr_hash = ?,
-    stderr_bytes = ?, state = 'ended', ended = ?
+    stderr_bytes = ?, cpu_usec = ?, peak_bytes = ?, state = 'ended', ended = ?
 WHERE id = ?;
 
 -- name: MarkEvidenceCaptureDelivered :exec
@@ -1658,7 +1658,7 @@ UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'r
 
 -- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
-    ended = ?
+    cpu_usec = ?, peak_bytes = ?, ended = ?
 WHERE id = ? AND state = 'running';
 
 -- name: InsertEpicReview :exec
@@ -2744,3 +2744,12 @@ ORDER BY design, epic, contract, question, step;
 -- name: InsertDesignNoticeTold :exec
 INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
+
+-- name: InsertGateCost :exec
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: ExpectedGateCost :one
+SELECT cpu_usec, peak_bytes FROM gate_costs
+WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+ORDER BY argv = ?2 DESC, ended DESC, id DESC
+LIMIT 1;

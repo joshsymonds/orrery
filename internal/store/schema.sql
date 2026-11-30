@@ -334,7 +334,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '');
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '', cpu_usec INTEGER, peak_bytes INTEGER);
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -1064,7 +1064,7 @@ CREATE TABLE evidence_captures (
     delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, started INTEGER NOT NULL DEFAULT 0);
+, started INTEGER NOT NULL DEFAULT 0, cpu_usec INTEGER, peak_bytes INTEGER);
 CREATE INDEX evidence_captures_repository_commit ON evidence_captures (repository, commit_sha);
 CREATE TABLE evidence_capture_files (
     capture TEXT NOT NULL,
@@ -1300,6 +1300,18 @@ CREATE TABLE design_notices_told (
     told INTEGER NOT NULL,
     PRIMARY KEY (design, epic, contract, question, step)
 );
+CREATE TABLE gate_costs (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('capture', 'node check', 'step gate')),
+    argv TEXT NOT NULL,
+    cpu_usec INTEGER NOT NULL,
+    peak_bytes INTEGER NOT NULL,
+    killed INTEGER NOT NULL,
+    ended INTEGER NOT NULL
+);
+CREATE INDEX gate_costs_argv ON gate_costs (project, argv);
+CREATE INDEX gate_costs_kind ON gate_costs (project, kind);
 CREATE TABLE epic_waits (
     epic TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1391,10 +1403,12 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (150,161,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (151,162,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (152,163,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (153,167,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (154,168,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (155,169,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (156,170,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (153,165,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (154,166,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (155,167,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (156,168,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (157,169,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (158,170,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);

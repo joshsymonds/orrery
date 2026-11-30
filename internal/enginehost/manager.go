@@ -21,6 +21,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/telemetry"
@@ -29,8 +30,8 @@ import (
 // ErrNoSession reports an id with no engine row, or a Stop, Answer or Interrupt of a session that is not live.
 var ErrNoSession = errors.New("no such session")
 
-// ErrNotResumable reports a Resume of an engine row that is not interrupted, or whose session has no Claude session to
-// resume. The error's text says which.
+// ErrNotResumable reports a Resume of an engine row that is not interrupted or lost, or whose session has no Claude
+// session to resume. The error's text says which.
 var ErrNotResumable = errors.New("session cannot be resumed")
 
 // ErrBadDir reports a Start whose directory is not an absolute path to an existing directory.
@@ -160,6 +161,10 @@ type Store interface {
 // PutOffs stores the owner's put-off marks, which NotNow and BringBack set and clear, and it refuses both as unavailable
 // when nil. Panes reads the panes' questions and reports a pane seen to the notice router, which NotNow and BringBack of a
 // pane need, so it refuses a pane call as unavailable when nil.
+//
+// LossJudge decides what happens to a session whose process was lost with its host or its holder (see LossJudge). Nil
+// means a loss that needs a judgement tells the owner instead. HostLoad returns the latest load and memory of the host
+// it names, which a LossJudge is shown for a lost session.
 type Config struct {
 	Shell         string
 	Claude        string
@@ -190,6 +195,9 @@ type Config struct {
 	// timer, as time.AfterFunc does. A nil AfterFunc wraps time.AfterFunc. The idle deadline of each session is armed
 	// through it.
 	AfterFunc func(time.Duration, func()) (stop func() bool)
+
+	LossJudge LossJudge
+	HostLoad  func(ctx context.Context, host string) (node.Load, error)
 }
 
 // liveSession is one running session: its directory, its process, the done channel closed when its pump has finished,
@@ -357,6 +365,20 @@ type Manager struct {
 	watching map[string]context.CancelFunc
 	// watchers counts the goroutines that watch hosts. Close waits for each to end once it has cancelled them.
 	watchers sync.WaitGroup
+	// hostPending holds, by session id, the engine rows whose turn their host's absence interrupted, as each row was
+	// before its loss. Each is resumed when its host reads reachable again (see holdHostBack and resumeHostBacks), and
+	// an owner's Say drops it (see Say). It is guarded by mu.
+	hostPending map[string]store.EngineRow
+	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump), and the loss
+	// judgements that do (see judgeAfterPump). Close waits for each.
+	resumes sync.WaitGroup
+	// lostResumed holds, by session id, each engine row the manager resumed after a loss (see settleLost). Its value is
+	// whether the pump has recorded a turn's end for the row since that resume, which the row's next loss is judged by.
+	// It is guarded by mu.
+	lostResumed map[string]bool
+	// lossWaits holds, by session id, the lost rows that wait for their host to have room, as a LossJudge's verdict of
+	// resume_when_room says (see waitForRoom). An owner's Say or Resume ends a wait (see endLossWait). It is guarded by mu.
+	lossWaits map[string]*lossWait
 	// attemptMu guards attempts. attempts holds the keyed calls running now, by key: a Start that names a session id, or
 	// a Say that names a prompt id. A key's attempt is removed when it ends, so a later call with that key checks the
 	// store as an unkeyed call would. An attempt that failed after it stored its record stays, with its error, so a
@@ -367,6 +389,10 @@ type Manager struct {
 
 	// afterFunc arms the idle deadline timer of each session (Config.AfterFunc).
 	afterFunc func(time.Duration, func()) (stop func() bool)
+
+	// lossJudge is Config.LossJudge, and hostLoad is Config.HostLoad (see settleLost and readLoad).
+	lossJudge LossJudge
+	hostLoad  func(ctx context.Context, host string) (node.Load, error)
 }
 
 // NewManager returns a Manager for cfg.
@@ -392,6 +418,8 @@ func NewManager(cfg Config) *Manager {
 		writer:        cfg.Writer,
 		now:           cfg.Now,
 		afterFunc:     cfg.AfterFunc,
+		lossJudge:     cfg.LossJudge,
+		hostLoad:      cfg.HostLoad,
 		notifier:      cfg.Notifier,
 		store:         cfg.Store,
 		logger:        cfg.Logger,
@@ -406,6 +434,9 @@ func NewManager(cfg Config) *Manager {
 		kept:          map[string]*liveSession{},
 		unlisted:      map[string]bool{},
 		quiet:         map[string]struct{}{},
+		hostPending:   map[string]store.EngineRow{},
+		lostResumed:   map[string]bool{},
+		lossWaits:     map[string]*lossWait{},
 		attempts:      map[attemptKey]*attempt{},
 		idleDue:       make(chan struct{}),
 		idleQuit:      make(chan struct{}),
@@ -748,8 +779,14 @@ type SayRequest struct {
 // state; the same write stores that prompt's failure marker, so a Say with that prompt id returns the stored reason and
 // does nothing else, even after a restart. It returns ErrEmptyPrompt for empty text, an error wrapping ErrNoSession when no
 // engine row has the id, and the errors of resumeSession when a live session cannot be started.
+//
+// The owner's Say drops the session from the rows that resume once their host reads reachable again (see holdHostBack),
+// and ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is then refused, so
+// the owner's call is the one that acts on the row.
 func (m *Manager) Say(ctx context.Context, req SayRequest) error {
 	defer m.calls.enter()()
+	m.dropHostPending(req.ID)
+	m.endLossWait(req.ID)
 	if err := m.sayPrompt(ctx, req); err != nil {
 		return err
 	}
@@ -926,19 +963,20 @@ func (m *Manager) declineLocked(ctx context.Context, live *liveSession) error {
 	return nil
 }
 
-// Resume sends resumePrompt to the session id as its next prompt, through Say, so that its interrupted turn continues
-// on its Claude session. It returns an error wrapping ErrNoSession when no engine row has id, and an error wrapping
-// ErrNotResumable, saying which condition failed, when the row is not interrupted or has no Claude session. A refused
-// Resume sends nothing.
+// Resume sends resumePrompt to the session id as its next prompt, through Say, so that its interrupted or lost turn
+// continues on its Claude session. It returns an error wrapping ErrNoSession when no engine row has id, and an error
+// wrapping ErrNotResumable, saying which condition failed, when the row is neither interrupted nor lost, or has no
+// Claude session. A refused Resume sends nothing.
 func (m *Manager) Resume(ctx context.Context, id string) error {
 	defer m.calls.enter()()
 	row, err := m.engineRow(ctx, id)
 	if err != nil {
 		return fmt.Errorf("resume session %s: %w", id, err)
 	}
-	if row.State != stateInterrupted {
+	if row.State != stateInterrupted && row.State != stateLost {
 		return fmt.Errorf(
-			"resume session %s: %w: its state is %s, not %s", id, ErrNotResumable, row.State, stateInterrupted,
+			"resume session %s: %w: its state is %s, not %s or %s", id, ErrNotResumable, row.State, stateInterrupted,
+			stateLost,
 		)
 	}
 	if row.ClaudeSession == "" {
@@ -2009,6 +2047,8 @@ func (m *Manager) Close() {
 	m.pumps.Wait()
 	// Each host watcher ends at once, since Close cancelled it (see watchHost), and none starts after the close.
 	m.watchers.Wait()
+	// Each resume that waits for a pump ends with the pump, or with the close (see resumeAfterPump).
+	m.resumes.Wait()
 	// A session retired before the close, or released or idle-stopped (see beginStopLocked), is still being stopped, and its
 	// holder's directory is removed only once that stop returns. Close waits for those stops too, so no stop of this
 	// manager still touches a holder directory once Close returns.
@@ -2448,10 +2488,13 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 // eventOps returns the store ops that record event, as rec gives them. A turn's end that another turn follows leaves
 // the session working (see recorder.followedTurnEnd), and so does one a task that runs a model holds (see
 // recorder.heldTurnEnd);
-// one the owner's interrupt caused is recorded as such.
-func eventOps(rec *recorder, event session.Event, note noted) []store.EngineOp {
+// one the owner's interrupt caused is recorded as such. An exit that is a loss records the loss's state instead (see
+// lostExit).
+func eventOps(rec *recorder, event session.Event, note noted, lost *lostExit) []store.EngineOp {
 	ended, ok := event.(session.TurnEnded)
 	switch {
+	case lost != nil:
+		return rec.exitedOps(lost.changes())
 	case !ok:
 		return rec.ops(event)
 	case note.followed:
@@ -2464,7 +2507,8 @@ func eventOps(rec *recorder, event session.Event, note noted) []store.EngineOp {
 }
 
 // recordedEvent is an event of a line the pump has recorded, with what its owner notice and observer call need: the
-// reply as of that event, and the interrupted, handed, followed, held, opened and idle results of noteEvent for it.
+// reply as of that event, the interrupted, handed, followed, held, opened and idle results of noteEvent for it, and for
+// an exit with no exit record, the lostExit it was recorded as.
 type recordedEvent struct {
 	event       session.Event
 	reply       string
@@ -2474,6 +2518,7 @@ type recordedEvent struct {
 	held        bool
 	opened      bool
 	idle        bool
+	lost        *lostExit
 }
 
 // recordLine records one line of the running session in one write: the ops of all its events, then the line's consumed
@@ -2515,16 +2560,30 @@ func (m *Manager) lineOps(
 		if !note.record {
 			continue
 		}
+		if _, ended := event.(session.TurnEnded); ended {
+			// Marked before the turn's end is written, so the mark is in place once the store holds the end.
+			m.noteTurnEnded(live.id)
+		}
+		var lost *lostExit
+		if exit, ok := event.(session.Exited); ok && noExitRecord(exit) {
+			// The row is read before the exit is written, so the loss is classified from the row as the exit found it.
+			row, err := m.engineRow(ctx, live.id)
+			if err != nil {
+				m.logger.WarnContext(ctx, "read session before its exit", "session", live.id, "err", err)
+				continue
+			}
+			lost = &lostExit{row: row, class: m.classifyLoss(row, exit), ended: endedOf(exit)}
+		}
 		if note.opened {
 			ops = append(ops, rec.turnOpened()...)
 		}
-		ops = append(ops, eventOps(rec, event, note)...)
+		ops = append(ops, eventOps(rec, event, note, lost)...)
 		if text, ok := mainText(event); ok {
 			reply = text
 		}
 		recorded = append(recorded, recordedEvent{
 			event: event, reply: reply, interrupted: note.interrupted, handed: note.handed, followed: note.followed,
-			held: note.held, opened: note.opened, idle: note.idle,
+			held: note.held, opened: note.opened, idle: note.idle, lost: lost,
 		})
 		if _, ended := event.(session.TurnEnded); ended {
 			reply = ""
@@ -2571,9 +2630,9 @@ func (m *Manager) tellRecorded(ctx context.Context, live *liveSession, recorded 
 			m.changed(ctx, live.id)
 		}
 		if written && !rec.followed && !rec.held {
-			m.tellOwner(ctx, live, rec.event, rec.reply, rec.interrupted)
+			m.tellOwner(ctx, live, rec)
 		}
-		observe(live, rec.event, rec.handed)
+		observe(live, rec.event, rec.handed, rec.lost)
 	}
 }
 
@@ -2602,11 +2661,11 @@ func (m *Manager) answerStepRequest(ctx context.Context, live *liveSession, requ
 const structuredOutputTool = "StructuredOutput"
 
 // observe gives the observer of the step live the event the pump has just recorded: the event itself, then the turn end
-// of a hand-off, or an exit with its failure reason, or stepExitedReason for a clean exit, since a step ends either way.
-// A step whose init event does not run its agent ends with an exit reason naming the agent, and its observer stops it.
-// A step with a schema whose init event lists no StructuredOutput tool ends the same way, before any turn end, since
-// its agent cannot return the schema's value. A session without an observer gets nothing.
-func observe(live *liveSession, event session.Event, handed bool) {
+// of a hand-off, or an exit with its loss or failure reason (see exitReason), since a step ends either way. A step
+// whose init event does not run its agent ends with an exit reason naming the agent, and its observer stops it. A step
+// with a schema whose init event lists no StructuredOutput tool ends the same way, before any turn end, since its agent
+// cannot return the schema's value. A session without an observer gets nothing.
+func observe(live *liveSession, event session.Event, handed bool, lost *lostExit) {
 	if live.observer == nil {
 		return
 	}
@@ -2626,12 +2685,20 @@ func observe(live *liveSession, event session.Event, handed bool) {
 			live.observer.Return(ev)
 		}
 	case session.Exited:
-		reason, failed := exitFailure(ev)
-		if !failed {
-			reason = stepExitedReason
-		}
-		live.observer.Exited(reason)
+		live.observer.Exited(exitReason(ev, lost))
 	}
+}
+
+// exitReason is the reason a step's observer gets for the exit ev: the reason of its loss when the exit was one (see
+// lostExit), the reason of a failed exit, and stepExitedReason for a clean one.
+func exitReason(ev session.Exited, lost *lostExit) string {
+	if lost != nil {
+		return lost.class.reason
+	}
+	if reason, failed := exitFailure(ev); failed {
+		return reason
+	}
+	return stepExitedReason
 }
 
 // stepExitedReason is the reason a step's observer gets when the step's process exits cleanly on its own.
@@ -2873,21 +2940,23 @@ func (m *Manager) notifyNotice(ctx context.Context, n Notice) {
 	m.notifier.Notify(ctx, n)
 }
 
-// tellOwner tells the owner of recorded event of live: a notice when the event calls for one, and otherwise that the
-// session changed when the event ends its pending notice. A step tells the owner nothing. A notice of an open request
-// carries the request's options and id.
-func (m *Manager) tellOwner(
-	ctx context.Context, live *liveSession, event session.Event, reply string, interrupted bool,
-) {
+// tellOwner tells the owner of recorded event rec of live: a notice when the event calls for one, and otherwise that
+// the session changed when the event ends its pending notice. A loss tells the owner its state and reason (see
+// settleLoss). A step tells the owner nothing. A notice of an open request carries the request's options and id.
+func (m *Manager) tellOwner(ctx context.Context, live *liveSession, rec recordedEvent) {
 	if live.step {
 		return
 	}
-	if state, body, notify := eventNotice(event, reply, interrupted); notify {
-		options, request := requestChoices(event)
+	if rec.lost != nil {
+		m.settleLoss(ctx, live, *rec.lost)
+		return
+	}
+	if state, body, notify := eventNotice(rec.event, rec.reply, rec.interrupted); notify {
+		options, request := requestChoices(rec.event)
 		m.notifyNotice(ctx, Notice{
 			Session: live.id, Dir: live.dir, State: state, Body: body, Options: options, Request: request,
 		})
-	} else if endsNotice(event) {
+	} else if endsNotice(rec.event) {
 		m.changed(ctx, live.id)
 	}
 }
@@ -2926,13 +2995,34 @@ func (m *Manager) wakeIfNoneOpen(live *liveSession, hadOpen bool) {
 	}
 }
 
+// noExitRecord reports whether ev ended with no exit record (see holder.ErrNoExitRecord). Such an exit is a loss, not a
+// failure: the holder wrote no record of how its child ended.
+func noExitRecord(ev session.Exited) bool {
+	return errors.Is(ev.ExitErr, holder.ErrNoExitRecord)
+}
+
+// classifyLoss returns how the exit ev of a session whose row was row before the exit is recorded. The session is
+// interrupted when its host went away with the record, which the error reports as HostGone, or when the row's host
+// reads unreachable now. Otherwise the host answered and the holder left no record, so the session is lost.
+func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass {
+	var noRecord *holder.NoExitRecordError
+	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord != nil && noRecord.HostGone
+	if hostGone || !m.rowReachable(row) {
+		return lossClass{state: stateInterrupted, reason: hostAbsenceReason(row.Host)}
+	}
+	return lossClass{state: stateLost, reason: fmt.Sprintf("its holder ended with no exit record on %s", row.Host)}
+}
+
 // endsNotice reports whether a recorded event records a session working or stopped, which ends its pending notice as
-// a pane's transition does. A failed exit records failed, which notifies instead.
+// a pane's transition does. A failed exit records failed, which notifies instead, and a loss notifies its own state.
 func endsNotice(event session.Event) bool {
 	switch ev := event.(type) {
 	case session.RequestCancelled:
 		return true
 	case session.Exited:
+		if noExitRecord(ev) {
+			return false
+		}
 		_, failed := exitFailure(ev)
 		return !failed
 	}

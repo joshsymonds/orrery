@@ -19,6 +19,7 @@ import (
 const (
 	stateFailed      = "failed"
 	stateInterrupted = "interrupted"
+	stateLost        = "lost"
 )
 
 // labelPromptRunes is the most runes of a session's first prompt its label keeps.
@@ -162,14 +163,14 @@ func promptWords(prompt string) string {
 	return strings.Join(strings.Fields(prompt), " ")
 }
 
-// headlessSummary is the question while the session waits on one, else the reason of a failed or interrupted
+// headlessSummary is the question while the session waits on one, else the reason of a failed, interrupted or lost
 // session, else its newest reply. It is cut to summaryRunes runes.
 func headlessSummary(row store.HeadlessRow) string {
 	summary := row.Reply
 	switch {
 	case row.State == string(protocol.StateWaiting) && row.Question != "":
 		summary = row.Question
-	case (row.State == stateFailed || row.State == stateInterrupted) && row.Reason != "":
+	case (row.State == stateFailed || row.State == stateInterrupted || row.State == stateLost) && row.Reason != "":
 		summary = row.Reason
 	}
 	return cutRunes(summary, summaryRunes)

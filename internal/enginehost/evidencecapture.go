@@ -39,6 +39,7 @@ type evidenceCapture struct {
 	gateStateDir string
 	gateScope    string
 	blobs        evidenceBlobs
+	ledger       GateCostLedger
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
@@ -218,8 +219,9 @@ func (c evidenceCapture) captureGrantRequest(
 	ctx context.Context, worktree, id string, item evidence.Item,
 ) (grants.Request, error) {
 	needs := []grants.Need{{Pool: gates.DefaultPool, Count: 1}}
-	return stepGrant(
-		ctx, c.hostName, c.hostOf(), worktree, "evidence-"+id, item.Capture, needs, stepGetenv(c.environ),
+	return gateGrant(
+		ctx, grants.KindCapture, c.hostName, c.hostOf(), worktree, "evidence-"+id, item.Capture, needs,
+		stepGetenv(c.environ),
 	)
 }
 
@@ -241,6 +243,7 @@ func (c evidenceCapture) captureGate(
 		Scope:    c.gateScope,
 		Started:  started,
 		Tail:     c.tail(),
+		Ledger:   gateLedger{ledger: c.ledger, logger: c.logger},
 	}
 }
 
@@ -265,6 +268,7 @@ func (c evidenceCapture) end(
 		holder = result.Holder
 		capture.Exit = result.Exit
 		capture.TimedOut = result.TimedOut
+		capture.Cost = result.Cost
 		switch {
 		case result.TimedOut:
 			capture.NotCaptured = evidenceCaptureKilled

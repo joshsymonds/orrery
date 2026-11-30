@@ -27,7 +27,9 @@ const (
 var (
 	// ErrTransportClosed marks an intentionally closed transport.
 	ErrTransportClosed = errors.New("transport: closed")
-	errUnexpectedEOF   = errors.New("transport: unexpected EOF")
+	// ErrStdoutEnded marks a stdout that ended at a line boundary, with no line cut short. It is the read error of a
+	// process that closed its output between two lines.
+	ErrStdoutEnded = errors.New("transport: stdout ended")
 )
 
 // TransportError reports the operation and line where transport processing failed.
@@ -378,7 +380,7 @@ func (transport *Transport) readLoop() {
 		if err != nil {
 			lineNumber++
 			if errors.Is(err, io.EOF) {
-				err = errUnexpectedEOF
+				err = ErrStdoutEnded
 			}
 			transport.finish(&TransportError{Operation: "read", Line: lineNumber, Err: err})
 			return

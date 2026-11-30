@@ -144,6 +144,7 @@ class PushNotifier(private val context: Context) {
             "waiting" -> askNotice(event)
             "failed" -> PushNotice("$dir · failed", text, CHANNEL_ID)
             "interrupted" -> PushNotice("$dir · cut off", text, CHANNEL_ID)
+            "lost" -> PushNotice("$dir · lost its process", text, CHANNEL_ID)
             "done" -> PushNotice("$dir · done", text, SILENT_CHANNEL_ID)
             else -> PushNotice("$dir · ${event.state}", text, SILENT_CHANNEL_ID)
         }
