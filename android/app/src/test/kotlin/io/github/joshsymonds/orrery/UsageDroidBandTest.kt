@@ -114,7 +114,10 @@ class UsageDroidBandTest {
         .setQuestionHash("")
         .build()
 
-    /** Four invented accounts: max-1 is used by two contexts, pro-1 is read long ago, max-2 is unused, max-3 is limited. */
+    /**
+     * Four invented accounts: max-1 is read a minute ago, pro-1 two hours ago, max-2 has only a 7d window and max-3 is
+     * limited.
+     */
     private fun accountsProto(): AccountsListResponse = AccountsListResponse.newBuilder()
         .addAccounts(account("example-account-1", "max-1", "Claude Max", "3f9a1c0d7e55"))
         .addAccounts(account("example-account-2", "pro-1", "Claude Pro", "e81f05aa9c10"))
@@ -130,7 +133,7 @@ class UsageDroidBandTest {
         .setFingerprint(fingerprint)
         .build()
 
-    /** Two contexts send max-1's token, and one uses the session's own login. */
+    /** Three invented contexts, each with its default seat. */
     private fun routesProto(): RoutesGetResponse = RoutesGetResponse.newBuilder()
         .setRegistry(
             RouteRegistry.newBuilder()
@@ -138,9 +141,9 @@ class UsageDroidBandTest {
                 .addSeats(seat("anthropic", "forward"))
                 .addSeats(seat("relay", "inject"))
                 .addSeats(seat("work-bedrock", "sigv4"))
-                .addContexts(routeContext("personal", "anthropic", "example-account-1"))
-                .addContexts(routeContext("tiltyard", "relay", "example-account-1"))
-                .addContexts(routeContext("work", "work-bedrock", "")),
+                .addContexts(routeContext("personal", "anthropic"))
+                .addContexts(routeContext("tiltyard", "relay"))
+                .addContexts(routeContext("work", "work-bedrock")),
         )
         .build()
 
@@ -149,10 +152,9 @@ class UsageDroidBandTest {
         .setAuthMode(authMode)
         .build()
 
-    private fun routeContext(id: String, defaultSeat: String, account: String): RouteContext = RouteContext.newBuilder()
+    private fun routeContext(id: String, defaultSeat: String): RouteContext = RouteContext.newBuilder()
         .setId(id)
         .setDefaultSeat(defaultSeat)
-        .setAccount(account)
         .build()
 
     /**
@@ -281,7 +283,6 @@ class UsageDroidBandTest {
         assertEquals(1, countOf(inRow("max-1", "54%")))
         assertEquals(1, countOf(inRow("max-1", "31%")))
         assertEquals(1, countOf(inRow("max-1", "3d")))
-        assertEquals(1, countOf(hasContentDescription("in use") and hasAnyAncestor(hasTestTag(usageRowTag("max-1")))))
 
         assertEquals(1, countOf(inRow("pro-1", "3%")))
         assertEquals(1, countOf(inRow("pro-1", "18%")))
@@ -349,7 +350,7 @@ class UsageDroidBandTest {
             assertTrue("$account's windows run left to right", windows[0].left < windows[1].left && windows[1].left < windows[2].left)
         }
 
-        awaitNode(inCard("max-1", "used by personal, tiltyard · read 1m ago"))
+        awaitNode(inCard("max-1", "Claude Max · read 1m ago"))
         awaitNode(inCard("max-2", "Claude Max · read 12m ago"))
         awaitNode(inCard("pro-1", "Claude Pro · read 2h ago"))
         awaitNode(inCard("max-3", "limited until ${clockText(NOW + 3_600)} · read 4m ago"))
@@ -375,6 +376,6 @@ class UsageDroidBandTest {
         composeRule.onNodeWithTag(USAGE_SHEET_ACCOUNTS_TAG).performClick()
 
         composeRule.awaitNone(hasTestTag(USAGE_BAND_TAG))
-        composeRule.awaitExactlyOne(hasText("Claude Max · #3f9a1c · personal, tiltyard"))
+        composeRule.awaitExactlyOne(hasText("Claude Max · #3f9a1c"))
     }
 }
