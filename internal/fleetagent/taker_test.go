@@ -110,9 +110,10 @@ func updateWork() *fleetv1.Work {
 	}}}
 }
 
-// notYetResult is the failed Result that the host answers updateWork with, while an UpdateOrrery is not carried out.
-func notYetResult() *fleetv1.Result {
-	return &fleetv1.Result{Id: updateID, Detail: "update_orrery is not carried out yet", Build: testBuild}
+// targetResult is the ok Result that the host answers updateWork with, since the host runs the target build and so runs
+// no install.
+func targetResult() *fleetv1.Result {
+	return &fleetv1.Result{Id: updateID, Ok: true, Build: testBuild}
 }
 
 // takeWorks runs Take over stateDir against a fake controller that delivers works on one held stream. It returns the
@@ -158,7 +159,7 @@ func TestHostTakesRunsEachItemOnce(t *testing.T) {
 	stateDir := t.TempDir()
 	results, logs := takeWorks(t, stateDir, 2, updateWork(), updateWork())
 	for i, got := range results {
-		if !proto.Equal(got, notYetResult()) {
+		if !proto.Equal(got, targetResult()) {
 			t.Errorf("report %d = %v, want the Result of work %s", i, got, updateID)
 		}
 	}
@@ -173,7 +174,7 @@ func TestHostTakesRunsEachItemOnce(t *testing.T) {
 	if err := proto.Unmarshal(data, stored); err != nil {
 		t.Fatalf("decode the done file of work %s: %v", updateID, err)
 	}
-	if !proto.Equal(stored, notYetResult()) {
+	if !proto.Equal(stored, targetResult()) {
 		t.Errorf("done file = %v, want the Result of work %s", stored, updateID)
 	}
 }
@@ -185,7 +186,7 @@ func TestHostTakesAnswersAgainAfterRestart(t *testing.T) {
 	stateDir := t.TempDir()
 	first, firstLogs := takeWorks(t, stateDir, 1, updateWork())
 	second, secondLogs := takeWorks(t, stateDir, 1, updateWork())
-	if !proto.Equal(first[0], notYetResult()) {
+	if !proto.Equal(first[0], targetResult()) {
 		t.Fatalf("first answer = %v, want the Result of work %s", first[0], updateID)
 	}
 	if !proto.Equal(second[0], first[0]) {
@@ -239,7 +240,7 @@ func TestHostTakesReopensAfterABreak(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	if !proto.Equal(got, notYetResult()) {
+	if !proto.Equal(got, targetResult()) {
 		t.Errorf("report after the reconnect = %v, want the Result of work %s", got, updateID)
 	}
 }
