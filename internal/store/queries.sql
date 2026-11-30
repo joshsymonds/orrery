@@ -181,6 +181,24 @@ WHERE known.dir <> ''
 GROUP BY known.dir
 ORDER BY MAX(known.at) DESC, known.dir;
 
+-- name: ListClaudeSessionDirectories :many
+SELECT sessions.claude_session, CAST(COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') AS TEXT) AS dir
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session <> ''
+  AND COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') <> ''
+ORDER BY sessions.id;
+
+-- name: GetClaudeSessionDirectory :one
+SELECT CAST(COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') AS TEXT) AS dir
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session = ?
+  AND COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') <> ''
+ORDER BY sessions.id
+LIMIT 1;
+
+-- name: ListStepWorkspaces :many
+SELECT worktree, workspace FROM steps WHERE worktree <> '' ORDER BY id;
+
 -- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,

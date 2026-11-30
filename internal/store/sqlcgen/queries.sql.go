@@ -1613,6 +1613,22 @@ func (q *Queries) GetActionAmendment(ctx context.Context, arg GetActionAmendment
 	return i, err
 }
 
+const getClaudeSessionDirectory = `-- name: GetClaudeSessionDirectory :one
+SELECT CAST(COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') AS TEXT) AS dir
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session = ?
+  AND COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') <> ''
+ORDER BY sessions.id
+LIMIT 1
+`
+
+func (q *Queries) GetClaudeSessionDirectory(ctx context.Context, claudeSession string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getClaudeSessionDirectory, claudeSession)
+	var dir string
+	err := row.Scan(&dir)
+	return dir, err
+}
+
 const getClosureEngineSession = `-- name: GetClosureEngineSession :one
 SELECT state, changed FROM sessions WHERE id = ? AND kind = 'engine'
 `
@@ -6600,6 +6616,42 @@ func (q *Queries) ListCallerSteps(ctx context.Context) ([]ListCallerStepsRow, er
 			&i.CallerPane,
 			&i.CallerState,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClaudeSessionDirectories = `-- name: ListClaudeSessionDirectories :many
+SELECT sessions.claude_session, CAST(COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') AS TEXT) AS dir
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session <> ''
+  AND COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') <> ''
+ORDER BY sessions.id
+`
+
+type ListClaudeSessionDirectoriesRow struct {
+	ClaudeSession string
+	Dir           string
+}
+
+func (q *Queries) ListClaudeSessionDirectories(ctx context.Context) ([]ListClaudeSessionDirectoriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listClaudeSessionDirectories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListClaudeSessionDirectoriesRow
+	for rows.Next() {
+		var i ListClaudeSessionDirectoriesRow
+		if err := rows.Scan(&i.ClaudeSession, &i.Dir); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -13736,6 +13788,38 @@ func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFa
 			&i.LinesAdded,
 			&i.LinesRemoved,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStepWorkspaces = `-- name: ListStepWorkspaces :many
+SELECT worktree, workspace FROM steps WHERE worktree <> '' ORDER BY id
+`
+
+type ListStepWorkspacesRow struct {
+	Worktree  string
+	Workspace string
+}
+
+func (q *Queries) ListStepWorkspaces(ctx context.Context) ([]ListStepWorkspacesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStepWorkspaces)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStepWorkspacesRow
+	for rows.Next() {
+		var i ListStepWorkspacesRow
+		if err := rows.Scan(&i.Worktree, &i.Workspace); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
