@@ -364,6 +364,23 @@ func wantStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 			Evidence: item.GetEvidence(), Change: item.GetChange(), Disposition: item.GetDisposition(),
 			Reason: item.GetReason(), Boundary: item.GetBoundary(), Maker: wantRecordMaker(item.GetMaker()),
 			ClosureWord: item.GetClosureWord(), ClosureNote: item.GetClosureNote(),
+			Affects: wantRowRefs(item.GetAffects()), Question: item.GetQuestion(),
+			Dispositions: wantDispositions(item.GetDispositions()), Revised: item.GetRevised(),
+			Disposed: item.GetDisposed(),
+		})
+	}
+	return want
+}
+
+// wantDispositions converts dispositions, the dispositions a ledger item was given oldest first, to the
+// DesignDisposition messages Get answers, in order.
+func wantDispositions(dispositions []*enginev1.StageDisposition) []*orreryv1.DesignDisposition {
+	want := make([]*orreryv1.DesignDisposition, 0, len(dispositions))
+	for _, disposition := range dispositions {
+		want = append(want, &orreryv1.DesignDisposition{
+			Disposition: disposition.GetDisposition(), Reason: disposition.GetReason(),
+			Boundary: disposition.GetBoundary(), Revised: disposition.GetRevised(),
+			Maker: wantRecordMaker(disposition.GetMaker()), Time: disposition.GetAt(),
 		})
 	}
 	return want

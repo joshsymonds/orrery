@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -34,15 +35,30 @@ func afterClosureDispositions() []string {
 }
 
 // ledgerItem is one item of a design's ledger. Its disposition is open until a disposition is stored for it, and the
-// Reason, Boundary and Maker are those of the newest stored disposition. Impact holds a discovery finding's impact or a
-// closure concern's text. ClosureWord and ClosureNote are closure's word and note on the item, empty when closure gave
-// none.
+// Reason, Boundary, Maker, Revised and Disposed are those of the newest stored disposition: its revision note and its
+// time. Impact holds a discovery finding's impact or a closure concern's text, and Evidence and Change its evidence and
+// the smallest change it proposes. Affects are the contract rows the item concerns, and Question is the seq of the
+// newest question raised for the item, 0 for none. Dispositions holds every stored disposition of the item, oldest
+// first. ClosureWord and ClosureNote are closure's word and note on the item, empty when closure gave none.
 type ledgerItem struct {
 	ID, Contract, Origin          string
 	Impact, Evidence, Change      string
+	Affects                       []SteelmanRowRef
+	Question                      int64
 	Disposition, Reason, Boundary string
 	Maker                         store.StageMaker
+	Revised                       string
+	Disposed                      time.Time
+	Dispositions                  []store.DesignDisposition
 	ClosureWord, ClosureNote      string
+}
+
+// takeDisposition makes row the item's newest disposition: its disposition, reason, boundary, maker, revision note and
+// time become the item's, and row is added after the dispositions the item already has.
+func (item *ledgerItem) takeDisposition(row store.DesignDisposition) {
+	item.Disposition, item.Reason, item.Boundary, item.Maker = row.Disposition, row.Reason, row.Boundary, row.Maker
+	item.Revised, item.Disposed = row.Revised, row.At
+	item.Dispositions = append(item.Dispositions, row)
 }
 
 // Dispose stores a disposition of a ledger item of a design, with the maker it came from, and returns the item with
@@ -99,7 +115,7 @@ func (s *Service) Dispose(
 	if err != nil {
 		return nil, err
 	}
-	item.Disposition, item.Reason, item.Boundary, item.Maker = disposition, reason, boundary, maker
+	item.takeDisposition(stored)
 	return connect.NewResponse(&v1.DisposeResponse{Item: stageLedgerItemOf(item)}), nil
 }
 
@@ -153,8 +169,10 @@ func (s *Service) ledgerOf(ctx context.Context, design string) ([]ledgerItem, bo
 // the findings of the counted discovery return, oldest first, then the concerns of the counted closure return, each
 // with origin closure. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, and the
 // first such pass of each kind is the one counted, since the budget admits one. The ledger is frozen once a closure
-// step exists or a closure skip is recorded. Each item's disposition is the newest stored disposition of its id, and
-// open when none is stored; closure's ledger entry with the item's id gives its closure word and note.
+// step exists or a closure skip is recorded. Each item's dispositions are the stored dispositions of its id, oldest
+// first, and its disposition is the newest of them, open when none is stored. Each item's question is the newest
+// question raised for its id, 0 when none is, and closure's ledger entry with the item's id gives its closure word and
+// note.
 func (s *Service) readLedger(
 	ctx context.Context, design string, steps []store.DesignStep,
 ) ([]ledgerItem, bool, error) {
@@ -182,12 +200,13 @@ func (s *Service) readLedger(
 	for _, finding := range discovery.Findings {
 		items = append(items, ledgerItem{
 			ID: finding.ID, Contract: finding.Contract, Origin: originDiscovery, Impact: finding.Impact,
-			Evidence: finding.Evidence, Change: finding.Change,
+			Evidence: finding.Evidence, Change: finding.Change, Affects: finding.Affects,
 		})
 	}
 	for _, concern := range closure.Concerns {
 		items = append(items, ledgerItem{
 			ID: concern.ID, Contract: concern.Contract, Origin: originClosure, Impact: concern.Text,
+			Evidence: concern.Evidence, Change: concern.Change, Affects: concern.Affects,
 		})
 	}
 	words := make(map[string]SteelmanLedgerItem, len(closure.Ledger))
@@ -198,21 +217,43 @@ func (s *Service) readLedger(
 	if err != nil {
 		return nil, false, fmt.Errorf("list dispositions of design %s: %w", design, err)
 	}
-	newest := make(map[string]store.DesignDisposition, len(dispositions))
-	for _, row := range dispositions {
-		newest[row.Item] = row
+	questions, err := s.cfg.Store.DesignQuestions(ctx, design)
+	if err != nil {
+		return nil, false, fmt.Errorf("list questions of design %s: %w", design, err)
 	}
+	dispositionsOf, asked := dispositionsByItem(dispositions), newestQuestionsOf(questions)
 	for i := range items {
 		items[i].Disposition = store.DispositionOpen
 		if entry, ok := words[items[i].ID]; ok {
 			items[i].ClosureWord, items[i].ClosureNote = entry.Word, entry.Note
 		}
-		if row, ok := newest[items[i].ID]; ok {
-			items[i].Disposition, items[i].Reason = row.Disposition, row.Reason
-			items[i].Boundary, items[i].Maker = row.Boundary, row.Maker
+		items[i].Question = asked[items[i].ID]
+		for _, row := range dispositionsOf[items[i].ID] {
+			items[i].takeDisposition(row)
 		}
 	}
 	return items, frozen, nil
+}
+
+// dispositionsByItem returns the dispositions of each item id, in the order given, which is oldest first.
+func dispositionsByItem(dispositions []store.DesignDisposition) map[string][]store.DesignDisposition {
+	byItem := make(map[string][]store.DesignDisposition, len(dispositions))
+	for _, row := range dispositions {
+		byItem[row.Item] = append(byItem[row.Item], row)
+	}
+	return byItem
+}
+
+// newestQuestionsOf returns the seq of the newest question raised for each finding id, the questions being those of a
+// design. A question raised for no finding names none.
+func newestQuestionsOf(questions []store.DesignQuestion) map[string]int64 {
+	newest := make(map[string]int64, len(questions))
+	for _, question := range questions {
+		if question.Finding != "" && question.Seq > newest[question.Finding] {
+			newest[question.Finding] = question.Seq
+		}
+	}
+	return newest
 }
 
 // countedSteelman returns the decoded return of the first step of kind among steps that counts: its step ended with a
@@ -252,18 +293,42 @@ func findLedgerItem(ledger []ledgerItem, id string) (ledgerItem, bool) {
 	return ledgerItem{}, false
 }
 
-// stageLedgerItemOf returns the StageLedgerItem of item. Its maker is set once a disposition is stored for it.
+// stageLedgerItemOf returns the StageLedgerItem of item: its contract rows, its question, every disposition it was
+// given oldest first, and the newest disposition's revision note and time. Its maker is set once a disposition is
+// stored for it, and its disposed time is zero while it is open.
 func stageLedgerItemOf(item ledgerItem) *v1.StageLedgerItem {
 	message := &v1.StageLedgerItem{
 		Id: item.ID, Contract: item.Contract, Origin: item.Origin, Impact: item.Impact, Evidence: item.Evidence,
 		Change: item.Change, Disposition: item.Disposition, Reason: item.Reason, Boundary: item.Boundary,
-		ClosureWord: item.ClosureWord, ClosureNote: item.ClosureNote,
+		Maker: stageMakerOf(item.Maker), ClosureWord: item.ClosureWord, ClosureNote: item.ClosureNote,
+		Affects: steelmanRowRefsOf(item.Affects), Question: item.Question,
+		Dispositions: stageDispositionsOf(item.Dispositions), Revised: item.Revised,
 	}
-	if item.Maker.Kind != "" {
-		message.Maker = &v1.StageMaker{
-			Kind: item.Maker.Kind, Quote: item.Maker.Quote, Reason: item.Maker.Reason,
-			Delegation: item.Maker.Delegation,
-		}
+	if !item.Disposed.IsZero() {
+		message.Disposed = item.Disposed.Unix()
 	}
 	return message
+}
+
+// stageDispositionsOf returns the StageDisposition of each disposition, in the order given, or none for no
+// dispositions.
+func stageDispositionsOf(dispositions []store.DesignDisposition) []*v1.StageDisposition {
+	messages := make([]*v1.StageDisposition, 0, len(dispositions))
+	for _, row := range dispositions {
+		messages = append(messages, &v1.StageDisposition{
+			Disposition: row.Disposition, Reason: row.Reason, Boundary: row.Boundary, Revised: row.Revised,
+			Maker: stageMakerOf(row.Maker), At: row.At.Unix(),
+		})
+	}
+	return messages
+}
+
+// stageMakerOf returns the StageMaker of maker, or nil for the zero maker, which a record with no maker holds.
+func stageMakerOf(maker store.StageMaker) *v1.StageMaker {
+	if maker.Kind == "" {
+		return nil
+	}
+	return &v1.StageMaker{
+		Kind: maker.Kind, Quote: maker.Quote, Reason: maker.Reason, Delegation: maker.Delegation,
+	}
 }
