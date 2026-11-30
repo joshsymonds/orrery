@@ -46,6 +46,7 @@ import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushSetup
 import io.github.joshsymonds.orrery.ui.AccountsScreen
 import io.github.joshsymonds.orrery.ui.ContractScreen
+import io.github.joshsymonds.orrery.ui.inboxTitleOf
 import io.github.joshsymonds.orrery.ui.EpicOpening
 import io.github.joshsymonds.orrery.ui.EpicScreen
 import io.github.joshsymonds.orrery.ui.HostsView
@@ -265,6 +266,12 @@ class MainActivity : ComponentActivity() {
                                                 null
                                             },
                                             onTalk = if (current.live) { { screen = current.talk } } else null,
+                                            onOpenEpic = { id -> screen = Screen.Epic(id, back = current) },
+                                            onOpenContract = { id ->
+                                                screen = current.copy(epicId = id)
+                                            },
+                                            onOpenWriter = openSteerer,
+                                            writerOf = { id -> listedSteerer(id)?.let(::inboxTitleOf) },
                                         )
                                     }
                                     is Screen.Step -> {

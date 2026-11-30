@@ -1,77 +1,122 @@
 package io.github.joshsymonds.orrery.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import io.github.joshsymonds.orrery.api.ContractDecisionRow
-import io.github.joshsymonds.orrery.api.ContractLengthRow
-import io.github.joshsymonds.orrery.api.ContractRecordRow
-import io.github.joshsymonds.orrery.api.ContractRefusalRow
-import io.github.joshsymonds.orrery.api.ContractRowWriteRow
-import io.github.joshsymonds.orrery.api.ContractStageRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
-import io.github.joshsymonds.orrery.api.EpicAdditionRow
-import io.github.joshsymonds.orrery.api.EpicContractRow
-import io.github.joshsymonds.orrery.api.EpicFailureRow
 import io.github.joshsymonds.orrery.api.EpicRequirementRow
-import io.github.joshsymonds.orrery.api.RecordMakerRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
-/** The tag of a contract page's root node (O.contractPage and O.contractBody in contract.js). */
+/** The tag of a contract page's scrolling body (O.contractPage and O.contractBody in contract.js). */
 internal const val CONTRACT_PAGE_TAG = "contract-page"
 
 /**
- * The tag prefix of a section of the contract page, followed by the section's name, in the document's order (the ten
+ * The tag prefix of a section of the contract page, followed by the section's key, in the document's order (the ten
  * sections of O.contractBody in contract.js).
  */
 internal const val CONTRACT_SECTION_TAG_PREFIX = "contract-section:"
 
-/** The tag of the contract's length meter, drawn above its checks (O.lengthMeter in design.js). */
+/** The tag of the contract's length meter's value, on the decision line (O.lengthMeter in design.js). */
 internal const val CONTRACT_LENGTH_TAG = "contract-length"
 
-/** The tag of the decision line, the title, level of care, decisions needed, length and versions (O.dline in contract.js). */
+/** The tag of the decision line: the title, the level of care, the decisions needed, the record and its links (O.dline). */
 internal const val CONTRACT_DLINE_TAG = "contract-dline"
 
+/** The tag of the decision line's record words: the version, when, and the pass that read it (O.dline's record). */
+internal const val CONTRACT_RECORD_TAG = "contract-record"
+
+/** The tag of the decision line's by-mark: who accepted or set the contract aside (O.dline's ByMark). */
+internal const val CONTRACT_BY_TAG = "contract-by"
+
+/** The tag of the decision line's writer link, the conversation that wrote the contract (O.dline's by-line). */
+internal const val CONTRACT_WRITER_TAG = "contract-writer"
+
+/** The tag of the decision line's versions toggle, which opens the versions table (O.dline and O.versionList). */
+internal const val CONTRACT_VERSIONS_TAG = "contract-versions"
+
+/** The tag prefix of a row of the versions table, followed by the version's number (O.versionList in contract.js). */
+internal const val CONTRACT_VERSION_TAG_PREFIX = "contract-version:"
+
+/** The tag of the decision line's start order: "starts first", or "after" and a chip for each (O.afterChips). */
+internal const val CONTRACT_AFTER_TAG = "contract-after"
+
+/** The tag prefix of one after chip, followed by the id of the contract it starts after (O.afterChips). */
+internal const val CONTRACT_AFTER_CHIP_TAG_PREFIX = "contract-after:"
+
+/** The tag of the decision line's epic link, its epic and where it stands (O.dline's epic). */
+internal const val CONTRACT_EPIC_TAG = "contract-epic"
+
+/** The tag of the band of the design's contracts at the page's top (O.contractBand in contract.js). */
+internal const val CONTRACT_BAND_TAG = "contract-band"
+
+/** The tag prefix of one chip of the band, followed by its contract's id (O.contractBand's tchip). */
+internal const val CONTRACT_BAND_CHIP_TAG_PREFIX = "contract-band:"
+
+/** The tag of the delegation banner on a contract the Director decided for the owner (O.delegated, delegated-contract). */
+internal const val CONTRACT_DELEGATED_TAG = "contract-delegated"
+
+/** The tag of the banner's link to what the Director decided, with its reasons, in the design. */
+internal const val CONTRACT_DELEGATED_GO_TAG = "contract-delegated-go"
+
+/** The tag of the note at the top of a reopened contract (contract-reopened). */
+internal const val CONTRACT_REOPENED_TAG = "contract-reopened"
+
+/** The tag of the banner over an older version the owner picked, with Read the newest (contract-versions). */
+internal const val CONTRACT_OLDER_TAG = "contract-older"
+
+/** The tag of the older banner's Read the newest link. */
+internal const val CONTRACT_READ_NEWEST_TAG = "contract-read-newest"
+
+/** The tag of the care note under the failures: the level of care in its tone, and the failures that set it. */
+internal const val CONTRACT_CARE_TAG = "contract-care"
+
 /**
- * The tag prefix of a failure, requirement, premise or decision row, followed by the row's id (the rows of O.contractBody
- * in contract.js).
+ * The tag prefix of a failure, requirement, premise or release step's row, followed by the row's id (the rows of
+ * O.contractBody in contract.js). A release step's id is S and its position, as the server names it.
  */
 internal const val CONTRACT_ROW_TAG_PREFIX = "contract-row:"
 
-/**
- * The tag prefix of a row of the body's additions, followed by the addition's id, A<n> counted from 1 (the additions of
- * O.contractBody in contract.js).
- */
+/** The tag prefix of an addition's row, followed by the addition's id, A<n> counted from 1 (O.contractBody's additions). */
 internal const val ADDITION_ROW_TAG_PREFIX = "contract-addition:"
-
-/**
- * The tag prefix of an addition the body no longer holds, drawn from its strike write, followed by the addition's id
- * (the struck rows of O.contractBody in contract.js).
- */
-internal const val ADDITION_STRUCK_TAG_PREFIX = "contract-struck:"
 
 /** The tag prefix of an addition's Keep control, followed by the addition's id (the Keep of O.contractBody in contract.js). */
 internal const val ADDITION_KEEP_TAG_PREFIX = "addition-keep:"
@@ -79,588 +124,1040 @@ internal const val ADDITION_KEEP_TAG_PREFIX = "addition-keep:"
 /** The tag prefix of an addition's Strike control, followed by the addition's id (the Strike of O.contractBody in contract.js). */
 internal const val ADDITION_STRIKE_TAG_PREFIX = "addition-strike:"
 
+/** The tag prefix of an addition's decided chip, kept or struck, followed by the addition's id. */
+internal const val ADDITION_DECIDED_TAG_PREFIX = "addition-decided:"
+
+/** The tag prefix of an addition's by-mark, who kept or struck it, followed by the addition's id (O.by). */
+internal const val ADDITION_BY_TAG_PREFIX = "addition-by:"
+
+/** The tag prefix of an addition's asked line, when it was asked in the conversation, followed by the addition's id. */
+internal const val ADDITION_ASKED_TAG_PREFIX = "addition-asked:"
+
 /**
- * The tag prefix of a step's "none" undo mark, followed by the step's position, counted from 1 as the step is numbered, on
- * a step that cannot be undone (the undo column of O.contractBody in contract.js).
+ * The tag prefix of a step's "none" undo chip, followed by the step's position, counted from 1 as the step is numbered,
+ * on a step that cannot be undone (the undo column of O.contractBody in contract.js).
  */
 internal const val STEP_UNDO_NONE_TAG_PREFIX = "step-undo-none:"
 
-/** The tag prefix of an alternative's row, followed by its index counted from 0 (the approach table of O.contractBody in contract.js). */
+/** The tag of the release steps section's word at its head's end: read this before Accept, or you read this. */
+internal const val STEPS_READ_TAG = "contract-steps-read"
+
+/** The tag prefix of an alternative's row, followed by its index counted from 0 (the approach table of O.contractBody). */
 internal const val CONTRACT_ALTERNATIVE_TAG_PREFIX = "contract-alternative:"
 
-/** The tag prefix of a step's row, followed by the step's position, counted from 1 (the steps of O.contractBody in contract.js). */
-internal const val CONTRACT_STEP_TAG_PREFIX = "contract-step:"
-
-/** The tag prefix of a decision's row, followed by the decision's id, D<n> (the decisions of O.contractBody in contract.js). */
+/** The tag prefix of a contract decision's block, followed by the decision's id, D<n> (O.contractBody's decisions). */
 internal const val CONTRACT_DECISION_TAG_PREFIX = "contract-decision:"
 
 /**
- * The tag prefix of one option of a decision, followed by the decision's id, a colon and the option's index counted from 0,
- * which carries a "recommended" chip when it is the recommendation.
+ * The tag prefix of one option of a decision, followed by the decision's id, a colon and the option's index counted
+ * from 0, which carries a "recommended" chip when it is the recommendation.
  */
 internal const val CONTRACT_OPTION_TAG_PREFIX = "contract-option:"
+
+/** The tag of the decisions section's note when none is open: "None." or "None. Settled:". */
+internal const val CONTRACT_DECISIONS_NONE_TAG = "contract-decisions-none"
 
 /** The tag prefix of a row's Talk control, followed by the row's id (the rowCtl of O.contractBody in contract.js). */
 internal const val CONTRACT_TALK_TAG_PREFIX = "contract-talk:"
 
-/** The tag prefix of a "Refused by the checks" line, followed by the row or section id it refused (O.contractBody in contract.js). */
+/** The tag prefix of a "Refused by the checks" line, followed by the row or field it refused (O.contractBody). */
 internal const val CONTRACT_REFUSAL_TAG_PREFIX = "contract-refused:"
 
-/**
- * The tag prefix of a maker's words, "rated by", "kept by" or "struck by" a maker, followed by the row's id. The node carries
- * the maker as [MakerKey] (O.who and O.by in design.js).
- */
-internal const val CONTRACT_WHO_TAG_PREFIX = "contract-who:"
+/** The tag prefix of a row's pending chip, what the Director is doing to it, followed by the row's id. */
+internal const val CONTRACT_PENDING_TAG_PREFIX = "contract-pending:"
 
-/** How long a contract is, as the length signal words it: ok below the warning, warn from it, and crit from the strong count. */
-internal enum class LengthLevel { OK, WARN, CRIT }
+/** The tag prefix of one keyed line of the checks section, followed by its key (O.contractBody's checks-list). */
+internal const val CONTRACT_CHECK_TAG_PREFIX = "contract-check:"
 
-/** Semantics key: the level of the length signal, on its text node (O.lengthLevel in design.js). */
+/** Semantics key: the level of the length meter, on its value's node (O.lengthMeter in design.js). */
 internal val LengthLevelKey = SemanticsPropertyKey<LengthLevel>("LengthLevel")
 
-/** The body the page draws: a version's contract, its requirements and decisions, and the rows that version changed. */
-private class DrawnBody(
-    val version: Long,
-    val contract: EpicContractRow,
-    val requirements: List<EpicRequirementRow>,
-    val decisions: List<ContractDecisionRow>,
-    val changedRows: Set<String>,
+/**
+ * What a contract page draws besides its record: [thread] draws one of the design's questions; [onKeep] and [onStrike]
+ * take an addition's position, counted from 0, while [sending] holds them; [additionRefusal] is the refusal an addition's
+ * row draws, by its position; [onShown] is told the version and rows to mark shown once the irreversible section is on
+ * screen; [onPick] draws a version of the versions table and [onReadNewest] the newest again; [ways] are the record's ways
+ * out; [work] draws the work of an accepted contract and [foot] the accept bar.
+ */
+internal class PageParts(
+    val thread: @Composable (DesignQuestionRow) -> Unit = {},
+    val onKeep: (Int) -> Unit = {},
+    val onStrike: (Int) -> Unit = {},
+    val sending: Boolean = false,
+    val additionRefusal: Pair<Int, String>? = null,
+    val onShown: (Long, List<String>) -> Unit = { _, _ -> },
+    val onPick: (Long) -> Unit = {},
+    val onReadNewest: () -> Unit = {},
+    val ways: RecordWays = RecordWays(),
+    val work: (@Composable () -> Unit)? = null,
+    val foot: @Composable () -> Unit = {},
 )
 
+// The sections' names, in the document's order, with the key each is tagged by, and its icon and hue (contract.js LOOK).
+private const val INTENT = "What you asked for"
+private const val FAILURES = "What could go wrong, and how much we care"
+private const val ADDITIONS = "Things you did not ask for"
+private const val REQUIREMENTS = "What will be true when done"
+private const val PREMISES = "What I’m assuming"
+private const val EXCLUSIONS = "What we won’t do"
+private const val APPROACH = "How, and why not the other ways"
+private const val RELEASE = "What leaves this machine or can’t be undone"
+private const val DECISIONS = "Decisions I need from you"
+private const val CHECKS = "Checks the machines run"
+
+/** One section's key, icon and hue. */
+private data class SectionLook(val key: String, val glyph: Glyph, val hue: Color)
+
+private val LOOKS = mapOf(
+    INTENT to SectionLook("intent", Glyph.PERSON, OrreryTokens.Role.ref),
+    FAILURES to SectionLook("failures", Glyph.WARN, OrreryTokens.Series.three),
+    ADDITIONS to SectionLook("additions", Glyph.PLUS, OrreryTokens.Series.two),
+    REQUIREMENTS to SectionLook("requirements", Glyph.CHECK, OrreryTokens.Series.four),
+    PREMISES to SectionLook("premises", Glyph.QUESTION, OrreryTokens.Series.one),
+    EXCLUSIONS to SectionLook("exclusions", Glyph.CROSS, OrreryTokens.Role.halt),
+    APPROACH to SectionLook("approach", Glyph.GEAR, OrreryTokens.Series.five),
+    RELEASE to SectionLook("steps", Glyph.OPEN, OrreryTokens.Role.engine),
+    DECISIONS to SectionLook("decisions", Glyph.QUESTION, OrreryTokens.Role.ref),
+    CHECKS to SectionLook("checks", Glyph.SHELL, OrreryTokens.Role.ok),
+)
+
+/** The section a refused write's field belongs to, by the body field the checks name. */
+private val SECTION_OF_FIELD = mapOf(
+    "intent" to INTENT,
+    "failures" to FAILURES,
+    "care" to FAILURES,
+    "additions" to ADDITIONS,
+    "requirements" to REQUIREMENTS,
+    "premises" to PREMISES,
+    "exclusions" to EXCLUSIONS,
+    "approach" to APPROACH,
+    "alternatives" to APPROACH,
+    "release_steps" to RELEASE,
+    "release_then" to RELEASE,
+    "decisions" to DECISIONS,
+    "checks" to CHECKS,
+)
+
+/** The fixed line every contract's checks carry for the Quality Bar, in round 8's words. */
+internal const val QUALITY_BAR =
+    "Fixed for every epic: failing, low-quality or bad code is unacceptable; missing a platonic ideal is not a defect."
+
+/** The keys of a contract's checks the page draws as their own lines, in the order it draws them (O.contractBody). */
+private val CHECK_KEYS = listOf("Done", "Evidence", "Steps")
+private const val QUALITY_BAR_KEY = "Quality bar"
+private const val REVIEW_GATE_KEY = "Review gate"
+
 /**
- * A contract's page, drawn in its design's pane, the record round 8 draws for a contract (O.contractPage and O.contractBody in
- * contract.js): the decision line, the work once accepted, and the ten sections of its document in order, each row with its
- * controls and its refusals. [record] is the contract and its versions and states, and [stage] what it is being written
- * with. The body drawn is the stage's working copy when there is one, else the newest version. [questions] are the design's
- * questions that concern it, and [thread] draws one of them. [onKeep] and [onStrike] take an addition's id, and [onShown]
- * reports the version and the undo-none rows the owner was shown. [onAbout], when given, opens a row's About, and is drawn
- * only while the contract is proposed. [work] draws the work once the contract is accepted and [foot] the accept bar, both
- * when given. The page decides while the contract is proposed and is frozen once it is accepted or set aside. The root node
- * carries [CONTRACT_PAGE_TAG].
+ * A contract's checks as the page draws them: its keyed lines (Done, Evidence, Steps, then the fixed Quality bar, then the
+ * Review gate) each under its key, and any other line under "Checks". The Quality Bar line the checks carry verbatim is
+ * the fixed line's, and is not drawn twice.
+ */
+internal fun checksLinesOf(checks: String): List<Pair<String, String>> {
+    val keyed = LinkedHashMap<String, MutableList<String>>()
+    val loose = mutableListOf<String>()
+    for (raw in checks.lines()) {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("Quality Bar:", ignoreCase = true)) continue
+        val key = (CHECK_KEYS + REVIEW_GATE_KEY).firstOrNull { line.startsWith("$it:", ignoreCase = true) }
+        if (key == null) {
+            loose += line
+        } else {
+            keyed.getOrPut(key) { mutableListOf() } += line.substring(key.length + 1).trim()
+        }
+    }
+    return buildList {
+        if (loose.isNotEmpty()) add("Checks" to loose.joinToString("\n"))
+        CHECK_KEYS.forEach { key -> keyed[key]?.let { add(key to it.joinToString("\n")) } }
+        add(QUALITY_BAR_KEY to QUALITY_BAR)
+        keyed[REVIEW_GATE_KEY]?.let { add(REVIEW_GATE_KEY to it.joinToString("\n")) }
+    }
+}
+
+/**
+ * A contract's page, round 8's one contract page (O.contractPage and O.contractBody in contract.js, web/src/contract.tsx):
+ * the band of its design's contracts, the delegation banner when the Director decided it, the decision line, the work once
+ * accepted, then the ten sections of its document in order, each row on its rail with its controls and refusals; and the
+ * accept bar at its foot, which stays in place while the body scrolls. Everything is drawn from [view]; [parts] are what
+ * the page draws besides and how its presses go out. The scrolling body carries [CONTRACT_PAGE_TAG].
  */
 @Composable
-internal fun ContractPage(
-    record: ContractRecordRow,
-    stage: ContractStageRow,
-    questions: List<DesignQuestionRow>,
-    onKeep: (String) -> Unit,
-    onStrike: (String) -> Unit,
-    onShown: (Long, List<String>) -> Unit,
-    onAbout: ((RowAbout) -> Unit)?,
-    thread: @Composable (DesignQuestionRow) -> Unit,
-    work: (@Composable () -> Unit)?,
-    foot: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val body = drawnBodyOf(record, stage)
-    val deciding = record.contract.state == "proposed"
-    val needed = if (deciding) {
-        questions.count { it.answer.isEmpty() } + (body?.decisions?.count { it.answer.isEmpty() } ?: 0)
-    } else {
-        0
-    }
-    Column(
-        modifier = modifier.fillMaxWidth().testTag(CONTRACT_PAGE_TAG).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen),
-    ) {
-        DecisionLine(record, stage, body, needed)
-        work?.invoke()
-        if (body != null) {
-            val talk = if (deciding) onAbout else null
-            IntentSection(body, stage)
-            FailuresSection(body, stage, talk)
-            AdditionsSection(body, stage, deciding, onKeep, onStrike, talk)
-            RequirementsSection(body, stage, talk)
-            PremisesSection(body, stage, talk)
-            ExclusionsSection(body, stage)
-            ApproachSection(body, stage)
-            StepsSection(body, stage, deciding, onShown)
-            DecisionsSection(body, stage, questions, needed, thread)
-            ChecksSection(body, stage)
+internal fun ContractPage(view: ContractView, parts: PageParts, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .testTag(CONTRACT_PAGE_TAG)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen),
+        ) {
+            if (view.band.isNotEmpty()) Band(view.band, parts.ways.onOpenContract)
+            view.delegated?.let { Delegated(it, parts.ways.onOpenDesign) }
+            view.reopened?.let { InlineNote(it, NoteTone.Quiet, Modifier.testTag(CONTRACT_REOPENED_TAG)) }
+            view.older?.let { (drawn, newest) -> OlderBanner(drawn, newest, parts.onReadNewest) }
+            DecisionLine(view, parts)
+            parts.work?.invoke()
+            val body = view.body
+            if (body == null) {
+                InlineNote(NOT_PROPOSED, NoteTone.Quiet)
+            } else {
+                Body(view, body, parts)
+            }
         }
-        foot()
+        Box(modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight)) {
+            parts.foot()
+        }
     }
 }
 
-/** The body the page draws: the stage's working copy when there is one, else the newest version, or null when there is neither. */
-private fun drawnBodyOf(record: ContractRecordRow, stage: ContractStageRow): DrawnBody? {
-    stage.working?.let { working ->
-        return DrawnBody(working.version, working.contract, working.requirements, working.decisions, working.changedRows.toSet())
-    }
-    val newest = newestVersion(record) ?: return null
-    return DrawnBody(newest.version, newest.contract, newest.requirements, newest.decisions, newest.changedRows.toSet())
-}
-
-/** The latest write of each row, of every action or of [action] alone, by row id. */
-private fun latestWrites(writes: List<ContractRowWriteRow>, action: String? = null): Map<String, ContractRowWriteRow> =
-    writes.filter { action == null || it.action == action }.sortedBy { it.seq }.associateBy { it.row }
-
-/** A count as a section head shows it: its number, or nothing when there are none. */
-private fun countLabel(count: Int): String = if (count == 0) "" else "$count"
-
-/** A level of care's tone: limited is plain, serious is live, severe is bad. */
-private fun careTone(rating: String): ChipTone = when (rating) {
-    "serious" -> ChipTone.Live
-    "severe" -> ChipTone.Bad
-    else -> ChipTone.Neutral
-}
-
-/** Who a maker is in the words round 8 gives it (MAKER in design.js). */
-private fun whoName(who: String): String = when (who) {
-    "you" -> "you"
-    "director" -> "the Director"
-    else -> "orreryd"
-}
-
-/** The decision line: the title, the level of care, the decisions needed, the length and the versions (O.dline in contract.js). */
+/**
+ * The band of the design's contracts (O.contractBand in contract.js): on the phone the chips alone, since the sheet's
+ * head names the design. One chip per contract in start order, its short name and short state in its tone, an accepted
+ * one led by its epic's rim, the one open marked current; a press on another opens it.
+ */
 @Composable
-private fun DecisionLine(record: ContractRecordRow, stage: ContractStageRow, body: DrawnBody?, needed: Int) {
-    val title = body?.contract?.title ?: record.contract.title
-    val care = body?.contract?.care ?: record.contract.care
-    val versions = record.versions.size
+private fun Band(chips: List<BandChip>, onOpen: ((String) -> Unit)?) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag(CONTRACT_BAND_TAG),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        chips.forEach { chip ->
+            val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+            Row(
+                modifier = Modifier
+                    .border(
+                        OrreryTokens.Size.hairline,
+                        if (chip.current) OrreryTokens.Role.focus else OrreryTokens.Line.soft,
+                        shape,
+                    )
+                    .background(if (chip.current) OrreryTokens.Role.focusFill else OrreryTokens.Surface.page, shape)
+                    .then(
+                        if (!chip.current && onOpen != null) {
+                            Modifier.clickable(role = Role.Button) { onOpen(chip.id) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .semantics(mergeDescendants = true) {
+                        selected = chip.current
+                        set(ChipToneKey, chip.state.tone)
+                    }
+                    .testTag(CONTRACT_BAND_CHIP_TAG_PREFIX + chip.id)
+                    .padding(horizontal = OrreryTokens.Space.eight, vertical = OrreryTokens.Space.four),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            ) {
+                if (chip.epic.isNotEmpty()) EpicMark(chip.epic, epicMarkOf(emptyList(), ""), OrreryTokens.Size.glyph)
+                Text(chip.name, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+                Text(chip.state.word, style = OrreryTokens.Type.small, color = toneInk(chip.state.tone))
+            }
+        }
+    }
+}
+
+/** The ink a tone's words take. */
+internal fun toneInk(tone: ChipTone): Color = when (tone) {
+    ChipTone.Neutral -> OrreryTokens.Ink.three
+    ChipTone.Ok -> OrreryTokens.Role.ok
+    ChipTone.Bad -> OrreryTokens.Role.bad
+    ChipTone.Attention -> OrreryTokens.Role.attention
+    ChipTone.Live -> OrreryTokens.Role.live
+    ChipTone.Engine -> OrreryTokens.Role.engine
+    ChipTone.New -> OrreryTokens.Role.new
+}
+
+/**
+ * The delegation banner (O.delegated, delegated-contract): on the engine's rail and fill, "Decided for you by the
+ * Director", each delegation of the owner's with when and his words, what the Director did to this contract, and the way
+ * to what it decided in the design.
+ */
+@Composable
+private fun Delegated(delegated: DelegatedView, onOpenDesign: (() -> Unit)?) {
     Column(
-        modifier = Modifier.fillMaxWidth().testTag(CONTRACT_DLINE_TAG),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(OrreryTokens.Role.engineFill, RoundedCornerShape(OrreryTokens.Radius.two))
+            .drawBehind {
+                val width = OrreryTokens.Size.rail.toPx()
+                drawLine(OrreryTokens.Role.engine, Offset(width / 2, 0f), Offset(width / 2, size.height), width)
+            }
+            .testTag(CONTRACT_DELEGATED_TAG)
+            .padding(start = OrreryTokens.Space.sixteen, end = OrreryTokens.Space.twelve, top = OrreryTokens.Space.eight, bottom = OrreryTokens.Space.eight),
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
-        Text(title, style = OrreryTokens.Type.display)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-        ) {
-            Text("Level of care", style = OrreryTokens.Type.small)
-            Chip(care, careTone(care))
-            Text(
-                if (needed == 0) "Decisions needed: none" else "Decisions needed: $needed",
-                style = OrreryTokens.Type.small,
-                color = if (needed == 0) OrreryTokens.Ink.one else OrreryTokens.Role.attention,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+            GlyphIcon(Glyph.AGENT, OrreryTokens.Role.engine)
+            Text("Decided for you by the Director".inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Role.engine)
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-        ) {
-            stage.length?.let { LengthSignal(it) }
+        delegated.delegations.forEach { ByMarkLine(it) }
+        Text(delegated.did, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+        if (onOpenDesign != null) {
             Text(
-                if (versions == 1) "1 version" else "$versions versions",
+                "What it decided, with its reasons ›",
+                modifier = Modifier.clickable(role = Role.Button, onClick = onOpenDesign).testTag(CONTRACT_DELEGATED_GO_TAG),
                 style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
+                color = OrreryTokens.Role.ref,
             )
         }
     }
 }
 
-/** The length signal: the contract's lines, with its level's words, which are never a refusal. */
+/** The banner over an older version: which version of how many, that it is not the newest, and Read the newest. */
 @Composable
-private fun LengthSignal(length: ContractLengthRow) {
-    val level = when {
-        length.lines >= length.strong -> LengthLevel.CRIT
-        length.lines >= length.warn -> LengthLevel.WARN
-        else -> LengthLevel.OK
-    }
-    val words = when (level) {
-        LengthLevel.CRIT -> " · very long"
-        LengthLevel.WARN -> " · long"
-        LengthLevel.OK -> ""
-    }
-    val color = when (level) {
-        LengthLevel.CRIT -> OrreryTokens.Role.bad
-        LengthLevel.WARN -> OrreryTokens.Role.attention
-        LengthLevel.OK -> OrreryTokens.Ink.three
-    }
-    Text(
-        "${length.lines} lines$words",
-        modifier = Modifier.testTag(CONTRACT_LENGTH_TAG).semantics {
-            set(LengthLevelKey, level)
-            contentDescription = "${length.lines} lines of rows and prose above the checks. " +
-                "Long from ${length.warn}, very long from ${length.strong}; never refused."
-        },
-        style = OrreryTokens.Type.small,
-        color = color,
-    )
-}
-
-/** A section of the document: its name and count under the tag of its key, then its content. */
-@Composable
-private fun PageSection(key: String, name: String, count: String = "", content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag(CONTRACT_SECTION_TAG_PREFIX + key),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+private fun OlderBanner(drawn: Long, newest: Long, onReadNewest: () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().testTag(CONTRACT_OLDER_TAG),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
     ) {
-        SectionHead(name, count = count)
-        content()
-    }
-}
-
-/** A row of a table, drawn under [tag]. */
-@Composable
-private fun PageRow(tag: String, content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = OrreryTokens.Space.four).testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
-    ) {
-        content()
-    }
-}
-
-/** The chip a row wears when the version changed it. */
-@Composable
-private fun ChangedIn(changed: Boolean, version: Long) {
-    if (changed) Chip("changed in v$version", ChipTone.New)
-}
-
-/** The "Refused by the checks" lines of [field], a row's id or a section's key, in the order the checks refused them. */
-@Composable
-private fun Refusals(refusals: List<ContractRefusalRow>, field: String) {
-    refusals.filter { it.field == field }.forEach { refusal ->
-        InlineNote(
-            "Refused by the checks: ${refusal.text.removePrefix("${refusal.field}: ")}",
-            NoteTone.Error,
-            Modifier.testTag(CONTRACT_REFUSAL_TAG_PREFIX + field),
-        )
-    }
-}
-
-/** Who made a record, as a line of words with the maker as [MakerKey]: "rated by you", "kept by the Director". */
-@Composable
-private fun WhoTag(verb: String, recordMaker: RecordMakerRow?, tag: String) {
-    val who = whoOf(recordMaker)
-    Text(
-        "$verb by ${whoName(who)}",
-        modifier = Modifier.testTag(tag).semantics { maker = who },
-        style = OrreryTokens.Type.small,
-        color = if (who == "director") OrreryTokens.Role.engine else OrreryTokens.Ink.two,
-    )
-}
-
-/** A row's Talk control, which puts the row on the next message as what it is about; drawn only when [onAbout] is given. */
-@Composable
-private fun RowTalk(about: RowAbout, onAbout: ((RowAbout) -> Unit)?) {
-    if (onAbout == null) return
-    Canvas(
-        modifier = Modifier
-            .size(OrreryTokens.Size.glyph)
-            .testTag(CONTRACT_TALK_TAG_PREFIX + about.id)
-            .clickable { onAbout(about) }
-            .semantics { contentDescription = "Talk about this row" },
-    ) {
-        drawRoundRect(
-            color = OrreryTokens.Ink.two,
-            cornerRadius = CornerRadius(OrreryTokens.Radius.one.toPx()),
-            style = Stroke(width = OrreryTokens.Size.hairline.toPx()),
+        Text("v$drawn of $newest · not the newest", style = OrreryTokens.Type.small, color = OrreryTokens.Role.attention)
+        Text(
+            "Read the newest",
+            modifier = Modifier.clickable(role = Role.Button, onClick = onReadNewest).testTag(CONTRACT_READ_NEWEST_TAG),
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Role.ref,
         )
     }
 }
 
 /**
- * Reports the undo-none rows the owner was shown, once: [onShown] is called with the version and [rows] when the section
- * is composed with rows, and again only when the rows change.
+ * The decision line (O.dline in contract.js): the title; the level of care with the failures that set it, the decisions
+ * needed and the length meter; the record words, the base and the by-mark; then the conversation that wrote it, the
+ * versions toggle, what it starts after and its epic. The versions table opens under it.
  */
 @Composable
-private fun ReportShown(version: Long, rows: List<String>, onShown: (Long, List<String>) -> Unit) {
-    val report by rememberUpdatedState(onShown)
-    LaunchedEffect(version, rows) {
-        if (rows.isNotEmpty()) report(version, rows)
-    }
-}
-
-@Composable
-private fun IntentSection(body: DrawnBody, stage: ContractStageRow) {
-    PageSection("intent", "What you asked for") {
-        Text(body.contract.intent, style = OrreryTokens.Type.body)
-        Refusals(stage.refusals, "intent")
-    }
-}
-
-@Composable
-private fun FailuresSection(body: DrawnBody, stage: ContractStageRow, onAbout: ((RowAbout) -> Unit)?) {
-    val writes = latestWrites(stage.writes)
-    val failures = body.contract.failures
-    val setter: EpicFailureRow? = failures.firstOrNull { it.rating == body.contract.care }
-    val careLine = if (setter == null) {
-        "Level of care: ${body.contract.care}"
-    } else {
-        "Level of care: ${body.contract.care}, set by ${setter.id}"
-    }
-    PageSection("failures", "What could go wrong, and how much we care", count = countLabel(failures.size)) {
-        failures.forEach { failure ->
-            PageRow(CONTRACT_ROW_TAG_PREFIX + failure.id) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-                ) {
-                    IdChip(failure.id)
-                    Text(failure.text, style = OrreryTokens.Type.body)
-                    Chip(failure.rating, careTone(failure.rating))
-                    ChangedIn(failure.id in body.changedRows, body.version)
-                }
-                Text(failure.response, style = OrreryTokens.Type.small)
-                writes[failure.id]?.let { WhoTag("rated", it.maker, CONTRACT_WHO_TAG_PREFIX + failure.id) }
-                RowTalk(RowAbout(failure.id, failure.text), onAbout)
-                Refusals(stage.refusals, failure.id)
-            }
-        }
-        Text(careLine, style = OrreryTokens.Type.small)
-        Refusals(stage.refusals, "failures")
-    }
-}
-
-@Composable
-private fun AdditionsSection(
-    body: DrawnBody,
-    stage: ContractStageRow,
-    deciding: Boolean,
-    onKeep: (String) -> Unit,
-    onStrike: (String) -> Unit,
-    onAbout: ((RowAbout) -> Unit)?,
-) {
-    val keeps = latestWrites(stage.writes, "keep")
-    val strikes = latestWrites(stage.writes, "strike")
-    val held: List<Pair<String, EpicAdditionRow>> = body.contract.additions.mapIndexed { index, addition ->
-        "A${index + 1}" to addition
-    }
-    val heldIds = held.map { it.first }.toSet()
-    val struck = strikes.values.filter { it.row !in heldIds }.sortedBy { it.seq }
-    PageSection("additions", "Things you did not ask for", count = countLabel(held.size)) {
-        if (held.isEmpty() && struck.isEmpty()) {
-            Text("Nothing was added. Every row traces to something you said.", style = OrreryTokens.Type.small)
-        }
-        held.forEach { (id, addition) ->
-            val keep = keeps[id]
-            PageRow(ADDITION_ROW_TAG_PREFIX + id) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-                ) {
-                    IdChip(id)
-                    Text(addition.what, style = OrreryTokens.Type.body)
-                    ChangedIn(id in body.changedRows, body.version)
-                }
-                Text("at ${addition.location}", style = OrreryTokens.Type.small)
-                Text(addition.why, style = OrreryTokens.Type.small)
-                Text(addition.cost, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-                if (keep != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-                    ) {
-                        Chip("kept", ChipTone.Ok)
-                        WhoTag("kept", keep.maker, CONTRACT_WHO_TAG_PREFIX + id)
-                        if (keep.words.isNotEmpty()) Text(keep.words, style = OrreryTokens.Type.small)
-                    }
-                } else if (deciding) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-                        Button(onClick = { onKeep(id) }, modifier = Modifier.testTag(ADDITION_KEEP_TAG_PREFIX + id)) {
-                            Text("Keep", style = OrreryTokens.Type.small)
-                        }
-                        OutlinedButton(onClick = { onStrike(id) }, modifier = Modifier.testTag(ADDITION_STRIKE_TAG_PREFIX + id)) {
-                            Text("Strike", style = OrreryTokens.Type.small)
-                        }
-                    }
-                    Text(
-                        "Asked in the conversation. Say “keep it” or “strike it” there, or press here.",
-                        style = OrreryTokens.Type.small,
-                        color = OrreryTokens.Ink.three,
-                    )
+private fun DecisionLine(view: ContractView, parts: PageParts) {
+    val line = view.line
+    var versionsOpen by remember(view.id) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(CONTRACT_DLINE_TAG),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        Text(line.title, style = OrreryTokens.Type.display, color = OrreryTokens.Ink.one)
+        Facts {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+                Text("Level of care", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+                if (line.care.isEmpty()) {
+                    Text("not yet rated", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.four)
                 } else {
-                    Chip("not decided", ChipTone.Neutral)
+                    Chip(line.care, ratingTone(line.care))
                 }
-                RowTalk(RowAbout(id, addition.what), onAbout)
-                Refusals(stage.refusals, id)
+                if (line.careBy.isNotEmpty()) {
+                    Text("set by", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+                    line.careBy.forEach { IdChip(it) }
+                }
+            }
+            Text(
+                buildAnnotatedString {
+                    append("Decisions needed: ")
+                    withStyle(
+                        SpanStyle(
+                            fontWeight = OrreryTokens.Font.Weight.bold,
+                            color = if (line.open > 0) OrreryTokens.Role.attention else OrreryTokens.Ink.one,
+                        ),
+                    ) { append(if (line.open > 0) "${line.open}" else "none") }
+                },
+                style = OrreryTokens.Type.small,
+                color = OrreryTokens.Ink.two,
+            )
+            line.length?.let { LengthMeter(it) }
+        }
+        if (line.record.isNotEmpty() || line.by != null) {
+            Facts {
+                if (line.record.isNotEmpty()) {
+                    Text(line.record, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, modifier = Modifier.testTag(CONTRACT_RECORD_TAG))
+                }
+                if (line.commit.isNotEmpty()) {
+                    Text(
+                        "⎇ ${line.commit.take(COMMIT_SHOWN)}",
+                        style = OrreryTokens.Type.code,
+                        color = OrreryTokens.Ink.three,
+                        modifier = Modifier.testTag("contract-base").semantics { contentDescription = line.commit },
+                    )
+                }
+                line.by?.let { ByMarkLine(it, Modifier.testTag(CONTRACT_BY_TAG)) }
             }
         }
-        struck.forEach { strike ->
-            PageRow(ADDITION_STRUCK_TAG_PREFIX + strike.row) {
+        Facts {
+            line.writer?.let { writer -> WriterLink(writer, parts.ways.onOpenWriter?.let { open -> { open(view.conversation) } }) }
+            if (line.versions.isNotEmpty()) {
                 Row(
+                    modifier = Modifier
+                        .clickable(role = Role.Button) { versionsOpen = !versionsOpen }
+                        .semantics(mergeDescendants = true) { selected = versionsOpen }
+                        .testTag(CONTRACT_VERSIONS_TAG),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
                 ) {
-                    IdChip(strike.row)
-                    Chip("struck", ChipTone.Bad)
-                    WhoTag("struck", strike.maker, CONTRACT_WHO_TAG_PREFIX + strike.row)
+                    GlyphIcon(if (versionsOpen) Glyph.CHEVRON_DOWN else Glyph.CHEVRON_RIGHT, OrreryTokens.Role.ref)
+                    val count = line.versions.size
+                    Text(if (count == 1) "1 version" else "$count versions", style = OrreryTokens.Type.small, color = OrreryTokens.Role.ref)
                 }
-                if (strike.words.isNotEmpty()) Text(strike.words, style = OrreryTokens.Type.small)
-                Refusals(stage.refusals, strike.row)
             }
+            line.after?.let { AfterChips(it) }
+            line.epic?.let { words -> EpicLink(words, parts.ways.onOpenEpic?.let { open -> { open(view.id) } }) }
         }
-        Refusals(stage.refusals, "additions")
+    }
+    if (versionsOpen) VersionsTable(line.versions, parts.onPick)
+}
+
+private const val COMMIT_SHOWN = 7
+
+/** A line of the decision line's facts, which wrap on the phone. */
+@Composable
+private fun Facts(content: @Composable () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+/** The length meter (O.lengthMeter in design.js): "length", its bar in its level's colour, its value, and its title. */
+@Composable
+private fun LengthMeter(length: LengthStat) {
+    val hue = when (length.level) {
+        LengthLevel.OK -> OrreryTokens.Series.five
+        LengthLevel.WARN -> OrreryTokens.Level.warn
+        LengthLevel.CRIT -> OrreryTokens.Level.crit
+    }
+    val ink = if (length.level == LengthLevel.OK) OrreryTokens.Ink.two else hue
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+        Text("length".inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+        MeterBar(length.percent / PERCENT, hue, Modifier.width(OrreryTokens.Size.meterBarWidth))
+        Text(
+            length.value,
+            modifier = Modifier.testTag(CONTRACT_LENGTH_TAG).semantics {
+                set(LengthLevelKey, length.level)
+                contentDescription = length.title
+            },
+            style = OrreryTokens.Type.small,
+            color = ink,
+        )
     }
 }
 
+private const val PERCENT = 100f
+
+/** "written by the Director in ‹conversation›", the conversation a link while [onOpen] is given. */
 @Composable
-private fun RequirementsSection(body: DrawnBody, stage: ContractStageRow, onAbout: ((RowAbout) -> Unit)?) {
-    PageSection("requirements", "What will be true when done", count = countLabel(body.requirements.size)) {
-        body.requirements.forEach { requirement ->
-            PageRow(CONTRACT_ROW_TAG_PREFIX + requirement.id) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+private fun WriterLink(writer: String, onOpen: (() -> Unit)?) {
+    Row(
+        modifier = Modifier
+            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+            .semantics(mergeDescendants = true) {}
+            .testTag(CONTRACT_WRITER_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+    ) {
+        GlyphIcon(Glyph.CHAT, OrreryTokens.Ink.three)
+        Text(
+            buildAnnotatedString {
+                append("written by the Director in ")
+                withStyle(SpanStyle(color = if (onOpen != null) OrreryTokens.Role.ref else OrreryTokens.Ink.one)) { append(writer) }
+            },
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Ink.three,
+        )
+    }
+}
+
+/**
+ * What a contract starts after (O.afterChips): "starts first", or "after" and a chip for each contract it starts after,
+ * met in the ok tone with a check, broken in attention.
+ */
+@Composable
+private fun AfterChips(chips: List<AfterChip>) {
+    Row(
+        modifier = Modifier.testTag(CONTRACT_AFTER_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+    ) {
+        if (chips.isEmpty()) {
+            Text("starts first", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+            return@Row
+        }
+        Text("after", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        chips.forEach { chip ->
+            Chip(
+                chip.name,
+                when {
+                    chip.met -> ChipTone.Ok
+                    chip.broken -> ChipTone.Attention
+                    else -> ChipTone.Neutral
+                },
+                Modifier.testTag(CONTRACT_AFTER_CHIP_TAG_PREFIX + chip.id),
+                glyph = if (chip.met) Glyph.CHECK else Glyph.AFTER,
+            )
+        }
+    }
+}
+
+/** "its epic · building · 0 of 3 proven" with the pools icon, which opens the epic while [onOpen] is given. */
+@Composable
+private fun EpicLink(words: String, onOpen: (() -> Unit)?) {
+    Row(
+        modifier = Modifier
+            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+            .semantics(mergeDescendants = true) {}
+            .testTag(CONTRACT_EPIC_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+    ) {
+        val ink = if (onOpen != null) OrreryTokens.Role.ref else OrreryTokens.Ink.two
+        GlyphIcon(Glyph.POOLS, ink)
+        Text("its epic · $words", style = OrreryTokens.Type.small, color = ink)
+    }
+}
+
+/**
+ * The versions table (O.versionList, contract-versions), newest first and with no heads on the phone: each version a short
+ * block, its number (new on the newest), when, "the Director", what changed with the changed rows' ids and the version's
+ * words, and which steelman pass read it, or warn that none did. A press draws that version.
+ */
+@Composable
+private fun VersionsTable(versions: List<VersionLine>, onPick: (Long) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+        versions.forEach { version ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (version.drawn) OrreryTokens.Surface.raised else OrreryTokens.Surface.well,
+                        RoundedCornerShape(OrreryTokens.Radius.two),
+                    )
+                    .clickable(role = Role.Button) { onPick(version.version) }
+                    .semantics { selected = version.drawn }
+                    .testTag(CONTRACT_VERSION_TAG_PREFIX + version.version)
+                    .padding(OrreryTokens.Space.eight),
+                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            ) {
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IdChip(requirement.id)
-                    Text(requirement.text, style = OrreryTokens.Type.body)
-                    ChangedIn(requirement.id in body.changedRows, body.version)
+                    Chip("v${version.version}", if (version.newest) ChipTone.New else ChipTone.Neutral)
+                    if (version.at.isNotEmpty()) Text(version.at, style = OrreryTokens.Type.code, color = OrreryTokens.Ink.three)
+                    Text("the Director", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
                 }
-                Text(requirement.evidence, style = OrreryTokens.Type.small)
-                RowTalk(RowAbout(requirement.id, requirement.text), onAbout)
-                Refusals(stage.refusals, requirement.id)
-            }
-        }
-        Refusals(stage.refusals, "requirements")
-    }
-}
-
-@Composable
-private fun PremisesSection(body: DrawnBody, stage: ContractStageRow, onAbout: ((RowAbout) -> Unit)?) {
-    PageSection("premises", "What I’m assuming", count = countLabel(body.contract.premises.size)) {
-        body.contract.premises.forEach { premise ->
-            PageRow(CONTRACT_ROW_TAG_PREFIX + premise.id) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-                ) {
-                    IdChip(premise.id)
-                    Text(premise.text, style = OrreryTokens.Type.body)
-                    ChangedIn(premise.id in body.changedRows, body.version)
+                if (version.changedRows.isNotEmpty() || version.words.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        version.changedRows.forEach { IdChip(it) }
+                        if (version.words.isNotEmpty()) Text(version.words, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+                    }
                 }
-                Text(premise.ifWrong, style = OrreryTokens.Type.small)
-                RowTalk(RowAbout(premise.id, premise.text), onAbout)
-                Refusals(stage.refusals, premise.id)
+                Chip(
+                    passWords(version.pass),
+                    if (version.pass == Pass.NONE) ChipTone.Attention else ChipTone.Neutral,
+                    glyph = if (version.pass == Pass.NONE) Glyph.WARN else Glyph.STEEL,
+                )
             }
         }
-        Refusals(stage.refusals, "premises")
     }
 }
 
+/** The ten sections of the document, in order. A section of a first draft with nothing written in it yet is not drawn. */
 @Composable
-private fun ExclusionsSection(body: DrawnBody, stage: ContractStageRow) {
-    PageSection("exclusions", "What we won’t do") {
-        body.contract.exclusions.forEach { exclusion ->
-            Text(exclusion, style = OrreryTokens.Type.body)
+private fun Body(view: ContractView, body: DrawnBody, parts: PageParts) {
+    val contract = body.contract
+    val drafting = view.drafting
+    Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twentyFour)) {
+        if (!(drafting && contract.intent.isEmpty())) {
+            Section(view, INTENT) { Text(contract.intent, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two) }
         }
-        Refusals(stage.refusals, "exclusions")
-    }
-}
-
-@Composable
-private fun ApproachSection(body: DrawnBody, stage: ContractStageRow) {
-    PageSection("approach", "How, and why not the other ways") {
-        Text(body.contract.approach, style = OrreryTokens.Type.body)
-        body.contract.alternatives.forEachIndexed { index, alternative ->
-            PageRow(CONTRACT_ALTERNATIVE_TAG_PREFIX + index) {
-                Text(alternative.alternative, style = OrreryTokens.Type.body)
-                Text(alternative.whyNot, style = OrreryTokens.Type.small)
-                Text(alternative.reconsider, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        if (!(drafting && contract.failures.isEmpty())) {
+            Section(view, FAILURES, count = countOf(contract.failures.size)) { Failures(view, body, parts) }
+        }
+        if (!(drafting && contract.additions.isEmpty())) {
+            val undecided = contract.additions.indices.count { view.additions.getOrNull(it) == null }
+            Section(
+                view,
+                ADDITIONS,
+                count = countOf(contract.additions.size),
+                attention = view.attending && !view.frozen && undecided > 0,
+            ) { Additions(view, body, parts) }
+        }
+        if (!(drafting && body.requirements.isEmpty())) {
+            Section(view, REQUIREMENTS, count = countOf(body.requirements.size)) { Requirements(view, body, parts) }
+        }
+        if (!(drafting && contract.premises.isEmpty())) {
+            Section(view, PREMISES, count = countOf(contract.premises.size)) { Premises(view, body, parts) }
+        }
+        if (!(drafting && contract.exclusions.isEmpty())) {
+            Section(view, EXCLUSIONS) {
+                contract.exclusions.forEach { Text("· $it", style = OrreryTokens.Type.body, color = OrreryTokens.Ink.one) }
             }
         }
-        Refusals(stage.refusals, "approach")
+        if (!(drafting && contract.approach.isEmpty() && contract.alternatives.isEmpty())) {
+            Section(view, APPROACH) { Approach(body) }
+        }
+        if (!(drafting && contract.releaseSteps.isEmpty())) Steps(view, body, parts)
+        if (!(drafting && body.decisions.isEmpty() && view.questions.isEmpty())) Decisions(view, body, parts)
+        if (!(drafting && contract.checks.isEmpty())) {
+            Section(view, CHECKS) { Checks(contract.checks) }
+        }
+    }
+}
+
+/** A section head's count: its rows, or none when it has none. */
+private fun countOf(rows: Int): String = if (rows > 0) "$rows" else ""
+
+/**
+ * One section of the document: its head in its icon and hue, with its [count], [attention] and [rest]; its body; then the
+ * checks' refusals of its fields. The section is tagged by its key.
+ */
+@Composable
+private fun Section(
+    view: ContractView,
+    name: String,
+    modifier: Modifier = Modifier,
+    count: String = "",
+    attention: Boolean = false,
+    rest: @Composable (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val look = LOOKS.getValue(name)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(CONTRACT_SECTION_TAG_PREFIX + look.key)
+            .then(if (attention) Modifier.semantics { set(AttentionKey, true) } else Modifier),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        RecordSectionHead(name, look.glyph, look.hue, count = count, attention = attention, rest = rest)
+        content()
+        view.marks.refused.filterKeys { SECTION_OF_FIELD[it] == name }.forEach { (field, why) -> Refused(field, why) }
+    }
+}
+
+/** The checks' refusal of a row or a field, in a sentence in the bad role with the warn mark. */
+@Composable
+private fun Refused(key: String, why: String) {
+    InlineNote("Refused by the checks: $why", NoteTone.Error, Modifier.testTag(CONTRACT_REFUSAL_TAG_PREFIX + key), icon = true)
+}
+
+/** The rail a row stands on: refused over pending over attention. */
+private fun railOf(view: ContractView, id: String, attention: Boolean = view.attending && id in view.marks.concerned): RowRail = when {
+    id in view.marks.refused -> RowRail.REFUSED
+    id in view.marks.pending -> RowRail.PENDING
+    attention -> RowRail.ATTENTION
+    else -> RowRail.NONE
+}
+
+/** A row's lead: its id chip and its text in bold, then what the Director is doing to it and the version that changed it. */
+@Composable
+private fun RowLead(view: ContractView, id: String, text: String, struck: Boolean = false, tail: String = "") {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        IdChip(id)
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = OrreryTokens.Font.Weight.bold)) { append(text) }
+                if (tail.isNotEmpty()) withStyle(SpanStyle(color = OrreryTokens.Ink.three)) { append(" $tail") }
+            },
+            style = OrreryTokens.Type.body.copy(textDecoration = if (struck) TextDecoration.LineThrough else null),
+            color = if (struck) OrreryTokens.Ink.four else OrreryTokens.Ink.one,
+        )
+        view.marks.pending[id]?.let { pending ->
+            Chip(
+                when (pending) {
+                    Pending.CHANGING -> "being revised"
+                    Pending.ADDING -> "being written"
+                    Pending.REMOVING -> "being removed"
+                },
+                ChipTone.Live,
+                Modifier.testTag(CONTRACT_PENDING_TAG_PREFIX + id),
+            )
+        }
+        if (id in view.marks.changedRows) Chip("changed in v${view.marks.version}", ChipTone.New)
+    }
+}
+
+/** The row's refusal under it, when the checks refused it. */
+@Composable
+private fun RowRefusal(view: ContractView, id: String) {
+    view.marks.refused[id]?.let { Refused(id, it) }
+}
+
+@Composable
+private fun Failures(view: ContractView, body: DrawnBody, parts: PageParts) {
+    val contract = body.contract
+    contract.failures.forEach { failure ->
+        RecordRow(railOf(view, failure.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + failure.id)) {
+            RowLead(view, failure.id, failure.text)
+            Chip(failure.rating, ratingTone(failure.rating))
+            Text(failure.response, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Talk(view, failure.id, failure.text, parts.ways)
+            RowRefusal(view, failure.id)
+        }
+    }
+    FlowRow(
+        modifier = Modifier.testTag(CONTRACT_CARE_TAG).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            buildAnnotatedString {
+                append("Level of care: ")
+                withStyle(SpanStyle(fontWeight = OrreryTokens.Font.Weight.bold, color = careInk(contract.care))) { append(contract.care) }
+                if (view.line.careBy.isNotEmpty()) append(", set by")
+            },
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Ink.three,
+        )
+        view.line.careBy.forEach { IdChip(it) }
+    }
+}
+
+/** The ink of a level of care: severe bad, serious live, limited plain. */
+private fun careInk(care: String): Color = when (care) {
+    "severe" -> OrreryTokens.Role.bad
+    "serious" -> OrreryTokens.Role.live
+    else -> OrreryTokens.Ink.one
+}
+
+@Composable
+private fun Additions(view: ContractView, body: DrawnBody, parts: PageParts) {
+    val additions = body.contract.additions
+    if (additions.isEmpty()) {
+        InlineNote("Nothing was added. Every row traces to something you said.", NoteTone.Quiet)
+        return
+    }
+    additions.forEachIndexed { index, addition ->
+        val id = "A${index + 1}"
+        val decision = view.additions.getOrNull(index)
+        val deciding = view.keeping && decision == null
+        val rail = railOf(view, id, attention = view.attending && !view.frozen && decision == null)
+        RecordRow(rail, Modifier.testTag(ADDITION_ROW_TAG_PREFIX + id)) {
+            val struck = decision is AdditionDecision.Struck
+            RowLead(view, id, addition.what, struck = struck, tail = if (addition.location.isEmpty()) "" else "at ${addition.location}")
+            Text(addition.why, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Text(addition.cost, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    decision is AdditionDecision.Kept ->
+                        Chip("kept", ChipTone.Neutral, Modifier.testTag(ADDITION_DECIDED_TAG_PREFIX + id), glyph = Glyph.CHECK)
+                    decision is AdditionDecision.Struck ->
+                        Chip("struck", ChipTone.Neutral, Modifier.testTag(ADDITION_DECIDED_TAG_PREFIX + id), glyph = Glyph.CROSS)
+                    deciding -> {
+                        BarButton("Keep", ADDITION_KEEP_TAG_PREFIX + id, { parts.onKeep(index) }, enabled = !parts.sending)
+                        BarButton(
+                            "Strike",
+                            ADDITION_STRIKE_TAG_PREFIX + id,
+                            { parts.onStrike(index) },
+                            variant = ButtonVariant.QUIET,
+                            enabled = !parts.sending,
+                        )
+                    }
+                    view.frozen -> Chip("not decided", ChipTone.Neutral)
+                }
+                Talk(view, id, addition.what, parts.ways)
+            }
+            decision?.let { ByMarkLine(it.by, Modifier.testTag(ADDITION_BY_TAG_PREFIX + id)) }
+            if (deciding) {
+                val asked = view.asked.getOrNull(index).orEmpty()
+                InlineNote(
+                    "Asked in the conversation${if (asked.isEmpty()) "" else " $asked"}. Say “keep it” or “strike it” there, " +
+                        "or press here.",
+                    NoteTone.Quiet,
+                    Modifier.testTag(ADDITION_ASKED_TAG_PREFIX + id),
+                )
+            }
+            if (decision is AdditionDecision.Struck) InlineNote(removedWords(decision.removed), NoteTone.Quiet)
+            parts.additionRefusal?.takeIf { it.first == index }?.let { InlineNote(it.second, NoteTone.Error, icon = true) }
+            RowRefusal(view, id)
+        }
+    }
+}
+
+/**
+ * What a struck addition takes with it: the rows the Director removes as the next version, or that the next version comes
+ * without it when no row goes with it.
+ */
+internal fun removedWords(removed: List<String>): String = when (removed.size) {
+    0 -> "No row goes with it. The next version is coming without it."
+    1 -> "${removed.single()} goes with it. The Director is removing it as the next version."
+    else -> "${removed.joinToString(", ")} go with it. The Director is removing them as the next version."
+}
+
+@Composable
+private fun Requirements(view: ContractView, body: DrawnBody, parts: PageParts) {
+    body.requirements.forEach { requirement ->
+        RecordRow(railOf(view, requirement.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + requirement.id)) {
+            RowLead(view, requirement.id, requirement.text)
+            Evidence(requirement)
+            Talk(view, requirement.id, requirement.text, parts.ways)
+            RowRefusal(view, requirement.id)
+        }
+    }
+}
+
+/**
+ * How a requirement will be known: a check's evidence in code, or a review's in words, then the conclusion it is judged
+ * against under it. A requirement that names no evidence says so in the bad role.
+ */
+@Composable
+private fun Evidence(requirement: EpicRequirementRow) {
+    if (requirement.evidence.isEmpty()) {
+        Text("no evidence named", style = OrreryTokens.Type.small, color = OrreryTokens.Role.bad)
+        return
+    }
+    if (requirement.kind == "review") {
+        Text(requirement.evidence, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+    } else {
+        Text(requirement.evidence, style = OrreryTokens.Type.code, color = OrreryTokens.Prose.code)
+    }
+    if (requirement.conclusion.isNotEmpty()) {
+        Text(requirement.conclusion, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
     }
 }
 
 @Composable
-private fun StepsSection(body: DrawnBody, stage: ContractStageRow, deciding: Boolean, onShown: (Long, List<String>) -> Unit) {
+private fun Premises(view: ContractView, body: DrawnBody, parts: PageParts) {
+    body.contract.premises.forEach { premise ->
+        RecordRow(railOf(view, premise.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + premise.id)) {
+            RowLead(view, premise.id, premise.text)
+            Text(premise.ifWrong, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Talk(view, premise.id, premise.text, parts.ways)
+            RowRefusal(view, premise.id)
+        }
+    }
+}
+
+@Composable
+private fun Approach(body: DrawnBody) {
+    Text(body.contract.approach, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two)
+    body.contract.alternatives.forEachIndexed { index, alternative ->
+        RecordRow(RowRail.NONE, Modifier.testTag(CONTRACT_ALTERNATIVE_TAG_PREFIX + index)) {
+            Text(
+                alternative.alternative,
+                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                color = OrreryTokens.Ink.one,
+            )
+            Text(alternative.whyNot, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Text(alternative.reconsider, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        }
+    }
+}
+
+/**
+ * The release steps (O.contractBody's leaves): each step S<n> a short block with its number, the step in bold, its target
+ * and its undo, the undo-none chip with the warn mark on a step that cannot be undone. While the server leaves a step
+ * unshown the head is in attention and says "read this before Accept"; once every step was shown it says "you read this".
+ * [ContractView.watch] is reported through [PageParts.onShown] once the section's bounds are inside the page's view, and
+ * not while the section is composed below or above it.
+ */
+@Composable
+private fun Steps(view: ContractView, body: DrawnBody, parts: PageParts) {
     val steps = body.contract.releaseSteps
-    val irreversible = steps.mapIndexedNotNull { index, step -> if (step.undo == "none") "step${index + 1}" else null }
-    val shown = stage.shown.filter { it.version == body.version }.map { it.row }.toSet()
-    val unshown = irreversible.filter { it !in shown }
+    val irreversible = steps.count { it.undo == "none" }
+    val unread = view.attending && view.marks.unread
     val count = if (steps.isEmpty()) {
         ""
-    } else if (irreversible.isEmpty()) {
-        "${steps.size} steps"
     } else {
-        "${steps.size} steps · ${irreversible.size} cannot be undone"
+        "${if (steps.size == 1) "1 step" else "${steps.size} steps"}${if (irreversible > 0) " · $irreversible cannot be undone" else ""}"
     }
-    PageSection("steps", "What leaves this machine or can’t be undone", count = count) {
-        if (deciding && irreversible.isNotEmpty()) {
-            if (unshown.isEmpty()) {
-                Text("you read this", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-            } else {
-                Text("read this before Accept", style = OrreryTokens.Type.small, color = OrreryTokens.Role.attention)
+    val read = view.attending && !view.frozen && irreversible > 0 && view.marks.read
+    val watch by rememberUpdatedState(view.watch)
+    val report by rememberUpdatedState(parts.onShown)
+    Section(
+        view,
+        RELEASE,
+        modifier = Modifier.onGloballyPositioned { coordinates ->
+            val seen = watch ?: return@onGloballyPositioned
+            val bounds = coordinates.boundsInRoot()
+            if (bounds.width > 0f && bounds.height > 0f) report(seen.first, seen.second)
+        },
+        count = count,
+        attention = unread,
+        rest = when {
+            unread -> {
+                { Text("read this before Accept", style = OrreryTokens.Type.small, color = OrreryTokens.Role.attention, modifier = Modifier.testTag(STEPS_READ_TAG)) }
             }
-            ReportShown(body.version, unshown, onShown)
-        }
+            read -> {
+                { Text("you read this", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, modifier = Modifier.testTag(STEPS_READ_TAG)) }
+            }
+            else -> null
+        },
+    ) {
         steps.forEachIndexed { index, step ->
             val position = index + 1
-            PageRow(CONTRACT_STEP_TAG_PREFIX + position) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-                ) {
-                    Text("$position", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-                    Text(step.step, style = OrreryTokens.Type.body)
+            val id = "S$position"
+            RecordRow(railOf(view, id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + id)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+                    Text("$position", style = OrreryTokens.Type.code, color = OrreryTokens.Ink.three)
+                    Text(
+                        step.step,
+                        style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                        color = OrreryTokens.Ink.one,
+                    )
                 }
-                Text("→ ${step.target}", style = OrreryTokens.Type.small)
+                Text(step.target, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
                 if (step.undo == "none") {
-                    Chip("none: cannot be undone", ChipTone.Bad, Modifier.testTag(STEP_UNDO_NONE_TAG_PREFIX + position))
+                    Chip("none: cannot be undone", ChipTone.Bad, Modifier.testTag(STEP_UNDO_NONE_TAG_PREFIX + position), glyph = Glyph.WARN)
                 } else {
-                    Text("undo: ${step.undo}", style = OrreryTokens.Type.small)
+                    Text(step.undo, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
                 }
-                Refusals(stage.refusals, "step$position")
+                RowRefusal(view, id)
             }
         }
         if (body.contract.releaseThen.isNotEmpty()) {
-            Text("Then: ${body.contract.releaseThen}", style = OrreryTokens.Type.small)
+            InlineNote("Then: ${body.contract.releaseThen}", NoteTone.Quiet)
         }
-        Refusals(stage.refusals, "steps")
     }
 }
 
+/**
+ * Decisions I need from you (O.contractBody's decisions, web/src/contract.tsx): while the newest version is decided, its
+ * own open decisions as question blocks and the design's open questions that concern it as their threads; "None." in the
+ * ok tone when none is open, or "None. Settled:"; then the settled ones, the contract's as one line each and the design's
+ * as their threads.
+ */
 @Composable
-private fun DecisionsSection(
-    body: DrawnBody,
-    stage: ContractStageRow,
-    questions: List<DesignQuestionRow>,
-    needed: Int,
-    thread: @Composable (DesignQuestionRow) -> Unit,
-) {
-    val openQuestions = questions.filter { it.answer.isEmpty() }
-    val settledQuestions = questions.filter { it.answer.isNotEmpty() }
+private fun Decisions(view: ContractView, body: DrawnBody, parts: PageParts) {
     val openDecisions = body.decisions.filter { it.answer.isEmpty() }
-    PageSection("decisions", "Decisions I need from you", count = countLabel(needed)) {
-        openQuestions.forEach { question -> thread.invoke(question) }
-        if (openQuestions.isEmpty() && openDecisions.isEmpty()) {
-            Text("None.", style = OrreryTokens.Type.small)
+    val settledDecisions = body.decisions.filter { it.answer.isNotEmpty() }
+    val openQuestions = view.questions.filter { it.answer.isEmpty() }
+    val settledQuestions = view.questions.filter { it.answer.isNotEmpty() }
+    val open = view.open
+    Section(view, DECISIONS, count = if (open > 0) "$open" else "", attention = open > 0) {
+        if (view.attending) {
+            openDecisions.forEach { DecisionThread(it, attention = true) }
+            openQuestions.forEach { parts.thread(it) }
         }
-        if (settledQuestions.isNotEmpty()) {
-            Text("Settled:", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-            settledQuestions.forEach { question -> thread.invoke(question) }
+        val settled = settledDecisions.size + settledQuestions.size
+        if (open == 0) {
+            InlineNote(
+                if (settled > 0) "None. Settled:" else "None.",
+                NoteTone.Ok,
+                Modifier.testTag(CONTRACT_DECISIONS_NONE_TAG),
+                icon = true,
+            )
+        } else if (settled > 0) {
+            InlineNote("Settled:", NoteTone.Quiet)
         }
-        body.decisions.forEach { decision ->
-            PageRow(CONTRACT_DECISION_TAG_PREFIX + decision.id) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-                ) {
-                    IdChip(decision.id)
-                    Text(decision.question, style = OrreryTokens.Type.body)
-                    ChangedIn(decision.id in body.changedRows, body.version)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-                    decision.options.forEachIndexed { index, option ->
-                        Row(
-                            modifier = Modifier.testTag(CONTRACT_OPTION_TAG_PREFIX + "${decision.id}:$index"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
-                        ) {
-                            Text(option, style = OrreryTokens.Type.small)
-                            if (option == decision.recommendation) Chip("recommended", ChipTone.Ok)
-                        }
-                    }
-                }
-                Text(decision.reason, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-                Text(
-                    if (decision.answer.isEmpty()) "Not answered yet." else "Answer: ${decision.answer}",
-                    style = OrreryTokens.Type.small,
-                )
-                Refusals(stage.refusals, decision.id)
+        settledDecisions.forEach { DecisionThread(it, attention = false) }
+        settledQuestions.forEach { parts.thread(it) }
+    }
+}
+
+/**
+ * One of the contract's own decisions as a question's block. Open: "ASKS YOU · [D1] · the Director", its question, its
+ * reason, the row it concerns, its options with the recommended one marked, and the way to answer it, the conversation,
+ * since the page has no call that answers a contract's decision. Settled: one line, its id, the question and the answer.
+ */
+@Composable
+private fun DecisionThread(decision: ContractDecisionRow, attention: Boolean) {
+    val tag = Modifier.testTag(CONTRACT_DECISION_TAG_PREFIX + decision.id)
+    if (decision.answer.isNotEmpty()) {
+        FlowRow(
+            modifier = tag,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Settled".inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Role.ok)
+            IdChip(decision.id)
+            Text(decision.question, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Text(
+                decision.answer,
+                style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                color = OrreryTokens.Ink.one,
+            )
+        }
+        return
+    }
+    RecordRow(if (attention) RowRail.ATTENTION else RowRail.NONE, tag) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Asks you".inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Role.attention)
+            IdChip(decision.id)
+            Text("the Director", style = OrreryTokens.Type.small, color = OrreryTokens.Role.engine)
+        }
+        Text(decision.question, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.one)
+        if (decision.reason.isNotEmpty()) {
+            Text(decision.reason, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        }
+        if (decision.row.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+                Text("concerns", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+                IdChip(decision.row)
             }
         }
-        Refusals(stage.refusals, "decisions")
+        decision.options.forEachIndexed { index, option ->
+            Row(
+                modifier = Modifier.testTag(CONTRACT_OPTION_TAG_PREFIX + "${decision.id}:$index"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            ) {
+                Text(option, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+                if (option == decision.recommendation) Chip("recommended", ChipTone.Neutral)
+            }
+        }
+        if (decision.recommendation.isNotEmpty() && decision.recommendation !in decision.options) {
+            InlineNote("Recommended: ${decision.recommendation}", NoteTone.Quiet)
+        }
+        InlineNote("Say your answer to ${decision.id} in the conversation.", NoteTone.Quiet)
     }
 }
 
+/** The checks (O.contractBody's checks-list): each keyed line under its key, the Quality bar's fixed line among them. */
 @Composable
-private fun ChecksSection(body: DrawnBody, stage: ContractStageRow) {
-    PageSection("checks", "Checks the machines run") {
-        Text(body.contract.checks, style = OrreryTokens.Type.body)
-        Refusals(stage.refusals, "checks")
+private fun Checks(checks: String) {
+    checksLinesOf(checks).forEach { (key, value) ->
+        Column(
+            modifier = Modifier.testTag(CONTRACT_CHECK_TAG_PREFIX + key),
+            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+        ) {
+            Text(key.inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+            Text(value, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+        }
     }
+}
+
+/**
+ * A row's control (O.contractBody's rowCtl): the chat icon alone, named Talk about this row, which puts the row on the
+ * next message as what it is about, named across the design ("office-alerts R4"). It is lit while the dock's About names
+ * its row, and drawn only while the newest version is decided in a live conversation.
+ */
+@Composable
+private fun Talk(view: ContractView, row: String, text: String, ways: RecordWays) {
+    val onAbout = ways.onAbout ?: return
+    if (!view.talking) return
+    val about = RowAbout(rowName(view.id, row), text)
+    val lit = ways.aboutId == about.id
+    Box(
+        modifier = Modifier
+            .size(OrreryTokens.Size.controlTouch)
+            .clickable(role = Role.Button) { onAbout(about) }
+            .semantics {
+                contentDescription = "Talk about this row"
+                selected = lit
+            }
+            .testTag(CONTRACT_TALK_TAG_PREFIX + row),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(Glyph.CHAT, if (lit) OrreryTokens.Role.focus else OrreryTokens.Ink.three)
+    }
+}
+
+/** A row's id as a chip, carrying its kind, the id's first letter, as [IdKindKey] (O.idc in design.js). */
+@Composable
+internal fun IdChip(id: String) {
+    Chip(id, ChipTone.Neutral, modifier = Modifier.testTag("idc:$id").semantics { set(IdKindKey, id.take(1)) })
 }

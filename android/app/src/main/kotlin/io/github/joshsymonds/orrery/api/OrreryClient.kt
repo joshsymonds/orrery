@@ -745,7 +745,8 @@ data class ContractDecisionRow(
 /**
  * One stored version of a contract: its [contract] body, [requirements] and [decisions], the [words] and [writer] it
  * came with, and when it was stored in unix seconds. [changedRows] are the ids whose text differs from the version
- * before, and [changedSections] the section names whose values do; both are empty for version 1.
+ * before, and [changedSections] the section names whose values do; both are empty for version 1. [readBy] are the ids of
+ * the steelman steps that read the version before it was proposed, empty when none did.
  */
 data class ContractVersionRow(
     val version: Long,
@@ -757,6 +758,7 @@ data class ContractVersionRow(
     val time: Long,
     val changedRows: List<String>,
     val changedSections: List<String>,
+    val readBy: List<String> = emptyList(),
 )
 
 /**
@@ -2157,6 +2159,7 @@ class OrreryClient(
             time = time,
             changedRows = changedRowsList.toList(),
             changedSections = changedSectionsList.toList(),
+            readBy = readByList.toList(),
         )
 
     private fun ContractDecisionProto.toContractDecisionRow(): ContractDecisionRow =

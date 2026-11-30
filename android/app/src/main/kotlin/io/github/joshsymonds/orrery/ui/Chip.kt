@@ -2,10 +2,14 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -19,10 +23,30 @@ enum class ChipTone { Neutral, Ok, Bad, Attention, Live, Engine, New }
 /** Semantics key: the tone of a [Chip], on its text node. */
 val ChipToneKey = SemanticsPropertyKey<ChipTone>("ChipTone")
 
-/** A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. */
+/**
+ * A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. A [glyph], when given,
+ * leads the text in the same colour (round 8's chips with an icon: kept, struck, after, the undo-none chip); the chip is
+ * then one node that merges its text, carrying its tone.
+ */
 @Composable
-fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier) {
+fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier, glyph: Glyph? = null) {
     val shape = RoundedCornerShape(OrreryTokens.Radius.round)
+    if (glyph != null) {
+        Row(
+            modifier = modifier
+                .clip(shape)
+                .border(OrreryTokens.Size.hairline, chipLine(tone), shape)
+                .background(chipFill(tone))
+                .padding(horizontal = OrreryTokens.Space.eight)
+                .semantics(mergeDescendants = true) { set(ChipToneKey, tone) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        ) {
+            GlyphIcon(glyph, chipInk(tone), Modifier.size(OrreryTokens.Size.glyph))
+            Text(text, color = chipInk(tone), style = OrreryTokens.Type.small)
+        }
+        return
+    }
     Text(
         text,
         modifier = modifier
