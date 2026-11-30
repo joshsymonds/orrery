@@ -31,7 +31,8 @@ func TestWardenChoiceCarriedOutCancelBriefs(t *testing.T) {
 	settleAddCaptureBy(t, s, cancelOtherCapture, settleGatherer, "brief-answered")
 	settleAddCaptureBy(t, s, cancelCapture, settleGatherer, "brief-waiting", "brief-held", "brief-answered")
 
-	moved := settleEndNamedCapture(t, s, cancelCapture, EvidenceCapture{NotCaptured: NotCapturedWardenCancel + cancelReason})
+	moved := settleEndNamedCapture(t, s, cancelCapture,
+		EvidenceCapture{NotCaptured: NotCapturedWardenCancel + cancelReason})
 
 	want := []string{"brief-held", "brief-waiting"}
 	if ids := settleIDs(moved); !slices.Equal(ids, want) {
@@ -39,7 +40,12 @@ func TestWardenChoiceCarriedOutCancelBriefs(t *testing.T) {
 	}
 	for _, run := range moved {
 		if run.State != RunWaiting || run.Gatherer != "" {
-			t.Fatalf("moved run %s = state %q gatherer %q, want waiting with no gatherer", run.ID, run.State, run.Gatherer)
+			t.Fatalf(
+				"moved run %s = state %q gatherer %q, want waiting with no gatherer",
+				run.ID,
+				run.State,
+				run.Gatherer,
+			)
 		}
 	}
 	settleWant(t, s, "brief-held", RunWaiting, "", "")
