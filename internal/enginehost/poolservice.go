@@ -254,7 +254,41 @@ func statusResponse(st grants.Status) (*v1.PoolsStatusResponse, error) {
 			Member: hold.Member, Since: unixSeconds(hold.Since), Host: hold.Host,
 		})
 	}
+	for _, sample := range st.Hosts {
+		hs, err := hostSampleOf(sample)
+		if err != nil {
+			return nil, err
+		}
+		resp.Hosts = append(resp.Hosts, hs)
+	}
 	return resp, nil
+}
+
+// hostSampleOf returns the last sample of a host: when it was taken, whether its state was read and, when not, why, and
+// the state it read. Memory is in bytes.
+func hostSampleOf(sample grants.HostSample) (*v1.HostSample, error) {
+	cpus, err := int32Of("cpus", sample.State.CPUs)
+	if err != nil {
+		return nil, err
+	}
+	memAvailable, err := int64Of("mem available", sample.State.MemAvailable)
+	if err != nil {
+		return nil, err
+	}
+	memTotal, err := int64Of("mem total", sample.State.MemTotal)
+	if err != nil {
+		return nil, err
+	}
+	gateMemory, err := int64Of("gate slice memory", sample.State.GateSliceMemory)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.HostSample{
+		Host: sample.Host, SampledAt: unixSeconds(sample.At), Read: sample.Read, Unread: sample.Unread,
+		PressureSomeAvg10: sample.State.PressureSomeAvg10, MemAvailableBytes: memAvailable,
+		MemTotalBytes: memTotal, Cpus: cpus, GateSliceCpuPercent: sample.GateSliceCPUPercent,
+		GateSliceMemoryBytes: gateMemory,
+	}, nil
 }
 
 // poolStatusOf returns the status of a pool in use: its host, its cap, its members in declared order, and its waiters.
@@ -315,7 +349,7 @@ func holderOf(holder *grants.Holder) (*v1.PoolHolder, error) {
 	}, nil
 }
 
-// waiterOf returns a request waiting for a pool.
+// waiterOf returns a request waiting for a pool, with why it waits and what it is expected to cost.
 func waiterOf(waiter grants.WaiterStatus) (*v1.PoolWaiter, error) {
 	position, err := int32Of("queue position", waiter.Position)
 	if err != nil {
@@ -326,11 +360,15 @@ func waiterOf(waiter grants.WaiterStatus) (*v1.PoolWaiter, error) {
 		return nil, err
 	}
 	return &v1.PoolWaiter{
-		Position: position,
-		Project:  waiter.Project,
-		Command:  waiter.Command,
-		Count:    count,
-		Since:    unixSeconds(waiter.Since),
+		Position:          position,
+		Project:           waiter.Project,
+		Command:           waiter.Command,
+		Count:             count,
+		Since:             unixSeconds(waiter.Since),
+		Reason:            string(waiter.Reason),
+		ExpectedPeakBytes: waiter.Expected.PeakBytes,
+		ExpectedCpuUsec:   waiter.Expected.CPUUsec,
+		ExpectedMeasured:  waiter.Expected.Measured,
 	}, nil
 }
 
@@ -340,6 +378,14 @@ func int32Of(field string, value int) (int32, error) {
 		return 0, fmt.Errorf("%s %d is outside the range of int32", field, value)
 	}
 	return int32(value), nil
+}
+
+// int64Of returns value as an int64. It fails with field named when value is above the range of int64.
+func int64Of(field string, value uint64) (int64, error) {
+	if value > math.MaxInt64 {
+		return 0, fmt.Errorf("%s %d is above the range of int64", field, value)
+	}
+	return int64(value), nil
 }
 
 // unixSeconds returns t as unix seconds, or 0 when t is the zero time.

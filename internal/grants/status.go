@@ -16,7 +16,8 @@ type Status struct {
 }
 
 // HostSample is a host's state as the broker last sampled it, at At. Read and Unread say whether State was read and,
-// when it was not, why. GateSliceCPUPercent is the gate slice's share of the host's CPU, as a percent.
+// when it was not, why. GateSliceCPUPercent is the gate slice's share of the host's CPU over the interval between the
+// host's last two samples, as a percent, and zero when those two samples give no share (see gateSliceCPUPercent).
 type HostSample struct {
 	Host                string
 	At                  time.Time
@@ -76,8 +77,8 @@ type HoldStatus struct {
 	Since  time.Time
 }
 
-// Status returns a snapshot of the pools in use, sorted by name then host, and of every owner hold, sorted by member
-// then host. It reads under the broker's lock and changes nothing.
+// Status returns a snapshot of the pools in use, sorted by name then host, of every owner hold, sorted by member then
+// host, and of the last sample of each host, sorted by host. It reads under the broker's lock and changes nothing.
 func (b *Broker) Status() Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -94,7 +95,18 @@ func (b *Broker) Status() Status {
 	for _, key := range holds {
 		status.Holds = append(status.Holds, HoldStatus{Host: key.host, Member: key.name, Since: b.holds[key]})
 	}
+	for _, host := range slices.Sorted(maps.Keys(b.samples)) {
+		status.Hosts = append(status.Hosts, hostSampleStatus(host, b.samples[host]))
+	}
 	return status
+}
+
+// hostSampleStatus returns the last sample of host as Status reports it.
+func hostSampleStatus(host string, sample hostSample) HostSample {
+	return HostSample{
+		Host: host, At: sample.at, Read: sample.read, Unread: sample.unread, State: sample.state,
+		GateSliceCPUPercent: sample.gateSliceCPUPercent,
+	}
 }
 
 // poolStatusLocked returns the status of a pool in use: its members in declared order, each with the state the broker
@@ -120,7 +132,7 @@ func (b *Broker) poolStatusLocked(use *poolUse) PoolStatus {
 		}
 		ps.Waiters = append(ps.Waiters, WaiterStatus{
 			Position: i + 1, Project: entry.req.Project, Command: entry.req.Command,
-			Count: count, Since: entry.queuedAt,
+			Count: count, Since: entry.queuedAt, Reason: entry.reason, Expected: entry.expected,
 		})
 	}
 	return ps
