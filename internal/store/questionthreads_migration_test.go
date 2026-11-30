@@ -168,8 +168,12 @@ func TestQuestionThreadsMigrateOlderClientWrites(t *testing.T) {
 	answered.Maker = StageMaker{Kind: StageMakerOwnerServe, Quote: "orrery"}
 	answered.Answerer = "claude-writer"
 	answered.Answered = time.Unix(1700001000, 0)
-	if _, err := s.AnswerDesignQuestion(ctx, answered); err != nil {
+	stored, err := s.AnswerDesignQuestion(ctx, answered)
+	if err != nil {
 		t.Fatalf("answer with no place: %v", err)
+	}
+	if !reflect.DeepEqual(stored, answered) {
+		t.Fatalf("answer with no place stored %+v, want %+v", stored, answered)
 	}
 	assertQuestionThreadsRead(t, s, "after the answer", []DesignQuestion{answered})
 }
