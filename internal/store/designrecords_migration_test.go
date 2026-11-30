@@ -61,11 +61,13 @@ func seedDesignRecordsStore(t *testing.T, path string) {
 		{`INSERT INTO contract_drafts (id, design, repository, title, body, decisions, words, writer, created, updated)
 			VALUES (?, ?, '/work/kept-repo', 'Kept draft', '{}', '[]', 'Keep the draft', ?, ?, ?)`,
 			[]any{keptDraft, keptDesign, keptWriter, keptDraftAt, keptDraftEdit}},
-		{`INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned,
+		{
+			`INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned,
 			gate, gate_limit, started, checks, result, status, end_value, reason, ended)
 			VALUES (?, 'research', 'Is the contract read?', '{}', '/work/kept-repo', 'rev-kept', '', 'done', 1,
 			'["internal/store/designs.go"]', '[]', 0, ?, '[]', '', 'done', 'done', 'returned', ?)`,
-			[]any{keptStep, keptStepStart, keptStepEnd}},
+			[]any{keptStep, keptStepStart, keptStepEnd},
+		},
 		{`INSERT INTO design_steps (step, design, kind, subject, repository, revision, delta, created)
 			VALUES (?, ?, 'research', 'Is the contract read?', '/work/kept-repo', 'rev-kept', 'a kept delta', ?)`,
 			[]any{keptStep, keptDesign, keptStepStart}},
@@ -115,9 +117,15 @@ func keptDesignRecord() DesignRecord {
 		},
 		OfOne: true,
 		State: "drafting: 0 of 1 accepted",
-		Contracts: []DesignContract{{
-			ID: keptContract, Title: "Kept contract", Repository: "/work/kept-repo", State: ContractProposed, Position: 1,
-		}},
+		Contracts: []DesignContract{
+			{
+				ID:         keptContract,
+				Title:      "Kept contract",
+				Repository: "/work/kept-repo",
+				State:      ContractProposed,
+				Position:   1,
+			},
+		},
 		Drafts: []ContractDraft{keptDraftRow()},
 	}
 }
@@ -134,8 +142,14 @@ func keptDraftRow() ContractDraft {
 // keptDesignStep is the design step the seed wrote under keptStep.
 func keptDesignStep() DesignStep {
 	return DesignStep{
-		Step: keptStep, Design: keptDesign, Kind: StepResearch, Subject: "Is the contract read?",
-		Repository: "/work/kept-repo", Revision: "rev-kept", Delta: "a kept delta", Created: time.Unix(keptStepStart, 0),
+		Step:       keptStep,
+		Design:     keptDesign,
+		Kind:       StepResearch,
+		Subject:    "Is the contract read?",
+		Repository: "/work/kept-repo",
+		Revision:   "rev-kept",
+		Delta:      "a kept delta",
+		Created:    time.Unix(keptStepStart, 0),
 	}
 }
 
