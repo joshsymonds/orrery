@@ -14,15 +14,15 @@ import (
 // resume_when_room verdict waits for, and the reason.
 const lossSchema = `{"type":"object","additionalProperties":false,"required":["choice","reason"],"properties":{` +
 	`"choice":{"type":"string","enum":["resume_now","resume_when_room","tell_owner"]},` +
-	`"max_load_percent":{"type":"number","minimum":0},` +
-	`"max_memory_percent":{"type":"number","minimum":0},` +
+	`"maxLoadPercent":{"type":"number","minimum":0},` +
+	`"maxMemoryPercent":{"type":"number","minimum":0},` +
 	`"reason":{"type":"string"}}}`
 
 // lossInstruction asks for the choice that happens to a lost session, naming the three choices and what each one does.
 const lossInstruction = "A session's process was lost with its host or its holder, and the session did not finish. " +
 	"Judge what happens to it, and answer with one choice:\n" +
 	"- resume_now: resume the session at once, when the loss gives no reason to wait.\n" +
-	"- resume_when_room: resume the session once its host has room. Give max_load_percent and max_memory_percent: " +
+	"- resume_when_room: resume the session once its host has room. Give maxLoadPercent and maxMemoryPercent: " +
 	"the host load and memory, in percent, below which the host has room to run it again.\n" +
 	"- tell_owner: leave the session lost and tell its owner, when nothing on the machine explains the loss.\n" +
 	"Give the reason in one or two sentences."
@@ -79,8 +79,8 @@ func lossLoadLine(facts LossFacts) string {
 // told from one that sets it to zero.
 type lossReply struct {
 	Choice           string   `json:"choice"`
-	MaxLoadPercent   *float64 `json:"max_load_percent"`
-	MaxMemoryPercent *float64 `json:"max_memory_percent"`
+	MaxLoadPercent   *float64 `json:"maxLoadPercent"`
+	MaxMemoryPercent *float64 `json:"maxMemoryPercent"`
 	Reason           string   `json:"reason"`
 }
 

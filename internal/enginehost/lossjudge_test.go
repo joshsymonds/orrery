@@ -56,7 +56,7 @@ func TestLostRecoversHaikuJudgeParses(t *testing.T) {
 		},
 		{
 			name:  "resume when room",
-			reply: `{"choice":"resume_when_room","max_load_percent":80,"max_memory_percent":75.5,"reason":"the host is busy"}`,
+			reply: `{"choice":"resume_when_room","maxLoadPercent":80,"maxMemoryPercent":75.5,"reason":"the host is busy"}`,
 			want: LossVerdict{
 				Choice: LossResumeWhenRoom, MaxLoadPercent: 80, MaxMemoryPercent: 75.5, Reason: "the host is busy",
 			},
@@ -111,11 +111,11 @@ func TestLostRecoversHaikuJudgeRejectsBadReply(t *testing.T) {
 		{name: "resume when room with no bounds", reply: `{"choice":"resume_when_room","reason":"x"}`},
 		{
 			name:  "resume when room with no memory bound",
-			reply: `{"choice":"resume_when_room","max_load_percent":80,"reason":"x"}`,
+			reply: `{"choice":"resume_when_room","maxLoadPercent":80,"reason":"x"}`,
 		},
 		{
 			name:  "negative bound",
-			reply: `{"choice":"resume_when_room","max_load_percent":-1,"max_memory_percent":75,"reason":"x"}`,
+			reply: `{"choice":"resume_when_room","maxLoadPercent":-1,"maxMemoryPercent":75,"reason":"x"}`,
 		},
 		{name: "call fails", err: errors.New("claude run failed")},
 	}
