@@ -2558,6 +2558,17 @@ func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHead
 	return i, err
 }
 
+const getHostReport = `-- name: GetHostReport :one
+SELECT host, heard, heartbeat FROM host_reports WHERE host = ?
+`
+
+func (q *Queries) GetHostReport(ctx context.Context, host string) (HostReport, error) {
+	row := q.db.QueryRowContext(ctx, getHostReport, host)
+	var i HostReport
+	err := row.Scan(&i.Host, &i.Heard, &i.Heartbeat)
+	return i, err
+}
+
 const getLLMAccount = `-- name: GetLLMAccount :one
 SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts WHERE id = ?
 `
@@ -3136,6 +3147,40 @@ WHERE epic = ? AND kind = 'loop' AND state = 'parked'
 func (q *Queries) GrantEpicParkedLoops(ctx context.Context, epic string) error {
 	_, err := q.db.ExecContext(ctx, grantEpicParkedLoops, epic)
 	return err
+}
+
+const inboxStats = `-- name: InboxStats :many
+SELECT host, CAST(COUNT(*) AS INTEGER) AS untaken, CAST(MIN(queued) AS INTEGER) AS oldest
+FROM host_inbox WHERE taken IS NULL GROUP BY host ORDER BY host
+`
+
+type InboxStatsRow struct {
+	Host    string
+	Untaken int64
+	Oldest  int64
+}
+
+func (q *Queries) InboxStats(ctx context.Context) ([]InboxStatsRow, error) {
+	rows, err := q.db.QueryContext(ctx, inboxStats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InboxStatsRow
+	for rows.Next() {
+		var i InboxStatsRow
+		if err := rows.Scan(&i.Host, &i.Untaken, &i.Oldest); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertCallerEvent = `-- name: InsertCallerEvent :exec
@@ -5610,6 +5655,29 @@ type InsertHoldParams struct {
 func (q *Queries) InsertHold(ctx context.Context, arg InsertHoldParams) error {
 	_, err := q.db.ExecContext(ctx, insertHold, arg.Host, arg.Member, arg.Since)
 	return err
+}
+
+const insertInboxItem = `-- name: InsertInboxItem :one
+INSERT INTO host_inbox (host, kind, work, queued) VALUES (?, ?, ?, ?) RETURNING id
+`
+
+type InsertInboxItemParams struct {
+	Host   string
+	Kind   string
+	Work   []byte
+	Queued int64
+}
+
+func (q *Queries) InsertInboxItem(ctx context.Context, arg InsertInboxItemParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertInboxItem,
+		arg.Host,
+		arg.Kind,
+		arg.Work,
+		arg.Queued,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertIntegrateRound = `-- name: InsertIntegrateRound :exec
@@ -11269,6 +11337,33 @@ func (q *Queries) ListHolds(ctx context.Context) ([]Hold, error) {
 	return items, nil
 }
 
+const listHostReports = `-- name: ListHostReports :many
+SELECT host, heard, heartbeat FROM host_reports ORDER BY host
+`
+
+func (q *Queries) ListHostReports(ctx context.Context) ([]HostReport, error) {
+	rows, err := q.db.QueryContext(ctx, listHostReports)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostReport
+	for rows.Next() {
+		var i HostReport
+		if err := rows.Scan(&i.Host, &i.Heard, &i.Heartbeat); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHostSessions = `-- name: ListHostSessions :many
 SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE host = ? AND kind = '' ORDER BY id
 `
@@ -14476,6 +14571,42 @@ func (q *Queries) ListUnresolvableOfLastTurn(ctx context.Context, epic string) (
 	return items, nil
 }
 
+const listUnsettledInbox = `-- name: ListUnsettledInbox :many
+SELECT id, host, kind, work, queued, taken, settled, result FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id
+`
+
+func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledInbox, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostInbox
+	for rows.Next() {
+		var i HostInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.Kind,
+			&i.Work,
+			&i.Queued,
+			&i.Taken,
+			&i.Settled,
+			&i.Result,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnsummarizedEpics = `-- name: ListUnsummarizedEpics :many
 SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics WHERE summary = '' ORDER BY id
 `
@@ -14664,6 +14795,21 @@ UPDATE evidence_gatherers SET progress = 1 WHERE step = ?
 
 func (q *Queries) MarkEvidenceGathererProgress(ctx context.Context, step string) error {
 	_, err := q.db.ExecContext(ctx, markEvidenceGathererProgress, step)
+	return err
+}
+
+const markInboxTaken = `-- name: MarkInboxTaken :exec
+UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ?
+`
+
+type MarkInboxTakenParams struct {
+	Taken interface{}
+	Host  string
+	ID    int64
+}
+
+func (q *Queries) MarkInboxTaken(ctx context.Context, arg MarkInboxTakenParams) error {
+	_, err := q.db.ExecContext(ctx, markInboxTaken, arg.Taken, arg.Host, arg.ID)
 	return err
 }
 
@@ -16678,6 +16824,30 @@ func (q *Queries) SettleEpicTaskVersion(ctx context.Context, arg SettleEpicTaskV
 	return result.RowsAffected()
 }
 
+const settleInboxItem = `-- name: SettleInboxItem :execrows
+UPDATE host_inbox SET settled = ?, result = ? WHERE host = ? AND id = ? AND settled IS NULL
+`
+
+type SettleInboxItemParams struct {
+	Settled interface{}
+	Result  interface{}
+	Host    string
+	ID      int64
+}
+
+func (q *Queries) SettleInboxItem(ctx context.Context, arg SettleInboxItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleInboxItem,
+		arg.Settled,
+		arg.Result,
+		arg.Host,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const startEpicRelease = `-- name: StartEpicRelease :exec
 UPDATE epics SET phase = 'releasing', phase_at = ? WHERE id = ? AND phase = 'clean'
 `
@@ -17427,6 +17597,22 @@ func (q *Queries) UpsertEpicSession(ctx context.Context, arg UpsertEpicSessionPa
 		arg.At,
 		arg.Creator,
 	)
+	return err
+}
+
+const upsertHostReport = `-- name: UpsertHostReport :exec
+INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
+ON CONFLICT (host) DO UPDATE SET heard = excluded.heard, heartbeat = excluded.heartbeat
+`
+
+type UpsertHostReportParams struct {
+	Host      string
+	Heard     int64
+	Heartbeat []byte
+}
+
+func (q *Queries) UpsertHostReport(ctx context.Context, arg UpsertHostReportParams) error {
+	_, err := q.db.ExecContext(ctx, upsertHostReport, arg.Host, arg.Heard, arg.Heartbeat)
 	return err
 }
 
