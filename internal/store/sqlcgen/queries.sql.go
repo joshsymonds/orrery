@@ -15008,6 +15008,31 @@ func (q *Queries) ReplanEpicRelease(ctx context.Context, arg ReplanEpicReleasePa
 	return result.RowsAffected()
 }
 
+const restartEpicWait = `-- name: RestartEpicWait :exec
+UPDATE epic_waits SET start = ?1, next_check = ?2, deadline = ?3,
+    deadline_question = 0
+WHERE epic = ?4 AND seq = ?5 AND state = 'standing'
+`
+
+type RestartEpicWaitParams struct {
+	Start     int64
+	NextCheck int64
+	Deadline  int64
+	Epic      string
+	Seq       int64
+}
+
+func (q *Queries) RestartEpicWait(ctx context.Context, arg RestartEpicWaitParams) error {
+	_, err := q.db.ExecContext(ctx, restartEpicWait,
+		arg.Start,
+		arg.NextCheck,
+		arg.Deadline,
+		arg.Epic,
+		arg.Seq,
+	)
+	return err
+}
+
 const resumeEpic = `-- name: ResumeEpic :exec
 UPDATE epics SET paused = 0, pause_source = '' WHERE id = ?
 `
@@ -15914,6 +15939,22 @@ type SetEpicTurnStopParams struct {
 
 func (q *Queries) SetEpicTurnStop(ctx context.Context, arg SetEpicTurnStopParams) error {
 	_, err := q.db.ExecContext(ctx, setEpicTurnStop, arg.Epic, arg.Seq)
+	return err
+}
+
+const setEpicWaitDeadlineQuestion = `-- name: SetEpicWaitDeadlineQuestion :exec
+UPDATE epic_waits SET deadline_question = ?1
+WHERE epic = ?2 AND seq = ?3 AND state = 'standing'
+`
+
+type SetEpicWaitDeadlineQuestionParams struct {
+	Question int64
+	Epic     string
+	Seq      int64
+}
+
+func (q *Queries) SetEpicWaitDeadlineQuestion(ctx context.Context, arg SetEpicWaitDeadlineQuestionParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicWaitDeadlineQuestion, arg.Question, arg.Epic, arg.Seq)
 	return err
 }
 

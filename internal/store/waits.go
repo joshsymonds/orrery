@@ -390,14 +390,23 @@ func standingWaitRow(
 }
 
 // endStandingWait ends the standing wait of epic in the caller's write, if it holds one, at at. ended_by names what ended
-// it: the decision of the action that ended it, or ActionClose for an epic close. An epic with none is left as it is.
+// it: the decision of the action that ended it, or ActionClose for an epic close. An epic with none is left as it is. A
+// wait whose deadline question is open overtakes that question in the same write, since the wait it asks about has ended
+// (overtakeDeadlineQuestion).
 func endStandingWait(ctx context.Context, queries *sqlcgen.Queries, epic, endedBy string, at time.Time) error {
-	if err := queries.EndStandingEpicWait(ctx, sqlcgen.EndStandingEpicWaitParams{
+	wait, found, err := standingWaitIn(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	if err = queries.EndStandingEpicWait(ctx, sqlcgen.EndStandingEpicWaitParams{
 		Ended: at.Unix(), EndedBy: endedBy, Epic: epic,
 	}); err != nil {
 		return fmt.Errorf("end the standing wait of epic %s: %w", epic, err)
 	}
-	return nil
+	if !found || wait.DeadlineQuestion == 0 {
+		return nil
+	}
+	return overtakeDeadlineQuestion(ctx, queries, epic, wait, endedBy, at)
 }
 
 // endWaitOfAction ends the standing wait of action's epic in the caller's write, as a taken action other than a wait
@@ -450,13 +459,13 @@ func clockOf(second int64) string {
 // WakeWait adds the pending trigger that wakes the planner of epic for condition, the index in until of the standing
 // wait seq, which names an epic now in phase, and records that sight, in one write. The trigger is wait:<seq>:<n>, with
 // n the wait's wakes plus one, and the wait counts the wake. The wait stays standing until the planner acts. The write
-// writes nothing when the wait is no longer standing or is not seq, when the named epic is no longer in phase, or when
-// the wait has woken the planner for that sight already. An unknown epic is ErrNoEpic, and a condition that names no
-// epic is an error.
+// writes nothing when the wait is no longer standing or is not seq, when its deadline question is open (its conditions
+// are no longer read), when the named epic is no longer in phase, or when the wait has woken the planner for that sight
+// already. An unknown epic is ErrNoEpic, and a condition that names no epic is an error.
 func (s *Store) WakeWait(ctx context.Context, epic string, seq int64, condition int, phase string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		wait, found, err := standingWaitIn(ctx, queries, epic)
-		if err != nil || !found || wait.Seq != seq {
+		if err != nil || !found || wait.Seq != seq || wait.DeadlineQuestion != 0 {
 			return err
 		}
 		if condition < 0 || condition >= len(wait.Until) || wait.Until[condition].Epic == "" {
@@ -514,10 +523,10 @@ func standingWaitIn(ctx context.Context, queries *sqlcgen.Queries, epic string) 
 }
 
 // retryWaitingEpic retries epic in the caller's write, as RetryEpic does, and ends its standing wait first when it
-// holds one. The wait ends in the same write as the retry, whatever the retry does. With no standing wait, it is
-// retryEpicIn. When retryEpicIn refuses, the refusal changes nothing, and the write adds the pending trigger
-// wait-retry:<seq>, which wakes the planner and says the retry ended the wait and changed nothing, in place of the
-// refusal. Any other error is returned.
+// holds one. The wait ends in the same write as the retry, whatever the retry does, and an open deadline question of the
+// wait is overtaken (endStandingWait). With no standing wait, it is retryEpicIn. When retryEpicIn refuses, the refusal
+// changes nothing, and the write adds the pending trigger wait-retry:<seq>, which wakes the planner and says the retry
+// ended the wait and changed nothing, in place of the refusal. Any other error is returned.
 func retryWaitingEpic(ctx context.Context, queries *sqlcgen.Queries, epic string, maker Maker, at time.Time) error {
 	wait, found, err := standingWaitIn(ctx, queries, epic)
 	if err != nil {
@@ -527,10 +536,9 @@ func retryWaitingEpic(ctx context.Context, queries *sqlcgen.Queries, epic string
 		return retryEpicIn(ctx, queries, epic, at)
 	}
 	by := "retry by " + maker.Phrase()
-	if err = queries.EndStandingEpicWait(ctx, sqlcgen.EndStandingEpicWaitParams{
-		Ended: at.Unix(), EndedBy: by, Epic: epic,
-	}); err != nil {
-		return fmt.Errorf("end the standing wait of epic %s: %w", epic, err)
+	err = endStandingWait(ctx, queries, epic, by, at)
+	if err != nil {
+		return err
 	}
 	err = retryEpicIn(ctx, queries, epic, at)
 	var refusal RefusalError
@@ -549,11 +557,12 @@ func retryWaitingEpic(ctx context.Context, queries *sqlcgen.Queries, epic string
 // waitCheckLabel starts the id of the trigger a wait check adds: wait-check:<seq>:<n>.
 const waitCheckLabel = "wait-check"
 
-// CheckWait runs the check of the standing wait seq of epic at at, in one write. A wait that is not standing, or that is
-// not seq, is not checked and writes nothing, so it returns false. A check counts one more check, and moves the next check
-// to the stored next check plus one interval, or to at plus one interval when that first would not be after at, so a check
-// due in the past fires once. It adds the pending trigger wait-check:<seq>:<n>, with n the checks the wait had plus one,
-// whose cause is waitCheckCause. It returns the next check it moved the wait to, and true when it checked.
+// CheckWait runs the check of the standing wait seq of epic at at, in one write. A wait that is not standing, that is not
+// seq, or whose deadline question is open, is not checked and writes nothing, so it returns false. A check counts one more
+// check, and moves the next check to the stored next check plus one interval, or to at plus one interval when that first
+// would not be after at, so a check due in the past fires once. It adds the pending trigger wait-check:<seq>:<n>, with n
+// the checks the wait had plus one, whose cause is waitCheckCause. It returns the next check it moved the wait to, and
+// true when it checked.
 func (s *Store) CheckWait(ctx context.Context, epic string, seq int64, at time.Time) (time.Time, bool, error) {
 	var next time.Time
 	var checked bool
@@ -576,7 +585,7 @@ func checkStandingWait(
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	if !found || row.Seq != seq {
+	if !found || row.Seq != seq || row.DeadlineQuestion != 0 {
 		return time.Time{}, false, nil
 	}
 	checks := row.Checks + 1
@@ -614,16 +623,8 @@ func waitCheckCause(row sqlcgen.EpicWait, checks int64, at time.Time) (string, e
 		return "", fmt.Errorf("seen of wait %d of epic %s: %w", row.Seq, row.Epic, err)
 	}
 	text := fmt.Sprintf("Check %d of wait %d, for %q.", checks, row.Seq, wait.For)
-	if len(wait.Until) > 0 {
-		readings := make([]string, 0, len(wait.Until))
-		for i, condition := range wait.Until {
-			reading := "not read yet"
-			if i < len(seen) && seen[i] != "" {
-				reading = fmt.Sprintf("last read %q", seen[i])
-			}
-			readings = append(readings, conditionText(condition)+": "+reading)
-		}
-		text += " Conditions as last read: " + strings.Join(readings, "; ") + "."
+	if readings := conditionsAsRead(wait.Until, seen); readings != "" {
+		text += " " + readings
 	}
 	text += " Changed since the last check: the conditions are read again when this check wakes the epic, and a reading" +
 		" that differs from the last read above is the change."
@@ -632,4 +633,22 @@ func waitCheckCause(row sqlcgen.EpicWait, checks int64, at time.Time) (string, e
 		left = (time.Duration(remaining) * time.Second).String()
 	}
 	return text + " Time left to the deadline: " + left + ".", nil
+}
+
+// conditionsAsRead names each condition of until with the reading it last showed, seen in the order of until, as the
+// sentence "Conditions as last read: ..." that a check's cause and a deadline question's text both give. It is "" when until
+// holds no condition.
+func conditionsAsRead(until []WaitCondition, seen []string) string {
+	if len(until) == 0 {
+		return ""
+	}
+	readings := make([]string, 0, len(until))
+	for i, condition := range until {
+		reading := "not read yet"
+		if i < len(seen) && seen[i] != "" {
+			reading = fmt.Sprintf("last read %q", seen[i])
+		}
+		readings = append(readings, conditionText(condition)+": "+reading)
+	}
+	return "Conditions as last read: " + strings.Join(readings, "; ") + "."
 }

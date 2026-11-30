@@ -986,7 +986,9 @@ func (s *Store) AnswerQuestionWaiting(
 // ends the park in the same write. An answer to a gaps question carries out its choice in the same write, after the
 // decision is appended, as answerGapsQuestion gives. An answer to a held question carries out its choice in the same
 // write too, as answerHeldQuestion gives. A choice that declares waits holds the epic to the wait the answer makes,
-// decided by id, in the same write, as insertAnswerWait gives, and adds no trigger for the answer.
+// decided by id, in the same write, as insertAnswerWait gives, and adds no trigger for the answer. An answer to a
+// wait-deadline question carries out its choice in the same write, as answerWaitDeadline gives: only other adds the
+// answer's trigger, since wait, retry and close wake the planner, if at all, by what they carry out.
 func recordQuestionAnswer(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1010,7 +1012,7 @@ func recordQuestionAnswer(
 	}); err != nil {
 		return EpicDecision{}, fmt.Errorf("answer question %d of epic %s: %w", question, epic, err)
 	}
-	if !waits {
+	if answerAddsTrigger(answered, choice, waits) {
 		triggerErr := insertTrigger(ctx, queries, epic, "answer:"+id, fmt.Sprintf("answer %s to Q%d", id, question), at)
 		if triggerErr != nil {
 			return EpicDecision{}, triggerErr
@@ -1037,6 +1039,10 @@ func recordQuestionAnswer(
 		return EpicDecision{}, err
 	}
 	err = answerHeldQuestion(ctx, queries, epic, choice, answered, at)
+	if err != nil {
+		return EpicDecision{}, err
+	}
+	err = answerWaitDeadline(ctx, queries, epic, id, answered, choice, maker, at)
 	if err != nil {
 		return EpicDecision{}, err
 	}
