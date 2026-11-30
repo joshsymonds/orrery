@@ -45,6 +45,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
@@ -196,6 +197,9 @@ type options struct {
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
+	// gateSliceWeight is a test seam: the function that sets the gate slice's CPUWeight as serve starts. Production
+	// leaves it nil, which is holderhost.SetGateSliceWeight.
+	gateSliceWeight func(ctx context.Context) error
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
@@ -788,6 +792,8 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	hub.attachVerdicts(st)
 	// The host follows write each hosts.toml host's panes into the open store, and stop before the store closes.
 	stopFollows := startHostFollows(ctx, st, getenv, logger, hub, fleetSecret)
+	// The gate slice takes its weight before the sessions and the gates they run start.
+	setGateSliceWeight(ctx, opts, logger)
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
 		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
@@ -804,6 +810,18 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	shutdownPhase(logger, "host follows", stopFollows)
 	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices)
 	return errors.Join(startErr, serveErr, sessionErr)
+}
+
+// setGateSliceWeight sets the gate slice's CPUWeight as the controller starts, through the gateSliceWeight seam of opts
+// when a test sets one. A failure is logged and serving goes on.
+func setGateSliceWeight(ctx context.Context, opts options, logger *slog.Logger) {
+	set := opts.gateSliceWeight
+	if set == nil {
+		set = holderhost.SetGateSliceWeight
+	}
+	if err := set(ctx); err != nil {
+		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
+	}
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
