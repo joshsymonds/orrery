@@ -34,13 +34,6 @@ type Config struct {
 	Logger    *slog.Logger
 }
 
-// Report sends one report of the host to the controller's Fleet service: its heartbeat, with its panes, load, memory,
-// folders, roots and build, or a pane change, or the Result of one Work. The caller sends a heartbeat on each heartbeat
-// interval. It returns the error the controller's Report answers with, or the error that ends the call.
-func Report(_ context.Context, _ Config) error {
-	return errAgentNotYet
-}
-
 // Take holds the controller's Take stream open for the host and runs each Work the controller queues for it, an
 // UpdateOrrery by running its argv through RunUnit, then reports each run's Result back through Report. It returns when
 // ctx ends or the stream ends with an error.

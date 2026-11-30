@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"tailscale.com/tailcfg"
+
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
+)
+
+// nodeReport is one report that the test controller's Fleet service received: the host it came from, and the request.
+type nodeReport struct {
+	host string
+	req  *fleetv1.ReportRequest
+}
+
+// nodeReportKeeper is the controller's record of its hosts' reports, as the Fleet service calls it. Report hands each
+// report to reports. The other Keeper methods are not reached by these tests.
+type nodeReportKeeper struct {
+	enginehost.Keeper
+	reports chan nodeReport
+}
+
+// Report hands the report of host to reports.
+func (k *nodeReportKeeper) Report(_ context.Context, host string, req *fleetv1.ReportRequest) error {
+	k.reports <- nodeReport{host: host, req: req}
+	return nil
+}
+
+// nodeTimer is one timer that the node's reports wait on: the duration it asks for, and the channel that fires it.
+type nodeTimer struct {
+	d    time.Duration
+	fire chan time.Time
+}
+
+// nodeReportClock is the clock of the node's reports. After hands each timer to the test, which fires it when the next
+// heartbeat is due, so that no heartbeat waits on the wall clock.
+type nodeReportClock struct {
+	timers chan nodeTimer
+}
+
+// After records a timer of d and returns the channel the test fires.
+func (c *nodeReportClock) After(d time.Duration) <-chan time.Time {
+	fire := make(chan time.Time, 1)
+	c.timers <- nodeTimer{d: d, fire: fire}
+	return fire
+}
+
+// startNodeReportController starts the test controller's relay, which admits agent b of hosts.toml, and whose Fleet
+// service records each report in the returned keeper. The relay runs until the test ends.
+func startNodeReportController(t *testing.T) (string, *nodeReportKeeper) {
+	t.Helper()
+	relayAddr := freeNodeAddr(t)
+	whois := nodeWhoIs{
+		relayAddr: relayAddr,
+		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		peer:      nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
+	}
+	keeper := &nodeReportKeeper{reports: make(chan nodeReport, 16)}
+	handler := enginehost.NewHandler(enginehost.ServeConfig{Fleet: &enginehost.Fleet{Keeper: keeper}})
+	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
+		Address: relayAddr,
+		Hosts:   []hosts.Host{{Name: "b", Address: "b.tail1234.ts.net:7443"}},
+		WhoIs:   whois,
+		Handler: handler,
+		Secret:  nodeSecret,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relayCtx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- relay.Serve(relayCtx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	})
+	return relayAddr, keeper
+}
+
+// startNodeReports runs orrery node as agent b, with --relay at relayAddr and the fleet secret, and with clock as the
+// clock of its reports. It runs through parseNode and serveNode, as startNodeForward does, and returns once the node
+// has bound its TCP address. The node runs until the test ends.
+func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
+	t.Helper()
+	secret := filepath.Join(t.TempDir(), "fleet-secret")
+	exectest.WriteFile(t, secret, []byte(nodeSecret+"\n"), 0o600)
+	cfg, err := parseNode([]string{
+		"--controller", nodeAgentController, "--relay", relayAddr, "--listen", "127.0.0.1:0",
+		"--secret-file", secret,
+	})
+	if err != nil {
+		t.Fatalf("parseNode: %v", err)
+	}
+	cfg.daemonSocket = filepath.Join(t.TempDir(), "orreryd.sock")
+	cfg.serveSessions = true
+	bound := make(chan struct{})
+	cfg.seams = nodeSeams{
+		// Serve asks WhoIs about the node's own listener, which names agent b's node under the test login.
+		whoIs: nodeWhoIs{peer: nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"})},
+		listen: func(addr string) (net.Listener, error) {
+			ln, listenErr := net.Listen("tcp", addr)
+			if listenErr != nil {
+				return nil, listenErr
+			}
+			close(bound)
+			return ln, nil
+		},
+		stateDir: t.TempDir(),
+		clock:    clock,
+	}
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatalf("find sh: %v", err)
+	}
+	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": shell})
+	// The node outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still stop it.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	done := make(chan error, 1)
+	go func() { done <- serveNode(ctx, cfg, io.Discard, getenv) }()
+	select {
+	case <-bound:
+	case serveErr := <-done:
+		cancel()
+		t.Fatalf("orrery node: %v", serveErr)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if serveErr := <-done; serveErr != nil {
+			t.Errorf("orrery node: %v", serveErr)
+		}
+	})
+}
+
+// TestHostReportsThroughTheRelay checks that a node's heartbeat reaches the controller's relay as a Fleet.Report, and
+// arrives under the name of the host it runs on. The node's clock is fired by the test, so the heartbeat is due when the
+// test says so.
+func TestHostReportsThroughTheRelay(t *testing.T) {
+	t.Parallel()
+	relayAddr, keeper := startNodeReportController(t)
+	clock := &nodeReportClock{timers: make(chan nodeTimer, 4)}
+	startNodeReports(t, relayAddr, clock)
+
+	next := <-clock.timers
+	if next.d != fleetctl.HeartbeatInterval {
+		t.Fatalf("the node waits %v, want %v", next.d, fleetctl.HeartbeatInterval)
+	}
+	next.fire <- time.Time{}
+	for {
+		got := <-keeper.reports
+		if got.host != "b" {
+			t.Fatalf("report arrived as host %q, want b", got.host)
+		}
+		if got.req.GetHeartbeat() != nil {
+			return
+		}
+	}
+}
