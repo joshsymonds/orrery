@@ -32,13 +32,13 @@ var errCapturesClosed = errors.New("capture runner is closed")
 // ended, or it was never started here.
 var ErrCaptureNotUnderWay = errors.New("capture is not under way")
 
-// wardenCancel is the cause a capture's drive is cancelled with when the warden cancels the capture. It is the reason the
+// wardenCancelError is the cause a capture's drive is cancelled with when the warden cancels the capture. It is the reason the
 // warden gave, and its Error is the NotCaptured the capture's end records (see Captures.Cancel). It is not errGateDetach,
 // so the gate the drive runs is stopped, not left running.
-type wardenCancel string
+type wardenCancelError string
 
 // Error returns the NotCaptured a capture the warden cancelled records: store.NotCapturedWardenCancel and the reason.
-func (w wardenCancel) Error() string {
+func (w wardenCancelError) Error() string {
 	return store.NotCapturedWardenCancel + string(w)
 }
 
@@ -138,10 +138,9 @@ type Captures struct {
 	closed  bool
 	cancels map[string]context.CancelCauseFunc
 	drives  sync.WaitGroup
-	// closing is cancelled by Close. The end of a capture the warden cancelled is recorded and delivered under a context
-	// that ends with it (see endContext), since the warden's cancel has already ended the drive's own context.
-	closing     context.Context
-	stopClosing context.CancelFunc
+	// shut is closed by Close. The end of a capture the warden cancelled is recorded and delivered under a context that
+	// ends with it (see endContext), since the warden's cancel has already ended the drive's own context.
+	shut chan struct{}
 }
 
 // NewCaptures returns a Captures for cfg. Its blobs are kept under StateDir/evidence/blobs, the directory an Evidence keeps its
@@ -167,7 +166,6 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 		hosts = hostexec.LocalHosts()
 	}
 	turns := newCaptureTurns()
-	closing, stopClosing := context.WithCancel(context.Background())
 	return &Captures{
 		store:   cfg.Store,
 		steps:   cfg.Steps,
@@ -184,14 +182,13 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			ledger:       cfg.Store,
 			logger:       logger,
 		},
-		turns:       turns,
-		hosts:       hosts,
-		newTimer:    newTimer,
-		now:         now,
-		logger:      logger,
-		cancels:     map[string]context.CancelCauseFunc{},
-		closing:     closing,
-		stopClosing: stopClosing,
+		turns:    turns,
+		hosts:    hosts,
+		newTimer: newTimer,
+		now:      now,
+		logger:   logger,
+		cancels:  map[string]context.CancelCauseFunc{},
+		shut:     make(chan struct{}),
 	}
 }
 
@@ -314,8 +311,10 @@ func resumeOrder(left, right store.Capture) int {
 // Capture returns an error from then on.
 func (c *Captures) Close() {
 	c.mu.Lock()
+	if !c.closed {
+		close(c.shut)
+	}
 	c.closed = true
-	c.stopClosing()
 	var cause error
 	if c.captures.gateScope != "" {
 		cause = errGateDetach
@@ -577,7 +576,8 @@ func (c *Captures) settle(
 	err error,
 	launched bool,
 ) {
-	if warden, cancelled := context.Cause(ctx).(wardenCancel); cancelled {
+	var warden wardenCancelError
+	if errors.As(context.Cause(ctx), &warden) {
 		c.settleCancelled(ctx, capture, end, err, warden)
 		return
 	}
@@ -605,7 +605,7 @@ func (c *Captures) settleCancelled(
 	capture store.Capture,
 	end store.EvidenceCapture,
 	err error,
-	warden wardenCancel,
+	warden wardenCancelError,
 ) {
 	c.logger.InfoContext(
 		ctx,
@@ -629,11 +629,14 @@ func (c *Captures) settleCancelled(
 // has settled the capture.
 func (c *Captures) endContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	endCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	stop := context.AfterFunc(c.closing, cancel)
-	return endCtx, func() {
-		stop()
-		cancel()
-	}
+	go func() {
+		select {
+		case <-c.shut:
+			cancel()
+		case <-endCtx.Done():
+		}
+	}()
+	return endCtx, cancel
 }
 
 // recordEnd stores end as the end of the capture with id, retrying a write the store refuses until it lands or ctx ends. It
@@ -854,7 +857,7 @@ func (c *Captures) Cancel(_ context.Context, id, reason string) error {
 	if !driven {
 		return fmt.Errorf("cancel capture %s: %w", id, ErrCaptureNotUnderWay)
 	}
-	cancel(wardenCancel(reason))
+	cancel(wardenCancelError(reason))
 	return nil
 }
 

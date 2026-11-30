@@ -171,7 +171,10 @@ func TestWardenChoiceCarriedOutCancelCapture(t *testing.T) {
 		got = captureTestDelivered(t, c, rig.deliveries, 2)
 		if len(got) != 2 || got[1].PromptID != captureEventPrefix+first.ID ||
 			!strings.Contains(got[1].Text, "exit: 0\n") || !strings.Contains(got[1].Text, "not captured: none\n") {
-			t.Fatalf("delivered after the release = %+v, want the first capture's block with exit 0 and nothing not captured", got)
+			t.Fatalf(
+				"delivered after the release = %+v, want the first capture's block with exit 0 and nothing not captured",
+				got,
+			)
 		}
 		if _, statErr := os.Stat(queuedRan); !errors.Is(statErr, fs.ErrNotExist) {
 			t.Fatalf("the cancelled capture's gate ran: %v, want it never launched", statErr)
