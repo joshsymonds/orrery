@@ -114,6 +114,37 @@ func parkBoundTriggers(t *testing.T, db *sql.DB, epic string) []string {
 	return parkBoundRows(t, db, `SELECT id, state, cause FROM epic_triggers WHERE epic = ? ORDER BY id`, epic)
 }
 
+// parkStateVersion is the version the park-state migration 00170_park_state_hand_over.sql walks up from: the store as
+// 00169_planner_action_waits.sql left it, whose epic_parks has no state column.
+const parkStateVersion = 169
+
+// seedParkRow stores park seq of epic in class with reason, in the one chain 1, at parkStateVersion, which has no state
+// column.
+func seedParkRow(t *testing.T, db *sql.DB, epic string, seq int64, class, reason string) {
+	t.Helper()
+	if _, err := db.ExecContext(context.Background(), `INSERT INTO epic_parks
+		(epic, seq, class, subject, chain, reason, created, stored_base, candidate)
+		VALUES (?, ?, ?, '', 1, ?, 1700000100, 'base-'||?, 'cand-'||?)`,
+		epic, seq, class, reason, epic, epic); err != nil {
+		t.Fatalf("insert park %d of epic %s: %v", seq, epic, err)
+	}
+}
+
+// parkStateMigrateUp takes the store at parkStateVersion through the park-state migration, to the newest version.
+func parkStateMigrateUp(t *testing.T, provider *goose.Provider) {
+	t.Helper()
+	if _, err := provider.Up(context.Background()); err != nil {
+		t.Fatalf("Up from version %d: %v", parkStateVersion, err)
+	}
+}
+
+// parkStateCounts returns the row counts of epic_parks, epics, epic_triggers and epic_questions as one line.
+func parkStateCounts(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	return parkBoundRows(t, db, `SELECT (SELECT COUNT(*) FROM epic_parks), (SELECT COUNT(*) FROM epics),
+		(SELECT COUNT(*) FROM epic_triggers), (SELECT COUNT(*) FROM epic_questions)`)
+}
+
 // TestParkBoundMigrates walks the store from parkBoundVersion to the newest version, through migration 00130, which hands
 // each epic parked retry_bound back to the planner, and migration 00170, which adds epic_parks.state back with every row
 // planner. It reads each seeded epic after the Up as the planner's to answer, and checks that no row is lost.
@@ -268,6 +299,129 @@ func TestParkBoundMigrates(t *testing.T) {
 		if got, want := parkBoundRows(t, db, `SELECT seq, class FROM epic_parks WHERE epic = ?`, "held"),
 			[]string{"1 node"}; !slices.Equal(got, want) {
 			t.Errorf("parks of held after Down = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("up_from_the_previous_version_reads_planner", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		s, provider := storeAtVersion(t, parkStateVersion)
+		db := s.db.DB
+		// planned holds a planner park, a node run that failed again, with its pending park trigger.
+		seedParkBoundEpic(t, db, "planned", phaseAccepted, "the node failed again", "node")
+		seedParkRow(t, db, "planned", 1, "node", "the node failed")
+		seedParkRow(t, db, "planned", 2, "node", "the node failed again")
+		seedParkBoundTrigger(t, db, "planned", "park:1", "the node failed again", "pending")
+		// asked holds a question park, a branch that is gone, with its open park question, after an earlier park.
+		seedParkBoundEpic(t, db, "asked", phaseAccepted, "the branch is gone", "branch")
+		seedParkRow(t, db, "asked", 1, "node", "the node failed")
+		seedParkRow(t, db, "asked", 2, "branch", "the branch is gone")
+		seedParkBoundQuestion(t, db, "asked", "the branch is gone")
+		before := parkStateCounts(t, db)
+		parkStateMigrateUp(t, provider)
+
+		if got := parkStateCounts(t, db); !slices.Equal(got, before) {
+			t.Errorf("row counts of epic_parks, epics, epic_triggers and epic_questions after Up = %v, want %v",
+				got, before)
+		}
+		wantStates := []string{"asked 1 planner", "asked 2 planner", "planned 1 planner", "planned 2 planner"}
+		if got := parkBoundRows(t, db, `SELECT epic, seq, state FROM epic_parks ORDER BY epic, seq`); !slices.Equal(
+			got,
+			wantStates,
+		) {
+			t.Errorf("park states after Up = %v, want %v", got, wantStates)
+		}
+		wantTriggers := []string{"park:1 pending the node failed again"}
+		if got := parkBoundTriggers(t, db, "planned"); !slices.Equal(got, wantTriggers) {
+			t.Errorf("triggers of planned after Up = %v, want %v", got, wantTriggers)
+		}
+		if err := checkClaimable(ctx, sqlcgen.New(s.read), "planned"); err != nil {
+			t.Errorf("planned after Up is not claimable: %v", err)
+		}
+		state := textOf(t, db, `SELECT state FROM epic_questions WHERE epic = ? AND seq = 1`, "asked")
+		if state != "open" {
+			t.Errorf("park question of asked after Up = %q, want open", state)
+		}
+		if _, err := s.AnswerQuestion(ctx, "asked", "D-retry", "", 1, ChoiceRetry, Maker{}, closeAt()); err != nil {
+			t.Errorf("answer the park question of asked after Up: %v", err)
+		}
+	})
+
+	t.Run("hand_over_reads_owner", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		s, provider := storeAtVersion(t, parkStateVersion)
+		db := s.db.DB
+		// handed holds a planner park, the second of its chain, with its pending park trigger.
+		seedParkBoundEpic(t, db, "handed", phaseAccepted, "the node failed again", "node")
+		seedParkRow(t, db, "handed", 1, "node", "the node failed")
+		seedParkRow(t, db, "handed", 2, "node", "the node failed again")
+		seedParkBoundTrigger(t, db, "handed", "park:1", "the node failed again", "pending")
+		// other holds a planner park of its own, which the hand over of handed leaves as it is.
+		seedParkBoundEpic(t, db, "other", phaseAccepted, "the step failed", "release_step")
+		seedParkRow(t, db, "other", 1, "release_step", "the step failed")
+		seedParkBoundTrigger(t, db, "other", "park:1", "the step failed", "pending")
+		parkStateMigrateUp(t, provider)
+
+		turn, err := s.ClaimTurn(ctx, "handed", claimedAt())
+		if err != nil {
+			t.Fatalf("ClaimTurn of handed: %v", err)
+		}
+		plan := EpicPlan{Actions: []EpicActionInput{handOverAction("the node cannot run")}}
+		if err = s.CompleteTurn(ctx, "handed", turn.Seq, plan, completedAt()); err != nil {
+			t.Fatalf("CompleteTurn of handed: %v", err)
+		}
+		for _, action := range pendingActionsOf(t, s, "handed") {
+			if _, err := s.CarryOutAction(ctx, action, closeAt()); err != nil {
+				t.Fatalf("CarryOutAction of action %d of turn %d: %v", action.Position, action.Turn, err)
+			}
+		}
+
+		if got, want := textOf(t, db, `SELECT park_class FROM epics WHERE id = ?`, "handed"),
+			string(ParkClassHandedOver); got != want {
+			t.Errorf("park class of handed after the hand over = %q, want %q", got, want)
+		}
+		wantStates := []string{"handed 1 planner", "handed 2 owner", "other 1 planner"}
+		if got := parkBoundRows(t, db, `SELECT epic, seq, state FROM epic_parks ORDER BY epic, seq`); !slices.Equal(
+			got,
+			wantStates,
+		) {
+			t.Errorf("park states after the hand over = %v, want %v", got, wantStates)
+		}
+		wantQuestions := []string{"1 park open"}
+		if got := parkBoundRows(t, db, `SELECT seq, label, state FROM epic_questions WHERE epic = ? ORDER BY seq`,
+			"handed"); !slices.Equal(got, wantQuestions) {
+			t.Errorf("questions of handed after the hand over = %v, want %v", got, wantQuestions)
+		}
+	})
+
+	t.Run("down_drops_state", func(t *testing.T) {
+		t.Parallel()
+		s, provider := storeAtVersion(t, parkStateVersion)
+		db := s.db.DB
+		seedParkBoundEpic(t, db, "kept", phaseAccepted, "the node failed", "node")
+		seedParkRow(t, db, "kept", 1, "node", "the node failed")
+		seedParkBoundEpic(t, db, "asked", phaseAccepted, "the branch is gone", "branch")
+		seedParkRow(t, db, "asked", 1, "branch", "the branch is gone")
+		seedParkBoundQuestion(t, db, "asked", "the branch is gone")
+		const parkRows = `SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate
+			FROM epic_parks ORDER BY epic, seq`
+		const epicRows = `SELECT id, phase, parked, park_class FROM epics ORDER BY id`
+		wantParks := parkBoundRows(t, db, parkRows)
+		wantEpics := parkBoundRows(t, db, epicRows)
+		parkStateMigrateUp(t, provider)
+		if _, err := provider.DownTo(context.Background(), parkStateVersion); err != nil {
+			t.Fatalf("DownTo %d: %v", parkStateVersion, err)
+		}
+
+		if columns := columnsOf(t, s, "epic_parks"); slices.Contains(columns, "state") {
+			t.Errorf("epic_parks columns after Down = %v, want no state", columns)
+		}
+		if got := parkBoundRows(t, db, parkRows); !slices.Equal(got, wantParks) {
+			t.Errorf("park rows after Down = %v, want %v", got, wantParks)
+		}
+		if got := parkBoundRows(t, db, epicRows); !slices.Equal(got, wantEpics) {
+			t.Errorf("epic rows after Down = %v, want %v", got, wantEpics)
 		}
 	})
 }
