@@ -315,8 +315,9 @@ const selectRowWrites107SQL = `SELECT contract, seq, version, "row", "action", d
 
 // insertRowWrite107 writes write with the columns 00107 gave contract_row_writes, as insertRowWrite107SQL does.
 func insertRowWrite107(ctx context.Context, s *Store, write sqlcgen.ContractRowWrite) error {
-	_, err := s.fixtureExec(ctx, insertRowWrite107SQL, write.Contract, write.Seq, write.Version, write.Row, write.Action,
-		write.Depends, write.Words, write.Maker, write.Quote, write.MakerReason, write.Delegation, write.Session, write.At)
+	_, err := s.fixtureExec(ctx, insertRowWrite107SQL, write.Contract, write.Seq, write.Version, write.Row,
+		write.Action, write.Depends, write.Words, write.Maker, write.Quote, write.MakerReason, write.Delegation,
+		write.Session, write.At)
 	return err
 }
 
