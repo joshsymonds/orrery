@@ -17,7 +17,8 @@ var ErrAttachRefused = errors.New("evidence attach is refused")
 // session. The capture may be queued or running as well as ended: a capture that has not ended is joined to the briefs,
 // which keep their state until it ends (see Settle). It returns the runs it attached the capture to, as stored. A refused
 // request matches ErrAttachRefused and attaches nothing. A run the capture ends not captured is not judged, and each other
-// run is judged in the background.
+// run is judged in the background. A caller that attaches or joins a capture is marked as having made progress, so the
+// briefs it still holds go back to waiting when it ends rather than ending not captured.
 func (e *Evidence) Attach(ctx context.Context, caller, capture string, briefs []string) ([]store.EvidenceRun, error) {
 	defer e.calls.enter()()
 	if e.briefs == nil {
@@ -42,6 +43,9 @@ func (e *Evidence) Attach(ctx context.Context, caller, capture string, briefs []
 		return nil, attachRefused(err.Error())
 	case err != nil:
 		return nil, fmt.Errorf("attach capture %s: %w", capture, err)
+	}
+	if err = e.briefs.MarkEvidenceGathererProgress(ctx, caller); err != nil {
+		return nil, fmt.Errorf("attach capture %s: mark gatherer %s progress: %w", capture, caller, err)
 	}
 	if judgeErr := e.judgeAttached(ctx, repo, attached); judgeErr != nil {
 		return nil, judgeErr
