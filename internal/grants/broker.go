@@ -179,7 +179,7 @@ type Broker struct {
 	// sampleHost reads the state of a host, and nil means the broker reads no host state (see admitKind).
 	sampleHost func(ctx context.Context, host string) (HostState, error)
 
-	// commands counts the member commands and host samples in flight, which Close waits for.
+	// commands counts the member commands, host samples and warden wakes in flight, which Close waits for.
 	commands sync.WaitGroup
 	// done is closed by Close.
 	done chan struct{}
@@ -220,6 +220,10 @@ type Broker struct {
 	// ended, when set, runs under mu after each member command or host sample ends and the broker settles. Production
 	// leaves it nil; the tests set it to wait for a command or a sample to end.
 	ended func()
+	// wake is called with each warden wake, outside mu, and nil means there is no warden (see wardenwake.go).
+	wake func(WardenWake)
+	// warden holds the facts the warden is woken for, and the timers armed for them (see wardenwake.go).
+	warden wardenState
 }
 
 // sampleArm is one armed sample of the host states. stop ends it, as the stop of the timer it was armed on does.
@@ -379,6 +383,8 @@ func NewBroker(cfg Config) *Broker {
 		cancels:    make(map[uint64]context.CancelFunc),
 		samples:    make(map[string]hostSample),
 		sampling:   make(map[string]bool),
+		wake:       cfg.Wake,
+		warden:     newWardenState(),
 	}
 	if broker.now == nil {
 		broker.now = time.Now
@@ -1035,7 +1041,8 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 
 // Close stops the broker: calls still blocked return ErrClosed, stored grants stay for the next broker, the exit
 // watches of detached grants and requeued requests stop, an armed store retry, every armed status deadline and the armed
-// sample stop, and Close waits for the member commands and host samples in flight to end.
+// sample and the armed warden timers stop, and Close waits for the member commands, host samples and warden wakes in
+// flight to end.
 func (b *Broker) Close() {
 	b.mu.Lock()
 	if b.closed {
@@ -1049,6 +1056,7 @@ func (b *Broker) Close() {
 		b.retryArmed = false
 	}
 	b.stopSampleLocked()
+	b.stopWardenLocked()
 	for _, use := range b.pools {
 		for _, member := range use.members {
 			stopDeadlineLocked(member)
@@ -1220,8 +1228,8 @@ func (b *Broker) useLocked(def pools.Pool) {
 // settleLocked runs after every change to the broker: it removes the ended grants the store still holds, starts the
 // statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, sets
 // the status deadlines the waiting requests need, and forgets the pools nothing uses. Plan judges the requests on the
-// host samples and the settling runs. It arms a retry when a grant is left ending, and then samples the hosts (see
-// sampleLocked). It does nothing once the broker is closed.
+// host samples and the settling runs. It arms a retry when a grant is left ending, then wakes the warden for the facts
+// that hold (see wardenLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
 	if b.closed {
 		return
@@ -1239,6 +1247,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	b.deadlinesLocked(ctx)
 	b.forgetLocked()
 	b.armEndingRetryLocked()
+	b.wardenLocked()
 	b.sampleLocked(ctx)
 }
 
