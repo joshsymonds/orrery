@@ -32,14 +32,20 @@ type Notification struct {
 	Request                  string
 	Time                     int64
 	Silent                   bool
+
+	// Design, DesignEpic, DesignContract, DesignQuestion and DesignStep name the design a notice belongs to, each
+	// carried only when set.
+	Design, DesignEpic, DesignContract, DesignQuestion, DesignStep string
 }
 
 // Clear tells the app that a pane, session, epic or alert was seen at Seen (unix seconds), so notices at or before it
 // can be removed. Pane is set for a pane clear, Session for a session clear, Epic for an epic clear and Alert for an
-// alert clear.
+// alert clear. The design fields are carried only when set, as Notification's are.
 type Clear struct {
 	Host, Pane, Session, Epic, Alert string
 	Seen                             int64
+
+	Design, DesignEpic, DesignContract, DesignQuestion, DesignStep string
 }
 
 // Payload keys the app reads.
@@ -63,6 +69,15 @@ const (
 	keyKind         = "kind"
 	keySeen         = "seen"
 	keySilent       = "silent"
+)
+
+// Design payload keys, each present only when its field is set.
+const (
+	keyDesign         = "design"
+	keyDesignEpic     = "design_epic"
+	keyDesignContract = "design_contract"
+	keyDesignQuestion = "design_question"
+	keyDesignStep     = "design_step"
 )
 
 // kindClear is the kind value of a clear payload.
@@ -139,7 +154,8 @@ func (p *Publisher) publishPayload(ctx context.Context, build func() ([]byte, er
 
 // clearPayload returns the JSON payload for cleared. The pane key is present only when cleared.Pane is set, the
 // session key only when cleared.Session is set, the epic key only when cleared.Epic is set, and the alert key only
-// when cleared.Alert is set. A clear carries no notice keys.
+// when cleared.Alert is set. The design keys are present only when their fields are set. A clear carries no notice
+// keys.
 func clearPayload(cleared Clear) ([]byte, error) {
 	fields := map[string]string{
 		keyKind: kindClear,
@@ -158,6 +174,8 @@ func clearPayload(cleared Clear) ([]byte, error) {
 	if cleared.Alert != "" {
 		fields[keyAlert] = cleared.Alert
 	}
+	maps.Copy(fields, designKeys(cleared.Design, cleared.DesignEpic, cleared.DesignContract,
+		cleared.DesignQuestion, cleared.DesignStep))
 	body, err := json.Marshal(fields)
 	if err != nil {
 		return nil, fmt.Errorf("encode clear payload: %w", err)
@@ -178,8 +196,8 @@ var errPayloadTooLarge = fmt.Errorf(
 // is always present. The session key is present only when note.Session is set, the epic key only when note.Epic
 // is set, the alert key only when note.Alert is set, the block key only
 // when note.Block is set, the block_ref key only when note.BlockRef is set, and the silent key only when
-// note.Silent is set. A payload that does not fit even with no options, an empty question and an empty summary is
-// an error.
+// note.Silent is set. The design keys are present only when their fields are set. A payload that does not fit even
+// with no options, an empty question and an empty summary is an error.
 func boundedPayload(note Notification) ([]byte, error) {
 	if len(note.Options) == 0 {
 		return cutPayload(note)
@@ -190,6 +208,23 @@ func boundedPayload(note Notification) ([]byte, error) {
 	}
 	note.Options = nil
 	return cutPayload(note)
+}
+
+// designKeys returns the design payload keys for the given design values. Each key is present only when its value
+// is set.
+func designKeys(design, epic, contract, question, step string) map[string]string {
+	keys := make(map[string]string, 5)
+	set := func(key, value string) {
+		if value != "" {
+			keys[key] = value
+		}
+	}
+	set(keyDesign, design)
+	set(keyDesignEpic, epic)
+	set(keyDesignContract, contract)
+	set(keyDesignQuestion, question)
+	set(keyDesignStep, step)
+	return keys
 }
 
 // answerKeys returns the options and request keys of note. The options key is present only when note.Options is
@@ -239,6 +274,10 @@ func cutPayload(note Notification) ([]byte, error) {
 		}
 		if note.Silent {
 			fields[keySilent] = "true"
+		}
+		for key, value := range designKeys(note.Design, note.DesignEpic, note.DesignContract, note.DesignQuestion,
+			note.DesignStep) {
+			fields[key] = value
 		}
 		return json.Marshal(fields)
 	}
