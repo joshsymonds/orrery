@@ -373,10 +373,12 @@ func registerEpicServices(mux *http.ServeMux, cfg Config, now func() time.Time) 
 
 // registerAccountServices mounts the Accounts service, the Pins service and the Routes service on mux, reading the store
 // reader of cfg and forwarding their commands to cfg.AccountCommands, and the Usage service, reading cfg.Ledger and the
-// store reader of cfg, and returns their paths. Accounts and Routes time their retries on the system clock.
+// store reader of cfg, and returns their paths. Accounts reads cfg.Ledger for each billed account's fingerprint.
+// Accounts and Routes time their retries on the system clock.
 func registerAccountServices(mux *http.ServeMux, cfg Config) (string, string, string, string) {
 	accountsPath, accountsService := newAccountsHandler(
-		cfg.Sessions, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
+		cfg.Sessions, cfg.Ledger, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{},
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(accountsPath, accountsService)
 	pinsPath, pinsService := newPinsHandler(cfg.HandlerOptions...)

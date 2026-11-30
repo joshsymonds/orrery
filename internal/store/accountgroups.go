@@ -200,7 +200,7 @@ func (s *Store) SetAccountGroup(ctx context.Context, id, group string) (Account,
 		}
 		account = Account{
 			ID: row.ID, Name: row.Name, Provider: row.Provider, Plan: row.Plan, Fingerprint: row.Fingerprint,
-			Created: row.Created, GroupID: row.GroupID,
+			Created: row.Created, Kind: row.Kind, Seat: row.Seat, GroupID: row.GroupID,
 		}
 		return nil
 	})

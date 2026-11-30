@@ -2422,13 +2422,13 @@ ON CONFLICT (epic, check_id) DO NOTHING;
 SELECT * FROM gate_triages WHERE epic = ? ORDER BY created, check_id;
 
 -- name: InsertLLMAccount :exec
-INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created, kind, seat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetLLMAccount :one
-SELECT id, name, provider, plan, fingerprint, created, group_id FROM llm_accounts WHERE id = ?;
+SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM llm_accounts WHERE id = ?;
 
 -- name: ListLLMAccounts :many
-SELECT id, name, provider, plan, fingerprint, created, group_id FROM llm_accounts ORDER BY created, id;
+SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM llm_accounts ORDER BY created, id;
 
 -- name: CountLLMAccount :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM llm_accounts WHERE id = ?;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -12,6 +13,8 @@ import (
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/ledger"
+	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -19,27 +22,34 @@ import (
 // accountStoreUnavailable is the fixed message for an account or route read the store cannot answer.
 const accountStoreUnavailable = "account store unavailable"
 
+// accountLedgerUnavailable is the fixed message for an account listing that needs the ledger when serve has none.
+const accountLedgerUnavailable = "account ledger unavailable"
+
 // accountCommandsUnavailable is the fixed message for an account command when serve has no account command client.
 const accountCommandsUnavailable = "account command service unavailable"
 
-// accountsReadMessage is the internal message of an account listing the store fails to read.
+// accountsReadMessage is the internal message of an account listing the store or the ledger fails to read.
 const accountsReadMessage = "read accounts"
 
-// accountsServer answers orrery.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. Add,
-// Rename, Remove and the group rpcs forward to commands with no caller headers, so orreryd records the owner as the one
-// who made each change. A nil commands answers them unavailable. Each forwarded call runs under timeout and is retried
-// only while rpcretry.NeverConnected accepts its error, as the contract commands are. The default and limit rpcs are
-// not served yet, so the embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
+// accountsServer answers orrery.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. A
+// billed account's fingerprint is the key fingerprint the ledger reader holds for its seat, so List reads the ledger
+// too, and a nil ledger answers a listing of billed accounts unavailable. Add, Rename, Remove and the group rpcs forward
+// to commands with no caller headers, so orreryd records the owner as the one who made each change. A nil commands
+// answers them unavailable. Each forwarded call runs under timeout and is retried only while rpcretry.NeverConnected
+// accepts its error, as the contract commands are. The default and limit rpcs are not served yet, so the embedded
+// Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
 type accountsServer struct {
 	orreryv1connect.UnimplementedAccountsHandler
 	reader   *store.Reader
+	ledger   *ledger.Reader
 	commands enginev1connect.AccountsClient
 	timeout  time.Duration
 	clock    rpcretry.Clock
 }
 
 // List answers every stored account, created ascending and then by id, with its group and no token, the groups in their
-// order, and the default account.
+// order, and the default account. Each account's kind and seat are answered, and a billed account's fingerprint is set
+// by fillFingerprints.
 func (a accountsServer) List(
 	ctx context.Context,
 	_ *connect.Request[orreryv1.AccountsListRequest],
@@ -55,6 +65,9 @@ func (a accountsServer) List(
 	for _, account := range listing.Accounts {
 		accounts = append(accounts, accountMessage(account))
 	}
+	if fillErr := a.fillFingerprints(ctx, accounts); fillErr != nil {
+		return nil, fillErr
+	}
 	groups := make([]*orreryv1.AccountGroup, 0, len(listing.Groups))
 	for _, group := range listing.Groups {
 		groups = append(groups, accountGroupMessage(group))
@@ -64,8 +77,48 @@ func (a accountsServer) List(
 	}), nil
 }
 
-// Add forwards the new account's name, provider, plan and token to orreryd, and answers the account as orreryd stored
-// it, which holds no token.
+// fillFingerprints sets the fingerprint of each billed account in accounts to the key fingerprint the ledger holds for
+// its seat. It is empty for a seat that is not an inject seat, since only an inject seat's key is read and recorded,
+// and empty for an inject seat the gateway has not read a key for. A subscription account keeps the fingerprint of its
+// token. It reads the route registry and the ledger only when accounts holds a billed account.
+func (a accountsServer) fillFingerprints(ctx context.Context, accounts []*orreryv1.Account) error {
+	if !slices.ContainsFunc(accounts, isBilled) {
+		return nil
+	}
+	if a.ledger == nil {
+		return listError(connect.CodeUnavailable, accountLedgerUnavailable)
+	}
+	routes, err := a.reader.Routes(ctx)
+	if err != nil {
+		return accountReadError(err, accountsReadMessage)
+	}
+	keys, err := a.ledger.SeatKeys(ctx)
+	if err != nil {
+		return listError(connect.CodeInternal, accountsReadMessage)
+	}
+	injected := make(map[string]bool, len(routes.Seats))
+	for _, seat := range routes.Seats {
+		injected[seat.ID] = seat.AuthMode == llmroutes.AuthInject
+	}
+	for _, account := range accounts {
+		if !isBilled(account) {
+			continue
+		}
+		account.Fingerprint = ""
+		if seat := account.GetSeat(); injected[seat] {
+			account.Fingerprint = keys[seat].Fingerprint
+		}
+	}
+	return nil
+}
+
+// isBilled reports whether account is a billed account.
+func isBilled(account *orreryv1.Account) bool {
+	return account.GetKind() == store.KindBilled
+}
+
+// Add forwards the new account's name, provider, plan, token and seat to orreryd, and answers the account as orreryd
+// stored it, which holds no token.
 func (a accountsServer) Add(
 	ctx context.Context,
 	req *connect.Request[orreryv1.AccountsAddRequest],
@@ -82,6 +135,7 @@ func (a accountsServer) Add(
 				Provider: req.Msg.GetProvider(),
 				Plan:     req.Msg.GetPlan(),
 				Token:    req.Msg.GetToken(),
+				Seat:     req.Msg.GetSeat(),
 			}))
 		},
 	)
@@ -305,7 +359,8 @@ func accountReadError(err error, message string) error {
 	return listError(connect.CodeInternal, message)
 }
 
-// accountMessage converts a stored account to its Account, which holds no token.
+// accountMessage converts a stored account to its Account, which holds no token. A billed account's fingerprint is
+// empty until fillFingerprints sets it.
 func accountMessage(account store.Account) *orreryv1.Account {
 	return &orreryv1.Account{
 		Id:          account.ID,
@@ -314,6 +369,8 @@ func accountMessage(account store.Account) *orreryv1.Account {
 		Plan:        account.Plan,
 		Fingerprint: account.Fingerprint,
 		Created:     account.Created,
+		Kind:        account.Kind,
+		Seat:        account.Seat,
 		Group:       account.GroupID,
 	}
 }
@@ -323,11 +380,12 @@ func accountGroupMessage(group store.AccountGroup) *orreryv1.AccountGroup {
 	return &orreryv1.AccountGroup{Id: group.ID, Name: group.Name, Colour: group.Colour}
 }
 
-// newAccountsHandler returns the path and handler of the Accounts service, reading accounts from reader and forwarding
-// its commands to commands, as accountsServer does. A zero timeout is defaultControlTimeout. Each request reads at most
-// maxControlBody bytes.
+// newAccountsHandler returns the path and handler of the Accounts service, reading accounts from reader, the billed
+// accounts' seat fingerprints from ledger, and forwarding its commands to commands, as accountsServer does. A zero
+// timeout is defaultControlTimeout. Each request reads at most maxControlBody bytes.
 func newAccountsHandler(
 	reader *store.Reader,
+	ledger *ledger.Reader,
 	commands enginev1connect.AccountsClient,
 	timeout time.Duration,
 	clock rpcretry.Clock,
@@ -338,7 +396,7 @@ func newAccountsHandler(
 	}
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
 	return orreryv1connect.NewAccountsHandler(
-		accountsServer{reader: reader, commands: commands, timeout: timeout, clock: clock},
+		accountsServer{reader: reader, ledger: ledger, commands: commands, timeout: timeout, clock: clock},
 		options...,
 	)
 }

@@ -192,14 +192,15 @@ func TestStoreLLMAccountsAddListRenameRemove(t *testing.T) {
 
 	alpha := store.Account{
 		ID: "acct-alpha", Name: "Alpha", Provider: "example-provider", Plan: "example-plan",
-		Fingerprint: "db4df5215dfc", Created: 1700000100,
+		Fingerprint: "db4df5215dfc", Kind: store.KindSubscription, Created: 1700000100,
 	}
 	gamma := store.Account{
 		ID: "acct-gamma", Name: "Gamma", Provider: "example-provider", Fingerprint: "ee43f4dccfd8",
-		Created: 1700000100,
+		Kind: store.KindSubscription, Created: 1700000100,
 	}
 	beta := store.Account{
-		ID: "acct-beta", Name: "Beta", Provider: "other-provider", Fingerprint: "2bf08413c9c2", Created: 1700000200,
+		ID: "acct-beta", Name: "Beta", Provider: "other-provider", Fingerprint: "2bf08413c9c2",
+		Kind: store.KindSubscription, Created: 1700000200,
 	}
 	// beta is added first, so the listing shows that it orders by creation time, not by insertion.
 	for _, tc := range []struct {
