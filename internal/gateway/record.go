@@ -35,9 +35,10 @@ type placement struct {
 }
 
 // startRecord writes the Start of a request, before the seat serves it. The request's account is the one recordedAccount
-// names. Its directory, the pin that held it and the account its directory resolved to are recorded as place says, except
-// that a header pin, which is pin when it was honored, leaves the pinned_by column empty. The caller's own account, which
-// metadata.user_id names, is recorded beside it, for the ledger to fall back on. A failed Start is logged with the
+// names, given the subscription account whose token sentAccount says the request is sent with. Its directory, the pin
+// that held it and the account its directory resolved to are recorded as place says, except that a header pin, which is
+// pin when it was honored, leaves the pinned_by column empty. The caller's own account, which metadata.user_id names, is
+// recorded beside it, for the ledger to fall back on. A failed Start is logged with the
 // request's seat and context, and returns nil, so that the request is served all the same.
 func (g *Gateway) startRecord(
 	ctx context.Context,
@@ -46,17 +47,15 @@ func (g *Gateway) startRecord(
 	res Resolution,
 	place placement,
 	pin string,
-	accounts map[string]store.AccountRouting,
+	snap *store.RoutesSnapshot,
 ) *ledgerRecord {
-	var pinnedAccount, pinnedBy string
-	if pin != "" {
-		pinnedAccount = header.Get(accountPinHeader)
-	} else {
+	var pinnedBy string
+	if pin == "" {
 		pinnedBy = place.route.Pin
 	}
 	callerAccount, session := Caller(body)
 	start := ledger.Start{
-		Account:         recordedAccount(res.SeatID, pinnedAccount, place.route.Account, accounts),
+		Account:         recordedAccount(res.SeatID, sentAccount(header, res, place, pin, snap), snap.Accounts),
 		CallerAccount:   callerAccount,
 		Seat:            res.SeatID,
 		Context:         res.Context.ID,
@@ -83,25 +82,37 @@ func (g *Gateway) startRecord(
 	return &ledgerRecord{id: id, res: res}
 }
 
+// sentAccount is the subscription account whose token a request is sent with, or the empty string when the request is
+// sent with no account's token. A header pin, which is pin when it was honored, sends the token of the account it names.
+// A forward seat that no header pin names sends the token of the account the request's directory resolved to, when that
+// account has a token. An inject or sigv4 seat sends its own key, and a refused header pin sends nothing, so neither
+// sends an account's token.
+func sentAccount(header http.Header, res Resolution, place placement, pin string, snap *store.RoutesSnapshot) string {
+	if pin != "" {
+		return header.Get(accountPinHeader)
+	}
+	if res.Seat.AuthMode != llmroutes.AuthForward || len(header.Values(accountPinHeader)) > 0 {
+		return ""
+	}
+	if place.route.Account == "" || snap.AccountTokens[place.route.Account] == "" {
+		return ""
+	}
+
+	return place.route.Account
+}
+
 // recordedAccount is the account a request is recorded under, as the ledger's Start takes it. It is the billed account
-// whose seat served the request, else the account a header pin chose, else the subscription account the request's
-// directory resolved to. It is the empty string when none of these applies, and the ledger then records the caller's own
-// account. A billed account the directory resolved to is not recorded for a request another seat served, since its spend
-// belongs to the seat that served it.
-func recordedAccount(served, pinned, resolved string, accounts map[string]store.AccountRouting) string {
+// whose seat served the request, else the subscription account whose token the request was sent with. It is the empty
+// string when neither applies, and the ledger then records the caller's own account. A billed account the directory
+// resolved to is not recorded for a request another seat served, since its spend belongs to the seat that served it.
+func recordedAccount(served, sent string, accounts map[string]store.AccountRouting) string {
 	for _, id := range slices.Sorted(maps.Keys(accounts)) {
 		if acct := accounts[id]; acct.Kind == store.KindBilled && acct.Seat == served {
 			return id
 		}
 	}
-	if pinned != "" {
-		return pinned
-	}
-	if resolved != "" && accounts[resolved].Kind != store.KindBilled {
-		return resolved
-	}
 
-	return ""
+	return sent
 }
 
 // finishRecord writes the Finish of the request a record was started for, once the seat has served its answer. The

@@ -218,3 +218,55 @@ func TestGatewayDirectoryLedgerBilledAccountNotCreditedForOtherSeat(t *testing.T
 		t.Errorf("ledger row = %+v; want %+v", got, want)
 	}
 }
+
+func TestGatewayDirectoryLedgerInjectSeatRecordsCallerNotDirectoryAccount(t *testing.T) {
+	t.Parallel()
+
+	// The request's model binds it to the inject seat example-bravo, which sends its own key and no account's token, so
+	// neither the subscription account a pin holds the directory for nor the default account names the row. The
+	// caller's account names it, and the directory's account is still recorded as the one it resolved to.
+	tests := []struct {
+		name    string
+		session string
+		want    dirLedgerRow
+	}{
+		{
+			name:    "directory a subscription pin holds",
+			session: dirAcctAcmePane,
+			want: dirLedgerRow{
+				account: dirLedgerCaller, seat: "example-bravo", directory: dirAcctAcme,
+				pinnedBy: dirAcctWork, resolvedAccount: dirAcctWorkID,
+			},
+		},
+		{
+			name:    "directory the default account serves",
+			session: dirAcctPersonalPane,
+			want: dirLedgerRow{
+				account: dirLedgerCaller, seat: "example-bravo", directory: dirAcctPersonal,
+				resolvedAccount: dirAcctDefaultID,
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeAnthropic(t, replyWith(t, http.StatusOK))
+			recorder := &recordingLedger{}
+			routes := &dirAcctStore{snapshot: dirAcctSnapshot(fake.url(), dirAcctDefaultID)}
+			gw := newDirLedgerGateway(t, routes, fake.url(), recorder)
+
+			body := ledgerBody(t, "model-bravo", claudeUserID(t, dirLedgerCaller, dirLedgerSession))
+			rec := httptest.NewRecorder()
+			gw.ServeHTTP(rec, dirLedgerRequest(t, body, tc.session, ""))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d; want 200 (body %s)", rec.Code, rec.Body)
+			}
+
+			start, _ := requireOneStartAndFinish(t, recorder)
+			if got := rowOf(start); got != tc.want {
+				t.Errorf("ledger row = %+v; want %+v", got, tc.want)
+			}
+		})
+	}
+}
