@@ -673,20 +673,12 @@ func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
 	return lines, nil
 }
 
-// chainLines returns the Park chain section of a turn whose epic holds a planner park: the park as `Park: reason`, then
-// the line that it waits on the planner's call when it is at the bound of its chain. Then the earlier parks of the chain,
-// or the line that the park starts its chain when there are none. Then the planner actions on the chain, each with its
-// outcome. When the chain has an earlier park, the changes since the chain's previous park come last. Each list is
-// `- item` lines under its label, or its label with None when it has none.
+// chainLines returns the Park chain section of a turn whose epic holds a planner park: the park as `Park: reason`. Then the
+// earlier parks of the chain, or the line that the park starts its chain when there are none. Then the planner actions on
+// the chain, each with its outcome. When the chain has an earlier park, the changes since the chain's previous park come
+// last. Each list is `- item` lines under its label, or its label with None when it has none.
 func chainLines(chain store.ParkChain) []string {
 	lines := []string{"Park: " + chain.Park}
-	if chain.Bound {
-		lines = append(
-			lines,
-			"The park is at the bound of its chain and waits on the planner's call: return park_recurs, "+
-				"or park_new before the actions that answer the park.",
-		)
-	}
 	if len(chain.Earlier) == 0 {
 		lines = append(lines, "This park starts its chain.")
 	} else {
