@@ -45,6 +45,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -1193,6 +1194,7 @@ func startSessions(
 		host.newWriter(opts, st, logger)
 		host.newCron(opts, st, logger)
 		host.newWakes(st, opts, clients, logger)
+		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{Claude: opts.claude, Environ: os.Environ()})
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
 			Claude:      opts.claude,
@@ -1208,10 +1210,10 @@ func startSessions(
 			Metrics:     opts.metrics,
 			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router),
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(clients),
+			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(opts.orrery, clients),
 		})
 		host.startBroker(ctx, hostName, st, logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under.
-		haiku := enginehost.NewHaiku(enginehost.HaikuConfig{Claude: opts.claude, Environ: os.Environ()})
 		host.newNodeChecks(st, stateDir, opts, childEnviron, hosts, hostName, logger)
 		steps := enginehost.NewSteps(enginehost.StepsConfig{
 			Sessions:     host.manager,
@@ -1265,6 +1267,22 @@ func startSessions(
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(clients)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
+}
+
+// hostLoadOf returns the HostLoad of the manager whose controller is named own. The controller's own host reads its
+// load from its proc filesystem (hostload.Local), and each remote host answers through its client's Load. A host that
+// is neither is an error.
+func hostLoadOf(own string, clients map[string]*node.Client) func(context.Context, string) (node.Load, error) {
+	return func(ctx context.Context, host string) (node.Load, error) {
+		if host == own {
+			return hostload.Local()
+		}
+		client, ok := clients[host]
+		if !ok {
+			return node.Load{}, fmt.Errorf("load of host %q: no such host", host)
+		}
+		return client.Load(ctx)
+	}
 }
 
 // rootListers returns each client of a hosts.toml host by the host's name, as the roots its agent lists. A create placed
