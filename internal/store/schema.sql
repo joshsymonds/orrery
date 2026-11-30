@@ -1309,7 +1309,7 @@ CREATE TABLE gate_costs (
     peak_bytes INTEGER NOT NULL,
     killed INTEGER NOT NULL,
     ended INTEGER NOT NULL
-);
+, run_usec INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX gate_costs_argv ON gate_costs (project, argv);
 CREATE INDEX gate_costs_kind ON gate_costs (project, kind);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
@@ -1374,6 +1374,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (151,16
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (152,163,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (153,165,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (154,166,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (155,173,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);

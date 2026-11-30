@@ -34,11 +34,11 @@ type expectCall struct {
 func expectFromStore(s *store.Store, calls *[]expectCall) expectFunc {
 	return func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error) {
 		*calls = append(*calls, expectCall{project: project, kind: kind, argv: argv})
-		cost, measured, err := s.ExpectedGateCost(ctx, project, string(kind), argv)
+		cost, runUsec, measured, err := s.ExpectedGateCost(ctx, project, string(kind), argv)
 		if err != nil || !measured {
 			return Expectation{}, err
 		}
-		return Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, Measured: true}, nil
+		return Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true}, nil
 	}
 }
 

@@ -36,7 +36,8 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // systemd-run scope the holder runs in. Started, when set, is called once the grant holds, with the grant's id and the
 // holder directory, before the gate launches; its error releases the grant and launches nothing. Tail is the number of
 // newest bytes the gate keeps of each of its stdout and stderr, and zero keeps gateTailDefault. Ledger is where the
-// gate's end is entered when it ends on its own with a measured cost, and the zero gateLedger enters nothing.
+// gate's end is entered when it ends on its own with a measured cost, with the run time its clock gives, and the zero
+// gateLedger enters nothing.
 type gateRun struct {
 	Argv     []string
 	Dir      string
@@ -62,7 +63,8 @@ type gateRun struct {
 // output, the members of the grant the attempt that produced it held, and the gate's holder directory. The holder
 // directory keeps the gate's exit record until its caller clears it. A cap's kills are also the last line of Stderr, as
 // the holder records them. A gate whose holder an older orrery ran has no key lines. Cost is nil unless the gate ended on
-// its own and its exit record measured it, so a gate that did not end on its own reads as not measured.
+// its own and its exit record measured it, so a gate that did not end on its own reads as not measured. started is when
+// the gate started running under its grant, and zero when that is not known, which reads as unmeasured run time.
 type gateResult struct {
 	Exit        int
 	TimedOut    bool
@@ -73,45 +75,85 @@ type gateResult struct {
 	KeyLines    []string
 	Members     []grants.Member
 	Holder      string
+	started     time.Time
 }
 
-// GateCostLedger is the ledger of gate runs that orreryd enters each gate's end in. The stores the engine's gates run
-// under satisfy it.
+// GateCostLedger is the ledger of gate runs that orreryd enters each gate's end in, and the store of the grants the
+// gates hold, which a re-adopted gate's run time is measured from. The stores the engine's gates run under satisfy it.
 type GateCostLedger interface {
 	RecordGateCost(ctx context.Context, run store.GateCostRun) error
+	GrantGranted(ctx context.Context, id string) (time.Time, error)
 }
 
 // gateLedger is where a gate's end is entered: ledger, which takes the run of a gate that ends on its own with a
-// measured cost, and logger, which a failed write is logged to. The zero gateLedger enters nothing, and a nil logger
-// discards.
+// measured cost, and logger, which a failed write is logged to. now is the clock a run's start and end are read from,
+// and time.Now when nil. The zero gateLedger enters nothing, and a nil logger discards.
 type gateLedger struct {
 	ledger GateCostLedger
 	logger *slog.Logger
+	now    func() time.Time
+}
+
+// clock returns the time now, read from the ledger's clock when it has one.
+func (l gateLedger) clock() time.Time {
+	if l.now == nil {
+		return time.Now()
+	}
+	return l.now()
+}
+
+// log returns the logger a failed write or read is logged to, which discards when the ledger has none.
+func (l gateLedger) log() *slog.Logger {
+	if l.logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return l.logger
+}
+
+// gateRunUsec returns the wall-clock run time from started to ended in microseconds, or zero when started is not known.
+func gateRunUsec(started, ended time.Time) int64 {
+	if started.IsZero() {
+		return 0
+	}
+	return ended.Sub(started).Microseconds()
 }
 
 // record enters the gate that ran under req and ended with result in the ledger, when the gate ended on its own with a
-// measured cost. The entry holds req's project, kind and argv, the cost, whether the gate was killed at its limit or
-// its scope's memory cap killed any of its processes, and when it ended. A failed write is logged and changes nothing
-// about the gate's outcome.
+// measured cost. The entry holds req's project, kind and argv, the cost, the run time from the gate's start under its
+// grant to its end, whether the gate was killed at its limit or its scope's memory cap killed any of its processes, and
+// when it ended. A failed write is logged and changes nothing about the gate's outcome.
 func (l gateLedger) record(ctx context.Context, req grants.Request, result gateResult) {
 	if l.ledger == nil || result.Cost == nil {
 		return
 	}
+	ended := l.clock()
 	run := store.GateCostRun{
 		Project: req.Project,
 		Kind:    string(req.Kind),
 		Argv:    req.Command,
 		Cost:    *result.Cost,
+		RunUsec: gateRunUsec(result.started, ended),
 		Killed:  result.TimedOut || result.MemoryKills > 0,
-		Ended:   time.Now(),
+		Ended:   ended,
 	}
 	if err := l.ledger.RecordGateCost(context.WithoutCancel(ctx), run); err != nil {
-		logger := l.logger
-		if logger == nil {
-			logger = slog.New(slog.DiscardHandler)
-		}
-		logger.WarnContext(ctx, "gate cost not recorded", "project", req.Project, "kind", req.Kind, "err", err)
+		l.log().WarnContext(ctx, "gate cost not recorded", "project", req.Project, "kind", req.Kind, "err", err)
 	}
+}
+
+// readoptStarted returns when the grant grantID was granted, which is where a re-adopted gate's run time starts. It
+// returns zero when the start cannot be read, which reads as unmeasured run time: the failed read is logged and changes
+// nothing about the gate's outcome. It reads nothing when the ledger enters nothing.
+func readoptStarted(ctx context.Context, ledger gateLedger, grantID string) time.Time {
+	if ledger.ledger == nil {
+		return time.Time{}
+	}
+	granted, err := ledger.ledger.GrantGranted(ctx, grantID)
+	if err != nil {
+		ledger.log().WarnContext(ctx, "gate grant start not read", "grant", grantID, "err", err)
+		return time.Time{}
+	}
+	return granted
 }
 
 // errGateNoPools reports a granted gate with no pool commands to queue it with.
@@ -190,7 +232,8 @@ func runGrantedGateAttempts(
 
 // gatePlan is where an attempt's gate runs: the Host it runs on, its session, the holder directory that serves the
 // session, the state directory that holds the holder directory, the absolute path of the program, and the number of
-// newest bytes the gate keeps of each of its stdout and stderr.
+// newest bytes the gate keeps of each of its stdout and stderr. started is when the gate launched under its grant, and
+// it is zero until gateHeld launches the gate.
 type gatePlan struct {
 	host     hostexec.Host
 	stateDir string
@@ -198,6 +241,7 @@ type gatePlan struct {
 	dir      string
 	program  string
 	tail     int
+	started  time.Time
 }
 
 // planGate returns where the attempt for run runs. A run that names no session gets a fresh one.
@@ -348,6 +392,7 @@ func gateHeld(
 		}
 	})
 	defer stopLaunch()
+	plan.started = run.Ledger.clock()
 	process, err := plan.host.Launch(launchCtx, hostexec.Launch{
 		Scope:       run.Scope,
 		StateDir:    plan.stateDir,
@@ -420,7 +465,8 @@ func gateWaitEnd(
 // ended, and a stop, which an owner hold makes, reruns the gate once on grantID. A holder that cannot be attached but
 // has written its record is read the same way. Any other outcome, and a reclaim the pools refuse, is errGateLost. The
 // gate's holder is then ended and cleared, so no later call reads a record that could rerun it. It returns
-// errGateNoPools when pools is nil. A gate that ends on its own is entered in run.Ledger (see gateLedger.record).
+// errGateNoPools when pools is nil. A gate that ends on its own is entered in run.Ledger (see gateLedger.record), with
+// its run time measured from grantID's stored start (see readoptStarted).
 func readoptGrantedGate(
 	ctx context.Context,
 	pools PoolCommands,
@@ -451,6 +497,8 @@ func readoptGrantedGateEnd(
 	if err != nil {
 		return gateResult{}, err
 	}
+	// The start is read before readoptEnded's gateEndKept ends grantID, and it is the start of every path below.
+	plan.started = readoptStarted(ctx, run.Ledger, grantID)
 	process, err := plan.host.Reattach(ctx, plan.dir, run.Scope)
 	switch {
 	case err == nil:
@@ -610,6 +658,7 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		KeyLines:    gateRedactLines(exit.KeyLines),
 		Members:     held.Members,
 		Holder:      plan.dir,
+		started:     plan.started,
 	}
 	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
 		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}

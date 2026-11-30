@@ -1129,6 +1129,7 @@ type GateCost struct {
 	PeakBytes int64
 	Killed    int64
 	Ended     int64
+	RunUsec   int64
 }
 
 type GateTriage struct {
