@@ -20,6 +20,8 @@ import {
   DesignChoiceSchema,
   DesignDecisionSchema,
   DesignDelegationSchema,
+  type DesignDraft,
+  DesignDraftSchema,
   DesignLedgerItemSchema,
   DesignLogLineSchema,
   DesignQuestionSchema,
@@ -42,6 +44,8 @@ export const feed = "tidepool/change-feed";
 export const office = "tidepool/office-alerts";
 export const pilots = "tidepool/pilot-push";
 export const history = "tidepool/alert-history";
+export const portNames = "tidepool/port-names";
+export const quietHours = "tidepool/quiet-hours";
 
 // ContractState is how a fixture contract stands: its state, and its epic's phase once it has one.
 export interface ContractState {
@@ -59,8 +63,8 @@ const titles: Readonly<Record<string, string>> = {
 const afters: Readonly<Record<string, string[]>> = { [feed]: [], [office]: [feed], [pilots]: [feed], [history]: [office, pilots] };
 
 // designOf is the design as Designs.List and Designs.Get hold it, with the contracts given in start order, each in the
-// state given. With none it has no contract yet.
-export function designOf(states: Readonly<Record<string, ContractState>> = {}): Design {
+// state given, and the drafts given apart from them. With none it has no contract yet.
+export function designOf(states: Readonly<Record<string, ContractState>> = {}, drafts: readonly DesignDraft[] = []): Design {
   const contracts: ContractInit = Object.entries(states).map(([id, stand], index) => ({
     id,
     title: titles[id] ?? id,
@@ -78,7 +82,37 @@ export function designOf(states: Readonly<Record<string, ContractState>> = {}): 
     created: at("@13:02"),
     state: "drafting: 0 of 4 accepted",
     contracts,
+    drafts: [...drafts],
   });
+}
+
+// draftsOf are two contracts the design's stage is writing and has not yet proposed, as Designs.Get holds them, oldest
+// first: port-names, written at 13:33 with a level of care, and quiet-hours, written at 13:40 with none yet.
+export function draftsOf(): DesignDraft[] {
+  return [
+    create(DesignDraftSchema, {
+      id: portNames,
+      title: "Each port is named on an alert the way the harbour office spells it.",
+      repository: "tidepool",
+      care: "limited",
+      body: "",
+      words: "Name the ports the way the office spells them.",
+      writer: conversationId,
+      created: at("@13:33"),
+      updated: at("@13:38"),
+    }),
+    create(DesignDraftSchema, {
+      id: quietHours,
+      title: "Alerts held overnight are sent when the office opens, not at once.",
+      repository: "tidepool",
+      care: "",
+      body: "",
+      words: "",
+      writer: conversationId,
+      created: at("@13:40"),
+      updated: at("@13:40"),
+    }),
+  ];
 }
 
 // proposedAll is each contract proposed, and acceptedAll each accepted, with the epic phases given in contract order.

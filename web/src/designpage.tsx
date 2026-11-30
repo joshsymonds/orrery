@@ -691,6 +691,16 @@ function shortName(id: string): string {
 // noGets is the empty map of Contracts.Get answers a page given none reads from.
 const noGets: ReadonlyMap<string, ContractsGetResponse> = new Map();
 
+// contractsNoteWords is the contracts section's note: the contracts counted by their state, then the drafts as being drafted
+// (round 8's contractsNote), each part left out when there are none of it.
+function contractsNoteWords(design: Design, gets: ReadonlyMap<string, ContractsGetResponse>): string {
+  const parts = [
+    design.contracts.length === 0 ? "" : contractsNoteOf(design.contracts, gets),
+    design.drafts.length === 0 ? "" : `${design.drafts.length} being drafted`,
+  ];
+  return parts.filter((part) => part !== "").join(" · ");
+}
+
 // continueFailed is a refused continue's words when its call fails without a message.
 const continueFailed = "The design was not continued. Nothing changed.";
 
@@ -849,13 +859,13 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
         </section>
       )}
       <DecidedForYou record={get} onOpenContract={onOpenContract} onGo={goTo} />
-      {design.contracts.length > 0 && (
+      {(design.contracts.length > 0 || design.drafts.length > 0) && (
         <section class="design-contracts" aria-label="Contracts" id="contracts">
           <SectionHead
             name={design.contracts.some((contract) => contract.epic !== "") ? "Contracts and their epics" : "Contracts"}
             icon="doc"
             hue="4"
-            note={contractsNoteOf(design.contracts, contractGets)}
+            note={contractsNoteWords(design, contractGets)}
           />
           <DesignCard design={design} onOpenContract={onOpenContract} gets={contractGets} now={now} {...props.card} />
           <p class="inote">
