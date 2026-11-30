@@ -2,6 +2,7 @@ import { contractSlug } from "./contracts";
 import { listWords, openQuestionsOf, plural } from "./designwords";
 import { ago } from "./dockwords";
 import type { Design, DesignContract, DesignQuestion, DesignsGetResponse, DesignStep } from "./gen/orrery/v1/designs_pb";
+import { releasedWordsOf } from "./recordwords";
 
 // The words a design and the things it owns read in the inbox's tree, its rail and its project's page (round 8, section 4),
 // read from the design as Designs.List gives it and, when the app holds it, the design's record from Designs.Get. The
@@ -191,10 +192,16 @@ export function orderWaitOf(design: Design, id: string): string {
 // owner or cannot go on, live while it is built, ok once it is accepted or shipped, and quiet otherwise.
 export type ChildTone = "attention" | "live" | "ok" | "quiet";
 
+// isReleasedWords says whether a contract's words say it released, with or without the release tag its epic holds.
+export function isReleasedWords(words: string): boolean {
+  return words === "released" || words.startsWith("released ");
+}
+
 // childState is where one contract of a design stands, in its card's words and tone: proposed; accepted, before its epic
-// is made; then its epic: what the start order holds it for, released once it shipped (the version is the server's to
-// give), ended with gaps, ended for another phase that closes it, else building; and set aside.
-export function childState(design: Design, contract: DesignContract): { words: string; tone: ChildTone } {
+// is made; then its epic: what the start order holds it for, released once it shipped, with the release tag its epic
+// holds (releaseTag, the epic's Epic.releaseTag, empty when it holds none), ended with gaps, ended for another phase that
+// closes it, else building; and set aside.
+export function childState(design: Design, contract: DesignContract, releaseTag = ""): { words: string; tone: ChildTone } {
   if (contract.state === setAsideState) {
     return { words: "set aside", tone: "quiet" };
   }
@@ -209,7 +216,7 @@ export function childState(design: Design, contract: DesignContract): { words: s
     return { words: wait, tone: wait.startsWith("cannot start") ? "attention" : "quiet" };
   }
   if (shippedPhases.has(contract.epicPhase)) {
-    return { words: "released", tone: "ok" };
+    return { words: releasedWordsOf(releaseTag), tone: "ok" };
   }
   const lost = lostPhaseWords.get(contract.epicPhase);
   if (lost !== undefined) {
@@ -245,7 +252,7 @@ export function designStateWords(design: Design, record: DesignsGetResponse | un
   }
   const waits = count((words) => words.startsWith("waits"));
   const parts = [
-    [count((words) => words === "released"), "released"],
+    [count(isReleasedWords), "released"],
     [count((words) => words === "building"), "building"],
     [count((words) => words === "ended with gaps"), "ended with gaps"],
     [count((words) => words.startsWith("cannot start")), "cannot start"],
@@ -282,7 +289,7 @@ export function designNowSentence(design: Design, record: DesignsGetResponse | u
   const contracts = byPosition(design);
   const named = (match: (words: string) => boolean) =>
     contracts.filter((contract) => match(childState(design, contract).words)).map((contract) => contractSlug(contract.id));
-  const released = named((words) => words === "released");
+  const released = named(isReleasedWords);
   const building = named((words) => words === "building");
   const gaps = named((words) => words === "ended with gaps");
   if (released.length > 0) {

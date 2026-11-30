@@ -290,11 +290,15 @@ func TestRecordsRowsWorkingRefusedProposalKeptWithItsRefusals(t *testing.T) {
 	}
 	wantDesignLog(t, st, draftTestDesign, []store.DesignLogLine{
 		{
-			Design: draftTestDesign, Seq: 1, At: contractHour(0), Maker: store.LogMakerConversation,
-			Session: contractTestHeadless, What: "proposed", IDs: []string{body.GetId()}, Words: contractTestWords,
+			Design: draftTestDesign, Seq: 1, At: designTestAt().Unix(), Maker: store.LogMakerConversation,
+			Session: contractTestHeadless, What: "created", IDs: []string{draftTestDesign}, Words: designTestIdea,
 		},
 		{
 			Design: draftTestDesign, Seq: 2, At: contractHour(0), Maker: store.LogMakerConversation,
+			Session: contractTestHeadless, What: "proposed", IDs: []string{body.GetId()}, Words: contractTestWords,
+		},
+		{
+			Design: draftTestDesign, Seq: 3, At: contractHour(0), Maker: store.LogMakerConversation,
 			Session: contractTestHeadless, What: "refused", IDs: []string{body.GetId()}, Words: contractWorkingRefusal,
 		},
 	})
@@ -332,7 +336,11 @@ func TestRecordsRowsWorkingRefusedNewProposeKeptUnderItsID(t *testing.T) {
 	}
 	wantDesignLog(t, st, draftTestDesign, []store.DesignLogLine{
 		{
-			Design: draftTestDesign, Seq: 1, At: contractHour(0), Maker: store.LogMakerConversation,
+			Design: draftTestDesign, Seq: 1, At: designTestAt().Unix(), Maker: store.LogMakerConversation,
+			Session: contractTestHeadless, What: "created", IDs: []string{draftTestDesign}, Words: designTestIdea,
+		},
+		{
+			Design: draftTestDesign, Seq: 2, At: contractHour(0), Maker: store.LogMakerConversation,
 			Session: contractTestHeadless, What: "refused", IDs: []string{body.GetId()}, Words: contractWorkingRefusal,
 		},
 	})

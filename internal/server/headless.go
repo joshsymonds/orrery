@@ -85,6 +85,7 @@ func (s sessionsServer) ListHeadless(
 		// Only the listed state takes the busy set. The fields above read the stored state.
 		session.State = busyState(reads.busy, row.ID, session.State)
 		session.Designs = conversationDesigns(designs, row.ID)
+		session.ContextFigure = s.contexts.figure(transcriptPath(s.home, row.Dir, row.ClaudeSession))
 		sessions = append(sessions, session)
 	}
 	return connect.NewResponse(&orreryv1.ListHeadlessResponse{Sessions: sessions}), nil

@@ -23,7 +23,7 @@ import {
   verdictWord,
   verdictWords,
 } from "./designwords";
-import type { DesignLedgerItem, DesignLogLine, DesignStage } from "./gen/orrery/v1/designs_pb";
+import type { DesignLedgerItem, DesignLogLine, DesignStage, DesignStep } from "./gen/orrery/v1/designs_pb";
 import { Icon, type IconName, StateGlyph } from "./glyphs";
 import { noticeClock } from "./noticewords";
 import { whoOf } from "./stagewho";
@@ -61,9 +61,15 @@ interface BudgetCell {
   words: string;
 }
 
+// endedAtWords is when a step ended, as a time with a space before it, or nothing when the record holds no end for it.
+function endedAtWords(step: DesignStep): string {
+  return step.ended > 0n ? ` ${noticeClock(step.ended)}` : "";
+}
+
 // budgetCellOf is one pass's cell (round 8, SteelmanBudget): left, and when the Director runs it; running with its
-// clock; used with how it came back (done when ready, spent otherwise); come back blocked or failed, in red with the pass
-// still left; or, for closure skipped, locked with the reason the skip was recorded with.
+// clock; used with when it ended and how it came back (done when ready, spent otherwise); come back blocked or failed,
+// in red with when it ended and the pass still left; or, for closure skipped, locked with the reason the skip was
+// recorded with.
 function budgetCellOf(stage: DesignStage, log: readonly DesignLogLine[], pass: Pass, now: number): BudgetCell {
   if (pass === "closure" && stage.closureSkipped) {
     const reason = skipLineOf(log)?.words ?? "";
@@ -74,11 +80,15 @@ function budgetCellOf(stage: DesignStage, log: readonly DesignLogLine[], pass: P
     case "running":
       return { look: "now live", icon: null, words: `running · ${clockOf(stand.step, now)}` };
     case "used":
-      return { look: stand.verdict === "READY" ? "done" : "done spent", icon: "check", words: `used · ${verdictWord(stand.verdict)}` };
+      return {
+        look: stand.verdict === "READY" ? "done" : "done spent",
+        icon: "check",
+        words: `used${endedAtWords(stand.step)} · ${verdictWord(stand.verdict)}`,
+      };
     case "blocked":
-      return { look: "now bad", icon: null, words: "came back blocked · still 1 left" };
+      return { look: "now bad", icon: null, words: `came back blocked${endedAtWords(stand.step)} · still 1 left` };
     case "failed":
-      return { look: "now bad", icon: null, words: "the step failed · still 1 left" };
+      return { look: "now bad", icon: null, words: `the step failed${endedAtWords(stand.step)} · still 1 left` };
     case "none":
       break;
   }
@@ -168,9 +178,9 @@ function Coverage({ text }: { text: string }): JSX.Element | null {
 }
 
 // NotUsed draws a pass whose step examined nothing, in red: that it came back blocked, and what blocked it, which the
-// steelman names in its return's evidence and coverage; or that its step failed with no return. Then that the pass is
-// still left, and, once a later step of it runs, that the Director started it again. It draws the newest step's end, or
-// the end of the step before the one running again.
+// steelman names in its return's evidence and coverage; or that its step failed, with when it ended and its reason, or
+// with no return when the record gives none. Then that the pass is still left, and, once a later step of it runs, that
+// the Director started it again. It draws the newest step's end, or the end of the step before the one running again.
 function NotUsed({ stage, pass, stand }: { stage: DesignStage; pass: Pass; stand: PassStand }): JSX.Element | null {
   const before =
     stand.kind === "blocked" || stand.kind === "failed"
@@ -184,7 +194,7 @@ function NotUsed({ stage, pass, stand }: { stage: DesignStage; pass: Pass; stand
   const blocked = before.verdict === blockedVerdict || stepEndOf(before) === "blocked";
   const blockedOn = blocked ? (steelmanReturnOf(before.report)?.evidenceAndCoverage ?? "") : "";
   const what = !blocked
-    ? `The ${pass} step failed: it ended with no return.`
+    ? `The ${pass} step failed${endedAtWords(before)}: ${before.reason === "" ? "it ended with no return." : before.reason}`
     : blockedOn === ""
       ? `${passNames[pass]} came back blocked: it examined nothing.`
       : `Blocked on: ${blockedOn}`;

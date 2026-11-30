@@ -166,24 +166,26 @@ func noticeWatchMessage(msg *enginev1.NoticesWatchResponse) *orreryv1.NoticesWat
 // inAppNoticeMessage returns the orrery.v1 twin of one engine notice, field for field.
 func inAppNoticeMessage(notice *enginev1.InAppNotice) *orreryv1.InAppNotice {
 	return &orreryv1.InAppNotice{
-		Key:   noticeKeyMessage(notice.GetKey()),
-		State: notice.GetState(),
-		Title: notice.GetTitle(),
-		Body:  notice.GetBody(),
-		Block: noticeBlockMessage(notice.GetBlock()),
+		Key:     noticeKeyMessage(notice.GetKey()),
+		State:   notice.GetState(),
+		Title:   notice.GetTitle(),
+		Body:    notice.GetBody(),
+		Block:   noticeBlockMessage(notice.GetBlock()),
+		Message: notice.GetMessage(),
 	}
 }
 
 // listedNoticeMessage returns the orrery.v1 twin of one engine listed notice, field for field.
 func listedNoticeMessage(notice *enginev1.ListedNotice) *orreryv1.ListedNotice {
 	return &orreryv1.ListedNotice{
-		Key:   noticeKeyMessage(notice.GetKey()),
-		State: notice.GetState(),
-		Title: notice.GetTitle(),
-		Body:  notice.GetBody(),
-		Block: noticeBlockMessage(notice.GetBlock()),
-		Time:  notice.GetTime(),
-		Read:  notice.GetRead(),
+		Key:     noticeKeyMessage(notice.GetKey()),
+		State:   notice.GetState(),
+		Title:   notice.GetTitle(),
+		Body:    notice.GetBody(),
+		Block:   noticeBlockMessage(notice.GetBlock()),
+		Time:    notice.GetTime(),
+		Read:    notice.GetRead(),
+		Message: notice.GetMessage(),
 	}
 }
 
@@ -198,21 +200,31 @@ func noticeBlockMessage(block *enginev1.NoticeBlock) *orreryv1.NoticeBlock {
 // noticeKeyMessage returns the orrery.v1 twin of one engine notice key, field for field.
 func noticeKeyMessage(key *enginev1.NoticeKey) *orreryv1.NoticeKey {
 	return &orreryv1.NoticeKey{
-		Pane:    key.GetPane(),
-		Session: key.GetSession(),
-		Epic:    key.GetEpic(),
-		Alert:   key.GetAlert(),
-		Host:    key.GetHost(),
+		Pane:           key.GetPane(),
+		Session:        key.GetSession(),
+		Epic:           key.GetEpic(),
+		Alert:          key.GetAlert(),
+		Host:           key.GetHost(),
+		Design:         key.GetDesign(),
+		DesignEpic:     key.GetDesignEpic(),
+		DesignContract: key.GetDesignContract(),
+		DesignQuestion: key.GetDesignQuestion(),
+		DesignStep:     key.GetDesignStep(),
 	}
 }
 
 // engineNoticeKey returns the engine twin of one notice key the page sent, field for field.
 func engineNoticeKey(key *orreryv1.NoticeKey) *enginev1.NoticeKey {
 	return &enginev1.NoticeKey{
-		Pane:    key.GetPane(),
-		Session: key.GetSession(),
-		Epic:    key.GetEpic(),
-		Alert:   key.GetAlert(),
-		Host:    key.GetHost(),
+		Pane:           key.GetPane(),
+		Session:        key.GetSession(),
+		Epic:           key.GetEpic(),
+		Alert:          key.GetAlert(),
+		Host:           key.GetHost(),
+		Design:         key.GetDesign(),
+		DesignEpic:     key.GetDesignEpic(),
+		DesignContract: key.GetDesignContract(),
+		DesignQuestion: key.GetDesignQuestion(),
+		DesignStep:     key.GetDesignStep(),
 	}
 }

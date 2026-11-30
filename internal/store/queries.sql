@@ -185,6 +185,7 @@ ORDER BY MAX(known.at) DESC, known.dir;
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
     sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
+    sessions.claude_session,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
@@ -471,10 +472,10 @@ INSERT INTO grants (id, project, client_pid, client_start, pools, command, grant
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
-INSERT INTO grant_members (member, grant_id, pool, position) VALUES (?, ?, ?, ?);
+INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);
 
 -- name: CountMemberGrants :one
-SELECT COUNT(*) FROM grant_members WHERE member = ?;
+SELECT COUNT(*) FROM grant_members WHERE host = ? AND member = ?;
 
 -- name: DeleteGrantMembers :exec
 DELETE FROM grant_members WHERE grant_id = ?;
@@ -489,21 +490,29 @@ SELECT * FROM grants ORDER BY granted, id;
 SELECT * FROM grant_members ORDER BY grant_id, position;
 
 -- name: InsertHold :exec
-INSERT OR IGNORE INTO holds (member, since) VALUES (?, ?);
+INSERT OR IGNORE INTO holds (host, member, since) VALUES (?, ?, ?);
 
 -- name: DeleteHold :exec
-DELETE FROM holds WHERE member = ?;
+DELETE FROM holds WHERE host = ? AND member = ?;
 
 -- name: ListHolds :many
-SELECT * FROM holds ORDER BY member;
+SELECT * FROM holds ORDER BY member, host;
+
+-- name: ListUnhostedHolds :many
+SELECT member, since FROM holds WHERE host = '' ORDER BY member;
+
+-- name: DeleteUnhostedHolds :exec
+DELETE FROM holds WHERE host = '';
 
 -- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
-    silent = excluded.silent, epic = excluded.epic, host = excluded.host;
+    silent = excluded.silent, epic = excluded.epic, host = excluded.host,
+    design = excluded.design, design_epic = excluded.design_epic, design_contract = excluded.design_contract,
+    design_question = excluded.design_question, design_step = excluded.design_step;
 
 -- name: NameUnhostedPaneNotices :execrows
 UPDATE pending_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -559,25 +568,30 @@ DELETE FROM pushed_alert_notices WHERE alert = ?;
 SELECT * FROM pushed_alert_notices ORDER BY alert;
 
 -- name: UpdateUnreadNoticeHistory :execrows
-UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?
+UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
     WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ?
-        AND newest.alert = ?
+        AND newest.alert = ? AND newest.design = ? AND newest.design_epic = ? AND newest.design_contract = ?
+        AND newest.design_question = ? AND newest.design_step = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0;
 
 -- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, alert, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO notice_history (host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND time <= ?;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+    AND time <= ?;
 
 -- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND read = 0;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+    AND read = 0;
 
 -- name: NameUnhostedPaneHistory :execrows
 UPDATE notice_history SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -589,8 +603,9 @@ UPDATE notice_history SET read = 1;
 SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 
 -- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, alert FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, alert;
+SELECT DISTINCT host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step
+FROM notice_history
+WHERE read = 0 ORDER BY host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step;
 
 -- name: InsertEpic :exec
 INSERT INTO epics (id, repository, base, stored_base, title, approved, intent, care, approach, release_then, checks,
@@ -619,7 +634,7 @@ ORDER BY epics.id;
 
 -- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -955,6 +970,9 @@ ORDER BY epic_actions.at, epic_actions.epic, epic_actions.seq;
 
 -- name: SetEpicSteerer :exec
 UPDATE epics SET steerer = ? WHERE id = ?;
+
+-- name: SetEpicReleaseTag :exec
+UPDATE epics SET release_tag = ? WHERE id = ?;
 
 -- name: ListEpicPlanStates :many
 SELECT epics.id, epics.paused, epics.parked, epics.park_class,
@@ -2239,7 +2257,11 @@ ORDER BY states.at, states.contract, states.seq;
 SELECT CAST(COUNT(*) AS INTEGER) FROM designs WHERE id = ?;
 
 -- name: InsertDesign :exec
-INSERT INTO designs (id, title, conversation, created, host) VALUES (?, ?, ?, ?, ?);
+INSERT INTO designs (id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: UpdateDesignIdea :exec
+UPDATE designs SET idea = ?, idea_messages = ?, idea_writer = ?, idea_at = ? WHERE id = ?;
 
 -- name: NameUnhostedDesigns :execrows
 UPDATE designs SET host = sqlc.arg(host) WHERE host = '';
@@ -2518,6 +2540,9 @@ DELETE FROM contract_drafts WHERE id = ?;
 INSERT INTO design_steps (step, design, kind, subject, repository, revision, delta, created)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
+-- name: GetDesignStep :one
+SELECT * FROM design_steps WHERE step = ?;
+
 -- name: ListDesignSteps :many
 SELECT * FROM design_steps WHERE design = ? ORDER BY created, step;
 
@@ -2535,8 +2560,9 @@ WHERE steps.end_value = '' AND CAST(COALESCE(
 ORDER BY design_steps.created, design_steps.step;
 
 -- name: InsertDesignQuestion :exec
-INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked, choices, reason,
+                              concerns)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NextDesignQuestionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE design = ?;
@@ -2544,7 +2570,7 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE de
 -- name: AnswerDesignQuestion :execrows
 UPDATE design_questions SET answer = sqlc.arg(answer), accepted = sqlc.arg(accepted), maker = sqlc.arg(maker),
     quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason), delegation = sqlc.arg(delegation),
-    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered)
+    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered), place = sqlc.arg(place)
 WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
 
 -- name: GetDesignQuestion :one
@@ -2602,7 +2628,8 @@ SELECT * FROM design_conversations WHERE design = ? ORDER BY seq;
 SELECT * FROM design_conversations WHERE design = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: InsertDesignLogLine :exec
-INSERT INTO design_log (design, seq, at, maker, session, what, ids, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_log (design, seq, at, maker, session, what, ids, words, place)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListDesignLog :many
 SELECT * FROM design_log WHERE design = ? ORDER BY seq;
@@ -2612,6 +2639,9 @@ INSERT INTO design_step_reads (step, contract, version) VALUES (?, ?, ?);
 
 -- name: ListContractStepReads :many
 SELECT * FROM design_step_reads WHERE contract = ? ORDER BY step;
+
+-- name: ListStepReadsOfStep :many
+SELECT * FROM design_step_reads WHERE step = ? ORDER BY contract;
 
 -- name: GetContractWorking :one
 SELECT * FROM contract_working WHERE contract = ?;
@@ -2649,3 +2679,16 @@ SELECT * FROM contract_shown WHERE contract = ? ORDER BY version, row;
 UPDATE contract_states SET maker = sqlc.arg(maker), quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason),
     delegation = sqlc.arg(delegation)
 WHERE contract = sqlc.arg(contract) AND seq = sqlc.arg(seq);
+
+-- name: SessionEventsOfKind :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = sqlc.arg(session) AND kind = sqlc.arg(kind)
+ORDER BY seq DESC;
+
+-- name: ListDesignNoticesTold :many
+SELECT design, epic, contract, question, step FROM design_notices_told
+ORDER BY design, epic, contract, question, step;
+
+-- name: InsertDesignNoticeTold :exec
+INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, epic, contract, question, step) DO NOTHING;

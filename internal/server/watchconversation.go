@@ -246,6 +246,8 @@ type conversationWatch struct {
 	// origin and figure are the origin prompt and the context figure of the transcript at path.
 	origin string
 	figure conversation.Context
+	// tasks are the background tasks of the transcript at path, read from its lines up to seq.
+	tasks conversation.Background
 	// sent is the state the stream last sent, or nil before its first delta.
 	sent *v1.ConversationState
 	// sends reads the pane's sends for the echo marking of each delta's prompts, or is nil when there is no store reader
@@ -275,7 +277,8 @@ func (w *conversationWatch) forget() {
 // replaced or the stream has no position in it. A reset, and the first delta, carry the whole state. Later deltas carry
 // the state only when it changed. The goal and the waiting messages are read before the delta, and the transcript only
 // grows, so the seq a delta reaches covers every line its state was read from: a line appended between the two reads
-// moves the seq now and the state at the next step, never the state ahead of its seq.
+// moves the seq now and the state at the next step, never the state ahead of its seq. The background tasks are read
+// with the delta, from the same lines it covers.
 func (w *conversationWatch) stepAt(pane *v1.Pane, path string) (*v1.WatchConversationResponse, bool, error) {
 	goal, waiting, err := w.transcriptState(pane, path)
 	if err != nil {
@@ -291,11 +294,12 @@ func (w *conversationWatch) stepAt(pane *v1.Pane, path string) (*v1.WatchConvers
 	}
 	w.id = filepath.Base(path)
 	state := &v1.ConversationState{
-		Origin:  w.origin,
-		Goal:    goal,
-		Waiting: waitingMessages(waiting),
-		Context: &v1.ConversationContext{Tokens: w.figure.Tokens, Window: w.figure.Window},
-		Pane:    pane,
+		Origin:     w.origin,
+		Goal:       goal,
+		Waiting:    waitingMessages(waiting),
+		Context:    &v1.ConversationContext{Tokens: w.figure.Tokens, Window: w.figure.Window},
+		Pane:       pane,
+		Background: paneBackgroundRows(w.tasks.Tasks()),
 	}
 	stateChanged := reset || w.sent == nil || !proto.Equal(state, w.sent)
 	if !stateChanged && w.seq == before && len(items) == 0 {
@@ -347,6 +351,8 @@ func (w *conversationWatch) resume(path string) ([]conversation.Item, bool, erro
 		return nil, false, transcriptError(err)
 	}
 	w.path, w.seq, w.origin, w.figure = path, w.after, head.Origin, head.Context
+	// The tasks are read from the start of the transcript, not from the held seq, as a reset reads them.
+	w.tasks = conversation.Background{}
 	return w.since()
 }
 
@@ -362,6 +368,9 @@ func (w *conversationWatch) since() ([]conversation.Item, bool, error) {
 	}
 	start := w.seq
 	w.seq = follow.End
+	if tasksErr := w.tasks.Advance(w.path, follow.End); tasksErr != nil {
+		return nil, false, transcriptError(tasksErr)
+	}
 	if follow.HasTokens {
 		w.figure.Tokens = follow.Tokens
 	}
@@ -379,6 +388,10 @@ func (w *conversationWatch) reset(path string) ([]conversation.Item, int64, erro
 		return nil, 0, transcriptError(err)
 	}
 	w.path, w.seq, w.origin, w.figure = path, end, conv.Origin, conv.Context
+	w.tasks = conversation.Background{}
+	if tasksErr := w.tasks.Advance(path, end); tasksErr != nil {
+		return nil, 0, transcriptError(tasksErr)
+	}
 	if markErr := markPaneEchoes(conv.Items, conv.Oldest, w.sends, earlierIn(path)); markErr != nil {
 		return nil, 0, markErr
 	}
@@ -433,6 +446,25 @@ func (s panesServer) livePane(ctx context.Context, id string) (*v1.Pane, string,
 		return nil, "", routeError{status: http.StatusNotFound, message: "no transcript"}
 	}
 	return pane, transcript, nil
+}
+
+// paneBackgroundRows returns the background tasks of a pane's state as the proto has them: each task the transcript
+// started, running or ended, in the order it started.
+func paneBackgroundRows(tasks []conversation.BackgroundTask) []*v1.BackgroundTask {
+	rows := make([]*v1.BackgroundTask, 0, len(tasks))
+	for _, task := range tasks {
+		rows = append(rows, &v1.BackgroundTask{
+			Id:           task.ID,
+			ToolUseId:    task.ToolUseID,
+			Description:  task.Description,
+			Type:         task.Type,
+			SubagentType: task.SubagentType,
+			Status:       task.Status,
+			Started:      task.Started,
+			Ended:        task.Ended,
+		})
+	}
+	return rows
 }
 
 // transcriptError returns the routeError of a failed transcript read: 404 when the file is missing, and internal

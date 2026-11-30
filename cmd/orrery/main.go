@@ -159,7 +159,8 @@ subcommands:
                                                 run CMD under a grant of pool members from orreryd
   run status                                    print the pools orreryd runs
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
-  hold [--off] MEMBER                           place an owner hold on MEMBER through orreryd, or free it with --off
+  hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
+                                                orreryd, or free it with --off
   step resume ID                                resume a step a usage limit holds, through orreryd
   step status ID                                print a step as one line of JSON, through orreryd
   step check ID CHECK [--round N] [--lines N] [--before N] [--match TEXT]

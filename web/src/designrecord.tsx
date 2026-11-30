@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 
 import { designName } from "./convorow";
 import { contractSlug } from "./contracts";
+import { verdictWord } from "./designwords";
 import type { DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, type IconName } from "./glyphs";
@@ -76,9 +77,21 @@ function answeredHow(record: DesignsGetResponse | undefined, id: string): { how:
   return { how: "from your answer in the design", you: true };
 }
 
+// sameIds is whether two lists of ids name the same ids in the same order.
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+// verdictToneOf is the tone a steelman pass's return draws in, by its verdict: attention when it needs the owner's decision,
+// bad when it is blocked, and the engine's otherwise.
+function verdictToneOf(verdict: string): RecordTone {
+  return verdict === "NEEDS_DECISION" ? "attention" : verdict === "BLOCKED" ? "bad" : "engine";
+}
+
 // recordLook is how a design item that is not a question's asking reads, from its what, the ids it touched, its words, and
 // its design's record where that says more (how a question was settled, an approach's name, a pass's kind, a finding's
-// disposition). A record of a what it does not know reads its what and ids, with its words after them.
+// disposition, a pass's verdict, the contracts an ordering split the design into). A record of a what it does not know
+// reads its what and ids, with its words after them.
 export function recordLook(item: ConversationItem, record: DesignsGetResponse | undefined): RecordLook {
   const design = item.design?.design ?? "";
   const what = item.design?.what ?? "";
@@ -159,6 +172,39 @@ export function recordLook(item: ConversationItem, record: DesignsGetResponse | 
       return look("engine", "doc", "Recorded", `Removed ${id}.`, words);
     case "continued":
       return look("engine", "design", "Design", "This conversation works the design now.");
+    case "created":
+      return look("engine", "design", "Design", "Started a design from this conversation.");
+    case "idea written":
+      return look("quiet", "design", "Design", "The Director rewrote what you asked for.", words);
+    case "ordered": {
+      const first = record?.log.find((line) => line.what === "ordered");
+      if (record !== undefined && first !== undefined && first.time === item.time && sameIds(first.ids, ids)) {
+        const names = (record.design?.contracts ?? []).map((contract) => contractSlug(contract.id));
+        return look("engine", "design", "Design", `Split into ${names.length} contracts.`, names.join(" · "));
+      }
+      const afters = ids.slice(1).map((after) => contractSlug(after));
+      const text = afters.length === 0 ? `Ordered ${slug}.` : `Ordered ${slug} after ${afters.join(" and ")}.`;
+      return look("engine", "design", "Design", text, "", contract);
+    }
+    case "research returned":
+      return look("quiet", "design", "Design", "The scout came back.", words);
+    case "reproduce returned":
+      return look("quiet", "design", "Design", "The reproduction came back.", words);
+    case "discovery returned":
+    case "closure returned": {
+      const pass = what === "closure returned" ? "Closure" : "Discovery";
+      const verdict = record?.stage?.steps.find((step) => step.step === id)?.verdict ?? "";
+      const text = verdict === "" ? `${pass} returned.` : `${pass} returned: ${verdictWord(verdict)}.`;
+      return look(verdictToneOf(verdict), "steel", "Steelman", text, words);
+    }
+    case "research ended":
+      return look("bad", "cross", "Design", "The scout ended without a return.", words);
+    case "reproduce ended":
+      return look("bad", "cross", "Design", "The reproduction ended without a return.", words);
+    case "discovery ended":
+      return look("bad", "cross", "Steelman", "Discovery ended without a return.", words);
+    case "closure ended":
+      return look("bad", "cross", "Steelman", "Closure ended without a return.", words);
     default: {
       const revised = /^revised to version (\d+)$/.exec(what);
       if (revised !== null) {

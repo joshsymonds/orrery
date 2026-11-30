@@ -20,11 +20,14 @@ import {
   DesignChoiceSchema,
   DesignDecisionSchema,
   DesignDelegationSchema,
+  type DesignDraft,
+  DesignDraftSchema,
   DesignLedgerItemSchema,
   DesignLogLineSchema,
   DesignQuestionSchema,
   DesignSchema,
   DesignStepSchema,
+  type DesignStep,
   DesignsGetResponseSchema,
   type DesignsGetResponse,
   RecordMakerSchema,
@@ -42,6 +45,8 @@ export const feed = "tidepool/change-feed";
 export const office = "tidepool/office-alerts";
 export const pilots = "tidepool/pilot-push";
 export const history = "tidepool/alert-history";
+export const portNames = "tidepool/port-names";
+export const quietHours = "tidepool/quiet-hours";
 
 // ContractState is how a fixture contract stands: its state, and its epic's phase once it has one.
 export interface ContractState {
@@ -58,9 +63,27 @@ const titles: Readonly<Record<string, string>> = {
 };
 const afters: Readonly<Record<string, string[]>> = { [feed]: [], [office]: [feed], [pilots]: [feed], [history]: [office, pilots] };
 
+type DesignInit = MessageInitShape<typeof DesignSchema>;
+type IdeaInit = Partial<Pick<DesignInit, "idea" | "ideaMessages" | "ideaWriter" | "ideaTime">>;
+
+// ideaOf is the idea the Director wrote from the owner's messages, as a design holds it once it is written: what was asked,
+// the owner's messages it came from (the newest is the later one), the session that wrote it and when. A design created
+// before the idea was recorded holds none, as designOf gives it with no idea.
+export const ideaOf: IdeaInit = {
+  idea: "Alert the harbour office and the pilots on shift when the publisher changes a tide table (`tables/publish.go`), so no pilot is shown yesterday’s table.",
+  ideaMessages: [at("@13:02"), at("@13:06")],
+  ideaWriter: conversationId,
+  ideaTime: at("@13:07"),
+};
+
 // designOf is the design as Designs.List and Designs.Get hold it, with the contracts given in start order, each in the
-// state given. With none it has no contract yet.
-export function designOf(states: Readonly<Record<string, ContractState>> = {}): Design {
+// state given, and the drafts given apart from them. With none it has no contract yet. With an idea given (ideaOf) it holds
+// that idea; with none it holds none.
+export function designOf(
+  states: Readonly<Record<string, ContractState>> = {},
+  drafts: readonly DesignDraft[] = [],
+  idea: IdeaInit = {},
+): Design {
   const contracts: ContractInit = Object.entries(states).map(([id, stand], index) => ({
     id,
     title: titles[id] ?? id,
@@ -78,7 +101,38 @@ export function designOf(states: Readonly<Record<string, ContractState>> = {}): 
     created: at("@13:02"),
     state: "drafting: 0 of 4 accepted",
     contracts,
+    drafts: [...drafts],
+    ...idea,
   });
+}
+
+// draftsOf are two contracts the design's stage is writing and has not yet proposed, as Designs.Get holds them, oldest
+// first: port-names, written at 13:33 with a level of care, and quiet-hours, written at 13:40 with none yet.
+export function draftsOf(): DesignDraft[] {
+  return [
+    create(DesignDraftSchema, {
+      id: portNames,
+      title: "Each port is named on an alert the way the harbour office spells it.",
+      repository: "tidepool",
+      care: "limited",
+      body: "",
+      words: "Name the ports the way the office spells them.",
+      writer: conversationId,
+      created: at("@13:33"),
+      updated: at("@13:38"),
+    }),
+    create(DesignDraftSchema, {
+      id: quietHours,
+      title: "Alerts held overnight are sent when the office opens, not at once.",
+      repository: "tidepool",
+      care: "",
+      body: "",
+      words: "",
+      writer: conversationId,
+      created: at("@13:40"),
+      updated: at("@13:40"),
+    }),
+  ];
 }
 
 // proposedAll is each contract proposed, and acceptedAll each accepted, with the epic phases given in contract order.
@@ -192,6 +246,47 @@ export const researchSteps = {
     subject: "How many tables change on a normal day?",
     status: "",
     created: at("@13:11"),
+  }),
+};
+
+// endedSteps are research and reproduce steps as the server holds them once they end: a scout that returned, a
+// reproduction that ran, a scout that failed with its reason, and a scout that ended with no return and no reason. Each
+// carries when it ended.
+export const endedSteps = {
+  returned: create(DesignStepSchema, {
+    step: "step-ended-hash",
+    kind: "research",
+    subject: "How is a table published, and what identifies one?",
+    status: "done",
+    created: at("@13:03"),
+    ended: at("@13:06"),
+    report: researchSteps.hash.report,
+  }),
+  replayed: create(DesignStepSchema, {
+    step: "step-ended-replay",
+    kind: "reproduce",
+    subject: "go test ./tables -run StaleAfterPublish",
+    status: "done",
+    created: at("@13:12"),
+    ended: at("@13:13"),
+    report: researchSteps.replay.report,
+  }),
+  failed: create(DesignStepSchema, {
+    step: "step-ended-volume",
+    kind: "research",
+    subject: "How many tables change on a normal day?",
+    status: "failed",
+    created: at("@13:11"),
+    ended: at("@13:12"),
+    reason: "the API refused the request",
+  }),
+  noReturn: create(DesignStepSchema, {
+    step: "step-ended-office",
+    kind: "research",
+    subject: "Where does the harbour office receive data today?",
+    status: "",
+    created: at("@13:08"),
+    ended: at("@13:14"),
   }),
 };
 
@@ -309,6 +404,12 @@ export function closureStep(verdict: string | null, ledger: { id: string; word: 
     counted: verdict !== null && verdict !== "BLOCKED",
     created: at("@14:50"),
   });
+}
+
+// endedPass is a steelman pass's step as the server holds it once it ends at the time given: with the status given (its
+// own when none is), and, when it ended with no return, its reason. A pass that failed has the status failed.
+export function endedPass(step: DesignStep, ended: string, reason = "", status = step.status): DesignStep {
+  return create(DesignStepSchema, { ...step, status, ended: at(ended), reason });
 }
 
 // findings are discovery's six findings, open; ledgerOf settles them as given.
@@ -442,6 +543,24 @@ export const logLines = {
   proposed: line(11, "@15:03", "conversation", "proposed", [office]),
   accepted: line(12, "@15:04", "owner", "accepted", [feed], "Accept change-feed."),
   delegated: line(13, "@13:58", "owner", "delegated", ["G1"], "I’m going to bed. Decide the findings the way I would."),
+};
+
+// lifeLines are the log lines of a design's start and its returns, oldest first: the conversation started the design and
+// wrote its idea, a scout returned and another ended with its reason, a reproduction returned, the first two contracts were
+// ordered (the first with no contract before it), the first contract was ordered again, and the discovery and closure
+// passes returned. Their steps are the
+// endedSteps, discoveryStep and closureStep of this file.
+export const lifeLines = {
+  created: line(1, "@13:02", "conversation", "created", []),
+  scoutReturned: line(2, "@13:06", "conversation", "research returned", ["step-ended-hash"]),
+  idea: line(3, "@13:07", "conversation", "idea written", []),
+  scoutEnded: line(4, "@13:12", "conversation", "research ended", ["step-ended-volume"], "the API refused the request"),
+  reproduceReturned: line(5, "@13:13", "conversation", "reproduce returned", ["step-ended-replay"]),
+  first: line(6, "@13:20", "conversation", "ordered", [feed]),
+  second: line(7, "@13:21", "conversation", "ordered", [office, feed]),
+  discoveryReturned: line(8, "@14:16", "conversation", "discovery returned", ["step-discovery"]),
+  reordered: line(9, "@14:30", "conversation", "ordered", [feed]),
+  closureReturned: line(10, "@14:52", "conversation", "closure returned", ["step-closure"]),
 };
 
 // ---------- approaches ----------

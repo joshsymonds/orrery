@@ -1200,6 +1200,10 @@ message StoredEpic {
 
   // The orrery name of the host the epic lives on.
   string host = 35;
+
+  // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+  // a step passed.
+  string release_tag = 36;
 }
 
 // EpicAction is one action taken on an epic's steering or controls, such as a move.
@@ -1371,6 +1375,10 @@ message EpicSummary {
 
   // The orrery name of the host the epic lives on.
   string host = 16;
+
+  // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+  // a step passed.
+  string release_tag = 17;
 }
 
 // CreateEpicRequest names the accepted contract an epic is made from, by its id, with the base the epic starts from, its

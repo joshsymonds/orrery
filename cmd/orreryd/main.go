@@ -37,6 +37,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
+	"github.com/joshsymonds/orrery/internal/designnotice"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/donejudge"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -1063,6 +1064,10 @@ type sessionHost struct {
 	attentionDone chan struct{}
 	stopDue       context.CancelFunc
 	dueDone       chan struct{}
+
+	// designNoticesDone is closed when the design notice loop returns, and is nil when no loop runs.
+	designNoticesDone chan struct{}
+
 	// stopProbes cancels the limit prober's Run, which closes probesDone when it returns. Both are nil when no prober
 	// runs (see startProbes).
 	stopProbes context.CancelFunc
@@ -1813,7 +1818,7 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 func (h *sessionHost) startFlow(
 	ctx context.Context,
 	st *store.Store,
-	router planner.Router,
+	router enginehost.Router,
 	attentionTicks <-chan time.Time,
 	flowTicks string,
 	getenv func(string) string,
@@ -1884,6 +1889,12 @@ func (h *sessionHost) startFlow(
 	go func() {
 		attention.Run(flowCtx)
 		close(h.attentionDone)
+	}()
+	designNotices := designnotice.NewPass(designnotice.Config{Store: st, Router: router, Logger: logger})
+	h.designNoticesDone = make(chan struct{})
+	go func() {
+		designNotices.Run(flowCtx)
+		close(h.designNoticesDone)
 	}()
 }
 
@@ -2470,6 +2481,9 @@ func (h *sessionHost) shutdown() {
 		if h.attentionDone != nil {
 			h.phase("attention", func() { <-h.attentionDone })
 		}
+		if h.designNoticesDone != nil {
+			h.phase("design notices", func() { <-h.designNoticesDone })
+		}
 		h.phase("due pass", func() {
 			h.stopDue()
 			<-h.dueDone
@@ -2956,12 +2970,13 @@ func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 
 // newRelay returns hub with the router cfg builds, which hub routes its notices through. The router restores each
 // stored notice through the rebuild of its source kind: a session notice through enginehost.RestoreNotice, an epic
-// notice through planner.RestoreNotice, a pane notice through
+// notice through planner.RestoreNotice, a design notice through designnotice.RestoreNotice, a pane notice through
 // hub's rebuildPane. So hub is built first, and cfg's Rebuild is set here. A set webhook attaches to the router.
 func newRelay(cfg route.Config, hub *relay) *relay {
 	cfg.Rebuild = map[string]route.Rebuild{
 		enginehost.SessionSource: enginehost.RestoreNotice,
 		planner.EpicSource:       planner.RestoreNotice,
+		designnotice.SourceKind:  designnotice.RestoreNotice,
 		paneSourceKind:           hub.rebuildPane,
 	}
 	hub.router = route.New(cfg)

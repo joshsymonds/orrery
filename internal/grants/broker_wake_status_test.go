@@ -235,7 +235,7 @@ func TestBrokerWakeRetriesABusyGrantWriteWhenItsTimerFires(t *testing.T) {
 	lock.release(t)
 	timers.fire(t)
 	granted := c.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "fleet", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "fleet", Name: "m1"}}) {
 		t.Fatalf("request got %+v, want m1 once the store takes the grant", granted)
 	}
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {

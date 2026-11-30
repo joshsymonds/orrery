@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/pools"
+	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 // The Broker must satisfy PoolCommands, or orreryd cannot serve it.
@@ -24,8 +25,8 @@ var _ PoolCommands = (*grants.Broker)(nil)
 
 // fakePools is a PoolCommands that sends events in order, then returns err. With hold set it blocks after its events
 // until its context ends, then reports that context's error on ended. Each Acquire puts its request on got, which
-// holds one request. Status returns status. Hold and Free put their member on held and freed, which each hold one, and
-// return memberErr.
+// holds one request. Status returns status. Hold and Free put their host and member on held and freed, which each hold
+// one, and return memberErr.
 type fakePools struct {
 	events    []grants.Event
 	err       error
@@ -34,8 +35,14 @@ type fakePools struct {
 	memberErr error
 	got       chan grants.Request
 	ended     chan error
-	held      chan string
-	freed     chan string
+	held      chan heldMember
+	freed     chan heldMember
+}
+
+// heldMember is the host and member a Hold or Free reached the pools with.
+type heldMember struct {
+	host   string
+	member string
 }
 
 // newFakePools returns a fake that sends events and then returns err.
@@ -43,7 +50,7 @@ func newFakePools(err error, events ...grants.Event) *fakePools {
 	return &fakePools{
 		events: events, err: err,
 		got: make(chan grants.Request, 1), ended: make(chan error, 1),
-		held: make(chan string, 1), freed: make(chan string, 1),
+		held: make(chan heldMember, 1), freed: make(chan heldMember, 1),
 	}
 }
 
@@ -66,13 +73,13 @@ func (f *fakePools) Status() grants.Status {
 	return f.status
 }
 
-func (f *fakePools) Hold(_ context.Context, member string) error {
-	f.held <- member
+func (f *fakePools) Hold(_ context.Context, host, member string) error {
+	f.held <- heldMember{host: host, member: member}
 	return f.memberErr
 }
 
-func (f *fakePools) Free(_ context.Context, member string) error {
-	f.freed <- member
+func (f *fakePools) Free(_ context.Context, host, member string) error {
+	f.freed <- heldMember{host: host, member: member}
 	return f.memberErr
 }
 
@@ -397,7 +404,7 @@ func TestStatusReportsThePoolsAndTheHolds(t *testing.T) {
 	fake := newFakePools(nil)
 	fake.status = grants.Status{
 		Pools: []grants.PoolStatus{{
-			Name: "gpu", Cap: 2,
+			Host: "box", Name: "gpu", Cap: 2,
 			Members: []grants.MemberStatus{
 				{Name: "a", State: grants.Awake, Holder: &grants.Holder{
 					GrantID: "g1", Project: "/work", ClientPID: 4242, Command: []string{"make", "test"},
@@ -410,7 +417,7 @@ func TestStatusReportsThePoolsAndTheHolds(t *testing.T) {
 				Since: time.Unix(1700000300, 0),
 			}},
 		}},
-		Holds: []grants.HoldStatus{{Member: "x", Since: time.Unix(1700000400, 0)}},
+		Holds: []grants.HoldStatus{{Host: "desk", Member: "x", Since: time.Unix(1700000400, 0)}},
 	}
 	client := newPoolsClient(t, startPoolsServer(t, fake))
 
@@ -420,7 +427,7 @@ func TestStatusReportsThePoolsAndTheHolds(t *testing.T) {
 	}
 	want := &v1.PoolsStatusResponse{
 		Pools: []*v1.PoolStatus{{
-			Name: "gpu", Cap: 2,
+			Host: "box", Name: "gpu", Cap: 2,
 			Members: []*v1.PoolMemberStatus{
 				{Name: "a", State: "awake", Holder: &v1.PoolHolder{
 					GrantId: "g1", Project: "/work", ClientPid: 4242, Command: []string{"make", "test"},
@@ -432,7 +439,7 @@ func TestStatusReportsThePoolsAndTheHolds(t *testing.T) {
 				Position: 1, Project: "/other", Command: []string{"sleep", "9"}, Count: 1, Since: 1700000300,
 			}},
 		}},
-		Holds: []*v1.PoolHold{{Member: "x", Since: 1700000400}},
+		Holds: []*v1.PoolHold{{Host: "desk", Member: "x", Since: 1700000400}},
 	}
 	if !proto.Equal(resp.Msg, want) {
 		t.Fatalf("Status = %v, want %v", resp.Msg, want)
@@ -447,8 +454,51 @@ func TestHoldReachesThePoolsWithTheMember(t *testing.T) {
 	if _, err := client.Hold(t.Context(), connect.NewRequest(&v1.PoolsHoldRequest{Member: "a"})); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	if got := receiveWithin(t, fake.held, "hold reached the pools"); got != "a" {
-		t.Fatalf("held member = %q, want a", got)
+	if got := receiveWithin(t, fake.held, "hold reached the pools"); got != (heldMember{member: "a"}) {
+		t.Fatalf("held member = %+v, want a of the pools' own host", got)
+	}
+}
+
+// TestHoldAndFreeNameTheHostOfTheirMember checks the host a Hold or Free reaches the pools with: the host the request
+// names, or else the host the call comes from, or the pools' own host, empty, for a call from this machine, which the
+// listener stamps with its own orrery name or none.
+func TestHoldAndFreeNameTheHostOfTheirMember(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		named  string
+		caller string
+		want   string
+	}{
+		{"named host", "desk", "laptop", "desk"},
+		{"caller's host", "", "laptop", "laptop"},
+		{"this machine by its orrery name", "", "ctl", ""},
+		{"this machine unnamed", "", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakePools(nil)
+			s := &poolService{pools: fake, callerHost: "ctl"}
+			hold := connect.NewRequest(&v1.PoolsHoldRequest{Member: "a", Host: tc.named})
+			free := connect.NewRequest(&v1.PoolsFreeRequest{Member: "a", Host: tc.named})
+			if tc.caller != "" {
+				hold.Header().Set(protocol.HeaderHost, tc.caller)
+				free.Header().Set(protocol.HeaderHost, tc.caller)
+			}
+			if _, err := s.Hold(t.Context(), hold); err != nil {
+				t.Fatalf("Hold: %v", err)
+			}
+			if got := <-fake.held; got != (heldMember{host: tc.want, member: "a"}) {
+				t.Fatalf("held = %+v, want member a of host %q", got, tc.want)
+			}
+			if _, err := s.Free(t.Context(), free); err != nil {
+				t.Fatalf("Free: %v", err)
+			}
+			if got := <-fake.freed; got != (heldMember{host: tc.want, member: "a"}) {
+				t.Fatalf("freed = %+v, want member a of host %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -460,8 +510,8 @@ func TestFreeReachesThePoolsWithTheMember(t *testing.T) {
 	if _, err := client.Free(t.Context(), connect.NewRequest(&v1.PoolsFreeRequest{Member: "a"})); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
-	if got := receiveWithin(t, fake.freed, "free reached the pools"); got != "a" {
-		t.Fatalf("freed member = %q, want a", got)
+	if got := receiveWithin(t, fake.freed, "free reached the pools"); got != (heldMember{member: "a"}) {
+		t.Fatalf("freed member = %+v, want a of the pools' own host", got)
 	}
 }
 
@@ -473,6 +523,7 @@ func TestHoldAndFreeMapTheirErrorsToCodes(t *testing.T) {
 		code connect.Code
 	}{
 		{"bad member", fmt.Errorf("hold member: %w", grants.ErrBadMember), connect.CodeInvalidArgument},
+		{"bad host", fmt.Errorf("hold member: %w", grants.ErrBadHost), connect.CodeInvalidArgument},
 		{"not held", fmt.Errorf("free member: %w", grants.ErrNotHeld), connect.CodeNotFound},
 		{"closed", grants.ErrClosed, connect.CodeUnavailable},
 		{"other", errors.New("store write failed"), connect.CodeInternal},

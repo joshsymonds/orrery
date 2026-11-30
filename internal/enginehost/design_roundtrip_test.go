@@ -169,7 +169,7 @@ func TestDesignRoundTripMCP(t *testing.T) {
 
 	var created v1.CreateDesignResponse
 	designReply(t, designCall(t, session, "design_create", map[string]any{
-		"id": "design-one", "title": "Design one",
+		"id": "design-one", "title": "Design one", "idea": designTestIdea,
 	}), &created)
 	if got := created.GetDesign(); got.GetId() != "design-one" || got.GetTitle() != "Design one" ||
 		got.GetConversation() != contractTestHeadless || got.GetState() != "no contracts yet" {
@@ -231,7 +231,7 @@ func TestDesignRoundTripProposeOtherRepository(t *testing.T) {
 	session := designMCPSession(t, st, contractTestHeadless)
 	var created v1.CreateDesignResponse
 	designReply(t, designCall(t, session, "design_create", map[string]any{
-		"id": "design-one", "title": "Design one",
+		"id": "design-one", "title": "Design one", "idea": designTestIdea,
 	}), &created)
 
 	repoA, repoB := stepGitTestRepo(t), stepGitTestRepo(t)

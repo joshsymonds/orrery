@@ -305,6 +305,7 @@ type storedHead interface {
 	GetPauseSource() string
 	GetParked() string
 	GetHost() string
+	GetReleaseTag() string
 	GetCreated() int64
 }
 
@@ -319,9 +320,9 @@ func storedPhaseLive(phase string) bool {
 // which for a closed epic is the closed phase of its kind, its created time, phase time, changed time, seen time and
 // revision are the database's, and it is live unless the phase is released or done, which end an epic, or
 // a closed phase, which a close ends it in; ended_with_gaps and stopped stay live. Its host, steering and whether it is
-// heard, paused, pause source and park are the head's, its path is the repository path given and its open questions are
-// the count given, since the two heads answer them differently. Its running steps and its count of ended steps are
-// counts'.
+// heard, paused, pause source, park and release tag are the head's, its path is the repository path given and its open
+// questions are the count given, since the two heads answer them differently. Its running steps and its count of ended
+// steps are counts'.
 func storedEpicMessage(
 	id string,
 	head storedHead,
@@ -353,6 +354,7 @@ func storedEpicMessage(
 		OpenQuestions: openQuestions,
 		SteererHeard:  head.GetSteererHeard(),
 		Host:          head.GetHost(),
+		ReleaseTag:    head.GetReleaseTag(),
 	}
 }
 

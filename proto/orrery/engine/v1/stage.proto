@@ -21,6 +21,13 @@ service Stage {
   // Answer stores an answer to a question of a design, with the maker it came from, and returns the question.
   rpc Answer(StageAnswerRequest) returns (StageAnswerResponse);
 
+  // Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+  // and reaches the working conversation, and returns the thread line it logged.
+  rpc Say(StageSayRequest) returns (StageSayResponse);
+
+  // Reply stores the working conversation's reply in an open question's thread, and returns the thread line it logged.
+  rpc Reply(StageReplyRequest) returns (StageReplyResponse);
+
   // AnswerDecision stores the owner's answer to a decision of a contract, with the maker it came from, and returns the
   // version it was stored on and the answer as stored.
   rpc AnswerDecision(AnswerDecisionRequest) returns (AnswerDecisionResponse);
@@ -106,6 +113,43 @@ message StageStep {
 
   // True when the step counts toward the design's budget of passes.
   bool counted = 11;
+
+  // When the step ended, in unix seconds; zero while it runs.
+  int64 ended = 12;
+
+  // Why the step failed or ended without a return; empty while it runs, and when it returned.
+  string reason = 13;
+
+  // The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+  // step runs.
+  repeated StageStepRead reads = 14;
+}
+
+// StageStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
+message StageStepRead {
+  // The contract the step was read over.
+  string contract = 1;
+
+  // The contract's version the step was read over; 0 for a draft.
+  int64 version = 2;
+}
+
+// StageOption is one option of a question, with what the option means for the design.
+message StageOption {
+  // The option's label, as the owner picks it.
+  string label = 1;
+
+  // What the option means, in the planner's words; empty when the question gave the option no description.
+  string description = 2;
+}
+
+// StageRowRef names one row of a contract's body, as a question concerns it.
+message StageRowRef {
+  // The id of the contract the row belongs to.
+  string contract = 1;
+
+  // The row's id within the contract.
+  string row = 2;
 }
 
 // StageQuestion is a question a design's stage asks, about one of its contracts, with its answer once one is given.
@@ -139,6 +183,20 @@ message StageQuestion {
 
   // When the question was answered, in unix seconds; zero while the question is open.
   int64 answered = 10;
+
+  // The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+  // and for a question stored before choices were recorded.
+  repeated StageOption choices = 11;
+
+  // Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+  string reason = 12;
+
+  // The contract rows the question concerns; empty when it concerns none.
+  repeated StageRowRef concerns = 13;
+
+  // Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+  // before places were recorded.
+  string place = 14;
 }
 
 // StageLedgerItem is a finding a design's stage raised, with its disposition once one is given.
@@ -299,6 +357,10 @@ message StageLogLine {
 
   // The words the line was logged with.
   string words = 7;
+
+  // Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+  // were given, or when they were given before places were recorded.
+  string place = 8;
 }
 
 // StageRowWrite is a write to a row of a contract's body, as a design's stage recorded it.
@@ -456,6 +518,15 @@ message AskRequest {
 
   // The option the planner recommends.
   string recommendation = 5;
+
+  // The options the owner may choose between, each with its description.
+  repeated StageOption choices = 6;
+
+  // Why the planner recommends the recommendation.
+  string reason = 7;
+
+  // The contract rows the question concerns; empty when it concerns none.
+  repeated StageRowRef concerns = 8;
 }
 
 // AskResponse carries the question stored by Ask.
@@ -480,6 +551,12 @@ message StageAnswerRequest {
 
   // Who answers the question and the evidence the answer rests on.
   StageMaker maker = 5;
+
+  // Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+  string place = 6;
+
+  // The seq of the owner's thread line the answer settles from, or 0 when the answer settles from no line.
+  int64 line = 7;
 }
 
 // StageAnswerResponse carries the question stored by Answer.
@@ -741,4 +818,43 @@ message ContinueDesignResponse {
 
   // The sessions row id of the session that continues the stage.
   string session = 2;
+}
+
+// StageSayRequest carries something the owner says in an open question's thread that is not an answer.
+message StageSayRequest {
+  // The design the question belongs to.
+  string design = 1;
+
+  // The id of the question, as Ask gave it.
+  int64 question = 2;
+
+  // The owner's words.
+  string words = 3;
+
+  // Where the owner said the words: design, contract or phone.
+  string place = 4;
+}
+
+// StageSayResponse carries the thread line Say logged.
+message StageSayResponse {
+  // The line Say logged.
+  StageLogLine line = 1;
+}
+
+// StageReplyRequest carries the working conversation's reply in an open question's thread.
+message StageReplyRequest {
+  // The design the question belongs to.
+  string design = 1;
+
+  // The id of the question, as Ask gave it.
+  int64 question = 2;
+
+  // The reply's words.
+  string words = 3;
+}
+
+// StageReplyResponse carries the thread line Reply logged.
+message StageReplyResponse {
+  // The line Reply logged.
+  StageLogLine line = 1;
 }

@@ -46,6 +46,19 @@ func (s *Store) ContractStepReads(ctx context.Context, id string) ([]StepRead, e
 	return reads, nil
 }
 
+// StepReadsOf returns the reads the step step made, ordered by contract. A step that read no contract has none.
+func (s *Store) StepReadsOf(ctx context.Context, step string) ([]StepRead, error) {
+	rows, err := sqlcgen.New(s.read).ListStepReadsOfStep(ctx, step)
+	if err != nil {
+		return nil, fmt.Errorf("list reads of step %s: %w", step, err)
+	}
+	reads := make([]StepRead, 0, len(rows))
+	for _, row := range rows {
+		reads = append(reads, StepRead{Step: row.Step, Contract: row.Contract, Version: row.Version})
+	}
+	return reads, nil
+}
+
 // ContractStepReads returns the reads of the contract id as Store.ContractStepReads does, read without writing the
 // store.
 func (r *Reader) ContractStepReads(ctx context.Context, id string) ([]StepRead, error) {
