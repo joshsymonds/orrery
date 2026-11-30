@@ -30,6 +30,15 @@ const concern = {
   maker: create(RecordMakerSchema, { kind: "conversation", reason: "It needs only the text changed." }),
 };
 
+// concernReturned is closure's return of that concern: its evidence and the smallest change it gives, which the ledger does not hold.
+const concernReturned = {
+  id: "C1",
+  contract: "R2",
+  text: concern.impact,
+  evidence: "push/send.go:31 sends each missed change as the watcher starts",
+  change: "Send a missed change late and marked late, once, when the watcher starts.",
+};
+
 export const DesignSteelman: Stories = {
   running: () => <Steelman stage={stage({ steps: [discoveryStep(null)] })} log={log} now={now} />,
   returned: () => (
@@ -69,7 +78,7 @@ export const DesignSteelman: Stories = {
   concern: () => (
     <Steelman
       stage={stage({
-        steps: [discoveryStep("NEEDS_DECISION"), closureStep("CHANGE_INDUCED_CONCERN", [], [{ id: "C1", contract: "R2", text: concern.impact }])],
+        steps: [discoveryStep("NEEDS_DECISION"), closureStep("CHANGE_INDUCED_CONCERN", [], [concernReturned])],
         ledger: ledgerOf(allSettled, [concern]),
         frozen: true,
         discoveryCounted: true,
