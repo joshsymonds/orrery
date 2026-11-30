@@ -23,8 +23,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostload"
@@ -179,7 +179,7 @@ type localSockets struct {
 	notices  net.Listener
 	sessions net.Listener
 	// fleet is the controller's Fleet service, which each call reaches through sessions.sock.
-	fleet  enginev1connect.FleetClient
+	fleet  fleetv1connect.FleetClient
 	logger *slog.Logger
 }
 
@@ -203,7 +203,7 @@ func listenLocal(cfg nodeConfig, logger *slog.Logger, getenv func(string) string
 		return localSockets{}, errors.Join(fmt.Errorf("node: daemon socket: %w", err), local.close())
 	}
 	sessionsHTTP := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
-	local.fleet = enginev1connect.NewFleetClient(sessionsHTTP, cli.SessionBaseURL)
+	local.fleet = fleetv1connect.NewFleetClient(sessionsHTTP, cli.SessionBaseURL)
 	return local, nil
 }
 
@@ -419,7 +419,7 @@ func (l localSockets) serveDaemon(ctx context.Context) error {
 func (l localSockets) reportSeen(ctx context.Context, report daemon.SeenReport) {
 	callCtx, cancel := context.WithTimeout(ctx, seenTimeout)
 	defer cancel()
-	_, err := l.fleet.ReportSeen(callCtx, connect.NewRequest(&v1.FleetReportSeenRequest{
+	_, err := l.fleet.ReportSeen(callCtx, connect.NewRequest(&fleetv1.ReportSeenRequest{
 		Pane: report.PaneID,
 		Seen: report.Seen,
 	}))
@@ -476,7 +476,7 @@ func (l localSockets) streamDesk(ctx context.Context, conn net.Conn) {
 			l.logger.DebugContext(ctx, "read the notices stream", "error", err)
 		}
 	}()
-	stream, err := l.fleet.WatchDesk(ctx, connect.NewRequest(&v1.FleetWatchDeskRequest{}))
+	stream, err := l.fleet.WatchDesk(ctx, connect.NewRequest(&fleetv1.WatchDeskRequest{}))
 	if err != nil {
 		l.logger.WarnContext(ctx, "watch desk", "error", err)
 		return
@@ -498,7 +498,7 @@ func (l localSockets) streamDesk(ctx context.Context, conn net.Conn) {
 }
 
 // writeDeskLine writes msg to out as the deskstream JSON line that a desk reads, newline included.
-func writeDeskLine(out io.Writer, msg *v1.FleetWatchDeskResponse) error {
+func writeDeskLine(out io.Writer, msg *fleetv1.WatchDeskResponse) error {
 	line, err := json.Marshal(deskstream.Line{
 		Kind:  msg.GetKind(),
 		Host:  msg.GetHost(),

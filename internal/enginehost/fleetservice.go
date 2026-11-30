@@ -9,7 +9,8 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -28,8 +29,10 @@ const routerUnavailableMessage = "notice router unavailable"
 // deskUnavailableMessage is the message WatchDesk is refused with when there is no desk hub.
 const deskUnavailableMessage = "desk unavailable"
 
-// fleetService implements the Fleet RPCs over fleet. A nil fleet refuses every RPC as unavailable.
+// fleetService implements the Fleet RPCs over fleet. A nil fleet refuses ReportSeen and WatchDesk as unavailable. Take
+// and Report are not served yet, so the embedded UnimplementedFleetHandler answers them as unimplemented.
 type fleetService struct {
+	fleetv1connect.UnimplementedFleetHandler
 	fleet *Fleet
 }
 
@@ -38,8 +41,8 @@ type fleetService struct {
 // name.
 func (s *fleetService) ReportSeen(
 	ctx context.Context,
-	req *connect.Request[v1.FleetReportSeenRequest],
-) (*connect.Response[v1.FleetReportSeenResponse], error) {
+	req *connect.Request[fleetv1.ReportSeenRequest],
+) (*connect.Response[fleetv1.ReportSeenResponse], error) {
 	if s.fleet == nil || s.fleet.Router == nil {
 		return nil, refuseFleet(connect.CodeUnavailable, routerUnavailableMessage)
 	}
@@ -48,15 +51,15 @@ func (s *fleetService) ReportSeen(
 		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	s.fleet.Router.Seen(ctx, notice.Key{Pane: req.Msg.GetPane(), Host: host}, req.Msg.GetSeen())
-	return connect.NewResponse(&v1.FleetReportSeenResponse{}), nil
+	return connect.NewResponse(&fleetv1.ReportSeenResponse{}), nil
 }
 
 // WatchDesk streams the desk's lines to the caller: the hello line, then each notice posted while the stream is open.
 // The stream ends when the caller goes, when the desk hub closes, or when the stream falls behind.
 func (s *fleetService) WatchDesk(
 	ctx context.Context,
-	_ *connect.Request[v1.FleetWatchDeskRequest],
-	stream *connect.ServerStream[v1.FleetWatchDeskResponse],
+	_ *connect.Request[fleetv1.WatchDeskRequest],
+	stream *connect.ServerStream[fleetv1.WatchDeskResponse],
 ) error {
 	if s.fleet == nil || s.fleet.Desk == nil {
 		return refuseFleet(connect.CodeUnavailable, deskUnavailableMessage)
@@ -75,7 +78,7 @@ func (s *fleetService) WatchDesk(
 			if err := json.Unmarshal(b, &line); err != nil {
 				return errors.Join(connect.NewError(connect.CodeInternal, fmt.Errorf("decode desk line: %w", err)))
 			}
-			if err := stream.Send(&v1.FleetWatchDeskResponse{
+			if err := stream.Send(&fleetv1.WatchDeskResponse{
 				Kind:  line.Kind,
 				Host:  line.Host,
 				State: line.State,
