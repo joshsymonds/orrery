@@ -97,14 +97,14 @@ func TestCheck(t *testing.T) {
 			base: map[string]string{captureSh: "old"},
 			head: map[string]string{captureSh: "new"},
 			spec: Spec{CaptureArgs: []string{"sh", captureSh, "--fast"}},
-			want: []Refusal{{File: captureSh, Rule: "capture file changed"}},
+			want: []Refusal{{File: captureSh, Rule: ruleCapture}},
 		},
 		{
 			name: "dot-prefixed capture names its file",
 			base: map[string]string{captureSh: "old"},
 			head: map[string]string{captureSh: "new"},
 			spec: Spec{CaptureArgs: []string{"./" + captureSh}},
-			want: []Refusal{{File: captureSh, Rule: "capture file changed"}},
+			want: []Refusal{{File: captureSh, Rule: ruleCapture}},
 		},
 		{
 			name: "argv naming no file at base guards nothing",

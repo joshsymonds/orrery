@@ -53,7 +53,7 @@ func TestJudge(t *testing.T) {
 			name:    "capture file changed",
 			set:     Set{Captures: []string{"scripts/gen.sh"}},
 			changes: []Change{mod("scripts/gen.sh", "old", "new")},
-			want:    []Refusal{{File: "scripts/gen.sh", Rule: "capture file changed"}},
+			want:    []Refusal{{File: "scripts/gen.sh", Rule: ruleCapture}},
 		},
 		{
 			name:    "owned capture file lifted",
@@ -395,7 +395,7 @@ func TestGuardFactsRefuseOnlyCapture(t *testing.T) {
 		mod("web/src/a.test.tsx", nodeBase, strings.Replace(nodeBase, "  assert.ok(1);\n",
 			"  assert.ok(1);\n  assert.equal(document.activeElement, box);\n", 1)),
 	})
-	wantRefusals := []Refusal{{File: "scripts/gen.sh", Rule: "capture file changed"}}
+	wantRefusals := []Refusal{{File: "scripts/gen.sh", Rule: ruleCapture}}
 	if got := Refusals(judgments); !slices.Equal(got, wantRefusals) {
 		t.Errorf("Refusals() = %v, want %v", got, wantRefusals)
 	}

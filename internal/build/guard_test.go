@@ -42,7 +42,7 @@ const (
 )
 
 // guardRefusal is the refusal the commit of guardCaptureChanged earns against the base.
-const guardRefusal = "guard refused: scripts/check: capture file changed"
+const guardRefusal = "guard refused: scripts/check: capture file changed: a Requirement's capture runs this file, so the task leaves it as it is; if the capture itself must change, the planner changes that Requirement's evidence with amend_evidence"
 
 // newGuardFixture returns a fixture whose epic has one Requirement, R1, whose test item runs guardCapture and
 // guardTestFile. Its base commit holds both, with TestThing making two assertions, and task 1 lists testChanges as its
