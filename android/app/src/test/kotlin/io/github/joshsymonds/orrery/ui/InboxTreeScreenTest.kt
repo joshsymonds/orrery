@@ -208,7 +208,6 @@ class InboxTreeScreenTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = { openedPane = it },
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     onOpenEpic = { openedEpic = it },

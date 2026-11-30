@@ -82,17 +82,17 @@ func createBaseStartEpic(t *testing.T, s *store.Store, repo baseStartRepo) {
 	}
 }
 
-// runBaseStartTurn runs the planner turn of baseStartEpic, with origin's main read through originMain, and waits until
+// runBaseStartTurn runs the planner turn of baseStartEpic, with origin's main read through originHead, and waits until
 // the turn starts its step. It returns that start.
 func runBaseStartTurn(
 	t *testing.T,
 	s *store.Store,
-	originMain func(ctx context.Context, repository string) (string, error),
+	originHead func(ctx context.Context, repository string) (string, error),
 ) enginehost.StepStart {
 	t.Helper()
 	steps := newFakeSteps()
 	cfg := runnerConfig(s, steps, func() (string, error) { return runnerAgent, nil })
-	cfg.OriginMain = originMain
+	cfg.OriginHead = originHead
 	runRunner(t, cfg)
 	waitFor(t, &steps.changeNotice, "a planner step to start", func() bool { return len(steps.started()) == 1 })
 	return steps.started()[0]
@@ -153,37 +153,37 @@ func requireOneTell(t *testing.T, s *store.Store, parts ...string) {
 	}
 }
 
-// TestEpicBaseStartMovesBaseToOriginMainBeforeTurn asserts that a planner turn of an epic with no task and no branch
+// TestEpicBaseStartMovesBaseToOriginHeadBeforeTurn asserts that a planner turn of an epic with no task and no branch
 // moves its base and stored base to origin's main before its step starts, and that one tell names both commits.
-func TestEpicBaseStartMovesBaseToOriginMainBeforeTurn(t *testing.T) {
+func TestEpicBaseStartMovesBaseToOriginHeadBeforeTurn(t *testing.T) {
 	t.Parallel()
 	repo := newBaseStartRepo(t)
 	ahead := advanceOrigin(t, repo)
 	s := openRunnerStore(t)
 	createBaseStartEpic(t, s, repo)
 
-	started := runBaseStartTurn(t, s, enginehost.FetchOriginMain)
+	started := runBaseStartTurn(t, s, enginehost.FetchOriginHead)
 
 	requireStartsAt(t, started, ahead)
 	requireBaseAt(t, s, ahead)
 	requireOneTell(t, s, repo.base, ahead)
 }
 
-// TestEpicBaseStartKeepsBaseWhenOriginMainDoesNotContainIt asserts that a planner turn of an epic with no task and no
+// TestEpicBaseStartKeepsBaseWhenOriginHeadDoesNotContainIt asserts that a planner turn of an epic with no task and no
 // branch keeps its base when origin's main does not contain it, and that one tell says origin's main does not contain
 // the base.
-func TestEpicBaseStartKeepsBaseWhenOriginMainDoesNotContainIt(t *testing.T) {
+func TestEpicBaseStartKeepsBaseWhenOriginHeadDoesNotContainIt(t *testing.T) {
 	t.Parallel()
 	repo := newBaseStartRepo(t)
 	rewritten := rewriteOrigin(t, repo)
 	s := openRunnerStore(t)
 	createBaseStartEpic(t, s, repo)
 
-	started := runBaseStartTurn(t, s, enginehost.FetchOriginMain)
+	started := runBaseStartTurn(t, s, enginehost.FetchOriginHead)
 
 	requireStartsAt(t, started, repo.base)
 	requireBaseAt(t, s, repo.base)
-	requireOneTell(t, s, "origin's main "+rewritten+" does not contain the base "+repo.base)
+	requireOneTell(t, s, "origin's default branch "+rewritten+" does not contain the base "+repo.base)
 }
 
 // TestEpicBaseStartKeepsBaseWhenFetchFails asserts that a planner turn of an epic with no task and no branch keeps its

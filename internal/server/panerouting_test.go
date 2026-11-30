@@ -104,6 +104,11 @@ func (routingPanes) Load(context.Context) (node.Load, error) {
 	return node.Load{}, nil
 }
 
+// DeclinePane refuses, since no routing test declines a pane's question.
+func (routingPanes) DeclinePane(context.Context, string, string) error {
+	return errors.New("no routing test declines a pane")
+}
+
 // routingHolders is the holderhost.Host of a routing test's agent. No Panes call reaches a holder, so it has no
 // methods.
 type routingHolders struct {

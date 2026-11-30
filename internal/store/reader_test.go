@@ -80,9 +80,15 @@ func TestSnapshotReturnsWrittenRowsAndNewestSeq(t *testing.T) {
 
 	snap := snapshotOf(t, NewReader(path))
 	assertSnapshot(t, snap, []Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working", Label: "one"}},
-		{ID: "orrery-2", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle", Transcript: "t2"}},
-		{ID: "orrery-3", Server: "-L b", Pane: "%7", Fields: Fields{Question: "q3"}},
+		{
+			ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working", Label: "one"},
+			Started: now.Unix(),
+		},
+		{
+			ID: "orrery-2", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle", Transcript: "t2"},
+			Started: now.Unix(),
+		},
+		{ID: "orrery-3", Server: "-L b", Pane: "%7", Fields: Fields{Question: "q3"}, Started: now.Unix()},
 	}, events[len(events)-1].Seq)
 }
 
@@ -109,7 +115,7 @@ func TestSnapshotOmitsEngineRows(t *testing.T) {
 	events := eventsOf(t, s)
 
 	assertSnapshot(t, snapshotOf(t, NewReader(path)), []Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle"}},
+		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "idle"}, Started: now.Unix()},
 	}, events[len(events)-1].Seq)
 }
 
@@ -253,7 +259,7 @@ func TestSnapshotReturnsUnavailableWhileStoreIsWriteLocked(t *testing.T) {
 		t.Fatalf("close lock holder: %v", err)
 	}
 	assertSnapshot(t, snapshotOf(t, r), []Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}},
+		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{State: "working"}, Started: 1},
 	}, seq)
 }
 
@@ -276,7 +282,9 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 		t.Fatalf("Close old: %v", err)
 	}
 	r := NewReader(path)
-	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-old", Server: "-L a", Pane: "%1"}}, 1)
+	assertSnapshot(t, snapshotOf(t, r), []Session{
+		{ID: "orrery-old", Server: "-L a", Pane: "%1", Started: now.Unix()},
+	}, 1)
 
 	// A second store is built elsewhere, closed so its WAL is checkpointed, then renamed over the first.
 	replacementPath := filepath.Join(t.TempDir(), "replacement.db")
@@ -296,7 +304,7 @@ func TestSnapshotReopensReplacedStore(t *testing.T) {
 		t.Fatalf("rename replacement over store: %v", err)
 	}
 
-	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-new", Server: "-L b", Pane: "%9"}},
+	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-new", Server: "-L b", Pane: "%9", Started: now.Unix()}},
 		newest[len(newest)-1].Seq)
 }
 
@@ -319,7 +327,9 @@ func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 		t.Fatalf("SyncPane old: %v", err)
 	}
 	r := NewReader(path)
-	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-old", Server: "-L a", Pane: "%1"}}, 1)
+	assertSnapshot(t, snapshotOf(t, r), []Session{
+		{ID: "orrery-old", Server: "-L a", Pane: "%1", Started: now.Unix()},
+	}, 1)
 
 	replacementPath := filepath.Join(t.TempDir(), "replacement.db")
 	seedMigrated(t, replacementPath)
@@ -342,7 +352,7 @@ func TestSnapshotReplacedWhileReaderHasReadAndWriterOpen(t *testing.T) {
 		t.Fatalf("rename replacement over store: %v", err)
 	}
 
-	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-new", Server: "-L b", Pane: "%9"}},
+	assertSnapshot(t, snapshotOf(t, r), []Session{{ID: "orrery-new", Server: "-L b", Pane: "%9", Started: now.Unix()}},
 		newest[len(newest)-1].Seq)
 }
 
@@ -392,7 +402,7 @@ func TestSnapshotReopensStoreCreatedAfterMissingRead(t *testing.T) {
 	}
 	events := eventsOf(t, s)
 	assertSnapshot(t, snapshotOf(t, r), []Session{
-		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{Tool: "bash"}},
+		{ID: "orrery-1", Server: "-L a", Pane: "%1", Fields: Fields{Tool: "bash"}, Started: 1},
 	}, events[len(events)-1].Seq)
 }
 

@@ -39,7 +39,6 @@ data class PushEvent(
     val request: String = "",
     val session: String = "",
     val epic: String = "",
-    val limit: String = "",
     val alert: String = "",
     val block: String = "",
     val blockRef: String = "",
@@ -65,7 +64,7 @@ class PushNotifier(private val context: Context) {
     fun show(event: PushEvent) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannels()
-        val tag = tagOf(event.epic, event.session, event.pane, event.limit, event.alert)
+        val tag = tagOf(event.epic, event.session, event.pane, event.alert)
         val id = notificationId(event.host, tag)
         val replacedChannelId = manager.activeNotifications.firstOrNull { it.id == id }?.notification?.channelId
         val notice = noticeOf(event)
@@ -105,10 +104,9 @@ class PushNotifier(private val context: Context) {
         session: String,
         seen: Long,
         epic: String = "",
-        limit: String = "",
         alert: String = "",
     ) {
-        val id = notificationId(host, tagOf(epic, session, pane, limit, alert))
+        val id = notificationId(host, tagOf(epic, session, pane, alert))
         val notice = manager.activeNotifications.firstOrNull { it.id == id } ?: return
         if (notice.notification.extras.getLong(EXTRA_TIME) <= seen) manager.cancel(id)
     }
@@ -124,7 +122,6 @@ class PushNotifier(private val context: Context) {
 
     private fun noticeOf(event: PushEvent): PushNotice = when {
         event.epic.isNotEmpty() -> epicNotice(event)
-        event.limit.isNotEmpty() -> PushNotice(event.project, event.summary, SILENT_CHANNEL_ID)
         event.alert.isNotEmpty() -> PushNotice(event.project, event.summary, CHANNEL_ID)
         else -> paneNotice(event)
     }
@@ -206,18 +203,17 @@ class PushNotifier(private val context: Context) {
 
     private fun stringOf(json: JSONObject, key: String): String = json.opt(key) as? String ?: ""
 
-    private fun tagOf(epic: String, session: String, pane: String, limit: String, alert: String): String = when {
+    private fun tagOf(epic: String, session: String, pane: String, alert: String): String = when {
         epic.isNotEmpty() -> epic
         session.isNotEmpty() -> session
         pane.isNotEmpty() -> pane
-        limit.isNotEmpty() -> limit
         alert.isNotEmpty() -> "$ALERT_TAG_PREFIX$alert"
         else -> ""
     }
 
     private fun actionsOf(event: PushEvent, tag: String, id: Int): List<Notification.Action> = when {
         event.epic.isNotEmpty() -> listOf(openAction(event, tag, id))
-        event.limit.isNotEmpty() || event.alert.isNotEmpty() -> emptyList()
+        event.alert.isNotEmpty() -> emptyList()
         event.session.isEmpty() && event.pane.isEmpty() -> emptyList()
         else -> paneOrSessionActions(event, tag, id)
     }
@@ -260,7 +256,7 @@ class PushNotifier(private val context: Context) {
                 if (event.blockRef.isNotEmpty()) intent.putExtra(EXTRA_BLOCK_REF, event.blockRef)
             }
             event.session.isNotEmpty() -> intent.putExtra(EXTRA_SESSION, event.session)
-            event.pane.isNotEmpty() -> intent.putExtra(EXTRA_PANE, event.pane)
+            event.pane.isNotEmpty() -> intent.putExtra(EXTRA_PANE, event.pane).putExtra(EXTRA_HOST, event.host)
         }
         return PendingIntent.getActivity(
             context,
@@ -282,6 +278,7 @@ class PushNotifier(private val context: Context) {
             .putExtra(EXTRA_NOTIFICATION_ID, id)
             .putExtra(EXTRA_DIR, event.project)
             .putExtra(EXTRA_PANE, event.pane)
+            .putExtra(EXTRA_HOST, event.host)
             .putExtra(EXTRA_KEY, key.toString())
             .putExtra(EXTRA_QUESTION_HASH, event.questionHash)
         return answerAction(event, tag, key, title, intent)

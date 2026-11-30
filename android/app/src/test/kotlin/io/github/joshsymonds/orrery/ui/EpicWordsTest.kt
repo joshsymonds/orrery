@@ -267,7 +267,6 @@ class EpicWordsTest {
             detail(epic = epic(outcome = "stopped")) to Pill("stopped", WordTone.BAD),
             detail(epic = epic(outcome = "released")) to Pill("released", WordTone.OK),
             detail(epic = epic(outcome = "done")) to Pill("done", WordTone.OK),
-            detail(epic = epic(outcome = "met_at_base")) to Pill("already met", WordTone.QUIET),
             detail(epic = epic(outcome = "ended_with_gaps")) to Pill("ended with gaps", WordTone.ATTENTION),
             detail(epic = epic(outcome = "closed_superseded")) to Pill("superseded", WordTone.QUIET),
             detail(epic = epic(outcome = "closed_shipped")) to Pill("shipped outside orrery", WordTone.OK),

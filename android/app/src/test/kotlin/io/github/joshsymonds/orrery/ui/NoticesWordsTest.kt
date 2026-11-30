@@ -23,7 +23,6 @@ class NoticesWordsTest {
         pane: String = "",
         session: String = "",
         epic: String = "",
-        limit: String = "",
         alert: String = "",
         state: String = "",
         title: String = "",
@@ -32,7 +31,6 @@ class NoticesWordsTest {
         pane = pane,
         session = session,
         epic = epic,
-        limit = limit,
         alert = alert,
         state = state,
         title = title,
@@ -281,15 +279,6 @@ class NoticesWordsTest {
         }
 
         assertEquals(listOf("waiting on you", "done", "failed", "cut off", "stopped"), words)
-    }
-
-    @Test
-    fun aLimitLeadsWithTheClockAndItsTitle() {
-        val words = noticeWordsOf(row(limit = "five_hour@1700000000", title = "Limit reached"), treeOf(), NOW)
-
-        assertEquals(NoticeLead.Clock, words.lead)
-        assertEquals("Limit reached", words.name)
-        assertEquals("", words.words)
     }
 
     @Test

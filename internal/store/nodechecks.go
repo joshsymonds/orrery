@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -15,39 +17,80 @@ import (
 // ErrNoNodeCheck is matched by the error NodeCheck returns for an id no check has.
 var ErrNoNodeCheck = errors.New("no node check")
 
-// EnvironmentExit is the exit status that says a gate, command or evidence capture failed in its environment, not on its
-// judgement, as cli.ExitNoGrant gives it when the command it wraps never got its grant. Such a run runs again, up to
-// EnvironmentReruns times, and a run whose last rerun exits it too is parked, or fails its step.
+// EnvironmentExit is the exit status by which a gate, command or evidence capture says by convention that it failed in
+// its environment, not on its judgement: its box went away, its run was killed, it found no slot, or, as
+// cli.ExitNoGrant gives it, the command it wraps never got its grant. It is the gate's own word, read as information: a
+// check that a triage judges is triaged with it like any other failure, and a capture or check that no triage judges
+// runs again unless its run failed the same way as an earlier run of its part (EnvironmentRepeated).
 const EnvironmentExit = 75
-
-// EnvironmentReruns is how many times a run that exited EnvironmentExit runs again after its first run.
-const EnvironmentReruns = 2
 
 // EnvironmentExited reports whether a run that ended with exit, and timedOut, exited EnvironmentExit without timing out.
 func EnvironmentExited(exit int, timedOut bool) bool {
 	return exit == EnvironmentExit && !timedOut
 }
 
-// NodeCheck is one holder run of a gate or command node: a check that runs under a holder, under the grant of its
-// needs. ID is the id NodeWorkID derives for the check, Epic and Path the epic and node run it belongs to, and Revision
-// the revision it runs at. Argv and Limit are its command and its limit in seconds, and Needs the pools it draws slots
-// from. State is running until the check ends, and Grant and Holder are the grant and holder it runs under. Created is
-// the second it was added and Ended the second it ended, zero while it runs. Exit, TimedOut, NotRun, Stdout, Stderr and
-// KeyLines are how it ended, and NotRun is the reason it did not run. Stdout and Stderr are the newest NodeOutputMax
-// bytes of each stream, and KeyLines the key lines of the whole output, as keylines.Cap holds them. OnController runs
-// the check on the controller's own host, and false runs it on the host its epic lives on.
+// EnvironmentRepeated reports whether check, a check that exited EnvironmentExit without timing out, failed the same
+// way as earlier, an ended run of the same part before it: earlier exited EnvironmentExit without timing out too, at
+// the same revision, and what said how each failed reads the same (checkSign). Nothing changed between the two runs, so
+// a rerun would show the same again. A caller compares check with each earlier run of its part, not only the one just
+// before it, so a failure that comes back after another one is caught too.
+func EnvironmentRepeated(check, earlier NodeCheck) bool {
+	return EnvironmentExited(check.Exit, check.TimedOut) && check.NotRun == "" &&
+		EnvironmentExited(earlier.Exit, earlier.TimedOut) && earlier.NotRun == "" &&
+		earlier.State == NodeEnded && check.Revision == earlier.Revision && CheckSign(check) == CheckSign(earlier)
+}
+
+// CheckSign returns the signature of how check failed (failtext.Signature), read from its key lines, which hold the
+// failure lines of its whole output, and the tails of its two streams. A tail that holds NodeOutputMax bytes was cut,
+// so its first line, which the cut may have split, is not read.
+func CheckSign(check NodeCheck) string {
+	text := strings.Join(check.KeyLines, "\n") + "\n" + uncutTail(check.Stdout) + "\n" + uncutTail(check.Stderr)
+	return failtext.Signature(text, check.Exit)
+}
+
+// uncutTail returns tail, the newest NodeOutputMax bytes of a stream, without its first line when it holds that many,
+// since the cut may have split that line.
+func uncutTail(tail string) string {
+	if len(tail) < NodeOutputMax {
+		return tail
+	}
+	_, rest, _ := strings.Cut(tail, "\n")
+	return rest
+}
+
+// EnvironmentRepeatedRun is EnvironmentRepeated for two ended evidence runs of one item: run exited EnvironmentExit
+// without timing out, and so did earlier, at the same revision, and the signatures their reasons carry are the same
+// (EnvironmentNotCaptured).
+func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
+	return EnvironmentExited(run.Exit, run.TimedOut) && EnvironmentExited(earlier.Exit, earlier.TimedOut) &&
+		earlier.State == runEnded && run.Revision == earlier.Revision &&
+		environmentSign(run.NotCaptured) == environmentSign(earlier.NotCaptured)
+}
+
+// NodeCheck is one holder run of a gate or command node, or of a test run an agent gate's return asks for: a check that
+// runs under a holder, under the grant of its needs. ID is the id NodeWorkID derives for the check, or the id its step
+// derives, Epic and Path the epic and node run it belongs to, and Revision the revision it runs at. Step is the step a
+// test run belongs to, empty for any other check: a step's check runs in the step's workspace on the step's host, names
+// no epic, so it is no row of any epic's, and its Path names the round of the step that asked for it. Argv and Limit
+// are its command and its limit in seconds, and Needs the pools it draws slots from. State is running until the check
+// ends, and Grant and Holder are the grant and holder it runs under. Created is the second it was added and Ended the
+// second it ended, zero while it runs. Exit, TimedOut, NotRun, Stdout, Stderr and KeyLines are how it ended, and NotRun
+// is the reason it did not run. Stdout and Stderr are the newest NodeOutputMax bytes of each stream, and KeyLines the
+// key lines of the whole output, as keylines.Cap holds them. OnController runs the check on the controller's own host,
+// and false runs it on the host its epic lives on.
 type NodeCheck struct {
-	ID, Epic, Path, Revision string
-	Argv                     []string
-	Limit                    int64
-	Needs                    []EpicGateNeed
-	State, Grant, Holder     string
-	Exit                     int
-	TimedOut                 bool
-	NotRun, Stdout, Stderr   string
-	KeyLines                 []string
-	Created, Ended           time.Time
-	OnController             bool
+	ID, Epic, Step, Path   string
+	Revision               string
+	Argv                   []string
+	Limit                  int64
+	Needs                  []EpicGateNeed
+	State, Grant, Holder   string
+	Exit                   int
+	TimedOut               bool
+	NotRun, Stdout, Stderr string
+	KeyLines               []string
+	Created, Ended         time.Time
+	OnController           bool
 }
 
 // NodeCheckEnd is how a running check ended: its exit, whether it timed out, the reason it did not run, its stdout and
@@ -81,7 +124,7 @@ func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time)
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if insertErr := queries.InsertEpicNodeCheck(ctx, sqlcgen.InsertEpicNodeCheckParams{
-			ID: check.ID, Epic: check.Epic, Path: check.Path, Revision: check.Revision, Argv: argv,
+			ID: check.ID, Epic: check.Epic, Step: check.Step, Path: check.Path, Revision: check.Revision, Argv: argv,
 			LimitSeconds: check.Limit, Needs: needs, State: state, NotRun: check.NotRun,
 			Created: at.Unix(), Ended: ended, OnController: boolInt(check.OnController),
 		}); insertErr != nil {
@@ -141,6 +184,16 @@ func (s *Store) NodeChecks(ctx context.Context, epic string) ([]NodeCheck, error
 	return readNodeChecks(ctx, sqlcgen.New(s.read), epic)
 }
 
+// StepNodeChecks returns the checks of the step with id, the test runs its agent gate's returns asked for, ordered by
+// created, then id. An empty id has none.
+func (s *Store) StepNodeChecks(ctx context.Context, step string) ([]NodeCheck, error) {
+	stored, err := sqlcgen.New(s.read).ListStepNodeChecks(ctx, step)
+	if err != nil {
+		return nil, fmt.Errorf("list node checks of step %s: %w", step, err)
+	}
+	return convertInOrder(stored, nodeCheckOf)
+}
+
 // OpenNodeChecks returns the running checks of every epic ordered by created, then id.
 func (s *Store) OpenNodeChecks(ctx context.Context) ([]NodeCheck, error) {
 	stored, err := sqlcgen.New(s.read).ListOpenEpicNodeChecks(ctx)
@@ -175,7 +228,7 @@ func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 		return NodeCheck{}, fmt.Errorf("key lines of node check %s: %w", stored.ID, err)
 	}
 	check := NodeCheck{
-		ID: stored.ID, Epic: stored.Epic, Path: stored.Path, Revision: stored.Revision, Argv: argv,
+		ID: stored.ID, Epic: stored.Epic, Step: stored.Step, Path: stored.Path, Revision: stored.Revision, Argv: argv,
 		Limit: stored.LimitSeconds, Needs: needs, State: stored.State, Grant: stored.GrantID, Holder: stored.Holder,
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotRun: stored.NotRun, Stdout: stored.Stdout,
 		Stderr: stored.Stderr, KeyLines: lines, Created: time.Unix(stored.Created, 0),

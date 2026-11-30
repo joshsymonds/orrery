@@ -341,4 +341,14 @@ public interface EpicOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHostBytes();
+
+  /**
+   * <pre>
+   * When the epic was created, in unix seconds.
+   * </pre>
+   *
+   * <code>int64 created = 25 [json_name = "created"];</code>
+   * @return The created.
+   */
+  long getCreated();
 }

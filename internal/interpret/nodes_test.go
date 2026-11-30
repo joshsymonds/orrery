@@ -177,6 +177,8 @@ type evidenceCall struct {
 	id, epic, item, revision, phase string
 	// spec is the item an amendment's run was asked for, and the zero item for a run of the item a Requirement holds.
 	spec evidence.Item
+	// retried is whether a retry of its node started a run of the item a Requirement holds.
+	retried bool
 }
 
 // fakeEvidence stands in for the evidence service. It stores each run it is asked for once, under its id, in the
@@ -188,9 +190,11 @@ type fakeEvidence struct {
 
 // RunItem records the call, and stores the run unless its id is stored already.
 func (f *fakeEvidence) RunItem(
-	ctx context.Context, id, epic, item, revision, phase string,
+	ctx context.Context, id, epic, item, revision, phase string, retried bool,
 ) (store.EvidenceRun, error) {
-	f.calls = append(f.calls, evidenceCall{id: id, epic: epic, item: item, revision: revision, phase: phase})
+	f.calls = append(f.calls, evidenceCall{
+		id: id, epic: epic, item: item, revision: revision, phase: phase, retried: retried,
+	})
 	// The run keeps the Requirement's item as its spec, and the fixture's items capture, so the run's source is
 	// captured, as the real service gives them.
 	return f.add(ctx, id, epic, item, revision, phase, func(row store.EpicRow) evidence.Item {

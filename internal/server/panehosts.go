@@ -146,6 +146,14 @@ func (r panesRouter) PullQueued(
 	return forwardUnary(ctx, r, req.Msg.GetHost(), req, r.local.PullQueued, orreryv1connect.PanesClient.PullQueued)
 }
 
+// Rename answers Panes.Rename, as the router serves the host the request names.
+func (r panesRouter) Rename(
+	ctx context.Context,
+	req *connect.Request[v1.PanesRenameRequest],
+) (*connect.Response[v1.PanesRenameResponse], error) {
+	return forwardUnary(ctx, r, req.Msg.GetHost(), req, r.local.Rename, orreryv1connect.PanesClient.Rename)
+}
+
 // Older answers Panes.Older, as the router serves the host the request names. A forwarded call goes to the agent's
 // Older procedure over the agent's own HTTP client, the same connection and path that the agent's Panes client uses.
 func (r panesRouter) Older(
@@ -194,22 +202,32 @@ func (r panesRouter) WatchConversation(
 		case <-upstreamCtx.Done():
 		}
 	}()
-	relayed := r.relay(ctx, upstream, stream)
+	relayed := r.relay(ctx, agent.Name(), upstream, stream)
 	if stopping(r.local.shutdown) {
 		relayed = shutdownError()
 	}
 	return endWithin(ctx, errors.Join(relayed, upstream.Close()), r.local.sendTimeout, r.local.shutdown)
 }
 
-// relay sends each message of upstream on stream, bounded as the local stream's sends are. It returns the error that
-// ended the send or the upstream, and nil when upstream ended without one.
+// relay sends each message of upstream on stream, bounded as the local stream's sends are. A message whose state carries
+// the pane gets the pane's host, named host as Panes.List names it, and its put_off from this controller's store, which
+// the agent does not hold. It returns the error that ended the send or the upstream, and nil when upstream ended without
+// one.
 func (r panesRouter) relay(
 	ctx context.Context,
+	host string,
 	upstream *connect.ServerStreamForClient[v1.WatchConversationResponse],
 	stream *connect.ServerStream[v1.WatchConversationResponse],
 ) error {
 	for upstream.Receive() {
-		if err := sendWithin(ctx, r.local.sendTimeout, r.local.shutdown, stream, upstream.Msg()); err != nil {
+		msg := upstream.Msg()
+		if pane := msg.GetState().GetPane(); pane != nil {
+			pane.Host = host
+			if err := markPanePutOff(ctx, r.local.reader, []*v1.Pane{pane}); err != nil {
+				return fmt.Errorf("relay conversation delta: %w", err)
+			}
+		}
+		if err := sendWithin(ctx, r.local.sendTimeout, r.local.shutdown, stream, msg); err != nil {
 			return fmt.Errorf("relay conversation delta: %w", err)
 		}
 	}

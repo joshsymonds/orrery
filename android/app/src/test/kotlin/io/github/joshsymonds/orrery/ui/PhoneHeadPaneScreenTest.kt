@@ -144,7 +144,7 @@ class PhoneHeadPaneScreenTest {
         composeRule.setContent {
             MaterialTheme {
                 key(screenInstance.intValue) {
-                    PaneScreen(PANE_ID, client, clock = { FIXED_NOW_SECONDS }, onOpenEpic = { opened += it })
+                    PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS }, onOpenEpic = { opened += it })
                 }
             }
         }

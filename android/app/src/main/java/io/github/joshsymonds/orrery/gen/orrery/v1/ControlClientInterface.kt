@@ -72,4 +72,9 @@ public interface ControlClientInterface {
    *  BringBack returns it and raises no notice.
    */
   public suspend fun bringBack(request: BringBackRequest, headers: Headers = emptyMap()): ResponseMessage<BringBackResponse>
+
+  /**
+   *  Rename sets a headless session's title to the owner's words, which no model write replaces.
+   */
+  public suspend fun rename(request: RenameRequest, headers: Headers = emptyMap()): ResponseMessage<RenameResponse>
 }

@@ -11,7 +11,7 @@ import { type EpicsView, epicsView } from "./epics";
 import { type Epic, EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 // Each test's name carries the token SteerMoved: a move or a continue that answered, and the epics list that names the
 // steerer. App mounts at the desk width, where the steering command is an icon in the epic panel's title row.
@@ -239,15 +239,22 @@ test("SteerMoved: a move answered and read back as the taker puts the taker's co
       assert.equal(cursorKey(container), `epic:${repository}/first`, "the cursor rests on the epic");
       probe.replies.set(getPath, [epicGetAnswer("sess-new")]);
       await act(() => {
-        container.querySelector<HTMLButtonElement>(".epic-page .title-row .icon.steer")?.dispatchEvent(new Event("click"));
+        container.querySelector<HTMLButtonElement>(".held-card .held-cmds .icon.steer")?.dispatchEvent(new Event("click"));
       });
       await act(() => {
         container.querySelector<HTMLButtonElement>('.steer-menu [data-session="sess-new"]')?.dispatchEvent(new Event("click"));
       });
-      await waitFor(probe, t.signal, () => probe.followed.includes("sess-new"), "the taker's stream");
+      // The taker sorts first from the start, so its stream opens before the move as well. The wait is for the read back
+      // after the move, and for the taker's stream to follow last.
+      await waitFor(
+        probe,
+        t.signal,
+        () => callsTo(probe, getPath).length === 1 && probe.followed.at(-1) === "sess-new",
+        "the taker's stream after the read back",
+      );
       assert.deepEqual(callsTo(probe, movePath).map((call) => call.body), [{ id: `${repository}/first`, session: "sess-new" }], "one move, to the chosen session");
       assert.equal(callsTo(probe, getPath).length, 1, "the epic is read once after the move");
-      assert.equal(container.querySelector(".steer-menu"), null, "the menu closes once it steers");
+      assertNone(container.querySelector(".steer-menu"), "the menu closes once it steers");
       assert.equal(cursorKey(container), `epic:${repository}/first`, "the cursor stays on the epic");
       assert.equal(probe.followed.at(-1), "sess-new", "the middle is the taker's conversation, and its stream is the one that follows");
       assert.ok(panelHolds(container, "first"), "the epic panel stays open");
@@ -265,7 +272,7 @@ test("SteerMoved: a continue answered empty and read back as a new session puts 
       probe.replies.set(continuePath, [{ session: "" }]);
       probe.replies.set(getPath, [epicGetAnswer("sess-fresh")]);
       await act(() => {
-        container.querySelector<HTMLButtonElement>(".epic-page .title-row .icon.steer")?.dispatchEvent(new Event("click"));
+        container.querySelector<HTMLButtonElement>(".held-card .held-cmds .icon.steer")?.dispatchEvent(new Event("click"));
       });
       await act(() => {
         container.querySelector<HTMLButtonElement>(".steer-menu .steer-row.new")?.dispatchEvent(new Event("click"));

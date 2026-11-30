@@ -84,8 +84,10 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 }
 
 // TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the questions with
-// their recommendations, the steelman's budget, the dispositions and the contract's sections in their order, and that
-// it carries contracttext.QualityBar verbatim.
+// their recommendations, the steelman's budget and what is possible once it is spent, the approach, choice, delegation
+// and row tools, the working conversation and Continue, the accept refusals with the tools that settle them, the
+// dispositions and the contract's sections in their order, and that it says the engine writes the Quality Bar and
+// shows the bar's text verbatim.
 func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 	t.Parallel()
 	server, err := NewServer(nil, nil, nil, nil)
@@ -121,6 +123,44 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"A BLOCKED return, or a step that ends with no return, does not count",
 			"the design is refused",
 		}},
+		{name: "steelman without a pass", phrases: []string{
+			"design_dispose settles each open item as revised_after_closure or accepted_as_risk",
+			"names every repository the design's contracts and drafts are based in",
+		}},
+		{name: "approaches and choices", phrases: []string{
+			"design_approach stores an approach",
+			"design_choose stores the approach the owner chose",
+			"design_delegate stores the owner's delegation",
+		}},
+		{name: "rows", phrases: []string{
+			"contract_row writes one row of a contract",
+			"the row is written into the draft",
+			"go into its working copy",
+			"contract_keep keeps an addition",
+			"contract_strike strikes an addition",
+			"contract_propose_working proposes what the rows built",
+		}},
+		{name: "working conversation and Continue", phrases: []string{
+			"A design has one working conversation at a time",
+			"Continue starts that session",
+			"makes the new session the working conversation",
+			"the session it replaced is refused",
+		}},
+		{name: "revise of a contract that is not proposed", phrases: []string{
+			"proposed again by contract_reopen",
+			"set aside with contract_set_aside and then reopened",
+			"epic_close closes the epic",
+		}},
+		{name: "accept refusals", phrases: []string{
+			"no counted discovery",
+			"design_steelman runs the discovery pass",
+			"design_dispose stores its disposition",
+			"design_answer answers it",
+		}},
+		{name: "the Quality Bar", phrases: []string{
+			"You do not write it: the engine writes its line into every contract's checks, verbatim",
+			"### The line the engine writes into every contract's checks",
+		}},
 		{name: "dispositions", phrases: []string{
 			"- adopted;",
 			"- rejected, with a reason;",
@@ -138,8 +178,8 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(guide, contracttext.QualityBar) {
-		t.Errorf("design_guide does not carry the Quality Bar verbatim")
+	if !strings.Contains(guide, "Quality Bar: "+contracttext.QualityBar) {
+		t.Errorf("design_guide does not show the Quality Bar every epic is held to, verbatim")
 	}
 
 	// stageGuideSections are the contract's sections in the order contracttext.Render lays them out, each named by its

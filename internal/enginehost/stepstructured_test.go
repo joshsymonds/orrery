@@ -108,8 +108,9 @@ func TestStructuredOutputMissingFromInitEndsStepFailed(t *testing.T) {
 			t.Fatalf("reason = %q, want it to name %s", row.Reason, want)
 		}
 	}
-	if row.LoopRound != 0 || row.LoopContinues != 0 {
-		t.Fatalf("round %d continues %d, want no schema round and no Continue", row.LoopRound, row.LoopContinues)
+	if row.LoopRound != 0 || len(row.LoopFailures) != 0 {
+		t.Fatalf("round %d rounds sent back %+v, want no schema round and no Continue", row.LoopRound,
+			row.LoopFailures)
 	}
 	// A Continue sends a user prompt, so the prompts the fake claude read are the lines that are user messages.
 	stdin, err := os.ReadFile(filepath.Join(workspace, "fakeclaude.stdin"))

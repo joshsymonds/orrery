@@ -108,6 +108,7 @@ func wantSessionMessage(id, server, pane string) *orreryv1.Session {
 		Tool:          id + " tool",
 		ClaudeSession: id + " claude_session",
 		Transcript:    id + " transcript",
+		Started:       1_700_000_000,
 	}
 }
 

@@ -64,22 +64,22 @@ func grantFiles(
 	return appendTaskVersion(ctx, queries, epic, seq, decision, grant, at)
 }
 
-// SetTaskBuildTelling stores to as the build of task seq of epic and adds each of tells as a tell of epic, in one
-// write, when the stored build is from, as SetTaskBuild does. A task that is not open, or whose stored build is not
-// from, is ErrTaskMoved and adds no tell.
+// SetTaskBuildTelling stores to as the build of task seq of epic and adds each of tells as a tell of epic for its
+// audience, in one write, when the stored build is from, as SetTaskBuild does. A task that is not open, or whose stored
+// build is not from, is ErrTaskMoved and adds no tell.
 func (s *Store) SetTaskBuildTelling(
 	ctx context.Context,
 	epic string,
 	seq int64,
 	from, to TaskBuild,
-	tells []string,
+	tells []Tell,
 	at time.Time,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := moveTask(ctx, queries, epic, seq, from, to); err != nil {
 			return err
 		}
-		return insertTells(ctx, queries, epic, tells, at)
+		return insertTellsOf(ctx, queries, epic, tells, at)
 	})
 }
 
@@ -96,9 +96,9 @@ func (s *Store) StopTask(ctx context.Context, epic string, seq int64, from, to T
 }
 
 // ParkTask stores to as the build of task seq of epic and parks the epic with reason as class, in one write, when the
-// stored build is from. A question class also adds reason as a tell and each of tells after it. A planner class adds
-// neither, so its tells are dropped, and wakes the planner instead. Reason is cut to TurnReasonMax bytes. A task that is
-// not open, or whose stored build is not from, is ErrTaskMoved and parks nothing.
+// stored build is from. A question class also adds reason as a tell and each of tells after it, for its audience. A
+// planner class adds neither, so its tells are dropped, and wakes the planner instead. Reason is cut to TurnReasonMax
+// bytes. A task that is not open, or whose stored build is not from, is ErrTaskMoved and parks nothing.
 func (s *Store) ParkTask(
 	ctx context.Context,
 	epic string,
@@ -107,7 +107,7 @@ func (s *Store) ParkTask(
 	class ParkClass,
 	reason string,
 	at time.Time,
-	tells ...string,
+	tells ...Tell,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := moveTask(ctx, queries, epic, seq, from, to); err != nil {
@@ -119,7 +119,7 @@ func (s *Store) ParkTask(
 		if !class.OpensQuestion() {
 			return nil
 		}
-		return insertTells(ctx, queries, epic, tells, at)
+		return insertTellsOf(ctx, queries, epic, tells, at)
 	})
 }
 
@@ -184,23 +184,47 @@ func setTaskNeedsFiles(ctx context.Context, queries *sqlcgen.Queries, epic strin
 
 // insertTells adds each of texts to epic as tells, in order, as insertTell does.
 func insertTells(ctx context.Context, queries *sqlcgen.Queries, epic string, texts []string, at time.Time) error {
+	return insertTellsTo(ctx, queries, epic, texts, TellOwner, at)
+}
+
+// insertTellsTo adds each of texts to epic as a tell for audience, in order, as insertTellTo does.
+func insertTellsTo(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, texts []string, audience TellAudience, at time.Time,
+) error {
 	for _, text := range texts {
-		if err := insertTell(ctx, queries, epic, text, at); err != nil {
+		if err := insertTellTo(ctx, queries, epic, text, audience, at); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// insertTell adds text to epic as its next tell, numbered one past its highest, and not yet told or delivered to its
-// steerer. The insert is marked a caller event, so the write calls the OnCallerEvent hook.
+// insertTellsOf adds each of tells to epic as a tell for its audience, in order, as insertTellTo does.
+func insertTellsOf(ctx context.Context, queries *sqlcgen.Queries, epic string, tells []Tell, at time.Time) error {
+	for _, tell := range tells {
+		if err := insertTellTo(ctx, queries, epic, tell.Text, tell.Audience, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// insertTell adds text to epic as its next tell for the owner (TellOwner), as insertTellTo does.
 func insertTell(ctx context.Context, queries *sqlcgen.Queries, epic, text string, at time.Time) error {
+	return insertTellTo(ctx, queries, epic, text, TellOwner, at)
+}
+
+// insertTellTo adds text to epic as its next tell for audience, numbered one past its highest, and not yet told or
+// delivered to its steerer. The insert is marked a caller event, so the write calls the OnCallerEvent hook.
+func insertTellTo(
+	ctx context.Context, queries *sqlcgen.Queries, epic, text string, audience TellAudience, at time.Time,
+) error {
 	highest, err := queries.MaxEpicTellSeq(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read tells of epic %s: %w", epic, err)
 	}
 	if err = queries.InsertEpicTell(withEpicEvent(ctx), sqlcgen.InsertEpicTellParams{
-		Epic: epic, Seq: highest + 1, Text: text, At: at.Unix(),
+		Epic: epic, Seq: highest + 1, Text: text, At: at.Unix(), Audience: string(audience),
 	}); err != nil {
 		return fmt.Errorf("insert tell of epic %s: %w", epic, err)
 	}

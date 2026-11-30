@@ -14,6 +14,7 @@ import org.junit.Test
 private const val NOW = 1_700_000_000L
 private const val PANE_ID = "%3"
 private const val QUESTION_HASH = "hash-1"
+private const val HOST = "example-host"
 
 private fun pane(
     question: String = "",
@@ -24,7 +25,7 @@ private fun pane(
     putOff: Boolean = false,
 ): Pane = Pane(
     id = id,
-    host = "example-host",
+    host = HOST,
     session = "example-session",
     window = 1,
     pane = 2,
@@ -95,7 +96,7 @@ class AskStatesModelTest {
             ),
             model.options,
         )
-        assertEquals(PaneTarget(PANE_ID, QUESTION_HASH, NOW - 240), model.target)
+        assertEquals(PaneTarget(PANE_ID, HOST, QUESTION_HASH, NOW - 240), model.target)
         assertEquals(NOW - 240, model.asked)
     }
 
@@ -116,7 +117,7 @@ class AskStatesModelTest {
             ),
             model.options,
         )
-        assertEquals(PaneTarget(PANE_ID, QUESTION_HASH, NOW - 240), model.target)
+        assertEquals(PaneTarget(PANE_ID, HOST, QUESTION_HASH, NOW - 240), model.target)
     }
 
     @Test
@@ -141,7 +142,7 @@ class AskStatesModelTest {
         assertEquals(AskCommand("Bash", "echo synthetic"), model.command)
         assertEquals(permissionAnswers, model.options)
         assertFalse(model.markdown)
-        assertEquals(PaneTarget(PANE_ID, QUESTION_HASH, NOW - 240), model.target)
+        assertEquals(PaneTarget(PANE_ID, HOST, QUESTION_HASH, NOW - 240), model.target)
     }
 
     @Test

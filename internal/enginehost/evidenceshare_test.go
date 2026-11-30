@@ -175,17 +175,17 @@ func evidenceShareEnd(t *testing.T, st *store.Store, id string, end store.Eviden
 	return ended
 }
 
-// evidenceShareWantRun fails the test unless the run with id is stored in state, held by gatherer, and has been given to
-// gatherers as many times as gatherers. An empty gatherer means no gatherer holds it.
-func evidenceShareWantRun(t *testing.T, st *store.Store, id, state, gatherer string, gatherers int) {
+// evidenceShareWantRun fails the test unless the run with id is stored in state and held by gatherer. An empty gatherer
+// means no gatherer holds it.
+func evidenceShareWantRun(t *testing.T, st *store.Store, id, state, gatherer string) {
 	t.Helper()
 	run, err := st.EvidenceRun(t.Context(), id)
 	if err != nil {
 		t.Fatalf("EvidenceRun %s: %v", id, err)
 	}
-	if run.State != state || run.Gatherer != gatherer || run.Gatherers != gatherers {
-		t.Fatalf("run %s = state %q gatherer %q gatherers %d, want state %q gatherer %q gatherers %d",
-			id, run.State, run.Gatherer, run.Gatherers, state, gatherer, gatherers)
+	if run.State != state || run.Gatherer != gatherer {
+		t.Fatalf("run %s = state %q gatherer %q, want state %q gatherer %q",
+			id, run.State, run.Gatherer, state, gatherer)
 	}
 }
 
@@ -309,7 +309,7 @@ func TestCapturesAtCommitListed(t *testing.T) {
 		t.Fatalf("ListCaptures of an unresolved commit = %v, want ErrCapturesRefused naming it", err)
 	}
 	if _, err = rig.st.EndEvidenceGatherer(
-		ctx, evidenceShareAlpha, evidenceShareAlphaGatherer, "done", evidenceShareAt(7),
+		ctx, evidenceShareAlpha, evidenceShareAlphaGatherer, store.GathererLeft{Ending: "done"}, evidenceShareAt(7),
 	); err != nil {
 		t.Fatalf("EndEvidenceGatherer: %v", err)
 	}
@@ -352,14 +352,14 @@ func TestJoinRunningCapture(t *testing.T) {
 	}
 
 	released, err := rig.st.EndEvidenceGatherer(
-		ctx, evidenceShareBeta, evidenceShareBetaGatherer, "returned", evidenceShareAt(6),
+		ctx, evidenceShareBeta, evidenceShareBetaGatherer, store.GathererLeft{Ending: "returned"}, evidenceShareAt(6),
 	)
 	if err != nil || len(released) != 0 {
 		t.Fatalf("EndEvidenceGatherer = %d released, %v; want the joined briefs kept for the running capture",
 			len(released), err)
 	}
-	evidenceShareWantRun(t, rig.st, "beta-1", store.RunGathering, evidenceShareBetaGatherer, 0)
-	evidenceShareWantRun(t, rig.st, "beta-2", store.RunGathering, evidenceShareBetaGatherer, 0)
+	evidenceShareWantRun(t, rig.st, "beta-1", store.RunGathering, evidenceShareBetaGatherer)
+	evidenceShareWantRun(t, rig.st, "beta-2", store.RunGathering, evidenceShareBetaGatherer)
 
 	ended := evidenceShareEnd(t, rig.st, capture, store.EvidenceCapture{At: evidenceShareAt(7)})
 	if err = rig.ev.Settle(ctx, ended); err != nil {
@@ -393,7 +393,7 @@ func TestJoinRunningCaptureRefusesAnotherCommit(t *testing.T) {
 		t.Fatalf("Attach of capture %s at %s to a brief at %s = %v, want ErrAttachRefused naming both commits",
 			capture, head, other, err)
 	}
-	evidenceShareWantRun(t, rig.st, "beta-other", store.RunWaiting, "", 0)
+	evidenceShareWantRun(t, rig.st, "beta-other", store.RunWaiting, "")
 	if n := rig.judges.startCount(); n != 0 {
 		t.Fatalf("%d judge steps started by a refused join, want none", n)
 	}
@@ -412,7 +412,7 @@ func TestJoinRunningCaptureThatCapturesNothingWakesTheGatherer(t *testing.T) {
 		t.Fatalf("Attach by %s: %v", evidenceShareBetaGatherer, err)
 	}
 	if _, err := rig.st.EndEvidenceGatherer(
-		ctx, evidenceShareBeta, evidenceShareBetaGatherer, "returned", evidenceShareAt(6),
+		ctx, evidenceShareBeta, evidenceShareBetaGatherer, store.GathererLeft{Ending: "returned"}, evidenceShareAt(6),
 	); err != nil {
 		t.Fatalf("EndEvidenceGatherer: %v", err)
 	}
@@ -445,9 +445,9 @@ func TestJoinRunningCaptureThatCapturesNothingWakesTheGatherer(t *testing.T) {
 	if len(started) != 1 || running.Step != started[0].ID {
 		t.Fatalf("running gatherer of beta = step %q, want the one step started, %+v", running.Step, started)
 	}
-	evidenceShareWantRun(t, rig.st, "beta-1", store.RunGathering, running.Step, 1)
-	evidenceShareWantRun(t, rig.st, "beta-2", store.RunGathering, running.Step, 1)
-	evidenceShareWantRun(t, rig.st, "alpha-brief", store.RunGathering, evidenceShareAlphaGatherer, 0)
+	evidenceShareWantRun(t, rig.st, "beta-1", store.RunGathering, running.Step)
+	evidenceShareWantRun(t, rig.st, "beta-2", store.RunGathering, running.Step)
+	evidenceShareWantRun(t, rig.st, "alpha-brief", store.RunGathering, evidenceShareAlphaGatherer)
 	if n := rig.judges.startCount(); n != 0 {
 		t.Fatalf("%d judge steps started for a capture that captured nothing, want none", n)
 	}

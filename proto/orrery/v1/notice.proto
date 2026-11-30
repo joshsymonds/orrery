@@ -23,8 +23,8 @@ service Notices {
   rpc ReadAll(NoticesReadAllRequest) returns (NoticesReadAllResponse);
 }
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
-// pane and only with pane.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set. host is set with pane
+// and only with pane. Field 4 named a usage limit, a notice no orreryd sends any more.
 message NoticeKey {
   // The tmux pane id, % followed by digits.
   string pane = 1;
@@ -35,8 +35,8 @@ message NoticeKey {
   // The epic's id.
   string epic = 3;
 
-  // The usage limit, its kind and reset as kind@unix-seconds.
-  string limit = 4;
+  reserved 4;
+  reserved "limit";
 
   // The alert's name.
   string alert = 5;

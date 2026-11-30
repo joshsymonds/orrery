@@ -106,7 +106,7 @@ class ReplyReceiver : BroadcastReceiver() {
         if (pane.isNullOrEmpty() || key.isNullOrEmpty() || questionHash.isNullOrEmpty()) {
             return Shown(NOT_SENT, ANSWER_NOT_REACHED)
         }
-        return when (client.sendKeys(pane, listOf(key), questionHash)) {
+        return when (client.sendKeys(pane, intent.getStringExtra(EXTRA_HOST).orEmpty(), listOf(key), questionHash)) {
             KeysResult.Sent -> null
             KeysResult.PromptChanged -> Shown(NOT_ANSWERED, PROMPT_CHANGED)
         }
@@ -128,7 +128,7 @@ class ReplyReceiver : BroadcastReceiver() {
             if (kind == SESSION_KIND) {
                 client.say(conversation, text, UUID.randomUUID().toString())
             } else {
-                client.sendText(conversation, text)
+                client.sendText(conversation, reply.host, text)
             }
             null
         } catch (error: NoAnswerException) {

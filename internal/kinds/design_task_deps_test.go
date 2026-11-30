@@ -132,9 +132,9 @@ func TestDesignTaskDepsNamedDesignTaskHolds(t *testing.T) {
 	checkDecisions(t, Build{}, cases)
 }
 
-// TestDesignTaskDepsLostNamedDesignEndsAsGap checks that a design task that failed, ended as a gap or was stranded ends
-// as a gap each task naming it in depends_on, as a lost dependency does.
-func TestDesignTaskDepsLostNamedDesignEndsAsGap(t *testing.T) {
+// TestDesignTaskDepsLostNamedDesignWakesPlanner checks that a design task that failed, ended as a gap or was stranded
+// holds each task naming it in depends_on and wakes the planner for it, as a lost dependency does.
+func TestDesignTaskDepsLostNamedDesignWakesPlanner(t *testing.T) {
 	t.Parallel()
 	stranded := rollingRows(
 		[]store.EpicTask{
@@ -146,31 +146,28 @@ func TestDesignTaskDepsLostNamedDesignEndsAsGap(t *testing.T) {
 	stranded.Stranded = []int64{1}
 	cases := []decideCase{
 		{
-			"failed named design task gaps the task",
+			"failed named design task wakes the planner",
 			rollingNode(2),
 			rollingRows([]store.EpicTask{
 				{Seq: 1, Turn: 1, Status: taskFailed, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 			}, nil),
-			Action{Kind: ActGap, Reason: "dependency T1 failed"},
+			lostWake(2, 1, "it failed"),
 		},
 		{
-			"named design task that ended as a gap gaps the task",
+			"named design task that ended as a gap wakes the planner",
 			rollingNode(2),
 			rollingRows([]store.EpicTask{
 				{Seq: 1, Turn: 1, Status: taskGap, Kind: store.TaskKindDesign},
 				{Seq: 2, Turn: 1, Status: taskOpen, DependsOn: []int64{1}},
 			}, nil),
-			Action{Kind: ActGap, Reason: "dependency T1 ended as a gap"},
+			lostWake(2, 1, "it ended as a gap"),
 		},
 		{
-			"named design task stranded by a failed batch gaps the task",
+			"named design task stranded by a failed batch wakes the planner",
 			rollingNode(2),
 			stranded,
-			Action{
-				Kind:   ActGap,
-				Reason: "dependency T1 was composed by a failed batch whose work the base does not hold",
-			},
+			lostWake(2, 1, "a failed batch composed it, and the base a fresh task starts on does not hold its work"),
 		},
 	}
 	checkDecisions(t, Build{}, cases)

@@ -306,6 +306,7 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 	for _, capture := range []store.Capture{
 		{ID: "ended-capture", Argv: []string{"/bin/sh", "-c", "echo earlier"}, Runner: localRunnerName, Commit: head},
 		{ID: "running-capture", Argv: []string{"/bin/sh", "-c", "echo running"}, Runner: localRunnerName, Commit: head},
+		{ID: "unstarted-capture", Argv: []string{"/bin/sh", "-c", "echo lost"}, Runner: localRunnerName, Commit: head},
 	} {
 		capture.Epic, capture.Repository, capture.Step, capture.Role = gathererTestEpic, repo, "step", captureRoleStep
 		capture.Created = time.Unix(1700000001, 0)
@@ -320,6 +321,11 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 		store.EvidenceCapture{At: time.Unix(1700000002, 0)},
 	); err != nil {
 		t.Fatalf("RecordCaptureEnd: %v", err)
+	}
+	if err := st.RecordCaptureEnd(ctx, "unstarted-capture", store.EvidenceCapture{
+		NotCaptured: "could not start: no grant", At: time.Unix(1700000002, 0),
+	}); err != nil {
+		t.Fatalf("RecordCaptureEnd unstarted-capture: %v", err)
 	}
 	steps := &gathererTestSteps{}
 	g := gathererTestRunner(t, st, steps, &captureTestDeliveries{}, gathererTestRoles)
@@ -337,7 +343,10 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 			"    ended-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo earlier\"], runner local, " +
 			"files none, ended at " + endedAt + ", exit 0, timed out false, answers none\n" +
 			"    running-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo running\"], runner local, " +
-			"files none, waiting for a gate member, answers none\n",
+			"files none, waiting for a gate member, answers none\n" +
+			"    unstarted-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo lost\"], runner local, " +
+			"files none, ended at " + endedAt + ", exit 0, timed out false, not captured: could not start: no grant, " +
+			"answers none\n",
 		"Brief brief-2:\n  item: R1\n  phase: red\n  commit: " + base + "\n",
 		"  captures at " + base + ", oldest first:\n    none\n  earlier judged runs of R1, oldest first:\n    none\n",
 		"local: always available, with no prefix.",

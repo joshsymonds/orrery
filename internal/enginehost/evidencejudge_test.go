@@ -335,7 +335,12 @@ func TestEvidenceJudgeVerdict(t *testing.T) {
 	fails := `{"status":"done","results":[{"assertion":"` + assertion + `","kind":"must","result":"fails"}],` +
 		`"findings":[{"citation":"` + assertion + `"}]}`
 	undetermined := `{"status":"done","results":[{"assertion":"` + assertion + `","kind":"must",` +
+		`"result":"undetermined","evidence":" the log names no test "}],"findings":[],` +
+		`"missing_evidence":["the output of TestBuild","","the exit of go vet"]}`
+	bare := `{"status":"done","results":[{"assertion":"` + assertion + `","kind":"must",` +
 		`"result":"undetermined"}],"findings":[]}`
+	blocked := `{"status":"blocked","results":[{"assertion":"` + assertion + `","kind":"must","result":"holds",` +
+		`"evidence":"the build log is cut"}],"findings":[],"missing_evidence":["the whole build log"]}`
 	holdsThenFails := `{"status":"done","results":[{"assertion":"a","kind":"must","result":"holds"},` +
 		`{"assertion":"b","kind":"must","result":"fails"}],"findings":[]}`
 	cases := []struct {
@@ -355,9 +360,22 @@ func TestEvidenceJudgeVerdict(t *testing.T) {
 			wantVerdict: evidence.VerdictFails,
 		},
 		{
-			name:       "gate_failed whose first result is undetermined is no verdict",
-			row:        store.StepRow{End: "gate_failed", Result: undetermined, Reason: "undetermined: " + assertion},
-			wantReason: "gate_failed: undetermined: " + assertion,
+			name:        "gate_failed whose first result is undetermined is undetermined, with its evidence and what is missing",
+			row:         store.StepRow{End: "gate_failed", Result: undetermined, Reason: "undetermined: " + assertion},
+			wantVerdict: evidence.VerdictUndetermined,
+			wantReason:  "the log names no test; missing evidence: the output of TestBuild; the exit of go vet",
+		},
+		{
+			name:        "an undetermined return that names nothing says so",
+			row:         store.StepRow{End: "gate_failed", Result: bare, Reason: "undetermined: " + assertion},
+			wantVerdict: evidence.VerdictUndetermined,
+			wantReason:  "the judge named no reason",
+		},
+		{
+			name:        "a blocked return is undetermined, with its status",
+			row:         store.StepRow{End: "gate_failed", Result: blocked, Reason: "status blocked"},
+			wantVerdict: evidence.VerdictUndetermined,
+			wantReason:  "the build log is cut; missing evidence: the whole build log; status blocked",
 		},
 		{
 			name:       "gate_failed whose only fails result is not first is no verdict",

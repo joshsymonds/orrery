@@ -101,8 +101,8 @@ func stepWireStart(t *testing.T, haiku *Haiku, limit time.Duration) (*stepWireFi
 	return f, id
 }
 
-// stepWireStartOvertime starts a writing step with a two-minute model limit and moves the clock past that limit, so the
-// step's deadline fires and trips overtime. It returns the fixture and the step id.
+// stepWireStartOvertime starts a writing step with a two-minute model limit and moves the clock to that limit, so the
+// step's deadline fires and trips overtime, which asks the monitor. It returns the fixture and the step id.
 func stepWireStartOvertime(t *testing.T, haiku *Haiku) (*stepWireFixture, string) {
 	t.Helper()
 	f, id := stepWireStart(t, haiku, 2*time.Minute)
@@ -176,24 +176,24 @@ func TestStepsStartTripsWatchOnTicks(t *testing.T) {
 		Environ: haikuEnviron()})
 	f, id := stepWireStartOvertime(t, h)
 
-	stepStartAwait(t, engineOf(f.steps), "the overtime end", func() bool {
+	stepStartAwait(t, engineOf(f.steps), "the overtime verdict", func() bool {
 		row, err := f.store.Step(t.Context(), id)
-		return err == nil && row.End != ""
+		return err == nil && len(row.Verdicts) > 0
 	})
 	row, err := f.store.Step(t.Context(), id)
 	if err != nil {
 		t.Fatalf("read step: %v", err)
 	}
-	if row.End != "overtime" {
-		t.Fatalf("step ended %q with reason %q, want overtime", row.End, row.Reason)
+	if row.End != "" {
+		t.Fatalf("step ended %q with reason %q, want it running on its progressing verdict", row.End, row.Reason)
 	}
 	if len(row.Verdicts) != 1 {
 		t.Fatalf("step has %d verdicts, want one monitor verdict", len(row.Verdicts))
 	}
 	got := row.Verdicts[0]
 	if got.Kind != watchLoopKind || got.Trip != string(watchTripOvertime) || got.Verdict != watchVerdictProgressing ||
-		got.Action != string(watchActEnd) {
-		t.Errorf("verdict is %+v, want a monitor overtime verdict of progressing ending the step", got)
+		got.Action != string(watchActNone) {
+		t.Errorf("verdict is %+v, want a monitor overtime verdict of progressing that carries the step on", got)
 	}
 	if runs := haikuRuns(t, dir); runs != 1 {
 		t.Errorf("haiku claude ran %d times, want one monitor call", runs)

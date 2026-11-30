@@ -50,7 +50,7 @@ class InboxTreeRowsTest {
     private fun paneOf(
         label: String = "Lamp",
         state: String = "working",
-        summary: String = "",
+        conversationSummary: String = "",
         changed: Long = NOW - 120,
         newestReply: Long = 0L,
         seen: Long = 0L,
@@ -63,7 +63,8 @@ class InboxTreeRowsTest {
         cwd = "/home/user/lighthouse",
         command = "",
         state = state,
-        summary = summary,
+        summary = "",
+        conversationSummary = conversationSummary,
         label = label,
         changed = changed,
         seen = seen,
@@ -158,7 +159,7 @@ class InboxTreeRowsTest {
 
     @Test
     fun aConversationRowShowsItsTitleItsAgeAndItsSecondLine() {
-        setRow(convo(pane = paneOf(label = "Lamp", state = "done", summary = "Waiting on a synthetic plan.")))
+        setRow(convo(pane = paneOf(label = "Lamp", state = "done", conversationSummary = "Waiting on a synthetic plan.")))
 
         assertTagShown("convo:$CONVO_KEY")
         assertTextShown("Lamp")

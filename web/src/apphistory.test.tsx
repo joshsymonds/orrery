@@ -105,8 +105,8 @@ function session(id: string, init: Partial<Row> = {}): Row {
   return row({ key: `session:${id}`, id, kind: "session", host: "", project: "/work/api", ...init });
 }
 
-// historyRows are the rows the tests share, in the inbox order: s0 needs you, s1 and s3 are unseen, s2 is working,
-// and the pane is seen. From any of these rows a cursor key reaches another row.
+// historyRows are the rows the tests share, in the inbox order: s0 to s3 in the api project, by key since none has a start,
+// then the pane in the web project. From any of these rows a cursor key reaches another row.
 function historyRows(): Row[] {
   return [
     session("s0", { label: "waiting work", state: "waiting" }),
@@ -323,6 +323,7 @@ test("HashRoute: Enter on a row the cursor moved to pushes the address it opens,
   withApp(t, { rows: historyRows(), width: narrowWidth }, async ({ reports }) => {
     await press("G");
     await press("k");
+    await press("k");
     const before = reports.length;
     await press("Enter");
     await unfocus();
@@ -496,7 +497,7 @@ test("HashRoute: an applied address prop records nothing, and the next j pushes"
       assert.deepEqual(reports, []);
       assert.equal(cursorKey(container), "session:s1");
       await press("j");
-      assert.deepEqual(reports, [["#/inbox/session/s3", "push"]]);
+      assert.deepEqual(reports, [["#/inbox/session/s2", "push"]]);
     },
   ));
 
@@ -541,9 +542,9 @@ test("HashRoute: an address prop echoing the one App reported records nothing, a
     await press("j");
     assert.deepEqual(reports, [
       ["#/inbox/session/s1", "push"],
-      ["#/inbox/session/s3", "push"],
+      ["#/inbox/session/s2", "push"],
     ]);
-    await rerender({ rows: historyRows(), address: { view: "inbox", entry: { kind: "session", id: "s3" } } });
+    await rerender({ rows: historyRows(), address: { view: "inbox", entry: { kind: "session", id: "s2" } } });
     assert.equal(reports.length, 2, "the echo reports nothing");
     await press("k");
     assert.deepEqual(reports.slice(2), [["#/inbox/session/s1", "replace"]]);
@@ -561,7 +562,7 @@ test("HashRoute: an address whose entry is pending records nothing until the ent
       assert.deepEqual(reports, [], "nothing once the entry arrives and is applied");
       assert.equal(cursorKey(container), "session:s1");
       await press("j");
-      assert.deepEqual(reports, [["#/inbox/session/s3", "push"]]);
+      assert.deepEqual(reports, [["#/inbox/session/s2", "push"]]);
     },
   ));
 
@@ -589,7 +590,7 @@ test("HashRoute: a filter that hides an opened entry drops the open, and clearin
       await press("j");
       assert.deepEqual(reports.slice(1), [["#/inbox/session/s1", "push"]], "the next cursor key pushes");
       await press("j");
-      assert.deepEqual(reports.slice(2), [["#/inbox/session/s3", "replace"]], "the key after it replaces");
+      assert.deepEqual(reports.slice(2), [["#/inbox/session/s2", "replace"]], "the key after it replaces");
     },
   ));
 
@@ -606,7 +607,7 @@ test("HashRoute: an opened row a landed archive marked archived drops the open, 
     assert.equal(cursorKey(container), "session:s1", "the cursor rests on the row that moved into s0's place");
     assert.deepEqual(reports.slice(before), [["#/inbox/session/s1", "replace"]], "the shown address replaces");
     await press("j");
-    assert.deepEqual(reports.slice(before + 1), [["#/inbox/session/s3", "push"]], "the next cursor key pushes");
+    assert.deepEqual(reports.slice(before + 1), [["#/inbox/session/s2", "push"]], "the next cursor key pushes");
   });
 });
 

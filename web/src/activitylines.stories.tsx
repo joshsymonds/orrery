@@ -1,5 +1,6 @@
-// The stories of ActivityLines: one running sub-agent, several things running, four running folded to three lines and a
-// count, a line lit while its list panel is open, and nothing running, which draws no container.
+// The stories of ActivityLines: one running sub-agent, several things running with a design's scout first, four running
+// folded to three lines and a count, the one line lit whose thing is held open as a card, and nothing running, which draws
+// no container.
 
 import { ActivityLines as Lines } from "./activitylines";
 import type { Stories } from "./catalog/story";
@@ -10,51 +11,61 @@ const noop = () => undefined;
 // now is the clock the fixture's times are read from, in unix seconds.
 const now = 1_700_000_000;
 
-const explore: ActivityLine = {
+// line is an activity line with the fields its kind does not use at their empty values.
+function line(init: Pick<ActivityLine, "key" | "type" | "who" | "what" | "doing" | "started">): ActivityLine {
+  return { mono: init.type === "shell", design: "", toolUseId: "", ...init };
+}
+
+const scout = line({
+  key: "step-publish",
+  type: "step",
+  who: "scout",
+  what: "How is a table published, and what identifies one?",
+  doing: "",
+  started: now - 100,
+});
+
+const explore = line({
   key: "task-explore",
   type: "agent",
   who: "Explore",
   what: "Find every caller of keeperFor",
   doing: "Grep keeperFor\\(",
   started: now - 131,
-  list: "agents",
-};
+});
 
-const reviewer: ActivityLine = {
+const reviewer = line({
   key: "task-reviewer",
   type: "agent",
   who: "reviewer",
   what: "Review the query change",
   doing: "Read query.go",
   started: now - 48,
-  list: "agents",
-};
+});
 
-const dev: ActivityLine = {
+const dev = line({
   key: "task-dev",
   type: "shell",
   who: "shell",
   what: "pnpm dev --port 5173",
   doing: "ready on :5173",
   started: now - 2460,
-  list: "running",
-};
+});
 
-const warm: ActivityLine = {
+const warm = line({
   key: "task-warm",
   type: "shell",
   who: "shell",
   what: "sleep 1800 && just warm",
   doing: "",
   started: now - 720,
-  list: "running",
-};
+});
 
 export const ActivityLines: Stories = {
   one: () => <Lines lines={[explore]} now={now} open={null} onOpen={noop} />,
-  several: () => <Lines lines={[explore, reviewer, dev]} now={now} open={null} onOpen={noop} />,
-  many: () => <Lines lines={[explore, reviewer, dev, warm]} now={now} open={null} onOpen={noop} />,
-  open: () => <Lines lines={[explore, reviewer, dev]} now={now} open="agents" onOpen={noop} />,
+  several: () => <Lines lines={[scout, explore, dev]} now={now} open={null} onOpen={noop} />,
+  many: () => <Lines lines={[scout, explore, reviewer, dev, warm]} now={now} open={null} onOpen={noop} />,
+  open: () => <Lines lines={[scout, explore, dev]} now={now} open="task-explore" onOpen={noop} />,
   nothing: () => (
     <>
       <Lines lines={[]} now={now} open={null} onOpen={noop} />

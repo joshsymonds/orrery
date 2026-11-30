@@ -256,12 +256,13 @@ test("HeldLayout: the head draws no work link while the epic is held", (t) =>
     assertNone(container.querySelector(".convo-head .wlink"), "held, the head names no work link");
   }));
 
-test("HeldLayout: the card's title row draws no back button, and its crumbs stay", (t) =>
+test("HeldLayout: the card's head is its one title row: it names the epic, draws no back button, and the page under it draws no title row of its own", (t) =>
   mountApp(t.signal, desk, { rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") }, ({ container }) => {
-    const titleRow = container.querySelector<HTMLElement>("article.held-card .title-row");
-    assert.ok(titleRow !== null, "the card's page draws its title row");
-    assertNone(titleRow.querySelector(".back"), "the title row draws no back button");
-    assert.equal(titleRow.querySelector(".crumbs")?.textContent.includes("alpha"), true, "the crumbs name the epic");
+    const head = container.querySelector<HTMLElement>("article.held-card > .held-head");
+    assert.ok(head !== null, "the card draws its head");
+    assertNone(head.querySelector(".back"), "the head draws no back button");
+    assert.equal(head.querySelector(".held-title")?.textContent, "alpha", "the head names the epic");
+    assertNone(container.querySelector("article.held-card .held-body .epic-page > .title-row"), "round 8's recordTitle: one head");
   }));
 
 test("HeldLayout: between 760 and 1250 the inbox draws as its rail with its neck and the open mark, and the card is held", (t) =>

@@ -124,12 +124,7 @@ func writeContractRow(
 		return ContractRowWrite{}, "", err
 	}
 	if listing.State != ContractProposed {
-		return ContractRowWrite{}, "", fmt.Errorf(
-			"contract %s is %s: %w",
-			change.Contract,
-			listing.State,
-			ErrContractState,
-		)
+		return ContractRowWrite{}, "", &ContractStateError{Contract: change.Contract, State: listing.State}
 	}
 	return writeWorkingRow(ctx, queries, listing, change, edit)
 }

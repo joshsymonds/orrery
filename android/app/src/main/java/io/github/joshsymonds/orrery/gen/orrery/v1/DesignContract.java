@@ -26,6 +26,7 @@ public  final class DesignContract extends
     after_ = emptyProtobufList();
     epic_ = "";
     epicPhase_ = "";
+    startsAfter_ = emptyProtobufList();
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -594,6 +595,155 @@ public  final class DesignContract extends
     checkByteStringIsUtf8(value);
     epicPhase_ = value.toStringUtf8();
 
+  }
+
+  public static final int STARTS_AFTER_FIELD_NUMBER = 9;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> startsAfter_;
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> getStartsAfterList() {
+    return startsAfter_;
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfterOrBuilder> 
+      getStartsAfterOrBuilderList() {
+    return startsAfter_;
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  @java.lang.Override
+  public int getStartsAfterCount() {
+    return startsAfter_.size();
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter getStartsAfter(int index) {
+    return startsAfter_.get(index);
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfterOrBuilder getStartsAfterOrBuilder(
+      int index) {
+    return startsAfter_.get(index);
+  }
+  private void ensureStartsAfterIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> tmp = startsAfter_;
+    if (!tmp.isModifiable()) {
+      startsAfter_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  private void setStartsAfter(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter value) {
+    java.util.Objects.requireNonNull(value);
+    ensureStartsAfterIsMutable();
+    startsAfter_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  private void addStartsAfter(io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter value) {
+    java.util.Objects.requireNonNull(value);
+    ensureStartsAfterIsMutable();
+    startsAfter_.add(value);
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  private void addStartsAfter(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter value) {
+    java.util.Objects.requireNonNull(value);
+    ensureStartsAfterIsMutable();
+    startsAfter_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  private void addAllStartsAfter(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> values) {
+    ensureStartsAfterIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, startsAfter_);
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  private void clearStartsAfter() {
+    startsAfter_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  private void removeStartsAfter(int index) {
+    ensureStartsAfterIsMutable();
+    startsAfter_.remove(index);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract parseFrom(
@@ -1279,6 +1429,168 @@ public  final class DesignContract extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> getStartsAfterList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getStartsAfterList());
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    @java.lang.Override
+    public int getStartsAfterCount() {
+      return instance.getStartsAfterCount();
+    }/**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter getStartsAfter(int index) {
+      return instance.getStartsAfter(index);
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder setStartsAfter(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter value) {
+      copyOnWrite();
+      instance.setStartsAfter(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder setStartsAfter(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter.Builder builderForValue) {
+      copyOnWrite();
+      instance.setStartsAfter(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder addStartsAfter(io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter value) {
+      copyOnWrite();
+      instance.addStartsAfter(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder addStartsAfter(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter value) {
+      copyOnWrite();
+      instance.addStartsAfter(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder addStartsAfter(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter.Builder builderForValue) {
+      copyOnWrite();
+      instance.addStartsAfter(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder addStartsAfter(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter.Builder builderForValue) {
+      copyOnWrite();
+      instance.addStartsAfter(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder addAllStartsAfter(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> values) {
+      copyOnWrite();
+      instance.addAllStartsAfter(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder clearStartsAfter() {
+      copyOnWrite();
+      instance.clearStartsAfter();
+      return this;
+    }
+    /**
+     * <pre>
+     * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+     * none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+     */
+    public Builder removeStartsAfter(int index) {
+      copyOnWrite();
+      instance.removeStartsAfter(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignContract)
   }
   @java.lang.Override
@@ -1303,10 +1615,12 @@ public  final class DesignContract extends
             "after_",
             "epic_",
             "epicPhase_",
+            "startsAfter_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter.class,
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0002\u0006\u021a\u0007\u0208\b\u0208";
+              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0002\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0002\u0006\u021a\u0007\u0208\b\u0208\t\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

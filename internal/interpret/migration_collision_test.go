@@ -247,6 +247,51 @@ type collisionBatch struct {
 	} `json:"migrations"`
 }
 
+// TestIntegrateMigrationCollisionWithTheBatchBase: an earlier batch of the epic put its 00002_marks.sql in the batch base,
+// and origin's main has not used version 2. Task 1 adds 00002_epic.sql, a second file of that version, which goose
+// refuses beside the first, so the batch leaves task 1 out for the collision with the epic's file, with the renumber
+// after it, and composes task 2.
+func TestIntegrateMigrationCollisionWithTheBatchBase(t *testing.T) {
+	t.Parallel()
+	var origin string
+	const marks = "db/migrations/00002_marks.sql"
+	w := newIntegrateWorld(t, madeBy(func(t *testing.T) (string, string) {
+		t.Helper()
+		repo, _ := nodeRepo(t)
+		declareMigrations(t, repo)
+		remote := mergeRemote(t, repo)
+		origin = mergeOriginCommit(t, remote, "notes.txt")
+		nodeWrite(t, repo, marks, "-- marks\n")
+		nodeGit(t, repo, "add", marks)
+		nodeGit(t, repo, "commit", "-q", "-m", "the epic's earlier migration")
+		return repo, nodeGit(t, repo, "rev-parse", "HEAD")
+	}))
+	w.mergeIdentity()
+	w.runner.stateDir = t.TempDir()
+	w.runner.getenv = integratorRoles(t)
+	first := w.commit(w.base, collisionEpic, "-- epic\n")
+	second := w.commit(w.base, "b.go", "two\n")
+	w.pass()
+	w.planTurn()
+	w.accept(1, w.base, first)
+	w.accept(2, w.base, second)
+	w.pass()
+
+	run := runAt(t, w.s, integrateBatch)
+	var batch collisionBatch
+	if err := json.Unmarshal([]byte(run.Result), &batch); err != nil {
+		t.Fatalf("Result %q: %v", run.Result, err)
+	}
+	wantReason := "T1 adds a migration whose version another file uses, on origin's main " + origin +
+		" or in the batch base: 00002_epic.sql collides with the epic's 00002_marks.sql; " +
+		"renumber the task's new migrations to 00003 in order"
+	if len(batch.Composed) != 1 || batch.Composed[0].Task != 2 || len(batch.LeftOut) != 1 ||
+		batch.LeftOut[0].Task != 1 || batch.LeftOut[0].Reason != wantReason ||
+		!slices.Equal(batch.LeftOut[0].Conflicts, []string{collisionEpic}) {
+		t.Fatalf("batch = %+v, want task 2 composed and task 1 left out with %q", batch, wantReason)
+	}
+}
+
 // TestIntegrateMigrationCollisionGoesToTheTaskIntegrator: the epic's base declares its migrations, and origin's main
 // has added a migration of version 2 since. Task 1 adds another of version 2 and task 2 changes other code. The batch
 // composes task 2 and leaves task 1 out for the collision, naming it and the renumber, with its migration as its
@@ -280,7 +325,8 @@ func TestIntegrateMigrationCollisionGoesToTheTaskIntegrator(t *testing.T) {
 	if err := json.Unmarshal([]byte(run.Result), &batch); err != nil {
 		t.Fatalf("Result %q: %v", run.Result, err)
 	}
-	wantReason := "T1 adds a migration whose version origin's main " + origin + " uses for another file: " +
+	wantReason := "T1 adds a migration whose version another file uses, on origin's main " + origin +
+		" or in the batch base: " +
 		"00002_epic.sql collides with origin's 00002_origin.sql; renumber the task's new migrations to 00003 in order"
 	if len(batch.Composed) != 1 || batch.Composed[0].Task != 2 || len(batch.LeftOut) != 1 ||
 		batch.LeftOut[0].Task != 1 || batch.LeftOut[0].Reason != wantReason ||

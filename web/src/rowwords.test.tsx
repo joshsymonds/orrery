@@ -54,7 +54,7 @@ function textOf(root: ParentNode, selector: string): string | null {
   return root.querySelector(selector)?.textContent ?? null;
 }
 
-test("RowWords: the first line reads the slug, with proven of total at its end, from the requirement states", () => {
+test("RowWords: the first line reads the slug alone, and the second ends with proven of total, from the requirement states", () => {
   const epic = epicOf({});
   const detail = create(EpicsGetResponseSchema, {
     epic,
@@ -69,20 +69,20 @@ test("RowWords: the first line reads the slug, with proven of total at its end, 
     const row = container.querySelector(".row.epic");
     assert.ok(row, "the row draws");
     assert.equal(textOf(container, ".title"), "first");
-    assert.equal(textOf(container, ".age"), "2 of 4 proven");
+    assert.equal(textOf(container, ".l2")?.endsWith("2 of 4 proven") ?? false, true, "the count ends the second line");
     assert.deepEqual(
       [...row.children].filter((child) => child.tagName === "SPAN").map((child) => child.className),
-      ["title", "age", "l2"],
-      "the count comes straight after the slug, and before the second line",
+      ["title", "l2"],
+      "the slug has the first line to itself, round 8's row",
     );
   });
 });
 
-test("RowWords: the second line reads the stage word and its clock, and no count", () => {
+test("RowWords: the second line reads the stage word, its clock and the count", () => {
   const epic = epicOf({ phaseAt: 97060n, outcome: "accepted" });
   const detail = create(EpicsGetResponseSchema, { epic, requirements: [{ id: "R1", state: "proven" }] });
   return drawn(nodeOf(epic, detail), (container) => {
-    assert.equal(textOf(container, ".l2"), "planning · 49 min");
+    assert.equal(textOf(container, ".l2"), "planning · 49 min · 1 of 1 proven");
   });
 });
 

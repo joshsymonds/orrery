@@ -54,6 +54,13 @@ type nodeCheckFixture struct {
 // fake pools in scratch state directories. Close runs when the test ends.
 func nodeCheckSetup(t *testing.T) nodeCheckFixture {
 	t.Helper()
+	return nodeCheckSetupWith(t, nil)
+}
+
+// nodeCheckSetupWith returns the fixture nodeCheckSetup returns, with configure, when it is not nil, given the
+// NodeChecks' configuration to change before they are built.
+func nodeCheckSetupWith(t *testing.T, configure func(*NodeChecksConfig)) nodeCheckFixture {
+	t.Helper()
 	repo := stepGitTestRepo(t)
 	head := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	st := openTestStore(t, filepath.Join(t.TempDir(), "orrery.db"))
@@ -68,13 +75,17 @@ func nodeCheckSetup(t *testing.T) nodeCheckFixture {
 	stepGateWriteFile(t, filepath.Join(home, "orrery", "pools.toml"), stepGatePoolsText("gate"))
 	ended := make(chan error, 4)
 	pools := &fakeGatePools{}
-	checks := NewNodeChecks(NodeChecksConfig{
+	cfg := NodeChecksConfig{
 		Store:        nodeCheckStore{Store: st, ended: ended},
 		Pools:        pools,
 		Environ:      gateEnv("XDG_CONFIG_HOME=" + home),
 		StateDir:     t.TempDir(),
 		GateStateDir: gateShortStateDir(t),
-	})
+	}
+	if configure != nil {
+		configure(&cfg)
+	}
+	checks := NewNodeChecks(cfg)
 	t.Cleanup(checks.Close)
 	return nodeCheckFixture{checks: checks, ended: ended, st: st, repo: repo, head: head, pools: pools}
 }

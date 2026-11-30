@@ -510,8 +510,7 @@ test("RowMenu: opening the menu leaves the cursor and seen marks unchanged", (t)
       rows: [row({ key: "p", label: "pane" }), session({ key: "s1", id: "s1", label: "notes", unseen: true })],
     },
     async (container, fake) => {
-      // The unseen session sorts ahead of the pane row, so the cursor starts on it, and j moves it to the pane row.
-      await press("j");
+      // Neither row has a start, so they sort by key: the pane row comes first, where the cursor starts, ahead of the unseen session.
       assert.equal(cursorKey(container), "p", "the cursor rests on the pane row");
       const calls = fake.calls.length;
       await openMenu(container, "s1");
@@ -628,7 +627,7 @@ test("InboxTree: Mark seen from More on a pane row sends Panes.MarkSeen with tha
       await openMenu(container, "p1");
       await click(menuItem(container, "p1", "Mark seen"));
       await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the mark-seen call");
-      assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "%1" });
+      assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "%1", host: "box" });
       assert.deepEqual(fake.callsTo(markSessionPath), []);
       assert.deepEqual(archiveCalls(fake), []);
     },

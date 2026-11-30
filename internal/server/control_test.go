@@ -180,6 +180,16 @@ func (f *fakeEngine) NotNow(
 	return connect.NewResponse(&enginev1.NotNowResponse{}), nil
 }
 
+func (f *fakeEngine) Rename(
+	ctx context.Context,
+	req *connect.Request[enginev1.RenameRequest],
+) (*connect.Response[enginev1.RenameResponse], error) {
+	if err := f.answer(ctx, req.Msg); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&enginev1.RenameResponse{}), nil
+}
+
 func (f *fakeEngine) BringBack(
 	ctx context.Context,
 	req *connect.Request[enginev1.BringBackRequest],

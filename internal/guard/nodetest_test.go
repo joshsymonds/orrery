@@ -76,6 +76,14 @@ test("a", () => {
 			want: []Test{{Name: "a", Asserts: 2}},
 		},
 		{
+			name: "JSX in a brace after a name is JSX, in an attribute and among children",
+			src: `test("a", () => {
+  render(<Card thing={epic} commands={<button onClick={() => (n += 1)}>Pause</button>}>{epic}{<i>don't</i>}</Card>);
+  assert.ok(n);
+});`,
+			want: []Test{{Name: "a", Asserts: 1}},
+		},
+		{
 			name: "a template with a substitution names its test by its text",
 			src: `describe("d", () => {
   test(` + backtick + `case ${n}` + backtick + `, () => { assert.ok(1); });
@@ -177,6 +185,30 @@ func TestNodeTestsReadWebSuite(t *testing.T) {
 				t.Errorf("%s: nodeTests() read no tests", path)
 			}
 		}
+	}
+}
+
+func TestNodeTestsCountAssertionHelpers(t *testing.T) {
+	t.Parallel()
+	src := `test("a", () => {
+  assertNone(container.querySelector(".x"));
+  assertSame(document.activeElement, box, "focus");
+  assertVisible(row);
+  assert_equal(1, 1);
+  helpers.assertVisible(row);
+  const assertLater = check;
+  assertion.ok(1);
+  function assertShown(el) { return el; }
+  async function assertGone(el) { return el; }
+});
+function assertNoneLocal() {}
+`
+	got, err := nodeTests([]byte(src))
+	if err != nil {
+		t.Fatalf("nodeTests() error = %v", err)
+	}
+	if want := []Test{{Name: "a", Asserts: 4}}; !slices.Equal(got, want) {
+		t.Errorf("nodeTests() = %v, want %v", got, want)
 	}
 }
 

@@ -18,6 +18,7 @@ type Review struct{}
 // stores.
 const (
 	reviewEndEngineRestarted  = "engine_restarted"
+	stepEndChecksFailed       = "checks_failed"
 	reviewEndStopped          = "stopped"
 	reviewEndGateFailed       = "gate_failed"
 	reviewStatusDone          = "done"
@@ -31,9 +32,6 @@ const (
 	reviewResultFails         = "fails"
 )
 
-// reviewGapEnds is the number of costly step ends at which a part of a review run is a gap.
-const reviewGapEnds = 2
-
 // tries is where one part's try chain stands. Exactly one of start, wait, hold, verdict and gap is set.
 type tries struct {
 	start   string         // the id of the try to start
@@ -45,11 +43,19 @@ type tries struct {
 }
 
 // walkTries walks the tries of part of run over rows.Steps; isVerdict reports whether an ended step gave a verdict.
-// A restart is free and a stop is free once the epic is held for it. Any other end costs one try, and the second
-// costly end is a gap.
+// A restart is free and a stop is free once the epic is held for it. Any other end without a verdict is costly, and
+// the next try starts after it, unless it ends as an earlier costly try of the part did (StepSignature): then nothing
+// changed between them, and the part is a gap, with a reason that names both ends (repeatGap). Every earlier costly
+// try is compared, so ends that alternate settle too. A free end is passed over in the comparison. A restart is free
+// once: a try lost at a restart right after a try lost at a restart at the same revision, with no other end between
+// them, is a gap too (restartGap), since a step that takes orreryd down each time it runs would otherwise restart for
+// ever.
 func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.StepRow) bool) tries {
-	var chain tries
-	costly := 0
+	var (
+		chain     tries
+		restarted *store.StepRow
+	)
+	earlier := map[string]store.StepRow{}
 	for try := 1; ; try++ {
 		id := reviewTryID(run, part, try)
 		i := slices.IndexFunc(rows.Steps, func(step store.StepRow) bool { return step.ID == id })
@@ -67,19 +73,70 @@ func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.S
 			chain.verdict = &step
 			return chain
 		case step.End == reviewEndEngineRestarted:
+			if restarted != nil && restarted.Revision == step.Revision {
+				chain.gap = restartGap(part, *restarted, step)
+				return chain
+			}
+			restarted = &step
 			continue
 		case step.End == reviewEndStopped && !slices.Contains(rows.Review.Holds, id):
 			chain.hold = id
 			return chain
 		case step.End == reviewEndStopped:
+			restarted = nil
 			continue
 		}
-		costly++
-		if costly == reviewGapEnds {
-			chain.gap = fmt.Sprintf("%s gave no verdict twice: %s: %s", part, step.End, step.Reason)
+		restarted = nil
+		signature := StepSignature(step)
+		if first, repeated := earlier[signature]; repeated {
+			chain.gap = repeatGap(part, first, step)
 			return chain
 		}
+		earlier[signature] = step
 	}
+}
+
+// restartGap returns the reason a part is a gap when two of its tries in a row were lost at a restart at the same
+// revision: `<part> was lost at a restart on two tries in a row at <revision>, with nothing between them (step
+// <earlier id>, then step <later id>)`. Each restart says orreryd went down while the step ran, so the planner reads
+// the steps and decides whether the step brings orreryd down.
+func restartGap(part string, earlier, later store.StepRow) string {
+	return fmt.Sprintf(
+		"%s was lost at a restart on two tries in a row at %s, with nothing between them (step %s, then step %s)",
+		part, later.Revision, earlier.ID, later.ID,
+	)
+}
+
+// StepSignature returns what a costly end of a step is, as a repeat is read, by a review part's tries and by the rounds
+// of the task integrator: its end kind, and for a checks_failed end
+// the names of the checks its last round failed, in order. The reason's text is not part of it: it carries stderr
+// lines, timings, ids and the model's wording, which differ between tries that fail the same way.
+func StepSignature(step store.StepRow) string {
+	if step.End != stepEndChecksFailed {
+		return step.End
+	}
+	last := 0
+	for _, check := range step.Checks {
+		last = max(last, check.Round)
+	}
+	var failed []string
+	for _, check := range step.Checks {
+		if check.Round == last && !check.OK && !slices.Contains(failed, check.Name) {
+			failed = append(failed, check.Name)
+		}
+	}
+	slices.Sort(failed)
+	return step.End + ":" + strings.Join(failed, ",")
+}
+
+// repeatGap returns the reason a part is a gap when its try ended as an earlier costly try did: `<part> ended as an
+// earlier try did, with no change: <end>: <reason> (step <earlier id>, then step <later id>)`. The end and the reason
+// are the later step's, and the ids are the steps' own, so the planner can read each step.
+func repeatGap(part string, earlier, later store.StepRow) string {
+	return fmt.Sprintf(
+		"%s ended as an earlier try did, with no change: %s: %s (step %s, then step %s)",
+		part, later.End, later.Reason, earlier.ID, later.ID,
+	)
 }
 
 // reviewTryID returns the id of try number try of part of run: the id of part for the first try, and the id of
@@ -273,14 +330,14 @@ func (p *reviewPass) settleReviewer(position int, reviewer Reviewer) {
 		})
 		// A finding raised beside an undetermined result is still a candidate defect: it is settled like any other.
 		for i, raised := range reviewRaisedFindings(chain.verdict.Result) {
-			p.settleFinding(position, reviewer, i+1, raised)
+			p.settleFinding(position, reviewer, i+1, raised, chain.verdict.ID)
 		}
 	default:
 		// reviewIsReviewerVerdict has read this return as one with findings, so the findings are read without a second check.
 		findings, _ := reviewFailedFindings(chain.verdict.Result)
 		p.addVerdict(position, reviewer, store.ReviewVerdict{Step: chain.verdict.ID, Verdict: reviewVerdictFails})
 		for i, raised := range findings {
-			p.settleFinding(position, reviewer, i+1, raised)
+			p.settleFinding(position, reviewer, i+1, raised, chain.verdict.ID)
 		}
 	}
 }
@@ -291,9 +348,12 @@ func (p *reviewPass) addVerdict(position int, reviewer Reviewer, verdict store.R
 	p.verdicts = append(p.verdicts, verdict)
 }
 
-// settleFinding settles finding number place that the reviewer at position raised. With verify off it is confirmed
-// unverified. Otherwise its verifier chain decides it: a verdict gives its result, and a gap leaves it undetermined.
-func (p *reviewPass) settleFinding(position int, reviewer Reviewer, place int, raised map[string]string) {
+// settleFinding settles finding number place that the reviewer at position raised in its step raisedBy. With verify off
+// it is confirmed unverified. Otherwise its verifier chain decides it: a verdict gives its result, and a gap leaves it
+// undetermined. A verifier it starts names raisedBy, so it reads the test runs that step ran.
+func (p *reviewPass) settleFinding(
+	position int, reviewer Reviewer, place int, raised map[string]string, raisedBy string,
+) {
 	finding := store.LedgerFinding{
 		ID:       fmt.Sprintf("%s-%d", reviewer.Name, place),
 		Reviewer: reviewer.Name,
@@ -316,7 +376,7 @@ func (p *reviewPass) settleFinding(position int, reviewer Reviewer, place int, r
 	case chain.gap != "":
 		finding.Step, finding.Result, finding.Reason = chain.last, reviewResultUndetermined, chain.gap
 	case chain.verdict == nil:
-		p.pending(chain, Unit{Part: part, Reviewer: reviewer.Name, Finding: finding})
+		p.pending(chain, Unit{Part: part, Reviewer: reviewer.Name, RaisedBy: raisedBy, Finding: finding})
 	default:
 		result, evidence, _ := reviewVerifierVerdict(*chain.verdict)
 		finding.Step, finding.Result, finding.Reason = chain.verdict.ID, result, evidence

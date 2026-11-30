@@ -23,7 +23,8 @@ internal data class AskOption(
 /** The call an answer, not-now, bring-back or decline makes: a pane's keys, or a headless session's open request. */
 internal sealed interface AskTarget
 
-internal data class PaneTarget(val id: String, val questionHash: String, val changed: Long) : AskTarget
+/** A tmux pane's question: the pane [id] on [host], the host every pane call names, by its hash and change time. */
+internal data class PaneTarget(val id: String, val host: String, val questionHash: String, val changed: Long) : AskTarget
 
 internal data class HeadlessTarget(val id: String, val requestId: String, val options: List<String>) : AskTarget
 
@@ -75,7 +76,7 @@ internal fun paneAsk(pane: Pane): AskModel? {
         return null
     }
     val who = joinWords(directoryOf(pane.cwd), pane.label)
-    val target = PaneTarget(pane.id, pane.questionHash, pane.changed)
+    val target = PaneTarget(pane.id, pane.host, pane.questionHash, pane.changed)
     val stored = jsonObject(pane.question)
     val questions = stored?.optJSONArray("questions")
     val tool = stored?.optString("tool").orEmpty()

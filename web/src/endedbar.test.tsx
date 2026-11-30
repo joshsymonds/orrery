@@ -10,7 +10,7 @@ import { EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen
 import { endedLead, EndedBar, unsteeredLead } from "./endedbar";
 import type { Row } from "./rows";
 import type { SteerCalls } from "./steer";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { settledFlag, turn, until } from "./testwait";
 
 // Synthetic rows only: made-up ids, directories and states. The epic is rota in widgets, which has a worktree lamp.
@@ -206,7 +206,7 @@ test("EndedBar: the bar shows its lead and both buttons, with the menu shut", ()
     assert.equal(steerButton(container).textContent, "Steer from another…");
     assert.equal(continueButton(container).hasAttribute("disabled"), false);
     assert.equal(steerButton(container).hasAttribute("disabled"), false);
-    assert.equal(container.querySelector(".steer-menu"), null);
+    assertNone(container.querySelector(".steer-menu"));
   }));
 
 test("EndedBar: Continue sends one Epics.Continue for the epic, both buttons are disabled until it answers, and the re-read steers to the session it names", (t) =>
@@ -290,7 +290,7 @@ test("EndedBar: Steer from another… opens the menu in the anchor at the desk, 
     await click(steerButton(container));
     const menu = one(container, ".steer-anchor .steer-menu");
     assert.equal(menu.getAttribute("aria-label"), "Steer rota from");
-    assert.equal(container.querySelector(".sheet"), null);
+    assertNone(container.querySelector(".sheet"));
     assert.equal(one(menu, ".steer-row.new").hasAttribute("disabled"), false);
     assert.equal(one(menu, ".steer-row[data-session='sess-lamp']").hasAttribute("disabled"), false);
 
@@ -312,7 +312,7 @@ test("EndedBar: narrow, Steer from another… opens the menu in a dialog titled 
     const dialog = one(container, ".ended-bar [role='dialog']");
     assert.equal(dialog.getAttribute("aria-label"), "Steer rota from");
     assert.ok(dialog.querySelector(".steer-menu") !== null);
-    assert.equal(container.querySelector(".steer-anchor .steer-menu"), null);
+    assertNone(container.querySelector(".steer-anchor .steer-menu"));
   }));
 
 test("EndedBar: endedLead and unsteeredLead give the bar's words for the epic's slug", () => {

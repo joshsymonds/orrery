@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 
 import { CheckBlock } from "./blocks";
 import { type EpicStepCheck, EpicStepCheckSchema } from "./gen/orrery/v1/epics_pb";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withBlock renders the block into a fresh test DOM, runs the check on its container, and removes the DOM.
 async function withBlock(
@@ -104,8 +104,8 @@ test("CheckBlock: a one-line note draws as the note with no fold", () =>
   withBlock({ text: "all checks passed", round: 1, checks: [checkOf(1, "gate", true)] }, (container) => {
     const root = blockOf(container);
     assert.equal(noteOf(root), "all checks passed");
-    assert.equal(root.querySelector(".end button"), null, "a one-line note has no fold button");
-    assert.equal(root.querySelector(".opened"), null);
+    assertNone(root.querySelector(".end button"), "a one-line note has no fold button");
+    assertNone(root.querySelector(".opened"));
   }));
 
 test("CheckBlock: a multi-line note folds its rest under the first line until clicked", () =>
@@ -116,7 +116,7 @@ test("CheckBlock: a multi-line note folds its rest under the first line until cl
       assert.equal(noteOf(root), "gate failed: exit 1", "the first line is the note");
       const edge = root.querySelector<HTMLElement>(".end button");
       assert.ok(edge, "a multi-line note has a fold button in the end");
-      assert.equal(root.querySelector(".opened"), null, "the rest is folded until clicked");
+      assertNone(root.querySelector(".opened"), "the rest is folded until clicked");
 
       await clickControl(edge);
       const rest = root.querySelector(".opened");

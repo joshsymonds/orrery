@@ -121,7 +121,7 @@ func optionSecond(name, value string) (int64, error) {
 	return seconds, nil
 }
 
-// sessionEndWrites removes all ten per-pane options of an unbound pane.
+// sessionEndWrites removes all eleven per-pane options of an unbound pane.
 func sessionEndWrites() []tmuxctl.OptionWrite {
 	names := []string{
 		protocol.OptionCommand,
@@ -130,6 +130,7 @@ func sessionEndWrites() []tmuxctl.OptionWrite {
 		protocol.OptionSeen,
 		protocol.OptionQuestion,
 		protocol.OptionSummary,
+		protocol.OptionConversationSummary,
 		protocol.OptionLabel,
 		protocol.OptionTool,
 		protocol.OptionTurnStart,

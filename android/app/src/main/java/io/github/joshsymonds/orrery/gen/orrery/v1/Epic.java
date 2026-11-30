@@ -1236,6 +1236,44 @@ public  final class Epic extends
 
   }
 
+  public static final int CREATED_FIELD_NUMBER = 25;
+  private long created_;
+  /**
+   * <pre>
+   * When the epic was created, in unix seconds.
+   * </pre>
+   *
+   * <code>int64 created = 25 [json_name = "created"];</code>
+   * @return The created.
+   */
+  @java.lang.Override
+  public long getCreated() {
+    return created_;
+  }
+  /**
+   * <pre>
+   * When the epic was created, in unix seconds.
+   * </pre>
+   *
+   * <code>int64 created = 25 [json_name = "created"];</code>
+   * @param value The created to set.
+   */
+  private void setCreated(long value) {
+    
+    created_ = value;
+  }
+  /**
+   * <pre>
+   * When the epic was created, in unix seconds.
+   * </pre>
+   *
+   * <code>int64 created = 25 [json_name = "created"];</code>
+   */
+  private void clearCreated() {
+
+    created_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Epic parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -2594,6 +2632,46 @@ public  final class Epic extends
       return this;
     }
 
+    /**
+     * <pre>
+     * When the epic was created, in unix seconds.
+     * </pre>
+     *
+     * <code>int64 created = 25 [json_name = "created"];</code>
+     * @return The created.
+     */
+    @java.lang.Override
+    public long getCreated() {
+      return instance.getCreated();
+    }
+    /**
+     * <pre>
+     * When the epic was created, in unix seconds.
+     * </pre>
+     *
+     * <code>int64 created = 25 [json_name = "created"];</code>
+     * @param value The created to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCreated(long value) {
+      copyOnWrite();
+      instance.setCreated(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When the epic was created, in unix seconds.
+     * </pre>
+     *
+     * <code>int64 created = 25 [json_name = "created"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCreated() {
+      copyOnWrite();
+      instance.clearCreated();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Epic)
   }
   @java.lang.Override
@@ -2632,12 +2710,13 @@ public  final class Epic extends
             "openQuestions_",
             "steererHeard_",
             "host_",
+            "created_",
           };
           java.lang.String info =
-              "\u0000\u0015\u0000\u0000\u0001\u0018\u0015\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0016\u0000\u0000\u0001\u0019\u0016\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0007\u0007\u001b\b\u0004\n\u0208\r\u0002" +
               "\u000e\u0002\u000f\u0007\u0010\u0002\u0011\u0208\u0012\u0208\u0013\u0007\u0014\u0208" +
-              "\u0015\u0208\u0016\u0004\u0017\u0007\u0018\u0208";
+              "\u0015\u0208\u0016\u0004\u0017\u0007\u0018\u0208\u0019\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -96,7 +96,7 @@ const linesItems: ItemInit[] = [
 // pane is a terminal pane of halyard, with the Claude session the conversation streams from.
 function convoPane(id: string, session: string, cwd: string, summary: string, state: string, changed: bigint, seen = changed): Pane {
   return create(PaneSchema, {
-    id, host: "halyard", session, pane: Number(id.slice(1)), cwd, command: "claude", state, summary, label: "",
+    id, host: "halyard", session, pane: Number(id.slice(1)), cwd, command: "claude", state, summary, label: summary,
     changed, seen, question: "", context: "", activity: changed, tool: "",
     claudeSession: `5e0e0000-0000-4000-8000-${id.slice(1).padStart(12, "0")}`, questionHash: "",
     newestReply: changed, lastTurnEnd: changed, orreryId: "",

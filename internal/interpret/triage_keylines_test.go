@@ -61,23 +61,23 @@ func longGateWorld(t *testing.T) (*integrateWorld, string, string) {
 }
 
 // TestTriagePromptHoldsTheKeyLinesTheTailsCutOff: a gate whose tails lost its load line and its failing test to a long
-// output still gives its triage both: the prompt lists the load line where the gate ran with the load against the CPU
-// count read from it, names the failing test, and shows the key lines in their own section. The return check passes
-// a quote of the load line, and refuses a paraphrase.
+// output still gives its triage both: the prompt lists the load line among the first lines where the gate ran, names
+// the failing test among the failure lines, and shows the key lines in their own section. The return check passes a
+// quote of the load line, and refuses a paraphrase.
 func TestTriagePromptHoldsTheKeyLinesTheTailsCutOff(t *testing.T) {
 	t.Parallel()
 	w, candidate, _ := longGateWorld(t)
 	start := w.triageAt(candidate)
 	for _, want := range []string{
-		"- " + loadLine + "\n",
-		"It ran on the epic's host itself, not on a gate box. As it started, the load average there was 139.20, " +
-			"121.48 and 131.33 over 1, 5 and 15 minutes, on 32 CPUs: 4.35 times the CPU count over the last minute.",
-		"Failing tests:\n- " + longFailingTest + "\n",
+		"Failure lines:\n- " + longFailingTest + "\n",
 		"- slow_test.go:40 (the change does not touch it)\n",
 	} {
 		if !strings.Contains(start.Prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, start.Prompt)
 		}
+	}
+	if where := whereSection(t, start.Prompt); !strings.Contains(where, "\n- "+loadLine+"\n") {
+		t.Errorf("Where it ran lacks the load line:\n%s", where)
 	}
 	_, section, found := strings.Cut(start.Prompt, "## Key lines\n")
 	section, _, _ = strings.Cut(section, "\n## ")

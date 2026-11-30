@@ -51,7 +51,7 @@ type startEvidence struct {
 }
 
 func (f *startEvidence) RunTask(
-	_ context.Context, _, _ string, _ int64, _, _ string,
+	_ context.Context, _, _ string, _ int64, _, _ string, _ bool,
 ) (store.EvidenceRun, error) {
 	return store.EvidenceRun{}, errors.New("start tests run no evidence")
 }
@@ -116,8 +116,17 @@ func startTask(base string) store.EpicTask {
 
 // startRunner returns a Runner that starts steps on steps, reads red logs from evidence, and reads setup's roles.
 func startRunner(setup startSetup, steps *startSteps, evidence *startEvidence) *Runner {
-	return New(Config{Steps: steps, Evidence: evidence, Getenv: setup.getenv, StateDir: setup.stateDir})
+	return New(Config{
+		Store: startStore{}, Steps: steps, Evidence: evidence, Getenv: setup.getenv, StateDir: setup.stateDir,
+	})
 }
+
+// startStore is the store a start test's Runner reads: its review steps ran no test runs. Any other read is the nil
+// Store's, which no start these tests make reads.
+type startStore struct{ Store }
+
+// StepNodeChecks returns no checks.
+func (startStore) StepNodeChecks(context.Context, string) ([]store.NodeCheck, error) { return nil, nil }
 
 // onlyStart returns the one start steps recorded, and fails the test when it recorded any other count.
 func onlyStart(t *testing.T, steps *startSteps) enginehost.StepStart {
@@ -169,6 +178,9 @@ func TestStartImplementerCarriesDerivedIDRoleAgentFilesAndGate(t *testing.T) {
 	}
 	if start.DoneValue != "done" {
 		t.Errorf("start DoneValue = %q, want done", start.DoneValue)
+	}
+	if !start.Unjudged {
+		t.Error("start Unjudged = false, want an unjudged step, since green and the review gates judge its work")
 	}
 	if start.Epic != setup.epic.ID || start.Task != "T3" {
 		t.Errorf("start Epic, Task = %s, %s, want %s, T3", start.Epic, start.Task, setup.epic.ID)
@@ -576,7 +588,7 @@ func TestStartVerifierCarriesAgentSchemaCheckAndFinding(t *testing.T) {
 		t.Error("verifier start Schema is not VerifierSchema")
 	}
 	finding := task.Reviews[0].Findings[1]
-	if want := VerifierPrompt(setup.epic, task, setup.base, revision, finding); start.Prompt != want {
+	if want := VerifierPrompt(setup.epic, task, setup.base, revision, finding, nil); start.Prompt != want {
 		t.Errorf("verifier start Prompt = %q, want the prompt of finding F2", start.Prompt)
 	}
 	if start.DoneValue != "done" {

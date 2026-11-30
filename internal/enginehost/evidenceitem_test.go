@@ -24,7 +24,7 @@ func TestEvidenceRunItemRunsOnceUnderID(t *testing.T) {
 	steps := &evidenceRunSteps{judges: []evidenceRunJudge{evidenceRunHolds()}}
 	ev := evidenceRunNew(t, st, steps)
 
-	started, err := ev.RunItem(t.Context(), evidenceItemRunID, evidenceRunEpic, "R1", head, evidence.PhaseGreen)
+	started, err := ev.RunItem(t.Context(), evidenceItemRunID, evidenceRunEpic, "R1", head, evidence.PhaseGreen, false)
 	if err != nil {
 		t.Fatalf("RunItem: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestEvidenceRunItemRunsOnceUnderID(t *testing.T) {
 		t.Fatalf("run spec = %+v, want the Requirement's item %+v", got.Spec, requirement)
 	}
 
-	again, err := ev.RunItem(t.Context(), evidenceItemRunID, evidenceRunEpic, "R1", head, evidence.PhaseGreen)
+	again, err := ev.RunItem(t.Context(), evidenceItemRunID, evidenceRunEpic, "R1", head, evidence.PhaseGreen, false)
 	if err != nil {
 		t.Fatalf("second RunItem: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestEvidenceRunItemRefusesABadRequest(t *testing.T) {
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := ev.RunItem(t.Context(), tc.id, evidenceRunEpic, tc.item, head, tc.phase)
+			_, err := ev.RunItem(t.Context(), tc.id, evidenceRunEpic, tc.item, head, tc.phase, false)
 			if !errors.Is(err, ErrEvidenceRefused) {
 				t.Fatalf("RunItem = %v, want an error matching ErrEvidenceRefused", err)
 			}
@@ -94,5 +94,63 @@ func TestEvidenceRunItemRefusesABadRequest(t *testing.T) {
 				t.Fatalf("%d judge steps started, want none", n)
 			}
 		})
+	}
+}
+
+// TestEvidenceItemKeepsWhetherARetryStartedIt runs an item as a retry of its node starts it. The stored run is marked
+// retried, which keeps an earlier verdict from being reused for it.
+func TestEvidenceItemKeepsWhetherARetryStartedIt(t *testing.T) {
+	t.Parallel()
+	repo, head := evidenceRunRepo(t, "exit 0\n")
+	st := epicTestStore(t)
+	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+	ev := evidenceRunNew(t, st, &evidenceRunSteps{})
+
+	started, err := ev.RunItem(t.Context(), evidenceItemRunID, evidenceRunEpic, "R1", head, evidence.PhaseGreen, true)
+	if err != nil {
+		t.Fatalf("RunItem: %v", err)
+	}
+	stored, err := st.EvidenceRun(t.Context(), evidenceItemRunID)
+	if err != nil {
+		t.Fatalf("EvidenceRun: %v", err)
+	}
+	if !started.Retried || !stored.Retried {
+		t.Fatalf("run = retried %t, stored retried %t, want both", started.Retried, stored.Retried)
+	}
+}
+
+// TestEvidenceTaskAndAmendmentRunsKeepWhetherTheyAreRetried: a task's run started as a rerun of its unit is kept
+// retried, and one started as its first run is not, and an amendment's run is always kept retried, since an amendment
+// asks for the item to be judged again. A retried run goes to a judge rather than taking an earlier run's verdict.
+func TestEvidenceTaskAndAmendmentRunsKeepWhetherTheyAreRetried(t *testing.T) {
+	t.Parallel()
+	repo, head := evidenceRunRepo(t, "exit 0\n")
+	st := epicTestStore(t)
+	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+	ev := evidenceRunNew(t, st, &evidenceRunSteps{})
+	const (
+		firstID   = "6123456789abcdef0123456789abcdef"
+		rerunID   = "7123456789abcdef0123456789abcdef"
+		amendedID = "8123456789abcdef0123456789abcdef"
+	)
+	if _, err := ev.RunTask(t.Context(), firstID, evidenceRunEpic, 1, head, evidence.PhaseGreen, false); err != nil {
+		t.Fatalf("RunTask first: %v", err)
+	}
+	if _, err := ev.RunTask(t.Context(), rerunID, evidenceRunEpic, 1, head, evidence.PhaseGreen, true); err != nil {
+		t.Fatalf("RunTask rerun: %v", err)
+	}
+	if _, err := ev.RunAmendment(
+		t.Context(), amendedID, evidenceRunEpic, "R1", evidenceRunItem(), head, evidence.PhaseGreen,
+	); err != nil {
+		t.Fatalf("RunAmendment: %v", err)
+	}
+	for id, want := range map[string]bool{firstID: false, rerunID: true, amendedID: true} {
+		stored, err := st.EvidenceRun(t.Context(), id)
+		if err != nil {
+			t.Fatalf("EvidenceRun %s: %v", id, err)
+		}
+		if stored.Retried != want {
+			t.Errorf("run %s retried = %t, want %t", id, stored.Retried, want)
+		}
 	}
 }

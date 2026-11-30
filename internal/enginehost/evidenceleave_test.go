@@ -120,14 +120,13 @@ func leaveAwaitRunning(t *testing.T, st *store.Store, step string) {
 }
 
 // leaveWantOpenAt fails the test unless the briefs the store held open when the n-th gatherer started are the one brief,
-// waiting, held by no gatherer, and left by the given number of gatherers.
-func leaveWantOpenAt(t *testing.T, steps *briefOpenSteps, n, gatherers int) {
+// waiting and held by no gatherer.
+func leaveWantOpenAt(t *testing.T, steps *briefOpenSteps, n int) {
 	t.Helper()
 	open := steps.openAt(n)
 	if len(open) != 1 || open[0].ID != briefOpenRunID || open[0].State != store.RunWaiting ||
-		open[0].Gatherer != "" || open[0].Gatherers != gatherers {
-		t.Fatalf("briefs open at gatherer %d's start = %+v, want the brief waiting with no gatherer, left by %d",
-			n, open, gatherers)
+		open[0].Gatherer != "" {
+		t.Fatalf("briefs open at gatherer %d's start = %+v, want the brief waiting with no gatherer", n, open)
 	}
 }
 
@@ -180,7 +179,7 @@ func TestBriefLeftByJudgement(t *testing.T) {
 	failed := make([]store.Capture, 0, gatherers)
 	for n := 1; n <= gatherers; n++ {
 		step := briefOpenAwaitStart(t, r.steps, n).ID
-		leaveWantOpenAt(t, r.steps, n, n-1)
+		leaveWantOpenAt(t, r.steps, n)
 		leaveAwaitRunning(t, r.st, step)
 		stored := r.awaitDelivered(t, r.startCapture(t, step).ID)
 		if !strings.HasPrefix(stored.NotCaptured, "could not start: ") {
@@ -198,7 +197,7 @@ func TestBriefLeftByJudgement(t *testing.T) {
 		t.Fatalf("first gatherer's block lists history, want none for each list:\n%s", first)
 	}
 	sixth := briefOpenAwaitStart(t, r.steps, gatherers+1).ID
-	leaveWantOpenAt(t, r.steps, gatherers+1, gatherers)
+	leaveWantOpenAt(t, r.steps, gatherers+1)
 	prompt := r.steps.startedSteps()[gatherers].Prompt
 	history := make([]string, 0, 1+len(steps))
 	history = append(history, "  earlier gatherers that held it, oldest first:")
@@ -351,8 +350,8 @@ func TestBriefLeftByJudgementJoinedCaptureIsProgress(t *testing.T) {
 
 	open := r.steps.openAt(2)
 	second, found := leaveFind(open, leaveSecondBrief)
-	if !found || second.State != store.RunWaiting || second.Gatherers != 1 || second.NotCaptured != "" {
-		t.Fatalf("brief %s at the second start = %+v (found %t), want it waiting, left by one gatherer, not ended",
+	if !found || second.State != store.RunWaiting || second.NotCaptured != "" {
+		t.Fatalf("brief %s at the second start = %+v (found %t), want it waiting, not ended",
 			leaveSecondBrief, second, found)
 	}
 	joined, found := leaveFind(open, briefOpenRunID)

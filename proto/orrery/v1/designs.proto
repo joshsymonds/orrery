@@ -185,6 +185,9 @@ message DesignDecision {
 
   // When the decision was made, in unix seconds.
   int64 time = 5;
+
+  // The contract a keep, strike or accept was made on. Empty for other kinds.
+  string contract = 6;
 }
 
 // DesignStep is a research, reproduction or steelman step a design's stage started, with its report once it returns.
@@ -335,6 +338,15 @@ message Design {
   repeated DesignContract contracts = 7;
 }
 
+// DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+message DesignStartAfter {
+  // The id of the contract the design's contract starts after.
+  string after = 1;
+
+  // Why the contract starts after it. Empty when none is given.
+  string reason = 2;
+}
+
 // DesignContract is a contract as its design holds it: its place in the start order and the contracts it starts after.
 message DesignContract {
   // The contract's id.
@@ -360,6 +372,10 @@ message DesignContract {
 
   // The phase of that epic, or empty when none has been made.
   string epic_phase = 8;
+
+  // The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+  // none.
+  repeated DesignStartAfter starts_after = 9;
 }
 
 // DesignsAnswerRequest asks for the owner's answer to a question of a design's stage to be stored.

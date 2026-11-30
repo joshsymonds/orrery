@@ -286,6 +286,10 @@ func (p *pausedAutoResume) AutoResume(ctx context.Context, id string, resets tim
 	return p.steps.AutoResume(ctx, id, resets)
 }
 
+func (p *pausedAutoResume) ProbeResume(ctx context.Context, id string, since time.Time) error {
+	return p.steps.ProbeResume(ctx, id, since)
+}
+
 // A Steps.Start under way has not finished, though no loop runs yet: a start with a fresh id is in no map until its
 // loop is, so only the call itself shows the work coming. The test pauses the start after its rows are stored and
 // before its loop starts.

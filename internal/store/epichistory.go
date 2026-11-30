@@ -46,5 +46,8 @@ func (s *Store) EpicHistory(ctx context.Context, id string) (EpicHistory, error)
 
 // tellOf returns the tell a stored row holds, told or not.
 func tellOf(tell sqlcgen.EpicTell) EpicTell {
-	return EpicTell{Seq: tell.Seq, Text: tell.Text, At: time.Unix(tell.At, 0), Told: tell.Told != 0}
+	return EpicTell{
+		Seq: tell.Seq, Text: tell.Text, At: time.Unix(tell.At, 0), Told: tell.Told != 0,
+		Audience: TellAudience(tell.Audience),
+	}
 }

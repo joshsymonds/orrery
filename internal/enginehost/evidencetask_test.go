@@ -22,7 +22,7 @@ func TestEvidenceRunTaskRunsOnceUnderID(t *testing.T) {
 	steps := &evidenceRunSteps{judges: []evidenceRunJudge{evidenceRunHolds()}}
 	ev := evidenceRunNew(t, st, steps)
 
-	started, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen)
+	started, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen, false)
 	if err != nil {
 		t.Fatalf("RunTask: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestEvidenceRunTaskRunsOnceUnderID(t *testing.T) {
 			got.Item, got.ID, got.Verdict, got.Passed)
 	}
 
-	again, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen)
+	again, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen, false)
 	if err != nil {
 		t.Fatalf("second RunTask: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestEvidenceRunTaskRefusesABadRequest(t *testing.T) {
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := ev.RunTask(t.Context(), tc.id, evidenceRunEpic, tc.task, head, tc.phase)
+			_, err := ev.RunTask(t.Context(), tc.id, evidenceRunEpic, tc.task, head, tc.phase, false)
 			if !errors.Is(err, ErrEvidenceRefused) {
 				t.Fatalf("RunTask = %v, want an error matching ErrEvidenceRefused", err)
 			}
@@ -100,7 +100,7 @@ func TestEvidenceRunTaskRefusesAZeroItem(t *testing.T) {
 	steps := &evidenceRunSteps{}
 	ev := evidenceRunNew(t, st, steps)
 
-	_, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen)
+	_, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen, false)
 	if !errors.Is(err, ErrEvidenceRefused) || !strings.Contains(err.Error(), "T1") {
 		t.Fatalf("RunTask = %v, want an error matching ErrEvidenceRefused that names T1", err)
 	}

@@ -107,28 +107,19 @@ func checkAmendKeeps(ret Return, requirements []store.EpicRequirement) []string 
 const phaseCorrecting = "correcting"
 
 // checkClosureTasks returns the refusals of the tasks of ret whose evidence is of kind closure, for an epic in phase. A
-// closure task is planned only in a correction round, so each such task gets one line outside phaseCorrecting. It names
-// only test files, so each file it names that is not a test file gets one line, named by its index in files.
+// closure task is planned only in a correction round, so each such task gets one line outside phaseCorrecting. Which
+// files it names is the planner's call: the role text says a closure task names only test files, and its reviewers
+// read the change itself.
 func checkClosureTasks(ret Return, phase string) []string {
 	var refusals []string
 	for i, task := range ret.Tasks {
-		if task.Evidence.Kind != evidence.KindClosure {
+		if task.Evidence.Kind != evidence.KindClosure || phase == phaseCorrecting {
 			continue
 		}
-		if phase != phaseCorrecting {
-			refusals = append(refusals, fmt.Sprintf(
-				`tasks[%d] "%s" evidence.kind: closure is only for a task planned in a correction round; `+
-					`this epic is in phase %s`,
-				i, task.Title, phase))
-		}
-		for j, file := range task.Files {
-			if !evidence.TestFile(file) {
-				refusals = append(refusals, fmt.Sprintf(
-					`tasks[%d] "%s" files[%d]: not a test file; a closure-kind task names only test files `+
-						`(Go _test.go, web .test.ts or .test.tsx, Kotlin under android/app/src/test/)`,
-					i, task.Title, j))
-			}
-		}
+		refusals = append(refusals, fmt.Sprintf(
+			`tasks[%d] "%s" evidence.kind: closure is only for a task planned in a correction round; `+
+				`this epic is in phase %s`,
+			i, task.Title, phase))
 	}
 	return refusals
 }
@@ -176,74 +167,6 @@ func checkPark(ret Return, park string) []string {
 	return []string{
 		"actions: the epic is parked (" + park + "); return an action for the park or a catastrophe question",
 	}
-}
-
-// The refusals of a return's call on a park at the bound of its chain (checkCall).
-const (
-	refusalNoCall = "actions: the park is at the bound of its chain and waits on your call; return park_recurs as " +
-		"the only action, or park_new first and then the actions that answer the park"
-	refusalRecursAlone = "actions: park_recurs sends the park to the owner, so it is the only action of the return"
-	refusalNewAlone    = "actions: park_new answers nothing on its own; return the actions that answer the park after it"
-	reasonSecondCall   = "a second call on the park; return one of park_recurs and park_new"
-	reasonCallFirst    = "the call comes first, before the actions that answer the park"
-	reasonNoBound      = "the epic holds no park at the bound of its chain; only such a park is called"
-)
-
-// checkCall returns the refusals of ret's call on the park the epic holds, by bound, whether that park is at the bound
-// of its chain and waits on the planner's call. Off the bound, each park_recurs and park_new is refused. At the bound, a
-// return with no action and a question passes, since the owner answers the question. Any other return makes exactly one
-// call: park_recurs as its only action, or park_new as its first action with at least one action after it that answers
-// the park. A return at the bound with neither an action nor a question is refused here for making no call, in place of
-// checkPark's refusal.
-func checkCall(ret Return, bound bool) []string {
-	calls := callPositions(ret.Actions)
-	if !bound {
-		return callRefusals(ret.Actions, calls, reasonNoBound)
-	}
-	switch {
-	case len(ret.Actions) == 0 && len(ret.Questions) > 0:
-		return nil
-	case len(calls) == 0:
-		return []string{refusalNoCall}
-	case len(calls) > 1:
-		return callRefusals(ret.Actions, calls[1:], reasonSecondCall)
-	}
-	first := calls[0]
-	switch {
-	case ret.Actions[first].Kind == store.ActionParkRecurs && len(ret.Actions) > 1:
-		return []string{refusalRecursAlone}
-	case ret.Actions[first].Kind == store.ActionParkRecurs:
-		return nil
-	case first != 0:
-		return callRefusals(ret.Actions, calls, reasonCallFirst)
-	case len(ret.Actions) == 1:
-		return []string{refusalNewAlone}
-	}
-	return nil
-}
-
-// callPositions returns the positions in actions of each park_recurs and park_new, in order.
-func callPositions(actions []EngineAction) []int {
-	var calls []int
-	for i, action := range actions {
-		if store.ActionParkRecurs == action.Kind || store.ActionParkNew == action.Kind {
-			calls = append(calls, i)
-		}
-	}
-	return calls
-}
-
-// callRefusals returns one refusal for the action at each of positions in actions, named as checkAction names its lines,
-// with reason, or nil when positions is empty.
-func callRefusals(actions []EngineAction, positions []int, reason string) []string {
-	if len(positions) == 0 {
-		return nil
-	}
-	refusals := make([]string, 0, len(positions))
-	for _, i := range positions {
-		refusals = append(refusals, fmt.Sprintf(`actions[%d] "%s": %s`, i, actions[i].Kind, reason))
-	}
-	return refusals
 }
 
 // checkUnresolvable returns the refusals of ret's unresolvable list. When the string it was read from was not a JSON array
@@ -378,71 +301,53 @@ func calledQuestionReason(
 	return ""
 }
 
-// checkSpentGaps returns one refusal for each rerun_review action of ret that names a reviewer whose gap, "reviewer:" and
-// the reviewer's name, has had store.GapTurnBound planner turns in turns, the planner turns each gap of the epic was
-// given before the checked turn. Such a gap goes to the owner, so the planner declares it in unresolvable instead. An
-// action that names no reviewer gets none; checkNeededFields refuses it.
-func checkSpentGaps(ret Return, turns []store.GapTurn) []string {
-	var refusals []string
-	for i, action := range ret.Actions {
-		if action.Kind != store.ActionRerunReview || action.Reviewer == "" {
-			continue
-		}
-		gap := "reviewer:" + action.Reviewer
-		given := 0
-		for _, turn := range turns {
-			if turn.Gap == gap {
-				given++
-			}
-		}
-		if given >= store.GapTurnBound {
-			refusals = append(refusals, fmt.Sprintf(
-				`actions[%d] "%s" %s: gap %s has had its %d planner turns; declare it in unresolvable instead`,
-				i, action.Kind, argReviewer, gap, store.GapTurnBound))
+// checkGapCall returns the refusal of a return that leaves the gaps the turn was given as they are. given holds the key
+// of each gap the turn's gap triggers give it (givenGaps). A return with a task, an action or a question passes, and so
+// does one whose unresolvable declares every given gap. Any other return would end the gap round with nothing done, and
+// the conclusion would give the same gaps the same round again, so its line names each undeclared gap and what the
+// planner may return for it.
+func checkGapCall(ret Return, given []string) []string {
+	if len(given) == 0 || len(ret.Tasks) > 0 || len(ret.Actions) > 0 || len(ret.Questions) > 0 {
+		return nil
+	}
+	declared := make(map[string]bool, len(ret.Unresolvable))
+	for _, entry := range ret.Unresolvable {
+		declared[entry.Gap] = true
+	}
+	var left []string
+	for _, key := range given {
+		if !declared[key] {
+			left = append(left, key)
 		}
 	}
-	return refusals
+	if len(left) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"unresolvable: this turn was given gap %s, and a return with no task, action or question leaves it as it "+
+			"is, so the conclusion gives it the same gap round again; plan a task, return rerun_review for a review "+
+			"gap whose cause is fixed, send_back or amend_evidence where the contract allows, ask a question, or "+
+			"declare each such gap in unresolvable", strings.Join(left, ", "))}
 }
 
 // gapTriggerPrefix is the prefix of the id of each trigger a gap round writes for a live gap.
 const gapTriggerPrefix = "gap:"
 
-// priorGapTurns returns the planner turns of turns that were given before the turn woken by triggers. A gap round
-// records each gap's turn when it starts, so the checked turn's own turn is already among turns. For each gap the checked
-// turn was given, its highest-Turn entry is left out, and every other entry is kept, in order. The checked turn was given
-// gap K when one of triggers has an id that starts gapTriggerPrefix and a cause whose first line starts "gap K: ". K is
-// the text between "gap " and the first ": " of that line. A key holds no ": ", so K is the whole key.
-func priorGapTurns(turns []store.GapTurn, triggers []store.EpicTrigger) []store.GapTurn {
-	given := make(map[string]bool, len(triggers))
+// givenGaps returns the key of each gap that triggers give the turn they woke, in trigger order, each once. A trigger
+// gives gap K when its id starts gapTriggerPrefix and its cause's first line starts "gap K: " (gapKeyOf).
+func givenGaps(triggers []store.EpicTrigger) []string {
+	var keys []string
 	for _, trigger := range triggers {
-		if key, ok := gapKeyOf(trigger); ok {
-			given[key] = true
+		if key, ok := gapKeyOf(trigger); ok && !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
 	}
-	left := make(map[int]bool, len(given))
-	for key := range given {
-		last, found := 0, false
-		var highest int64
-		for i, turn := range turns {
-			if turn.Gap == key && (!found || turn.Turn > highest) {
-				last, highest, found = i, turn.Turn, true
-			}
-		}
-		if found {
-			left[last] = true
-		}
-	}
-	prior := make([]store.GapTurn, 0, len(turns))
-	for i, turn := range turns {
-		if !left[i] {
-			prior = append(prior, turn)
-		}
-	}
-	return prior
+	return keys
 }
 
-// gapKeyOf returns the gap key that trigger is a gap trigger for, read from its cause's first line as priorGapTurns
-// describes, and whether trigger is a gap trigger with one.
+// gapKeyOf returns the gap key that trigger is a gap trigger for, read from its cause's first line, and whether trigger
+// is a gap trigger with one. K is the text between "gap " and the first ": " of that line; a key holds no ": ", so K is
+// the whole key.
 func gapKeyOf(trigger store.EpicTrigger) (string, bool) {
 	if !strings.HasPrefix(trigger.ID, gapTriggerPrefix) {
 		return "", false
@@ -501,9 +406,6 @@ func checkTask(
 	for _, line := range evidence.CheckTask(task.Evidence) {
 		refusals = append(refusals, prefix+" evidence."+line)
 	}
-	if testItemOfTestsOnly(task) {
-		refusals = append(refusals, prefix+" evidence.kind: "+reasonTestsOnly)
-	}
 	refusals = append(refusals, graph.dependsOnRefusals(i)...)
 	if strings.TrimSpace(task.Gate) != "" {
 		if err := gate(task.Gate); err != nil {
@@ -516,19 +418,6 @@ func checkTask(
 		}
 	}
 	return refusals
-}
-
-// reasonTestsOnly is why a test item is refused on a task whose files are all test files.
-const reasonTestsOnly = "test, but every file of the task is a test file. A test item's green first runs its tests at " +
-	"the base with the rest of the commit left out, and they must fail there; with no other file in the change " +
-	"that run is the commit itself, so it passes as green does and the task can never be met. Give a task that " +
-	"only adds, rewrites or fixes tests kind capture with no tests, and a conclusion its base output cannot show"
-
-// testItemOfTestsOnly reports whether task's evidence is a test item while every one of its files is a test file
-// (evidence.TestFile). Its reproduction overlays its tests on the base, so the change it would leave out is empty.
-func testItemOfTestsOnly(task Task) bool {
-	return task.Evidence.Kind == evidence.KindTest && len(task.Files) > 0 && !slices.ContainsFunc(task.Files,
-		func(file string) bool { return !evidence.TestFile(file) })
 }
 
 // testChangeRefusals returns one refusal per test_changes element of task that is not one of the task's files.
@@ -603,8 +492,7 @@ func actionKinds() []string {
 	return []string{
 		store.ActionRetryNode, store.ActionRetryEpic, store.ActionFailTask, store.ActionResumeRelease,
 		store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach, store.ActionSendBack,
-		store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit, store.ActionParkRecurs,
-		store.ActionParkNew,
+		store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit,
 	}
 }
 
@@ -633,8 +521,6 @@ func actionFields(kind string) ([]string, bool) {
 		return []string{argTask, argDeliverable}, true
 	case store.ActionSplit:
 		return []string{argTask, argTasks}, true
-	case store.ActionParkRecurs, store.ActionParkNew:
-		return nil, true
 	}
 	return nil, false
 }

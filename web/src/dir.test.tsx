@@ -105,10 +105,10 @@ test("InboxTree Dir: folded, the card draws no conversations and no ended line, 
       children: <p class="kid">kid</p>,
     },
     (container) => {
-      assert.equal(container.querySelector(".kid"), null, "a folded card draws its conversations");
-      assert.equal(container.querySelector(".ended-kid"), null, "a folded card draws its ended conversations");
-      assert.equal(container.querySelector(".dir-kids"), null, "a folded card draws its line of conversations");
-      assert.equal(container.querySelector(".fold-line"), null, "a folded card draws its ended line");
+      assertNone(container.querySelector(".kid"), "a folded card draws its conversations");
+      assertNone(container.querySelector(".ended-kid"), "a folded card draws its ended conversations");
+      assertNone(container.querySelector(".dir-kids"), "a folded card draws its line of conversations");
+      assertNone(container.querySelector(".fold-line"), "a folded card draws its ended line");
     },
   ));
 
@@ -127,7 +127,7 @@ test("InboxTree Dir: folded with waiting above zero, the head says how many wait
 
 test("InboxTree Dir: folded with nothing waiting, the head draws no waiting count", () =>
   withDir({ project: makeProject({ convos: [convo(first)] }), folded: true, waiting: 0 }, (container) => {
-    assert.equal(container.querySelector(".is-attention"), null, "a folded card with nothing waiting draws a waiting count");
+    assertNone(container.querySelector(".is-attention"), "a folded card with nothing waiting draws a waiting count");
     assert.equal(textOf(container, ".dir-head .end > span:not(.is-attention)"), "1");
   }));
 
@@ -188,7 +188,7 @@ test("InboxTree Dir: the ended line reports whether it is open, draws the ended 
     const line = container.querySelector<HTMLButtonElement>("button.fold-line");
     assert.ok(line !== null, "the card draws no ended line");
     assert.equal(line.getAttribute("aria-expanded"), "false");
-    assert.equal(container.querySelector(".ended-kid"), null, "a closed ended line draws its conversations");
+    assertNone(container.querySelector(".ended-kid"), "a closed ended line draws its conversations");
     line.click();
     assert.equal(presses, 1, "one press calls onEnded once");
   });
@@ -200,7 +200,7 @@ test("InboxTree Dir: the ended line reports whether it is open, draws the ended 
 
 test("InboxTree Dir: with nothing ended, the card draws no ended line", () =>
   withDir({ project: makeProject({ convos: [convo(first)] }) }, (container) => {
-    assert.equal(container.querySelector("button.fold-line"), null, "a card with nothing ended draws an ended line");
+    assertNone(container.querySelector("button.fold-line"), "a card with nothing ended draws an ended line");
   }));
 
 test("ProjectPage Dir: with onOpen, the head's name is one button that calls onOpen once with the project's key and does not fold", async () => {
@@ -265,7 +265,7 @@ test("ProjectPage Dir: the project button's title names the path, or the name wh
 
 test("ProjectPage Dir: without onOpen, the head draws no project button and reads as before", () =>
   withDir({ project: makeProject() }, (container) => {
-    assert.equal(container.querySelector("button.proj"), null, "a card without onOpen draws a project button");
+    assertNone(container.querySelector("button.proj"), "a card without onOpen draws a project button");
     assert.equal(textOf(container, ".dir-head .proj > .project-name"), "lighthouse");
     assert.equal(textOf(container, ".dir-head .proj > .path"), "~/code/lighthouse");
     assert.equal(container.querySelector(".dir-head .proj")?.getAttribute("title"), null);

@@ -307,10 +307,6 @@ func (s *epicService) CreateEpic(
 	if err = applyProjectRelease(ctx, host, contract); err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, ".orrery/project.toml: "+err.Error())
 	}
-	warnings, err := contractLintWarnings(ctx, host, contract)
-	if err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
-	}
 	merged, err := epicReviewers(ctx, host, contract, getenv)
 	if err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
@@ -350,7 +346,7 @@ func (s *epicService) CreateEpic(
 	if err != nil {
 		return nil, epicStoreError(err)
 	}
-	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message, Warnings: warnings}), nil
+	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message}), nil
 }
 
 // acceptedContract returns the body of the accepted version of the contract id, with its base set to base, the
@@ -1233,7 +1229,9 @@ func epicRowOf(
 		Created:     now,
 		Changed:     now,
 		Failures: epicMap(contract.GetFailures(), func(f *v1.EpicFailure) store.EpicFailure {
-			return store.EpicFailure{ID: f.GetId(), Text: f.GetText(), Rating: f.GetRating(), Response: f.GetResponse()}
+			return store.EpicFailure{
+				ID: f.GetId(), Text: f.GetText(), Rating: f.GetRating(), Verb: f.GetVerb(), Response: f.GetResponse(),
+			}
 		}),
 		Additions: epicMap(contract.GetAdditions(), func(a *v1.EpicAddition) store.EpicAddition {
 			return store.EpicAddition{Location: a.GetLocation(), What: a.GetWhat(), Why: a.GetWhy(), Cost: a.GetCost()}
@@ -1247,7 +1245,9 @@ func epicRowOf(
 		Gates:     epicMap(contract.GetGates(), epicGateOf),
 		DoneGates: contract.GetDoneGates(),
 		Premises: epicMap(contract.GetPremises(), func(p *v1.EpicPremise) store.EpicPremise {
-			return store.EpicPremise{ID: p.GetId(), Text: p.GetText(), IfWrong: p.GetIfWrong()}
+			return store.EpicPremise{
+				ID: p.GetId(), Text: p.GetText(), IfWrong: p.GetIfWrong(), Survives: optionalBool(p.Survives),
+			}
 		}),
 		Exclusions: contract.GetExclusions(),
 		Alternatives: epicMap(contract.GetAlternatives(), func(a *v1.EpicAlternative) store.EpicAlternative {
@@ -1509,8 +1509,8 @@ func planRows(flow store.EpicFlow, plan store.NodeRun) ([]int64, []int64) {
 }
 
 // evidenceRunIDs returns, for run's attempt, the id of the evidence run that decides each Requirement, in the contract's
-// order: the first run, or the rerun a store.EnvironmentExit started, as kinds.EvidenceRunID walks them. A Requirement
-// with no stored run at that attempt is left out.
+// order: the first run, or the rerun a loss at a restart or a store.EnvironmentExit started, as kinds.EvidenceRunID
+// walks them. A Requirement with no stored run at that attempt is left out.
 func evidenceRunIDs(flow store.EpicFlow, run store.NodeRun) []string {
 	var ids []string
 	for _, requirement := range flow.Epic.Requirements {
@@ -1555,7 +1555,7 @@ func contractMessage(row store.EpicRow) *v1.EpicContract {
 		Approved:   row.Approved,
 		Intent:     row.Intent,
 		Failures: epicMap(row.Failures, func(f store.EpicFailure) *v1.EpicFailure {
-			return &v1.EpicFailure{Id: f.ID, Text: f.Text, Rating: f.Rating, Response: f.Response}
+			return &v1.EpicFailure{Id: f.ID, Text: f.Text, Rating: f.Rating, Verb: f.Verb, Response: f.Response}
 		}),
 		Care: row.Care,
 		Additions: epicMap(row.Additions, func(a store.EpicAddition) *v1.EpicAddition {
@@ -1569,7 +1569,7 @@ func contractMessage(row store.EpicRow) *v1.EpicContract {
 		Gates:     epicMap(row.Gates, epicGateMessage),
 		DoneGates: row.DoneGates,
 		Premises: epicMap(row.Premises, func(p store.EpicPremise) *v1.EpicPremise {
-			return &v1.EpicPremise{Id: p.ID, Text: p.Text, IfWrong: p.IfWrong}
+			return &v1.EpicPremise{Id: p.ID, Text: p.Text, IfWrong: p.IfWrong, Survives: optionalBool(p.Survives)}
 		}),
 		Exclusions: row.Exclusions,
 		Approach:   row.Approach,
@@ -1903,4 +1903,13 @@ func epicMap[S, T any](items []S, convert func(S) T) []T {
 		out = append(out, convert(item))
 	}
 	return out
+}
+
+// optionalBool returns a copy of flag, nil when flag is unset, so a row and the message it came from share no pointer.
+func optionalBool(flag *bool) *bool {
+	if flag == nil {
+		return nil
+	}
+	value := *flag
+	return &value
 }

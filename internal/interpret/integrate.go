@@ -63,11 +63,11 @@ type batchLeftOut struct {
 // epic's batch base (batchBase), and holds, with the tasks act names, each task whose work a failed batch composed and
 // the batch base does not hold (strandedTasks), so that work is composed again or left out with its reason, never
 // lost. The tasks compose in the order composeOrder gives: a producer before its consumer, and otherwise in seq order.
-// A task that adds a migration whose version origin's main uses for another file is left out for its task integrator
-// to renumber (batchMigrationsOf, collidingTasks). It claims the batch with the candidate, the refs as they are now and
-// the result compose made, and claims every task of the batch: the tasks act names, and each stranded task, whose
-// claim on its failed batch the claim moves to this one, so a failed batch never holds a task that a later batch
-// composed.
+// A task that adds a migration whose version origin's main or the batch base uses for another file is left out for its
+// task integrator to renumber (batchMigrationsOf, collidingTasks). It claims the batch with the candidate, the refs as
+// they are now and the result compose made, and claims every task of the batch: the tasks act names, and each stranded
+// task, whose claim on its failed batch the claim moves to this one, so a failed batch never holds a task that a later
+// batch composed.
 func (r *Runner) prepareBatch(ctx context.Context, epic store.EpicRow, act Action) error {
 	host, err := r.hostOf(epic)
 	if err != nil {
@@ -428,19 +428,17 @@ func composedAny(result string) bool {
 	return json.Unmarshal([]byte(result), &batch) == nil && len(batch.Composed) > 0
 }
 
-// sendBacks returns the tasks result, the result an integrate run claimed its batch with, left out for a merge
-// conflict, each with the reason it was left out, so the batch's end sends each back to its implementer. A task left
-// out for any other reason is not sent back, and a result that is not a batch result sends none.
+// sendBacks returns every task result, the result an integrate run claimed its batch with, left out, each with the
+// reason it was left out, so the batch's end sends each back to its implementer: a merge conflict, a migration
+// collision, or a base the batch base does not build on alike. A result that is not a batch result sends none.
 func sendBacks(result string) []store.BatchSendBack {
 	var batch batchResult
 	if json.Unmarshal([]byte(result), &batch) != nil {
 		return nil
 	}
-	var sends []store.BatchSendBack
+	sends := make([]store.BatchSendBack, 0, len(batch.LeftOut))
 	for _, left := range batch.LeftOut {
-		if len(left.Conflicts) > 0 {
-			sends = append(sends, store.BatchSendBack{Seq: left.Task, Reason: left.Reason})
-		}
+		sends = append(sends, store.BatchSendBack{Seq: left.Task, Reason: left.Reason})
 	}
 	return sends
 }
@@ -453,12 +451,17 @@ const (
 	sendBackDiffMax = 448
 )
 
-// batchSendBacks returns the tasks act's run left out for a merge conflict, as sendBacks gives them, each with the reason
-// it is sent back for. A task whose task integrator rounds ended without composing it (kinds.TaskEnding) has that reason
-// extended by sendBackReason, with the candidate's change to its conflicted paths since the merge base of the candidate
-// and the task's revision. A task whose rounds did not end that way, such as one whose round's step never started, keeps
-// the reason compose gave it.
-func (r *Runner) batchSendBacks(ctx context.Context, epic store.EpicRow, act Action) ([]store.BatchSendBack, error) {
+// batchSendBacks returns the tasks act's run left out, as sendBacks gives them, each with the reason it is sent back
+// for. A task whose task integrator rounds ended without composing it (kinds.TaskEnding) has that reason extended by
+// sendBackReason, with the candidate's change to its conflicted paths since the merge base of the candidate and the
+// task's revision. A task whose rounds did not end that way, such as one whose round's step never started, keeps the
+// reason compose gave it. A task whose rounds ended on a round that repeated an earlier one also wakes the planner,
+// with the rounds' history (kinds.RoundsStalled), since a rebuild that meets the same rounds would go round again. A
+// task left out with no conflict, for its base, is rebuilt on the stored base when onStored, which is when the next
+// batch composes on the stored base (store.BatchSendBack.OnStoredBase).
+func (r *Runner) batchSendBacks(
+	ctx context.Context, epic store.EpicRow, act Action, onStored bool,
+) ([]store.BatchSendBack, error) {
 	sends := sendBacks(act.Run.Result)
 	if len(sends) == 0 {
 		return nil, nil
@@ -478,6 +481,18 @@ func (r *Runner) batchSendBacks(ctx context.Context, epic store.EpicRow, act Act
 		return nil, err
 	}
 	for i, send := range sends {
+		sends[i].OnStoredBase = onStored && len(conflicts[send.Seq]) == 0
+		if cause := kinds.RoundsStalled(rows, act.Run, send.Seq); cause != "" {
+			sends[i].Trigger = &store.NodeTrigger{
+				ID: roundsTriggerPrefix + store.NodeRunID(
+					epic.ID,
+					act.Path,
+					act.Run.Attempt,
+					fmt.Sprintf("T%d", send.Seq),
+				),
+				Cause: cause,
+			}
+		}
 		ending := kinds.TaskEnding(rows, act.Run, send.Seq)
 		if ending == "" {
 			continue
@@ -496,6 +511,10 @@ func (r *Runner) batchSendBacks(ctx context.Context, epic store.EpicRow, act Act
 	}
 	return sends, nil
 }
+
+// roundsTriggerPrefix is the prefix of the id of the trigger that wakes the planner when a task's task integrator rounds
+// ended on no progress (batchSendBacks).
+const roundsTriggerPrefix = "rounds:"
 
 // conflictsOf returns, by task, the paths each task result left out for a merge conflict conflicted at. A result that is not
 // a batch result names none.
@@ -552,13 +571,8 @@ func sendBackReason(conflict, ending, base, change string) string {
 // does not merge with the stored base leaves the candidate as it is, and the next batch composes the run's tasks again
 // (strandedTasks). Any other run ends with the candidate as it is.
 func (r *Runner) endBatch(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
-	sends, sendErr := r.batchSendBacks(ctx, epic, act)
-	if sendErr != nil {
-		return sendErr
-	}
 	end := store.BatchEnd{
 		Path: act.Path, Attempt: act.Attempt, Outcome: act.Outcome, Output: act.Output, Over: epic.StoredBase,
-		SendBacks: sends,
 	}
 	if act.Outcome == outcomeFailed && composedAny(act.Run.Result) {
 		host, err := r.hostOf(epic)
@@ -573,10 +587,39 @@ func (r *Runner) endBatch(ctx context.Context, epic store.EpicRow, act Action, a
 			end.Candidate = joined
 		}
 	}
-	if err := r.store.EndBatch(ctx, epic.ID, end, act.Trigger, at); err != nil {
+	onStored, err := r.nextBaseIsStored(ctx, epic, end.Candidate)
+	if err != nil {
+		return err
+	}
+	if end.SendBacks, err = r.batchSendBacks(ctx, epic, act, onStored); err != nil {
+		return err
+	}
+	if err = r.store.EndBatch(ctx, epic.ID, end, act.Trigger, at); err != nil {
 		return fmt.Errorf("end batch %s: %w", act.Path, err)
 	}
 	return nil
+}
+
+// nextBaseIsStored reports whether the batch after a failed one that ends with candidate, the candidate its end sets or
+// "" when it sets none, composes on the stored base: the end sets no candidate, and the epic's candidate, which it
+// keeps, is none or does not join with the stored base (batchBase). A candidate the end sets builds on the stored base,
+// so the next batch composes on it. A passed batch's candidate builds on the stored base it moves to, or is cleared.
+func (r *Runner) nextBaseIsStored(ctx context.Context, epic store.EpicRow, candidate string) (bool, error) {
+	if candidate != "" {
+		return false, nil
+	}
+	if epic.Candidate == "" {
+		return true, nil
+	}
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return false, err
+	}
+	base, err := batchBase(ctx, host, epic)
+	if err != nil {
+		return false, err
+	}
+	return base == epic.StoredBase, nil
 }
 
 // capture starts the captures of the Requirements an integrate run's action names, at its candidate, in the green phase.
@@ -620,7 +663,7 @@ func (r *Runner) advance(ctx context.Context, epic store.EpicRow, act Action, at
 			return fmt.Errorf("advance epic %s to %s: %w", epic.ID, act.Run.Revision, err)
 		}
 	}
-	sends, err := r.batchSendBacks(ctx, epic, act)
+	sends, err := r.batchSendBacks(ctx, epic, act, false)
 	if err != nil {
 		return err
 	}

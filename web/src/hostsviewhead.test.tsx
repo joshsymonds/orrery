@@ -22,7 +22,8 @@ import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 // Each test's name carries the token HostsWebHostsView. A pane's or a headless session's head and band name its host as a
-// HostLabel and draw no meter, on the serving host and on another host.
+// HostLabel, and the band draws that host's meters (round 8, D7): the serving host's stats, another host's load and memory
+// from its entry while it answers, and none while it does not.
 
 // now is the clock App reads its times against, in unix seconds, and wideWidth is a window the layout draws wide.
 const now = 1000;
@@ -32,8 +33,8 @@ const wideWidth = 1024;
 const serving = "halyard";
 const other = "brine";
 
-// status is the serving host's status: its own stats, which the head no longer draws, and the hosts Host.Status lists in
-// order: halyard, brine, which does not answer, and sextant, whose load is past 100%.
+// status is the serving host's status: its own stats, which the head's band draws for a row on it, and the hosts Host.Status
+// lists in order: halyard, brine, which does not answer, and sextant, whose load is past 100%.
 const status: HostStatusResponse = create(HostStatusResponseSchema, {
   host: serving,
   stats: [
@@ -130,32 +131,53 @@ function hostNamesIn(root: ParentNode): string[] {
   return [...root.querySelectorAll(".host-label")].map((label) => label.querySelector(".name")?.textContent ?? "");
 }
 
-// assertHostOnlyHead checks the reader's head for a row on host: its band names host as its one HostLabel, and the head
-// draws no meter and no line about meters.
-function assertHostOnlyHead(container: HTMLElement, host: string, what: string): void {
+// metersFor is each host's meters as the band draws them, by name and value: the serving host's stats, sextant's load and
+// memory from its entry, and none for brine, which does not answer.
+const metersFor: Readonly<Record<string, readonly [string, string][]>> = {
+  [serving]: [
+    ["cpu", "12%"],
+    ["ram", "44%"],
+  ],
+  [other]: [],
+  sextant: [
+    ["load", "172%"],
+    ["memory", "62%"],
+  ],
+};
+
+// assertHeadMeters checks the reader's head for a row on host: its band names host as its one HostLabel and draws that
+// host's meters, and the head draws no line about meters.
+function assertHeadMeters(container: HTMLElement, host: string, what: string): void {
   const head = container.querySelector<HTMLElement>('section[aria-label="reader"] .convo-head');
   assert.ok(head !== null, `${what} draws its head`);
   const band = head.querySelector<HTMLElement>(".machine-band");
   assert.ok(band !== null, `${what} draws its machine band`);
   assert.deepEqual(hostNamesIn(band), [host], `${what}: its band names its host as a HostLabel`);
-  assert.equal(head.querySelectorAll(".meter").length, 0, `${what}: its head draws no meter`);
+  assert.deepEqual(
+    [...band.querySelectorAll(".meter")].map((meter) => [
+      meter.querySelector(".name")?.textContent ?? "",
+      meter.querySelector(".value")?.textContent ?? "",
+    ]),
+    metersFor[host],
+    `${what}: its band draws its host's meters`,
+  );
   assertNone(head.querySelector(".other"), `${what}: its head draws no line about meters`);
 }
 
-test("HostsWebHostsView head: a pane's head and band name its host as a HostLabel and draw no meter, on the serving host and on another", async (t) => {
+test("HostsWebHostsView head: a pane's head and band name its host as a HostLabel and draw that host's meters, on the serving host and on others", async (t) => {
   mockTimers(t, ["setTimeout", "setInterval"]);
-  for (const host of [serving, other]) {
+  for (const host of [serving, other, "sextant"]) {
     await mounted(t, rowsFrom([paneOn("%1", host)], [], []), (container) => {
-      assertHostOnlyHead(container, host, `a pane on ${host}`);
+      assertHeadMeters(container, host, `a pane on ${host}`);
     });
   }
 });
 
-test("HostsWebHostsView head: a headless session's head and band name its host as a HostLabel and draw no meter, on the serving host and on another", async (t) => {
+test("HostsWebHostsView head: a headless session's head and band name its host as a HostLabel and draw that host's meters, on the serving host and on others", async (t) => {
   mockTimers(t, ["setTimeout", "setInterval"]);
-  for (const host of [serving, other]) {
+  for (const host of [serving, other, "sextant"]) {
     await mounted(t, rowsFrom([], [], [headlessOn("sess-1", host)]), (container) => {
-      assertHostOnlyHead(container, host, `a headless session on ${host}`);
+      assertHeadMeters(container, host, `a headless session on ${host}`);
     });
   }
 });

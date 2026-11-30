@@ -26,10 +26,11 @@ const (
 // DelegatedDecision is a decision the conversation made under a delegation. Kind is one of the Decision constants or a
 // row write's action, and Ref is the id of what the decision concerns: the question's Q<n>, the ledger item's id, the
 // approach's seq, the row, or the contract. Text is the decision's words, and Reason is the maker_reason it was made
-// with. At is unix seconds.
+// with. Contract is the contract a keep, a strike or an accept was made on, and empty for any other kind. At is unix
+// seconds.
 type DelegatedDecision struct {
-	Kind, Ref, Text, Reason string
-	At                      int64
+	Kind, Ref, Text, Reason, Contract string
+	At                                int64
 }
 
 // DelegationWithDecisions is a delegation of a design's decisions with the decisions the conversation made under it,
@@ -259,7 +260,7 @@ func contractDecisionsOf(ctx context.Context, queries *sqlcgen.Queries, contract
 			continue
 		}
 		decisions = append(decisions, DelegatedDecision{
-			Kind: row.Action, Ref: row.Row, Text: row.Words, Reason: row.MakerReason, At: row.At,
+			Kind: row.Action, Ref: row.Row, Text: row.Words, Reason: row.MakerReason, Contract: contract, At: row.At,
 		})
 	}
 	states, err := queries.ListContractStates(ctx, contract)
@@ -271,7 +272,8 @@ func contractDecisionsOf(ctx context.Context, queries *sqlcgen.Queries, contract
 			continue
 		}
 		decisions = append(decisions, DelegatedDecision{
-			Kind: DecisionAccept, Ref: contract, Text: row.Words, Reason: row.MakerReason, At: row.At,
+			Kind: DecisionAccept, Ref: contract, Text: row.Words, Reason: row.MakerReason,
+			Contract: contract, At: row.At,
 		})
 	}
 	return decisions, nil

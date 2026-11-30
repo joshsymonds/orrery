@@ -162,7 +162,7 @@ func TestTaskVersionJudgeStartsOnTheCurrentVersionsConclusion(t *testing.T) {
 	}
 	ev := evidenceRunNew(t, st, steps)
 	ev.now = func() time.Time { return time.Unix(1700000800, 0) }
-	started, err := ev.RunTask(ctx, taskVersionRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen)
+	started, err := ev.RunTask(ctx, taskVersionRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen, false)
 	if err != nil {
 		t.Fatalf("green RunTask: %v", err)
 	}

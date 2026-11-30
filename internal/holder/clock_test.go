@@ -68,16 +68,25 @@ func (c *fakeClock) fireDueLocked() {
 // waitArmed blocks until at least n unfired waiters are armed. It has no deadline of its own.
 func (c *fakeClock) waitArmed(tb testing.TB, n int) {
 	tb.Helper()
+	c.waitArmedOr(n, nil)
+}
 
+// waitArmedOr blocks until at least n unfired waiters are armed, and reports true, or until done closes first, and
+// reports false. A nil done never closes. It has no deadline of its own.
+func (c *fakeClock) waitArmedOr(n int, done <-chan struct{}) bool {
 	for {
 		c.mu.Lock()
 		count := len(c.waiters)
 		armed := c.armed
 		c.mu.Unlock()
 		if count >= n {
-			return
+			return true
 		}
-		<-armed
+		select {
+		case <-armed:
+		case <-done:
+			return false
+		}
 	}
 }
 

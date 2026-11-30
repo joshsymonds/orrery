@@ -14,14 +14,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// sessionHeadlineSchema is the structured output a headline call must return.
-const sessionHeadlineSchema = `{"type":"object","additionalProperties":false,"required":["headline"],"properties":{"headline":{"type":"string"}}}`
+// sessionHeadlineSchema is the structured output a headline call must return: a headline and a conversation summary.
+const sessionHeadlineSchema = `{"type":"object","additionalProperties":false,"required":["headline","summary"],"properties":{"headline":{"type":"string"},"summary":{"type":"string"}}}`
 
 // sessionHeadlineInstruction asks for the headline the call's input supports: the first prompt started the session, and
-// the recent turns, oldest first, show what it has done since.
+// the recent turns, oldest first, show what it has done since. Then it asks for the conversation summary.
 const sessionHeadlineInstruction = "Give a one-line headline of a few words saying what this session has been doing. " +
 	"The first prompt above started it, and the recent turns, oldest first, show what it has done since. " +
-	"Answer with the headline field only."
+	"Then give the summary: " + haikuprompt.ConversationSummaryInstruction + " " +
+	"Answer with the headline and summary fields only."
 
 // sessionHeadlineTurns is how many of a session's most recent turns a headline call reads.
 const sessionHeadlineTurns = 12
@@ -31,12 +32,12 @@ const sessionHeadlineTurns = 12
 const sessionHeadlineInterval = 5 * time.Minute
 
 // SessionHeadlineStore reads the headless sessions whose turns have ended since their last headline, reads one of them,
-// reads their recent turns, and stores a headline for one. *store.Store satisfies it.
+// reads their recent turns, and stores a headline and conversation summary for one. *store.Store satisfies it.
 type SessionHeadlineStore interface {
 	HeadlineDueSessions(ctx context.Context) ([]store.HeadlineDueSession, error)
 	HeadlineDueSession(ctx context.Context, id string) (store.HeadlineDueSession, bool, error)
 	RecentTurns(ctx context.Context, id string, items int) ([]store.RecentTurn, error)
-	SetSessionHeadline(ctx context.Context, id, headline string, at time.Time) error
+	SetSessionHeadline(ctx context.Context, id, headline, summary string, at time.Time) error
 }
 
 // SessionHeadlinesConfig configures SessionHeadlines. Store reads the due sessions and their turns and stores their
@@ -198,9 +199,9 @@ func (h *SessionHeadlines) stopDeadlines() {
 	clear(h.deadlines)
 }
 
-// headline reads the recent turns of row, calls Haiku for its headline and stores the headline when the reply has a
-// non-blank one. A failure is logged and holds the session off. The write ignores ctx's cancellation, so a stop that
-// lands after a reply still stores it.
+// headline reads the recent turns of row, calls Haiku for its headline and conversation summary, and stores both in one
+// write when the reply has a non-blank headline. A blank summary leaves the stored one. A failure is logged and holds the
+// session off. The write ignores ctx's cancellation, so a stop that lands after a reply still stores it.
 func (h *SessionHeadlines) headline(ctx context.Context, row store.HeadlineDueSession) {
 	turns, err := h.cfg.Store.RecentTurns(ctx, row.ID, sessionHeadlineTurns)
 	if err != nil {
@@ -208,19 +209,25 @@ func (h *SessionHeadlines) headline(ctx context.Context, row store.HeadlineDueSe
 		h.hold(row.ID)
 		return
 	}
-	raw, err := h.cfg.Haiku.Call(ctx, sessionHeadlineSchema, sessionHeadlineInput(row.FirstPrompt, turns))
+	raw, err := h.cfg.Haiku.Call(ctx, sessionHeadlineSchema, sessionHeadlineInput(row, turns))
 	if err != nil {
 		h.cfg.Logger.ErrorContext(ctx, "headline session", "session", row.ID, "error", err)
 		h.hold(row.ID)
 		return
 	}
-	headline, err := sessionHeadlineOf(raw)
+	headline, summary, err := sessionHeadlineOf(raw)
 	if err != nil {
 		h.cfg.Logger.ErrorContext(ctx, "invalid session headline", "session", row.ID, "error", err)
 		h.hold(row.ID)
 		return
 	}
-	if err = h.cfg.Store.SetSessionHeadline(context.WithoutCancel(ctx), row.ID, headline, h.cfg.Now()); err != nil {
+	if err = h.cfg.Store.SetSessionHeadline(
+		context.WithoutCancel(ctx),
+		row.ID,
+		headline,
+		summary,
+		h.cfg.Now(),
+	); err != nil {
 		h.cfg.Logger.ErrorContext(ctx, "store session headline", "session", row.ID, "error", err)
 		h.hold(row.ID)
 	}
@@ -233,15 +240,17 @@ func (h *SessionHeadlines) hold(id string) {
 	h.arm(id, sessionHeadlineInterval)
 }
 
-// sessionHeadlineInput is the call's input: the instruction, the session's first prompt, and its turns oldest first,
-// each on its own line as its role and text.
-func sessionHeadlineInput(firstPrompt string, turns []store.RecentTurn) string {
+// sessionHeadlineInput is the call's input: the instruction, the session's title, its previous conversation summary, its
+// first prompt, and its turns oldest first, each on its own line as its role and text.
+func sessionHeadlineInput(row store.HeadlineDueSession, turns []store.RecentTurn) string {
 	lines := make([]string, 0, len(turns))
 	for _, turn := range turns {
 		lines = append(lines, turn.Role+": "+turn.Text)
 	}
 	return haikuprompt.Input(sessionHeadlineInstruction,
-		haikuprompt.Part{Tag: "first_prompt", Text: firstPrompt},
+		haikuprompt.Part{Tag: "title", Text: row.Title},
+		haikuprompt.Part{Tag: "previous_summary", Text: row.ConversationSummary},
+		haikuprompt.Part{Tag: "first_prompt", Text: row.FirstPrompt},
 		haikuprompt.Part{Tag: "recent_turns", Text: strings.Join(lines, "\n")},
 	)
 }
@@ -249,18 +258,19 @@ func sessionHeadlineInput(firstPrompt string, turns []store.RecentTurn) string {
 // sessionHeadlineReply is the structured output a headline call decodes.
 type sessionHeadlineReply struct {
 	Headline string `json:"headline"`
+	Summary  string `json:"summary"`
 }
 
-// sessionHeadlineOf returns the trimmed headline raw holds. It is an error when raw is not an object with a headline,
-// or the headline is blank.
-func sessionHeadlineOf(raw json.RawMessage) (string, error) {
+// sessionHeadlineOf returns the trimmed headline and the trimmed summary raw holds. The summary may be blank. It is an
+// error when raw is not an object with a headline, or the headline is blank.
+func sessionHeadlineOf(raw json.RawMessage) (string, string, error) {
 	var reply sessionHeadlineReply
 	if err := json.Unmarshal(raw, &reply); err != nil {
-		return "", fmt.Errorf("decode headline: %w", err)
+		return "", "", fmt.Errorf("decode headline: %w", err)
 	}
 	headline := strings.TrimSpace(reply.Headline)
 	if headline == "" {
-		return "", errors.New("headline is blank")
+		return "", "", errors.New("headline is blank")
 	}
-	return headline, nil
+	return headline, strings.TrimSpace(reply.Summary), nil
 }

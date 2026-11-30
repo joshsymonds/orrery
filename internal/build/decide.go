@@ -10,10 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// endGoalUnmet is the end of an implementer step whose judge found the goal unmet on its second verdict. Its return is
-// kept, and the implementer's commit is read from it.
-const endGoalUnmet = "goal_unmet"
-
 // statusNeedsContext is the status of an implementer return that asks for the files it needs beyond its owned list.
 const statusNeedsContext = "needs_context"
 
@@ -35,9 +31,11 @@ type implementerReturn struct {
 
 // Decide returns the next action for an open task from its view. A stopped or parked build waits until the owner
 // releases it, a waiting build until the tasks it waits for are integrated (decideWait), and an asked build until its
-// question is answered (decideAsked). A task on ApproachRung waits for its change of approach before its first unit
+// question is answered (decideAsked). A parked build's release clears its no verdicts and the orchestrator decisions
+// carried out, since the planner's retry is new input for its unit. A task on ApproachRung waits for its change of approach before its first unit
 // (approachAwaited), and a task whose change of approach is checking moves to red before its implementer (approachDue).
-// Every other build is decided by its stage (decideStage).
+// A unit an infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build
+// is decided by its stage (decideStage).
 func Decide(view View) Action {
 	build := view.Task.Build
 	switch build.Held {
@@ -54,7 +52,8 @@ func Decide(view View) Action {
 		if view.Parked {
 			return Action{Kind: ActNone}
 		}
-		build.NoVerdict = 0
+		build.NoVerdicts = ""
+		build.Decided = ""
 		return releaseHold(build)
 	}
 	if approachAwaited(view) {
@@ -63,8 +62,11 @@ func Decide(view View) Action {
 	if approachDue(view) {
 		build.Stage = StageRed
 		build.Step = ""
-		build.NoVerdict = 0
+		build.NoVerdicts = ""
 		return Action{Kind: ActMove, Next: build}
+	}
+	if action, waiting := faultWaiting(view); waiting {
+		return action
 	}
 	return decideStage(view)
 }
@@ -93,19 +95,33 @@ func decideStage(view View) Action {
 	return Action{Kind: ActNone}
 }
 
-// DecideStartError returns the action for a unit whose start the engine refused with err. A red unit climbs the task,
-// a green unit spends its attempt as a capture that failed does, an orchestrate unit settles its request as it was
-// settled before the orchestrator (requestFallback), and any other unit climbs the task.
-func DecideStartError(view View, err error) Action {
-	switch view.Task.Build.Stage {
-	case StageRed:
-		return Action{Kind: ActFail, Reason: fmt.Sprintf("red not captured: %v", err)}
-	case StageGreen:
-		return spend(view, fmt.Sprintf("green not captured: %v", err))
-	case StageOrchestrate:
-		return withNote(requestFallback(view), fmt.Sprintf("orchestrate did not start: %v", err))
+// environmentRepeated returns the id of the first of Earlier, the runs of view's unit at its earlier reruns, that the unit's
+// run repeats, having exited store.EnvironmentExit the same way (store.EnvironmentRepeatedRun), and "" when none does.
+func (view View) environmentRepeated() string {
+	if view.Run == nil {
+		return ""
 	}
-	return Action{Kind: ActFail, Reason: fmt.Sprintf("%s did not start: %v", view.Task.Build.Stage, err)}
+	for _, earlier := range view.Earlier {
+		if store.EnvironmentRepeatedRun(*view.Run, earlier) {
+			return earlier.ID
+		}
+	}
+	return ""
+}
+
+// reproEnvironmentRepeated returns the id of the first of ReproEarlier, the reproductions of view's unit at its earlier reruns,
+// that the unit's reproduction repeats, having exited store.EnvironmentExit the same way (store.EnvironmentRepeated),
+// and "" when none does.
+func (view View) reproEnvironmentRepeated() string {
+	if view.Repro == nil {
+		return ""
+	}
+	for _, earlier := range view.ReproEarlier {
+		if store.EnvironmentRepeated(*view.Repro, earlier) {
+			return earlier.ID
+		}
+	}
+	return ""
 }
 
 // releaseHold returns the action that releases a held build: it runs its unit again, with no held state.
@@ -116,7 +132,8 @@ func releaseHold(build store.TaskBuild) Action {
 }
 
 // decideFresh returns the action for a task with no stage: it starts at red, once the epic is running and the branch
-// exists. A closure-kind task runs no red and no green, so it starts at implement, as attempt 1. Its base is the epic's
+// exists. A closure-kind task runs no red and no green, so it starts at implement, as attempt 1, or on the rung a
+// fail_task climbed it to before it started. Its base is the epic's
 // candidate when the epic has one (a red batch's fixes start from it), and otherwise the branch tip.
 func decideFresh(view View) Action {
 	if view.Paused || view.Parked || view.Branch == "" {
@@ -126,7 +143,7 @@ func decideFresh(view View) Action {
 	build.Stage = StageRed
 	if view.Task.Evidence.Kind == evidence.KindClosure {
 		build.Stage = StageImplement
-		build.Attempt = 1
+		build.Attempt = max(build.Attempt, 1)
 	}
 	build.Base = view.Branch
 	if view.Candidate != "" {
@@ -135,10 +152,12 @@ func decideFresh(view View) Action {
 	return Action{Kind: ActMove, Next: build}
 }
 
-// decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that
-// exited store.EnvironmentExit reruns or parks the unit as environmentRerun decides. Any other red run is judged for
-// its note (redOutcome): red is not a gate, so a run whose conclusion holds at the base, that was not captured, or
-// whose judge gave no verdict twice, passes into implement with its outcome recorded as a note.
+// decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that exited
+// store.EnvironmentExit reruns the unit, or hands it to the planner when it repeated an earlier run of the unit, as
+// environmentRerun decides. A run whose judge gave no verdict reruns the unit while it differs from every earlier no
+// verdict of the unit (noVerdictRerun, runNoVerdictKey). Any other red run is judged for its note (redOutcome): red is
+// not a gate, so a run whose conclusion holds at the base, that was not captured, that its judge found undetermined, or
+// whose judge gave no verdict as an earlier run's did, passes into implement with its outcome recorded as a note.
 func decideRed(view View) Action {
 	build := view.Task.Build
 	run := view.Run
@@ -154,17 +173,22 @@ func decideRed(view View) Action {
 	if run.Ended.IsZero() {
 		return Action{Kind: ActNone}
 	}
-	if run.NotCaptured == store.NotCapturedEnvironment {
-		return environmentRerun(view, StageRed+" capture")
+	if store.EnvironmentExited(run.Exit, run.TimedOut) {
+		return environmentRerun(view, StageRed+" capture", view.environmentRepeated(), "not captured: "+run.NotCaptured)
 	}
 	if run.NotCaptured != "" {
 		return redOutcome(view, run, "not captured: "+run.NotCaptured)
 	}
 	if run.Verdict == "" {
-		if action, again := silentRerun(view); again {
+		action, earlier, again := noVerdictRerun(view, run.ID, runNoVerdictKey(view, run))
+		if again {
 			return action
 		}
-		return redOutcome(view, run, "the judge gave no verdict twice: "+run.JudgeReason)
+		return redOutcome(view, run, runRepeated(earlier, run))
+	}
+	if run.Verdict == evidence.VerdictUndetermined {
+		return redOutcome(view, run,
+			"the judge could not tell whether the conclusion holds at the base: "+run.JudgeReason)
 	}
 	if !run.Passed {
 		return redOutcome(view, run, fmt.Sprintf("the conclusion holds at the base (exit %d)", run.Exit))
@@ -191,7 +215,7 @@ func redOutcome(view View, run *store.EvidenceRun, outcome string) Action {
 	build.Stage = StageImplement
 	build.Attempt = max(build.Attempt, 1)
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	build.RedRun = run.ID
 	if note == "" {
 		return Action{Kind: ActMove, Next: build}
@@ -200,32 +224,51 @@ func redOutcome(view View, run *store.EvidenceRun, outcome string) Action {
 }
 
 // settleVersion returns the action that applies the checking version and moves the build to implement, with its attempt,
-// its rerun and its refs kept, its verdict counted from zero and no step, and redRun as its red run.
+// its rerun and its refs kept, no no verdicts and no step, and redRun as its red run.
 func settleVersion(view View, version store.TaskVersion, redRun string) Action {
 	build := view.Task.Build
 	build.Stage = StageImplement
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	build.Step = ""
 	build.RedRun = redRun
 	settle := store.TaskVersionSettle{Version: version.Version, State: store.VersionApplied, RedRun: redRun}
 	return Action{Kind: ActSettleVersion, Next: build, Settle: &settle}
 }
 
-// silentSpend returns the action for an implementer step whose return gave no verdict for reason: its first no verdict
-// reruns the unit, and its second spends the attempt.
+// silentSpend returns the action for an implementer step whose return gave no verdict for reason. Its no verdict is not
+// counted: it is compared with each earlier no verdict of the implementer since the build moved onto it or onto new
+// input for it (noVerdictRerun), by a key of engine facts alone, the attempt and spec version, the step's end and status
+// and the HEAD of its worktree (implementerNoVerdictKey). A no verdict whose key is none of theirs reruns the unit, since
+// something changed: a new commit, another end or status, another rung or another spec. One whose key is one of theirs,
+// the same end and status at the same commit, spends the attempt, with that fact in its failure.
 func silentSpend(view View, reason string) Action {
-	if action, again := silentRerun(view); again {
+	action, earlier, again := noVerdictRerun(view, view.Step.ID, implementerNoVerdictKey(view))
+	if again {
 		return action
 	}
-	return spend(view, fmt.Sprintf("%s implement gave no verdict twice: %s", taskLabel(view.Task.Seq), reason))
+	return spend(view, fmt.Sprintf(
+		"%s implement gave no verdict, ending as %s did, with the same status and no change to its worktree's tree "+
+			"since, at tree %s: %s", taskLabel(view.Task.Seq), earlier, view.Tree, reason,
+	))
+}
+
+// implementerNoVerdictKey returns the key of the no verdict the implementer step of view gave: its end, and its status
+// and the tree its worktree's HEAD holds as what it judged (noVerdictKey), so a commit that changes no file is no change. The step's reason and kept return are the model's
+// wording, which differs on every try, so they are left out.
+func implementerNoVerdictKey(view View) string {
+	step := view.Step
+	return stepNoVerdictKey(view, StageImplement, struct {
+		Status string `json:"status"`
+		Tree   string `json:"tree"`
+	}{Status: step.Status, Tree: view.Tree}, step)
 }
 
 // decideImplement returns the action for the implement unit. Without a step, the refs are snapshotted and then the
 // implementer starts. An ended step first checks the ref moves it made, and then its end: a finished return guards its
-// commit before the build moves to green there, or to review for a closure-kind task, which runs no green. Any other
-// end spends the attempt, pauses or reruns the unit. A
-// returned end that grantOrFail cannot grant, and a checks_failed end whose only failed check is owned, are requests:
-// the orchestrator decides them (request), with what the build did before it as the fallback.
+// commit before the build moves to green there, or to review for a closure-kind task, which runs no green. A step the
+// engine ended failed for a fault it names reruns free (stepFault). Any other end spends the attempt, pauses or reruns
+// the unit. A returned end that ruleGrant cannot grant, and a checks_failed end whose only failed check is owned, are
+// requests: the orchestrator decides them (request).
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -251,8 +294,11 @@ func decideImplement(view View) Action {
 		build.Refs = ""
 		return Action{Kind: ActRefs, Next: build, Reason: reason, Tells: tells}
 	}
+	if step.Fault != "" {
+		return stepFault(view, step)
+	}
 	switch step.End {
-	case endDone, endGoalUnmet:
+	case endDone:
 		ret, ok := parseImplementerReturn(step.Result)
 		if !ok {
 			return silentSpend(view, endText(step))
@@ -265,12 +311,12 @@ func decideImplement(view View) Action {
 		return decideReturned(view, step)
 	case endChecksFailed:
 		if onlyOwnedFailed(step) {
-			return request(view, spend(view, endText(step)))
+			return request(view)
 		}
 	case endStopped:
 		return holdStopped(build)
 	case endEngineRestarted:
-		return restartUnit(build)
+		return restartUnit(view)
 	}
 	return spend(view, endText(step))
 }
@@ -291,7 +337,7 @@ func finishedBuild(view View, ret implementerReturn) store.TaskBuild {
 		build.Revision = ret.Commit
 	}
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	build.Step = ""
 	return build
 }
@@ -325,20 +371,18 @@ func mergeGateChanges(before, declared []store.GateChange) []store.GateChange {
 }
 
 // decideReturned returns the action for an implementer step that ended returned. A return that does not parse gives no
-// verdict. A needs_context return that grantOrFail grants is granted. Any other return is a request (request), with the
-// failure returnedFail gives as its fallback.
+// verdict. A needs_context return that ruleGrant grants is granted. Any other return is a request (request).
 func decideReturned(view View, step *store.StepRow) Action {
 	ret, ok := parseImplementerReturn(step.Result)
 	if !ok {
 		return silentSpend(view, endText(step))
 	}
-	fail := returnedFail(step, ret)
 	if step.Status == statusNeedsContext {
-		if grant := grantOrFail(view, fail); grant.Kind == ActGrant {
+		if grant, granted := ruleGrant(view, returnedFail(step, ret)); granted {
 			return grant
 		}
 	}
-	return request(view, fail)
+	return request(view)
 }
 
 // implementerMoves returns what the implementer's ref moves do. Reason is the text of the first move that parks, empty
@@ -384,35 +428,32 @@ func parseImplementerReturn(result string) (implementerReturn, bool) {
 	return ret, true
 }
 
-// grantLimit is how many reruns a build may have reached and still be granted files: a grant is a rerun, so a task is
-// granted files at most this many times, fewer when other reruns came first.
-const grantLimit = 3
-
-// grantOrFail returns the action for an implementer that returned needs_context naming the files fail carries. When
-// it names a file the task does not own, the build has reruns left under grantLimit, and every such file passes
-// grantRefusal and is not one of the task's refused files, the task is granted those files and its implementer runs
-// again in the same worktree, with a note naming them. A file another task holds, open or accepted and not yet
-// integrated, is granted like a free file. When a file fails either test, no file is granted by rule and the request
-// goes to the orchestrator, which decides it. Otherwise fail is returned, and the task climbs with its failure.
-func grantOrFail(view View, fail Action) Action {
+// ruleGrant returns the grant for an implementer that returned needs_context naming the files fail carries, and true,
+// when it names a file the task does not own and every such file passes grantRefusal and is not one of the task's
+// refused files: the task is granted those files and its implementer runs again in the same worktree, with a note naming
+// them. The grant is carried out each time a request names a file the task does not own, however many grants and
+// reruns came before, since each one adds a file. A file another task holds, open or accepted and not yet integrated, is
+// granted like a free file. When a file fails either test, or the request names no file the task does not own, it
+// reports false, no file is granted by rule, and the request goes to the orchestrator, which decides it.
+func ruleGrant(view View, fail Action) (Action, bool) {
 	var grant []string
 	for _, file := range fail.NeedsFiles {
 		if slices.Contains(view.Task.Files, file) || slices.Contains(grant, file) {
 			continue
 		}
 		if grantRefusal(file, view.Task, nil) != "" || slices.Contains(view.Task.Refused, file) {
-			return fail
+			return Action{}, false
 		}
 		grant = append(grant, file)
 	}
-	if len(grant) == 0 || view.Task.Build.Rerun >= grantLimit {
-		return fail
+	if len(grant) == 0 {
+		return Action{}, false
 	}
 	next := view.Task.Build
 	next.Rerun++
-	next.NoVerdict = 0
+	next.NoVerdicts = ""
 	next.Step = ""
 	next.Failure = "you returned needs_context for files outside your list, and these are now yours: " +
 		strings.Join(grant, ", ") + ". Your earlier work is in this worktree; continue from it."
-	return Action{Kind: ActGrant, Next: next, NeedsFiles: grant, Reason: fail.Reason}
+	return Action{Kind: ActGrant, Next: next, NeedsFiles: grant, Reason: fail.Reason}, true
 }

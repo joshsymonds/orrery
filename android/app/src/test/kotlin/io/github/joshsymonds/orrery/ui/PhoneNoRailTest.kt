@@ -169,7 +169,6 @@ class PhoneNoRailTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     now = { NOW },

@@ -106,15 +106,18 @@ const oneDesign: LineageConvo[] = [
   {
     key: "sess-tide",
     held: false,
+    row: true,
+    running: [],
     own: [],
     designs: [
       {
         key: "design:tide",
         name: "Tide alerts",
         open: false,
+        steps: [],
         marks: [
-          { key: "contract:tide/beta", kind: "contract", name: "beta", open: false },
-          { key: "epic:tide/alpha", kind: "epic", name: "alpha", open: false },
+          { key: "contract:tide/beta", kind: "contract", name: "beta", open: false, detail: null, ended: false },
+          { key: "epic:tide/alpha", kind: "epic", name: "alpha", open: false, detail: null, ended: false },
         ],
       },
     ],
@@ -126,21 +129,25 @@ const twoDesigns: LineageConvo[] = [
   {
     key: "sess-tide",
     held: false,
+    row: true,
+    running: [],
     own: [],
     designs: [
       {
         key: "design:tide",
         name: "Tide alerts",
         open: false,
-        marks: [{ key: "contract:tide/beta", kind: "contract", name: "beta", open: false }],
+        steps: [],
+        marks: [{ key: "contract:tide/beta", kind: "contract", name: "beta", open: false, detail: null, ended: false }],
       },
       {
         key: "design:feed",
         name: "Harbour feed",
         open: false,
+        steps: [],
         marks: [
-          { key: "epic:feed/ingest", kind: "epic", name: "ingest", open: false },
-          { key: "epic:feed/publish", kind: "epic", name: "publish", open: false },
+          { key: "epic:feed/ingest", kind: "epic", name: "ingest", open: false, detail: null, ended: false },
+          { key: "epic:feed/publish", kind: "epic", name: "publish", open: false, detail: null, ended: false },
         ],
       },
     ],
@@ -175,13 +182,15 @@ test("RailLineage: the open epic's mark has class open, and the open class's gro
     {
       key: "sess-tide",
       held: true,
+      row: true,
+      running: [],
       own: [],
       designs: [
         {
           ...oneDesign[0].designs[0],
           marks: [
-            { key: "contract:tide/beta", kind: "contract", name: "beta", open: false },
-            { key: "epic:tide/alpha", kind: "epic", name: "alpha", open: true },
+            { key: "contract:tide/beta", kind: "contract", name: "beta", open: false, detail: null, ended: false },
+            { key: "epic:tide/alpha", kind: "epic", name: "alpha", open: true, detail: null, ended: false },
           ],
         },
       ],
@@ -312,3 +321,117 @@ test("RailLineage: pressing a child mark on the collapsed rail opens its panel, 
     assert.ok(container.querySelector('article.held-card[data-kind="contract"][aria-label="beta"]') !== null, "the contract's card is held");
     assert.ok(one(container, '.rail-lineage button[aria-label="contract: beta"]').classList.contains("open"), "the mark is open");
   }));
+
+test("RailLineage: pressing the conversation's mark on the collapsed rail opens the conversation, folding a held card back", (t) =>
+  withApp(t.signal, async (container) => {
+    await act(() => {
+      one(container, '.inbox-foot button[aria-label="Collapse the inbox"]').click();
+    });
+    await act(() => {
+      one(container, '.rail-lineage button[aria-label="contract: beta"]').click();
+    });
+    assert.ok(container.querySelector("article.held-card") !== null, "the contract's card is held");
+    await act(() => {
+      one(container, ".rail-lineage button.lconv").click();
+    });
+    assert.equal(container.querySelector(".row.cur")?.getAttribute("data-key"), "sess-tide", "the conversation is the cursor's");
+    assertNone(container.querySelector("article.held-card"), "the conversation is open on its own");
+  }));
+
+// Round 8, section 4: the rail's marks and its tab.
+
+// tabbed is the session holding its sub-agent open: its tab marks the sub-agent, open, and a shell, its design's running
+// scout, an epic building with its rim, and an epic that has ended.
+const tabbed: LineageConvo[] = [
+  {
+    key: "sess-tide",
+    held: true,
+    row: true,
+    running: [
+      { key: "running:t1", who: "Explore", what: "Find every caller", quiet: false, open: true },
+      { key: "running:t2", who: "shell", what: "just dev", quiet: true, open: false },
+    ],
+    own: [],
+    designs: [
+      {
+        key: "design:tide",
+        name: "Tide alerts",
+        open: false,
+        steps: [{ key: "running:s1", who: "scout", what: "Who is on shift?", quiet: false, open: false }],
+        marks: [
+          { key: "epic:tide/alpha", kind: "epic", name: "alpha", open: false, detail: null, ended: false },
+          { key: "epic:tide/gamma", kind: "epic", name: "gamma", open: false, detail: null, ended: true },
+          { key: "contract:tide/beta", kind: "contract", name: "beta", open: false, detail: null, ended: false },
+        ],
+      },
+    ],
+  },
+];
+
+test("RailLineage: an epic's mark is its rim, an ended one's quiet in ink-4, and a contract's its document", async () => {
+  await withDom((container) => {
+    draw(container, <InboxRail {...propsOf([tileOf(tabbed)], [])} />);
+    const alpha = one(container, '.lmark[aria-label="epic: alpha"]');
+    assert.ok(alpha.querySelector(".epicmark") !== null, "the epic's mark is its rim");
+    assertNone(alpha.querySelector(".icon"), "no pools icon stands for an epic");
+    assert.ok(one(container, '.lmark[aria-label="epic: gamma"]').classList.contains("ended"));
+    assert.equal(styleDeclaration(".lmark.ended", "color"), "var(--o-ink-4)", "an ended epic's mark is in ink-4");
+    assert.ok(one(container, '.lmark[aria-label="contract: beta"]').querySelector(".icon") !== null, "a contract is its document");
+  });
+});
+
+test("RailLineage: the conversation's mark is a button that opens the conversation", async () => {
+  await withDom((container) => {
+    const presses: string[] = [];
+    draw(container, <InboxRail {...propsOf([tileOf(tabbed)], presses)} />);
+    const mark = one(container, "button.lmark.lconv");
+    assert.equal(mark.getAttribute("aria-label"), "Open the conversation");
+    act(() => {
+      mark.click();
+    });
+    assert.deepEqual(presses, ["lineage:sess-tide"]);
+  });
+});
+
+test("RailLineage: a conversation with no row of its own has a conversation mark that opens nothing", async () => {
+  await withDom((container) => {
+    const rowless: LineageConvo[] = [{ ...tabbed[0], key: "design:tide", row: false, held: false, running: [] }];
+    draw(container, <InboxRail {...propsOf([tileOf(rowless)], [])} />);
+    assert.equal((one(container, "button.lmark.lconv") as HTMLButtonElement).disabled, true);
+  });
+});
+
+test("RailLineage: the tab is on the bracket's ground to the rail's edge, and marks what runs and its design's steps", async () => {
+  await withDom((container) => {
+    const presses: string[] = [];
+    draw(container, <InboxRail {...propsOf([tileOf(tabbed)], presses)} />);
+    const tab = one(container, '.lconvo[data-held="tab"]');
+    assert.deepEqual(
+      Array.from(tab.querySelectorAll(":scope > .lmark")).map((mark) => mark.getAttribute("aria-label")),
+      ["Open the conversation", "running: Explore · Find every caller", "running: shell · just dev"],
+      "after the conversation's mark come its running things",
+    );
+    assert.deepEqual(stacksOf(container), [
+      ["design: Tide alerts", "running: scout · Who is on shift?", "epic: alpha", "epic: gamma", "contract: beta"],
+    ]);
+    const open = one(container, '.lmark.lrun[aria-label="running: Explore · Find every caller"]');
+    assert.equal(open.getAttribute("data-held"), "open", "the open running thing's mark is the neck");
+    assert.ok(open.querySelector('.glyph[data-state="working"]') !== null);
+    assert.ok(container.querySelector('.lrun[aria-label="running: shell · just dev"] .glyph[data-state="idle"]') !== null);
+    act(() => {
+      one(container, '.lrun[aria-label="running: scout · Who is on shift?"]').click();
+    });
+    assert.deepEqual(presses, ["lineage:running:s1"]);
+    assert.equal(styleDeclaration('.lconvo[data-held="tab"]', "background"), "var(--o-surface-raised)", "the tab is on the bracket's ground");
+    assert.equal(
+      styleDeclaration('.rail-lineage:has(> .lconvo[data-held="tab"])', "margin"),
+      "0 var(--o-space-8) 0 calc((var(--o-layout-rail-width) - var(--o-space-32) - var(--o-space-8)) / 2)",
+      "the tab's block runs from where it stood to the conversation's strip at the rail's edge",
+    );
+    assert.equal(
+      styleDeclaration('.panes[data-side="held"] > .rail.start', "background"),
+      "linear-gradient(to left, var(--o-surface-page) var(--o-space-8), var(--o-surface-side) var(--o-space-8))",
+      "while a thing is held the rail's last space-8 is the conversation's ground",
+    );
+  });
+});

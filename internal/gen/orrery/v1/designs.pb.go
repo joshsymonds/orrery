@@ -737,7 +737,9 @@ type DesignDecision struct {
 	// Why the conversation decided.
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	// When the decision was made, in unix seconds.
-	Time          int64 `protobuf:"varint,5,opt,name=time,proto3" json:"time,omitempty"`
+	Time int64 `protobuf:"varint,5,opt,name=time,proto3" json:"time,omitempty"`
+	// The contract a keep, strike or accept was made on. Empty for other kinds.
+	Contract      string `protobuf:"bytes,6,opt,name=contract,proto3" json:"contract,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -805,6 +807,13 @@ func (x *DesignDecision) GetTime() int64 {
 		return x.Time
 	}
 	return 0
+}
+
+func (x *DesignDecision) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
 }
 
 // DesignStep is a research, reproduction or steelman step a design's stage started, with its report once it returns.
@@ -1389,6 +1398,61 @@ func (x *Design) GetContracts() []*DesignContract {
 	return nil
 }
 
+// DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+type DesignStartAfter struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the contract the design's contract starts after.
+	After string `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
+	// Why the contract starts after it. Empty when none is given.
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignStartAfter) Reset() {
+	*x = DesignStartAfter{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignStartAfter) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignStartAfter) ProtoMessage() {}
+
+func (x *DesignStartAfter) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignStartAfter.ProtoReflect.Descriptor instead.
+func (*DesignStartAfter) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *DesignStartAfter) GetAfter() string {
+	if x != nil {
+		return x.After
+	}
+	return ""
+}
+
+func (x *DesignStartAfter) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 // DesignContract is a contract as its design holds it: its place in the start order and the contracts it starts after.
 type DesignContract struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1407,14 +1471,17 @@ type DesignContract struct {
 	// The id of the epic made from the contract, or empty when none has been made.
 	Epic string `protobuf:"bytes,7,opt,name=epic,proto3" json:"epic,omitempty"`
 	// The phase of that epic, or empty when none has been made.
-	EpicPhase     string `protobuf:"bytes,8,opt,name=epic_phase,json=epicPhase,proto3" json:"epic_phase,omitempty"`
+	EpicPhase string `protobuf:"bytes,8,opt,name=epic_phase,json=epicPhase,proto3" json:"epic_phase,omitempty"`
+	// The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+	// none.
+	StartsAfter   []*DesignStartAfter `protobuf:"bytes,9,rep,name=starts_after,json=startsAfter,proto3" json:"starts_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DesignContract) Reset() {
 	*x = DesignContract{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[15]
+	mi := &file_orrery_v1_designs_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1426,7 +1493,7 @@ func (x *DesignContract) String() string {
 func (*DesignContract) ProtoMessage() {}
 
 func (x *DesignContract) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[15]
+	mi := &file_orrery_v1_designs_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1439,7 +1506,7 @@ func (x *DesignContract) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignContract.ProtoReflect.Descriptor instead.
 func (*DesignContract) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{15}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DesignContract) GetId() string {
@@ -1498,6 +1565,13 @@ func (x *DesignContract) GetEpicPhase() string {
 	return ""
 }
 
+func (x *DesignContract) GetStartsAfter() []*DesignStartAfter {
+	if x != nil {
+		return x.StartsAfter
+	}
+	return nil
+}
+
 // DesignsAnswerRequest asks for the owner's answer to a question of a design's stage to be stored.
 type DesignsAnswerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1515,7 +1589,7 @@ type DesignsAnswerRequest struct {
 
 func (x *DesignsAnswerRequest) Reset() {
 	*x = DesignsAnswerRequest{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[16]
+	mi := &file_orrery_v1_designs_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1527,7 +1601,7 @@ func (x *DesignsAnswerRequest) String() string {
 func (*DesignsAnswerRequest) ProtoMessage() {}
 
 func (x *DesignsAnswerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[16]
+	mi := &file_orrery_v1_designs_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1540,7 +1614,7 @@ func (x *DesignsAnswerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsAnswerRequest.ProtoReflect.Descriptor instead.
 func (*DesignsAnswerRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{16}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DesignsAnswerRequest) GetDesign() string {
@@ -1582,7 +1656,7 @@ type DesignsAnswerResponse struct {
 
 func (x *DesignsAnswerResponse) Reset() {
 	*x = DesignsAnswerResponse{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[17]
+	mi := &file_orrery_v1_designs_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1594,7 +1668,7 @@ func (x *DesignsAnswerResponse) String() string {
 func (*DesignsAnswerResponse) ProtoMessage() {}
 
 func (x *DesignsAnswerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[17]
+	mi := &file_orrery_v1_designs_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1607,7 +1681,7 @@ func (x *DesignsAnswerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsAnswerResponse.ProtoReflect.Descriptor instead.
 func (*DesignsAnswerResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{17}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DesignsAnswerResponse) GetAnswer() string {
@@ -1628,7 +1702,7 @@ type DesignsContinueRequest struct {
 
 func (x *DesignsContinueRequest) Reset() {
 	*x = DesignsContinueRequest{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[18]
+	mi := &file_orrery_v1_designs_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1640,7 +1714,7 @@ func (x *DesignsContinueRequest) String() string {
 func (*DesignsContinueRequest) ProtoMessage() {}
 
 func (x *DesignsContinueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[18]
+	mi := &file_orrery_v1_designs_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1653,7 +1727,7 @@ func (x *DesignsContinueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsContinueRequest.ProtoReflect.Descriptor instead.
 func (*DesignsContinueRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{18}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DesignsContinueRequest) GetId() string {
@@ -1676,7 +1750,7 @@ type DesignsContinueResponse struct {
 
 func (x *DesignsContinueResponse) Reset() {
 	*x = DesignsContinueResponse{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[19]
+	mi := &file_orrery_v1_designs_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1688,7 +1762,7 @@ func (x *DesignsContinueResponse) String() string {
 func (*DesignsContinueResponse) ProtoMessage() {}
 
 func (x *DesignsContinueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[19]
+	mi := &file_orrery_v1_designs_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1701,7 +1775,7 @@ func (x *DesignsContinueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsContinueResponse.ProtoReflect.Descriptor instead.
 func (*DesignsContinueResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{19}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DesignsContinueResponse) GetDesign() *Design {
@@ -1779,13 +1853,14 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x18\n" +
 	"\asession\x18\x04 \x01(\tR\asession\x12\x12\n" +
 	"\x04time\x18\x05 \x01(\x03R\x04time\x127\n" +
-	"\tdecisions\x18\x06 \x03(\v2\x19.orrery.v1.DesignDecisionR\tdecisions\"v\n" +
+	"\tdecisions\x18\x06 \x03(\v2\x19.orrery.v1.DesignDecisionR\tdecisions\"\x92\x01\n" +
 	"\x0eDesignDecision\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x12\n" +
-	"\x04time\x18\x05 \x01(\x03R\x04time\"\xcc\x01\n" +
+	"\x04time\x18\x05 \x01(\x03R\x04time\x12\x1a\n" +
+	"\bcontract\x18\x06 \x01(\tR\bcontract\"\xcc\x01\n" +
 	"\n" +
 	"DesignStep\x12\x12\n" +
 	"\x04step\x18\x01 \x01(\tR\x04step\x12\x12\n" +
@@ -1837,7 +1912,10 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x15\n" +
 	"\x06of_one\x18\x05 \x01(\bR\x05ofOne\x12\x14\n" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x127\n" +
-	"\tcontracts\x18\a \x03(\v2\x19.orrery.v1.DesignContractR\tcontracts\"\xd1\x01\n" +
+	"\tcontracts\x18\a \x03(\v2\x19.orrery.v1.DesignContractR\tcontracts\"@\n" +
+	"\x10DesignStartAfter\x12\x14\n" +
+	"\x05after\x18\x01 \x01(\tR\x05after\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x91\x02\n" +
 	"\x0eDesignContract\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1e\n" +
@@ -1849,7 +1927,8 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x05after\x18\x06 \x03(\tR\x05after\x12\x12\n" +
 	"\x04epic\x18\a \x01(\tR\x04epic\x12\x1d\n" +
 	"\n" +
-	"epic_phase\x18\b \x01(\tR\tepicPhase\"z\n" +
+	"epic_phase\x18\b \x01(\tR\tepicPhase\x12>\n" +
+	"\fstarts_after\x18\t \x03(\v2\x1b.orrery.v1.DesignStartAfterR\vstartsAfter\"z\n" +
 	"\x14DesignsAnswerRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
 	"\bquestion\x18\x02 \x01(\x03R\bquestion\x12\x16\n" +
@@ -1882,7 +1961,7 @@ func file_orrery_v1_designs_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_designs_proto_rawDescData
 }
 
-var file_orrery_v1_designs_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_orrery_v1_designs_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_orrery_v1_designs_proto_goTypes = []any{
 	(*DesignsListRequest)(nil),      // 0: orrery.v1.DesignsListRequest
 	(*DesignsListResponse)(nil),     // 1: orrery.v1.DesignsListResponse
@@ -1899,11 +1978,12 @@ var file_orrery_v1_designs_proto_goTypes = []any{
 	(*DesignLedgerItem)(nil),        // 12: orrery.v1.DesignLedgerItem
 	(*DesignStage)(nil),             // 13: orrery.v1.DesignStage
 	(*Design)(nil),                  // 14: orrery.v1.Design
-	(*DesignContract)(nil),          // 15: orrery.v1.DesignContract
-	(*DesignsAnswerRequest)(nil),    // 16: orrery.v1.DesignsAnswerRequest
-	(*DesignsAnswerResponse)(nil),   // 17: orrery.v1.DesignsAnswerResponse
-	(*DesignsContinueRequest)(nil),  // 18: orrery.v1.DesignsContinueRequest
-	(*DesignsContinueResponse)(nil), // 19: orrery.v1.DesignsContinueResponse
+	(*DesignStartAfter)(nil),        // 15: orrery.v1.DesignStartAfter
+	(*DesignContract)(nil),          // 16: orrery.v1.DesignContract
+	(*DesignsAnswerRequest)(nil),    // 17: orrery.v1.DesignsAnswerRequest
+	(*DesignsAnswerResponse)(nil),   // 18: orrery.v1.DesignsAnswerResponse
+	(*DesignsContinueRequest)(nil),  // 19: orrery.v1.DesignsContinueRequest
+	(*DesignsContinueResponse)(nil), // 20: orrery.v1.DesignsContinueResponse
 }
 var file_orrery_v1_designs_proto_depIdxs = []int32{
 	14, // 0: orrery.v1.DesignsListResponse.designs:type_name -> orrery.v1.Design
@@ -1921,21 +2001,22 @@ var file_orrery_v1_designs_proto_depIdxs = []int32{
 	10, // 12: orrery.v1.DesignStage.steps:type_name -> orrery.v1.DesignStep
 	11, // 13: orrery.v1.DesignStage.questions:type_name -> orrery.v1.DesignQuestion
 	12, // 14: orrery.v1.DesignStage.ledger:type_name -> orrery.v1.DesignLedgerItem
-	15, // 15: orrery.v1.Design.contracts:type_name -> orrery.v1.DesignContract
-	14, // 16: orrery.v1.DesignsContinueResponse.design:type_name -> orrery.v1.Design
-	0,  // 17: orrery.v1.Designs.List:input_type -> orrery.v1.DesignsListRequest
-	2,  // 18: orrery.v1.Designs.Get:input_type -> orrery.v1.DesignsGetRequest
-	16, // 19: orrery.v1.Designs.Answer:input_type -> orrery.v1.DesignsAnswerRequest
-	18, // 20: orrery.v1.Designs.Continue:input_type -> orrery.v1.DesignsContinueRequest
-	1,  // 21: orrery.v1.Designs.List:output_type -> orrery.v1.DesignsListResponse
-	3,  // 22: orrery.v1.Designs.Get:output_type -> orrery.v1.DesignsGetResponse
-	17, // 23: orrery.v1.Designs.Answer:output_type -> orrery.v1.DesignsAnswerResponse
-	19, // 24: orrery.v1.Designs.Continue:output_type -> orrery.v1.DesignsContinueResponse
-	21, // [21:25] is the sub-list for method output_type
-	17, // [17:21] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	16, // 15: orrery.v1.Design.contracts:type_name -> orrery.v1.DesignContract
+	15, // 16: orrery.v1.DesignContract.starts_after:type_name -> orrery.v1.DesignStartAfter
+	14, // 17: orrery.v1.DesignsContinueResponse.design:type_name -> orrery.v1.Design
+	0,  // 18: orrery.v1.Designs.List:input_type -> orrery.v1.DesignsListRequest
+	2,  // 19: orrery.v1.Designs.Get:input_type -> orrery.v1.DesignsGetRequest
+	17, // 20: orrery.v1.Designs.Answer:input_type -> orrery.v1.DesignsAnswerRequest
+	19, // 21: orrery.v1.Designs.Continue:input_type -> orrery.v1.DesignsContinueRequest
+	1,  // 22: orrery.v1.Designs.List:output_type -> orrery.v1.DesignsListResponse
+	3,  // 23: orrery.v1.Designs.Get:output_type -> orrery.v1.DesignsGetResponse
+	18, // 24: orrery.v1.Designs.Answer:output_type -> orrery.v1.DesignsAnswerResponse
+	20, // 25: orrery.v1.Designs.Continue:output_type -> orrery.v1.DesignsContinueResponse
+	22, // [22:26] is the sub-list for method output_type
+	18, // [18:22] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_designs_proto_init() }
@@ -1949,7 +2030,7 @@ func file_orrery_v1_designs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_designs_proto_rawDesc), len(file_orrery_v1_designs_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

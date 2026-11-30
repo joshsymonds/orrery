@@ -3,6 +3,7 @@ package build
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,36 +67,47 @@ func ladderPathsVerifyBuild(f *passFixture) store.TaskBuild {
 	return store.TaskBuild{Stage: StageVerify, Base: f.base, Attempt: 1, Revision: f.base, FindingPos: 2}
 }
 
-// ladderPathsReturned fails the test unless an implementer step ended returned with status and the kept return result,
-// on a build that has made decisionLimit decisions, climbs task 1 with reason, carrying the needs files wantNeeds. It
-// also fails the test unless the same return on a build with no decisions made moves the build to orchestrate and
-// climbs nothing.
+// ladderPathsReturned fails the test unless an implementer step that ended returned with status and the kept return
+// result moves the build to orchestrate and climbs nothing, on a build with no decisions made and on one with three,
+// and unless an orchestrator step that failed on it climbs nothing either: the orchestrator runs again under its next
+// rerun, on the task's rung, with no needs files stored. The request's fallback, which names the request in a decision's
+// record and a park, gives reason and carries the needs files wantNeeds.
 func ladderPathsReturned(t *testing.T, status, result, reason string, wantNeeds []string) {
 	t.Helper()
-	f := newPassFixture(t)
-	f.setBuild(ladderPathsImplementBuild(f.base, decisionLimit))
-	ladderClimbBefore(f, 1)
-	action := Decide(View{Epic: passEpic, Task: f.task(), Step: ladderPathsReturnedStep(status, result)})
-	ladderPathsWantFail(t, action, reason)
-	if !slices.Equal(action.NeedsFiles, wantNeeds) {
-		t.Errorf("NeedsFiles = %v, want %v", action.NeedsFiles, wantNeeds)
-	}
-	ladderClimbExecute(f, action)
-	ladderClimbCheck(f, 1, store.MovedByUnit)
-	if !slices.Equal(f.task().NeedsFiles, wantNeeds) {
-		t.Errorf("task NeedsFiles = %v, want %v", f.task().NeedsFiles, wantNeeds)
-	}
-
-	g := newPassFixture(t)
-	g.setBuild(ladderPathsImplementBuild(g.base, 0))
-	ladderClimbBefore(g, 1)
-	move := Decide(View{Epic: passEpic, Task: g.task(), Step: ladderPathsReturnedStep(status, result)})
-	if move.Kind != ActMove || move.Next.Stage != StageOrchestrate {
-		t.Fatalf("decision with no decisions made = %v %+v, want a move to orchestrate", move.Kind, move.Next)
-	}
-	ladderClimbExecute(g, move)
-	if task := g.task(); task.Build.Stage != StageOrchestrate || task.Build.Attempt != 1 || len(task.Rungs) != 0 {
-		t.Errorf("task build %+v rungs %+v, want orchestrate at attempt 1 with no rungs", task.Build, task.Rungs)
+	for _, decisions := range []int64{0, 3} {
+		f := newPassFixture(t)
+		f.setBuild(ladderPathsImplementBuild(f.base, decisions))
+		ladderClimbBefore(f, 1)
+		returned := ladderPathsReturnedStep(status, result)
+		move := Decide(View{Epic: passEpic, Task: f.task(), Step: returned})
+		if move.Kind != ActMove || move.Next.Stage != StageOrchestrate {
+			t.Fatalf("decision after %d decisions = %v %+v, want a move to orchestrate", decisions, move.Kind,
+				move.Next)
+		}
+		ladderClimbExecute(f, move)
+		if task := f.task(); task.Build.Stage != StageOrchestrate || task.Build.Attempt != 1 || len(task.Rungs) != 0 {
+			t.Errorf("task build %+v rungs %+v, want orchestrate at attempt 1 with no rungs", task.Build, task.Rungs)
+		}
+		view := View{
+			Epic: passEpic, Task: f.task(), Returned: returned,
+			Step: &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"},
+		}
+		action := Decide(view)
+		if action.Kind != ActMove || action.Next.Stage != StageOrchestrate ||
+			action.Next.Rerun != f.task().Build.Rerun+1 {
+			t.Fatalf("decision on a failed orchestrator = %v %+v, want the orchestrator run again", action.Kind,
+				action.Next)
+		}
+		ladderClimbExecute(f, action)
+		if task := f.task(); task.Build.Attempt != 1 || len(task.Rungs) != 0 || len(task.NeedsFiles) != 0 {
+			t.Errorf("task build %+v rungs %+v needs files %v, want attempt 1 with no rungs and no needs files",
+				task.Build, task.Rungs, task.NeedsFiles)
+		}
+		fallback := requestFallback(view)
+		ladderPathsWantFail(t, fallback, reason)
+		if !slices.Equal(fallback.NeedsFiles, wantNeeds) {
+			t.Errorf("fallback NeedsFiles = %v, want %v", fallback.NeedsFiles, wantNeeds)
+		}
 	}
 }
 
@@ -164,9 +176,9 @@ func TestTaskLadderFailurePathsRedHoldsAtBase(t *testing.T) {
 	})
 }
 
-// TestTaskLadderFailurePathsReturned: an implementer step that ended returned climbs a task one rung once its build has
-// made decisionLimit decisions, with the status and summary of its return, and carries the files a needs_context return
-// names. With no decisions made, the same return moves the build to orchestrate instead.
+// TestTaskLadderFailurePathsReturned: an implementer step that ended returned is a request for the orchestrator however
+// many decisions its build has made, and an orchestrator step that fails on it climbs no rung but runs again. The
+// request's fallback names the status and summary of its return, carrying the files a needs_context return names.
 func TestTaskLadderFailurePathsReturned(t *testing.T) {
 	t.Parallel()
 	t.Run("needs_context", func(t *testing.T) {
@@ -182,8 +194,8 @@ func TestTaskLadderFailurePathsReturned(t *testing.T) {
 	})
 }
 
-// TestTaskLadderFailurePathsOrchestratorBlocked: an orchestrator that ended done with status blocked settles its
-// implementer's blocked return as a fail, which climbs the task one rung.
+// TestTaskLadderFailurePathsOrchestratorBlocked: an orchestrator that returned blocked on its implementer's blocked
+// return climbs no rung: the task holds parked at orchestrate for the planner, on its rung.
 func TestTaskLadderFailurePathsOrchestratorBlocked(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
@@ -191,16 +203,29 @@ func TestTaskLadderFailurePathsOrchestratorBlocked(t *testing.T) {
 		store.TaskBuild{Stage: StageOrchestrate, Base: f.base, Attempt: 1, Revision: f.base, Step: ladderPathsStep},
 	)
 	ladderClimbBefore(f, 1)
-	orchestrator := orchDone(orchReturn(t, map[string]any{
-		"status": "blocked", "evidence": "a.go:3 calls b", "reason": "the implementer could not finish",
-	}))
+	orchestrator := &store.StepRow{
+		ID: "orch-step", End: endReturned, Status: statusBlocked, Result: orchReturn(t, map[string]any{
+			"status": "blocked", "evidence": "a.go:3 calls b", "reason": "the implementer could not finish",
+		}),
+	}
 	action := Decide(View{
 		Epic: passEpic, Task: f.task(), Step: orchestrator,
 		Returned: ladderPathsReturnedStep("blocked", `{"status":"blocked","summary":"the gate cannot run"}`),
 	})
-	ladderPathsWantFail(t, action, "returned blocked: the gate cannot run")
-	ladderClimbExecute(f, action)
-	ladderClimbCheck(f, 1, store.MovedByUnit)
+	if action.Kind != ActPark || action.Next.Held != HeldParked {
+		t.Fatalf("decision = %v %+v, want the build held parked", action.Kind, action.Next)
+	}
+	if !f.runner.execute(f.ctx, f.epic(), View{Epic: passEpic, Task: f.task()}, action) {
+		t.Fatal("execute = false, want the park written")
+	}
+	task := f.task()
+	if task.Build.Attempt != 1 || task.Build.Held != HeldParked || len(task.Rungs) != 0 {
+		t.Errorf("task build %+v rungs %+v, want parked on rung 1 with no rung climbed", task.Build, task.Rungs)
+	}
+	if epic := f.epic(); epic.ParkClass != store.ParkClassTask || !strings.Contains(epic.Parked, "a.go:3 calls b") {
+		t.Errorf("epic parked %q as %q, want a task park with the orchestrator's evidence", epic.Parked,
+			epic.ParkClass)
+	}
 }
 
 // TestTaskLadderFailurePathsOnlyConfirmedFindings: a review whose findings all settle dropped moves the build to the

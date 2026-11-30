@@ -36,13 +36,14 @@ type Commands interface {
 	Answer(ctx context.Context, id, requestID, answer string) error
 	OwnerInterrupt(ctx context.Context, id string) ([]string, error)
 	Decline(ctx context.Context, id, requestID string) ([]string, error)
-	DeclinePane(ctx context.Context, pane, questionHash string) error
+	DeclinePane(ctx context.Context, host, pane, questionHash string) error
 	Stop(ctx context.Context, id string) error
 	Seen(ctx context.Context, id string) error
 	Resume(ctx context.Context, id string) error
 	Withdraw(ctx context.Context, id, promptID string) ([]string, error)
 	NotNow(ctx context.Context, req PutOffRequest) error
 	BringBack(ctx context.Context, req PutOffRequest) error
+	Rename(ctx context.Context, id, title string) error
 }
 
 // Listen returns a listener on the engine socket at socketPath. daemon.Listen creates the socket directory and
@@ -355,7 +356,7 @@ func (s *service) Interrupt(
 	return connect.NewResponse(&v1.InterruptResponse{Texts: texts}), nil
 }
 
-// Decline routes by kind. A pane is declined by its question_hash with no step check, since a step is never a pane, and
+// Decline routes by kind. A pane is declined by its question_hash on its host with no step check, since a step is never a pane, and
 // answers no texts. A headless call, or one with an empty kind, is refused on a step id and otherwise declined by its
 // request_id. Any other kind is an InvalidArgument.
 func (s *service) Decline(
@@ -367,7 +368,12 @@ func (s *service) Decline(
 	}
 	switch kind := req.Msg.GetKind(); kind {
 	case store.PutOffPane:
-		if err := s.commands.DeclinePane(ctx, req.Msg.GetId(), req.Msg.GetQuestionHash()); err != nil {
+		if err := s.commands.DeclinePane(
+			ctx,
+			req.Msg.GetHost(),
+			req.Msg.GetId(),
+			req.Msg.GetQuestionHash(),
+		); err != nil {
 			return nil, commandError(err)
 		}
 		return connect.NewResponse(&v1.DeclineResponse{}), nil
@@ -386,6 +392,24 @@ func (s *service) Decline(
 			fmt.Errorf("decline kind %q is neither %s nor %s", kind, store.PutOffHeadless, store.PutOffPane),
 		))
 	}
+}
+
+// Rename sets a headless session's title to the owner's words. A step is refused as Stop refuses it, and the title is
+// cleaned and stored by Commands.Rename.
+func (s *service) Rename(
+	ctx context.Context,
+	req *connect.Request[v1.RenameRequest],
+) (*connect.Response[v1.RenameResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := s.refuseStep(ctx, req.Msg.GetId()); err != nil {
+		return nil, err
+	}
+	if err := s.commands.Rename(ctx, req.Msg.GetId(), req.Msg.GetTitle()); err != nil {
+		return nil, commandError(err)
+	}
+	return connect.NewResponse(&v1.RenameResponse{}), nil
 }
 
 func (s *service) Stop(
@@ -456,6 +480,7 @@ func (s *service) NotNow(
 ) (*connect.Response[v1.NotNowResponse], error) {
 	put := PutOffRequest{
 		Kind:         req.Msg.GetKind(),
+		Host:         req.Msg.GetHost(),
 		ID:           req.Msg.GetId(),
 		RequestID:    req.Msg.GetRequestId(),
 		QuestionHash: req.Msg.GetQuestionHash(),
@@ -476,6 +501,7 @@ func (s *service) BringBack(
 ) (*connect.Response[v1.BringBackResponse], error) {
 	put := PutOffRequest{
 		Kind:         req.Msg.GetKind(),
+		Host:         req.Msg.GetHost(),
 		ID:           req.Msg.GetId(),
 		RequestID:    req.Msg.GetRequestId(),
 		QuestionHash: req.Msg.GetQuestionHash(),
@@ -510,7 +536,7 @@ func commandError(err error) error {
 		code = connect.CodeNotFound
 	case errors.Is(err, ErrBadDir), errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrBadModel),
 		errors.Is(err, ErrBadID), errors.Is(err, ErrBadAnswer), errors.Is(err, session.ErrUnverifiedAnswer),
-		errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost):
+		errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost), errors.Is(err, store.ErrBadTitle):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, ErrNotResumable), errors.Is(err, ErrUnknownPrompt), errors.Is(err, ErrQuestionNotOpen),
 		errors.Is(err, ErrPaneInMode):

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { type JSX, render } from "preact";
 
 import { Reply } from "./reply";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withReply renders the element into a fresh test DOM, runs the check on its container, and removes the DOM.
 async function withReply(element: JSX.Element, check: (container: HTMLElement) => void): Promise<void> {
@@ -37,7 +37,7 @@ test("Shapes: a live reply draws its caret after its Markdown, inside the reply 
 
 test("Shapes: a reply that is not live draws no caret", () =>
   withReply(<Reply text="finished text" />, (container) => {
-    assert.equal(container.querySelector(".caret"), null, "a finished reply has no caret");
+    assertNone(container.querySelector(".caret"), "a finished reply has no caret");
   }));
 
 test("Shapes: a reply marks each occurrence of its query, and the one at current as current", () => {

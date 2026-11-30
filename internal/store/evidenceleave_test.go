@@ -83,7 +83,7 @@ func TestBriefLeftByJudgement(t *testing.T) {
 		if ids := settleIDs(moved); len(ids) != 1 || ids[0] != leaveBrief {
 			t.Fatalf("SettleCaptureBriefs moved %v, want %s", ids, leaveBrief)
 		}
-		settleWant(t, s, leaveBrief, RunWaiting, "", n, "")
+		settleWant(t, s, leaveBrief, RunWaiting, "", "")
 	}
 
 	history, err := s.BriefHistory(t.Context(), leaveBrief)
@@ -166,7 +166,7 @@ func TestBriefLeftByJudgementHeldByAnotherStepChangesNothing(t *testing.T) {
 	settleAddCaptureBy(t, s, leaveCaptureID(1), leaveFirst, leaveBrief)
 	settleEndGatherer(t, s, leaveFirst)
 	settleStartGatherer(t, s, leaveSecond)
-	settleWant(t, s, leaveBrief, RunGathering, leaveFirst, 0, "")
+	settleWant(t, s, leaveBrief, RunGathering, leaveFirst, "")
 	run, gatherer := leaveRun(t, s), leaveGatherer(t, s, leaveSecond)
 
 	_, err := s.LeaveEvidenceBriefs(t.Context(), runEpic, leaveSecond, "reason", []string{leaveBrief}, settleAt())
@@ -231,11 +231,9 @@ func TestBriefLeftByJudgementNoProgressEndsWithReason(t *testing.T) {
 	}
 	want := "evidence gatherer " + leaveFirst + " ended (returned) having started, attached, joined or left no brief"
 	run := leaveRun(t, s)
-	if run.State != runEnded || run.NotCaptured != want || run.Gatherer != "" || run.Gatherers != 1 ||
-		!run.Ended.Equal(settleAt()) {
-		t.Fatalf("brief = state %q not captured %q gatherer %q gatherers %d ended %v, "+
-			"want ended with %q, held by none, left by one, at %v",
-			run.State, run.NotCaptured, run.Gatherer, run.Gatherers, run.Ended, want, settleAt())
+	if run.State != runEnded || run.NotCaptured != want || run.Gatherer != "" || !run.Ended.Equal(settleAt()) {
+		t.Fatalf("brief = state %q not captured %q gatherer %q ended %v, want ended with %q, held by none, at %v",
+			run.State, run.NotCaptured, run.Gatherer, run.Ended, want, settleAt())
 	}
 }
 
@@ -260,5 +258,5 @@ func TestBriefLeftByJudgementMarkedProgressReturnsBriefToWaiting(t *testing.T) {
 	if ids := settleIDs(released); len(ids) != 1 || ids[0] != leaveBrief {
 		t.Fatalf("EndEvidenceGatherer released %v, want %s", ids, leaveBrief)
 	}
-	settleWant(t, s, leaveBrief, RunWaiting, "", 1, "")
+	settleWant(t, s, leaveBrief, RunWaiting, "", "")
 }
