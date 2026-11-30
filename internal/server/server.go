@@ -177,9 +177,10 @@ type Config struct {
 	// LocalLoad reads the load of this controller's own host, which Host.Status answers as the controller's entry, or is
 	// nil for hostload.Local.
 	LocalLoad func() (node.Load, error)
-	// Sessions reads the store behind the Sessions and Events Connect APIs, the turn ends of Panes and the sessions
-	// of Epics.Get, or is nil when there is no store reader: Sessions and Events answer unavailable, Panes report no
-	// turn ends, and Epics.Get lists no sessions.
+	// Sessions reads the store behind the Sessions and Events Connect APIs, the turn ends of Panes, the sessions
+	// of Epics.Get, and the reports of each hosts.toml host that Panes.List, Host.Status and Picker.Propose answer from,
+	// or is nil when there is no store reader: Sessions and Events answer unavailable, Panes report no turn ends,
+	// Epics.Get lists no sessions, and no host has reported.
 	Sessions *store.Reader
 	// Changes is orreryd's change feed, which wakes each Events.Watch, Panes.WatchConversation and
 	// Sessions.WatchConversation stream that follows a session it names, and every stream when it opens. It is nil,
@@ -315,14 +316,14 @@ func New(cfg Config) (http.Handler, error) {
 	panesPath, panesService := newPanesRouter(local, hostName, cfg.Hosts, cfg.HandlerOptions...)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(
-		cfg.HostStatus, cfg.Web, hostName, cfg.LocalLoad, cfg.Hosts, cfg.HandlerOptions...,
+		cfg.HostStatus, cfg.Web, hostName, cfg.Sessions, now, cfg.LocalLoad, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(hostPath, hostService)
 	presencePath := registerPresence(mux, cfg.ReportInput, now, cfg.HandlerOptions...)
 	pushPath, pushService := newPushHandler(cfg.Push, cfg.HandlerOptions...)
 	mux.Handle(pushPath, pushService)
 	pickerPath, pickerService := newPickerHandler(
-		cfg.Picker, tokens, cfg.Tmux, now, cfg.HostName, cfg.Hosts, cfg.LocalLoad, cfg.HandlerOptions...,
+		cfg.Picker, tokens, cfg.Tmux, cfg.Sessions, now, cfg.HostName, cfg.Hosts, cfg.LocalLoad, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
 	if cfg.Web != nil {

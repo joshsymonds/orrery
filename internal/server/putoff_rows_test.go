@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -312,9 +313,10 @@ func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 }
 
 // TestNotNowAgentPaneReadsPutOffFromTheControllersStore marks, in the controller's store, the question that a pane on
-// routingHost asks. The agent holds no store, so the pane reads put_off from the controller's: Panes.List lists it put
-// off under its host, and the first delta of its relayed conversation carries the pane with its host and put_off. A
-// pane with the same id on the controller reads put_off false, since the mark names the other host.
+// routingHost asks. The pane is listed from the report routingHost stored there, and the controller reads its put_off
+// from the store: Panes.List lists it put off under its host, and the first delta of its relayed conversation, which
+// the agent sends, carries the pane with its host and put_off. A pane with the same id on the controller reads put_off
+// false, since the mark names the other host.
 func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -334,10 +336,17 @@ func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 	setPaneWaiting(t, b, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
+	saveReport(t, s, storedReport{host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: &fleetv1.Heartbeat{
+		Panes: []*fleetv1.HostPane{{Pane: &orreryv1.Pane{
+			Id: pane, State: string(protocol.StateWaiting), Question: notNowQuestion,
+			QuestionHash: protocol.QuestionHash(notNowQuestion), Changed: notNowChanged,
+		}}},
+	}})
 	notNowPut(t, s, store.PutOffPane, routingHost, pane, paneNotNowKey())
 	client := routingClient(t, a, server.Config{
 		Hosts:    []*node.Client{startRoutingAgent(t, b)},
 		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 
 	listed, err := client.List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
