@@ -133,13 +133,13 @@ const stepType = "step";
 
 // activityOf is the activity lines of a conversation: one per background task that is running, the steps of its designs'
 // stages first, then the agents, then the shells, each kind in the order its tasks started. A step goes by its kind's word,
-// read from its design's record among records when that holds the step, and else from the words serve gives it. A pane
-// and a null conversation have none.
+// read from its design's record among records when that holds the step, and else from the words serve gives it. A pane's
+// tasks are its lines as a headless conversation's are; a null conversation has none.
 export function activityOf(
   conversation: WorkConversation | null,
   records: ReadonlyMap<string, { get: DesignsGetResponse | null }> = new Map(),
 ): ActivityLine[] {
-  if (conversation === null || conversation.pane) {
+  if (conversation === null) {
     return [];
   }
   const of = (type: ActivityLine["type"]) =>

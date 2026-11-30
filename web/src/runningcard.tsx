@@ -7,7 +7,7 @@ import type { DesignStep } from "./gen/orrery/v1/designs_pb";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, StateGlyph } from "./glyphs";
 import type { HeldPill } from "./heldhead";
-import { toolIcon } from "./lines";
+import { ToolLine, toolIcon } from "./lines";
 import { Markdown } from "./markdown";
 import { clock } from "./reader";
 import type { ActivityLine } from "./work";
@@ -18,7 +18,8 @@ import type { ActivityLine } from "./work";
 
 // RunningThing is a running thing as its card draws it: its key, running:<id>; its type; who it is and what it is for, which
 // the card's head names; its brief, what it was started to do, in full where that is held; when it started, in unix
-// seconds; what it is doing now, "" when it says nothing; and what started it, which the note under the brief says.
+// seconds; what it is doing now, "" when it says nothing; what started it, which the note under the brief says; and the tool
+// calls of its sub-agent, oldest first, which its card lists. calls is absent for a step, and for a thing with no calls held.
 export interface RunningThing {
   key: string;
   type: ActivityLine["type"];
@@ -28,6 +29,7 @@ export interface RunningThing {
   started: number;
   doing: string;
   starter: string;
+  calls?: ConversationItem[];
 }
 
 // runningThingOf is the running thing of an activity line, or of a design's step when its line is not drawn yet (the step's
@@ -63,6 +65,8 @@ export function runningThingOf(
     return null;
   }
   const call = line.toolUseId === "" ? undefined : items.find((item) => item.kind === "tool" && item.id === line.toolUseId);
+  // The sub-agent's own tool calls are the items whose parent is the tool use that started it, in the order the items hold.
+  const calls = line.toolUseId === "" ? [] : items.filter((item) => item.kind === "tool" && item.parent === line.toolUseId);
   return {
     key: `running:${line.key}`,
     type: line.type,
@@ -72,6 +76,7 @@ export function runningThingOf(
     started: line.started,
     doing: line.doing,
     starter: line.type === "step" ? `the design ${designName(design)}` : "this conversation's turn",
+    calls,
   };
 }
 
@@ -86,13 +91,16 @@ export function runningPill(thing: RunningThing, now: number): HeldPill {
 }
 
 // RunningCard draws the held card's body for a running thing. "What it is for" is its brief, as Markdown, then a note that
-// says what started it and when. "What it is doing" is the last thing it reported, drawn as a running tool line with its
-// tool's icon, its tool and its argument and the thing's clock; a thing that has reported nothing says it is running, with
-// its clock. A note says its line goes when it ends. A sub-agent's own tool lines are not served, so the line is its last
-// report alone.
+// says what started it and when. "What it is doing" lists the sub-agent's own tool calls, oldest first, each as a tool line
+// with its tool's icon; the last one is running, with the thing's clock. A thing with no calls held draws its last report,
+// as a running tool line, when it has one; a thing that has reported nothing says it is running, with its clock. A note
+// says its line goes when it ends.
 export function RunningCard({ thing, now }: { thing: RunningThing; now: number }): JSX.Element {
   const [tool, ...rest] = thing.doing.split(" ");
   const verb = thing.type === "shell" ? "Left running by" : "Started by";
+  const calls = thing.calls ?? [];
+  const last = calls.length - 1;
+  const ran = elapsed(now - thing.started);
   return (
     <div class="running-card">
       <section aria-label="what it is for">
@@ -111,17 +119,29 @@ export function RunningCard({ thing, now }: { thing: RunningThing; now: number }
           <span class="name">What it is doing</span>
         </div>
         <div class="lines">
-          {thing.doing !== "" ? (
+          {calls.length > 0 ? (
+            calls.map((call, index) => (
+              <ToolLine
+                key={index}
+                item={call}
+                result={undefined}
+                running={index === last}
+                query=""
+                current={-1}
+                tail={index === last ? <span class="running-mark">{ran}</span> : undefined}
+              />
+            ))
+          ) : thing.doing !== "" ? (
             <div class="line tool call running" data-shape="line">
               <Icon name={toolIcon(tool)} />
               <b>{tool}</b>
               <span class="in">{rest.join(" ")}</span>
-              <span class="running-mark">{elapsed(now - thing.started)}</span>
+              <span class="running-mark">{ran}</span>
             </div>
           ) : (
             <div class="line running" data-shape="line">
               <StateGlyph state={thing.type === "shell" ? "idle" : "working"} />
-              <span class="in">{`running for ${elapsed(now - thing.started)}`}</span>
+              <span class="in">{`running for ${ran}`}</span>
             </div>
           )}
         </div>
