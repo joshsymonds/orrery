@@ -276,6 +276,11 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
                   <RatingChip rating={failure.rating} />
                 </span>
                 <span class="wide">
+                  {failure.verb !== "" && (
+                    <>
+                      <b>{`${failure.verb}:`}</b>{" "}
+                    </>
+                  )}
                   {failure.response}{talk(failure.id, failure.text)}
                 </span>
               </Row>
@@ -437,7 +442,15 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
                   {premise.text}{flags(premise.id)}
                 </span>
                 <span class="wide">
-                  {premise.ifWrong}{talk(premise.id, premise.text)}
+                  {premise.ifWrong}
+                  {premise.survives === true && <span class="chip ok">what you asked for survives</span>}
+                  {premise.survives === false && (
+                    <span class="chip bad">
+                      <Icon name="warn" />
+                      cannot survive
+                    </span>
+                  )}
+                  {talk(premise.id, premise.text)}
                 </span>
               </Row>
               {refusal(premise.id)}
@@ -592,15 +605,22 @@ function count(rows: number): string | undefined {
   return rows > 0 ? String(rows) : undefined;
 }
 
-// Evidence draws how a requirement will be known: a check's evidence in code, or a review's in words, then the
-// conclusion it is judged against under it. A requirement that names no evidence says so in the bad role.
+// Evidence draws how a requirement will be known: a check's evidence in code, or a review's in words, the test files its
+// evidence item names and the command it runs, each in code, then the conclusion it is judged against under it. A
+// requirement that names neither an item nor evidence says so in the bad role.
 function Evidence({ requirement }: { requirement: EpicRequirement }): JSX.Element {
-  if (requirement.evidence === "") {
+  const item = requirement.tests.length > 0 || requirement.capture.length > 0;
+  if (requirement.evidence === "" && !item) {
     return <span class="is-bad">no evidence named</span>;
   }
   return (
     <>
-      {requirement.kind === "review" ? <span>{requirement.evidence}</span> : <code>{requirement.evidence}</code>}
+      {requirement.evidence !== "" &&
+        (requirement.kind === "review" ? <span>{requirement.evidence}</span> : <code>{requirement.evidence}</code>)}
+      {requirement.tests.map((test, index) => (
+        <code key={index}>{test}</code>
+      ))}
+      {requirement.capture.length > 0 && <code>{requirement.capture.join(" ")}</code>}
       {requirement.conclusion !== "" && <span class="proves">{requirement.conclusion}</span>}
     </>
   );
