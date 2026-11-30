@@ -116,23 +116,23 @@ func askConcerns(record store.DesignRecord, concerns []*v1.StageRowRef) ([]store
 }
 
 // Answer stores an answer to a question of a design, with the maker the request names, and returns the question as
-// stored. The maker is checked first, as checkMaker checks it, and the place must be empty or one of the Place
-// constants. With accept the answer is the question's recommendation, and the request's answer must then be empty;
-// otherwise the answer's words are required. A line the request names must be a said line of the question's thread, as
-// checkSaidLine checks it, and the answer then keeps that line's place in place of the request's. The answer is stored
-// beside its maker with its place. A question no design holds is not found, and a question already answered is a failed
-// precondition.
+// stored. The place is checked first: it must be empty or one of the Place constants. The maker is checked next, as
+// checkMaker checks it. With accept the answer is the question's recommendation, and the request's answer must then be
+// empty; otherwise the answer's words are required. A line the request names must be a said line of the question's
+// thread, as checkSaidLine checks it, and the answer then keeps that line's place in place of the request's. The answer
+// is stored beside its maker with its place. A question no design holds is not found, and a question already answered
+// is a failed precondition.
 func (s *Service) Answer(
 	ctx context.Context,
 	req *connect.Request[v1.StageAnswerRequest],
 ) (*connect.Response[v1.StageAnswerResponse], error) {
 	design, seq, answer, accept := req.Msg.GetDesign(), req.Msg.GetQuestion(), req.Msg.GetAnswer(), req.Msg.GetAccept()
 	line, place := req.Msg.GetLine(), req.Msg.GetPlace()
-	maker, answerer, err := s.checkMaker(ctx, req.Header(), req.Msg.GetMaker())
-	if err != nil {
+	if err := checkPlace(place); err != nil {
 		return nil, err
 	}
-	if err = checkPlace(place); err != nil {
+	maker, answerer, err := s.checkMaker(ctx, req.Header(), req.Msg.GetMaker())
+	if err != nil {
 		return nil, err
 	}
 	question, err := s.cfg.Store.DesignQuestion(ctx, design, seq)
