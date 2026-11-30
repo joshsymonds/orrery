@@ -1118,6 +1118,17 @@ type EvidenceRun struct {
 	Retried     int64
 }
 
+type GateCost struct {
+	ID        int64
+	Project   string
+	Kind      string
+	Argv      string
+	CpuUsec   int64
+	PeakBytes int64
+	Killed    int64
+	Ended     int64
+}
+
 type GateTriage struct {
 	Epic     string
 	CheckID  string

@@ -1300,6 +1300,18 @@ CREATE TABLE design_notices_told (
     told INTEGER NOT NULL,
     PRIMARY KEY (design, epic, contract, question, step)
 );
+CREATE TABLE gate_costs (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('capture', 'node check', 'step gate')),
+    argv TEXT NOT NULL,
+    cpu_usec INTEGER NOT NULL,
+    peak_bytes INTEGER NOT NULL,
+    killed INTEGER NOT NULL,
+    ended INTEGER NOT NULL
+);
+CREATE INDEX gate_costs_argv ON gate_costs (project, argv);
+CREATE INDEX gate_costs_kind ON gate_costs (project, kind);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1360,6 +1372,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (150,161,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (151,162,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (152,163,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (153,164,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
