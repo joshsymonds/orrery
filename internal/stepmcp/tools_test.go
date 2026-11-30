@@ -391,6 +391,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"design_guide",
 		"design_list",
 		"design_order",
+		"design_reply",
 		"design_reproduce",
 		"design_research",
 		"design_stage",
