@@ -19,8 +19,9 @@ func TestEpicRowsTypedPromptShowsFailureVerbBeforeResponse(t *testing.T) {
 		"- F1 [serious]: a file owned twice", "  response: reduce: R5 caps the retries", "Care: serious")
 }
 
-// TestEpicRowsTypedPromptShowsPremiseSurvivalBeforeIfWrong: a premise that says whether what the owner asked for survives
-// it being wrong has its if-wrong clause led by survives or cannot survive, in the order the premises were given.
+// TestEpicRowsTypedPromptShowsPremiseSurvivalBeforeIfWrong: a premise that says whether what the owner asked for
+// survives it being wrong has its if-wrong clause led by survives or cannot survive, in the order the premises were
+// given.
 func TestEpicRowsTypedPromptShowsPremiseSurvivalBeforeIfWrong(t *testing.T) {
 	t.Parallel()
 	yes, no := true, false
@@ -35,8 +36,8 @@ func TestEpicRowsTypedPromptShowsPremiseSurvivalBeforeIfWrong(t *testing.T) {
 		"Must Not Ship:")
 }
 
-// TestEpicRowsTypedPromptPrintsContractNamingNeitherAsBefore: a failure with no verb and a premise with no survival print
-// their response and if-wrong clauses exactly as the contract wrote them, with no verb or survival led.
+// TestEpicRowsTypedPromptPrintsContractNamingNeitherAsBefore: a failure with no verb and a premise with no survival
+// print their response and if-wrong clauses exactly as the contract wrote them, with no verb or survival led.
 func TestEpicRowsTypedPromptPrintsContractNamingNeitherAsBefore(t *testing.T) {
 	t.Parallel()
 	epic := syntheticEpic()

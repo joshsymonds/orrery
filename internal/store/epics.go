@@ -320,7 +320,8 @@ const (
 func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicRow) error {
 	if err := insertInOrder(row.Failures, func(position int64, f EpicFailure) error {
 		return queries.InsertEpicFailure(ctx, sqlcgen.InsertEpicFailureParams{
-			Epic: row.ID, Position: position, ID: f.ID, Text: f.Text, Rating: f.Rating, Verb: f.Verb, Response: f.Response,
+			Epic: row.ID, Position: position, ID: f.ID, Text: f.Text, Rating: f.Rating,
+			Verb: f.Verb, Response: f.Response,
 		})
 	}); err != nil {
 		return fmt.Errorf("failures: %w", err)
@@ -362,7 +363,8 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 	}
 	if err := insertInOrder(row.Premises, func(position int64, p EpicPremise) error {
 		return queries.InsertEpicPremise(ctx, sqlcgen.InsertEpicPremiseParams{
-			Epic: row.ID, Position: position, ID: p.ID, Text: p.Text, IfWrong: p.IfWrong, Survives: storedSurvives(p.Survives),
+			Epic: row.ID, Position: position, ID: p.ID, Text: p.Text, IfWrong: p.IfWrong,
+			Survives: storedSurvives(p.Survives),
 		})
 	}); err != nil {
 		return fmt.Errorf("premises: %w", err)

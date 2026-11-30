@@ -268,14 +268,14 @@ func premiseItems(premises []store.EpicPremise) []string {
 
 // survivalIfWrong returns the if-wrong clause of p, led by `survives:` or `cannot survive:` when p says whether what
 // the owner asked for survives it being wrong.
-func survivalIfWrong(p store.EpicPremise) string {
+func survivalIfWrong(premise store.EpicPremise) string {
 	switch {
-	case p.Survives == nil:
-		return p.IfWrong
-	case *p.Survives:
-		return "survives: " + p.IfWrong
+	case premise.Survives == nil:
+		return premise.IfWrong
+	case *premise.Survives:
+		return "survives: " + premise.IfWrong
 	default:
-		return "cannot survive: " + p.IfWrong
+		return "cannot survive: " + premise.IfWrong
 	}
 }
 
