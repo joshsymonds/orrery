@@ -97,11 +97,11 @@ func (m memoryCap) cost() (GateCost, string) {
 	if !ok {
 		return GateCost{}, "no holder scope"
 	}
-	cpu, ok := readCPUUsec(filepath.Clean(filepath.Join(dir, "cpu.stat")))
+	cpu, ok := readCPUUsec(filepath.Join(dir, "cpu.stat"))
 	if !ok {
 		return GateCost{}, "cpu.stat missing or malformed"
 	}
-	peak, ok := readCount(filepath.Clean(filepath.Join(dir, "memory.peak")))
+	peak, ok := readCount(filepath.Join(dir, "memory.peak"))
 	if !ok {
 		return GateCost{}, "memory.peak missing or malformed"
 	}
@@ -111,7 +111,7 @@ func (m memoryCap) cost() (GateCost, string) {
 // readCPUUsec returns the usage_usec line of the cpu.stat file at path, and false when the file cannot be read or has no
 // such line holding a count.
 func readCPUUsec(path string) (int64, bool) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return 0, false
 	}
@@ -126,7 +126,7 @@ func readCPUUsec(path string) (int64, bool) {
 
 // readCount returns the count the file at path holds, and false when the file cannot be read or holds no count.
 func readCount(path string) (int64, bool) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return 0, false
 	}
