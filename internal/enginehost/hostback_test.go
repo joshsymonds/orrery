@@ -135,10 +135,14 @@ func (r hostBackRig) noExit() noExitRig {
 	return noExitRig{applier: r.applier, path: r.path}
 }
 
-// addHostBackRow adds the working engine row of chosenID on the far host in dir, with the Claude session claude, as a
-// turn that runs there leaves it.
-func addHostBackRow(t *testing.T, rig hostBackRig, dir, claude string) {
+// hostBackClaude is the Claude session the host-back rows run on.
+const hostBackClaude = "session_1"
+
+// addHostBackRow adds the working engine row of chosenID on the far host in dir, with the Claude session
+// hostBackClaude, as a turn that runs there leaves it.
+func addHostBackRow(t *testing.T, rig hostBackRig, dir string) {
 	t.Helper()
+	claude := hostBackClaude
 	ops := []store.EngineOp{
 		store.EngineAdd{ID: chosenID, Dir: dir, State: "working", Host: hostBackFar},
 		store.EngineLaunch{ID: chosenID},
@@ -189,11 +193,11 @@ func resumePromptsSent(t *testing.T, rig hostBackRig) int {
 	return n
 }
 
-// hostPendingHas reports whether the session id is pending on its host in m.
-func hostPendingHas(m *Manager, id string) bool {
+// hostPendingHas reports whether chosenID is pending on its host in m.
+func hostPendingHas(m *Manager) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	_, pending := m.hostPending[id]
+	_, pending := m.hostPending[chosenID]
 	return pending
 }
 
@@ -212,7 +216,7 @@ func TestHostBackResumesOnReach(t *testing.T) {
 	t.Parallel()
 	rig := newHostBackRig(t, false)
 	dir := t.TempDir()
-	addHostBackRow(t, rig, dir, "session_1")
+	addHostBackRow(t, rig, dir)
 	live := readoptLive(t, &fakeProcess{})
 	live.dir = dir
 
@@ -248,7 +252,7 @@ func TestHostBackResumesNotQuietOrRepeated(t *testing.T) {
 			t.Parallel()
 			rig := newHostBackRig(t, false)
 			dir := t.TempDir()
-			addHostBackRow(t, rig, dir, "session_1")
+			addHostBackRow(t, rig, dir)
 			if tc.prompted {
 				addResumePrompt(t, rig)
 			}
@@ -264,8 +268,9 @@ func TestHostBackResumesNotQuietOrRepeated(t *testing.T) {
 			waitEnded(t, rig.noExit(), "interrupted", hostBackReason)
 			notices := waitNotice(t, rig.sink, hostBackReason)
 
-			if hostPendingHas(rig.manager, chosenID) {
-				t.Fatalf("session %s is pending on its host; it is not resumable, so it must stay interrupted", chosenID)
+			if hostPendingHas(rig.manager) {
+				t.Fatalf("session %s is pending on its host; it is not resumable, so it must stay interrupted",
+					chosenID)
 			}
 			wantPrompts := 0
 			if tc.prompted {
@@ -299,14 +304,14 @@ func TestHostBackResumesStaysInterruptedWhileDown(t *testing.T) {
 			t.Parallel()
 			rig := newHostBackRig(t, false)
 			dir := t.TempDir()
-			addHostBackRow(t, rig, dir, "session_1")
+			addHostBackRow(t, rig, dir)
 			live := readoptLive(t, &fakeProcess{})
 			live.dir = dir
 
 			loseFar(t, rig, live, holder.NoExitRecordError{Host: hostBackFar})
 			waitEnded(t, rig.noExit(), "interrupted", hostBackReason)
 			waitNotice(t, rig.sink, hostBackReason)
-			if !hostPendingHas(rig.manager, chosenID) {
+			if !hostPendingHas(rig.manager) {
 				t.Fatalf("session %s is not pending on its host after its loss", chosenID)
 			}
 
@@ -319,7 +324,7 @@ func TestHostBackResumesStaysInterruptedWhileDown(t *testing.T) {
 				t.Fatalf("row of %s = state %q reason %q, want %q %q",
 					chosenID, h.State, h.Reason, stateInterrupted, hostBackReason)
 			}
-			if hostPendingHas(rig.manager, chosenID) {
+			if hostPendingHas(rig.manager) {
 				t.Fatalf("owner's %s left session %s pending on its host, want it dropped", tc.name, chosenID)
 			}
 		})
@@ -330,7 +335,7 @@ func TestHostBackResumesFailedResumeStaysInterrupted(t *testing.T) {
 	t.Parallel()
 	rig := newHostBackRig(t, true)
 	dir := t.TempDir()
-	addHostBackRow(t, rig, dir, "session_1")
+	addHostBackRow(t, rig, dir)
 	live := readoptLive(t, &fakeProcess{})
 	live.dir = dir
 	// The session is live until its pump ends, so the test ends the pump by closing done. Until then the resume waits.
@@ -347,7 +352,7 @@ func TestHostBackResumesFailedResumeStaysInterrupted(t *testing.T) {
 	if n := noticesWithBody(notices, hostBackReason); n != 1 {
 		t.Fatalf("interruption notices = %d, want exactly 1 in %+v", n, notices)
 	}
-	if !hostPendingHas(rig.manager, chosenID) {
+	if !hostPendingHas(rig.manager) {
 		t.Fatalf("session %s is not pending on its host after its resume was refused", chosenID)
 	}
 	if n := resumePromptsSent(t, rig); n != 0 {
