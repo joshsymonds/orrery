@@ -365,7 +365,7 @@ func TestLostRecoversResumesAtOnce(t *testing.T) {
 	// The pump is open until the test has seen the loss stored, so the resume that follows it starts from the lost row.
 	live.done = make(chan struct{})
 
-	loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "")
+	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "")
 	waitEnded(t, rig.noExit(), stateLost, lostHomeReason)
 	close(live.done)
 
@@ -391,7 +391,7 @@ func TestLostRecoversAgainAfterTurn(t *testing.T) {
 	// The pump is open until the test has seen the loss stored, so the resume that follows it starts from the lost row.
 	live.done = make(chan struct{})
 
-	loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "")
+	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "")
 	waitEnded(t, rig.noExit(), stateLost, lostHomeReason)
 	close(live.done)
 
@@ -407,7 +407,7 @@ func TestLostRecoversAgainAfterTurn(t *testing.T) {
 	second.dir = dir
 	second.done = endedPump()
 
-	loseWith(t, rig.manager, second, holder.NoExitRecordError{Host: hostBackHome}, "")
+	loseWith(t, rig.manager, second, &holder.NoExitRecordError{Host: hostBackHome}, "")
 
 	waitResumePrompts(rig, 2)
 	waitNoticeCount(t, rig.sink, lostHomeResumed, 2)
@@ -430,7 +430,7 @@ func TestLostRecoversJudgeResumeNow(t *testing.T) {
 	live.dir = dir
 	live.done = endedPump()
 
-	loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "boom\n")
+	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "boom\n")
 
 	wantFacts(t, <-rig.judge.asked, LossFacts{
 		Session: chosenID, Host: hostBackHome, Ended: lostHomeEnded, Load: load, Tail: []string{"I will fix it"},
@@ -463,7 +463,7 @@ func TestLostRecoversJudgeWhenRoom(t *testing.T) {
 	live.dir = dir
 	live.done = endedPump()
 
-	loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "")
+	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "")
 	<-rig.judge.asked
 	waitNotice(t, rig.sink, lostVerdictReason)
 	onlyNotice(t, rig.sink.fakeSink, dir, stateLost, lostVerdictReason)
@@ -502,7 +502,7 @@ func TestLostRecoversJudgeTellsOwner(t *testing.T) {
 	live.dir = dir
 	live.done = endedPump()
 
-	loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "")
+	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "")
 
 	// The host's load could not be read, so the judge is told why.
 	wantFacts(t, <-rig.judge.asked, LossFacts{
@@ -551,7 +551,7 @@ func TestLostRecoversJudgeErrorTellsOwner(t *testing.T) {
 			live.dir = dir
 			live.done = endedPump()
 
-			loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "boom\n")
+			loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "boom\n")
 
 			// The owner is told the loss with how its holder ended, and why there is no verdict.
 			body := lostHomeReason + "; " + lostHomeEnded + "; the loss judge gave no verdict: " + tc.why
@@ -573,7 +573,7 @@ func TestLostRecoversUnansweredHostInterrupts(t *testing.T) {
 	live.dir = dir
 	live.done = make(chan struct{})
 
-	loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackFar}, "")
+	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackFar}, "")
 	waitEnded(t, rig.noExit(), stateLost, lostFarReason)
 	// The host stops answering before the pump ends, so the resume is refused by the host.
 	rig.far.Flip(false)
@@ -635,7 +635,7 @@ func TestLostRecoversResumeAndSay(t *testing.T) {
 			live.dir = dir
 			live.done = endedPump()
 
-			loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "")
+			loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "")
 			<-rig.judge.asked
 			waitNotice(t, rig.sink, lostVerdictReason)
 			timer := rig.clock.waitTimer(time.Minute)
@@ -674,7 +674,7 @@ func TestLostRecoversStepNoJudge(t *testing.T) {
 	observer := &stepObserver{}
 	live.observer = observer
 
-	loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "")
+	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackHome}, "")
 	// Close waits for each judgement and resume the manager started, so the checks below see every one of them.
 	rig.manager.Close()
 
