@@ -16,7 +16,8 @@ import (
 )
 
 // The kinds of planner action. Each is carried out by the control of the same name, with the action's fields as given.
-// amend_evidence is AmendEvidence by the planner, whose action stays pending until its amendment is settled.
+// amend_evidence is AmendEvidence by the planner, whose action stays pending until its amendment is settled. wait is
+// takeWait's standing wait. hand_over is handOver's hand of the planner park its epic holds to the owner.
 const (
 	ActionRetryNode      = "retry_node"
 	ActionRetryEpic      = "retry_epic"
@@ -29,6 +30,8 @@ const (
 	ActionRerunReview    = "rerun_review"
 	ActionReopenDesign   = "reopen_design"
 	ActionSplit          = "split"
+	ActionWait           = "wait"
+	ActionHandOver       = "hand_over"
 )
 
 // The states a planner action leaves its pending state in, once: taken, or refused. The state is stored as text, so
@@ -58,6 +61,7 @@ type EpicActionInput struct {
 	Reviewer    string
 	Split       []SplitTask
 	Reason      string
+	Wait        WaitSpec
 }
 
 // SplitTask is one task a split action gives in place of the task it splits: its title and deliverable, the files it
@@ -82,13 +86,39 @@ type PlannerAction struct {
 	EpicActionInput
 }
 
-// PendingActions returns the pending actions of every epic, ordered by epic, then turn, then position.
+// plannerActionKey identifies a planner action by its epic, turn and position.
+type plannerActionKey struct {
+	epic           string
+	turn, position int64
+}
+
+// PendingActions returns the pending actions of every epic, ordered by epic, then turn, then position. A wait action
+// carries the spec its turn stored for it.
 func (s *Store) PendingActions(ctx context.Context) ([]PlannerAction, error) {
 	rows, err := sqlcgen.New(s.read).ListPendingPlannerActions(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list pending planner actions: %w", err)
 	}
-	return convertInOrder(rows, plannerActionOf)
+	waits, err := sqlcgen.New(s.read).ListPendingPlannerActionWaits(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list pending planner action waits: %w", err)
+	}
+	specs := make(map[plannerActionKey]WaitSpec, len(waits))
+	for _, wait := range waits {
+		spec, specErr := plannerWaitOf(wait)
+		if specErr != nil {
+			return nil, specErr
+		}
+		specs[plannerActionKey{wait.Epic, wait.Turn, wait.Position}] = spec
+	}
+	return convertInOrder(rows, func(row sqlcgen.PlannerAction) (PlannerAction, error) {
+		action, actionErr := plannerActionOf(row)
+		if actionErr != nil {
+			return PlannerAction{}, actionErr
+		}
+		action.Wait = specs[plannerActionKey{row.Epic, row.Turn, row.Position}]
+		return action, nil
+	})
 }
 
 // plannerActionOf returns the action a stored row holds.
@@ -131,8 +161,10 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 // stores the task's change-of-approach version from the action's deliverable and evidence item, as changeApproach does,
 // send_back reopens the task at implement on rung 1 with the reason as its failure, as sendBack does, rerun_review
 // records a rerun of the epic's review for the action's reviewer, as rerunReview does, reopen_design adds the design
-// task that revises the action's task, as reopenDesign does, which also replans a stopped release, and split divides
-// the action's task into its descendants, as splitTask does.
+// task that revises the action's task, as reopenDesign does, which also replans a stopped release, split divides the
+// action's task into its descendants, as splitTask does, and hand_over hands the planner park its epic holds to the
+// owner, as handOver does. wait stores the epic's standing wait as takeWait does. Any other action taken ends the
+// epic's standing wait in this write.
 //
 // A close returns the step of the turn it ended and each step of the epic with no end. A fail_task and a send_back
 // return the open steps of the task they move. Every other action returns none.
@@ -188,7 +220,8 @@ func (s *Store) refuse(ctx context.Context, action PlannerAction, refusal Refusa
 // closed epic is a RefusalError. So is a retry_epic, send_back or reopen_design action on an epic whose release its owner
 // stopped (refuseOwnerStop). So is a retry_node or retry_epic action on an epic whose park the owner holds: only the owner
 // retries such a park, so the park, its class and its question stay as they are. A stopped release is not such a park: its
-// retry_epic replans it, whatever the class of its park (retryStoppedRelease).
+// retry_epic replans it, whatever the class of its park (retryStoppedRelease). An action taken other than a wait ends the
+// epic's standing wait in the same write, before its control runs, so a refusal of the control leaves the wait standing.
 func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) ([]string, error) {
 	head, err := epicHead(ctx, queries, action.Epic)
 	if err != nil {
@@ -217,6 +250,10 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 			action.Epic,
 			head.ParkClass,
 		))
+	}
+	err = endWaitOfAction(ctx, queries, action, at)
+	if err != nil {
+		return nil, err
 	}
 	stop, err := carryOutAction(ctx, queries, action, at)
 	if err != nil {
@@ -395,6 +432,10 @@ func carryOutAction(
 		return nil, reopenDesign(ctx, queries, action, at)
 	case ActionSplit:
 		return splitTask(ctx, queries, action, at)
+	case ActionHandOver:
+		return nil, handOver(ctx, queries, action, at)
+	case ActionWait:
+		return nil, takeWait(ctx, queries, action, at)
 	}
 	return nil, RefusalError(fmt.Sprintf("%q is not a planner action", action.Kind))
 }
@@ -739,12 +780,19 @@ func insertActions(
 		if err != nil {
 			return fmt.Errorf("split tasks of action %d of turn %d of epic %s: %w", position, turn, epic, err)
 		}
-		return queries.InsertPlannerAction(ctx, sqlcgen.InsertPlannerActionParams{
+		err = queries.InsertPlannerAction(ctx, sqlcgen.InsertPlannerActionParams{
 			Epic: epic, Turn: turn, Position: position, Kind: action.Kind, Node: action.Node, Task: action.Task,
 			CloseKind: action.Close, ByEpic: action.By, Reason: action.Reason,
 			Requirement: action.Requirement, Item: item, Deliverable: action.Deliverable, Files: files,
 			RemoveFiles: remove, Reviewer: action.Reviewer, SplitTasks: split,
 		})
+		if err != nil {
+			return fmt.Errorf("insert action %d of turn %d of epic %s: %w", position, turn, epic, err)
+		}
+		if action.Kind != ActionWait {
+			return nil
+		}
+		return insertPlannerWait(ctx, queries, epic, turn, position, action.Wait)
 	})
 }
 

@@ -231,8 +231,9 @@ func TestGapTurnsHaveNoBound(t *testing.T) {
 	}
 }
 
-// TestRecordGapTurnRepeatChangesNothing checks that recording a gap and turn already recorded returns nil, keeps the
-// first record's reason, and adds no turn, so the gap's next turn after the repeat is its second.
+// TestRecordGapTurnRepeatChangesNothing checks that recording a gap and turn already recorded returns nil and keeps the
+// first record's reason, so the gap still takes its second turn after the repeat, and that each record holds the epic's
+// StallMark.
 func TestRecordGapTurnRepeatChangesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -248,13 +249,17 @@ func TestRecordGapTurnRepeatChangesNothing(t *testing.T) {
 		t.Fatalf("RecordGapTurn of turn 2 after the repeat: %v", err)
 	}
 
+	mark, err := s.StallMark(ctx, integrateEpic)
+	if err != nil {
+		t.Fatalf("StallMark: %v", err)
+	}
 	got, err := s.GapTurns(ctx, integrateEpic)
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
 	want := []GapTurn{
-		{Gap: gap, Turn: 1, Reason: "first", Created: gapsAt()},
-		{Gap: gap, Turn: 2, Reason: "second", Created: gapsAt()},
+		{Gap: gap, Turn: 1, Reason: "first", Created: gapsAt(), Mark: mark.Counts()},
+		{Gap: gap, Turn: 2, Reason: "second", Created: gapsAt(), Mark: mark.Counts()},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GapTurns = %+v, want %+v", got, want)

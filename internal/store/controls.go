@@ -163,9 +163,11 @@ func (s *Store) StopEpic(ctx context.Context, epic string, maker Maker, at time.
 // RefusalError. An epic in phase stopped is retried by replanning its release, whatever stopped it, and whoever stopped
 // it, which sends its release back to planning (retryStoppedRelease). A stopped epic with no parked release run is a
 // RefusalError that changes nothing.
+// An epic with a standing wait has the wait ended in the same write, and a retry that is refused then adds the
+// pending trigger wait-retry:<seq>, which wakes the planner, in place of the refusal (retryWaitingEpic).
 func (s *Store) RetryEpic(ctx context.Context, epic string, maker Maker, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := retryEpicIn(ctx, queries, epic, at); err != nil {
+		if err := retryWaitingEpic(ctx, queries, epic, maker, at); err != nil {
 			return err
 		}
 		_, err := appendEpicAction(ctx, queries, epic, ActionRetry, maker, "", "", at)

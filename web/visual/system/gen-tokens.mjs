@@ -69,8 +69,8 @@ function cssText(head) {
   };
   tinted('role', 'role: what a colour means. -fill and -line are its tint and the tint\'s outline.');
   tinted('series', 'series: tells things apart from each other and means nothing else');
-  // A state, a tone and a level are drawn solid: a glyph, a rail, a cell, a bar. Only a role is ever a tint.
-  for (const [name, title] of [['state', 'state: a session or a step'], ['tone', 'tone: a task\'s cell on an epic'], ['level', 'level: a quantity (a host stat, the context)'], ['prose', 'prose: Markdown in a reply'], ['syntax', 'syntax: code in a code block']]) {
+  // A state, a tone, a level and a group are drawn solid: a glyph, a rail, a cell, a bar. Only a role is ever a tint.
+  for (const [name, title] of [['state', 'state: a session or a step'], ['tone', 'tone: a task\'s cell on an epic'], ['level', 'level: a quantity (a host stat, the context)'], ['prose', 'prose: Markdown in a reply'], ['syntax', 'syntax: code in a code block'], ['group', 'group: an account group\'s colour']]) {
     group(title);
     for (const [key, value] of Object.entries(tokens[name])) put(`${name}-${key}`, cssRef(value));
   }
@@ -220,6 +220,7 @@ function kotlinText() {
     block('object Series', tinted(tokens.series)),
     block('object Prose', colours(tokens.prose)),
     block('object Syntax', colours(tokens.syntax)),
+    block('object Group', colours(tokens.group)),
     block('object Rule', [
       note(`rule.series: ${tokens.rule.series.note}`),
       note(`rule.level: ${tokens.rule.level.note}`),

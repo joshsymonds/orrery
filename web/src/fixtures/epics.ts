@@ -421,7 +421,7 @@ const rotaGetInit: Plain<MessageInitShape<typeof EpicsGetResponseSchema>> = {
   summary: rotaSummary,
   questions: [{
     id: "Q1", text: "Bump the embedded tz database? The pinned database lacks the 2026 Lisbon rule, so one fixture cannot pass. A bump changes go.mod, which is outside this unit’s owned files, and the contract says no dependency changes.",
-    turn: 4n, asked: at("@14:39"),
+    turn: 4n, asked: at("@14:39"), offersOther: true,
     choices: [
       { id: "Keep the pin", does: "Skip the Lisbon case. The contract holds: R5 is met for every port on today’s rota." },
       { id: "Allow the bump", does: "A contract change. Adds go.mod to this task and reruns the full gate." },
@@ -923,7 +923,7 @@ const buoyGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
   questions: [{
     id: "Q1",
     text: "Flag a gap at five minutes for every buoy, or at three for the storm buoys?",
-    turn: 2n, asked: at("@14:39"),
+    turn: 2n, asked: at("@14:39"), offersOther: true,
   } satisfies QuestionInit],
   summary:
     "Each buoy’s feed is read once a minute, gaps over five minutes are flagged, and the harbour page shows the newest " +

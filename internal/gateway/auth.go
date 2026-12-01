@@ -1,10 +1,13 @@
 package gateway
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +18,10 @@ import (
 // inject or sigv4 seat will spend the household key. It is the gateway's and never the upstream's, so it is removed
 // from every upstream request.
 const patchbayKeyHeader = "X-Patchbay-Key"
+
+// seatFingerprintLen is how many hex characters of a key's SHA-256 name the key in the ledger. A fingerprint tells one
+// key from another without holding the key.
+const seatFingerprintLen = 12
 
 // errNoCallerKey is what a request to an inject or sigv4 seat is refused with when New loaded no caller key.
 var errNoCallerKey = errors.New("gateway: no caller key is loaded, so inject and sigv4 seats are refused")
@@ -82,6 +89,35 @@ func readAPIKey(getenv func(string) string, envName string) (string, error) {
 	}
 
 	return key, nil
+}
+
+// seatFingerprint returns the fingerprint of a seat's key: the first seatFingerprintLen lowercase hex characters of the
+// key's SHA-256.
+func seatFingerprint(key string) string {
+	sum := sha256.Sum256([]byte(key))
+
+	return hex.EncodeToString(sum[:])[:seatFingerprintLen]
+}
+
+// recordSeatKey records the fingerprint of the key an inject seat was just read with, when it differs from the one last
+// recorded for that seat in this process: a steady key is written once, and a rotated key is written under its new
+// fingerprint. A failed record is logged with the seat and the error, never the key, and is not remembered, so the next
+// request records again. It never fails the request.
+func (g *Gateway) recordSeatKey(ctx context.Context, seat, key string) {
+	fingerprint := seatFingerprint(key)
+
+	g.seatKeysMu.Lock()
+	defer g.seatKeysMu.Unlock()
+	if g.seatFingerprints[seat] == fingerprint {
+		return
+	}
+	if err := g.ledger.RecordSeatKey(ctx, seat, fingerprint, g.clock.Now().Unix()); err != nil {
+		g.logger.WarnContext(ctx, "gateway: could not record the seat's key fingerprint",
+			slog.String("seat", seat), slog.Any("error", err))
+
+		return
+	}
+	g.seatFingerprints[seat] = fingerprint
 }
 
 // readKeyFile returns the key a file holds, without the whitespace around it. An unreadable file and an empty one are

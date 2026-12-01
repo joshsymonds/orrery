@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -72,6 +73,9 @@ type AgentConfig struct {
 	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.
 	// Nil wakes no pane.
 	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
+	// HostState samples this machine's state, which the host-state op answers with. Nil serves no host state, and the op
+	// answers CodeFailed. In production it is hostload.LocalState.
+	HostState func(ctx context.Context) (grants.HostState, error)
 	// Logger receives the agent's diagnostics. Nil discards them.
 	Logger *slog.Logger
 }
@@ -294,6 +298,8 @@ func (a *Agent) answer(ctx context.Context, req Request) Response {
 		return a.act(ctx, req.Op, req.Session)
 	case OpLoad:
 		return a.load(ctx)
+	case OpHostState:
+		return a.hostState(ctx)
 	case OpFolders:
 		return a.folders()
 	case OpFolder:
@@ -348,6 +354,19 @@ func (a *Agent) load(ctx context.Context) Response {
 		return failed(err)
 	}
 	return Response{Load: &load}
+}
+
+// hostState answers with the host's state, as the agent's HostState samples it. An agent with no HostState answers
+// CodeFailed, as does a HostState that fails.
+func (a *Agent) hostState(ctx context.Context) Response {
+	if a.cfg.HostState == nil {
+		return Response{Code: CodeFailed, Message: "agent serves no host state"}
+	}
+	state, err := a.cfg.HostState(ctx)
+	if err != nil {
+		return failed(err)
+	}
+	return Response{HostState: &state}
 }
 
 // noRoot returns the Response that a folders or folder op gets from an agent with no Roots.

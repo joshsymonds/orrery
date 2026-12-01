@@ -40,6 +40,8 @@ func TestReaderQueryPlans(t *testing.T) {
 		"EpicSessions":       {"ListEpicSessions"},
 		"SessionClaude":      {"GetSessionClaude"},
 		"EpicUsageSessions":  {"ListEpicStepSessions", "GetEpicSteererSession", "ListEpicCallerSessions"},
+		"StepEpics":          {"ListStepEpicsOfClaudeSessions"},
+		"BilledSeats":        {"ListBilledAccountSeats"},
 		"PromptStates":       {"ListPromptStates"},
 		"ArchivedRows":       {"ListArchivedRows"},
 		"ClosureVerdicts":    {"ListClosureVerdicts"},
@@ -57,13 +59,16 @@ func TestReaderQueryPlans(t *testing.T) {
 		"ContractRefusals":    {"ListContractRefusals"},
 		"ContractShown":       {"ListContractShown"},
 		"Accounts":            {"ListLLMAccounts"},
+		"Default":             {"GetAccountDefault"},
 		"Routes":              {"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings"},
+		"LimitAnswers":        {"ListAccountLimitAnswers"},
 		"ContractLeft": {
 			"GetContractListing", "GetContractVersion", "GetContractDesign", "ListDesignQuestions",
 			"ListContractRowWrites", "ListContractRefusals", "GetContractWorking", "ListContractShown",
 		},
 		"RoutesSnapshot": {
-			"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings", "ListRouteAccountTokens",
+			"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings", "GetAccountDefault",
+			"ListAccountLimitAnswers",
 		},
 		"Design":    {},
 		"Designs":   {},
@@ -81,7 +86,10 @@ func TestReaderQueryPlans(t *testing.T) {
 		},
 		"HostReports": {"ListHostReports"},
 		"InboxStats":  {"InboxStats"},
-		"Close":       {},
+		"PinsSnapshot": {
+			"ListAccountPins", "GetAccountDefault", "ListConversationDirs",
+		},
+		"Close": {},
 	}
 	checkReaderMethodsListed(t, readerQueries)
 

@@ -29,7 +29,7 @@ const (
 // history section between Triggers and Spent lines: the park, its chain's earlier parks, the actions on it with their
 // outcomes, what changed since its previous park, and the no-progress line, which names one park alone or the first of
 // several. The first park of a chain shows no earlier park, no action and no changes, and a turn with no planner park
-// has no Park history section.
+// has no Park chain section.
 func TestParkHistoryPromptShowsTheChain(t *testing.T) {
 	t.Parallel()
 	history := store.ParkHistory{
@@ -42,8 +42,9 @@ func TestParkHistoryPromptShowsTheChain(t *testing.T) {
 		Changes: []string{"stored base: unchanged at b1", "release steps passed since: none"},
 		Streak:  4,
 	}
-	const chain = "\n## Park history\n" +
+	const chain = "\n## Park chain\n" +
 		"Park: release step 1 failed: blocked\n" +
+		"Class: release_step\n" +
 		"Earlier parks on this chain:\n" +
 		"- merge of origin's commit c1 conflicts\n" +
 		"- release step 1 failed: blocked\n" +
@@ -55,31 +56,38 @@ func TestParkHistoryPromptShowsTheChain(t *testing.T) {
 		"- release steps passed since: none\n"
 	const several = "No progress since the first of the 4 planner parks before this one: no node run or release " +
 		"step passed, and the stored base did not move.\n"
-	inOrder(t, promptWithHistory(t, history), "## Triggers\n", chain+several, "## Spent lines\n")
+	inOrder(t, promptWithHistory(t, store.ParkClassReleaseStep, history),
+		"## Triggers\n", chain+several, "## Spent lines\n")
 
 	history.Streak = 1
 	const one = "No progress since the planner park before this one: no node run or release step passed, and the " +
 		"stored base did not move.\n"
-	inOrder(t, promptWithHistory(t, history), "## Triggers\n", chain+one, "## Spent lines\n")
+	inOrder(t, promptWithHistory(t, store.ParkClassReleaseStep, history),
+		"## Triggers\n", chain+one, "## Spent lines\n")
 
 	first := store.ParkHistory{Seq: 1, Park: "workflow node check failed: exit 1", Actions: []string{}}
-	const alone = "\n## Park history\n" +
+	const alone = "\n## Park chain\n" +
 		"Park: workflow node check failed: exit 1\n" +
-		"Earlier parks on this chain: None.\n" +
+		"Class: node\n" +
+		"This park starts its chain.\n" +
 		"Planner actions on this chain: None.\n" +
 		"\n## Spent lines\n"
-	inOrder(t, promptWithHistory(t, first), "## Triggers\n", alone)
+	inOrder(t, promptWithHistory(t, store.ParkClassNode, first), "## Triggers\n", alone)
 
-	if plain := promptWithHistory(t, store.ParkHistory{}); strings.Contains(plain, "## Park history") {
-		t.Errorf("prompt with no planner park has a Park history section:\n%s", plain)
+	if plain := promptWithHistory(t, "", store.ParkHistory{}); strings.Contains(plain, "## Park chain") {
+		t.Errorf("prompt with no planner park has a Park chain section:\n%s", plain)
 	}
 }
 
-// promptWithHistory returns the prompt of turn 2 of the synthetic epic with its triggers and history, failing the test
-// on error.
-func promptWithHistory(t *testing.T, history store.ParkHistory) string {
+// promptWithHistory returns the prompt of turn 2 of the synthetic epic with its triggers and history, parked with the
+// history's park of class when history holds one, failing the test on error.
+func promptWithHistory(t *testing.T, class store.ParkClass, history store.ParkHistory) string {
 	t.Helper()
-	prompt, err := Prompt(syntheticEpic(), 2, syntheticTriggers(), nil, nil, history)
+	epic := syntheticEpic()
+	if history.Seq != 0 {
+		epic.Parked, epic.ParkClass = history.Park, class
+	}
+	prompt, err := Prompt(epic, 2, syntheticTriggers(), nil, nil, Held{}, history)
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
@@ -147,7 +155,7 @@ func parkRunnerEpic(t *testing.T, s *store.Store, n int) time.Time {
 
 // TestParkHistoryRunnerTurnOnAThirdPark checks a planner turn on an epic whose third node park came to a chain holding
 // a refused action and two taken retries, with two parks before it and no progress since: the turn's prompt shows the
-// chain in its Park history section, its actions with their outcomes and the no-progress line, its return check passes
+// chain in its Park chain section, its actions with their outcomes and the no-progress line, its return check passes
 // a return whose only action is a retry and refuses one with no action and no question, and the turn's retry, carried
 // out by the next pass, ends the park.
 func TestParkHistoryRunnerTurnOnAThirdPark(t *testing.T) {
@@ -174,7 +182,7 @@ func TestParkHistoryRunnerTurnOnAThirdPark(t *testing.T) {
 		t.Fatalf("steps started = %d, want 1", len(starts))
 	}
 	inOrder(t, starts[0].Prompt,
-		"## Park history\nPark: "+historyParkReason(3)+"\n",
+		"## Park chain\nPark: "+historyParkReason(3)+"\nClass: node\n",
 		"Earlier parks on this chain:\n- "+historyParkReason(1)+"\n- "+historyParkReason(2)+"\n",
 		"Planner actions on this chain:\n"+
 			"- retry node other: a node that is not parked (refused: node other of epic "+runnerEpicID+
@@ -191,7 +199,7 @@ func TestParkHistoryRunnerTurnOnAThirdPark(t *testing.T) {
 		t.Errorf("return check of a return with a retry = %q, want none", got)
 	}
 	want := []string{"actions: the epic is parked (" + historyParkReason(3) +
-		"); return an action for the park or a catastrophe question"}
+		"); return an action for the park, a wait, or a catastrophe question"}
 	if got := starts[0].ReturnCheck(json.RawMessage(waitReturn(""))); !reflect.DeepEqual(got, want) {
 		t.Errorf("return check of a return with no action = %q, want %q", got, want)
 	}

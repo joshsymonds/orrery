@@ -34,7 +34,7 @@ const now = 1_800_000_000;
 const hour = 3600;
 const day = 86400;
 
-// accountList is the one invented account, max-1, which the registry's personal context names.
+// accountList is the one invented account, max-1.
 const accountList: Account[] = [
   create(AccountSchema, {
     id: "max-1",
@@ -46,7 +46,7 @@ const accountList: Account[] = [
   }),
 ];
 
-// registry is the invented route registry: personal names max-1 and sends its seats through fwd-seat. The seats are a
+// registry is the invented route registry: personal sends its seats through fwd-seat. The seats are a
 // forward seat, a subscription seat, and two metered seats.
 const registry: RouteRegistry = create(RouteRegistrySchema, {
   defaultContext: "personal",
@@ -56,7 +56,7 @@ const registry: RouteRegistry = create(RouteRegistrySchema, {
     { id: "api-seat", authMode: "inject", billing: "metered" },
     { id: "bedrock-seat", authMode: "sigv4", billing: "metered" },
   ],
-  contexts: [{ id: "personal", defaultSeat: "fwd-seat", account: "max-1" }],
+  contexts: [{ id: "personal", defaultSeat: "fwd-seat" }],
 });
 
 // readings are the invented limit readings of max-1, both current.
@@ -102,13 +102,13 @@ const subscriptionSpend: UsageSeatSpend[] = [
 // usageWith is the usage the App holds once every read has answered, with the spend given, or null for before a Spend read
 // lands.
 function usageWith(seats: readonly UsageSeatSpend[] | null): UsageData {
-  return { ...noUsage, accounts: accountList, registry, readings, spend: seats, answered: true };
+  return { ...noUsage, accounts: accountList, defaultAccount: "max-1", registry, readings, spend: seats, answered: true };
 }
 
 // fakeTransport serves the accounts and routes, the readings, and the spend. Usage.Spend answers seats for the seven days to
 // now, which is the span the reads ask for, and no seats for any other span.
 function fakeTransport(seats: readonly UsageSeatSpend[]) {
-  const served = accountsServe({ accounts: accountList, registry });
+  const served = accountsServe({ accounts: accountList, registry, defaultAccount: "max-1" });
   return createRouterTransport((router) => {
     served.register(router);
     router.service(Usage, {

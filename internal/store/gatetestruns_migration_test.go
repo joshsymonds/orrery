@@ -36,12 +36,15 @@ func gateTestRunsDownAndUp() migrationCheck {
 			if tableNames(t, s)["epic_task_test_runs"] {
 				t.Errorf("epic_task_test_runs after Up: present, want it dropped")
 			}
-			check, err := s.NodeCheck(t.Context(), "c1")
-			if err != nil {
+			// The check is read over its own columns: the store's queries select the cost columns that
+			// 00165_gate_cost.sql adds, which this walk's version predates.
+			var step, path string
+			query := `SELECT step, path FROM epic_node_checks WHERE id = 'c1'`
+			if err := s.db.DB.QueryRow(query).Scan(&step, &path); err != nil {
 				t.Fatalf("read node check after Up: %v", err)
 			}
-			if check.Step != "" || check.Path != "step step-1 round 1" {
-				t.Errorf("node check after Down and Up = %+v, want it kept with no step", check)
+			if step != "" || path != "step step-1 round 1" {
+				t.Errorf("node check after Down and Up = step %q path %q, want it kept with no step", step, path)
 			}
 		},
 	}

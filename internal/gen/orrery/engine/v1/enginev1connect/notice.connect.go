@@ -51,8 +51,8 @@ type NoticesClient interface {
 	// unavailable.
 	Watch(context.Context, *connect.Request[v1.NoticesWatchRequest]) (*connect.ServerStreamForClient[v1.NoticesWatchResponse], error)
 	// Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-	// invalid_argument: a valid key sets exactly one of pane, session, epic and alert, or design with exactly one
-	// design part. With no router to tell, Seen is unavailable.
+	// invalid_argument: a valid key sets exactly one of pane, session, epic, alert and account, or design with exactly
+	// one design part. With no router to tell, Seen is unavailable.
 	Seen(context.Context, *connect.Request[v1.NoticesSeenRequest]) (*connect.Response[v1.NoticesSeenResponse], error)
 	// List returns the notices orreryd showed at the desk or sent away with their desk text built, timed within the last
 	// 14 days at orreryd's own clock, newest first, each with its read mark. With no notice history, List is unavailable.
@@ -135,8 +135,8 @@ type NoticesHandler interface {
 	// unavailable.
 	Watch(context.Context, *connect.Request[v1.NoticesWatchRequest], *connect.ServerStream[v1.NoticesWatchResponse]) error
 	// Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-	// invalid_argument: a valid key sets exactly one of pane, session, epic and alert, or design with exactly one
-	// design part. With no router to tell, Seen is unavailable.
+	// invalid_argument: a valid key sets exactly one of pane, session, epic, alert and account, or design with exactly
+	// one design part. With no router to tell, Seen is unavailable.
 	Seen(context.Context, *connect.Request[v1.NoticesSeenRequest]) (*connect.Response[v1.NoticesSeenResponse], error)
 	// List returns the notices orreryd showed at the desk or sent away with their desk text built, timed within the last
 	// 14 days at orreryd's own clock, newest first, each with its read mark. With no notice history, List is unavailable.

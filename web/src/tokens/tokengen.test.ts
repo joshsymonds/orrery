@@ -139,6 +139,7 @@ test("TokenGen: every colour in OrreryTokens is a Color: Palette, Surface, Line,
     ["Level", "level"],
     ["Prose", "prose"],
     ["Syntax", "syntax"],
+    ["Group", "group"],
     ["Role", "role"],
     ["Series", "series"],
   ]) {

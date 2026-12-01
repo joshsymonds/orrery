@@ -40,7 +40,12 @@ type Store interface {
 	RunningTurns(ctx context.Context) ([]store.EpicTurn, error)
 	RateLimit(ctx context.Context, session string) (store.RateLimit, bool, error)
 	Follows(ctx context.Context) ([]store.LabelFollow, error)
+	GapTurns(ctx context.Context, epic string) ([]store.GapTurn, error)
+	EpicPlannerActions(ctx context.Context, epic string) ([]store.PlannerAction, error)
+	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
+	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	ParkHistory(ctx context.Context, epic string) (store.ParkHistory, error)
+	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
 }
@@ -317,11 +322,20 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the spent lines of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}
+	gaps, err := GapHistory(ctx, r.store, row, triggers)
+	if err != nil {
+		return "", fmt.Errorf("read the gap history of turn %d of epic %s: %w", turn.Seq, epic, err)
+	}
 	history, err := r.store.ParkHistory(ctx, epic)
 	if err != nil {
-		return "", fmt.Errorf("read the park history of epic %s: %w", epic, err)
+		return "", fmt.Errorf("read the park chain of epic %s: %w", epic, err)
 	}
-	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, history)
+	wait, waiting, err := r.store.StandingWait(ctx, epic)
+	if err != nil {
+		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
+	}
+	held := Held{Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps}
+	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, held, history)
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}
@@ -339,7 +353,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: returnCheck(ctx, row, review, r.resolve, givenGaps(triggers)),
+		ReturnCheck: returnCheck(ctx, row, review, r.resolve, waiting, givenGaps(triggers)),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {
@@ -838,7 +852,7 @@ func planOf(ret Return) store.EpicPlan {
 			Kind: action.Kind, Node: action.Node, Task: action.Task, Close: action.Close, By: action.By,
 			Requirement: action.Requirement, Item: action.Item, Deliverable: action.Deliverable,
 			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer,
-			Split: splitTasksOf(action.Split), Reason: action.Reason,
+			Split: splitTasksOf(action.Split), Reason: action.Reason, Wait: waitSpecOf(action),
 		})
 	}
 	unresolvable := make([]store.GapDeclaration, 0, len(ret.Unresolvable))
@@ -855,6 +869,17 @@ func planOf(ret Return) store.EpicPlan {
 		Decisions: ret.Decisions, Tasks: tasks, Outline: ret.Outline, Questions: questions, Outcome: ret.Outcome,
 		Actions: actions, Unresolvable: unresolvable, QuestionCalls: calls,
 	}
+}
+
+// waitSpecOf returns the spec of a wait action, read from its args as ReadWaitSpec reads them with the defaults applied.
+// planOf is called on a return that passed the check, which refuses every line ReadWaitSpec gives a wait, so the lines
+// are dropped here. Any other kind holds no spec.
+func waitSpecOf(action EngineAction) store.WaitSpec {
+	if action.Kind != store.ActionWait {
+		return store.WaitSpec{}
+	}
+	spec, _ := store.ReadWaitSpec(action.Args)
+	return spec
 }
 
 // splitTasksOf returns the store's tasks for the descendants a split action names, in order. It returns nil for none,
@@ -880,7 +905,10 @@ func splitTasksOf(descendants []Descendant) []store.SplitTask {
 func questionInputOf(question Question) store.EpicQuestionInput {
 	choices := make([]store.EpicChoice, 0, len(question.Choices))
 	for _, choice := range question.Choices {
-		choices = append(choices, store.EpicChoice{ID: choice.ID, Does: choice.Does, Closes: closesOf(choice.Closes)})
+		choices = append(choices, store.EpicChoice{
+			ID: choice.ID, Does: choice.Does, Closes: closesOf(choice.Closes), Waits: choice.Waits,
+			Releases: choice.Releases,
+		})
 	}
 	why := question.Why
 	if why != "" {
@@ -892,22 +920,25 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 	}
 }
 
-// returnCheck returns the check a planner step's return runs for epic. A return that does not parse is one line. Any
-// other return gets the refusals of Check, against the epic's Requirement ids and its tasks, whose tasks a depends_on
+// returnCheck returns the check a planner step's return runs for epic. waiting reports whether a standing wait holds
+// epic, which keeps its park. A return that does not parse is one line.
+// Any other return gets the refusals of Check, against the epic's Requirement ids and its tasks, whose tasks a depends_on
 // entry may name, and the gates and judges that resolve answers for epic, then those of checkAmendKeeps against the
 // epic's Requirements, then those of checkClosureTasks against the epic's phase, then those of checkCloses against the
 // epic's phase and the findings of review that the next closure round checks, then that of checkGapCall against gaps,
 // the keys of the gaps the turn's gap triggers give it, for a return that leaves them as they are, then those of
-// checkQuestionCalls against the epic's questions, so each open question a planner turn asked takes its call.
-// Coverage, the spent lines and the park's history are not refusals: the prompt names them. When epic holds a
-// planner-class park, a return with no action and no question gets one more line from checkPark, which names the park
-// reason. A question park is not checked, since its park question answers it. The gate resolves under ctx without its
+// checkQuestionCalls against the epic's questions, so each open question a planner turn asked takes its call. Coverage,
+// the spent lines and the park's history are not refusals: the prompt names them. When epic holds a planner-class park,
+// a return with no action and no question gets one more line from checkPark, which names the park reason, unless
+// waiting: a standing wait keeps the park, so such a return passes. A question park is not checked, since its park
+// question answers it. The gate resolves under ctx without its
 // cancellation, so the turn that started the step ending does not refuse its return.
 func returnCheck(
 	ctx context.Context,
 	epic store.EpicRow,
 	review store.Review,
 	resolve Resolver,
+	waiting bool,
 	gaps []string,
 ) func(value json.RawMessage) []string {
 	requirements := make([]string, 0, len(epic.Requirements))
@@ -937,6 +968,6 @@ func returnCheck(
 		refusals = append(refusals, checkCloses(ret, epic.Phase, open)...)
 		refusals = append(refusals, checkGapCall(ret, gaps)...)
 		refusals = append(refusals, checkQuestionCalls(ret, epic.Questions)...)
-		return append(refusals, checkPark(ret, park)...)
+		return append(refusals, checkPark(ret, park, waiting)...)
 	}
 }

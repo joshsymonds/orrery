@@ -8,17 +8,20 @@ import com.connectrpc.Headers
 import com.connectrpc.ResponseMessage
 
 /**
- *  Accounts keeps the LLM accounts orrery stores. An account's token is given once, when it is added, and is never
- *  returned: every answer carries the account without it.
+ *  Accounts keeps the LLM accounts orrery stores, the groups they sit in, the default account and the limit questions
+ *  about them. An account's token is given once, when it is added, and is never returned: every answer carries the
+ *  account without it.
  */
 public interface AccountsClientInterface {
   /**
-   *  Add stores a new account from the name, provider, plan and token given, and returns it.
+   *  Add stores a new account from the name, provider, plan and token given, or from the name, provider, plan and seat
+   *  given for a billed account, and returns it.
    */
   public suspend fun add(request: AccountsAddRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsAddResponse>
 
   /**
-   *  List returns every stored account, created ascending, then by id.
+   *  List returns every stored account, created ascending, then by id, with the groups in their order and the default
+   *  account.
    */
   public suspend fun list(request: AccountsListRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsListResponse>
 
@@ -31,4 +34,51 @@ public interface AccountsClientInterface {
    *  Remove deletes the account named by id.
    */
   public suspend fun remove(request: AccountsRemoveRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsRemoveResponse>
+
+  /**
+   *  AddGroup stores a new group from the name and colour given, placed last in the order, and returns it.
+   */
+  public suspend fun addGroup(request: AccountsAddGroupRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsAddGroupResponse>
+
+  /**
+   *  RenameGroup gives the group named by id a new name and returns it.
+   */
+  public suspend fun renameGroup(request: AccountsRenameGroupRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsRenameGroupResponse>
+
+  /**
+   *  RecolourGroup gives the group named by id a new colour and returns it.
+   */
+  public suspend fun recolourGroup(request: AccountsRecolourGroupRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsRecolourGroupResponse>
+
+  /**
+   *  OrderGroups puts the groups in the order of the ids given, and returns them in that order.
+   */
+  public suspend fun orderGroups(request: AccountsOrderGroupsRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsOrderGroupsResponse>
+
+  /**
+   *  RemoveGroup deletes the group named by id.
+   */
+  public suspend fun removeGroup(request: AccountsRemoveGroupRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsRemoveGroupResponse>
+
+  /**
+   *  SetGroup puts the account named in the group named, or in no group when the group is empty, and returns the account.
+   */
+  public suspend fun setGroup(request: AccountsSetGroupRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsSetGroupResponse>
+
+  /**
+   *  SetDefault makes the account named the default account, or unsets the default when the account is empty.
+   */
+  public suspend fun setDefault(request: AccountsSetDefaultRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsSetDefaultResponse>
+
+  /**
+   *  LimitQuestions returns the open questions about limited accounts, one for each limit that has no failover target
+   *  and no answer yet.
+   */
+  public suspend fun limitQuestions(request: AccountsLimitQuestionsRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsLimitQuestionsResponse>
+
+  /**
+   *  AnswerLimit answers the question about the account's limit at reset: its requests run on the choice account while
+   *  the limit holds, or wait when the choice is empty.
+   */
+  public suspend fun answerLimit(request: AccountsAnswerLimitRequest, headers: Headers = emptyMap()): ResponseMessage<AccountsAnswerLimitResponse>
 }

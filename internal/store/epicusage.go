@@ -135,3 +135,37 @@ func epicSharedSessions(ctx context.Context, queries *sqlcgen.Queries, epic stri
 	}
 	return shared, nil
 }
+
+// StepEpics returns, for each Claude session in claudeSessions, the ids of the epics whose step sessions ran on it,
+// sorted. A Claude session no step ran on has no entry. An empty id is skipped, and a duplicate is read once. It runs
+// no query when no id is left. It returns an error that matches ErrUnavailable when the file is missing or the database
+// is busy. It never creates the file and never writes the database.
+func (r *Reader) StepEpics(ctx context.Context, claudeSessions []string) (map[string][]string, error) {
+	seen := make(map[string]bool, len(claudeSessions))
+	ids := make([]string, 0, len(claudeSessions))
+	for _, id := range claudeSessions {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	epics := map[string][]string{}
+	if len(ids) == 0 {
+		return epics, nil
+	}
+	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+		rows, readErr := queries.ListStepEpicsOfClaudeSessions(ctx, ids)
+		if readErr != nil {
+			return fmt.Errorf("list step epics: %w", readErr)
+		}
+		for _, row := range rows {
+			epics[row.ClaudeSession] = append(epics[row.ClaudeSession], row.Epic)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return epics, nil
+}

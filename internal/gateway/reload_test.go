@@ -39,8 +39,8 @@ const (
 )
 
 // reloadRegistry is the route registry the reload tests serve. Its main context forwards through alpha, except that
-// model-one goes to modelSeat, and its work context forwards through alpha and sends the token of account.
-func reloadRegistry(account, modelSeat string) llmroutes.Registry {
+// model-one goes to modelSeat, and its work context forwards through alpha too.
+func reloadRegistry(modelSeat string) llmroutes.Registry {
 	return llmroutes.Registry{
 		DefaultContext: "main",
 		Seats: []llmroutes.Seat{
@@ -49,17 +49,18 @@ func reloadRegistry(account, modelSeat string) llmroutes.Registry {
 		},
 		Contexts: []llmroutes.Context{
 			{ID: "main", DefaultSeat: "alpha", Models: map[string]string{"model-one": modelSeat}},
-			{ID: "work", DefaultSeat: "alpha", Account: account},
+			{ID: "work", DefaultSeat: "alpha"},
 		},
 	}
 }
 
-// reloadSnapshot is the snapshot the reload tests read: reloadRegistry(account, modelSeat) with the tokens of both
-// invented accounts.
+// reloadSnapshot is the snapshot the reload tests read: reloadRegistry(modelSeat), with account as the default account
+// and the tokens of both invented accounts.
 func reloadSnapshot(account, modelSeat string) store.RoutesSnapshot {
 	return store.RoutesSnapshot{
-		Routes: reloadRegistry(account, modelSeat),
-		Tokens: map[string]string{reloadAccountOne: reloadTokenOne, reloadAccountTwo: reloadTokenTwo},
+		Routes:        reloadRegistry(modelSeat),
+		Default:       account,
+		AccountTokens: map[string]string{reloadAccountOne: reloadTokenOne, reloadAccountTwo: reloadTokenTwo},
 	}
 }
 

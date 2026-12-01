@@ -61,8 +61,9 @@ func (r *Runner) passStalls(ctx context.Context, candidates []stallable) {
 // the mark the epic has now, so no task, node run or action came since that stall, it is parked with a stall park too,
 // whose reason says that nothing changed since that stall: the planner settles it, with the fact in front of it. Any
 // other idle epic gets its stall: a pending stall trigger whose cause says what each open task waits on (stallCause),
-// so the next pass gives the plan run its turn. amending reports whether one of the epic's amendments is checking or
-// capturing.
+// so the next pass gives the plan run its turn. An epic that holds a standing wait is not idle, so it gets neither
+// trigger nor park: the wait is what it waits on, and once the wait ends the next pass judges it as any other idle epic.
+// amending reports whether one of the epic's amendments is checking or capturing.
 func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending bool) error {
 	if candidate.decided != nil && !stallIdle(*candidate.decided, amending) {
 		return nil
@@ -182,14 +183,15 @@ func (r *Runner) parkStall(
 
 // stallIdle reports whether the epic whose rows are flow is idle, so the pass that read them left it as it was. Its
 // phase is live, it is neither paused nor parked, and no step, node check, evidence run, planner turn or amendment
-// (amending) is under way. The steps read are every step labeled with the epic, whatever its task label, so the step
-// of a task integrator, a build, an evidence judge, a planner turn or a conversation's start for the epic counts, and
-// the evidence runs read are every run of the epic, current or not (store.Underway). It has no pending planner action
-// and no open question, and it has no pending trigger while a plan run is running. A step at stage limited has not
-// ended, so it is running; a step that ended keeps its stage, so the stage is not read.
+// (amending) is under way. It holds no standing wait (flow.Waiting), which is work it waits on. The steps read are every
+// step labeled with the epic, whatever its task label, so the step of a task integrator, a build, an evidence judge, a
+// planner turn or a conversation's start for the epic counts, and the evidence runs read are every run of the epic,
+// current or not (store.Underway). It has no pending planner action and no open question, and it has no pending trigger
+// while a plan run is running. A step at stage limited has not ended, so it is running; a step that ended keeps its
+// stage, so the stage is not read.
 func stallIdle(flow store.EpicFlow, amending bool) bool {
 	epic := flow.Epic
-	if !mayStall(epic) || amending {
+	if !mayStall(epic) || amending || flow.Waiting {
 		return false
 	}
 	if flow.Actions != 0 || epic.OpenQuestions != 0 || slices.ContainsFunc(epic.Turns, turnIsRunning) {

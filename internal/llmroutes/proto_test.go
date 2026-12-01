@@ -49,7 +49,7 @@ func registrySeats() []Seat {
 func registryContexts() []Context {
 	return []Context{
 		{
-			ID: "main", DefaultSeat: "fwd", Account: "acct-example",
+			ID: "main", DefaultSeat: "fwd",
 			Models: map[string]string{"example-model": "inj", "example-sigv4": "fwd"},
 			Subagents: &Subagents{
 				DefaultSeat: "fwd",
@@ -86,7 +86,7 @@ func protoSeats() []*orreryv1.RouteSeat {
 func protoContexts() []*orreryv1.RouteContext {
 	return []*orreryv1.RouteContext{
 		{
-			Id: "main", DefaultSeat: "fwd", Account: "acct-example",
+			Id: "main", DefaultSeat: "fwd",
 			Models: map[string]string{"example-model": "inj", "example-sigv4": "fwd"},
 			Subagents: &orreryv1.RouteSubagents{
 				DefaultSeat: "fwd",

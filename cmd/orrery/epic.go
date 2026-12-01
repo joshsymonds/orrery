@@ -39,12 +39,12 @@ const epicGetForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--dec
 
 // epicForms names every form of `orrery epic`, for the usage error of a missing or unknown verb.
 const epicForms = "create FILE|-, " + epicGetForm + ", list, follow, " +
-	"answer EPIC --id ID [--question QN] [--choice C] [TEXT], " +
+	epicAnswerForm + ", " +
 	"pause ID, resume ID, stop ID, steer ID, " + epicKickForm + ", " + epicRetryForm + ", " + epicReleaseForm + ", " +
 	epicCloseForm + ", " + epicAmendForm + ", " + epicLineageForm
 
-// epicAnswerForm names the form of `orrery epic answer`.
-const epicAnswerForm = "answer EPIC --id ID [--question QN] [--choice C] [TEXT]"
+// epicAnswerForm names the form of `orrery epic answer`. --check and --max name the wait a choice that waits holds.
+const epicAnswerForm = "answer EPIC --id ID [--question QN] [--choice C] [TEXT] [--check D] [--max D]"
 
 // epicListVerb is the verb of `orrery epic list`. The tmux list command spells it the same way, so it is named here.
 const epicListVerb = "list"
@@ -95,12 +95,15 @@ type epicAmendArgs struct {
 	Reason      string          `json:"reason,omitempty"`
 }
 
-// epicAnswerArgs is the arguments of epic_answer. Question and Choice are omitted for a note.
+// epicAnswerArgs is the arguments of epic_answer. Question and Choice are omitted for a note, and Check and Max when
+// none is given.
 type epicAnswerArgs struct {
 	EpicID   string `json:"epicId"`
 	ID       string `json:"id"`
 	Question string `json:"question,omitempty"`
 	Choice   string `json:"choice,omitempty"`
+	Check    string `json:"check,omitempty"`
+	Max      string `json:"max,omitempty"`
 	Text     string `json:"text"`
 }
 
@@ -322,8 +325,9 @@ func epicReadInput(path string, stdin io.Reader) (json.RawMessage, error) {
 	return data, nil
 }
 
-// epicAnswer implements `answer EPIC --id ID [--question QN] [--choice C] [TEXT]`. TEXT may be left out only when
-// --choice is given; the service refuses the answers that need text it does not get.
+// epicAnswer implements `answer EPIC --id ID [--question QN] [--choice C] [TEXT] [--check D] [--max D]`. TEXT may be left
+// out only when --choice is given; the service refuses the answers that need text it does not get. --check and --max
+// are the Go durations of the wait a choice that waits holds the epic to, and the service refuses them for any other.
 func epicAnswer(
 	ctx context.Context, epics enginev1connect.EpicsClient, rest []string, stdout, stderr io.Writer,
 ) error {
@@ -335,6 +339,12 @@ func epicAnswer(
 	id := flags.String("id", "", "the decision's id")
 	question := flags.String("question", "", "the Q<n> the decision answers; omit it for a note")
 	choice := flags.String("choice", "", "the choice the decision gives the question: a declared choice's id, or other")
+	check := flags.String(
+		"check", "", "how long the choice waits, as a Go duration; applies only to a choice that waits",
+	)
+	longest := flags.String(
+		"max", "", "the longest the choice waits, as a Go duration; applies only to a choice that waits",
+	)
 	if err := flags.Parse(rest[1:]); err != nil {
 		return epicFlagForm(epicAnswerForm, err)
 	}
@@ -348,6 +358,8 @@ func epicAnswer(
 		ID:       *id,
 		Question: *question,
 		Choice:   *choice,
+		Check:    *check,
+		Max:      *longest,
 		Text:     flags.Arg(0),
 	})
 	if err != nil {

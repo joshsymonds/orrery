@@ -37,18 +37,6 @@ export const nothingChanged = "Nothing changed.";
 export const couldNotTell =
   "Could not tell whether that landed: no answer came. This is what stands now.";
 
-// usedBy lists the ids of the contexts whose account is accountId, in registry order. An empty id is no account, so it is
-// used by no context.
-export function usedBy(
-  registry: { readonly contexts: readonly { readonly id: string; readonly account: string }[] },
-  accountId: string,
-): string[] {
-  if (accountId === "") {
-    return [];
-  }
-  return registry.contexts.filter((context) => context.account === accountId).map((context) => context.id);
-}
-
 // hashOf is the short form of a fingerprint the page shows: '#' and its first six characters.
 export function hashOf(fingerprint: string): string {
   return `#${fingerprint.slice(0, 6)}`;

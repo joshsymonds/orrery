@@ -7,15 +7,17 @@ import type { Row } from "./rows";
 import { lastPathElement } from "./titleparts";
 import type { EpicNode, Project } from "./tree";
 
-// noticeKey names a notice's key as one string over all nine fields in order, so a key that sets a different field is a
-// different notice. Two design notices about different parts of one design, or of two designs, are different notices. It
-// is the same string web/src/notices.tsx names a key by.
+// noticeKey names a notice's key as one string over all ten fields in order, so a key that sets a different field is a
+// different notice. Two account questions under different accounts are two notices, and two design notices about
+// different parts of one design, or of two designs, are different notices. It is the same string web/src/notices.tsx
+// names a key by.
 export function noticeKey(key: NoticeKey | undefined): string {
   return JSON.stringify([
     key?.pane ?? "",
     key?.session ?? "",
     key?.epic ?? "",
     key?.alert ?? "",
+    key?.account ?? "",
     key?.design ?? "",
     key?.designEpic ?? "",
     key?.designContract ?? "",
@@ -32,17 +34,17 @@ export interface NoticeFields {
   block?: NoticeBlock;
 }
 
-// NoticeIcon is an icon a notice can lead with, by its kind (round 8's notices): a bell for an alert, a design's mark for a
-// design notice, and for an epic the page does not list, its block's: a doc for a contract, a check for a report, a
-// question for a question, a warning for a release step, and the bell for none.
-export type NoticeIcon = "bell" | "design" | "doc" | "check" | "question" | "warn";
+// NoticeIcon is an icon a notice can lead with, by its kind (round 8's notices): a clock for an account's limit question, a
+// bell for an alert, a design's mark for a design notice, and for an epic the page does not list, its block's: a doc for a
+// contract, a check for a report, a question for a question, a warning for a release step, and the bell for none.
+export type NoticeIcon = "bell" | "clock" | "design" | "doc" | "check" | "question" | "warn";
 
 // NoticeLead is what a notice's first line is led by: an epic's mark, a pane's or session's state glyph, or an icon.
 export type NoticeLead = { kind: "mark"; detail: MarkDetail } | { kind: "glyph"; state: string } | { kind: "icon"; icon: NoticeIcon };
 
 // NoticeTone is the tone a notice's rail and its lead take (round 8): attention while it waits on the owner, ok for an
-// epic's report, bad for a failure, and none otherwise.
-export type NoticeTone = "attention" | "ok" | "bad" | "";
+// epic's report, bad for a failure, live for an account's limit question, and none otherwise.
+export type NoticeTone = "attention" | "ok" | "bad" | "live" | "";
 
 // NoticeHead is a notice's first line: its lead, its directory or slug, what in words, and the tone its rail takes.
 export interface NoticeHead {
@@ -81,16 +83,21 @@ const designTones: Record<string, NoticeTone> = { [stateWaiting]: "attention", d
 // ("tidepool · session 1a2b3c4d", "tidepool · rota:2"). A title without it is the notice's own words.
 const keySeparator = " · ";
 
-// The notice's subject: the epic it is about, a pane or session row, a design, or otherwise an alert.
-type NoticeSubject = "epic" | "row" | "design" | "alert";
+// The notice's subject: the epic it is about, a pane or session row, an account's limit question, a design, or otherwise
+// an alert.
+type NoticeSubject = "epic" | "row" | "account" | "design" | "alert";
 
-// subjectOf is the subject a notice's key names. A key that names none of the others is an alert.
+// subjectOf is the subject a notice's key names. A limit question is keyed by its account, and draws as a limit. A key
+// that names none of the others is an alert.
 function subjectOf(key: NoticeKey | undefined): NoticeSubject {
   if (key?.epic) {
     return "epic";
   }
   if (key?.pane || key?.session) {
     return "row";
+  }
+  if (key?.account) {
+    return "account";
   }
   if (key?.design) {
     return "design";
@@ -139,7 +146,8 @@ function epicLead(node: EpicNode): NoticeLead {
 // (bad). A pane's or session's is led by its state glyph and its state's word, and names the directory its listed row runs
 // in, or the title before its separator when no listed row names one; a title the server sends with no separator is the
 // notice's own words, which it reads in place of the state's word. It waits on the owner while it reports waiting and its
-// listed row is not quiet, and a failure is bad. A design's is led by its design icon and reads its title, toned by its
+// listed row is not quiet, and a failure is bad. An account's limit question is led by a clock, is live and reads its
+// title, as a usage limit's notice was drawn. A design's is led by its design icon and reads its title, toned by its
 // state: attention while it waits, ok when done, and quiet otherwise. An alert is led by a bell, is bad and reads its
 // title. A session's id never appears.
 export function noticeHead(notice: NoticeFields, projects: readonly Project[], rows: readonly Row[]): NoticeHead {
@@ -175,6 +183,8 @@ export function noticeHead(notice: NoticeFields, projects: readonly Project[], r
         tone: quiet !== undefined ? "" : (rowTones[notice.state] ?? ""),
       };
     }
+    case "account":
+      return { lead: { kind: "icon", icon: "clock" }, dir: "", what: notice.title, tone: "live" };
     case "design":
       return {
         lead: { kind: "icon", icon: "design" },
@@ -193,7 +203,8 @@ export type NoticeAct = "Open the conversation" | "Answer" | "Read" | "Open" | n
 // noticeAct is the control a notice draws. A pane or session waiting on you opens its conversation, where it asks; one whose
 // listed row is waiting but does not wait on you (quietRow) is opened, as the inbox draws that row quiet. An epic whose block
 // is a question is answered on its page, and one whose block is a contract is read. A design whose key names a question
-// is answered on its page, and one that names a contract is read. An alert has none. Anything else is opened.
+// is answered on its page, and one that names a contract is read. An account's limit question and an alert have none.
+// Anything else is opened.
 export function noticeAct(notice: NoticeFields, rows: readonly Row[]): NoticeAct {
   switch (subjectOf(notice.key)) {
     case "epic":
@@ -202,6 +213,7 @@ export function noticeAct(notice: NoticeFields, rows: readonly Row[]): NoticeAct
       return notice.state === stateWaiting && quietRowOf(notice, rows) === undefined ? "Open the conversation" : "Open";
     case "design":
       return notice.key?.designQuestion ? "Answer" : notice.key?.designContract ? "Read" : "Open";
+    case "account":
     case "alert":
       return null;
   }

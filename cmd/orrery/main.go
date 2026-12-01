@@ -158,6 +158,7 @@ subcommands:
   run --needs POOL=N [--needs POOL=N]... -- CMD [ARGS]
                                                 run CMD under a grant of pool members from orreryd
   run status                                    print the pools orreryd runs
+  pools                                         print the pools orreryd runs, their queue and host samples
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
   hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
                                                 orreryd, or free it with --off
@@ -339,7 +340,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node":
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools":
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -477,9 +478,9 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// routes imports a routes file, and evidence runs an item's evidence or reads it back. gateway and node are not among
-// those: gateway serves the Claude traffic gateway itself, and node serves node.v1 itself. Both are dispatched here
-// only to keep dispatch under its complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, and evidence runs an item's evidence or reads it
+// back. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and node serves
+// node.v1 itself. Both are dispatched here only to keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -494,6 +495,8 @@ func orreryCommand(
 		return runCommand(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "gate":
 		return runGate(ctx, opts, args, stdin, stdout, stderr, getenv)
+	case "pools":
+		return runPools(ctx, opts, args, stdout, getenv, time.Now)
 	case routesName:
 		return runRoutes(ctx, opts, args, stdout, getenv)
 	case "gateway":

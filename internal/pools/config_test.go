@@ -115,7 +115,7 @@ func typeRefusals() []refusal {
 	return out
 }
 
-func boundRefusals() []refusal {
+func limitRefusals() []refusal {
 	return []refusal{
 		{"cap zero", table("pools.alpha", withKey("cap", "cap = 0")...), []string{"alpha", "cap"}},
 		{"cap negative", table("pools.alpha", withKey("cap", "cap = -3")...), []string{"alpha", "cap"}},
@@ -158,7 +158,7 @@ func argvRefusals() []refusal {
 }
 
 func valueRefusals() []refusal {
-	return slices.Concat(boundRefusals(), memberRefusals(), argvRefusals())
+	return slices.Concat(limitRefusals(), memberRefusals(), argvRefusals())
 }
 
 // gatesRefusals are other top-level keys and tables refused beside a [gates] table, which pools leaves to

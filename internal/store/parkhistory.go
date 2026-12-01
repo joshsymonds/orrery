@@ -13,7 +13,7 @@ import (
 // order. Actions holds one line for each planner action taken or refused on the chain, as actionLines gives it. Changes
 // holds what moved in the epic since the chain's previous park, as changeLines gives it, and is nil when the park is
 // the first of its chain. Streak is how many planner parks came in a row before the held one with no progress since
-// (noProgressStreak). The history decides nothing: the planner reads it. The zero ParkHistory is no planner park held.
+// (parkStreak). The history decides nothing: the planner reads it. The zero ParkHistory is no planner park held.
 type ParkHistory struct {
 	Seq     int64
 	Park    string
@@ -31,13 +31,18 @@ func (s *Store) ParkHistory(ctx context.Context, epic string) (ParkHistory, erro
 	if err != nil {
 		return ParkHistory{}, err
 	}
-	if !plannerParked(head.Parked, head.ParkClass) {
-		return ParkHistory{}, nil
-	}
-	held, found, err := latestEpicPark(ctx, queries, epic)
+	held, found, err := heldPlannerPark(ctx, queries, epic, head)
 	if err != nil || !found {
 		return ParkHistory{}, err
 	}
+	return readParkHistory(ctx, queries, epic, head, held)
+}
+
+// readParkHistory returns the history of held, a planner park row of epic whose head row is head, as ParkHistory
+// describes it.
+func readParkHistory(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, head sqlcgen.Epic, held sqlcgen.EpicPark,
+) (ParkHistory, error) {
 	parks, err := queries.ListEpicChainParks(ctx, sqlcgen.ListEpicChainParksParams{Epic: epic, Chain: held.Chain})
 	if err != nil {
 		return ParkHistory{}, fmt.Errorf("list parks of chain %d of epic %s: %w", held.Chain, epic, err)
@@ -62,17 +67,17 @@ func (s *Store) ParkHistory(ctx context.Context, epic string) (ParkHistory, erro
 			return ParkHistory{}, err
 		}
 	}
-	if history.Streak, err = noProgressStreak(ctx, queries, epic, head, held.Seq); err != nil {
+	if history.Streak, err = parkStreak(ctx, queries, epic, head, held.Seq); err != nil {
 		return ParkHistory{}, err
 	}
 	return history, nil
 }
 
-// noProgressStreak returns how many of the epic's planner parks before park held came in a row with no progress since.
+// parkStreak returns how many of the epic's planner parks before park held came in a row with no progress since.
 // Walking back from the row before held, each row counts until a row the epic has made progress since: a node run ended
 // passed or a release step passed after the row was stored, or the epic's stored base is not the one the row recorded.
 // Every planner park counts, of whatever class or chain, a release_step park among them. head is the epic's head row.
-func noProgressStreak(
+func parkStreak(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, head sqlcgen.Epic, held int64,
 ) (int, error) {
 	passed, err := queries.LatestEpicPass(ctx, epic)

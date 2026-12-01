@@ -88,7 +88,6 @@ func contextFromProto(ctx *orreryv1.RouteContext) Context {
 	return Context{
 		ID:          ctx.GetId(),
 		DefaultSeat: ctx.GetDefaultSeat(),
-		Account:     ctx.GetAccount(),
 		Models:      maps.Clone(ctx.GetModels()),
 		Subagents:   subagentsFromProto(ctx.GetSubagents()),
 	}
@@ -98,7 +97,6 @@ func contextToProto(ctx Context) *orreryv1.RouteContext {
 	return &orreryv1.RouteContext{
 		Id:          ctx.ID,
 		DefaultSeat: ctx.DefaultSeat,
-		Account:     ctx.Account,
 		Models:      maps.Clone(ctx.Models),
 		Subagents:   subagentsToProto(ctx.Subagents),
 	}

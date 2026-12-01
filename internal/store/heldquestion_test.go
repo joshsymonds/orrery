@@ -21,6 +21,7 @@ func heldQuestionOpen() EpicQuestion {
 			{ID: "start", Does: "Start the epic now from origin's default branch as it is then"},
 			{ID: "close", Does: "Close the epic abandoned"},
 		},
+		OffersOther: false,
 	}
 }
 
@@ -98,7 +99,7 @@ func TestDesignHeldEpicAskReplacesOpenQuestion(t *testing.T) {
 	}
 }
 
-// TestDesignHeldEpicAskAfterAnswer checks that AskHeldEpic on a held epic whose held question was answered other opens
+// TestDesignHeldEpicAskAfterAnswer checks that AskHeldEpic on a held epic whose held question was answered start opens
 // a new held question and leaves the answered one as it is: only an open held question is overtaken.
 func TestDesignHeldEpicAskAfterAnswer(t *testing.T) {
 	t.Parallel()
@@ -111,9 +112,9 @@ func TestDesignHeldEpicAskAfterAnswer(t *testing.T) {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	if _, err := s.AnswerQuestion(
-		ctx, claimEpic, "owner-wait", "wait for it", 1, ChoiceOther, Maker{By: MakerOwner}, completedAt(),
+		ctx, claimEpic, "owner-wait", "wait for it", 1, ChoiceStart, Maker{By: MakerOwner}, completedAt(),
 	); err != nil {
-		t.Fatalf("AnswerQuestion other: %v", err)
+		t.Fatalf("AnswerQuestion start: %v", err)
 	}
 
 	if err := s.AskHeldEpic(
@@ -122,9 +123,9 @@ func TestDesignHeldEpicAskAfterAnswer(t *testing.T) {
 		t.Fatalf("second AskHeldEpic: %v", err)
 	}
 	questions := questionsOf(t, s)
-	if len(questions) != 2 || questions[0].State != QuestionAnswered || questions[0].Choice != ChoiceOther ||
+	if len(questions) != 2 || questions[0].State != QuestionAnswered || questions[0].Choice != ChoiceStart ||
 		questions[1].State != QuestionOpen || questions[1].Text != "Asked again." {
-		t.Errorf("questions = %+v, want Q1 answered other and Q2 open with the new text", questions)
+		t.Errorf("questions = %+v, want Q1 answered start and Q2 open with the new text", questions)
 	}
 	if got := overtakenDecisionsOf(t, s); len(got) != 0 {
 		t.Errorf("overtaken decisions = %+v, want none: no held question was open", got)

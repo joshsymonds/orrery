@@ -11,14 +11,16 @@ import com.connectrpc.ResponseMessage
 import com.connectrpc.StreamType
 
 /**
- *  Accounts keeps the LLM accounts orrery stores. An account's token is given once, when it is added, and is never
- *  returned: every answer carries the account without it.
+ *  Accounts keeps the LLM accounts orrery stores, the groups they sit in, the default account and the limit questions
+ *  about them. An account's token is given once, when it is added, and is never returned: every answer carries the
+ *  account without it.
  */
 public class AccountsClient(
   private val client: ProtocolClientInterface,
 ) : AccountsClientInterface {
   /**
-   *  Add stores a new account from the name, provider, plan and token given, and returns it.
+   *  Add stores a new account from the name, provider, plan and token given, or from the name, provider, plan and seat
+   *  given for a billed account, and returns it.
    */
   override suspend fun add(request: AccountsAddRequest, headers: Headers): ResponseMessage<AccountsAddResponse> = client.unary(
     request,
@@ -33,7 +35,8 @@ public class AccountsClient(
 
 
   /**
-   *  List returns every stored account, created ascending, then by id.
+   *  List returns every stored account, created ascending, then by id, with the groups in their order and the default
+   *  account.
    */
   override suspend fun list(request: AccountsListRequest, headers: Headers): ResponseMessage<AccountsListResponse> = client.unary(
     request,
@@ -72,6 +75,143 @@ public class AccountsClient(
     "orrery.v1.Accounts/Remove",
       io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest::class,
       io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  AddGroup stores a new group from the name and colour given, placed last in the order, and returns it.
+   */
+  override suspend fun addGroup(request: AccountsAddGroupRequest, headers: Headers): ResponseMessage<AccountsAddGroupResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/AddGroup",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAddGroupRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAddGroupResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  RenameGroup gives the group named by id a new name and returns it.
+   */
+  override suspend fun renameGroup(request: AccountsRenameGroupRequest, headers: Headers): ResponseMessage<AccountsRenameGroupResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/RenameGroup",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameGroupRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameGroupResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  RecolourGroup gives the group named by id a new colour and returns it.
+   */
+  override suspend fun recolourGroup(request: AccountsRecolourGroupRequest, headers: Headers): ResponseMessage<AccountsRecolourGroupResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/RecolourGroup",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRecolourGroupRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRecolourGroupResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  OrderGroups puts the groups in the order of the ids given, and returns them in that order.
+   */
+  override suspend fun orderGroups(request: AccountsOrderGroupsRequest, headers: Headers): ResponseMessage<AccountsOrderGroupsResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/OrderGroups",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsOrderGroupsRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsOrderGroupsResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  RemoveGroup deletes the group named by id.
+   */
+  override suspend fun removeGroup(request: AccountsRemoveGroupRequest, headers: Headers): ResponseMessage<AccountsRemoveGroupResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/RemoveGroup",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveGroupRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveGroupResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  SetGroup puts the account named in the group named, or in no group when the group is empty, and returns the account.
+   */
+  override suspend fun setGroup(request: AccountsSetGroupRequest, headers: Headers): ResponseMessage<AccountsSetGroupResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/SetGroup",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetGroupRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetGroupResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  SetDefault makes the account named the default account, or unsets the default when the account is empty.
+   */
+  override suspend fun setDefault(request: AccountsSetDefaultRequest, headers: Headers): ResponseMessage<AccountsSetDefaultResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/SetDefault",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  LimitQuestions returns the open questions about limited accounts, one for each limit that has no failover target
+   *  and no answer yet.
+   */
+  override suspend fun limitQuestions(request: AccountsLimitQuestionsRequest, headers: Headers): ResponseMessage<AccountsLimitQuestionsResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/LimitQuestions",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsLimitQuestionsRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsLimitQuestionsResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
+
+  /**
+   *  AnswerLimit answers the question about the account's limit at reset: its requests run on the choice account while
+   *  the limit holds, or wait when the choice is empty.
+   */
+  override suspend fun answerLimit(request: AccountsAnswerLimitRequest, headers: Headers): ResponseMessage<AccountsAnswerLimitResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Accounts/AnswerLimit",
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAnswerLimitRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.AccountsAnswerLimitResponse::class,
       StreamType.UNARY,
     ),
   )

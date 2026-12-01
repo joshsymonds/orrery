@@ -13,8 +13,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// accountRegistry is the route registry the stored-token tests serve. Its main context names example-account, whose
-// token the registry stores, so every request it serves is served beside that token. The context sends every model
+// accountRegistry is the route registry the stored-token tests serve. The snapshot names example-account the default,
+// whose token it stores, so every request it serves is served beside that token. The context sends every model
 // through bravo, an inject seat whose upstream is injectUpstream, except model-two, which goes to charlie, a sigv4
 // seat.
 func accountRegistry(injectUpstream string) llmroutes.Registry {
@@ -31,14 +31,15 @@ func accountRegistry(injectUpstream string) llmroutes.Registry {
 			},
 		},
 		Contexts: []llmroutes.Context{{
-			ID: "main", DefaultSeat: "bravo", Account: "example-account",
+			ID: "main", DefaultSeat: "bravo",
 			Models: map[string]string{"model-two": "charlie"},
 		}},
 	}
 }
 
 // newAccountGateway returns a loaded Gateway serving accountRegistry. Its inject seat sends to injectUpstream, and its
-// sigv4 seat's Bedrock endpoint is bedrockEndpoint. The registry stores accountGrant as the token of example-account.
+// sigv4 seat's Bedrock endpoint is bedrockEndpoint. The snapshot names example-account the default account, and stores
+// accountGrant as its token.
 // The gateway logs everything, debug lines included, to logs.
 func newAccountGateway(t *testing.T, injectUpstream, bedrockEndpoint string, logs *bytes.Buffer) *gateway.Gateway {
 	t.Helper()
@@ -47,8 +48,9 @@ func newAccountGateway(t *testing.T, injectUpstream, bedrockEndpoint string, log
 	env[bedrockMapEnv] = writeModelsFile(t, `{"model-two":"`+bedrockModel+`"}`)
 	gw, err := gateway.New(gateway.Config{
 		Routes: fakeRoutes{snapshot: store.RoutesSnapshot{
-			Routes: accountRegistry(injectUpstream),
-			Tokens: map[string]string{"example-account": accountGrant},
+			Routes:        accountRegistry(injectUpstream),
+			Default:       "example-account",
+			AccountTokens: map[string]string{"example-account": accountGrant},
 		}},
 		Ledger:            fakeRecorder{},
 		Clock:             bedrockClock{},

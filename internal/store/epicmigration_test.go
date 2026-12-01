@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083, 00085, 00157 and 00161 add to epic tables.
+// 00083, 00085, 00157, 00161 and 00165 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -133,6 +133,8 @@ func epicTableColumns() map[string][]string {
 		"epic_node_checks": {
 			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
 			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller", "step",
+			// cpu_usec and peak_bytes, the gate's cost, are 00165_gate_cost.sql.
+			"cpu_usec", "peak_bytes",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
@@ -145,9 +147,16 @@ func epicTableColumns() map[string][]string {
 			"replaced_by", "choice",
 			// The escalation of a question, from 00085_question_escalation.sql.
 			"escalated", "escalation_reason", "escalation_maker", "escalation_session", "escalation_told",
+			// Whether the question offers other, from 00167_epic_waits.sql.
+			"offers_other",
 		},
 		// The call each planner turn made on an open question a planner turn asked, from 00123_epic_question_calls.sql.
-		"epic_question_calls":  {"epic", "question", "turn", "call", "reason"},
+		"epic_question_calls": {"epic", "question", "turn", "call", "reason"},
+		// The waits an epic holds, from 00167_epic_waits.sql.
+		"epic_waits": {
+			"epic", "seq", "words", "until", "decision", "start", "check_every", "max_wait", "next_check", "deadline",
+			"checks", "wakes", "seen", "state", "ended", "ended_by", "deadline_question",
+		},
 		"epic_reviews":         {"epic", "frozen", "clean"},
 		"epic_review_verdicts": {"epic", "position", "reviewer", "step", "verdict", "reason"},
 		"epic_ledger": {
@@ -175,8 +184,20 @@ func epicTableColumns() map[string][]string {
 		// The gaps a planner turn declared it cannot resolve without the owner, from 00079_gap_reconcile.sql.
 		"planner_unresolvable": {"epic", "turn", "position", "gap", "reason", "recommended"},
 		// The planner turns each gap was given, and the reruns of the review a rerun_review action asked for, from
-		// 00079_gap_reconcile.sql.
-		"epic_gap_turns":     {"epic", "gap", "turn", "reason", "created", "base", "signature"},
+		// 00079_gap_reconcile.sql. Each turn's base and signature are from 00146_gap_turn_base_signature.sql, and each
+		// turn's stall mark, its tasks, runs and actions, from 00168_gap_turn_marks.sql.
+		"epic_gap_turns": {
+			"epic",
+			"gap",
+			"turn",
+			"reason",
+			"created",
+			"base",
+			"signature",
+			"tasks",
+			"runs",
+			"actions",
+		},
 		"epic_review_reruns": {"epic", "reviewer", "turn", "position", "created"},
 		// The amendments of the epics' Requirement evidence items, from 00052_evidence_amendments.sql.
 		"epic_amendments": {
@@ -185,10 +206,10 @@ func epicTableColumns() map[string][]string {
 			"created", "settled",
 		},
 		// R5: the planner-class parks of each epic and their chains, from 00051_park_bound.sql. stored_base and
-		// candidate, the epic's heads when the park was stored, are 00118_park_chain_calls.sql, whose state
-		// 00130_drop_park_bound.sql drops.
+		// candidate, the epic's heads when the park was stored, are 00118_park_chain_calls.sql. state, who answers
+		// the park, is dropped by 00130_drop_park_bound.sql and added back by 00170_park_state_hand_over.sql.
 		"epic_parks": {
-			"epic", "seq", "class", "subject", "chain", "reason", "created", "stored_base", "candidate",
+			"epic", "seq", "class", "subject", "chain", "reason", "created", "stored_base", "candidate", "state",
 		},
 		"engine_rate_limits": {"session_id", "status", "kind", "resets_at", "at"},
 		"evidence_runs": {
@@ -366,6 +387,7 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		{"epic_questions", "replaces", "INTEGER", "0"},
 		{"epic_questions", "replaced_by", "INTEGER", "0"},
 		{"epic_questions", "choice", "TEXT", "''"},
+		{"epic_questions", "offers_other", "INTEGER", "1"},
 		{"epic_tells", "question", "INTEGER", "0"},
 	}
 	for _, c := range added {

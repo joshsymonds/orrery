@@ -47,7 +47,7 @@ func (h *Host) summarize(ctx context.Context, server tmuxctl.Server, transition 
 	req := summary.Request{
 		PaneID:         transition.PaneID,
 		BaseURL:        transition.BaseURL,
-		Dir:            transition.Cwd,
+		Dir:            h.paneDir(ctx, server, transition),
 		TranscriptPath: transition.Transcript,
 	}
 	if transition.To == protocol.StateDone {
@@ -55,6 +55,27 @@ func (h *Host) summarize(ctx context.Context, server tmuxctl.Server, transition 
 		req.LastAssistantMessage = transition.LastMessage
 	}
 	summarizer.request(ctx, req)
+}
+
+// paneDir returns the directory of transition's pane: the cwd its update carried, or else the cwd the pane stores, which
+// an update with no cwd leaves in place. It returns "" when neither is known, and logs a read that fails. The caller
+// holds mu.
+func (h *Host) paneDir(ctx context.Context, server tmuxctl.Server, transition daemon.Transition) string {
+	if transition.Cwd != "" {
+		return transition.Cwd
+	}
+	client, err := tmuxctl.New(server)
+	if err != nil {
+		h.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+	dir, _, err := client.PaneOption(ctx, transition.PaneID, protocol.OptionCwd)
+	if err != nil {
+		h.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+
+	return dir
 }
 
 // forget ends pane's session on the summarizer of its server, which unsets the pane's summary and label, and then

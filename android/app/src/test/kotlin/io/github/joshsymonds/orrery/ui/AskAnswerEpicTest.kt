@@ -70,6 +70,7 @@ class AskAnswerEpicTest {
         ),
         recommendedChoice = "split",
         recommendedWhy = "it reads better on a phone",
+        offersOther = true,
     )
 
     private fun detailOf(questions: List<EpicQuestionRow> = emptyList(), parked: String = ""): EpicDetail = EpicDetail(
@@ -253,6 +254,7 @@ class AskAnswerEpicTest {
                     onDecline = null,
                     onArchive = null,
                     onConfirm = onConfirm,
+                    offersOther = true,
                 )
             }
         }

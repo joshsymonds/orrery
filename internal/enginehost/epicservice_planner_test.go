@@ -202,7 +202,7 @@ func TestEpicGetReturnsCompletedTurnPausedAndParkedEpic(t *testing.T) {
 }
 
 // syntheticQuestionMessage returns the EpicQuestion message of the open question id, asked at turn, that
-// syntheticQuestion(label, text) stores.
+// syntheticQuestion(label, text) stores. A planner's question offers other.
 func syntheticQuestionMessage(id string, turn int64, label, text string) *v1.EpicQuestion {
 	return &v1.EpicQuestion{
 		Id: id, Turn: turn, Text: text, State: "open", Label: label,
@@ -210,6 +210,7 @@ func syntheticQuestionMessage(id string, turn int64, label, text string) *v1.Epi
 			{Id: "synthetic-a", Does: "Synthetic choice A."},
 			{Id: "synthetic-b", Does: "Synthetic choice B."},
 		},
+		OffersOther:    true,
 		Recommendation: &v1.EpicRecommendation{Choice: "synthetic-a", Why: "Synthetic reason.", Confidence: "low"},
 	}
 }

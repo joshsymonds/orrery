@@ -120,6 +120,7 @@ class AskStatesTest {
         picked: Int? = null,
         note: String = "",
         onConfirm: (suspend (String, String) -> String)? = null,
+        offersOther: Boolean = false,
     ) {
         composeRule.setContent {
             Ask(
@@ -134,6 +135,7 @@ class AskStatesTest {
                 onDecline = { declines++ },
                 onArchive = { archives++ },
                 onConfirm = onConfirm,
+                offersOther = offersOther,
             )
         }
     }
@@ -358,7 +360,7 @@ class AskStatesTest {
 
     @Test
     fun epicSomethingElseSendsTheTypedText() {
-        setAsk(epicAsk(epicOf(), epicQuestion()), onConfirm = { choice, text ->
+        setAsk(epicAsk(epicOf(), epicQuestion()), offersOther = true, onConfirm = { choice, text ->
             confirms += choice to text
             ""
         })
@@ -373,7 +375,7 @@ class AskStatesTest {
 
     @Test
     fun epicConfirmStaysDisabledUntilSomethingElseHasText() {
-        setAsk(epicAsk(epicOf(), epicQuestion()), onConfirm = { _, _ -> "" })
+        setAsk(epicAsk(epicOf(), epicQuestion()), offersOther = true, onConfirm = { _, _ -> "" })
 
         composeRule.onNodeWithTag("ask-other").performClick()
         composeRule.onNodeWithTag("ask-confirm").assertIsNotEnabled()
@@ -383,7 +385,11 @@ class AskStatesTest {
 
     @Test
     fun epicErrorStaysOnTheAskWithItsWords() {
-        setAsk(epicAsk(epicOf(), epicQuestion()), onConfirm = { _, _ -> "Not answered. Your answer is kept." })
+        setAsk(
+            epicAsk(epicOf(), epicQuestion()),
+            offersOther = true,
+            onConfirm = { _, _ -> "Not answered. Your answer is kept." },
+        )
 
         composeRule.onNodeWithTag("ask-confirm").performClick()
         composeRule.waitForIdle()

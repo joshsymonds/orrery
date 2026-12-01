@@ -195,4 +195,26 @@ public interface UsageSessionTotalOrBuilder extends
    * @return The listCacheWriteNanoUsd.
    */
   long getListCacheWriteNanoUsd();
+
+  /**
+   * <pre>
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   * </pre>
+   *
+   * <code>string account = 14 [json_name = "account"];</code>
+   * @return The account.
+   */
+  java.lang.String getAccount();
+  /**
+   * <pre>
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   * </pre>
+   *
+   * <code>string account = 14 [json_name = "account"];</code>
+   * @return The bytes for account.
+   */
+  com.google.protobuf.ByteString
+      getAccountBytes();
 }

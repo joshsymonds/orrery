@@ -69,12 +69,20 @@
         },
         "id": {
          "type": "string"
+        },
+        "releases": {
+         "type": "boolean"
+        },
+        "waits": {
+         "type": "string"
         }
        },
        "required": [
         "id",
         "does",
-        "closes"
+        "closes",
+        "waits",
+        "releases"
        ],
        "type": "object"
       },

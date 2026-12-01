@@ -148,6 +148,7 @@ func TestPlannerInfoPromptListsTheSpentLines(t *testing.T) {
 		syntheticTriggers(),
 		nil,
 		[]SpentLine{{Failed: []int64{17, 19}}},
+		Held{},
 		store.ParkHistory{},
 	)
 	if err != nil {

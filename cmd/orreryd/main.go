@@ -45,6 +45,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
@@ -198,6 +199,9 @@ type options struct {
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
+	// gateSliceWeight is a test seam: the function that sets the gate slice's CPUWeight as serve starts. Production
+	// leaves it nil, which is holderhost.SetGateSliceWeight.
+	gateSliceWeight func(ctx context.Context) error
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
@@ -803,6 +807,8 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if st != nil {
 		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
 	}
+	// The gate slice takes its weight before the sessions and the gates they run start.
+	setGateSliceWeight(ctx, opts, logger)
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
 		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
@@ -818,6 +824,18 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
 	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices)
 	return errors.Join(startErr, serveErr, sessionErr)
+}
+
+// setGateSliceWeight sets the gate slice's CPUWeight as the controller starts, through the gateSliceWeight seam of opts
+// when a test sets one. A failure is logged and serving goes on.
+func setGateSliceWeight(ctx context.Context, opts options, logger *slog.Logger) {
+	set := opts.gateSliceWeight
+	if set == nil {
+		set = holderhost.SetGateSliceWeight
+	}
+	if err := set(ctx); err != nil {
+		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
+	}
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
@@ -1064,6 +1082,10 @@ type sessionHost struct {
 	captures   *enginehost.Captures  // the capture runner over the store, the steps and the pools, nil without a store
 	gatherers  *enginehost.Gatherers // the gatherer runner over the store and the steps, nil without a store
 
+	// hostClients holds the node client of each hosts.toml host by name, whose host state the grants broker samples (see
+	// startBroker).
+	hostClients map[string]*node.Client
+
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
@@ -1086,6 +1108,10 @@ type sessionHost struct {
 	// runs (see startProbes).
 	stopProbes context.CancelFunc
 	probesDone chan struct{}
+	// stopQuestions cancels the limit questions' Run, which closes questionsDone when it returns. Both are nil when no
+	// watcher runs (see startLimitQuestions).
+	stopQuestions context.CancelFunc
+	questionsDone chan struct{}
 	// cron fires the cron jobs of the sessions. stopCron cancels its Run, which closes cronDone when it returns.
 	cron          *enginehost.CronScheduler
 	stopCron      context.CancelFunc
@@ -1151,6 +1177,7 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		flowDone:      make(chan struct{}),
 		dueDone:       make(chan struct{}),
 		probesDone:    make(chan struct{}),
+		questionsDone: make(chan struct{}),
 		cronDone:      make(chan struct{}),
 		summariesDone: make(chan struct{}),
 		reportsDone:   make(chan struct{}),
@@ -1271,7 +1298,7 @@ func startSessions(
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, logger,
+			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, rootListers(clients), logger,
 		)
 		host.startSummaries(ctx, st, haiku, logger)
 		host.startTitles(ctx, st, haiku, logger)
@@ -1279,8 +1306,8 @@ func startSessions(
 		host.startReports(ctx, st, haiku, logger)
 		host.startDue(ctx, st, opts.dueNow, getenv, logger)
 		host.startIdle(ctx)
-		// Every loop above is started, so a failed prober start shuts down what shutdown stops.
-		if err := host.startProbes(ctx, st, opts, getenv, logger); err != nil {
+		// Every loop above is started, so a failed watcher start shuts down what shutdown stops.
+		if err := host.startLimitWatchers(ctx, st, opts, router, hostName, getenv, logger); err != nil {
 			return nil, host.abortStart(err)
 		}
 	}
@@ -1612,6 +1639,26 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 		Environ:     os.Environ(),
 		Logger:      logger,
 		HolderAlive: holderLives,
+		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
+			if host == hostName {
+				return hostload.LocalState()
+			}
+			client, ok := h.hostClients[host]
+			if !ok {
+				return grants.HostState{}, fmt.Errorf("no agent for host %q", host)
+			}
+			return client.HostState(ctx)
+		},
+		Expect: func(ctx context.Context, project string, kind grants.Kind, argv []string) (grants.Expectation, error) {
+			cost, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
+			if err != nil {
+				return grants.Expectation{}, fmt.Errorf("read expected cost: %w", err)
+			}
+			if !measured {
+				return grants.Expectation{}, nil
+			}
+			return grants.Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, Measured: true}, nil
+		},
 	})
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
@@ -1845,7 +1892,8 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 // passing at each value of attentionTicks when it is not nil. With flowTicks set, the flow passes at start and once per
 // SIGUSR1, and logs each pass to the file flowTicks names (flowSeam). Without flowTicks, each wake passes the flow too:
 // a store write that moves an epic, a step end or hold of an epic, and a freed step slot that refused an epic
-// (subscribeFlowWake).
+// (subscribeFlowWake). The ref conditions of the standing waits are read from origin through the checkouts that roots
+// lists for each host (interpret.NewRefReader).
 func (h *sessionHost) startFlow(
 	ctx context.Context,
 	st *store.Store,
@@ -1856,6 +1904,7 @@ func (h *sessionHost) startFlow(
 	resolve planner.Resolver,
 	stateDir string,
 	hosts hostexec.Hosts,
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	plannerRun := planner.New(planner.Config{
@@ -1900,6 +1949,7 @@ func (h *sessionHost) startFlow(
 		StateDir:  stateDir,
 		Orrery:    orrery,
 		Hosts:     hosts,
+		WaitRefs:  interpret.NewRefReader(hosts, roots),
 		Getenv:    getenv,
 		Logger:    logger,
 		Ticks:     ticks,
@@ -2089,8 +2139,8 @@ func appendPassLine(ctx context.Context, logger *slog.Logger, path string) {
 // newWakes builds the caller-event delivery over st, the loop the Steps engine's stored wake calls (see storedWake). It
 // is built before the Steps engine, so the wake reaches it from the first stored hold.
 // The caller-event delivery wakes a pane on a remote host through the clients of the hosts file, by way of paneWaiters.
-// It also sets the processes the grants broker follows for the grants of each of those hosts (see grantHosts), which
-// startBroker hands the broker.
+// It also sets the processes the grants broker follows for the grants of each of those hosts (see grantHosts), and the
+// clients the broker samples their state through, which startBroker hands the broker.
 func (h *sessionHost) newWakes(
 	st *store.Store,
 	opts options,
@@ -2098,6 +2148,7 @@ func (h *sessionHost) newWakes(
 	logger *slog.Logger,
 ) {
 	h.grantHosts = grantHosts(clients)
+	h.hostClients = clients
 	opts.paneAgents = paneWaiters(clients)
 	h.newCallerEvents(st, opts, logger)
 }
@@ -2266,7 +2317,8 @@ func (h *sessionHost) startWriter(ctx context.Context) {
 }
 
 // startDue resumes the due rows over st until stop, by the clock now, or time.Now when now is nil. It passes once when it
-// starts, then on each wake of the due relay (see dueWakeRelay) and at each due row's moment. Its steps are the host's
+// starts, then on each wake of the due relay (see dueWakeRelay) and at each due row's moment and each standing wait's next
+// check. A wait checked by a pass wakes the flow's interpreter for its epic (flowWakeRelay). Its steps are the host's
 // steps, which startSessions has re-adopted before it starts the pass. A probe row, a limit with no known reset, is
 // resumed on the limit readings of the ledger beside st's store file, which getenv locates, and the account each row's
 // step last sent a request with; when the store path does not resolve, each probe row waits for its backoff.
@@ -2277,10 +2329,11 @@ func (h *sessionHost) startDue(
 		now = time.Now
 	}
 	config := enginehost.DuePassConfig{
-		Store:  st,
-		Steps:  h.steps,
-		Now:    now,
-		Logger: logger,
+		Store:   st,
+		Steps:   h.steps,
+		Now:     now,
+		Checked: h.flowWake.Wake,
+		Logger:  logger,
 	}
 	if storePath, err := store.Path(getenv); err == nil {
 		reader := ledger.NewReader(ledger.Path(storePath))
@@ -2342,6 +2395,57 @@ func (h *sessionHost) startProbes(
 	go func() {
 		defer close(h.probesDone)
 		prober.Run(probesCtx)
+	}()
+	return nil
+}
+
+// startLimitWatchers starts the limit questions of host, then the limit prober, until stop. A start that fails returns its
+// error, and the questions start first, so a failed prober start leaves them for shutdown to stop.
+func (h *sessionHost) startLimitWatchers(
+	ctx context.Context,
+	st *store.Store,
+	opts options,
+	router enginehost.Router,
+	host string,
+	getenv func(string) string,
+	logger *slog.Logger,
+) error {
+	if err := h.startLimitQuestions(ctx, st, router, host, getenv, logger); err != nil {
+		return err
+	}
+	return h.startProbes(ctx, st, opts, getenv, logger)
+}
+
+// startLimitQuestions raises and withdraws, through router, the limit questions of the conversations of host, until stop.
+// It hands the Accounts service the watcher, so an answer is carried out through it. Its readings are the ledger beside
+// st's store file, which getenv locates, and its reads come from a reader of that file. It starts nothing and returns an
+// error when the store path does not resolve.
+func (h *sessionHost) startLimitQuestions(
+	ctx context.Context,
+	st *store.Store,
+	router enginehost.Router,
+	host string,
+	getenv func(string) string,
+	logger *slog.Logger,
+) error {
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		return fmt.Errorf("limit questions: %w", err)
+	}
+	questions := enginehost.NewLimitQuestions(enginehost.LimitQuestionsConfig{
+		Host:     host,
+		Reader:   store.NewReader(storePath),
+		Readings: ledger.NewReader(ledger.Path(storePath)),
+		Answers:  st,
+		Route:    router,
+		Logger:   logger,
+	})
+	h.accounts.Questions = questions
+	var questionsCtx context.Context
+	questionsCtx, h.stopQuestions = context.WithCancel(ctx)
+	go func() {
+		defer close(h.questionsDone)
+		questions.Run(questionsCtx)
 	}()
 	return nil
 }
@@ -2523,6 +2627,12 @@ func (h *sessionHost) shutdown() {
 			h.phase("limit probes", func() {
 				h.stopProbes()
 				<-h.probesDone
+			})
+		}
+		if h.stopQuestions != nil {
+			h.phase("limit questions", func() {
+				h.stopQuestions()
+				<-h.questionsDone
 			})
 		}
 		h.phase("cron fires", func() {
@@ -2891,7 +3001,7 @@ func (r *relay) summarize(ctx context.Context, transition daemon.Transition) <-c
 	req := summary.Request{
 		PaneID:         transition.PaneID,
 		BaseURL:        transition.BaseURL,
-		Dir:            transition.Cwd,
+		Dir:            r.paneDir(ctx, transition),
 		TranscriptPath: transition.Transcript,
 	}
 	if transition.To == protocol.StateDone {
@@ -3019,7 +3129,8 @@ func newRelay(cfg route.Config, hub *relay) *relay {
 
 // judgeDone returns the Judge of a done transition: the verdict on the Stop hook's last assistant message. The call
 // runs against the URL and env of the context stamp in effect for the transition's cwd under the relay's home, or else
-// against the transition's base URL, as the summarizer does. A stamp that cannot be read fails the judge without a call.
+// against the transition's base URL, as the summarizer does, with the pane's directory named in that URL. A stamp that
+// cannot be read fails the judge without a call.
 func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (route.Verdict, error) {
 	message := transition.LastMessage
 	return func(ctx context.Context) (route.Verdict, error) {
@@ -3033,8 +3144,27 @@ func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (r
 		} else if baseURL != "" {
 			env = map[string]string{envAnthropicBaseURL: baseURL}
 		}
-		return r.judge.Done(ctx, baseURL, env, message)
+		return r.judge.DoneIn(ctx, r.paneDir(ctx, transition), baseURL, env, message)
 	}
+}
+
+// paneDir returns the directory of transition's pane: the cwd its update carried, or else the cwd the pane stores, which
+// an update with no cwd leaves in place. It returns "" when neither is known, and logs a read that fails.
+func (r *relay) paneDir(ctx context.Context, transition daemon.Transition) string {
+	if transition.Cwd != "" {
+		return transition.Cwd
+	}
+	client, err := tmuxClient(transition.Server)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+	dir, _, err := client.PaneOption(ctx, transition.PaneID, protocol.OptionCwd)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+	return dir
 }
 
 // watching reports whether the transition's pane is watched: a read report named it within readWindow, or a client of

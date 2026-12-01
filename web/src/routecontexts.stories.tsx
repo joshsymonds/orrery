@@ -1,4 +1,4 @@
-// The stories of RouteContexts: the section over the fixture's invented accounts and registry, over a registry whose default
+// The stories of RouteContexts: the section over the fixture's invented registry, over a registry whose default
 // is work, which has no subagents and no model bindings, and over the fixture's registry with personal's Edit open. The
 // section's writes go to the fixture's clients, and its re-read answers the registry the story is given, so a story draws
 // what it was given and changes nothing.
@@ -8,7 +8,7 @@ import type { VNode } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
 import type { Stories } from "./catalog/story";
-import { accounts, registry } from "./fixtures/accounts";
+import { registry } from "./fixtures/accounts";
 import { createFixtureTransport } from "./fixtures/transport";
 import { type RouteRegistry, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
 import { RouteContexts as RouteContextsView } from "./routecontexts";
@@ -20,9 +20,9 @@ const clients = createFixtureTransport().clients;
 const workDefault = create(RouteRegistrySchema, {
   defaultContext: "work",
   contexts: [
-    { id: "personal", defaultSeat: "anthropic", account: "max-1" },
-    { id: "work", defaultSeat: "work-bedrock", account: "" },
-    { id: "tiltyard", defaultSeat: "anthropic", models: { "example-haiku": "anthropic-haiku" }, account: "max-2" },
+    { id: "personal", defaultSeat: "anthropic" },
+    { id: "work", defaultSeat: "work-bedrock" },
+    { id: "tiltyard", defaultSeat: "anthropic", models: { "example-haiku": "anthropic-haiku" } },
   ],
 });
 
@@ -43,7 +43,6 @@ function Editing(): VNode {
   return (
     <div ref={root}>
       <RouteContextsView
-        accounts={accounts}
         registry={registry}
         clients={clients}
         changeRegistry={holdsRegistry}
@@ -57,7 +56,6 @@ export const RouteContexts: Stories = {
   editing: () => <Editing />,
   default: () => (
     <RouteContextsView
-      accounts={accounts}
       registry={registry}
       clients={clients}
       changeRegistry={holdsRegistry}
@@ -66,7 +64,6 @@ export const RouteContexts: Stories = {
   ),
   "work-default": () => (
     <RouteContextsView
-      accounts={accounts}
       registry={workDefault}
       clients={clients}
       changeRegistry={holdsRegistry}
