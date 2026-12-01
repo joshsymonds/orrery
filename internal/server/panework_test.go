@@ -227,27 +227,26 @@ func pairedPaneWork(t *testing.T) (orreryv1connect.PanesClient, *paneWorkRig, pa
 	return panes, rig, local, remote
 }
 
-// TestPaneWorkEachCallAnswersAsLocal runs each of the eight Panes calls that act on a pane on one pair of tmux servers,
-// in a sequential subtest of its own. The call on the pane of routingHost answers what the same call answers on the
-// same pane of the controller, and the call on a pane the host does not have fails the way the controller's call does.
+// TestPaneWorkEachCallAnswersAsLocal runs each of the eight Panes calls that act on a pane, in turn, on one pair of
+// tmux servers. The call on the pane of routingHost answers what the same call answers on the same pane of the
+// controller, and the call on a pane the host does not have fails the way the controller's call does. The calls run
+// in a plain loop rather than in subtests, so they never run concurrently on the one shared pair.
 func TestPaneWorkEachCallAnswersAsLocal(t *testing.T) {
 	t.Parallel()
 	panes, _, local, remote := pairedPaneWork(t)
 	for _, call := range paneWorkCalls() {
-		t.Run(call.name, func(t *testing.T) {
-			localMsg, localErr := call.call(t, panes, routingController, routingPane, local)
-			remoteMsg, remoteErr := call.call(t, panes, routingHost, routingPane, remote)
-			requireSameAnswer(t, call.name+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr)
+		localMsg, localErr := call.call(t, panes, routingController, routingPane, local)
+		remoteMsg, remoteErr := call.call(t, panes, routingHost, routingPane, remote)
+		requireSameAnswer(t, call.name+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr)
 
-			localMsg, localErr = call.call(t, panes, routingController, absentPane, local)
-			if localErr == nil {
-				t.Fatalf("%s of %s on %s answered %v, want the error of an absent pane", call.name, absentPane,
-					routingController, localMsg)
-			}
-			remoteMsg, remoteErr = call.call(t, panes, routingHost, absentPane, remote)
-			requireSameAnswer(
-				t, call.name+" of "+absentPane+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr,
-			)
-		})
+		localMsg, localErr = call.call(t, panes, routingController, absentPane, local)
+		if localErr == nil {
+			t.Fatalf("%s of %s on %s answered %v, want the error of an absent pane", call.name, absentPane,
+				routingController, localMsg)
+		}
+		remoteMsg, remoteErr = call.call(t, panes, routingHost, absentPane, remote)
+		requireSameAnswer(
+			t, call.name+" of "+absentPane+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr,
+		)
 	}
 }
