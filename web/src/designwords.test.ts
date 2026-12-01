@@ -90,7 +90,6 @@ test("DesignWords: the reached stage is the first rule that holds, and Research 
     ["questions with every scout back", designOf(), recordOf(designOf(), { stage: { steps: back, questions: asked } }), "Questions"],
     ["approaches", designOf(), recordOf(designOf(), { stage: { questions: asked }, approaches }), "Design"],
     ["discovery", designOf(), recordOf(designOf(), { stage: { steps: [discoveryStep(null)] } }), "Steelman"],
-    ["closure skipped", designOf(), recordOf(designOf(), { stage: { closureSkipped: true } }), "Closure"],
     ["a contract proposed", designOf(proposedAll), recordOf(designOf(proposedAll)), "Proposed"],
     ["one set aside and the rest accepted", designOf({ [feed]: { state: "accepted" }, [office]: { state: "set_aside" } }), empty, "Proposed"],
     ["every contract accepted", designOf(acceptedAll(["", "", "", ""])), empty, "done"],
@@ -173,10 +172,9 @@ test("DesignWords: the Steelman's words follow discovery: running with its clock
   );
 });
 
-test("DesignWords: Closure's words say skipped and by whom, running, and what it came back with", () => {
+test("DesignWords: Closure's words say running, and what it came back with", () => {
   const design = designOf();
   const words = (init: Parameters<typeof recordOf>[1]) => stageWordsOf(factsOf(design, recordOf(design, init)), "Closure").Closure;
-  assert.equal(words({ stage: { closureSkipped: true }, log: [logLines.skipped] }), "skipped by the Director");
   // Closure started at 14:50; read at 14:52 its clock is two minutes.
   const running = recordOf(design, { stage: { steps: [closureStep(null)] } });
   assert.equal(stageWordsOf({ ...factsOf(design, running), now: Number(at("@14:52")) }, "Closure").Closure, "running · 2:00");
@@ -300,7 +298,6 @@ test("DesignWords: the Steelman's note says the passes used and what waits on hi
   });
   assert.equal(note({ stage: { steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(allSettled) } }).note, "discovery used · closure left");
   assert.equal(note({ stage: { steps: [discoveryStep("NEEDS_DECISION"), closureStep(null)] } }).note, "discovery used · closure running");
-  assert.equal(note({ stage: { steps: [discoveryStep("REVISE")], closureSkipped: true, frozen: true } }).note, "discovery used · closure skipped");
   assert.equal(note({ stage: { steps: [discoveryStep(null)] } }).note, "discovery running");
 });
 
@@ -362,10 +359,6 @@ test("DesignWords: the Now sentence is composed for the stage the design is at, 
     "Discovery returned six findings. The Director adopted three and deferred one. Two wait on you.",
   );
   assert.equal(sentence(plain, recordOf(plain, { stage: { steps: [closureStep(null)] } })), "The steelman’s closure is checking the revisions against the ledger.");
-  assert.equal(
-    sentence(plain, recordOf(plain, { stage: { closureSkipped: true }, log: [logLines.skipped] })),
-    "The Director skipped closure: nothing was left open",
-  );
   const proposed = designOf(proposedAll);
   assert.equal(
     sentence(proposed, recordOf(proposed), Number(at("@-2d 14:00"))),

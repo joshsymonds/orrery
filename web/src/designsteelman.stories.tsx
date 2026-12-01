@@ -1,6 +1,6 @@
 // The stories of DesignSteelman: a design's steelman while discovery runs; discovery back with its findings, four settled by
 // the Director and two waiting on the owner; every finding settled and closure back ready, the ledger frozen; closure
-// still open on one finding; a change that raised a concern; closure skipped; and discovery come back blocked and failed.
+// still open on one finding; a change that raised a concern; and discovery come back blocked and failed.
 // Every name and word is invented (fixtures/design.ts).
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
@@ -85,13 +85,6 @@ export const DesignSteelman: Stories = {
         closureCounted: true,
       })}
       log={log}
-      now={now}
-    />
-  ),
-  skipped: () => (
-    <Steelman
-      stage={stage({ steps: [discoveryStep("REVISE")], ledger: ledgerOf(directorOnly), frozen: true, closureSkipped: true, discoveryCounted: true })}
-      log={[logLines.discovery, logLines.skipped]}
       now={now}
     />
   ),

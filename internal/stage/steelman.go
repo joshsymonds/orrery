@@ -99,18 +99,6 @@ func passOf(step store.StepRow) (string, bool, error) {
 	return ret.Verdict, step.End != "" && ret.Verdict != blockedVerdict, nil
 }
 
-// closureSkipped reports whether the design's closure was recorded as skipped.
-func (s *Service) closureSkipped(ctx context.Context, design string) (bool, error) {
-	_, err := s.cfg.Store.ClosureSkip(ctx, design)
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, store.ErrNoClosureSkip):
-		return false, nil
-	}
-	return false, fmt.Errorf("read closure skip of design %s: %w", design, err)
-}
-
 // startDiscovery starts the discovery pass on the design's packet, under the steelman role's agent, in the repository
 // of the packet's first contract or draft that has a checkout, with every repository of the packet named
 // (packetCheckouts).

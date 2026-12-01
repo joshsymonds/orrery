@@ -442,7 +442,7 @@ public  final class DesignStage extends
   private boolean frozen_;
   /**
    * <pre>
-   * True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+   * True only while every ledger item is frozen: closure has started, and no disposition changes after.
    * </pre>
    *
    * <code>bool frozen = 4 [json_name = "frozen"];</code>
@@ -454,7 +454,7 @@ public  final class DesignStage extends
   }
   /**
    * <pre>
-   * True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+   * True only while every ledger item is frozen: closure has started, and no disposition changes after.
    * </pre>
    *
    * <code>bool frozen = 4 [json_name = "frozen"];</code>
@@ -466,7 +466,7 @@ public  final class DesignStage extends
   }
   /**
    * <pre>
-   * True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+   * True only while every ledger item is frozen: closure has started, and no disposition changes after.
    * </pre>
    *
    * <code>bool frozen = 4 [json_name = "frozen"];</code>
@@ -474,44 +474,6 @@ public  final class DesignStage extends
   private void clearFrozen() {
 
     frozen_ = false;
-  }
-
-  public static final int CLOSURE_SKIPPED_FIELD_NUMBER = 5;
-  private boolean closureSkipped_;
-  /**
-   * <pre>
-   * True when the design's closure pass was recorded as skipped.
-   * </pre>
-   *
-   * <code>bool closure_skipped = 5 [json_name = "closureSkipped"];</code>
-   * @return The closureSkipped.
-   */
-  @java.lang.Override
-  public boolean getClosureSkipped() {
-    return closureSkipped_;
-  }
-  /**
-   * <pre>
-   * True when the design's closure pass was recorded as skipped.
-   * </pre>
-   *
-   * <code>bool closure_skipped = 5 [json_name = "closureSkipped"];</code>
-   * @param value The closureSkipped to set.
-   */
-  private void setClosureSkipped(boolean value) {
-    
-    closureSkipped_ = value;
-  }
-  /**
-   * <pre>
-   * True when the design's closure pass was recorded as skipped.
-   * </pre>
-   *
-   * <code>bool closure_skipped = 5 [json_name = "closureSkipped"];</code>
-   */
-  private void clearClosureSkipped() {
-
-    closureSkipped_ = false;
   }
 
   public static final int DISCOVERY_COUNTED_FIELD_NUMBER = 6;
@@ -1144,7 +1106,7 @@ public  final class DesignStage extends
 
     /**
      * <pre>
-     * True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+     * True only while every ledger item is frozen: closure has started, and no disposition changes after.
      * </pre>
      *
      * <code>bool frozen = 4 [json_name = "frozen"];</code>
@@ -1156,7 +1118,7 @@ public  final class DesignStage extends
     }
     /**
      * <pre>
-     * True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+     * True only while every ledger item is frozen: closure has started, and no disposition changes after.
      * </pre>
      *
      * <code>bool frozen = 4 [json_name = "frozen"];</code>
@@ -1170,7 +1132,7 @@ public  final class DesignStage extends
     }
     /**
      * <pre>
-     * True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+     * True only while every ledger item is frozen: closure has started, and no disposition changes after.
      * </pre>
      *
      * <code>bool frozen = 4 [json_name = "frozen"];</code>
@@ -1179,46 +1141,6 @@ public  final class DesignStage extends
     public Builder clearFrozen() {
       copyOnWrite();
       instance.clearFrozen();
-      return this;
-    }
-
-    /**
-     * <pre>
-     * True when the design's closure pass was recorded as skipped.
-     * </pre>
-     *
-     * <code>bool closure_skipped = 5 [json_name = "closureSkipped"];</code>
-     * @return The closureSkipped.
-     */
-    @java.lang.Override
-    public boolean getClosureSkipped() {
-      return instance.getClosureSkipped();
-    }
-    /**
-     * <pre>
-     * True when the design's closure pass was recorded as skipped.
-     * </pre>
-     *
-     * <code>bool closure_skipped = 5 [json_name = "closureSkipped"];</code>
-     * @param value The closureSkipped to set.
-     * @return This builder for chaining.
-     */
-    public Builder setClosureSkipped(boolean value) {
-      copyOnWrite();
-      instance.setClosureSkipped(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * True when the design's closure pass was recorded as skipped.
-     * </pre>
-     *
-     * <code>bool closure_skipped = 5 [json_name = "closureSkipped"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearClosureSkipped() {
-      copyOnWrite();
-      instance.clearClosureSkipped();
       return this;
     }
 
@@ -1325,13 +1247,12 @@ public  final class DesignStage extends
             "ledger_",
             io.github.joshsymonds.orrery.gen.orrery.v1.DesignLedgerItem.class,
             "frozen_",
-            "closureSkipped_",
             "discoveryCounted_",
             "closureCounted_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0000\u0001\u0007\u0007\u0000\u0003\u0000\u0001\u001b\u0002\u001b" +
-              "\u0003\u001b\u0004\u0007\u0005\u0007\u0006\u0007\u0007\u0007";
+              "\u0000\u0006\u0000\u0000\u0001\u0007\u0006\u0000\u0003\u0000\u0001\u001b\u0002\u001b" +
+              "\u0003\u001b\u0004\u0007\u0006\u0007\u0007\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

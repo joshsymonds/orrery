@@ -384,8 +384,10 @@ test("SteelmanReturnWeb: an item settled after closure says so in its head chip 
   for (const { disposition, word, maker, reason, who } of cases) {
     await withSteelman(
       {
-        steps: [returnedStep("discovery", "REVISE", { status: "done", pass: "discovery", verdict: "REVISE" })],
-        closureSkipped: true,
+        steps: [
+          returnedStep("discovery", "REVISE", { status: "done", pass: "discovery", verdict: "REVISE" }),
+          returnedStep("closure", "READY", { status: "done", pass: "closure", verdict: "READY" }, "@15:00"),
+        ],
         frozen: true,
         ledger: [
           item({

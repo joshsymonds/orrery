@@ -220,9 +220,6 @@ func TestLedgerSteelmanNoBudget(t *testing.T) {
 		}
 
 		stage := ledgerStage(t, fx)
-		if !stage.GetClosureSkipped() {
-			t.Fatal("closure is not recorded skipped")
-		}
 		if stage.GetFrozen() {
 			t.Fatal("ledger is frozen by a stored closure skip")
 		}
