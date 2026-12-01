@@ -6,79 +6,94 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestTaskReviewPromptShowsDeltaBaseCost: with a base measurement, the test_parsimony review prompt gives the package's
-// change, its base and the delta in place of the gate's baseline line, and marks the package over only when the change
-// exceeds the base by more than the larger of 15% of the base and 5 seconds.
-func TestTaskReviewPromptShowsDeltaBaseCost(t *testing.T) {
+// TestReviewersHaveNoRepository_TaskStageGateOutputReviewerReadsBaseRuns: a gate_output reviewer's start reads the
+// epic's base run and ends its prompt with the candidate gate run and then each base check as a run, labelled with its
+// command line when the row holds one and with its id otherwise, and with its kept stdout and stderr verbatim.
+func TestReviewersHaveNoRepository_TaskStageGateOutputReviewerReadsBaseRuns(t *testing.T) {
 	t.Parallel()
-	base := map[string]float64{"internal/store": 190}
-	cases := []struct {
-		cost, want string
-		over       bool
-	}{
-		{cost: "195.0", want: "- internal/store: 195 cpu-s, base 190 cpu-s, +5", over: false},
-		{cost: "260.0", want: "- internal/store: 260 cpu-s, base 190 cpu-s, +70, over", over: true},
+	steps := []store.StepRow{gateStep("test-budget: internal/store 195 cpu-s > 124 (+57%)\n")}
+	base := []store.NodeCheck{
+		{
+			ID: "cost-1", Argv: []string{"scripts/test-budget.sh", "./internal/store"}, State: store.NodeEnded,
+			Stdout: "test-budget: cost internal/store 190.0\n",
+		},
+		{ID: "cost-2", State: store.NodeEnded, Stderr: "warn: slow\n"},
 	}
-	for _, tc := range cases {
-		gate := store.StepCheck{
-			Name: gateCheck, OK: true,
-			Stdout: "test-budget: cost internal/store " + tc.cost + "\n" +
-				"test-budget: internal/store 195 cpu-s > 124 (+57%)\n",
-		}
-		got := ReviewPrompt(briefEpic(), briefTask(), reviewers.TestParsimony, "base1", "rev1", gate, base)
-		want := "\n" + reviewers.TestCostHeading + "\n" + tc.want
-		if !strings.HasSuffix(got, want) {
-			t.Errorf("review prompt does not end with\n%s\nprompt:\n%s", want, got)
-		}
-		if strings.Contains(got, "> 124") {
-			t.Errorf("review prompt carries the gate's baseline line:\n%s", got)
-		}
-		if strings.Contains(got, ", over") != tc.over {
-			t.Errorf("review prompt over marking = %t, want %t:\n%s", !tc.over, tc.over, got)
-		}
-	}
-}
-
-// TestReviewStartReadsBaseCostBaseCost: the test_parsimony review's start reads the epic's cost checks and compares the
-// change's cost in its passed gate with their base, so its prompt carries the delta and not the gate's baseline line.
-func TestReviewStartReadsBaseCostBaseCost(t *testing.T) {
-	t.Parallel()
-	steps := []store.StepRow{gateStep("test-budget: cost internal/store 195.0\n" +
-		"test-budget: internal/store 195 cpu-s > 124 (+57%)\n")}
-	base := []store.NodeCheck{{
-		Path: "cost", State: store.NodeEnded, Stdout: "test-budget: cost internal/store 190.0\n",
-	}}
+	calls := 0
 	task := briefTask()
 	task.Build = store.TaskBuild{Stage: StageReview, Base: "base1", Revision: "rev1"}
-	runner := New(Config{Store: reviewCostStore{steps: steps, base: base}})
-	start, err := runner.reviewStart(context.Background(), reviewCostEpic(), task, "review-1")
+	runner := New(Config{Store: reviewCostStore{steps: steps, base: base, baseCalls: &calls}})
+	start, err := runner.reviewStart(context.Background(), reviewEpic("rigor", true), task, "review-1")
 	if err != nil {
 		t.Fatalf("reviewStart: %v", err)
 	}
-	want := "\n" + reviewers.TestCostHeading + "\n- internal/store: 195 cpu-s, base 190 cpu-s, +5"
-	if !strings.HasSuffix(start.Prompt, want) {
-		t.Fatalf("review prompt does not end with %q:\n%s", want, start.Prompt)
+	want := strings.Join([]string{
+		"candidate run: gate",
+		"stdout:",
+		"test-budget: internal/store 195 cpu-s > 124 (+57%)",
+		"stderr: (empty)",
+		"base run: scripts/test-budget.sh ./internal/store",
+		"stdout:",
+		"test-budget: cost internal/store 190.0",
+		"stderr: (empty)",
+		"base run: cost-2",
+		"stdout: (empty)",
+		"stderr:",
+		"warn: slow",
+	}, "\n")
+	if !strings.HasSuffix(start.Prompt, "\n"+want) {
+		t.Fatalf("review prompt does not end with\n%s\nprompt:\n%s", want, start.Prompt)
+	}
+	if calls != 1 {
+		t.Errorf("BaseCost calls = %d, want 1", calls)
 	}
 }
 
-// TestReviewStartBaseCostReadFailsBaseCost: when the epic's cost checks cannot be read, the test_parsimony review's
-// start is logged without a base, so its prompt carries the gate's budget lines as they are.
-func TestReviewStartBaseCostReadFailsBaseCost(t *testing.T) {
+// TestReviewersHaveNoRepository_TaskStageReviewerWithoutGateOutputReadsNoBaseRun: a reviewer that does not set
+// gate_output gets no gate output section, and its start reads no base run.
+func TestReviewersHaveNoRepository_TaskStageReviewerWithoutGateOutputReadsNoBaseRun(t *testing.T) {
+	t.Parallel()
+	steps := []store.StepRow{gateStep("test-budget: internal/store 195 cpu-s > 124 (+57%)\n")}
+	base := []store.NodeCheck{{ID: "cost-1", State: store.NodeEnded, Stdout: "test-budget: cost internal/store 190.0\n"}}
+	calls := 0
+	task := briefTask()
+	task.Build = store.TaskBuild{Stage: StageReview, Base: "base1", Revision: "rev1"}
+	runner := New(Config{Store: reviewCostStore{steps: steps, base: base, baseCalls: &calls}})
+	start, err := runner.reviewStart(context.Background(), reviewEpic("rigor", false), task, "review-1")
+	if err != nil {
+		t.Fatalf("reviewStart: %v", err)
+	}
+	if strings.Contains(start.Prompt, "Gate output:") {
+		t.Fatalf("review prompt carries the gate output section:\n%s", start.Prompt)
+	}
+	if calls != 0 {
+		t.Errorf("BaseCost calls = %d, want 0", calls)
+	}
+}
+
+// TestReviewersHaveNoRepository_TaskStageFailedBaseReadSaysNoBaseRun: when the epic's base run cannot be read, the
+// gate_output reviewer's start is not an error, and its prompt says the epic has no base run in place of the runs.
+func TestReviewersHaveNoRepository_TaskStageFailedBaseReadSaysNoBaseRun(t *testing.T) {
 	t.Parallel()
 	steps := []store.StepRow{gateStep("test-budget: internal/store 195 cpu-s > 124 (+57%)\n")}
 	task := briefTask()
 	task.Build = store.TaskBuild{Stage: StageReview, Base: "base1", Revision: "rev1"}
 	runner := New(Config{Store: reviewCostStore{steps: steps, baseErr: errors.New("disk gone")}})
-	start, err := runner.reviewStart(context.Background(), reviewCostEpic(), task, "review-1")
+	start, err := runner.reviewStart(context.Background(), reviewEpic("rigor", true), task, "review-1")
 	if err != nil {
 		t.Fatalf("reviewStart: %v", err)
 	}
-	want := "\n" + reviewers.TestCostHeading + "\n- test-budget: internal/store 195 cpu-s > 124 (+57%)"
-	if !strings.HasSuffix(start.Prompt, want) {
-		t.Fatalf("review prompt does not end with %q:\n%s", want, start.Prompt)
+	want := strings.Join([]string{
+		"candidate run: gate",
+		"stdout:",
+		"test-budget: internal/store 195 cpu-s > 124 (+57%)",
+		"stderr: (empty)",
+		"base: the epic's base run did not run or has not ended.",
+	}, "\n")
+	if !strings.HasSuffix(start.Prompt, "\n"+want) {
+		t.Fatalf("review prompt does not end with\n%s\nprompt:\n%s", want, start.Prompt)
 	}
 }
