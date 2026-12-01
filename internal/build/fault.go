@@ -136,10 +136,10 @@ func faultRerun(view View, kind, detail string) Action {
 // faultWaiting returns the action for a build that a free rerun moved after a fault, while its unit has not begun and
 // the rerun's wait has not passed: it waits out the rest, and the pass arms a wake for when it ends (ActBackoff). It
 // reports false once the wait has passed, once the unit has begun, for a build the rerun did not move or that has moved
-// since, and while the epic is paused or parked, whose units start nothing anyway.
+// since, and while the epic is paused or parked or the task's own park stands, whose units start nothing anyway.
 func faultWaiting(view View) (Action, bool) {
 	fault := view.Task.Fault
-	if view.Paused || view.Parked || fault.Position == "" {
+	if unitStopped(view) || fault.Position == "" {
 		return Action{}, false
 	}
 	if fault.Position != buildPosition(view.Task, view.Task.Build) {

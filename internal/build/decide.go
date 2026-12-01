@@ -45,12 +45,12 @@ func Decide(view View) Action {
 	case HeldAsked:
 		return decideAsked(view)
 	case HeldStopped:
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return releaseHold(build)
 	case HeldParked:
-		if view.Parked || view.Task.Park.Parked() {
+		if view.Parked || view.TaskParked {
 			return Action{Kind: ActNone}
 		}
 		build.NoVerdicts = ""
@@ -137,7 +137,7 @@ func releaseHold(build store.TaskBuild) Action {
 // fail_task ended it on before it started. Its base is the epic's
 // candidate when the epic has one (a red batch's fixes start from it), and otherwise the branch tip.
 func decideFresh(view View) Action {
-	if view.Paused || view.Parked || view.Branch == "" {
+	if unitStopped(view) || view.Branch == "" {
 		return Action{Kind: ActNone}
 	}
 	build := view.Task.Build
@@ -163,7 +163,7 @@ func decideRed(view View) Action {
 	build := view.Task.Build
 	run := view.Run
 	if run == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return Action{
@@ -274,7 +274,7 @@ func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
 	if step == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		if build.Refs == "" {

@@ -150,7 +150,9 @@ func (s *Store) SetEpicBranch(ctx context.Context, epic, state string) error {
 }
 
 // moveTask stores to as the build of task seq of epic when the stored build is from, as SetTaskBuild does, and is
-// ErrTaskMoved when the task is not open or its build differs from from.
+// ErrTaskMoved when the task is not open or its build differs from from. A move that leaves the build not held parked
+// clears the task's park in the same write, so a task holds a park only while its build is held parked: a planner's
+// action that answers the park moves the build off the hold this way.
 func moveTask(ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64, from, to TaskBuild) error {
 	rows, err := queries.SetEpicTaskBuild(ctx, setEpicTaskBuildParams(epic, seq, from, to))
 	if err != nil {
@@ -159,7 +161,10 @@ func moveTask(ctx context.Context, queries *sqlcgen.Queries, epic string, seq in
 	if rows == 0 {
 		return fmt.Errorf("task %d of epic %s: %w", seq, epic, ErrTaskMoved)
 	}
-	return nil
+	if to.Held == heldParked {
+		return nil
+	}
+	return clearTaskPark(ctx, queries, epic, seq)
 }
 
 // setTaskStatus stores status as the status of task seq of epic.

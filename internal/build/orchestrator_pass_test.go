@@ -147,8 +147,13 @@ func TestOrchestratePassWithNoAgentParksOnTheRoleError(t *testing.T) {
 	if build := f.task().Build; build.Held != HeldParked || build.Stage != StageOrchestrate {
 		t.Fatalf("build held %q at %q, want parked at orchestrate", build.Held, build.Stage)
 	}
-	if !strings.Contains(f.task().Park.Reason, "names no planner agent") {
-		t.Errorf("task parked %q, want the role error", f.task().Park.Reason)
+	epic := f.epic()
+	if !strings.Contains(epic.Parked, "names no planner agent") || epic.ParkClass != store.ParkClassOrchestrator {
+		t.Errorf("epic parked %q as %q, want the role error as %q", epic.Parked, epic.ParkClass,
+			store.ParkClassOrchestrator)
+	}
+	if park := f.task().Park; park.Reason != "" {
+		t.Errorf("task park %q, want none: a role error parks the epic", park.Reason)
 	}
 }
 
