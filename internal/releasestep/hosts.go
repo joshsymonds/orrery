@@ -15,13 +15,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// The facts a hosts step names: each host on the candidate or needing none, each host waiting on its inbox item, and
-// each host that needs an update and has none queued.
+// The facts a hosts step names: each host on the candidate or needing none, each host waiting on its inbox item, each
+// host never heard on the fleet protocol waiting on its item, and each host that needs an update and has none queued.
 const (
 	factNoHosts     = "no hosts.toml hosts: nothing to switch"
 	factOnCandidate = "host %s: on candidate %s"
 	factNeedsNone   = "host %s: needs no update to candidate %s"
 	factWaiting     = "host %s: waiting on inbox item %s, an UpdateOrrery for candidate %s"
+	factNeverHeard  = "host %s: never heard on the fleet protocol, waiting on inbox item %s, an UpdateOrrery for " +
+		"candidate %s: the item waits until the host's agent runs a build that speaks the fleet protocol, and an " +
+		"agent older than the protocol takes no work and must be switched to it once outside the release"
 	factNeedsUpdate = "host %s: needs an update to candidate %s and has none queued: %s"
 )
 
@@ -89,6 +92,9 @@ func (h *updateHosts) checkHost(
 		return fmt.Sprintf(factNeedsNone, name, h.candidate), ""
 	}
 	if id, waiting := queuedFor(record, h.candidate); waiting {
+		if record.GetHeard() == 0 {
+			return fmt.Sprintf(factNeverHeard, name, id, h.candidate), ""
+		}
 		return fmt.Sprintf(factWaiting, name, id, h.candidate), ""
 	}
 	h.queue = append(h.queue, name)
@@ -97,10 +103,13 @@ func (h *updateHosts) checkHost(
 }
 
 // needOf returns why the host of record needs an update to the candidate, or "" when it needs none. A host needs one
-// when it reports a protocol other than the controller's, when it reports no build or a build that is not a commit of
-// the repository, or when the difference from its build to the candidate changes a file the package is built from. A
-// difference that cannot be computed counts as a change.
+// when it has never been heard on the fleet protocol, when it reports a protocol other than the controller's, when it
+// reports no build or a build that is not a commit of the repository, or when the difference from its build to the
+// candidate changes a file the package is built from. A difference that cannot be computed counts as a change.
 func (h *updateHosts) needOf(ctx context.Context, record *fleetv1.HostRecord, files map[string]bool) string {
+	if record.GetHeard() == 0 {
+		return "it has never been heard on the fleet protocol"
+	}
 	if record.GetProtocol() != protocol.FleetProtocolVersion {
 		return fmt.Sprintf("it reports protocol %d, and the controller speaks %d", record.GetProtocol(),
 			protocol.FleetProtocolVersion)
