@@ -21,15 +21,27 @@ import (
 )
 
 // costLedgerFake is a GateCostLedger that keeps each run it is given. err, when not nil, is what each write returns.
+// granted holds the start of each live grant the fake reads, by grant id; a grant it does not hold is not live.
 type costLedgerFake struct {
-	err  error
-	runs []store.GateCostRun
+	err     error
+	runs    []store.GateCostRun
+	granted map[string]time.Time
 }
 
 // RecordGateCost implements GateCostLedger for the fake.
 func (f *costLedgerFake) RecordGateCost(_ context.Context, run store.GateCostRun) error {
 	f.runs = append(f.runs, run)
 	return f.err
+}
+
+// GrantGranted implements GateCostLedger for the fake: it returns the start granted holds for id, and an error when
+// the fake holds no such grant.
+func (f *costLedgerFake) GrantGranted(_ context.Context, id string) (time.Time, error) {
+	granted, ok := f.granted[id]
+	if !ok {
+		return time.Time{}, fmt.Errorf("grant %s is not live", id)
+	}
+	return granted, nil
 }
 
 // costedHost is a Host whose gates' exit records carry cost and memoryKills, as a holder in a scope's cgroup records
@@ -103,7 +115,8 @@ func costLedgerEntry(req grants.Request, cost *store.GateCost, killed bool) stor
 }
 
 // requireCostLedgerEntry fails unless runs holds exactly one run, and it is want. The end time is checked to be set,
-// and not compared, since a test reads no clock.
+// and not compared, since a test reads no clock. The run time is not compared either: the gate's clock is the real one,
+// and TestGateLedgerRecordsRunTime checks the run time with an injected clock.
 func requireCostLedgerEntry(t *testing.T, runs []store.GateCostRun, want store.GateCostRun) {
 	t.Helper()
 	if len(runs) != 1 {
@@ -114,14 +127,15 @@ func requireCostLedgerEntry(t *testing.T, runs []store.GateCostRun, want store.G
 		t.Fatal("ledger entry has no end time")
 	}
 	got.Ended = time.Time{}
+	got.RunUsec = 0
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ledger entry = %+v, want %+v", got, want)
 	}
 }
 
 // costLedgerEndedHolder writes the holder directory of a gate named name under stateDir as a holder that ended with
-// exit leaves it, and returns the directory.
-func costLedgerEndedHolder(t *testing.T, stateDir, name string, exit holder.Exit) string {
+// exit leaves it.
+func costLedgerEndedHolder(t *testing.T, stateDir, name string, exit holder.Exit) {
 	t.Helper()
 	dir := filepath.Join(stateDir, "holders", name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -136,7 +150,6 @@ func costLedgerEndedHolder(t *testing.T, stateDir, name string, exit holder.Exit
 	if _, err := holder.OpenGone(dir, 0); err != nil {
 		t.Fatalf("the fixture is not a holder's end: %v", err)
 	}
-	return dir
 }
 
 // TestCostLedgerRecordedRequestCarriesItsKind checks that the grant request of each kind of gate names that kind: a

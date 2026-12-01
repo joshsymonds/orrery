@@ -173,6 +173,9 @@ type ContractRowWrite struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Step        string
+	Value       string
+	Rated       int64
 }
 
 type ContractShown struct {
@@ -388,6 +391,7 @@ type DesignStep struct {
 	Revision   string
 	Delta      string
 	Created    int64
+	Doing      string
 }
 
 type DesignStepRead struct {
@@ -1180,6 +1184,7 @@ type GateCost struct {
 	PeakBytes int64
 	Killed    int64
 	Ended     int64
+	RunUsec   int64
 }
 
 type GateTriage struct {
@@ -1380,6 +1385,15 @@ type PushedAccountNotice struct {
 type PushedAlertNotice struct {
 	Alert string
 	Time  int64
+}
+
+type PushedDesignNotice struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Time           int64
 }
 
 type PushedEpicNotice struct {

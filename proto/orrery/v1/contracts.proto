@@ -201,6 +201,33 @@ message ContractsGetResponse {
   // contract has one and the newest version's otherwise. Unset when that body is not counted, as when the settings file
   // does not read.
   ContractLength length = 10;
+
+  // The failure rows the owner rated, oldest first.
+  repeated ContractFailureRated rated = 11;
+}
+
+// ContractFailureRated is a failure row of a contract that the owner rated, with the write or version that rated it.
+message ContractFailureRated {
+  // The F row the rating is on.
+  string row = 1;
+
+  // The seq of the row write that set the rating, or 0 when a whole version set it.
+  int64 seq = 2;
+
+  // The number of the contract version the rating was made on.
+  int64 version = 3;
+
+  // Who made the rating and the evidence it rests on; unset when a whole version set it.
+  RecordMaker maker = 4;
+
+  // The sessions row id of the session that stored the write or version that rated the row.
+  string writer = 5;
+
+  // The owner's words the rating is made with.
+  string words = 6;
+
+  // When the rating was stored, in unix seconds.
+  int64 time = 7;
 }
 
 // ContractLength is a contract's length, counted in lines above its checks, against the thresholds the settings file
@@ -287,6 +314,9 @@ message ContractRowWrite {
 
   // When the write was stored, in unix seconds.
   int64 time = 8;
+
+  // The research or reproduce step of the contract's design the row came from, empty for none.
+  string step = 9;
 }
 
 // ContractLeft is an item the contract's stage left, with the kind of item and the id it refers to.

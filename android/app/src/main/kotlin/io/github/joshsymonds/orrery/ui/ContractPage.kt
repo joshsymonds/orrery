@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,11 +18,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -168,6 +172,9 @@ internal const val DECISION_REFUSAL_TAG_PREFIX = "decision-refused:"
 /** The tag prefix of a failure's response, "what we do", led by its verb in bold, followed by the failure's id. */
 internal const val FAILURE_RESPONSE_TAG_PREFIX = "failure-response:"
 
+/** The tag prefix of who rated a failure, "Rated by you · 13:21" with its words, followed by the failure's id. */
+internal const val FAILURE_RATED_TAG_PREFIX = "failure-rated:"
+
 /** The tag prefix of a premise's survival chip, followed by the premise's id (O.contractBody's premises). */
 internal const val PREMISE_SURVIVES_TAG_PREFIX = "premise-survives:"
 
@@ -210,7 +217,9 @@ internal class DecisionAnswering(
  * row draws, by its position; [answering] answers the contract's open decisions on the page, null where they are drawn to
  * read only; [onShown] is told the version and rows to mark shown once the irreversible section is on screen; [onPick]
  * draws a version of the versions table and [onReadNewest] the newest again; [ways] are the record's ways out; [work]
- * draws the work of an accepted contract and [foot] the accept bar.
+ * draws the work of an accepted contract and [foot] the accept bar. [reveal] is the id of the failure, requirement or
+ * premise the page was opened at, brought into view once it is drawn, as a research report's Became link opens it; null
+ * opens the page at its top.
  */
 internal class PageParts(
     val thread: @Composable (DesignQuestionRow) -> Unit = {},
@@ -225,6 +234,7 @@ internal class PageParts(
     val ways: RecordWays = RecordWays(),
     val work: (@Composable () -> Unit)? = null,
     val foot: @Composable () -> Unit = {},
+    val reveal: String? = null,
 )
 
 // The sections' names, in the document's order, with the key each is tagged by, and its icon and hue (contract.js LOOK).
@@ -754,6 +764,19 @@ private fun RowLead(view: ContractView, id: String, text: String, struck: Boolea
     }
 }
 
+/**
+ * A row's modifier when it is the row the page was opened at ([on]): it brings the row into view once, when the row is
+ * first drawn. Any other row's is this modifier unchanged.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.revealedAt(on: Boolean): Modifier {
+    if (!on) return this
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(requester) { requester.bringIntoView() }
+    return bringIntoViewRequester(requester)
+}
+
 /** The row's refusal under it, when the checks refused it. */
 @Composable
 private fun RowRefusal(view: ContractView, id: String) {
@@ -764,7 +787,7 @@ private fun RowRefusal(view: ContractView, id: String) {
 private fun Failures(view: ContractView, body: DrawnBody, parts: PageParts) {
     val contract = body.contract
     contract.failures.forEach { failure ->
-        RailRow(railOf(view, failure.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + failure.id)) {
+        RailRow(railOf(view, failure.id), Modifier.revealedAt(parts.reveal == failure.id).testTag(CONTRACT_ROW_TAG_PREFIX + failure.id)) {
             RowLead(view, failure.id, failure.text)
             Chip(failure.rating, careToneOf(failure.rating))
             Text(
@@ -780,6 +803,7 @@ private fun Failures(view: ContractView, body: DrawnBody, parts: PageParts) {
                 color = OrreryTokens.Ink.two,
             )
             Talk(view, failure.id, failure.text, parts.ways)
+            view.rated[failure.id]?.let { ByMark(it.who, it.verb, Modifier.testTag(FAILURE_RATED_TAG_PREFIX + failure.id), at = it.at, words = it.words) }
             RowRefusal(view, failure.id)
         }
     }
@@ -879,7 +903,10 @@ internal fun removedWords(removed: List<String>): String = when (removed.size) {
 @Composable
 private fun Requirements(view: ContractView, body: DrawnBody, parts: PageParts) {
     body.requirements.forEach { requirement ->
-        RailRow(railOf(view, requirement.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + requirement.id)) {
+        RailRow(
+            railOf(view, requirement.id),
+            Modifier.revealedAt(parts.reveal == requirement.id).testTag(CONTRACT_ROW_TAG_PREFIX + requirement.id),
+        ) {
             RowLead(view, requirement.id, requirement.text)
             Evidence(requirement)
             Talk(view, requirement.id, requirement.text, parts.ways)
@@ -924,7 +951,7 @@ private fun Evidence(requirement: EpicRequirementRow) {
 @Composable
 private fun Premises(view: ContractView, body: DrawnBody, parts: PageParts) {
     body.contract.premises.forEach { premise ->
-        RailRow(railOf(view, premise.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + premise.id)) {
+        RailRow(railOf(view, premise.id), Modifier.revealedAt(parts.reveal == premise.id).testTag(CONTRACT_ROW_TAG_PREFIX + premise.id)) {
             RowLead(view, premise.id, premise.text)
             Text(premise.ifWrong, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
             when (premise.survives) {

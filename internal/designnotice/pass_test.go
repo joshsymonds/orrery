@@ -10,6 +10,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/designnotice"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -185,7 +187,8 @@ func questionKey(seq string) notice.Key {
 }
 
 // TestDesignNoticePassRaisesQuestionUnderDesignKey checks that an unanswered question routes under its design key as a
-// waiting notice whose desk notice names the design and the question, links its asking message, and is never pushed.
+// waiting notice whose desk notice names the design and the question, links its asking message, and is pushed with its
+// title, body and block, as an epic's notice is.
 func TestDesignNoticePassRaisesQuestionUnderDesignKey(t *testing.T) {
 	t.Parallel()
 	f := newFixture()
@@ -199,8 +202,19 @@ func TestDesignNoticePassRaisesQuestionUnderDesignKey(t *testing.T) {
 	if n.State != "waiting" {
 		t.Fatalf("state = %q, want waiting", n.State)
 	}
-	if n.Push != nil {
-		t.Fatal("a design notice has a push, want none: the phone drops it")
+	if n.Push == nil {
+		t.Fatal("a design notice has no push, want one: the phone is pushed each design notice")
+	}
+	pushed, err := n.Push(t.Context())
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	wantPush := push.Notification{
+		Project: "Synthetic design · Q1", State: protocol.StateWaiting, Summary: "Keep the scout?",
+		Block: "question", BlockRef: "Q1",
+	}
+	if !reflect.DeepEqual(pushed, wantPush) {
+		t.Fatalf("push = %+v, want %+v", pushed, wantPush)
 	}
 	if n.Source.Kind != designnotice.SourceKind {
 		t.Fatalf("source kind = %q, want %q", n.Source.Kind, designnotice.SourceKind)

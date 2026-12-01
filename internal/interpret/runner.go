@@ -200,9 +200,6 @@ type Config struct {
 	Reviewers Reviewers
 	Ending    Ending
 	StateDir  string
-	// Orrery is the absolute path of the orrery binary a release step that names a kind runs as `orrery release-step`
-	// (releasestep.Argv). A Runner with none cannot start such a step, and records it failed.
-	Orrery string
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
@@ -240,7 +237,6 @@ type Runner struct {
 	reviewers  Reviewers
 	ending     Ending
 	stateDir   string
-	orrery     string
 	hosts      hostexec.Hosts
 	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	heldRetry  time.Duration
@@ -287,7 +283,7 @@ const builtinEpic = "epic"
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
-		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir, orrery: cfg.Orrery,
+		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir,
 		hosts:      cfg.Hosts,
 		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,

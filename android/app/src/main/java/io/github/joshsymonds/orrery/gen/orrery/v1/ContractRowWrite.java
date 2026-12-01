@@ -23,6 +23,7 @@ public  final class ContractRowWrite extends
     action_ = "";
     depends_ = "";
     words_ = "";
+    step_ = "";
   }
   private int bitField0_;
   public static final int SEQ_FIELD_NUMBER = 1;
@@ -472,6 +473,73 @@ public  final class ContractRowWrite extends
   private void clearTime() {
 
     time_ = 0L;
+  }
+
+  public static final int STEP_FIELD_NUMBER = 9;
+  private java.lang.String step_;
+  /**
+   * <pre>
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   * </pre>
+   *
+   * <code>string step = 9 [json_name = "step"];</code>
+   * @return The step.
+   */
+  @java.lang.Override
+  public java.lang.String getStep() {
+    return step_;
+  }
+  /**
+   * <pre>
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   * </pre>
+   *
+   * <code>string step = 9 [json_name = "step"];</code>
+   * @return The bytes for step.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getStepBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(step_);
+  }
+  /**
+   * <pre>
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   * </pre>
+   *
+   * <code>string step = 9 [json_name = "step"];</code>
+   * @param value The step to set.
+   */
+  private void setStep(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    step_ = value;
+  }
+  /**
+   * <pre>
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   * </pre>
+   *
+   * <code>string step = 9 [json_name = "step"];</code>
+   */
+  private void clearStep() {
+
+    step_ = getDefaultInstance().getStep();
+  }
+  /**
+   * <pre>
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   * </pre>
+   *
+   * <code>string step = 9 [json_name = "step"];</code>
+   * @param value The bytes for step to set.
+   */
+  private void setStepBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    step_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.ContractRowWrite parseFrom(
@@ -1042,6 +1110,75 @@ public  final class ContractRowWrite extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The research or reproduce step of the contract's design the row came from, empty for none.
+     * </pre>
+     *
+     * <code>string step = 9 [json_name = "step"];</code>
+     * @return The step.
+     */
+    @java.lang.Override
+    public java.lang.String getStep() {
+      return instance.getStep();
+    }
+    /**
+     * <pre>
+     * The research or reproduce step of the contract's design the row came from, empty for none.
+     * </pre>
+     *
+     * <code>string step = 9 [json_name = "step"];</code>
+     * @return The bytes for step.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getStepBytes() {
+      return instance.getStepBytes();
+    }
+    /**
+     * <pre>
+     * The research or reproduce step of the contract's design the row came from, empty for none.
+     * </pre>
+     *
+     * <code>string step = 9 [json_name = "step"];</code>
+     * @param value The step to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStep(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setStep(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The research or reproduce step of the contract's design the row came from, empty for none.
+     * </pre>
+     *
+     * <code>string step = 9 [json_name = "step"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStep() {
+      copyOnWrite();
+      instance.clearStep();
+      return this;
+    }
+    /**
+     * <pre>
+     * The research or reproduce step of the contract's design the row came from, empty for none.
+     * </pre>
+     *
+     * <code>string step = 9 [json_name = "step"];</code>
+     * @param value The bytes for step to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStepBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setStepBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ContractRowWrite)
   }
   @java.lang.Override
@@ -1067,10 +1204,11 @@ public  final class ContractRowWrite extends
             "words_",
             "maker_",
             "time_",
+            "step_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u0002\u0002\u0002\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u1009\u0000\b\u0002";
+              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0002\u0002\u0002\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u1009\u0000\b\u0002\t\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

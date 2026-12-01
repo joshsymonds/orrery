@@ -2,12 +2,15 @@ package enginehost
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/releasestep"
 )
 
 // projectReleaseText is a project file with a pools table, a gates table, a reviewers entry, and a release that gives
@@ -196,4 +199,84 @@ func TestProjectRelease_RefusesMalformed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// releaseStepProjectText is a project file whose release names a tag step first and a hosts step third, with an agent
+// step between them.
+const releaseStepProjectText = `[release]
+then = "the hosts run the build"
+
+[[release.steps]]
+step = "tag the candidate"
+undo = "delete the tag"
+kind = "tag"
+prefix = "v"
+
+[[release.steps]]
+step = "announce the build"
+undo = "retract it"
+
+[[release.steps]]
+step = "install on the hosts"
+undo = "install the previous build"
+kind = "hosts"
+package = "./cmd/orrery"
+nix = ["flake.nix", "flake.lock"]
+run = ["nixos-rebuild", "switch", "--flake", ".#{host}"]
+`
+
+// TestReadProjectReleaseStep: the reader takes the parameters of the step of a kind from the project file at a commit,
+// never the working tree: the step at the position when it names the kind, and the only step of the kind found
+// elsewhere otherwise. A commit with no step of the kind or no project file gives none, and a file that does not parse
+// is an error.
+func TestReadProjectReleaseStep(t *testing.T) {
+	t.Parallel()
+	repo := stepGitTestRepo(t)
+	bare := stepGitTestRun(t, repo, "rev-parse", "HEAD")
+	withFile := stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": releaseStepProjectText})
+	broken := stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": "[release\n"})
+	stepGitTestWrite(t, repo, ".orrery/project.toml", "[release]\nthen = \"other\"\n")
+	hosts := releasestep.Params{
+		Package: "./cmd/orrery", Nix: []string{"flake.nix", "flake.lock"},
+		Run: []string{"nixos-rebuild", "switch", "--flake", ".#{host}"},
+	}
+	cases := []struct {
+		name      string
+		commit    string
+		position  int64
+		kind      string
+		want      releasestep.Params
+		wantFound bool
+	}{
+		{name: "the step at the position", commit: withFile, position: 3, kind: releasestep.KindHosts, want: hosts,
+			wantFound: true},
+		{name: "the only step of the kind elsewhere", commit: withFile, position: 5, kind: releasestep.KindHosts,
+			want: hosts, wantFound: true},
+		{name: "the tag step at the position", commit: withFile, position: 1, kind: releasestep.KindTag,
+			want: releasestep.Params{Prefix: "v"}, wantFound: true},
+		{name: "no step of the kind", commit: withFile, position: 3, kind: releasestep.KindUpdate},
+		{name: "no project file", commit: bare, position: 3, kind: releasestep.KindHosts},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, found, err := ReadProjectReleaseStep(t.Context(), hostexec.NewLocal(), repo, tc.commit, tc.position,
+				tc.kind)
+			if err != nil {
+				t.Fatalf("ReadProjectReleaseStep error = %v, want nil", err)
+			}
+			if found != tc.wantFound || !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ReadProjectReleaseStep = %+v, %v, want %+v, %v", got, found, tc.want, tc.wantFound)
+			}
+		})
+	}
+	t.Run("a file that does not parse", func(t *testing.T) {
+		t.Parallel()
+		_, found, err := ReadProjectReleaseStep(
+			t.Context(), hostexec.NewLocal(), repo, broken, 3, releasestep.KindHosts,
+		)
+		if _, ok := errors.AsType[toml.ParseError](err); !ok || found {
+			t.Errorf("ReadProjectReleaseStep = found %v, error %v, want a wrapped toml.ParseError", found, err)
+		}
+	})
 }

@@ -233,6 +233,33 @@ message StoredContract {
 
   // The rows of the contract versions the owner was shown, oldest first; empty in a listing.
   repeated ContractShown shown = 17;
+
+  // The failure rows the owner rated, oldest first; empty in a listing.
+  repeated StageFailureRated rated = 18;
+}
+
+// StageFailureRated is a failure row of a contract that the owner rated, with the write or version that rated it.
+message StageFailureRated {
+  // The F row the rating is on.
+  string row = 1;
+
+  // The seq of the row write that set the rating, or 0 when a whole version set it.
+  int64 seq = 2;
+
+  // The number of the contract version the rating was made on.
+  int64 version = 3;
+
+  // Who made the rating and the evidence it rests on; unset when a whole version set it.
+  StageMaker maker = 4;
+
+  // The sessions row id of the session that stored the write or version that rated the row.
+  string writer = 5;
+
+  // The owner's words the rating is made with.
+  string words = 6;
+
+  // When the rating was stored, in unix seconds.
+  int64 at = 7;
 }
 
 // ProposeContractRequest asks for a new contract with its first version.

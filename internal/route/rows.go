@@ -184,9 +184,7 @@ func (r *Router) resumeLocked(ctx context.Context, ent *entry) {
 	case phaseDelayed:
 		r.dueLocked(ent, func() { r.decide(ctx, ent) })
 	case phaseDesk:
-		if !isDesign(ent.n.Key) {
-			r.dueLocked(ent, func() { r.escalate(ctx, ent) })
-		}
+		r.dueLocked(ent, func() { r.escalate(ctx, ent) })
 		r.startLocked(func() { r.showRestored(ctx, ent) })
 	case phaseSending:
 		r.resendLocked(ctx, ent)

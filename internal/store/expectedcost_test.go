@@ -29,7 +29,7 @@ func ledgerRecord(
 // requireExpectedGateCost fails unless ExpectedGateCost of project, kind and argv returns want with ok set.
 func requireExpectedGateCost(t *testing.T, s *Store, project, kind string, argv []string, want GateCost, ok bool) {
 	t.Helper()
-	got, found, err := s.ExpectedGateCost(context.Background(), project, kind, argv)
+	got, _, found, err := s.ExpectedGateCost(context.Background(), project, kind, argv)
 	if err != nil {
 		t.Fatalf("ExpectedGateCost %s %s %v: %v", project, kind, argv, err)
 	}

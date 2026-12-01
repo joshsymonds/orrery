@@ -227,4 +227,53 @@ public interface DesignStepOrBuilder extends
    * @return The steelman.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn getSteelman();
+
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame> 
+      getBecameList();
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame getBecame(int index);
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  int getBecameCount();
+
+  /**
+   * <pre>
+   * What the step is doing now, in the words the running step reports; empty when it reports none.
+   * </pre>
+   *
+   * <code>string doing = 14 [json_name = "doing"];</code>
+   * @return The doing.
+   */
+  java.lang.String getDoing();
+  /**
+   * <pre>
+   * What the step is doing now, in the words the running step reports; empty when it reports none.
+   * </pre>
+   *
+   * <code>string doing = 14 [json_name = "doing"];</code>
+   * @return The bytes for doing.
+   */
+  com.google.protobuf.ByteString
+      getDoingBytes();
 }
