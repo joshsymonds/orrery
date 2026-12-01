@@ -75,6 +75,7 @@ type Store interface {
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	StartRelease(ctx context.Context, epic string, at time.Time) error
+	ReplaceReleaseSteps(ctx context.Context, epic string, steps []store.EpicReleaseStep, then string) error
 	StopRelease(ctx context.Context, epic, path string, attempt int64, reason string, at time.Time) error
 	ReplanRelease(
 		ctx context.Context, epic, path string, attempt int64, plan store.NodeRun, trigger store.NodeTrigger,

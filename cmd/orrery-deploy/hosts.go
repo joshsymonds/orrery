@@ -1,10 +1,13 @@
-package releasestep
+package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -14,8 +17,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// The facts a hosts step names: each host on the candidate or needing none, each host waiting on its inbox item, each
-// host never heard on the fleet protocol waiting on its item, each host waiting on an inbox item for a commit that
+// The facts a hosts command names: each host on the candidate or needing none, each host waiting on its inbox item,
+// each host never heard on the fleet protocol waiting on its item, each host waiting on an inbox item for a commit that
 // contains the candidate, each such host never heard, and each host that needs an update and has none queued.
 const (
 	factNoHosts     = "no hosts.toml hosts: nothing to switch"
@@ -34,6 +37,15 @@ const (
 const neverHeardTail = "the item waits until the host's agent runs a build that speaks the fleet protocol, and an " +
 	"agent older than the protocol takes no work and must be switched to it once outside the release"
 
+// The flags of `orrery-deploy hosts`, beyond -candidate, which every subcommand takes.
+const (
+	flagPackage = "package"
+	flagNix     = "nix"
+)
+
+// hostsUsageLine is the form of the hosts command line, which a refused one is answered with.
+const hostsUsageLine = "usage: orrery-deploy hosts check|run -candidate SHA -package PACKAGE -nix FILE... -- RUN..."
+
 // hostSlot is the placeholder the run argv holds where a host's name goes.
 const hostSlot = "{host}"
 
@@ -41,11 +53,100 @@ const hostSlot = "{host}"
 // request, so the host name is never resolved.
 const sessionBaseURL = "http://orreryd"
 
-// updateHosts is a hosts step. It queues, in the inbox of each host the controller lists, an UpdateOrrery that installs
-// the candidate, for each host that needs one, and checks that each host runs the candidate or has it queued. It reads
-// the hosts and queues through the controller's Hosts service, and the package's files from the candidate's worktree.
+// hostsInvocation is a parsed `hosts` command line: its mode, the candidate, the package whose build decides which
+// hosts need an update, the nix files the package is built with, and the install argv each host is queued with.
+type hostsInvocation struct {
+	mode      string
+	candidate string
+	pkg       string
+	nix       []string
+	run       []string
+}
+
+// parseHosts reads `<mode> -candidate SHA -package PKG -nix FILE... -- RUN...` from args, the arguments after `hosts`.
+// The mode is check or run. Every flag is required, at least one -nix is given, and the run argv after -- is required.
+// Any refusal wraps errUsage.
+func parseHosts(args []string) (hostsInvocation, error) {
+	if len(args) == 0 {
+		return hostsInvocation{}, fmt.Errorf("%w: %s takes check or run", errUsage, subcommandHosts)
+	}
+	inv := hostsInvocation{mode: args[0]}
+	if inv.mode != modeCheck && inv.mode != modeRun {
+		return hostsInvocation{}, fmt.Errorf("%w: unknown mode %q", errUsage, inv.mode)
+	}
+	flags := flag.NewFlagSet(subcommandHosts+" "+inv.mode, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&inv.candidate, flagCandidate, "", "the commit the release carries")
+	flags.StringVar(&inv.pkg, flagPackage, "", "the Go package whose build decides which hosts need the candidate")
+	var nix repeatedFlag
+	flags.Var(&nix, flagNix, "a repository-relative file the package's nix build reads")
+	if err := flags.Parse(args[1:]); err != nil {
+		return hostsInvocation{}, fmt.Errorf("%w: %w", errUsage, err)
+	}
+	inv.nix = nix
+	inv.run = flags.Args()
+	if err := hostsProblem(inv); err != nil {
+		return hostsInvocation{}, err
+	}
+	return inv, nil
+}
+
+// hostsProblem returns why inv is refused, wrapping errUsage, or nil when inv is well formed: -candidate and -package
+// are set, at least one -nix is given and none is blank, and the run argv after -- is given with no blank element.
+func hostsProblem(inv hostsInvocation) error {
+	switch {
+	case isBlank(inv.candidate):
+		return fmt.Errorf("%w: -%s: %s", errUsage, flagCandidate, reasonMissing)
+	case isBlank(inv.pkg):
+		return fmt.Errorf("%w: -%s: %s", errUsage, flagPackage, reasonMissing)
+	case len(inv.nix) == 0:
+		return fmt.Errorf("%w: -%s: %s", errUsage, flagNix, reasonMissing)
+	case slices.ContainsFunc(inv.nix, isBlank):
+		return fmt.Errorf("%w: -%s: %s", errUsage, flagNix, reasonBlank)
+	case len(inv.run) == 0:
+		return fmt.Errorf("%w: the run argv after -- is %s", errUsage, reasonMissing)
+	case slices.ContainsFunc(inv.run, isBlank):
+		return fmt.Errorf("%w: the run argv after --: %s", errUsage, reasonBlank)
+	}
+	return nil
+}
+
+// isBlank reports whether text is empty or only white space.
+func isBlank(text string) bool {
+	return strings.TrimSpace(text) == ""
+}
+
+// hostsMain runs the hosts subcommand. args are the arguments after `hosts`: the mode, then the flags and the run argv.
+func (d *deploy) hostsMain(ctx context.Context, args []string) int {
+	inv, err := parseHosts(args)
+	if err != nil {
+		return d.refuse(err)
+	}
+	label := subcommandHosts + " " + inv.mode
+	candidate, err := d.resolveCandidate(ctx, inv.candidate)
+	if err != nil {
+		return d.fail(label, err)
+	}
+	hosts, err := d.hosts()
+	if err != nil {
+		return d.fail(label, err)
+	}
+	h := &updateHosts{d: d, candidate: candidate, pkg: inv.pkg, nix: inv.nix, run: inv.run, hosts: hosts}
+	if inv.mode == modeCheck {
+		return d.checkDeploy(ctx, h, label)
+	}
+	if err = d.carry(ctx, h); err != nil {
+		return d.fail(label, err)
+	}
+	return exitHeld
+}
+
+// updateHosts is a hosts command's step: it queues, in the inbox of each host the controller lists, an UpdateOrrery
+// that installs the candidate, for each host that needs one, and checks that each host runs the candidate or has it
+// queued. It reads the hosts and queues through the controller's Hosts service, and the package's files from the
+// candidate's worktree.
 type updateHosts struct {
-	s         *step
+	d         *deploy
 	candidate string
 	pkg       string
 	nix       []string
@@ -65,7 +166,7 @@ type hostQueue struct {
 
 // check reads each host the controller lists. It holds when every host needs no update to the candidate or has an
 // UpdateOrrery for it, or for a commit that contains it, unsettled in its inbox. With no host listed it holds with
-// factNoHosts, and reads no file.
+// factNoHosts, and reads no file. It returns an error when git cannot read the ancestry of the commits an inbox names.
 func (h *updateHosts) check(ctx context.Context) (verdict, error) {
 	list, err := h.hosts.List(ctx, connect.NewRequest(&fleetv1.HostsListRequest{}))
 	if err != nil {
@@ -146,21 +247,21 @@ func (h *updateHosts) readUpdates(
 		if !commitPattern.MatchString(target) {
 			continue
 		}
-		held, holdErr := h.s.hasCommit(ctx, h.s.repo, target)
+		held, holdErr := h.d.hasCommit(ctx, h.d.repo, target)
 		if holdErr != nil {
 			return nil, nil, fmt.Errorf("read whether the repository holds %s: %w", target, holdErr)
 		}
 		if !held {
 			continue
 		}
-		descends, descErr := h.s.isAncestor(ctx, h.s.repo, h.candidate, target)
+		descends, descErr := h.d.isAncestor(ctx, h.d.repo, h.candidate, target)
 		if descErr != nil {
 			return nil, nil, fmt.Errorf("read whether %s contains the candidate: %w", target, descErr)
 		}
 		if descends {
 			return update, nil, nil
 		}
-		ancestor, ancErr := h.s.isAncestor(ctx, h.s.repo, target, h.candidate)
+		ancestor, ancErr := h.d.isAncestor(ctx, h.d.repo, target, h.candidate)
 		if ancErr != nil {
 			return nil, nil, fmt.Errorf("read whether %s is an ancestor of the candidate: %w", target, ancErr)
 		}
@@ -190,14 +291,14 @@ func (h *updateHosts) needOf(ctx context.Context, record *fleetv1.HostRecord, fi
 	if !commitPattern.MatchString(build) {
 		return fmt.Sprintf("it reports build %q, which is not a full commit id", build)
 	}
-	held, err := h.s.hasCommit(ctx, h.s.repo, build)
+	held, err := h.d.hasCommit(ctx, h.d.repo, build)
 	if err != nil {
 		return fmt.Sprintf("its build %s cannot be read: %v", build, err)
 	}
 	if !held {
 		return fmt.Sprintf("its build %s is not a commit of the repository", build)
 	}
-	changed, err := h.s.gitOut(ctx, h.s.repo, "diff", "--name-only", build, h.candidate)
+	changed, err := h.d.gitOut(ctx, h.d.repo, "diff", "--name-only", build, h.candidate)
 	if err != nil {
 		return fmt.Sprintf("the difference from its build %s cannot be computed: %v", build, err)
 	}
@@ -224,7 +325,7 @@ func queuedFor(record *fleetv1.HostRecord, target string) (string, bool) {
 // package and of the main module's packages it depends on, read in-process from the import graph with go/build, with
 // the nix files. It runs no go command.
 func (h *updateHosts) packageFiles() (map[string]bool, error) {
-	files, err := packageFileSet(h.s.repo, h.pkg, h.nix)
+	files, err := packageFileSet(h.d.repo, h.pkg, h.nix)
 	if err != nil {
 		return nil, fmt.Errorf("list the files of package %s: %w", h.pkg, err)
 	}
@@ -259,10 +360,9 @@ func hostArgv(run []string, host string) []string {
 	return out
 }
 
-// hostsDialer returns the dial a hosts step makes for its Hosts client when it runs. The client reaches the Hosts service
-// on orreryd's session socket, the socket the orrery CLI's engine calls reach. The daemon socket is the one
-// protocol.SocketPath resolves from getenv, and the session socket lies beside it. The cli package imports this package,
-// so this dial is its own, to the same socket and in the same way.
+// hostsDialer returns the dial a hosts command makes for its Hosts client when it runs. The client reaches the Hosts
+// service on orreryd's session socket, the socket the orrery CLI's engine calls reach. The daemon socket is the one
+// protocol.SocketPath resolves from getenv, and the session socket lies beside it.
 func hostsDialer(getenv func(string) string) func() (fleetv1connect.HostsClient, error) {
 	return func() (fleetv1connect.HostsClient, error) {
 		client, err := sessionHTTPClient(getenv)

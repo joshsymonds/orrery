@@ -102,7 +102,7 @@ class DesignWordsTest {
         assertEquals("Questions", reachedOf(DesignStageRow(questions = listOf(question(1L))), emptyList(), emptyList()))
         assertEquals("Design", reachedOf(stage, emptyList(), listOf(contract("o/a", state = "drafting"))))
         assertEquals("Steelman", reachedOf(DesignStageRow(steps = listOf(step("d", "discovery"))), emptyList(), emptyList()))
-        assertEquals("Closure", reachedOf(DesignStageRow(closureSkipped = true), emptyList(), emptyList()))
+        assertEquals("Closure", reachedOf(DesignStageRow(steps = listOf(step("c", "closure"))), emptyList(), emptyList()))
         assertEquals("Proposed", reachedOf(stage, emptyList(), listOf(contract("o/a", state = "set_aside"))))
         assertEquals(REACHED_DONE, reachedOf(stage, emptyList(), listOf(contract("o/a", state = "accepted"))))
     }
@@ -173,14 +173,6 @@ class DesignWordsTest {
         val stage = DesignStageRow(steps = listOf(step("d", "discovery", verdict = "BLOCKED")))
 
         assertEquals("blocked · the pass is still left", stageWordsOf(facts(record(stage = stage)), "Steelman")["Steelman"])
-    }
-
-    @Test
-    fun aSkippedClosureSaysWhoSkippedIt() {
-        val stage = DesignStageRow(steps = listOf(step("d", "discovery", verdict = "READY", counted = true)), closureSkipped = true)
-        val log = listOf(DesignLogRow(seq = 1L, maker = RecordMakerRow(kind = "conversation"), what = "closure skipped", words = "nothing changed"))
-
-        assertEquals("skipped by the Director", stageWordsOf(facts(record(stage = stage, log = log)), "Closure")["Closure"])
     }
 
     @Test
@@ -426,8 +418,6 @@ class DesignWordsTest {
         val stage = DesignStageRow(steps = listOf(step("d", "discovery", verdict = "NEEDS_DECISION", counted = true)), ledger = listOf(item("D1"), item("D2")))
 
         assertEquals(SteelmanNote("discovery used · 2 findings wait on you", true), steelmanNoteOf(stage))
-        val skipped = DesignStageRow(steps = listOf(step("d", "discovery", verdict = "READY", counted = true)), closureSkipped = true)
-        assertEquals(SteelmanNote("discovery used · closure skipped", false), steelmanNoteOf(skipped))
     }
 
     @Test
@@ -439,15 +429,8 @@ class DesignWordsTest {
             steps = listOf(step("d", "discovery", verdict = "REVISE", counted = true), step("c", "closure", verdict = "STILL_OPEN", counted = true)),
             ledger = listOf(item("D3", "adopted", "conversation").copy(closureWord = "not_satisfied")),
         )
-        val skipped = DesignStageRow(steps = listOf(step("d", "discovery", verdict = "READY", counted = true)), closureSkipped = true)
-        val log = listOf(DesignLogRow(seq = 1L, maker = RecordMakerRow(kind = "conversation"), what = "closure skipped", words = "only words changed"))
-
-        assertEquals(SteelmanEnd("The steelman is finished. Both passes are used.", true), steelmanEndOf(finished, emptyList()))
-        assertEquals(SteelmanEnd("Both passes are used. Closure left D3 still open.", false), steelmanEndOf(stillOpen, emptyList()))
-        assertEquals(
-            SteelmanEnd("Closure was skipped by the Director: “only words changed”. No pass read the revisions.", false),
-            steelmanEndOf(skipped, log),
-        )
+        assertEquals(SteelmanEnd("The steelman is finished. Both passes are used.", true), steelmanEndOf(finished))
+        assertEquals(SteelmanEnd("Both passes are used. Closure left D3 still open.", false), steelmanEndOf(stillOpen))
     }
 
     // ---------- the log ----------
@@ -500,7 +483,6 @@ class DesignWordsTest {
                 "Added rows it kept or struck",
                 "Contracts it accepted or set aside",
                 "Approaches it chose",
-                "Passes it skipped",
             ),
             DECIDED_KINDS.map { it.name },
         )
@@ -523,10 +505,6 @@ class DesignWordsTest {
             decidedRowOf(DesignDecisionRow(kind = "accept", ref = "o/office-alerts", time = BASE), record),
         )
         assertEquals(DecidedRow("", "Table", "", "Chosen", "fits", DecidedGo.Anchor(ANCHOR_APPROACH)), decidedRowOf(DesignDecisionRow(kind = "choice", ref = "1", reason = "fits"), record))
-        assertEquals(
-            DecidedRow("", "the steelman’s closure", "", "Skipped", "only words", DecidedGo.Anchor(ANCHOR_STEELMAN)),
-            decidedRowOf(DesignDecisionRow(kind = "closure_skip", text = "only words"), record),
-        )
     }
 
     // Round 8 F4 (round8-contract-fields R4): a kept or struck added row names the contract it was on, " · office-alerts",
@@ -549,11 +527,11 @@ class DesignWordsTest {
     fun theBannerSaysWhatTheDirectorDidUnderTheDelegation() {
         val delegation = DesignDelegationRow(
             seq = 1L,
-            decisions = listOf(DesignDecisionRow(kind = "answer"), DesignDecisionRow(kind = "keep"), DesignDecisionRow(kind = "accept"), DesignDecisionRow(kind = "closure_skip")),
+            decisions = listOf(DesignDecisionRow(kind = "answer"), DesignDecisionRow(kind = "keep"), DesignDecisionRow(kind = "accept")),
         )
 
         assertEquals(
-            "Under it the Director settled one question, kept or struck one added row, accepted one contract and skipped closure.",
+            "Under it the Director settled one question, kept or struck one added row and accepted one contract.",
             delegatedDidOf(record(delegations = listOf(delegation))),
         )
         assertEquals("Nothing is decided under it yet.", delegatedDidOf(record(delegations = listOf(DesignDelegationRow(seq = 1L)))))

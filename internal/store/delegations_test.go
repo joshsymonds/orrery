@@ -124,8 +124,8 @@ func TestRecordsDelegationListsEveryKindOfDecisionMadeUnderIt(t *testing.T) {
 	ctx := t.Context()
 	s, path := openDesignLogStore(t)
 	seedDelegationsDesign(t, s)
-	kinds := []string{DecisionAnswer, DecisionDisposition, DecisionClosureSkip, DecisionChoice, RowActionKeep,
-		RowActionStrike, DecisionAccept}
+	kinds := []string{DecisionAnswer, DecisionDisposition, DecisionChoice, RowActionKeep, RowActionStrike,
+		DecisionAccept}
 	first := delegateDesign(t, s, kinds, "Decide the rest.", delegationsStart)
 
 	seq := askDelegationsQuestion(t, s, delegationsStart)
@@ -135,12 +135,6 @@ func TestRecordsDelegationListsEveryKindOfDecisionMadeUnderIt(t *testing.T) {
 		Session: delegationsSession, At: time.Unix(delegationsStart+20, 0),
 	}); err != nil {
 		t.Fatalf("AddDesignDisposition: %v", err)
-	}
-	if err := s.RecordClosureSkip(ctx, ClosureSkip{
-		Design: delegationsDesign, Reason: "Nothing left to check.", Maker: conversationMakerOf("Skip it."),
-		Session: delegationsSession, At: time.Unix(delegationsStart+30, 0),
-	}); err != nil {
-		t.Fatalf("RecordClosureSkip: %v", err)
 	}
 	if _, err := s.ChooseApproach(ctx, ApproachChoice{
 		Design: delegationsDesign, Approach: 1, Words: "Keep it.", Maker: StageMakerConversation,
@@ -185,7 +179,6 @@ func TestRecordsDelegationListsEveryKindOfDecisionMadeUnderIt(t *testing.T) {
 			Reason: "Adopt it.",
 			At:     delegationsStart + 20,
 		},
-		{Kind: DecisionClosureSkip, Text: "Nothing left to check.", Reason: "Skip it.", At: delegationsStart + 30},
 		{Kind: DecisionChoice, Ref: "1", Text: "Keep it.", Reason: "Choose it.", At: delegationsStart + 40},
 		{
 			Kind: RowActionKeep, Ref: "R1", Text: "Keep R1", Reason: "Keep the row.", Contract: delegationsContract,

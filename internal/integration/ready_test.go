@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // readyDatagram is the one datagram orreryd sends systemd once it serves.
@@ -16,10 +18,6 @@ const readyDatagram = "READY=1"
 
 // readyFailedLog is the message orreryd logs when its READY=1 send fails.
 const readyFailedLog = "notify systemd, serving anyway"
-
-// drainLimit is how long a drain waits for a datagram once the queue is empty. A drain runs after the daemon exits, so
-// every datagram the daemon sent is already queued.
-const drainLimit = 100 * time.Millisecond
 
 // notifySocket is a unixgram socket a test binds as NOTIFY_SOCKET, the way systemd's notify socket receives READY=1.
 type notifySocket struct {
@@ -63,23 +61,30 @@ func (s *notifySocket) read(t *testing.T) string {
 	}
 }
 
-// drain returns every datagram still queued on the socket, in arrival order. It stops at the first read that finds
-// the queue empty for drainLimit.
+// drain returns every datagram still queued on the socket, in arrival order. A drain runs after the daemon exits, so
+// every datagram the daemon sent is already queued: it reads without waiting until a read finds the queue empty.
 func (s *notifySocket) drain(t *testing.T) []string {
 	t.Helper()
+	raw, err := s.conn.SyscallConn()
+	if err != nil {
+		t.Fatalf("raw notify socket: %v", err)
+	}
 	var got []string
+	buf := make([]byte, 512)
 	for {
-		if err := s.conn.SetReadDeadline(time.Now().Add(drainLimit)); err != nil {
-			t.Fatalf("set notify drain deadline: %v", err)
+		n, readErr := 0, error(nil)
+		if err := raw.Control(func(fd uintptr) {
+			n, _, readErr = unix.Recvfrom(int(fd), buf, unix.MSG_DONTWAIT)
+		}); err != nil {
+			t.Fatalf("control notify socket: %v", err)
 		}
-		datagram, err := s.readOne()
-		if errors.Is(err, os.ErrDeadlineExceeded) {
+		if errors.Is(readErr, unix.EAGAIN) {
 			return got
 		}
-		if err != nil {
-			t.Fatalf("drain notify socket: %v", err)
+		if readErr != nil {
+			t.Fatalf("drain notify socket: %v", readErr)
 		}
-		got = append(got, datagram)
+		got = append(got, string(buf[:n]))
 	}
 }
 

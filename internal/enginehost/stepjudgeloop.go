@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -31,16 +32,20 @@ const (
 	judgeLoopContinueReadOnly = " A later return the judge finds unmet ends the step."
 )
 
-// judgeReturn judges a done return whose checks all passed and stores the verdict. A nil haiku makes no call and ends
-// done. The loop is stored in judge before the judge is called. A met verdict ends done. An unmet verdict is compared,
-// by the tree its return's commit holds (judgedTree), with every done return the judge found unmet before: one on a
-// tree it found unmet before is no progress and ends goal_unmet with the return kept, and one on a new tree sends the
-// session back with its reason, its tree added to the loop's judged trees, and the loop stored in turn before that
-// Continue is sent. A read-only step's tree is empty, so its second unmet verdict ends it. A failed call, a reply that does not parse or a diff stat that cannot be read
-// stores its error with no verdict and ends done. It reports whether the run goes on.
+// judgeReturn judges a done return whose checks all passed and stores the verdict. The step's judge bar is read first
+// (barLines): lines it gives are an unmet verdict whose reason is those lines joined, with no call, since facts the
+// engine holds show the work is not done, so the judge never reaches met while they stand. With no lines, a nil haiku
+// makes no call and ends done. The loop is stored in judge before the judge is called. A met verdict ends done. An
+// unmet verdict is compared, by the tree its return's commit holds (judgedTree), with every done return the judge found
+// unmet before: one on a tree it found unmet before is no progress and ends goal_unmet with the return kept, and one on
+// a new tree sends the session back with its reason, its tree added to the loop's judged trees, and the loop stored in
+// turn before that Continue is sent. A read-only step's tree is empty, so its second unmet verdict ends it. A failed
+// call, a reply that does not parse, a diff stat that cannot be read or a judge bar that cannot be read stores its
+// error with no verdict and ends done. It reports whether the run goes on.
 func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMessage, commit, status string,
 	checks []store.StepCheck) bool {
-	if r.haiku == nil {
+	bar, barErr := r.barLines(ctx)
+	if r.haiku == nil && len(bar) == 0 && barErr == nil {
 		r.finish(ctx, stepLoopEndDone, status, "")
 		return false
 	}
@@ -48,7 +53,18 @@ func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMess
 		return false
 	}
 	verdict := store.StepVerdict{Kind: judgeLoopKind, Round: round, Action: judgeLoopActionNone}
-	met, reason, err := r.judgeCall(ctx, value, commit, checks)
+	var (
+		met    bool
+		reason string
+		err    = barErr
+	)
+	switch {
+	case barErr != nil:
+	case len(bar) > 0:
+		reason = strings.Join(bar, "\n")
+	default:
+		met, reason, err = r.judgeCall(ctx, value, commit, checks)
+	}
 	if err != nil {
 		verdict.Error = err.Error()
 		if !r.judgeRecord(ctx, verdict) {
@@ -88,6 +104,19 @@ func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMess
 		text = fmt.Sprintf(judgeLoopContinueText, reason) + judgeLoopContinueWriting
 	}
 	return r.continueWith(ctx, StepPrompt{Text: text, Sender: store.PromptSenderEngine, Round: round})
+}
+
+// barLines returns the lines of the step's judge bar, which keep its judge from a met verdict, or none when it has no
+// bar. A bar that cannot be read is an error.
+func (r *stepRun) barLines(ctx context.Context) ([]string, error) {
+	if r.judgeBar == nil {
+		return nil, nil
+	}
+	lines, err := r.judgeBar(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("judge bar of step %s: %w", r.id, err)
+	}
+	return lines, nil
 }
 
 // judgedTree returns what an unmet verdict on the done return of round, naming commit, is compared by: for a writing

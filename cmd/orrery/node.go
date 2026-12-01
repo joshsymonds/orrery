@@ -37,13 +37,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/panehost"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
 // nodeClaude is the claude binary that the agent's sessions and summaries run, as orreryd's --claude default names it.
 const nodeClaude = "claude"
+
+// buildCommitFile is where a build of orrery records the commit it was built from, under the build's output: one line,
+// the full commit id, or an empty file for a build from a tree with no commit. flake.nix writes it, and a deploy command
+// reads it two directories above a unit's exe, so a running binary names the commit it holds.
+const buildCommitFile = "share/orrery/commit"
 
 // seenTimeout bounds one seen report's call to the controller, which goes through sessions.sock.
 const seenTimeout = 10 * time.Second
@@ -241,16 +245,16 @@ func nodeReports(
 	}, nil
 }
 
-// nodeBuild returns the full commit that the running orrery was built from. A build records it in
-// releasestep.BuildCommitFile, two directories above its executable. It returns "" when the executable or that file
-// cannot be read, so that a host whose build records no commit reports none.
+// nodeBuild returns the full commit that the running orrery was built from. A build records it in buildCommitFile, two
+// directories above its executable. It returns "" when the executable or that file cannot be read, so that a host whose
+// build records no commit reports none.
 func nodeBuild(logger *slog.Logger) string {
 	exe, err := os.Executable()
 	if err != nil {
 		logger.Debug("read the executable", "error", err)
 		return ""
 	}
-	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), releasestep.BuildCommitFile)
+	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), buildCommitFile)
 	text, err := os.ReadFile(path)
 	if err != nil {
 		logger.Debug("read the build commit", "path", path, "error", err)

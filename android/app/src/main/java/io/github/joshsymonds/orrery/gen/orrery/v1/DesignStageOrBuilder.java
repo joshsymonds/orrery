@@ -90,23 +90,13 @@ public interface DesignStageOrBuilder extends
 
   /**
    * <pre>
-   * True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+   * True only while every ledger item is frozen: closure has started, and no disposition changes after.
    * </pre>
    *
    * <code>bool frozen = 4 [json_name = "frozen"];</code>
    * @return The frozen.
    */
   boolean getFrozen();
-
-  /**
-   * <pre>
-   * True when the design's closure pass was recorded as skipped.
-   * </pre>
-   *
-   * <code>bool closure_skipped = 5 [json_name = "closureSkipped"];</code>
-   * @return The closureSkipped.
-   */
-  boolean getClosureSkipped();
 
   /**
    * <pre>

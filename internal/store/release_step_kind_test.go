@@ -18,15 +18,16 @@ func TestReleaseStepKindAndParamsReadBack(t *testing.T) {
 	row := fullEpic(id)
 	row.ReleaseSteps = []EpicReleaseStep{
 		{
-			Step: "Pin the flake", Target: "nix-config", Undo: "Pin the previous tag", Kind: releasestep.KindPinFlake,
+			Step: "Pin the flake", Target: "nix-config", Undo: "Pin the previous tag", Kind: releasestep.KindCommand,
 			Params: releasestep.Params{
-				Branch: "main", Prefix: "v", Flake: "~/nix-config", Input: "orrery", URL: "github:o/r/{tag}",
+				Check: []string{"check-pin", "{candidate}"}, Run: []string{"pin", "{candidate}"}, Limit: 1800,
 			},
 		},
 		{
-			Step: "Update", Target: "vermissian", Undo: "Update to the previous pin", Kind: releasestep.KindUpdate,
+			Step: "Update", Target: "vermissian", Undo: "Update to the previous pin", Kind: releasestep.KindCommand,
 			Params: releasestep.Params{
-				Branch: "main", Flake: "~/nix-config", Run: []string{"update"}, Units: []string{"orreryd", "serve"},
+				Check: []string{"check-update"}, Run: []string{"update"}, On: releasestep.OnControllerValue,
+				Limit: 7200,
 			},
 		},
 		{Step: "Install on the phone", Target: "the phone", Undo: "Install the previous build"},
@@ -63,5 +64,36 @@ func TestReleaseProofRunsWhileTheCheckOfAKindStepRuns(t *testing.T) {
 	flow.Checks[0].State = NodeEnded
 	if got := ReleaseProofs(flow); len(got) != 1 || got[0].State != ReleaseWaiting {
 		t.Errorf("ReleaseProofs with the step's check ended = %+v, want the step waiting", got)
+	}
+}
+
+// TestReleaseKindsGenericLegacyParamsDecode checks that a step stored before the engine stopped carrying out the pin,
+// update and hosts kinds still reads back: the parameters of those kinds that releasestep.Params no longer holds are
+// dropped, and the parameters it still holds read back as they were stored.
+func TestReleaseKindsGenericLegacyParamsDecode(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	const id = "orrery-1a2b3c4/epic-legacy"
+	row := fullEpic(id)
+	row.ReleaseSteps = []EpicReleaseStep{{
+		Step: "Update", Target: "vermissian", Undo: "Update to the previous pin", Kind: "update",
+		Params: releasestep.Params{Run: []string{"update"}},
+	}}
+	createEpic(t, s, row)
+	const legacy = `{"branch":"main","flake":"~/nix-config","units":["orreryd"],"nix":["flake.nix"],"run":["update"]}`
+	if _, err := s.fixtureExec(ctx,
+		`UPDATE epic_release_steps SET params = ? WHERE epic = ? AND position = 1`, legacy, id,
+	); err != nil {
+		t.Fatalf("store the legacy params: %v", err)
+	}
+
+	got, err := s.Epic(ctx, id)
+	if err != nil {
+		t.Fatalf("Epic: %v", err)
+	}
+	want := releasestep.Params{Branch: "main", Run: []string{"update"}}
+	if len(got.ReleaseSteps) != 1 || !reflect.DeepEqual(got.ReleaseSteps[0].Params, want) {
+		t.Errorf("release steps = %+v, want one step with params %+v", got.ReleaseSteps, want)
 	}
 }
