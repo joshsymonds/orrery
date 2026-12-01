@@ -468,10 +468,11 @@ func TestTaskSplitDescendantsOwnTheParentsFilesAndClaims(t *testing.T) {
 	}
 }
 
-// TestTaskSplitDescendantMayNotSplit checks that a descendant of a split whose approach wakes the planner may not split
-// again: the engine refuses the split, which leaves T2 open, and it wakes the planner with a trigger that names the
-// refusal, so the planner is told why.
-func TestTaskSplitDescendantMayNotSplit(t *testing.T) {
+// TestTaskSplitDescendantIsJudgedByItsFiles checks that a descendant of a split whose approach wakes the planner may split
+// like any task: its split is judged on its files and claims, not on its place in a split. T2 owns one file, which no split
+// can give two descendants, so the engine refuses this split for its files, which leaves T2 open, and it wakes the planner
+// with a trigger that names that refusal and no descendant rule.
+func TestTaskSplitDescendantIsJudgedByItsFiles(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w, _ := runTaskSplit(t)
@@ -504,9 +505,10 @@ func TestTaskSplitDescendantMayNotSplit(t *testing.T) {
 		t.Fatalf("TurnTriggers: %v", err)
 	}
 	refusal := slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
-		return strings.Contains(trigger.Cause, "refused") && strings.Contains(trigger.Cause, "descendant of a split")
+		return strings.Contains(trigger.Cause, "refused") && strings.Contains(trigger.Cause, "not exactly its files") &&
+			!strings.Contains(trigger.Cause, "descendant of a split")
 	})
 	if !refusal {
-		t.Errorf("pending triggers = %+v, want a refusal trigger naming the descendant of a split", triggers)
+		t.Errorf("pending triggers = %+v, want a refusal trigger naming the files of the split of task 2", triggers)
 	}
 }

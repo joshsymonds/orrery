@@ -85,8 +85,9 @@ func ladderApproachState(t *testing.T, s *Store, action PlannerAction) (state, r
 
 // TestTaskLadderChangeApproachStoresVersion checks that a change_approach action carried out on a task on the approach
 // rung stores the task's approach version, applied, or checking when its item sets a field, and is taken with its
-// decision. It also checks that the action is refused, with its trigger and no version written, for a task not on the
-// approach rung, a task that is not open, a task that does not exist, and a task that already has an approach version.
+// decision. A task whose change of approach stands takes a newer one, which is stored after it. It also checks that the
+// action is refused, with its trigger and no version written, for a task that is not open, a task that does not exist,
+// and the files a version refuses.
 func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 	t.Parallel()
 	t.Run("stores the version applied", func(t *testing.T) {
@@ -143,8 +144,41 @@ func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 		}
 	})
 
-	earlier := "an earlier change"
-	earlierVersion := TaskVersionInput{Source: SourceApproach, Reason: "an earlier approach", Deliverable: &earlier}
+	t.Run("a task whose change of approach stands takes a newer version", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		s := openEpicStore(t)
+		earlier := "an earlier change"
+		earlierVersion := TaskVersionInput{Source: SourceApproach, Reason: "an earlier approach", Deliverable: &earlier}
+		ladderApproachOnRung5(t, s, &earlierVersion)
+		action := ladderApproachAction(t, s, 1, evidence.Item{})
+
+		if _, err := s.CarryOutAction(ctx, action, closeAt()); err != nil {
+			t.Fatalf("CarryOutAction: %v", err)
+		}
+		deliverable := ladderApproachDeliverable
+		want := []TaskVersion{
+			{
+				Version: 2, Source: SourceApproach, Reason: "an earlier approach", State: VersionApplied,
+				Deliverable: &earlier, Created: climbedAt(), Settled: climbedAt(),
+			},
+			{
+				Version: 3, Source: SourceApproach, Decision: "action-1-1", Reason: ladderApproachReason,
+				State: VersionApplied, Deliverable: &deliverable, Created: closeAt(), Settled: closeAt(),
+			},
+		}
+		task := climbTaskOf(ctx, t, s, 1)
+		if !reflect.DeepEqual(task.Versions, want) {
+			t.Errorf("versions of task 1 = %+v, want %+v", task.Versions, want)
+		}
+		if task.Deliverable != deliverable {
+			t.Errorf("deliverable of task 1 = %q, want the newer version's %q", task.Deliverable, deliverable)
+		}
+		if state, refusal := ladderApproachState(t, s, action); state != actionTaken || refusal != "" {
+			t.Errorf("action 1 of epic %s = state %q refusal %q, want taken", climbEpic, state, refusal)
+		}
+	})
+
 	cases := []struct {
 		name    string
 		seed    func(t *testing.T, s *Store)
@@ -154,18 +188,6 @@ func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 		summary string
 		refusal string
 	}{
-		{
-			name: "a task not on the approach rung",
-			seed: func(t *testing.T, s *Store) {
-				t.Helper()
-				from := climbFrom()
-				from.Attempt = 2
-				seedClimbTask(t, s, from)
-			},
-			task:    1,
-			summary: "change approach of task 1",
-			refusal: "task 1 of epic " + climbEpic + " is on rung 2, not rung 4; send_back reopens it at implement with your reason as its failure, and fail_task climbs it one rung",
-		},
 		{
 			name: "a task that is not open",
 			seed: func(t *testing.T, s *Store) {
@@ -178,7 +200,7 @@ func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 			},
 			task:    1,
 			summary: "change approach of task 1",
-			refusal: "task 1 of epic " + climbEpic + " is not open",
+			refusal: "task 1 of epic " + climbEpic + " has failed; send_back reopens it at implement with your reason as its failure",
 		},
 		{
 			name: "a task that does not exist",
@@ -189,16 +211,6 @@ func TestTaskLadderChangeApproachStoresVersion(t *testing.T) {
 			task:    2,
 			summary: "change approach of task 2",
 			refusal: "task 2 of epic " + climbEpic + " does not exist",
-		},
-		{
-			name: "a task that already has an approach version",
-			seed: func(t *testing.T, s *Store) {
-				t.Helper()
-				ladderApproachOnRung5(t, s, &earlierVersion)
-			},
-			task:    1,
-			summary: "change approach of task 1",
-			refusal: "task 1 of epic " + climbEpic + " already has a change of approach; send_back reopens it at implement with your reason as its failure, and fail_task climbs it one rung",
 		},
 		{
 			name: "a file the task already owns",

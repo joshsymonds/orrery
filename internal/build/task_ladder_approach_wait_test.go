@@ -27,6 +27,21 @@ func ladderApproachWaitView(build store.TaskBuild, versions ...store.TaskVersion
 	return View{Epic: decideEpic, Task: task}
 }
 
+// ladderApproachWaitOn returns view with its task's ladder set to rungs.
+func ladderApproachWaitOn(view View, rungs ...store.TaskRung) View {
+	view.Task.Rungs = rungs
+	return view
+}
+
+// ladderApproachWaitClimbed is the ladder of a task that climbed from rung 3 onto the approach rung, by the orchestrator's
+// fail decision: rung 3 ended failed, and rung 4 is the approach rung the climb moved the task onto.
+func ladderApproachWaitClimbed() []store.TaskRung {
+	return []store.TaskRung{
+		{Rung: store.OrchestratorRung, Kind: store.RungOrchestrator, Outcome: store.RungFailed},
+		{Rung: store.ApproachRung, Kind: store.RungApproach, MovedBy: store.MovedByFailDecision},
+	}
+}
+
 // ladderApproachWaitVersion returns a change of approach in state, as the planner's change_approach stores it.
 func ladderApproachWaitVersion(state string) store.TaskVersion {
 	return store.TaskVersion{Version: ladderApproachWaitNumber, Source: store.SourceApproach, State: state}
@@ -43,10 +58,10 @@ func ladderApproachWaitApproaches(task store.EpicTask) int {
 	return n
 }
 
-// TestTaskLadderApproachWaitsForVersion: a build on ApproachRung starts no unit until the planner's change of approach
-// is stored. An applied version starts its implementer as on any rung, a checking version moves the build to red at the
-// base, and a refused version does not wait again. A build on another rung, and a build in another stage, decides as it
-// did before.
+// TestTaskLadderApproachWaitsForVersion: a task that climbed onto the approach rung starts no unit until the planner's
+// change of approach is stored. An applied version starts its implementer as on any try, a checking version moves the
+// build to red at the base, and a refused version does not wait again. A try the approach climb did not start, one
+// after the first approach rung, and a build in another stage, decides as it did before.
 func TestTaskLadderApproachWaitsForVersion(t *testing.T) {
 	t.Parallel()
 	movedRed := ladderApproachWaitBuild(StageImplement, store.ApproachRung)
@@ -60,13 +75,20 @@ func TestTaskLadderApproachWaitsForVersion(t *testing.T) {
 		want Action
 	}{
 		{
-			"implement waits with no version", ladderApproachWaitView(
-				ladderApproachWaitBuild(StageImplement, store.ApproachRung)),
+			"implement waits with no version", ladderApproachWaitOn(ladderApproachWaitView(
+				ladderApproachWaitBuild(StageImplement, store.ApproachRung)), ladderApproachWaitClimbed()...),
 			Action{Kind: ActNone},
 		},
 		{
-			"red waits with no run", ladderApproachWaitView(ladderApproachWaitBuild(StageRed, store.ApproachRung)),
+			"red waits with no run", ladderApproachWaitOn(
+				ladderApproachWaitView(ladderApproachWaitBuild(StageRed, store.ApproachRung)), ladderApproachWaitClimbed()...),
 			Action{Kind: ActNone},
+		},
+		{
+			"a second approach rung with no version does not wait", ladderApproachWaitOn(
+				ladderApproachWaitView(ladderApproachWaitBuild(StageImplement, store.LastRung)),
+				append(ladderApproachWaitClimbed(), store.TaskRung{Rung: store.LastRung, Kind: store.RungApproach})...),
+			Action{Kind: ActSnapshot},
 		},
 		{
 			"an applied version starts the snapshot", ladderApproachWaitView(
