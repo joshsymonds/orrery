@@ -53,7 +53,7 @@ import { HeldCard, type HeldHead, HeldSheet } from "./heldcard";
 import { contractPills, contractTone, designDots, designPills, epicPills } from "./heldhead";
 import { KeyList } from "./helppanel";
 import { HostLabel } from "./hostlabel";
-import { reachableHosts } from "./hostreach";
+import { liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
 import { type HostReach, hostDown, reachOf } from "./hostreach";
 import { Inbox } from "./inbox";
@@ -4160,7 +4160,7 @@ export function App({
       {starter !== null && (
         <Starter
           clients={clients}
-          hosts={reachableHosts(host)}
+          hosts={liveHosts(host, now)}
           folder={starter.folder}
           host={starter.host}
           sheet={!wide}

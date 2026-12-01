@@ -7,7 +7,7 @@ import { type JSX, render } from "preact";
 import { HostEntrySchema, HostStatusResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import { StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
-import { hostDown, reachableHosts, reachOf } from "./hostreach";
+import { hostDown, liveHosts, reachOf } from "./hostreach";
 import { assertNone, assertSame, installTestDom, removeTestDom } from "./testdom";
 
 // Each test's name carries the token HostLabel seam: the seam draws on its own, outside any page.
@@ -93,9 +93,9 @@ test("HostLabel seam: hostDown is true only for a listed host that does not answ
   assert.equal(hostDown(new Map(), "brine"), false, "an empty map holds no host down");
 });
 
-test("HostLabel seam: reachableHosts names the hosts that answer, and a null status names none", () => {
-  assert.deepEqual(reachableHosts(status), ["halyard"]);
-  assert.deepEqual(reachableHosts(null), []);
+test("HostLabel seam: liveHosts names the hosts the page judges live, and a null status names none", () => {
+  assert.deepEqual(liveHosts(status, 1000), ["halyard"]);
+  assert.deepEqual(liveHosts(null, 1000), []);
 });
 
 test("HostLabel seam: StateGlyph unreachable names its word, carries data-state unreachable, and draws a dashed ring with no stopped square", () =>
