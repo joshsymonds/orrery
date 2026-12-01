@@ -2,16 +2,11 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
-
-// ErrNoClosureSkip reports that a design has no closure skip recorded.
-var ErrNoClosureSkip = errors.New("no closure skip")
 
 // AddDesignDisposition appends disposition to its design's dispositions, numbered as the design's next disposition:
 // counted from 1 within the design, one more than the highest number the design already holds. disposition.Seq is
@@ -60,36 +55,4 @@ func (s *Store) DesignDispositions(ctx context.Context, design string) ([]Design
 		})
 	}
 	return dispositions, nil
-}
-
-// RecordClosureSkip stores skip as the record that its design's closure was skipped. Each design has at most one, so a
-// second record is refused by the table's primary key, and nothing is stored.
-func (s *Store) RecordClosureSkip(ctx context.Context, skip ClosureSkip) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := queries.InsertDesignClosureSkip(ctx, sqlcgen.InsertDesignClosureSkipParams{
-			Design: skip.Design, Reason: skip.Reason, Maker: skip.Maker.Kind, Quote: skip.Maker.Quote,
-			MakerReason: skip.Maker.Reason, Delegation: skip.Maker.Delegation, Session: skip.Session,
-			At: skip.At.Unix(),
-		}); err != nil {
-			return fmt.Errorf("record closure skip of design %s: %w", skip.Design, err)
-		}
-		return nil
-	})
-}
-
-// ClosureSkip returns the closure skip recorded against the design. It returns an error that matches ErrNoClosureSkip
-// when the design has none.
-func (s *Store) ClosureSkip(ctx context.Context, design string) (ClosureSkip, error) {
-	row, err := sqlcgen.New(s.read).GetDesignClosureSkip(ctx, design)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ClosureSkip{}, fmt.Errorf("closure skip of design %s: %w", design, ErrNoClosureSkip)
-	}
-	if err != nil {
-		return ClosureSkip{}, fmt.Errorf("read closure skip of design %s: %w", design, err)
-	}
-	return ClosureSkip{
-		Design: row.Design, Reason: row.Reason,
-		Maker:   StageMaker{Kind: row.Maker, Quote: row.Quote, Reason: row.MakerReason, Delegation: row.Delegation},
-		Session: row.Session, At: time.Unix(row.At, 0),
-	}, nil
 }

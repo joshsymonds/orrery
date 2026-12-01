@@ -905,16 +905,6 @@ CREATE TABLE design_dispositions (
     at INTEGER NOT NULL, revised TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (design, seq)
 );
-CREATE TABLE design_closure_skips (
-    design TEXT PRIMARY KEY,
-    reason TEXT NOT NULL,
-    maker TEXT NOT NULL CHECK (maker IN ('owner_serve', 'owner_conversation', 'conversation')),
-    quote TEXT NOT NULL,
-    maker_reason TEXT NOT NULL,
-    delegation TEXT NOT NULL,
-    session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
-    at INTEGER NOT NULL
-);
 CREATE TABLE design_approaches (
     design TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1457,6 +1447,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (160,172,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (161,173,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (162,175,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (163,178,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);

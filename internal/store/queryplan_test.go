@@ -80,7 +80,7 @@ func TestReaderQueryPlans(t *testing.T) {
 		"DesignApproaches":     {"ListDesignApproaches"},
 		"DesignApproachChoice": {"ListDesignApproachChoices"},
 		"DesignDelegations": {
-			"ListDesignDelegations", "ListDesignQuestions", "ListDesignDispositions", "GetDesignClosureSkip",
+			"ListDesignDelegations", "ListDesignQuestions", "ListDesignDispositions",
 			"ListDesignApproachChoices", "GetDesign", "GetLoneContract", "ListDesignContracts", "ListDesignEdges",
 			"ListContractRowWrites", "ListContractStates",
 		},

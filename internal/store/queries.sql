@@ -2712,13 +2712,6 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_dispositions WHERE
 -- name: ListDesignDispositions :many
 SELECT * FROM design_dispositions WHERE design = ? ORDER BY seq;
 
--- name: InsertDesignClosureSkip :exec
-INSERT INTO design_closure_skips (design, reason, maker, quote, maker_reason, delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: GetDesignClosureSkip :one
-SELECT * FROM design_closure_skips WHERE design = ?;
-
 -- name: InsertDesignApproach :exec
 INSERT INTO design_approaches (design, seq, name, shape, cost, wins, loses, reconsider, research, recommended, reason,
                                session, at)
