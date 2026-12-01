@@ -23,7 +23,7 @@ const runningStatus = "running"
 // approaches, oldest first, with its choice of an approach, which is unset until one is stored. It also returns the
 // design's delegations, oldest first, each with the decisions the conversation made under it. A design no step names
 // has no steps, one no question names has no questions, one no line names has no log, and one no delegation names
-// has none.
+// has none. A research or reproduce step carries the contract rows it became, as becameByStep gives them.
 func (s *Service) GetStage(
 	ctx context.Context,
 	req *connect.Request[v1.GetStageRequest],
@@ -33,12 +33,17 @@ func (s *Service) GetStage(
 	if err != nil {
 		return nil, internalError(err)
 	}
+	became, err := s.becameByStep(ctx, design, rows)
+	if err != nil {
+		return nil, internalError(err)
+	}
 	steps := make([]*v1.StageStep, 0, len(rows))
 	for _, row := range rows {
 		step, readErr := s.readStageStep(ctx, row)
 		if readErr != nil {
 			return nil, internalError(readErr)
 		}
+		step.Became = became[row.Step]
 		steps = append(steps, step)
 	}
 	questions, err := s.cfg.Store.DesignQuestions(ctx, design)

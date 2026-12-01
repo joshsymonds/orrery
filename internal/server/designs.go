@@ -283,7 +283,7 @@ func designStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 }
 
 // designStepMessages converts each step of a design's stage to its DesignStep, in the order given, with when it ended,
-// why, the records it read, and a steelman step's typed return.
+// why, the records it read, a steelman step's typed return, and the contract rows it became.
 func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 	messages := make([]*orreryv1.DesignStep, 0, len(steps))
 	for _, step := range steps {
@@ -300,6 +300,19 @@ func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 			Reason:   step.GetReason(),
 			Reads:    designStepReadMessages(step.GetReads()),
 			Steelman: designSteelmanMessage(step.GetSteelman()),
+			Became:   designStepBecameMessages(step.GetBecame()),
+		})
+	}
+	return messages
+}
+
+// designStepBecameMessages converts the contract rows a research or reproduce step became to DesignStepBecame messages,
+// in the order given.
+func designStepBecameMessages(rows []*enginev1.StageStepBecame) []*orreryv1.DesignStepBecame {
+	messages := make([]*orreryv1.DesignStepBecame, 0, len(rows))
+	for _, row := range rows {
+		messages = append(messages, &orreryv1.DesignStepBecame{
+			Contract: row.GetContract(), Row: row.GetRow(), Text: row.GetText(),
 		})
 	}
 	return messages
