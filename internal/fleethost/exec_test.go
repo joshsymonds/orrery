@@ -852,7 +852,9 @@ type endingBeforeAttach struct {
 }
 
 // Link calls beforeAttach for a gate_attach Work, and then attaches as localKeeper does.
-func (k endingBeforeAttach) Link(ctx context.Context, name string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+func (k endingBeforeAttach) Link(
+	ctx context.Context, name string, work *fleetv1.Work,
+) (net.Conn, *fleetv1.Result, error) {
 	if attach := work.GetGateAttach(); attach != nil {
 		k.beforeAttach(attach.GetHolderDir())
 	}
