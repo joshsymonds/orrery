@@ -806,6 +806,7 @@ type EpicReviewer struct {
 	Effort       string
 	LimitSeconds int64
 	Verify       int64
+	GateOutput   int64
 }
 
 type EpicRevision struct {
