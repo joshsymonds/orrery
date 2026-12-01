@@ -502,7 +502,8 @@ func newLayoutTree(t *testing.T, src *waitSource, layout []actionPane) *actionTr
 }
 
 // setChangeHooks sets each hook that names a change to append to the changes file in dir, after the change the hook
-// names: a session or window created or removed, a pane option set, and a client attached, detached or moved. A '#' is
+// names: a session or window created or removed, a pane option set, and a client attached, detached, moved or resized.
+// A client is attached before its size is known, so its resize is a change of its own that a wait must see. A '#' is
 // doubled, since run-shell expands formats in its command.
 func (a *actionTree) setChangeHooks(dir string) {
 	a.t.Helper()
@@ -510,7 +511,8 @@ func (a *actionTree) setChangeHooks(dir string) {
 		strings.ReplaceAll(filepath.Join(dir, "changes"), "#", "##"))
 	hooks := []string{
 		"after-new-session", "after-new-window", "after-split-window", "after-kill-pane", "after-set-option",
-		"client-attached", "client-detached", "client-session-changed", "session-closed", "window-unlinked",
+		"client-attached", "client-detached", "client-resized", "client-session-changed", "session-closed",
+		"window-unlinked",
 	}
 	for _, hook := range hooks {
 		if _, err := a.client.Run(a.t.Context(), "set-hook", "-g", hook, command); err != nil {
