@@ -185,9 +185,10 @@ func startCallerWiringHost(
 	return host
 }
 
-// awaitCallerRound returns once a round of the caller-event delivery has ended, which is once each of its two passes
+// awaitCallerRound returns once a round of the caller-event delivery has ended, which is once each of its three passes
 // has returned.
 func awaitCallerRound(passed <-chan struct{}) {
+	<-passed
 	<-passed
 	<-passed
 }
