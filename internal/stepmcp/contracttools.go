@@ -108,8 +108,8 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 			Name: "contract_propose",
 			Description: "Propose a contract: store the contract in the file at path as version 1 in state proposed, " +
 				"under id, with the words and the file's decisions. The file is one JSON object holding the contract " +
-				"in protobuf JSON field names, plus an optional decisions array. Returns the stored contract with its " +
-				"versions and states. A file that does not read is refused, naming the path.",
+				"in protobuf JSON field names, plus an optional decisions array. " + contractAckReturns +
+				" A file that does not read is refused, naming the path.",
 			InputSchema: propose,
 			Handler:     contractProposeHandler(contracts),
 		},
@@ -126,29 +126,27 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 		{
 			Name: "contract_revise",
 			Description: "Revise a stored contract by id: append the contract in the file at path as a new version, " +
-				"with the words and the file's decisions. The file has the shape contract_propose reads. Returns the " +
-				"stored contract with its versions and states.",
+				"with the words and the file's decisions. The file has the shape contract_propose reads. " +
+				contractAckReturns,
 			InputSchema: revise,
 			Handler:     contractReviseHandler(contracts),
 		},
 		{
-			Name: "contract_accept",
-			Description: "Accept a stored contract by id, with the owner's words. Returns the stored contract with its " +
-				"versions and states.",
+			Name:        "contract_accept",
+			Description: "Accept a stored contract by id, with the owner's words. " + contractAckReturns,
 			InputSchema: accept,
 			Handler:     contractAcceptHandler(contracts),
 		},
 		{
-			Name: "contract_set_aside",
-			Description: "Set a stored contract aside by id, with words. Returns the stored contract with its " +
-				"versions and states.",
+			Name:        "contract_set_aside",
+			Description: "Set a stored contract aside by id, with words. " + contractAckReturns,
 			InputSchema: setAside,
 			Handler:     contractSetAsideHandler(contracts),
 		},
 		{
 			Name: "contract_reopen",
-			Description: "Reopen a stored contract by id, moving it back to state proposed, with the words. Returns the " +
-				"stored contract with its versions and states.",
+			Description: "Reopen a stored contract by id, moving it back to state proposed, with the words. " +
+				contractAckReturns,
 			InputSchema: reopen,
 			Handler:     contractReopenHandler(contracts),
 		},
@@ -205,7 +203,8 @@ func contractProposeHandler(contracts enginev1connect.ContractsClient) ToolHandl
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return protoResult(proposed.Msg)
+		msg := proposed.Msg
+		return contractAck(msg.GetContract(), args.ID, proposedChange(msg.GetContract()), msg.GetWarnings()), nil
 	}
 }
 
@@ -245,7 +244,9 @@ func contractReviseHandler(contracts enginev1connect.ContractsClient) ToolHandle
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return protoResult(revised.Msg)
+		msg := revised.Msg
+		change := fmt.Sprintf("stored version %d", msg.GetContract().GetVersion())
+		return contractAck(msg.GetContract(), args.ID, change, msg.GetWarnings()), nil
 	}
 }
 
@@ -265,7 +266,8 @@ func contractAcceptHandler(contracts enginev1connect.ContractsClient) ToolHandle
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return protoResult(accepted.Msg)
+		contract := accepted.Msg.GetContract()
+		return contractAck(contract, args.ID, fmt.Sprintf("accepted version %d", contract.GetVersion()), nil), nil
 	}
 }
 
@@ -279,7 +281,9 @@ func contractSetAsideHandler(contracts enginev1connect.ContractsClient) ToolHand
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return protoResult(setAside.Msg)
+		contract := setAside.Msg.GetContract()
+		change := fmt.Sprintf("set aside at version %d", contract.GetVersion())
+		return contractAck(contract, req.GetId(), change, nil), nil
 	}
 }
 
@@ -293,7 +297,9 @@ func contractReopenHandler(contracts enginev1connect.ContractsClient) ToolHandle
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return protoResult(reopened.Msg)
+		contract := reopened.Msg.GetContract()
+		change := fmt.Sprintf("reopened at version %d", contract.GetVersion())
+		return contractAck(contract, req.GetId(), change, nil), nil
 	}
 }
 
@@ -323,4 +329,28 @@ func contractListHandler(contracts enginev1connect.ContractsClient) ToolHandler 
 		}
 		return protoResult(listed.Msg)
 	}
+}
+
+// contractAckReturns is what each contract write's description says it returns.
+const contractAckReturns = "Returns a short acknowledgement, not the stored contract: the contract's id, state, " +
+	"version and open decisions, one line naming what changed, and a warning line for each length warning the " +
+	"contract's checks gave. contract_get reads the stored contract whole."
+
+// contractAck returns the acknowledgement of a contract write whose response carries contract, in the form ackText
+// gives: line 1 is `contract <id>: state <state>, version <n>, <k> open decisions`, line 2 is change, and each warning
+// the write's checks gave is a `warning: ` line. The id is the contract's, or requestID when the response carries none.
+func contractAck(contract *v1.StoredContract, requestID, change string, warnings []string) ToolResult {
+	id := requestID
+	if contract != nil {
+		id = contract.GetId()
+	}
+	head := fmt.Sprintf("contract %s: state %s, version %d, %d open decisions", capRunes(id, ackIDCap),
+		contract.GetState(), contract.GetVersion(), contract.GetOpenDecisions())
+	return ackResult(ackText(head, change, warnings...))
+}
+
+// proposedChange returns what a proposal stored: the version it stored the contract as, which is 1 for a new contract
+// and the next version for a working copy proposed over a stored one.
+func proposedChange(contract *v1.StoredContract) string {
+	return fmt.Sprintf("proposed as version %d", contract.GetVersion())
 }

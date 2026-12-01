@@ -159,7 +159,7 @@ Every call that answers a design answers this shape: `id`, `title`, `conversatio
 | `design_get` | `id` | the design read back. The id of a contract answers that contract's design of one. An unknown id is `not_found`: `design: no design <id>`. | `Designs.GetDesign` |
 | `design_list` | none | every design, explicit and of one, ordered by `id` | `Designs.ListDesigns` |
 | `design_order` | `design`, `contract`, `after`, `reason` (optional) | the design read back, after the edge and its reason are stored (section 3) | `Designs.OrderDesign` |
-| `contract_propose` | its arguments, with `design` | as `ProposeContract` answers (section 2) | `Contracts.ProposeContract` |
+| `contract_propose` | its arguments, with `design` | a short acknowledgement of the contract `ProposeContract` stores (section 2): its id, state, version and open decisions, and its length warning when it has one; `contract_get` reads the stored contract | `Contracts.ProposeContract` |
 
 ### 6.3 Engine Designs service
 

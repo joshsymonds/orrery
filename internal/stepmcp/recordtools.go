@@ -169,7 +169,7 @@ func recordTools(stage enginev1connect.StageClient, contracts enginev1connect.Co
 		{
 			Name: "contract_propose_working",
 			Description: "Propose the working copy of a contract a design holds as a new contract under id, with the " +
-				"words. Returns the stored contract with its warnings.",
+				"words. " + contractAckReturns,
 			InputSchema: proposeWorking,
 			Handler:     contractProposeWorkingHandler(contracts),
 		},
@@ -327,6 +327,7 @@ func contractProposeWorkingHandler(contracts enginev1connect.ContractsClient) To
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		return protoResult(proposed.Msg)
+		msg := proposed.Msg
+		return contractAck(msg.GetContract(), args.ID, proposedChange(msg.GetContract()), msg.GetWarnings()), nil
 	}
 }
