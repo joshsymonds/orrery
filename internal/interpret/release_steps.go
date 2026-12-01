@@ -168,6 +168,27 @@ func (r *Runner) takeStartSteps(
 	return r.takeProjectSteps(ctx, epic, act, candidate, at)
 }
 
+// readStartStep returns the release step at position of epic as the steps the release now holds give it, with the epic
+// that holds them, and whether the step starts. The steps are read as takeStartSteps reads them. A candidate that
+// holds fewer steps than position leaves no step to start, since the next decision walks the steps it holds. A step
+// the engine refuses is recorded failed with its refusal, and does not start.
+func (r *Runner) readStartStep(
+	ctx context.Context, epic store.EpicRow, act Action, position int64, at time.Time,
+) (store.EpicRow, store.EpicReleaseStep, bool, error) {
+	epic, current, err := r.takeStartSteps(ctx, epic, act, at)
+	if err != nil || !current {
+		return epic, store.EpicReleaseStep{}, false, err
+	}
+	if position > int64(len(epic.ReleaseSteps)) {
+		return epic, store.EpicReleaseStep{}, false, nil
+	}
+	step := epic.ReleaseSteps[position-1]
+	if refusal := refusedStep(step); refusal != "" {
+		return epic, step, false, r.recordStepFailure(ctx, epic, act, position, step, at, refusal)
+	}
+	return epic, step, true, nil
+}
+
 // sameReleaseSteps reports whether stored and read hold the same steps in the same order, each as sameReleaseStep
 // reports.
 func sameReleaseSteps(stored, read []store.EpicReleaseStep) bool {
@@ -247,17 +268,9 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 			return verifyErr
 		}
 	}
-	epic, current, err := r.takeStartSteps(ctx, epic, act, at)
-	if err != nil || !current {
+	epic, step, startable, err := r.readStartStep(ctx, epic, act, position, at)
+	if err != nil || !startable {
 		return err
-	}
-	if position > int64(len(epic.ReleaseSteps)) {
-		// The steps the candidate holds end before this position, so the next decision walks them without it.
-		return nil
-	}
-	step := epic.ReleaseSteps[position-1]
-	if refusal := refusedStep(step); refusal != "" {
-		return r.recordStepFailure(ctx, epic, act, position, step, at, refusal)
 	}
 	if step.Kind != "" {
 		return r.startKindStep(ctx, epic, act, position, step, at)

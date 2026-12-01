@@ -316,7 +316,7 @@ func TestReleaseKindsGenericEngineSwapCarriesOn(t *testing.T) {
 	if err := w.s.ReplaceReleaseSteps(ctx, runEpic, before, releaseThen); err != nil {
 		t.Fatalf("ReplaceReleaseSteps: %v", err)
 	}
-	var met []store.ReleaseRun
+	met := make([]store.ReleaseRun, 0, 4)
 	for position := range int64(4) {
 		passed := store.ReleaseRun{
 			Part: store.ReleasePartStep, Position: position + 1, Attempt: run.Attempt, Step: before[position].Step,
