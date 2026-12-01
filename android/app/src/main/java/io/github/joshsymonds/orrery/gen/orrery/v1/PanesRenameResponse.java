@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * PanesRenameResponse acknowledges a pane rename. It has no fields.
+ * PanesRenameResponse acknowledges a pane rename.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.PanesRenameResponse}
@@ -20,6 +20,47 @@ public  final class PanesRenameResponse extends
     PanesRenameResponseOrBuilder {
   private PanesRenameResponse() {
   }
+  public static final int QUEUED_FIELD_NUMBER = 1;
+  private boolean queued_;
+  /**
+   * <pre>
+   * true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+   * inbox to land.
+   * </pre>
+   *
+   * <code>bool queued = 1 [json_name = "queued"];</code>
+   * @return The queued.
+   */
+  @java.lang.Override
+  public boolean getQueued() {
+    return queued_;
+  }
+  /**
+   * <pre>
+   * true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+   * inbox to land.
+   * </pre>
+   *
+   * <code>bool queued = 1 [json_name = "queued"];</code>
+   * @param value The queued to set.
+   */
+  private void setQueued(boolean value) {
+    
+    queued_ = value;
+  }
+  /**
+   * <pre>
+   * true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+   * inbox to land.
+   * </pre>
+   *
+   * <code>bool queued = 1 [json_name = "queued"];</code>
+   */
+  private void clearQueued() {
+
+    queued_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameResponse parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -105,7 +146,7 @@ public  final class PanesRenameResponse extends
 
   /**
    * <pre>
-   * PanesRenameResponse acknowledges a pane rename. It has no fields.
+   * PanesRenameResponse acknowledges a pane rename.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.PanesRenameResponse}
@@ -120,6 +161,49 @@ public  final class PanesRenameResponse extends
       super(DEFAULT_INSTANCE);
     }
 
+
+    /**
+     * <pre>
+     * true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+     * inbox to land.
+     * </pre>
+     *
+     * <code>bool queued = 1 [json_name = "queued"];</code>
+     * @return The queued.
+     */
+    @java.lang.Override
+    public boolean getQueued() {
+      return instance.getQueued();
+    }
+    /**
+     * <pre>
+     * true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+     * inbox to land.
+     * </pre>
+     *
+     * <code>bool queued = 1 [json_name = "queued"];</code>
+     * @param value The queued to set.
+     * @return This builder for chaining.
+     */
+    public Builder setQueued(boolean value) {
+      copyOnWrite();
+      instance.setQueued(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+     * inbox to land.
+     * </pre>
+     *
+     * <code>bool queued = 1 [json_name = "queued"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearQueued() {
+      copyOnWrite();
+      instance.clearQueued();
+      return this;
+    }
 
     // @@protoc_insertion_point(builder_scope:orrery.v1.PanesRenameResponse)
   }
@@ -136,9 +220,11 @@ public  final class PanesRenameResponse extends
         return new Builder();
       }
       case BUILD_MESSAGE_INFO: {
-          java.lang.Object[] objects = null;
+          java.lang.Object[] objects = new java.lang.Object[] {
+            "queued_",
+          };
           java.lang.String info =
-              "\u0000\u0000";
+              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

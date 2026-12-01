@@ -91,7 +91,8 @@ func danglingCommit(t *testing.T, repo string) string {
 
 // fakeHosts is the controller's Hosts client in a test. List answers the records it holds, one for each host the
 // controller lists. QueueUpdate adds an UpdateOrrery to its host's record, as the controller's inbox does: it answers
-// the item the record already holds for the target, or queues one with the next id. Each call is recorded.
+// the item the record already holds for the target, or queues one with the next id. Each call is recorded. Call, Send
+// and Watch answer unimplemented: the step runs no pane work.
 type fakeHosts struct {
 	mu      sync.Mutex
 	records []*fleetv1.HostRecord
@@ -146,6 +147,30 @@ func (f *fakeHosts) QueueUpdate(
 	id := strconv.Itoa(f.nextID)
 	record.Updates = append(record.Updates, &fleetv1.QueuedUpdate{Id: id, TargetBuild: req.Msg.GetTargetBuild()})
 	return connect.NewResponse(&fleetv1.HostsQueueUpdateResponse{Id: id, Queued: true}), nil
+}
+
+// Call answers unimplemented.
+func (f *fakeHosts) Call(
+	_ context.Context,
+	_ *connect.Request[fleetv1.HostsCallRequest],
+) (*connect.Response[fleetv1.HostsCallResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("the fake hosts client runs no calls"))
+}
+
+// Send answers unimplemented.
+func (f *fakeHosts) Send(
+	_ context.Context,
+	_ *connect.Request[fleetv1.HostsSendRequest],
+) (*connect.Response[fleetv1.HostsSendResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("the fake hosts client runs no sends"))
+}
+
+// Watch answers unimplemented.
+func (f *fakeHosts) Watch(
+	_ context.Context,
+	_ *connect.Request[fleetv1.HostsWatchRequest],
+) (*connect.ServerStreamForClient[fleetv1.HostsWatchResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("the fake hosts client runs no watches"))
 }
 
 // record returns the record of the host named name, or nil when no record names it. The caller holds f.mu.
