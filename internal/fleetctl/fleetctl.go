@@ -67,10 +67,14 @@ type Keeper struct {
 	// reports serializes the reports a host sends, so a pane report that reads a host's stored heartbeat is not
 	// overwritten by a heartbeat stored meanwhile.
 	reports sync.Mutex
+	// reachMu guards watches, the reach of each host: when it was last heard, the channel of its next change, and its
+	// offline timer.
+	reachMu sync.Mutex
+	watches map[string]*reachWatch
 }
 
 // New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs, and a nil cfg.After is
-// time.After.
+// time.After. The hosts that cfg.Store holds a heartbeat of start as heard at the time of that heartbeat.
 func New(cfg Config) *Keeper {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -78,7 +82,14 @@ func New(cfg Config) *Keeper {
 	if cfg.After == nil {
 		cfg.After = time.After
 	}
-	return &Keeper{cfg: cfg, takes: make(map[string]*take), waiters: make(map[int64]*waiter)}
+	keeper := &Keeper{
+		cfg:     cfg,
+		takes:   make(map[string]*take),
+		waiters: make(map[int64]*waiter),
+		watches: make(map[string]*reachWatch),
+	}
+	keeper.seedHeard()
+	return keeper
 }
 
 // Hosts returns a record for each of Config.Hosts, heard or not, and for each other host with a stored report or an
