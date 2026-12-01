@@ -143,18 +143,6 @@ func heartbeatBytes(t *testing.T, report storedReport) []byte {
 	return data
 }
 
-// statusPanes is the node.HostPanes of a test agent, whose Load answers load. Its handler and watch are routingPanes',
-// since no test asks it for a pane.
-type statusPanes struct {
-	routingPanes
-	load node.Load
-}
-
-// Load answers the agent's load.
-func (p statusPanes) Load(context.Context) (node.Load, error) {
-	return p.load, nil
-}
-
 // refusedAddress returns a loopback address that refuses connections, since the listener that held it is closed.
 func refusedAddress(t *testing.T) string {
 	t.Helper()

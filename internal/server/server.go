@@ -297,7 +297,8 @@ func New(cfg Config) (http.Handler, error) {
 	eventsPath, events := newEventsHandler(cfg.Sessions, changes, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...)
 	mux.Handle(eventsPath, events)
 	controlPath, control := newControlHandler(
-		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Hosts, cfg.HandlerOptions...,
+		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, hostNames(cfg.Hosts),
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath := registerEpicServices(mux, cfg, now)
@@ -1039,6 +1040,15 @@ func (e routeError) Unwrap() error {
 // message, which is all the caller sees. cause is kept for serve's log.
 func internalError(cause error) routeError {
 	return routeError{status: http.StatusInternalServerError, message: "internal server error", cause: cause}
+}
+
+// hostNames returns the orrery name of each agent in hosts, in the order given.
+func hostNames(hosts []*node.Client) []string {
+	names := make([]string, 0, len(hosts))
+	for _, agent := range hosts {
+		names = append(names, agent.Name())
+	}
+	return names
 }
 
 // connectError returns the Connect error of err, carrying err's message. The code follows the routeError's status
