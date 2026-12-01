@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -20,10 +21,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, and each
-// host's pane transitions through hub.observeRemote, which routes them as that host's pane notices. The Keeper stamps
-// each heard time with now, the controller's clock, and logs to logger. It answers each remote host that the hosts file
-// that getenv locates lists, heard or not. A hosts file that does not load is an error.
+// newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, each host's
+// pane transitions through hub.observeRemote, which routes them as that host's pane notices, and each queued send
+// whose landing fails through hub.observeUndelivered, which routes it as a notice of its own. The Keeper stamps each
+// heard time with now, the controller's clock, and logs to logger. It answers each remote host that the hosts file that
+// getenv locates lists, heard or not. A hosts file that does not load is an error.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
@@ -42,6 +44,9 @@ func newHostKeeper(
 		Now:   now,
 		Transitions: func(host string, event node.PaneEvent) {
 			hub.observeRemote(ctx, host, event)
+		},
+		Undelivered: func(host string, work *fleetv1.Work, result *fleetv1.Result) {
+			hub.observeUndelivered(ctx, host, work, result)
 		},
 		Logger: logger,
 	}), nil
