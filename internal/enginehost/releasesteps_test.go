@@ -14,9 +14,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/releasestep"
 )
 
-// TestProjectRelease_RepoStepsAllNameKinds checks that orrery's own project file releases by the four built-in kinds in
-// order, so its release needs no agent step and no judge, and that every step passes the contract's checks.
-func TestProjectRelease_RepoStepsAllNameKinds(t *testing.T) {
+// TestOrreryReleaseStepsProjectFileAccepted checks that orrery's own project file releases by push-main, tag and three
+// command steps in order, so its release needs no agent step and no judge, and that every step passes the contract's
+// checks.
+func TestOrreryReleaseStepsProjectFileAccepted(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "project.toml"))
 	if err != nil {
@@ -31,8 +32,8 @@ func TestProjectRelease_RepoStepsAllNameKinds(t *testing.T) {
 		kinds = append(kinds, step.GetKind())
 	}
 	want := []string{
-		releasestep.KindPushMain, releasestep.KindTag, releasestep.KindPinFlake, releasestep.KindUpdate,
-		releasestep.KindHosts,
+		releasestep.KindPushMain, releasestep.KindTag,
+		releasestep.KindCommand, releasestep.KindCommand, releasestep.KindCommand,
 	}
 	if !slices.Equal(kinds, want) {
 		t.Errorf("kinds of the repo's release steps = %q, want %q", kinds, want)
