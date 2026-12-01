@@ -38,7 +38,7 @@ check = ["scripts/release/orrery-deploy", "pin", "check", "-candidate", "{candid
 limit = 1800
 
 [[release.steps]]
-step = "4 Bring ~/nix-config up to its origin main, run `update`, and check that orreryd and orrery-serve run a build that contains the candidate."
+step = "4 Bring ~/nix-config up to its origin main by a fast-forward, only when it is on main with no uncommitted change to a tracked file, run `update`, and check that orreryd and orrery-serve run a build that contains the candidate."
 target = "vermissian user services and the orrery store"
 undo = "Undo step 3, then run `update`; when the tag added a store migration, fix forward with a new release instead, since an older orreryd refuses the migrated store."
 kind = "command"
@@ -64,3 +64,25 @@ name = "box"
 argv = ["scripts/gate-remote.sh"]
 note = "Send heavy captures to box unless its state is down: module-wide Go tests (go test over many packages or ./...), web-check and Android tests. Run single-package or narrow Go tests locally."
 state = ["scripts/gate-remote.sh", "state"]
+
+# orrery's own test_parsimony reviewer. Its prompt is the role file beside it, which reads the gate output its stage
+# keeps (gate_output) for the test budget lines of scripts/test-budget.sh. Its first seven must_nots repeat orrery's
+# test_parsimony defaults word for word, and its eighth reads the gate output: a layer's must_not replaces the one
+# below it, so the list is repeated here whole.
+[[reviewers]]
+name = "test_parsimony"
+stage = ["epic"]
+model = "sonnet"
+tools = ["Read", "Bash"]
+gate_output = true
+prompt_file = ".orrery/reviewers/test_parsimony.md"
+must_not = [
+    "The change adds a test that uses a real wait or a real clock.",
+    "The change adds a test that starts its own real resource where a shared one exists.",
+    "The change adds a test in a package that unrelated changes will select.",
+    "The change adds a redundant or tautological test.",
+    "The change adds an unjustified golden suite.",
+    "The change adds a test that asserts wall-clock timing.",
+    "The change adds a test that checks model output deterministically.",
+    "The change adds or changes tests that push a package's test CPU cost well over its cost at the epic's base (the test-budget lines of the base and candidate gate output), or, with no base output, over its budget (a test-budget line of the candidate's output), or a test whose own run is slow (seconds, not milliseconds), without a stated reason in the task.",
+]

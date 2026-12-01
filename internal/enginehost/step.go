@@ -181,6 +181,10 @@ type StepStore interface {
 // ReadoptGate returns the agent gate an agent gate step row is re-adopted with. A gate definition is not stored with the
 // row, so the caller rebuilds it from the row's stored data. A nil ReadoptGate, or one that returns a nil gate or a gate
 // that names no agent or not the row's gate, leaves the row unregistered, and so does an error.
+// JudgeBar returns, for a step by its id and task label, the lines that keep its judge from a met verdict: facts the
+// engine holds that show the step's work is not done, which the judge's reason then names (see stepRun.judgeReturn). It
+// is asked for every judged return, of a started step and of a re-adopted one alike, so it reads what it needs from the
+// store. No lines leave the verdict to the judge, and a nil JudgeBar bars nothing.
 // Stored, when set, is called once after each end or hold a subscription is handed, once the row is stored, so a caller
 // can wake to deliver it. A nil Stored does nothing.
 // EpicWake, when set, is called with the epic of each stored end or hold whose step has an epic, after Stored, so a caller
@@ -204,6 +208,7 @@ type StepsConfig struct {
 	GateScope    string
 	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
+	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	Stored       func()
 	EpicWake     func(epic string)
 	Checks       *NodeChecks
@@ -244,6 +249,7 @@ type Steps struct {
 	gateScope    string
 	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
+	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
@@ -292,6 +298,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		gateScope:    cfg.GateScope,
 		readoptCheck: cfg.ReadoptCheck,
 		readoptGate:  cfg.ReadoptGate,
+		judgeBar:     cfg.JudgeBar,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
 		host:         cfg.Host,
@@ -311,9 +318,21 @@ func NewSteps(cfg StepsConfig) *Steps {
 	return steps
 }
 
-// Start checks start and its caller, resolves its host (see startHost), then its gate on that host, which an agent gate
-// turns into the step's agent, schema and prompt, and checks the schema. It then resolves its revision on that host, and
-// starts the step under start.ID, or under a fresh id when it names none, and runs its loop. A refusal returns its error
+// judgeBarOf returns the judge bar of the step with id and task label: the Steps' JudgeBar asked for that step, or nil
+// when the Steps has none.
+func (s *Steps) judgeBarOf(id, task string) func(ctx context.Context) ([]string, error) {
+	if s.judgeBar == nil {
+		return nil
+	}
+	return func(ctx context.Context) ([]string, error) {
+		return s.judgeBar(ctx, id, task)
+	}
+}
+
+// Start checks start and its caller, resolves its host (see startHost), takes the step's id (see startID), then resolves
+// its gate on that host, which an agent gate turns into the step's agent, schema and prompt, and checks the schema. Its
+// gate's grant names the step's epic and id. It then resolves its revision on that host, and starts the step under that
+// id, which is start.ID, or a fresh one when it names none, and runs its loop. A refusal returns its error
 // with an empty id and stores nothing; a read-only step's worktree is removed then too. A writing step runs in
 // start.Workspace on its host. A read-only step gets a detached worktree at its start commit under the worktrees
 // directory, which is removed when the step ends. Its checkout is
@@ -334,6 +353,12 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if prepErr := s.prepareHost(ctx, hostName, host, start); prepErr != nil {
 		return "", prepErr
 	}
+	id, release, err := s.startID(ctx, start.ID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	start.ID = id
 	start, gate, err := s.resolveStart(ctx, hostName, host, start)
 	if err != nil {
 		return "", err
@@ -342,11 +367,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, release, err := s.startID(ctx, start.ID)
-	if err != nil {
-		return "", err
-	}
-	defer release()
 
 	doneValue := start.DoneValue
 	if doneValue == "" {
@@ -376,8 +396,9 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
-		publish: s.publish,
-		wake:    s.stored,
+		judgeBar: s.judgeBarOf(id, start.Task),
+		publish:  s.publish,
+		wake:     s.stored,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
@@ -884,6 +905,7 @@ func (s *Steps) resolveStepGate(
 	if err != nil {
 		return stepGate{}, err
 	}
+	grant.Epic, grant.Ref = start.Epic, start.ID
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
 		needs: stepNeeds(resolved.Needs), grant: grant,
@@ -925,6 +947,7 @@ func (s *Steps) dataCommandGate(
 	if err != nil {
 		return stepGate{}, err
 	}
+	grant.Epic, grant.Ref = start.Epic, start.ID
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
 		needs: stepNeeds(gate.Needs), grant: grant,

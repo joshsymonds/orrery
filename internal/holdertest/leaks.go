@@ -48,7 +48,7 @@ func Leaked(root, bin string) ([]Leak, error) {
 			continue
 		}
 		cmdline, readErr := os.ReadFile(filepath.Clean(filepath.Join(root, entry.Name(), "cmdline")))
-		if errors.Is(readErr, fs.ErrNotExist) || errors.Is(readErr, fs.ErrPermission) {
+		if leftOut(readErr) {
 			continue
 		}
 		if readErr != nil {
@@ -61,6 +61,13 @@ func Leaked(root, bin string) ([]Leak, error) {
 		leaks = append(leaks, Leak{PID: pid, Command: string(bytes.Join(args, []byte(" "))), Lock: lockOf(args)})
 	}
 	return leaks, nil
+}
+
+// leftOut reports whether err, from reading a process's command line, leaves the process out of Leaked: the process
+// ended while it was read, which a read of its proc files gives as a missing file or as ESRCH once its proc directory
+// was listed, or this user cannot read its files.
+func leftOut(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ESRCH) || errors.Is(err, fs.ErrPermission)
 }
 
 // lockOf returns the session lock of a holder with command line args, as the holder takes it:

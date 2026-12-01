@@ -1,7 +1,9 @@
 package stepmcp
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -92,6 +94,20 @@ func keepStrikeStage(t *testing.T) (*store.Store, enginev1connect.StageClient) {
 		connect.WithInterceptors(CallerInterceptor(getenv)))
 }
 
+// compactRowValue returns value with the insignificant whitespace protojson adds taken out, so that a stored value
+// compares by its content. An empty value, the value of a removal, stays empty.
+func compactRowValue(t *testing.T, value string) string {
+	t.Helper()
+	if value == "" {
+		return ""
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(value)); err != nil {
+		t.Fatalf("compact row value %q: %v", value, err)
+	}
+	return compact.String()
+}
+
 // keepStrikeCall calls the tool name of p with arguments, fails the test when the tool refuses, and returns its text.
 func keepStrikeCall(t *testing.T, p *peer, name, arguments string) string {
 	t.Helper()
@@ -153,7 +169,9 @@ func TestRecordsKeepStrikeMCPToolsKeepAndStrikeWithTheirMakers(t *testing.T) {
 		{
 			Contract: keepStrikeContract, Seq: 2, Version: 1, Row: "R1", Action: store.RowActionWrite, Depends: "A2",
 			Words: "Depends on the second.", Maker: store.StageMakerOwnerConversation,
-			Quote: "Make the requirement depend on the second addition.", Session: keepStrikeSession, At: at,
+			Quote:   "Make the requirement depend on the second addition.",
+			Value:   `{"id":"R1","text":"Depends on the second","evidence":"Test passes","kind":"test"}`,
+			Session: keepStrikeSession, At: at,
 		},
 		{
 			Contract: keepStrikeContract, Seq: 3, Version: 1, Row: "A2", Action: store.RowActionStrike,
@@ -169,6 +187,9 @@ func TestRecordsKeepStrikeMCPToolsKeepAndStrikeWithTheirMakers(t *testing.T) {
 	stored, err := st.ContractRowWrites(t.Context(), keepStrikeContract)
 	if err != nil {
 		t.Fatalf("ContractRowWrites: %v", err)
+	}
+	for i := range stored {
+		stored[i].Value = compactRowValue(t, stored[i].Value)
 	}
 	if !reflect.DeepEqual(stored, want) {
 		t.Fatalf("row writes = %+v, want %+v", stored, want)

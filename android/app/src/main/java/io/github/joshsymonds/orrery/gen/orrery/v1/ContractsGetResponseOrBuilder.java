@@ -252,4 +252,30 @@ public interface ContractsGetResponseOrBuilder extends
    * @return The length.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.ContractLength getLength();
+
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated> 
+      getRatedList();
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated getRated(int index);
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  int getRatedCount();
 }

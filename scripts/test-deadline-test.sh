@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 #
-# Tests scripts/test-deadline.sh with a fake test binary that prints its arguments, so no Go builds: the deadline
-# becomes a trailing -test.timeout of the seconds left, a passed deadline gives 1s, and no deadline passes the
-# arguments through. With $ORRERY_TEST_CPU_FILE set, a copy of the script at the top of a fake checkout appends one line
-# per run, the package directory and CPU seconds, keeps the binary's exit status and output, and still applies the
-# deadline.
+# Tests scripts/test-deadline.sh with a fake test binary that prints its arguments, so no Go builds: the arguments pass
+# through as given, and an ORRERY_TEST_DEADLINE left in the environment adds nothing. With $ORRERY_TEST_CPU_FILE set,
+# a copy of the script at the top of a fake checkout appends one line per run, the package directory and CPU seconds,
+# and keeps the binary's exit status and output.
 #
 # Usage: scripts/test-deadline-test.sh   (exits 0 when every case passes)
 
@@ -26,20 +25,11 @@ check() {
     fi
 }
 
-now=$(date +%s)
-out=$(ORRERY_TEST_DEADLINE=$((now + 300)) "$wrapper" "$root/fake.test" -test.timeout=10m0s "-test.run=^TestA b$")
-check "the arguments come through as words" "$(sed -n 2p <<<"$out")" '-test.run=^TestA b$'
-last=$(tail -n 1 <<<"$out")
-case "$last" in
-    -test.timeout=29[89]s | -test.timeout=300s) check "the seconds left come last as -test.timeout" ok ok ;;
-    *) check "the seconds left come last as -test.timeout" "$last" "-test.timeout=300s" ;;
-esac
+out=$(env -u ORRERY_TEST_CPU_FILE "$wrapper" "$root/fake.test" -test.timeout=1h0m0s "-test.run=^TestA b$" "y z")
+check "the arguments pass as given, as words" "$(tr '\n' '|' <<<"$out")" '-test.timeout=1h0m0s|-test.run=^TestA b$|y z|'
 
-out=$(ORRERY_TEST_DEADLINE=$((now - 5)) "$wrapper" "$root/fake.test" -x)
-check "a passed deadline gives 1s" "$(tail -n 1 <<<"$out")" "-test.timeout=1s"
-
-out=$(env -u ORRERY_TEST_DEADLINE "$wrapper" "$root/fake.test" -x "y z")
-check "no deadline passes the arguments as given" "$(tr '\n' '|' <<<"$out")" "-x|y z|"
+out=$(env -u ORRERY_TEST_CPU_FILE ORRERY_TEST_DEADLINE=1 "$wrapper" "$root/fake.test" -x)
+check "a deadline in the environment adds no -test.timeout" "$(tr '\n' '|' <<<"$out")" "-x|"
 
 # The fake checkout: the script under scripts/, a package directory to run in, and a binary that burns CPU in a child
 # it waits for, prints its arguments and exits with $FAKE_EXIT.
@@ -71,13 +61,10 @@ fi
 check "a recorded run leaves no scratch file" "$(find "$root" -maxdepth 1 -name 'cpu.record.*' | wc -l)" 0
 
 rc=0
-out=$(cd "$root/tree/internal/fake" && FAKE_EXIT=3 ORRERY_TEST_CPU_FILE="$record" ORRERY_TEST_DEADLINE=$((now + 300)) \
+out=$(cd "$root/tree/internal/fake" && FAKE_EXIT=3 ORRERY_TEST_CPU_FILE="$record" \
     "$root/tree/scripts/test-deadline.sh" "$root/burn.test" -x) || rc=$?
 check "a recorded run exits with the binary's status" "$rc" 3
-case "$(tail -n 1 <<<"$out")" in
-    -test.timeout=29[0-9]s | -test.timeout=300s) check "a recorded run still gets the deadline" ok ok ;;
-    *) check "a recorded run still gets the deadline" "$(tail -n 1 <<<"$out")" "-test.timeout=300s" ;;
-esac
+check "a failed recorded run passes its output on" "$(tr '\n' '|' <<<"$out")" "-x|"
 check "a failed run is recorded too, after the first" "$(cut -d' ' -f1 "$record" | tr '\n' '|')" "internal/fake|internal/fake|"
 
 : >"$record"

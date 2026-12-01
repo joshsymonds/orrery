@@ -84,10 +84,10 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 }
 
 // TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the questions with
-// their recommendations, the steelman's budget and what is possible once it is spent, the approach, choice, delegation
+// their recommendations, the steelman's passes and their refusal, the approach, choice, delegation
 // and row tools, the working conversation and Continue, the accept refusals with the tools that settle them, the
-// dispositions and the contract's sections in their order, and that it says the engine writes the Quality Bar and
-// shows the bar's text verbatim.
+// dispositions, accepting past what is open and the contract's sections in their order, and that it says the engine
+// writes the Quality Bar and shows the bar's text verbatim.
 func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 	t.Parallel()
 	server, err := NewServer(nil, nil, nil, nil)
@@ -115,13 +115,17 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"owner_serve",
 			"owner_conversation",
 			"conversation: the conversation decides for the owner",
+			"the maker gives its reason and the delegation it rests on when there is one",
 			"accept: true answers with the question's recommendation",
 		}},
-		{name: "steelman budget", phrases: []string{
+		{name: "steelman passes", phrases: []string{
 			"design_steelman runs one steelman pass",
-			"one counted discovery pass and at most one counted closure pass",
+			"Passes have no budget: each call runs a pass",
+			"With no counted discovery, or with fresh, the pass is the discovery pass",
+			"The delta is required: what the revision changed since the last pass",
 			"A BLOCKED return, or a step that ends with no return, does not count",
-			"the design is refused",
+			"A closure freezes the items that joined before it",
+			"No pass starts while another pass of the design is still running; design_stage shows it",
 		}},
 		{name: "steelman without a pass", phrases: []string{
 			"design_dispose settles each open item as revised_after_closure or accepted_as_risk",
@@ -131,6 +135,7 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_approach stores an approach",
 			"design_choose stores the approach the owner chose",
 			"design_delegate stores the owner's delegation",
+			"A later decision with maker conversation gives the delegation it rests on when there is one",
 		}},
 		{name: "rows", phrases: []string{
 			"contract_row writes one row of a contract",
@@ -152,10 +157,18 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"epic_close closes the epic",
 		}},
 		{name: "accept refusals", phrases: []string{
+			"The refusal lists everything open together, each with the tool that settles it",
 			"no counted discovery",
 			"design_steelman runs the discovery pass",
 			"design_dispose stores its disposition",
 			"design_answer answers it",
+		}},
+		{name: "accepting past what is open", phrases: []string{
+			"The owner accepts past what is open by naming the ids in accepting",
+			"Only the owner names them",
+			"Each named item is recorded accepted_as_risk",
+			"A refused accept, for any reason, records nothing",
+			"design_stage and the contract's record show what was accepted open",
 		}},
 		{name: "the Quality Bar", phrases: []string{
 			"You do not write it: the engine writes its line into every contract's checks, verbatim",

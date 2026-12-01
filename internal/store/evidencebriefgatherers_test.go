@@ -6,7 +6,7 @@ import (
 )
 
 // endedLeft returns how a gatherer ends that did not restart, with ending as its step's end and reason, having been given
-// the briefs given. It gives no note, as a gatherer that ended other than done gives none.
+// the briefs given. It gives no note, as a gatherer whose step kept no return gives none.
 func endedLeft(ending string, given ...string) GathererLeft {
 	return GathererLeft{Given: given, Ending: ending}
 }

@@ -227,13 +227,13 @@ const plainShellChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
 // its spec version when it is past version 1 (taskspec.Lines), its files, its test changes, the gate-needed changes its
 // implementer declared under the heading that says when each is in scope, its Requirements, and the range the change
 // under review spans from base to revision. The floor reviewer's prompt ends the change with the notes the task's build
-// holds and the guard's facts of the commit, facts, when they have any. The test_parsimony reviewer's prompt ends with
-// the Test cost section (reviewers.TestCost) of gate, the gate check the implementer's commit passed, which is the zero
-// check when the task has none, compared with baseCost, the base measurement of each package's CPU seconds
-// (reviewers.Costs) when the epic has one.
+// holds and the guard's facts of the commit, facts, when they have any. A reviewer that sets gate_output (among the
+// epic's task-stage reviewers) ends its prompt with the gate output section (reviewers.GateOutputSection): gate, the
+// gate check the implementer's commit passed, which is the zero check when the task has none, as the candidate, and
+// baseRuns, the epic's base run, as the base.
 func ReviewPrompt(
 	epic store.EpicRow, task store.EpicTask, reviewer, base, revision string, gate store.StepCheck,
-	baseCost map[string]float64, facts ...string,
+	baseRuns []reviewers.GateRun, facts ...string,
 ) string {
 	change := fmt.Sprintf(
 		"The change under review is %s..%s; this worktree is checked out at %s. Inspect it with `git diff %s %s`.",
@@ -261,10 +261,29 @@ func ReviewPrompt(
 	if reviewer == reviewFloor {
 		lines = append(lines, floorSections(task.Notes, facts)...)
 	}
-	if reviewer == reviewers.TestParsimony {
-		lines = append(lines, reviewers.TestCost(baseCost, gate.Stdout, gate.Stderr)...)
+	if reviewerGateOutput(epic, reviewer) {
+		lines = append(lines, reviewers.GateOutputSection(gateRuns(gate), baseRuns)...)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// reviewerGateOutput reports whether the first task-stage reviewer of epic named reviewer sets gate_output.
+func reviewerGateOutput(epic store.EpicRow, reviewer string) bool {
+	for _, rev := range reviewers.ForStage(epic.Reviewers, reviewers.StageTask) {
+		if rev.Name == reviewer {
+			return rev.GateOutput
+		}
+	}
+	return false
+}
+
+// gateRuns returns the candidate gate run of a gate check the implementer's commit passed, labeled with the check's
+// name and holding its kept stdout and stderr. The zero check, which the task has when no gate run passed, is no run.
+func gateRuns(gate store.StepCheck) []reviewers.GateRun {
+	if gate.Name == "" {
+		return nil
+	}
+	return []reviewers.GateRun{{Label: gate.Name, Stdout: gate.Stdout, Stderr: gate.Stderr}}
 }
 
 // The headings of the floor reviewer's prompt's notes and guard facts.

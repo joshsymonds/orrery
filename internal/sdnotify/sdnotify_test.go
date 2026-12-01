@@ -1,10 +1,12 @@
 package sdnotify
 
 import (
+	"errors"
 	"net"
 	"path/filepath"
 	"testing"
-	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // readOneDatagram listens on a unixgram socket and returns the single datagram Ready sends. It fails the test if a
@@ -23,11 +25,22 @@ func readOneDatagram(t *testing.T, ln *net.UnixConn, send func() error) string {
 		t.Fatalf("Ready: %v", err)
 	}
 
-	if err := ln.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
-		t.Fatalf("SetReadDeadline: %v", err)
+	// Ready has returned, so a second datagram it sent would already be queued: one read that does not wait finds it.
+	raw, err := ln.SyscallConn()
+	if err != nil {
+		t.Fatalf("SyscallConn: %v", err)
 	}
-	if extra, _, err := ln.ReadFromUnix(buf); err == nil {
+	extra, readErr := 0, error(nil)
+	if err := raw.Control(func(fd uintptr) {
+		extra, _, readErr = unix.Recvfrom(int(fd), buf, unix.MSG_DONTWAIT)
+	}); err != nil {
+		t.Fatalf("Control: %v", err)
+	}
+	if readErr == nil {
 		t.Fatalf("got a second datagram %q, want exactly one", buf[:extra])
+	}
+	if !errors.Is(readErr, unix.EAGAIN) {
+		t.Fatalf("read a second datagram: %v", readErr)
 	}
 	return string(buf[:n])
 }

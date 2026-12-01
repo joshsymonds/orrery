@@ -15,8 +15,13 @@ import (
 	"time"
 )
 
-// Local is the Host for this machine: git, the file system and the session holders run directly on it.
-type Local struct{}
+// Local is the Host for this machine: git, the file system and the session holders run directly on it. Orrery is the
+// orrery binary this machine runs, which a Launch whose Path is the Orrery name runs. Empty takes the orrery that runs
+// the launch's holder (holder.Binary): orrery beside the running executable, which in an `orrery node` agent is the
+// agent's own binary and in orreryd is the orrery of its own package.
+type Local struct {
+	Orrery string
+}
 
 // Compile-time check that *Local is a Host.
 var _ Host = (*Local)(nil)

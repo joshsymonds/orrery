@@ -256,10 +256,10 @@ func (p *Process) stopHolder() error {
 }
 
 // stopOverSocket dials the holder on socket and sends it stop, which returns once the child has stopped. The dial, the
-// hello and the wait for stopped share one deadline timeout away, so a holder that accepts its socket and never answers
+// hello and the wait for stopped share one bound, timeout from now, so a holder that accepts its socket and never answers
 // fails the stop, and stopHolder then falls back to the holder's own process.
 func stopOverSocket(socket string, timeout time.Duration) error {
-	return stopBounded(context.Background(), socket, time.Now().Add(timeout))
+	return stopBounded(context.Background(), socket, time.After(timeout))
 }
 
 // Wait returns once the holder has ended and its directory is removed. It returns "signal: NAME" when a signal ended the

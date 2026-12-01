@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // The kinds of a release step, as a project file or a contract names them.
@@ -235,12 +237,13 @@ const (
 	flagCheck     = "check"
 )
 
-// Argv returns the argv that carries out a release step of kind with params from candidate, run by the orrery binary
-// at orrery: `orrery release-step <kind> -candidate <candidate>`, then the flags of the kind's parameters, and for a
-// command step its check as one `-check=<element>` flag per element and its run argv after `--`. title names the
-// change, which a tag step's message carries. A kind Problem refuses has no argv; the caller checks the step first.
-func Argv(orrery, kind string, params Params, candidate, title string) []string {
-	argv := []string{orrery, Command, kind, "-" + flagCandidate, candidate}
+// Argv returns the argv that carries out a release step of kind with params from candidate: `orrery release-step <kind>
+// -candidate <candidate>`, then the flags of the kind's parameters, and for a command step its check as one
+// `-check=<element>` flag per element and its run argv after `--`. Its program is hostexec.Orrery, so the step runs the
+// orrery binary of the host it runs on, which that host resolves, and never a path only the controller has. title names
+// the change, which a tag step's message carries. A kind Problem refuses has no argv; the caller checks the step first.
+func Argv(kind string, params Params, candidate, title string) []string {
+	argv := []string{hostexec.Orrery, Command, kind, "-" + flagCandidate, candidate}
 	switch kind {
 	case KindPushMain:
 		argv = append(argv, "-"+flagBranch, params.Branch)

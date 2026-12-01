@@ -138,7 +138,9 @@ const apiErrorRateLimit = "rate_limit"
 // overtime. checks runs the test runs an agent gate's return asks for, as node checks of the step; a nil checks runs
 // none. returnCheck, when set, checks every schema-valid return: its failure lines are stored as the return check and
 // sent back, and a step with one is never judged. An unjudged step is never judged either: its done return that passes
-// its checks ends done, since its caller's own gates judge its work. publish is called with the step's id once the
+// its checks ends done, since its caller's own gates judge its work. judgeBar, when set, gives the lines that keep a
+// judged return from a met verdict (see judgeReturn); a nil judgeBar bars nothing. publish is called with the step's id
+// once the
 // run's end or hold is stored, and a nil publish, which newStepRun makes a no-op, reports nothing. wake is called after
 // each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
 // step is offered again, and a nil wake does nothing.
@@ -160,6 +162,7 @@ type stepRunConfig struct {
 	checks      stepTestRuns
 	returnCheck func(value json.RawMessage) []string
 	unjudged    bool
+	judgeBar    func(ctx context.Context) ([]string, error)
 	publish     func(ctx context.Context, id string)
 	wake        func()
 
@@ -263,6 +266,20 @@ type stepRun struct {
 	held atomic.Bool
 	// wakes is a one-slot channel Event signals after it hands an event to the watch, so the loop re-arms its deadline.
 	wakes chan struct{}
+	// doingWake is a one-slot channel Event signals once it has noted a top-level tool call's doing line, so the loop
+	// writes it. It is its own channel, since arm drains wakes.
+	doingWake chan struct{}
+	// doingMu guards doing and doingPending: doing is the doing line of the latest top-level tool call, and doingPending
+	// says it is not yet written. Event takes it alone, so it never waits on a store write.
+	doingMu      sync.Mutex
+	doing        string
+	doingPending bool
+	// doingWriteMu serializes the writes of the doing line with the step's end (see writeDoing and endDoing). It guards
+	// doingStored, which says a design step's doing line was stored, and doingClosed, which says the step's end has been
+	// decided, so no doing line is stored after it.
+	doingWriteMu sync.Mutex
+	doingStored  bool
+	doingClosed  bool
 	// deadline is the channel of the armed deadline timer, nil while none is armed. stopDeadline stops that timer, and
 	// deadlineAt is the moment it is armed for.
 	deadline     <-chan time.Time
@@ -313,15 +330,20 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 		calls:         make(chan stepOwnerCall),
 		gateStart:     make(chan struct{}),
 		wakes:         make(chan struct{}, 1),
+		doingWake:     make(chan struct{}, 1),
 	}
 }
 
 // Event hands an event the session recorded to the watch, with the clock's reading now, and notes an assistant message
-// that carries the rate limit error for the next turn end. It signals the loop to re-arm its deadline, since the event
-// may bring a check earlier. It never blocks.
+// that carries the rate limit error for the next turn end. A top-level tool call's doing line is noted for the loop to
+// write (see noteDoing). It signals the loop to re-arm its deadline, since the event may bring a check earlier. It
+// never blocks.
 func (r *stepRun) Event(event session.Event) {
 	if ev, ok := event.(session.AssistantError); ok && ev.Error == apiErrorRateLimit {
 		r.rateLimit.Store(true)
+	}
+	if block, ok := event.(session.Block); ok && block.Kind == session.BlockToolCall && block.ParentToolUseID == "" {
+		r.noteDoing(stepDoingWords(block, r.dir))
 	}
 	r.watch.event(r.now(), event)
 	select {
@@ -394,6 +416,8 @@ func (r *stepRun) run(ctx context.Context) {
 				return
 			}
 		case <-r.wakes:
+		case <-r.doingWake:
+			r.writeDoing(ctx)
 		case ended := <-r.returns:
 			if !r.turnEnded(ctx, ended) {
 				return
@@ -1105,7 +1129,7 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 // its Started stores that grant, holder and the gate stage before the gate launches.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
 	run := gateRun{
-		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Host: r.host,
+		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
 		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope,
 		Tail: stepGateLogTail, Ledger: gateLedger{ledger: r.store, logger: r.logger},
 	}
@@ -1318,7 +1342,9 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 	r.once.Do(func() {
 		acted = true
 		defer close(r.ended)
-		if err := r.writer.Commit(ctx, r.id, stepEnd); err != nil {
+		// The end clears a design step's doing line in the same ordered batch, ahead of the end itself.
+		ops := append(r.endDoing(), stepEnd)
+		if err := r.writer.Commit(ctx, r.id, ops...); err != nil {
 			r.logger.ErrorContext(ctx, "record step end", "step", r.id, "err", err)
 		} else {
 			r.publish(ctx, r.id)

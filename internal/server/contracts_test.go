@@ -370,6 +370,10 @@ func TestContractRecordGetGivesVersionsAndStates(t *testing.T) {
 		},
 		// The newest version's body is 44 lines above its checks, at the default thresholds.
 		Length: &orreryv1.ContractLength{Lines: 44, Warn: 41, Strong: 61},
+		// No row write rated F1, so version 1, which first held it, names its proposal as the rating.
+		Rated: []*orreryv1.ContractFailureRated{{
+			Row: "F1", Version: 1, Writer: contractWriterB, Words: "Synthetic proposal.", Time: contractTimeB,
+		}},
 	}
 	if !proto.Equal(reply.Msg, want) {
 		t.Fatalf("Get = %v, want %v", reply.Msg, want)

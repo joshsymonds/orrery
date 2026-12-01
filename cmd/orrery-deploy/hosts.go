@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -162,7 +161,7 @@ func (h *updateHosts) check(ctx context.Context) (verdict, error) {
 	if len(records) == 0 {
 		return verdict{held: true, facts: []string{factNoHosts}}, nil
 	}
-	files, err := h.packageFiles(ctx)
+	files, err := h.packageFiles()
 	if err != nil {
 		return verdict{}, err
 	}
@@ -254,14 +253,14 @@ func queuedFor(record *fleetv1.HostRecord, target string) (string, bool) {
 }
 
 // packageFiles returns the repository-relative files the package's build reads at the candidate: the files of the
-// package and of the main module's packages it depends on, as go list reports them, with the nix files.
-func (h *updateHosts) packageFiles(ctx context.Context) (map[string]bool, error) {
-	var listing bytes.Buffer
-	argv := []string{"go", "list", "-deps", "-json", h.pkg}
-	if err := h.d.machine.Run(ctx, h.d.repo, argv, &listing, h.d.stderr); err != nil {
+// package and of the main module's packages it depends on, read in-process from the import graph with go/build, with
+// the nix files. It runs no go command.
+func (h *updateHosts) packageFiles() (map[string]bool, error) {
+	files, err := packageFileSet(h.d.repo, h.pkg, h.nix)
+	if err != nil {
 		return nil, fmt.Errorf("list the files of package %s: %w", h.pkg, err)
 	}
-	return packageFileSet(h.d.repo, listing.Bytes(), h.nix)
+	return files, nil
 }
 
 // act queues an UpdateOrrery that installs the candidate in the inbox of each host check named as needing one. The run

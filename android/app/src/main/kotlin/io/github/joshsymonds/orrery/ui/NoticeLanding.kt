@@ -6,7 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import io.github.joshsymonds.orrery.api.NoticeRow
+import io.github.joshsymonds.orrery.api.DesignKey
 import io.github.joshsymonds.orrery.api.Pane
 
 /** The question Q‹n› ([question]) the Director asked about [design], which a conversation is brought to. */
@@ -30,20 +30,21 @@ internal sealed interface DesignLanding {
 private const val RELEASED_STATE = "done"
 
 /**
- * Where a tap on the design notice [row] lands, against the [tree] read (null when none was read). Its design's
- * conversation is the listed row whose id is the conversation Designs.List names for the design. A question lands in that
- * conversation at the message that asks it; the steelman's choices and an epic that cannot start are asked in the
- * conversation, so they land at its newest line; proposed contracts and a release land on the design, as the sheet over
- * its conversation. With no listed conversation the design's own page opens.
+ * Where a tap on a design's notice lands, from the notice's design [key] and its [state], whether it comes from the notice
+ * history or a push, against the [tree] read (null when none was read). Its design's conversation is the listed row whose
+ * id is the conversation Designs.List names for the design. A question lands in that conversation at the message that asks
+ * it; the steelman's choices and an epic that cannot start are asked in the conversation, so they land at its newest line;
+ * proposed contracts and a release land on the design, as the sheet over its conversation. With no listed conversation the
+ * design's own page opens.
  */
-internal fun designLandingOf(row: NoticeRow, tree: TreeData?): DesignLanding {
-    val design = tree?.designs?.firstOrNull { it.id == row.design }
+internal fun designLandingOf(key: DesignKey, state: String, tree: TreeData?): DesignLanding {
+    val design = tree?.designs?.firstOrNull { it.id == key.design }
     val pane = design?.let { listed -> conversationOfDesign(listed.conversation, tree.panes) }
-        ?: return DesignLanding.Design(row.design)
+        ?: return DesignLanding.Design(key.design)
     return when {
-        row.designQuestion.isNotEmpty() -> DesignLanding.Conversation(pane, asked = AskedQuestion(row.design, row.designQuestion))
-        row.designStep.isNotEmpty() -> DesignLanding.Conversation(pane)
-        row.designEpic.isNotEmpty() && row.state != RELEASED_STATE -> DesignLanding.Conversation(pane)
+        key.question.isNotEmpty() -> DesignLanding.Conversation(pane, asked = AskedQuestion(key.design, key.question))
+        key.step.isNotEmpty() -> DesignLanding.Conversation(pane)
+        key.epic.isNotEmpty() && state != RELEASED_STATE -> DesignLanding.Conversation(pane)
         else -> DesignLanding.Conversation(pane, sheet = SheetSubject.Thing(designLinkOf(design)))
     }
 }

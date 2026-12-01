@@ -22,6 +22,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTa
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract as ContractProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision as ContractDecisionProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated as ContractFailureRatedProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLeft as ContractLeftProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLength as ContractLengthProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRefusal as ContractRefusalProto
@@ -698,7 +699,8 @@ data class EpicRow(
  * question, empty for any other notice. [blockKind] and [blockRef] name the block of the epic's page the notice opens
  * on, empty when it opens the epic view. [time] is when the router delivered the notice, in unix seconds; [read] is
  * whether the owner has read it. [host] is the host the key's pane or session is on, empty for the controller's own.
- * [message] is the seq of the event in the design's working conversation that asks, 0 when none.
+ * [message] is the seq of the event in the design's working conversation that asks, 0 when none. [designKey] is its design
+ * and part as one key.
  */
 data class NoticeRow(
     val pane: String,
@@ -720,6 +722,20 @@ data class NoticeRow(
     val designQuestion: String = "",
     val designStep: String = "",
     val message: Long = 0L,
+) {
+    val designKey: DesignKey get() = DesignKey(design, designEpic, designContract, designQuestion, designStep)
+}
+
+/**
+ * The design a notice belongs to and the part of it the notice is about, as the server keys a design's notice and its push:
+ * the [design], and its [epic], [contract], [question] (Q<n>) or [step], each empty when the notice names none.
+ */
+data class DesignKey(
+    val design: String,
+    val epic: String = "",
+    val contract: String = "",
+    val question: String = "",
+    val step: String = "",
 )
 
 /**
@@ -2425,7 +2441,6 @@ class OrreryClient(
             questions = questionsList.map { it.toDesignQuestionRow(designId) },
             ledger = ledgerList.map { it.toDesignLedgerItemRow() },
             frozen = frozen,
-            closureSkipped = closureSkipped,
             discoveryCounted = discoveryCounted,
             closureCounted = closureCounted,
         )
@@ -2444,6 +2459,8 @@ class OrreryClient(
             reason = reason,
             reads = readsList.map { DesignStepReadRow(contract = it.contract, version = it.version) },
             steelman = if (hasSteelman()) steelman.toDesignSteelmanReturnRow() else null,
+            became = becameList.map { DesignStepBecameRow(contract = it.contract, row = it.row, text = it.text) },
+            doing = doing,
         )
 
     private fun DesignSteelmanReturnProto.toDesignSteelmanReturnRow(): DesignSteelmanReturnRow =
@@ -2539,6 +2556,18 @@ class OrreryClient(
             work = workList.map { it.toContractRequirementWorkRow() },
             shown = shownList.map { it.toContractShownRow() },
             length = if (hasLength()) length.toContractLengthRow() else null,
+            rated = ratedList.map { it.toContractFailureRatedRow() },
+        )
+
+    private fun ContractFailureRatedProto.toContractFailureRatedRow(): ContractFailureRatedRow =
+        ContractFailureRatedRow(
+            row = row,
+            seq = seq,
+            version = version,
+            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
+            writer = writer,
+            words = words,
+            time = time,
         )
 
     private fun ContractWorkingProto.toContractWorkingRow(): ContractWorkingRow =

@@ -58,9 +58,9 @@ type ContractStore interface {
 // origin's default branch names in a contract's repository, which an accept stores as the contract's base; nil fetches
 // origin's default branch with git (fetchOriginHead). Hosts resolves host names to the Hosts that run a contract's git,
 // and Host names the controller's host: a contract's checks and its origin's fetch run on the Host that Hosts resolves
-// Host to. A nil Hosts resolves every name to this machine. AcceptCheck is what an accept asks of the contract's id after
-// it reads the contract and before it fetches origin's default branch: a refusal it returns stops the accept and stores
-// nothing. A nil AcceptCheck checks nothing.
+// Host to. A nil Hosts resolves every name to this machine. AcceptCheck is what an accept asks of the contract's id and
+// the ids it accepts open after it reads the contract and before it fetches origin's default branch: a refusal it
+// returns stops the accept and stores nothing. A nil AcceptCheck checks nothing.
 type Contracts struct {
 	Store       ContractStore
 	Now         func() time.Time
@@ -68,7 +68,7 @@ type Contracts struct {
 	OriginHead  func(ctx context.Context, repository string) (string, error)
 	Hosts       hostexec.Hosts
 	Host        string
-	AcceptCheck func(ctx context.Context, contract string) error
+	AcceptCheck func(ctx context.Context, contract string, accepting []string) (store.AcceptedOpen, error)
 }
 
 // contractService implements the Contracts RPCs over contracts. A nil contracts answers the RPCs it serves as
@@ -534,9 +534,9 @@ func contractShownMessage(mark store.ContractShown) *v1.ContractShown {
 	return &v1.ContractShown{Version: mark.Version, Row: mark.Row, Time: mark.At}
 }
 
-// attachProvenance sets the steps that read each version of stored on that version, oldest first, and the row writes of
-// the contract id on stored, oldest first, each with its maker. A failed read is answered as the store's other errors
-// are.
+// attachProvenance sets the steps that read each version of stored on that version, oldest first, the row writes of the
+// contract id on stored, oldest first, each with its maker, and the failure rows of its current body that were rated on
+// stored. A failed read is answered as the store's other errors are.
 func (s *contractService) attachProvenance(ctx context.Context, id string, stored *v1.StoredContract) error {
 	reads, err := s.contracts.Store.ContractStepReads(ctx, id)
 	if err != nil {
@@ -554,6 +554,31 @@ func (s *contractService) attachProvenance(ctx context.Context, id string, store
 		version.ReadBy = readBy[version.GetVersion()]
 	}
 	stored.Rows = epicMap(writes, stageRowWriteMessage)
+	return s.attachRated(ctx, id, writes, stored)
+}
+
+// attachRated sets on stored the StageFailureRated of each failure row of the contract id's current body, as RatedFailures
+// gives them, from the writes the contract's row writes hold. A failed read or a body that does not decode is answered as
+// the store's other errors are.
+func (s *contractService) attachRated(
+	ctx context.Context,
+	id string,
+	writes []store.ContractRowWrite,
+	stored *v1.StoredContract,
+) error {
+	record, err := s.contracts.Store.Contract(ctx, id)
+	if err != nil {
+		return epicStoreError(err)
+	}
+	working, err := s.contracts.Store.ContractWorkingCopy(ctx, id)
+	hasWorking := err == nil
+	if err != nil && !errors.Is(err, store.ErrNoWorking) {
+		return epicStoreError(err)
+	}
+	stored.Rated, err = RatedFailures(record, working, hasWorking, writes)
+	if err != nil {
+		return epicStoreError(err)
+	}
 	return nil
 }
 
@@ -565,7 +590,7 @@ func stageRowWriteMessage(write store.ContractRowWrite) *v1.StageRowWrite {
 		Maker: &v1.StageMaker{
 			Kind: write.Maker, Quote: write.Quote, Reason: write.MakerReason, Delegation: write.Delegation,
 		},
-		Session: write.Session, At: write.At,
+		Session: write.Session, At: write.At, Step: write.Step,
 	}
 }
 
@@ -752,7 +777,7 @@ func contractStateMessage(state store.ContractStateChange) *v1.ContractStateChan
 	if state.Session != "" {
 		by = contractBySession
 	}
-	return &v1.ContractStateChange{
+	message := &v1.ContractStateChange{
 		State:   state.State,
 		Version: state.Version,
 		By:      by,
@@ -761,6 +786,19 @@ func contractStateMessage(state store.ContractStateChange) *v1.ContractStateChan
 		Time:    state.At,
 		Maker:   stageMakerMessage(state.Maker),
 	}
+	if !state.Open.IsZero() {
+		message.AcceptedOpen = acceptedOpenMessage(state.Open)
+	}
+	return message
+}
+
+// acceptedOpenMessage returns the ContractAcceptedOpen message of open, whose questions are named Q<n> by their seqs.
+func acceptedOpenMessage(open store.AcceptedOpen) *v1.ContractAcceptedOpen {
+	questions := make([]string, 0, len(open.Questions))
+	for _, seq := range open.Questions {
+		questions = append(questions, fmt.Sprintf("Q%d", seq))
+	}
+	return &v1.ContractAcceptedOpen{Items: open.Items, Questions: questions, Discovery: open.Discovery}
 }
 
 // stageMakerMessage returns the StageMaker message of maker, or nil when maker is the zero StageMaker.

@@ -148,7 +148,8 @@ subcommands:
   contract get ID                               print a stored contract with its versions and state changes
   contract propose ID FILE WORDS                store the contract in FILE as version 1, proposed, with WORDS
   contract revise ID FILE WORDS                 append the contract in FILE as a new version, with WORDS
-  contract accept ID [WORDS]                    accept a proposed contract, with WORDS
+  contract accept ID [WORDS [ACCEPTING...]]     accept a proposed contract, with WORDS; each ACCEPTING is an id the
+                                                owner accepts open: a ledger item, Q<n>, or discovery
   contract set-aside ID WORDS                   set a contract aside, with WORDS
   contract reopen ID [WORDS]                    reopen a set-aside contract, with WORDS
   routes import FILE                            store the routes file FILE as the route registry, replacing

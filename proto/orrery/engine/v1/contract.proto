@@ -91,6 +91,19 @@ message ContractVersion {
   repeated string read_by = 9;
 }
 
+// ContractAcceptedOpen is what the owner accepted a contract with open: the ids of the open items, questions and the
+// discovery a design had no counted pass for.
+message ContractAcceptedOpen {
+  // The ids of the ledger items the owner accepted open, as design_stage shows them.
+  repeated string items = 1;
+
+  // The Q<n> ids of the design questions the owner accepted open.
+  repeated string questions = 2;
+
+  // True when the owner accepted a design with no counted discovery.
+  bool discovery = 3;
+}
+
 // ContractStateChange is one change of a contract's state, recorded when the state moved.
 message ContractStateChange {
   // The state the contract moved to: proposed, accepted or set_aside.
@@ -113,6 +126,9 @@ message ContractStateChange {
 
   // Who made the change and the evidence it rests on; empty when the change was made by none.
   StageMaker maker = 7;
+
+  // What the owner accepted the contract with open; unset when the change accepted none open.
+  ContractAcceptedOpen accepted_open = 8;
 }
 
 // ContractWorking is the working copy of a contract a design holds, before it is proposed.
@@ -233,6 +249,33 @@ message StoredContract {
 
   // The rows of the contract versions the owner was shown, oldest first; empty in a listing.
   repeated ContractShown shown = 17;
+
+  // The failure rows the owner rated, oldest first; empty in a listing.
+  repeated StageFailureRated rated = 18;
+}
+
+// StageFailureRated is a failure row of a contract that the owner rated, with the write or version that rated it.
+message StageFailureRated {
+  // The F row the rating is on.
+  string row = 1;
+
+  // The seq of the row write that set the rating, or 0 when a whole version set it.
+  int64 seq = 2;
+
+  // The number of the contract version the rating was made on.
+  int64 version = 3;
+
+  // Who made the rating and the evidence it rests on; unset when a whole version set it.
+  StageMaker maker = 4;
+
+  // The sessions row id of the session that stored the write or version that rated the row.
+  string writer = 5;
+
+  // The owner's words the rating is made with.
+  string words = 6;
+
+  // When the rating was stored, in unix seconds.
+  int64 at = 7;
 }
 
 // ProposeContractRequest asks for a new contract with its first version.
@@ -296,6 +339,10 @@ message AcceptContractRequest {
 
   // Who accepts the contract and the evidence it rests on; empty when none is given.
   StageMaker maker = 3;
+
+  // The ids the owner accepts the contract with open: ledger item ids as design_stage shows them, Q<n> for a design
+  // question, and the word discovery for a design with no counted discovery. Empty accepts nothing open.
+  repeated string accepting = 4;
 }
 
 // AcceptContractResponse carries the contract stored by AcceptContract.

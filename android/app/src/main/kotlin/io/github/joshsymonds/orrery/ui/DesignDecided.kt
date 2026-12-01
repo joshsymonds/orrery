@@ -133,7 +133,7 @@ private fun dispositionChoice(disposition: String): String = capital(disposition
 /**
  * One decision read against the record (decidedRowOf in web/src/designdelegated.tsx): a question it settled, by its text
  * and contract; a finding it decided, by its impact; an added row it kept or struck, with the contract it was on; a
- * contract it accepted or set aside; the approach it chose; closure it skipped.
+ * contract it accepted or set aside; the approach it chose.
  */
 internal fun decidedRowOf(decision: DesignDecisionRow, record: DesignRecordRow): DecidedRow {
     val why = decision.reason
@@ -181,7 +181,6 @@ internal fun decidedRowOf(decision: DesignDecisionRow, record: DesignRecordRow):
             val approach = record.approaches.firstOrNull { it.seq.toString() == decision.ref }
             DecidedRow("", approach?.name ?: decision.ref, "", "Chosen", why, DecidedGo.Anchor(ANCHOR_APPROACH))
         }
-        "closure_skip" -> DecidedRow("", "the steelman’s closure", "", "Skipped", why.ifEmpty { decision.text }, DecidedGo.Anchor(ANCHOR_STEELMAN))
         else -> DecidedRow(decision.ref, decision.text, "", decision.kind, why, null)
     }
 }

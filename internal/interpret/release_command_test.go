@@ -48,10 +48,8 @@ func TestCommandStepKindStartsAtCandidate(t *testing.T) {
 				Epic:     runEpic,
 				Path:     releaseNodePath,
 				Revision: candidate,
-				Argv: releasestep.Argv(
-					testOrrery, releasestep.KindCommand, step.Params, candidate, "Release the epic",
-				),
-				Limit: tc.want,
+				Argv:     releasestep.Argv(releasestep.KindCommand, step.Params, candidate, "Release the epic"),
+				Limit:    tc.want,
 			}
 			if !reflect.DeepEqual(w.fakes.checks.calls, []store.NodeCheck{want}) {
 				t.Errorf("check starts = %+v, want the one check %+v", w.fakes.checks.calls, want)
@@ -150,7 +148,7 @@ func TestCommandStepKindStopNamesLimitAndCommand(t *testing.T) {
 	w.pass()
 	w.pass()
 
-	argv := releasestep.Argv(testOrrery, releasestep.KindCommand, step.Params, candidate, "Release the epic")
+	argv := releasestep.Argv(releasestep.KindCommand, step.Params, candidate, "Release the epic")
 	want := "the step ran past its limit of 90s\ncommand: " + strings.Join(argv, " ") +
 		"\nstdout:\nthe lantern is being lit"
 	runs := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartStep)

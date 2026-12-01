@@ -10,7 +10,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -150,11 +149,11 @@ func TestGapTurnsUncounted(t *testing.T) {
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
 	clock := &uncountedClock{at: runClock().Add(time.Hour)}
-	runner := uncountedRunner(t, s, &reviewLoopSteps{store: s}, clock, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := uncountedRunner(t, s, &reviewLoopSteps{store: s}, clock, kinds.Reviewer{Name: testParsimony})
 	uncountedDrive(t, s, runner, clock, gapTurnCostlyScript())
 
 	const rounds = 5
-	gap := "reviewer:" + reviewers.TestParsimony
+	gap := "reviewer:" + testParsimony
 	seqs := make([]int64, 0, rounds)
 	prompts := make([]string, 0, rounds)
 	gapCauses := 0
@@ -214,7 +213,7 @@ func TestGapTurnsUncounted(t *testing.T) {
 			line := uncountedLine(t, prompt, fmt.Sprintf("gap %s turn %d (", gap, earlier))
 			uncountedWantParts(t, line,
 				fmt.Sprintf("planner turns %d; actions rerun_review %s; tasks planned none;",
-					seqs[earlier-1], reviewers.TestParsimony),
+					seqs[earlier-1], testParsimony),
 				"node runs moved ", rerunReviewPath(seqs[earlier-1]),
 			)
 		}
@@ -248,7 +247,7 @@ func noPlannerTurn(*testing.T, *store.Store) []string {
 func countGapCauses(causes []string) int {
 	count := 0
 	for _, cause := range causes {
-		if strings.HasPrefix(cause, "gap reviewer:"+reviewers.TestParsimony+": ") {
+		if strings.HasPrefix(cause, "gap reviewer:"+testParsimony+": ") {
 			count++
 		}
 	}
@@ -263,7 +262,7 @@ func wantGapTurnsOf(t *testing.T, s *store.Store, n int) []store.GapTurn {
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
-	gap := "reviewer:" + reviewers.TestParsimony
+	gap := "reviewer:" + testParsimony
 	if len(turns) != n {
 		t.Fatalf("gap turns = %+v, want turns 1 to %d of %s and no other", turns, n, gap)
 	}
@@ -284,9 +283,9 @@ func TestReviewerWithoutVerdictGetsTurnsWhileTheyMove(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
-	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: testParsimony})
 	claimed := reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 	if plan := runAt(t, s, "conclude/G1/fix"); plan.State != store.NodeRunning {
 		t.Fatalf("first gap round plan = %+v, want it running", plan)
 	}
@@ -303,14 +302,14 @@ func TestReviewerWithoutVerdictGetsTurnsWhileTheyMove(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EpicReview: %v", err)
 	}
-	if len(review.Verdicts) != 1 || review.Verdicts[0].Reviewer != reviewers.TestParsimony ||
+	if len(review.Verdicts) != 1 || review.Verdicts[0].Reviewer != testParsimony ||
 		review.Verdicts[0].Verdict != "gap" {
 		t.Fatalf("verdicts after turn 1 = %+v, want the one gap verdict of test_parsimony", review.Verdicts)
 	}
 	if plan := runAt(t, s, "conclude/G2/fix"); plan.State != store.NodeRunning {
 		t.Fatalf("second gap round plan = %+v, want it running", plan)
 	}
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 
 	turn2, causes2 := gapTurnClaim(t, s, gapTurnRerunPlan())
 	gapTurnCarryOut(t, s)
@@ -323,7 +322,7 @@ func TestReviewerWithoutVerdictGetsTurnsWhileTheyMove(t *testing.T) {
 	if plan := runAt(t, s, "conclude/G3/fix"); plan.State != store.NodeRunning {
 		t.Fatalf("third gap round plan = %+v, want it running: the second rerun moved the epic", plan)
 	}
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 
 	_, causes3 := gapTurnClaim(t, s, store.EpicPlan{
 		Decisions: []string{}, Outline: "nothing to change", Outcome: "complete",

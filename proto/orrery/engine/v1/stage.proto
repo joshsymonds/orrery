@@ -111,7 +111,7 @@ message StageStep {
   // The verdict of a steelman pass, empty for the other kinds and until the pass returns.
   string verdict = 10;
 
-  // True when the step counts toward the design's budget of passes.
+  // True when the step is a steelman pass that counts: it returned, with a verdict other than BLOCKED.
   bool counted = 11;
 
   // When the step ended, in unix seconds; zero while it runs.
@@ -126,6 +126,13 @@ message StageStep {
 
   // The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
   StageSteelmanReturn steelman = 15;
+
+  // The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+  // Empty for the other kinds and while no row came from the step.
+  repeated StageStepBecame became = 16;
+
+  // What the step is doing now, in the words the running step reports; empty when it reports none.
+  string doing = 17;
 }
 
 // StageStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
@@ -135,6 +142,19 @@ message StageStepRead {
 
   // The contract's version the step was read over; 0 for a draft.
   int64 version = 2;
+}
+
+// StageStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
+// the row's current text.
+message StageStepBecame {
+  // The id of the contract the row belongs to.
+  string contract = 1;
+
+  // The F, R or P row the step became.
+  string row = 2;
+
+  // The row's current text, as the contract holds it.
+  string text = 3;
 }
 
 // StageOption is one option of a question, with what the option means for the design.
@@ -203,6 +223,9 @@ message StageQuestion {
 
   // The ledger item the question was raised for, empty for none.
   string finding = 15;
+
+  // True when the owner accepted the question open, closing it without an answer.
+  bool closed_by_accept = 16;
 }
 
 // StageLedgerItem is a finding a design's stage raised, with its disposition once one is given.
@@ -258,6 +281,9 @@ message StageLedgerItem {
 
   // When the newest disposition was given, in unix seconds; zero while the item is open.
   int64 disposed = 17;
+
+  // True when the owner accepted the item open, so the freeze of the ledger holds it as it was.
+  bool frozen = 18;
 }
 
 // StageDisposition is one disposition a ledger item was given, with the maker it came from.
@@ -530,6 +556,9 @@ message StageRowWrite {
 
   // When the write was stored, in unix seconds.
   int64 at = 9;
+
+  // The research or reproduce step of the contract's design the row came from, empty for none.
+  string step = 10;
 }
 
 // DesignStage is the stage of one design: the steps it started, the questions it asked, the ledger of its findings and
@@ -547,16 +576,16 @@ message DesignStage {
   // The ledger of the design's findings, oldest first.
   repeated StageLedgerItem ledger = 4;
 
-  // True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+  // True only while every ledger item is frozen: closure has started, and no disposition changes after.
   bool frozen = 5;
 
-  // True when the design's closure pass was recorded as skipped.
-  bool closure_skipped = 6;
+  reserved 6;
+  reserved "closure_skipped";
 
-  // True when the design's discovery pass has counted toward its budget.
+  // True when the design has a counted discovery pass.
   bool discovery_counted = 7;
 
-  // True when the design's closure pass has counted toward its budget.
+  // True when the design has a counted closure pass.
   bool closure_counted = 8;
 
   // The approaches the design's stage weighs, oldest first.
@@ -622,14 +651,11 @@ message SteelmanRequest {
   // The delta a closure pass checks against the frozen ledger; empty for the discovery pass.
   string delta = 2;
 
-  // True when the closure pass is recorded as skipped rather than run.
-  bool skip_closure = 3;
+  reserved 3, 4, 5;
+  reserved "skip_closure", "reason", "maker";
 
-  // Why the closure pass is skipped; set when skip_closure is true.
-  string reason = 4;
-
-  // Who asked for the pass and the evidence it rests on.
-  StageMaker maker = 5;
+  // When true, the pass is a new discovery pass whose findings join the ledger open.
+  bool fresh = 6;
 }
 
 // SteelmanResponse carries the step SteelmanRequest started and whether the pass counted.
@@ -637,7 +663,7 @@ message SteelmanResponse {
   // The step, with its verdict once it returns.
   StageStep step = 1;
 
-  // True when the pass counted toward the design's budget.
+  // True when the pass counts: a pass just started has not returned, so it does not count yet.
   bool pass = 2;
 }
 
@@ -879,6 +905,9 @@ message WriteRowRequest {
 
   // Who makes the write and the evidence it rests on.
   StageMaker maker = 8;
+
+  // The research or reproduce step of the contract's design the row came from, empty for none.
+  string step = 9;
 }
 
 // WriteRowResponse carries the write stored by WriteRow.

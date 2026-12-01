@@ -144,9 +144,12 @@ func reviseRefusal(id string, err error) error {
 
 // AcceptContract accepts the contract at its newest version, by the sessions row the caller resolves to or by the owner
 // when it resolves to none. Every decision of that version must have an answer. The accept records who made it, as
-// acceptMaker works out. Once the contract is read, the Contracts' AcceptCheck, when it is set, must pass: a refusal of
-// it stores nothing. The accept stores the commit origin's default branch names in the contract's repository as the
-// contract's base. When that commit cannot be read, the accept is refused and stores nothing.
+// acceptMaker works out. A non-empty accepting names the open things the owner accepts the contract with, and only the
+// owner may give it, with words that are not blank: acceptingRefusal. Once the contract is read, the Contracts'
+// AcceptCheck, when it is set, must pass with accepting, and the AcceptedOpen it returns is stored with the accept. A
+// refusal of it, of the origin fetch or of the store stores nothing. The accept stores the commit origin's default
+// branch names in the contract's repository as the contract's base. When that commit cannot be read, the accept is
+// refused and stores nothing.
 func (s *contractService) AcceptContract(
 	ctx context.Context,
 	req *connect.Request[v1.AcceptContractRequest],
@@ -163,6 +166,12 @@ func (s *contractService) AcceptContract(
 	if err != nil {
 		return nil, err
 	}
+	accepting := req.Msg.GetAccepting()
+	if len(accepting) > 0 {
+		if refusal := acceptingRefusal(session, maker, req.Msg.GetWords()); refusal != nil {
+			return nil, refusal
+		}
+	}
 	record, err := s.contracts.Store.Contract(ctx, id)
 	if errors.Is(err, store.ErrNoContract) {
 		return nil, contractNotFound(id)
@@ -170,10 +179,9 @@ func (s *contractService) AcceptContract(
 	if err != nil {
 		return nil, epicStoreError(err)
 	}
-	if s.contracts.AcceptCheck != nil {
-		if err = s.contracts.AcceptCheck(ctx, id); err != nil {
-			return nil, acceptCheckError(err)
-		}
+	open, err := s.acceptOpenOf(ctx, id, accepting)
+	if err != nil {
+		return nil, err
 	}
 	base, err := s.originHead(ctx, record.Repository)
 	if err != nil {
@@ -182,6 +190,7 @@ func (s *contractService) AcceptContract(
 	change := s.contractChange(session, req.Msg.GetWords())
 	change.Base = base
 	change.Maker = maker
+	change.Open = open
 	err = s.contracts.Store.AcceptContract(ctx, id, change)
 	if StateOf(err) == store.ContractAccepted {
 		return nil, s.acceptedAlready(ctx, id)
@@ -209,6 +218,39 @@ func acceptCheckError(err error) error {
 		return err
 	}
 	return refuseEpic(connect.CodeFailedPrecondition, err.Error())
+}
+
+// acceptingRefusal returns the refusal of an accept that names open things in accepting, made by the caller that resolves
+// to session, with maker and words. Only the owner accepts open: a caller that resolves to no session, or a session that
+// names the owner_conversation maker, whose quote acceptMaker has checked. Any other session is permission denied. Words
+// are stored with each named item, so blank words are an invalid argument naming words.
+func acceptingRefusal(session string, maker store.StageMaker, words string) error {
+	if session != "" && maker.Kind != store.StageMakerOwnerConversation {
+		return refuseEpic(connect.CodePermissionDenied,
+			"accepting: the owner names open items in accepting, or design_dispose and design_answer settle each first")
+	}
+	if strings.TrimSpace(words) == "" {
+		return refuseEpic(connect.CodeInvalidArgument, "words: blank")
+	}
+	return nil
+}
+
+// acceptOpenOf returns what the accept of the contract id with accepting leaves open, as the Contracts' AcceptCheck
+// returns it. With no AcceptCheck set nothing is checked, as before, so an accept naming open things is refused: nothing
+// would record them.
+func (s *contractService) acceptOpenOf(ctx context.Context, id string, accepting []string) (store.AcceptedOpen, error) {
+	if s.contracts.AcceptCheck == nil {
+		if len(accepting) > 0 {
+			return store.AcceptedOpen{}, refuseEpic(connect.CodeFailedPrecondition,
+				"accepting: no check of the open items is set, so none can be accepted open")
+		}
+		return store.AcceptedOpen{}, nil
+	}
+	open, err := s.contracts.AcceptCheck(ctx, id, accepting)
+	if err != nil {
+		return store.AcceptedOpen{}, acceptCheckError(err)
+	}
+	return open, nil
 }
 
 // acceptedAlready returns the refusal of an accept of the contract id, which is accepted already: it says so, and names
@@ -252,9 +294,9 @@ func acceptRefusal(id string, err error) error {
 // maker it names, and none when it names none. A named maker is checked as the stage checks one: owner_serve is the
 // owner through serve, so the caller must resolve to no session; owner_conversation is the owner in the conversation,
 // so the caller must resolve to a session and give the owner's quote; conversation is the conversation deciding for the
-// owner, so the caller must resolve to a session and give the reason and the delegation it rests on. A caller of the
-// wrong kind is refused as permission denied. A kind that is none of the three, or evidence it lacks, is refused as an
-// invalid argument that names the field.
+// owner, so the caller must resolve to a session and give the reason. The delegation it rests on is optional: a given
+// delegation is stored, and none is stored as none. A caller of the wrong kind is refused as permission denied. A kind
+// that is none of the three, or evidence it lacks, is refused as an invalid argument that names the field.
 func acceptMaker(session string, named *v1.StageMaker) (store.StageMaker, error) {
 	if named == nil {
 		if session == "" {
@@ -284,9 +326,6 @@ func acceptMaker(session string, named *v1.StageMaker) (store.StageMaker, error)
 		}
 		if strings.TrimSpace(named.GetReason()) == "" {
 			return store.StageMaker{}, refuseEpic(connect.CodeInvalidArgument, "reason: empty")
-		}
-		if strings.TrimSpace(named.GetDelegation()) == "" {
-			return store.StageMaker{}, refuseEpic(connect.CodeInvalidArgument, "delegation: empty")
 		}
 		return store.StageMaker{Kind: kind, Reason: named.GetReason(), Delegation: named.GetDelegation()}, nil
 	}

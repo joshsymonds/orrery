@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // TestProblemAcceptsEachKindAndAgentStep: an agent step with no parameters and each kind with exactly its own
@@ -55,7 +57,8 @@ func TestProblemRefusesEachMalformedStep(t *testing.T) {
 }
 
 // TestArgvNamesEachKindsFlags: Argv builds `release-step <kind> -candidate <sha>` and then the kind's flags, with a
-// command step's check as repeated -check flags and its run argv after `--`.
+// command step's check as repeated -check flags and its run argv after `--`. Its program is hostexec.Orrery, which the
+// host the step runs on resolves to its own orrery binary, so no path of the controller's reaches another host.
 func TestArgvNamesEachKindsFlags(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -68,8 +71,8 @@ func TestArgvNamesEachKindsFlags(t *testing.T) {
 			"{candidate}"}},
 	}
 	for kind, c := range cases {
-		got := Argv("/bin/orrery", kind, c.params, "abc123", "the change")
-		want := append([]string{"/bin/orrery", Command, kind, "-candidate", "abc123"}, c.want...)
+		got := Argv(kind, c.params, "abc123", "the change")
+		want := append([]string{hostexec.Orrery, Command, kind, "-candidate", "abc123"}, c.want...)
 		if !slices.Equal(got, want) {
 			t.Errorf("Argv(%s) = %q, want %q", kind, got, want)
 		}
@@ -86,7 +89,7 @@ func TestParseArgsReadsWhatArgvWrites(t *testing.T) {
 		KindCommand:  commandParams(),
 	}
 	for kind, params := range cases {
-		inv, err := parseArgs(Argv("orrery", kind, params, "abc123", "a title")[2:])
+		inv, err := parseArgs(Argv(kind, params, "abc123", "a title")[2:])
 		if err != nil {
 			t.Errorf("%s: parseArgs: %v", kind, err)
 			continue

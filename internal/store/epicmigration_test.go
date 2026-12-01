@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083, 00085, 00157, 00161, 00165 and 00175 add to epic tables.
+// 00083, 00085, 00157, 00161, 00165, 00177 and 00181 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -49,7 +49,7 @@ func epicTableColumns() map[string][]string {
 		"epic_premises":     {"epic", "position", "id", "text", "if_wrong", "survives"},
 		"epic_exclusions":   {"epic", "position", "text"},
 		"epic_alternatives": {"epic", "position", "alternative", "why_not", "reconsider"},
-		// source, where the step was read from, is 00175_release_step_source.sql.
+		// source, where the step was read from, is 00181_release_step_source.sql.
 		"epic_release_steps": {"epic", "position", "step", "target", "undo", "kind", "params", "source"},
 		"epic_gates": {
 			"epic", "position", "name", "argv", "limit_seconds", "needs", "agent", "must", "must_not", "always", "note",
@@ -123,6 +123,8 @@ func epicTableColumns() map[string][]string {
 		"epic_reviewers": {
 			"epic", "position", "name", "enabled", "stage", "must", "must_not", "prompt", "agent", "model", "tools",
 			"effort", "limit_seconds", "verify",
+			// gate_output, whether the reviewer is given the gate output, is 00177_reviewer_gate_output.sql.
+			"gate_output",
 		},
 		"epic_workflow_nodes": {"epic", "position", "id", "parent", "kind"},
 		"epic_node_runs": {
@@ -390,6 +392,7 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		{"epic_questions", "choice", "TEXT", "''"},
 		{"epic_questions", "offers_other", "INTEGER", "1"},
 		{"epic_tells", "question", "INTEGER", "0"},
+		{"epic_reviewers", "gate_output", "INTEGER", "0"},
 	}
 	for _, c := range added {
 		var typ, dflt string

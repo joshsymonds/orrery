@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -11,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // buildCommitFile is where a build of orrery records the commit it was built from, under the build's output: one line,
@@ -280,17 +283,14 @@ func (c *controllerSwitch) contains(ctx context.Context, commit string) (string,
 	return "", nil
 }
 
-// act brings the flake repository's checkout up to its origin branch without discarding anything, and then runs the
-// update's argv in it, with its output on stderr. The checkout must be on the branch. One that already holds origin's
-// branch is left as it is, one behind it is fast-forwarded, which git refuses when a changed file is in the way, and
-// one that has diverged from it fails the update.
+// act brings the flake repository's checkout up to its origin branch, and then runs the update's argv in it, with its
+// output on stderr. The argv builds the checkout as it stands, so the update moves and builds only a checkout that
+// holds committed work on the branch and nothing else (checkCheckout). One that already holds origin's branch is left
+// as it is, one behind it is fast-forwarded, and one that has diverged from it fails the update. The pin never touches
+// the checkout, so this update is what brings it to the pin.
 func (c *controllerSwitch) act(ctx context.Context) error {
-	ref, err := c.d.gitOut(ctx, c.flake, "symbolic-ref", "--quiet", "HEAD")
-	if err != nil {
-		return fmt.Errorf("the checkout of %s is not on branch %s: %w", c.flake, c.branch, err)
-	}
-	if ref != "refs/heads/"+c.branch {
-		return fmt.Errorf("the checkout of %s is not on branch %s", c.flake, c.branch)
+	if err := c.checkCheckout(ctx); err != nil {
+		return err
 	}
 	origin, err := c.d.fetchBranch(ctx, c.flake, c.branch)
 	if err != nil {
@@ -308,6 +308,71 @@ func (c *controllerSwitch) act(ctx context.Context) error {
 	}
 	c.d.say(fmt.Sprintf("ran %s in %s", strings.Join(c.argv, " "), c.flake))
 	return nil
+}
+
+// checkCheckout returns why the flake repository's checkout may not be moved and built, or nil when it is on the branch
+// with no change to a tracked file, staged or not. A checkout on another branch or detached, or one with such a change,
+// holds work that may be another session's, which a fast-forward would carry along and the argv would build and
+// deploy, so the update leaves it as it is and says what is in the way. Untracked files do not count: a flake in a git
+// repository builds only tracked files, and git refuses a fast-forward that would overwrite one.
+func (c *controllerSwitch) checkCheckout(ctx context.Context) error {
+	ref, err := c.d.gitOut(ctx, c.flake, "symbolic-ref", "--quiet", "HEAD")
+	var gitErr *hostexec.GitError
+	switch {
+	case err != nil && errors.As(err, &gitErr) && gitErr.ExitCode == notSymbolic:
+		ref = "a detached HEAD"
+	case err != nil:
+		return fmt.Errorf("read the branch of the checkout of %s: %w", c.flake, err)
+	}
+	if ref != "refs/heads/"+c.branch {
+		return fmt.Errorf("the checkout of %s is on %s, not branch %s, and the step switches no checkout: put it "+
+			"back on %s once the work on it is committed or moved to a worktree of its own, then run the step again",
+			c.flake, strings.TrimPrefix(ref, "refs/heads/"), c.branch, c.branch)
+	}
+	status, err := c.d.git.Git(ctx, hostexec.GitCall{
+		Dir: c.flake, Args: []string{"status", "--porcelain=v1", "-z", "--untracked-files=no"},
+	})
+	if err != nil {
+		return fmt.Errorf("read the status of the checkout of %s: %w", c.flake, err)
+	}
+	if changed := changedPaths(status); len(changed) > 0 {
+		return fmt.Errorf("the checkout of %s has uncommitted changes to %s, which a fast-forward would carry and %s "+
+			"would build: commit them or move them to a worktree of their own, then run the step again", c.flake,
+			namePaths(changed), strings.Join(c.argv, " "))
+	}
+	return nil
+}
+
+// notSymbolic is the exit status of symbolic-ref --quiet for a HEAD that names no branch.
+const notSymbolic = 1
+
+// shownPaths is how many changed paths a refusal names before it counts the rest.
+const shownPaths = 5
+
+// changedPaths returns the paths git status --porcelain=v1 -z lists in status. A rename or copy, in the index or the
+// working tree, is listed as the path it moved to, and the path it came from, the entry after it, is skipped.
+func changedPaths(status []byte) []string {
+	var paths []string
+	entries := strings.Split(string(status), "\x00")
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		if len(entry) < len("XY p") {
+			continue
+		}
+		paths = append(paths, entry[len("XY "):])
+		if strings.ContainsAny(entry[:2], "RC") {
+			i++
+		}
+	}
+	return paths
+}
+
+// namePaths names paths for a refusal: the first shownPaths of them, and how many more there are.
+func namePaths(paths []string) string {
+	if len(paths) <= shownPaths {
+		return strings.Join(paths, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(paths[:shownPaths], ", "), len(paths)-shownPaths)
 }
 
 // bringUp moves the checkout's branch, at head, up to origin's branch, at origin, when it does not already hold it.

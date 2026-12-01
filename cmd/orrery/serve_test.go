@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/exectest"
@@ -395,9 +397,31 @@ const serveTestInput int64 = 1_700_000_002
 // servePane is the synthetic pane the read reporter tests name.
 const servePane = "%7"
 
-// serveQuietWait bounds how long a test waits to see whether a second connection reaches the daemon socket. A
-// connection already queued is accepted at once, so this wait only runs out when no connection is queued.
-const serveQuietWait = 200 * time.Millisecond
+// requireNoQueuedConn fails the test when a connection is queued on ln. A reporter returns after its write, so a second
+// connection it made would already be queued: one accept that does not wait finds it, and no time passes for it.
+func requireNoQueuedConn(t *testing.T, ln *net.UnixListener, want string) {
+	t.Helper()
+	raw, err := ln.SyscallConn()
+	if err != nil {
+		t.Fatalf("raw daemon listener: %v", err)
+	}
+	var acceptErr error
+	if err := raw.Control(func(fd uintptr) {
+		var conn int
+		conn, _, acceptErr = unix.Accept4(int(fd), unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC)
+		if acceptErr == nil {
+			_ = unix.Close(conn)
+		}
+	}); err != nil {
+		t.Fatalf("control daemon listener: %v", err)
+	}
+	if acceptErr == nil {
+		t.Fatalf("daemon received a second connection, want exactly one %s", want)
+	}
+	if !errors.Is(acceptErr, unix.EAGAIN) {
+		t.Fatalf("accept on the daemon listener: %v", acceptErr)
+	}
+}
 
 // serveReceived is one frame a test daemon read, or the error that stopped the read.
 type serveReceived struct {
@@ -458,14 +482,7 @@ func TestReadReporterSendsOneReadReport(t *testing.T) {
 		t.Fatalf("frame = %+v, want %+v", result.frame, want)
 	}
 
-	// The reporter returns after its write, so a second connection would already be queued and Accept would return it.
-	if err := ln.SetDeadline(time.Now().Add(serveQuietWait)); err != nil {
-		t.Fatalf("set deadline: %v", err)
-	}
-	if conn, err := ln.Accept(); err == nil {
-		_ = conn.Close()
-		t.Fatal("daemon received a second connection, want exactly one read report")
-	}
+	requireNoQueuedConn(t, ln, "read report")
 }
 
 // TestReadReporterNilWithoutSocket leaves the reporter nil when neither the flag nor the environment names a socket.
@@ -532,14 +549,7 @@ func TestInputReporterSendsOneInputReport(t *testing.T) {
 		t.Fatalf("frame = %+v, want %+v", result.frame, want)
 	}
 
-	// The reporter returns after its write, so a second connection would already be queued and Accept would return it.
-	if err := ln.SetDeadline(time.Now().Add(serveQuietWait)); err != nil {
-		t.Fatalf("set deadline: %v", err)
-	}
-	if conn, err := ln.Accept(); err == nil {
-		_ = conn.Close()
-		t.Fatal("daemon received a second connection, want exactly one input report")
-	}
+	requireNoQueuedConn(t, ln, "input report")
 }
 
 // TestInputReporterNilWithoutSocket leaves the reporter nil when neither the flag nor the environment names a socket.

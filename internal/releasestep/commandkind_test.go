@@ -231,7 +231,7 @@ func TestCommandStepKindArgvRoundTrip(t *testing.T) {
 		Check: []string{checkCmd, "--commit=" + CandidateSlot, "--quiet"},
 		Run:   []string{runCmd, "-v", "--", CandidateSlot},
 	}
-	argv := Argv("orrery", KindCommand, params, "abc123", "")
+	argv := Argv(KindCommand, params, "abc123", "")
 	inv, err := parseArgs(argv[2:])
 	if err != nil {
 		t.Fatalf("parseArgs(%q): %v", argv, err)

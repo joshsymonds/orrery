@@ -17,7 +17,7 @@ import (
 type ActionKind string
 
 // The actions Decide returns. ActStart, ActEnd, ActRound, ActPark, ActParkNode, ActBatch, ActParkEpic and ActRebuild
-// change the node runs or the epic in the store, and so do ActHold, ActReview, ActClosure and ActConclude for the
+// change the node runs or the epic in the store, and so do ActStopTry, ActReview, ActClosure and ActConclude for the
 // review. ActWork hands a check or release node run's work to the interpreter, and ActRun hands a node run to its kind.
 // ActGapRound starts the gap round of a conclusion run, which gives each live gap a planner turn. ActRerun ends a rerun
 // of a conclusion run's review, the run that runs a reviewer again, with the verdict and findings it settled.
@@ -33,12 +33,13 @@ const (
 	ActParkNode  ActionKind = "park_node"
 	ActParkEpic  ActionKind = "park_epic"
 	ActBatch     ActionKind = "batch"
-	ActHold      ActionKind = "hold"
+	ActStopTry   ActionKind = "stop_try"
 	ActReview    ActionKind = "review"
 	ActClosure   ActionKind = "closure"
 	ActConclude  ActionKind = "conclude"
 	ActGapRound  ActionKind = "gap_round"
 	ActRerun     ActionKind = "rerun"
+	ActGapReview ActionKind = "gap_review"
 	ActWork      ActionKind = "work"
 	ActRun       ActionKind = "run"
 	ActRebuild   ActionKind = "rebuild"
@@ -58,14 +59,17 @@ const (
 // Units are what it is for. An
 // advance and a stop carry their Output, an ending its Outcome, an integrator the failure its round mends as its
 // Output, an integrate run's advance the Trigger its passed batch writes, a replan the plan run it starts as its Runs,
-// and the Trigger that wakes the planner and the tell as its Reason. Hold pauses the epic for the review step IDs[0],
-// stopped for Reason. Review ends the review run at Path, whose Attempt ended with Output, Verdicts and Ledger. Closure
-// ends the closure run at Path, whose Attempt ended with Outcome and Output, with ReviewRound and Closures. Conclude
-// ends the conclusion run at Path, whose Attempt ended with Phase, Output and Question. GapRound starts the gap round
+// and the Trigger that wakes the planner and the tell as its Reason. StopTry holds the stopped review step IDs[0], so
+// its part tries again on the next pass, and tells the owner Reason, without pausing the epic. Review ends the review
+// run at Path, whose Attempt ended with Output, Verdicts and Ledger. Closure ends the closure run at Path, whose Attempt
+// ended with Outcome and Output, with ReviewRound and Closures. Conclude ends the conclusion run at Path, whose Attempt
+// ended with Phase, Output and Question. GapRound starts the gap round
 // of the conclusion run at Path: the plan run in Runs, a trigger per live gap in Triggers, and a gap turn per live gap
 // in GapTurns. Rerun ends the rerun run at Path, whose Attempt ended passed with Output, Verdicts and Ledger: the one
-// verdict and the findings its reviewer's walk settled. Rebuild turns the build run at Path of Task, which ended at
-// Attempt, running at its next attempt. GapTask ends the task Task, whose stored build is Build, as a gap for Reason.
+// verdict and the findings its reviewer's walk settled. GapReview ends the gap round's review run at Path, whose
+// Attempt ended passed with Output, Verdicts and Ledger, through the store, which does not move the epic's phase.
+// Rebuild turns the build run at Path of Task, which ended at Attempt, running at its next attempt. GapTask ends the
+// task Task, whose stored build is Build, as a gap for Reason.
 type Action struct {
 	Kind        ActionKind
 	Runs        []store.NodeRun
@@ -374,8 +378,8 @@ func (p pass) running(def workflow.Node, run store.NodeRun, at scope) []Action {
 		return []Action{p.work(def, run, act)}
 	case kinds.ActReplan:
 		return []Action{p.replan(def, run, act)}
-	case kinds.ActHold:
-		return []Action{{Kind: ActHold, Path: run.Path, IDs: act.IDs, Reason: act.Output}}
+	case kinds.ActStopTry:
+		return []Action{{Kind: ActStopTry, Path: run.Path, IDs: act.IDs, Reason: act.Output}}
 	case kinds.ActGapRound:
 		return []Action{p.gapRound(run, act)}
 	case kinds.ActRun:

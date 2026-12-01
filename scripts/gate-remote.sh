@@ -91,7 +91,11 @@
 #   ORRERY_GATE_FULL_SLOTS   full-check slots on the box (default: its nproc / 20, at least 1)
 #   ORRERY_GATE_LIGHT_SLOTS  light-check slots on the box (default: its nproc / 8, at least 1)
 #   ORRERY_GATE_COLLECT_SECS seconds a run keeps reconnecting after its connections drop before it gives up (default 120)
+#   ORRERY_GATE_CLOCK      clock the reconnects read and wait on: `<clock> now` prints Unix seconds and
+#                          `<clock> wait <seconds>` returns once that many have passed (default: date and sleep)
+#   ORRERY_GATE_STOP_SECS  seconds a stop of the run waits for the box to answer (default 20; 0 waits without a bound)
 #   ORRERY_GATE_REMOTE=0   never use the box
+#   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
 #
 # Exit codes: the command's status, wherever it ran, also when its connections dropped while the box stayed up and the
 # run was collected after a reconnect. 75 is an environment result, and the line before it says which: the box went
@@ -428,17 +432,22 @@ exit "$rc"
 EOF
 }
 
-# What the box runs to start a run, as `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <runner args...>`.
-# It starts the runner in a session of its own with its output in the .meta's out and err, so the run goes on whatever
-# happens to the connection, and records "<run> <pid>" in the .meta's runner. A run that is already recorded there is
-# never started again, so the launch can be repeated after a dropped connection. It ends at once; nothing it starts
-# writes to the connection.
+# What the box runs to start a run, as
+# `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <base set> <base value> <runner args...>`. The base words
+# say whether ORRERY_GATE_BASE was set on this machine and what it held: the runner and the command it runs see the
+# variable exactly when it was set, and none of it otherwise, whatever the box's own environment holds. It starts the
+# runner in a session of its own with its output in the .meta's out and err, so the run goes on whatever happens to the
+# connection, and records "<run> <pid>" in the .meta's runner. A run that is already recorded there is never started
+# again, so the launch can be repeated after a dropped connection. It ends at once; nothing it starts writes to the
+# connection.
 host_launch() {
     cat <<'EOF'
 id="$1"
 sub="$2"
 runner="$3"
-shift 3
+base_set="$4"
+base_value="$5"
+shift 5
 cd "gate/$sub" || exit 1
 m="../$sub.meta"
 read -r current _ <"$m/runner" 2>/dev/null || current=""
@@ -450,6 +459,7 @@ if ! flock -w 30 9; then
 fi
 rm -f "$m/exit" "$m/out" "$m/err"
 : >"$m/out" && : >"$m/err" && echo "$id" >"$m/runner" || exit 1
+if [ "$base_set" = 1 ]; then export ORRERY_GATE_BASE="$base_value"; else unset ORRERY_GATE_BASE; fi
 setsid bash -c "$runner" orrery-gate-runner "$id" "$sub" "$@" </dev/null >>"$m/out" 2>>"$m/err" &
 echo "$id $!" >"$m/runner.new" && mv "$m/runner.new" "$m/runner"
 EOF
@@ -530,7 +540,26 @@ remote_command() {
 collect=""
 run_id=""
 collect_secs="${ORRERY_GATE_COLLECT_SECS:-120}"
+stop_secs="${ORRERY_GATE_STOP_SECS:-20}"
 stream_pids=()
+
+# The reconnects' clock: $ORRERY_GATE_CLOCK when it is set, so a test's fake clock decides when they give up, else date
+# and sleep.
+read -ra clock_cmd <<<"${ORRERY_GATE_CLOCK:-}"
+clock_now() {
+    if [ "${#clock_cmd[@]}" -eq 0 ]; then
+        date +%s
+    else
+        "${clock_cmd[@]}" now
+    fi
+}
+clock_wait() {
+    if [ "${#clock_cmd[@]}" -eq 0 ]; then
+        sleep "$1"
+    else
+        "${clock_cmd[@]}" wait "$1"
+    fi
+}
 
 shown_bytes() {
     echo "$(($(stat -c %s "$collect/out") + $(stat -c %s "$collect/err")))"
@@ -600,9 +629,9 @@ stream_logs() {
     streamed=$((1 - failed))
 }
 
-# Stops this run on the box, as far as the box answers within 20 s.
+# Stops this run on the box, as far as the box answers within $stop_secs (timeout reads 0 as no bound).
 stop_remote() {
-    timeout --foreground 20 "${ssh_cmd[@]}" "$dest" "$(remote_command "$(host_stop)" orrery-gate-stop "$sub" "$run_id")" \
+    timeout --foreground "$stop_secs" "${ssh_cmd[@]}" "$dest" "$(remote_command "$(host_stop)" orrery-gate-stop "$sub" "$run_id")" \
         </dev/null >/dev/null 2>&1 || true
 }
 
@@ -665,7 +694,11 @@ run_remote() {
     mkdir "$collect"
     : >"$collect/out"
     : >"$collect/err"
-    launch="$(remote_command "$(host_launch)" orrery-gate-launch "$run_id" "$sub" "$(host_runner)" "$(box_run)" \
+    # ORRERY_GATE_BASE reaches the command on the box as whether it is set and its value, each one word.
+    local base_set=0
+    if [ -n "${ORRERY_GATE_BASE+set}" ]; then base_set=1; fi
+    launch="$(remote_command "$(host_launch)" orrery-gate-launch "$run_id" "$sub" "$(host_runner)" \
+        "$base_set" "${ORRERY_GATE_BASE-}" "$(box_run)" \
         "${ORRERY_GATE_FULL_SLOTS:-}" "${ORRERY_GATE_LIGHT_SLOTS:-}" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
@@ -677,7 +710,7 @@ run_remote() {
     trap 'stop_collecting; kill -TERM "${stream_pids[@]}" 2>/dev/null || true; stop_remote; exit 129' HUP
     local launched=0 deadline=0 delay=1 now begun shown connected out_state err_state record="" state
     while :; do
-        begun="$(date +%s)"
+        begun="$(clock_now)"
         shown="$(shown_bytes)"
         if [ "$launched" -eq 0 ] && "${ssh_cmd[@]}" "$dest" "$launch" </dev/null; then
             launched=1
@@ -694,7 +727,7 @@ run_remote() {
                 connected=1
             fi
         fi
-        now="$(date +%s)"
+        now="$(clock_now)"
         # The run is being collected again once a connection brings output, stays up for 5 s or ends as the box ends
         # it; a connection that fails at once each time counts towards the bound.
         if [ "$connected" -eq 1 ] && { [ "$streamed" -eq 1 ] || [ "$(shown_bytes)" -gt "$shown" ] || [ $((now - begun)) -ge 5 ]; }; then
@@ -739,7 +772,7 @@ run_remote() {
             fi
             exit "$environment_exit"
         fi
-        sleep "$((delay < deadline - now ? delay : deadline - now))"
+        clock_wait "$((delay < deadline - now ? delay : deadline - now))"
         delay=$((delay * 2 > 16 ? 16 : delay * 2))
     done
     stop_collecting

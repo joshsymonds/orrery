@@ -68,13 +68,32 @@ type EpicFlow struct {
 
 // Underway is the work of an epic that has not ended, whatever it is for. Steps holds the id of every step labeled with
 // the epic whose end is not stored, whatever its task label, ordered by start time then id. Evidence holds the id of
-// every evidence run of the epic that has not ended, whether or not its kept spec is current, in the order EvidenceRuns
-// gives. EpicFlow's own Steps hold only the steps of the node runs a decision reads, and its Evidence only the current
-// runs, so the step of a task integrator, a build, an evidence judge, a planner turn or a conversation's start for the
-// epic, and a run whose item has changed since it started, are in Underway alone.
+// every evidence run of the epic that has not ended and that something works on, whether or not its kept spec is
+// current, in the order EvidenceRuns gives. Unserved holds each run of the epic that has not ended and that nothing
+// works on, in the order they were filed (see UnservedRun). EpicFlow's own Steps hold only the steps of the node runs a
+// decision reads, and its Evidence only the current runs, so the step of a task integrator, a build, an evidence judge,
+// a planner turn or a conversation's start for the epic, and a run whose item has changed since it started, are in
+// Underway alone.
 type Underway struct {
 	Steps    []string
 	Evidence []string
+	Unserved []UnservedRun
+}
+
+// UnservedRun is an evidence run of an epic that has not ended and that nothing works on: its brief is gathering, held
+// by a gatherer whose end is recorded, or by a step no gatherer is recorded under, and no capture in flight answers it,
+// none running and none ended whose end is not yet delivered, since a capture settles its briefs before its end is
+// delivered. A run that waits is the gatherers' to take, or a supplied run's read, and a judging run is its judge's, so
+// neither is unserved. Gatherer is the step that holds it, Recorded whether a gatherer is recorded under that step, and
+// GathererEnd how that gatherer ended, as EvidenceGatherer.EndReason gives it.
+type UnservedRun struct {
+	ID          string
+	Item        string
+	Phase       string
+	Revision    string
+	Gatherer    string
+	Recorded    bool
+	GathererEnd string
 }
 
 // EpicFlow returns the stored epic with id with its review, node runs, checks, evidence runs, steps, release runs,
@@ -178,20 +197,33 @@ func readPendingCounts(ctx context.Context, queries *sqlcgen.Queries, id string)
 }
 
 // readUnderway returns the work of epic that has not ended (Underway): its steps whose end is not stored, read by their
-// epic label among the open steps in one query (openEpicSteps), and those of stored, its evidence runs, that have not
-// ended.
+// epic label among the open steps in one query (openEpicSteps), those of stored, its evidence runs, that have not ended
+// and that something works on, and the runs that nothing works on, read in one query (ListUnservedEpicBriefs).
 func readUnderway(ctx context.Context, queries *sqlcgen.Queries, epic string, stored []EvidenceRun) (Underway, error) {
 	steps, err := openEpicSteps(ctx, queries, epic)
 	if err != nil {
 		return Underway{}, err
 	}
-	var unended []string
+	rows, err := queries.ListUnservedEpicBriefs(ctx, epic)
+	if err != nil {
+		return Underway{}, fmt.Errorf("list unserved evidence runs of epic %s: %w", epic, err)
+	}
+	var unserved []UnservedRun
+	ids := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		ids[row.ID] = true
+		unserved = append(unserved, UnservedRun{
+			ID: row.ID, Item: row.Item, Phase: row.Phase, Revision: row.Revision, Gatherer: row.Gatherer,
+			Recorded: row.GathererStep != "", GathererEnd: row.GathererEnd,
+		})
+	}
+	var served []string
 	for _, run := range stored {
-		if run.State != runEnded {
-			unended = append(unended, run.ID)
+		if run.State != runEnded && !ids[run.ID] {
+			served = append(served, run.ID)
 		}
 	}
-	return Underway{Steps: steps, Evidence: unended}, nil
+	return Underway{Steps: steps, Evidence: served, Unserved: unserved}, nil
 }
 
 // readCheckRecords returns the integrate rounds, the rulings on the reproductions and the gate triages of epic as queries

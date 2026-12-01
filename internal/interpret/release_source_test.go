@@ -56,7 +56,7 @@ func withSource(source string, steps ...store.EpicReleaseStep) []store.EpicRelea
 func sourceCheck(w *releaseWorld, position int, step store.EpicReleaseStep, candidate string) store.NodeCheck {
 	return store.NodeCheck{
 		ID: w.stepID(position), Epic: runEpic, Path: releaseNodePath, Revision: candidate,
-		Argv:  releasestep.Argv(testOrrery, releasestep.KindCommand, step.Params, candidate, "Release the epic"),
+		Argv:  releasestep.Argv(releasestep.KindCommand, step.Params, candidate, "Release the epic"),
 		Limit: int64(releasestep.Limit(releasestep.KindCommand, step.Params).Seconds()),
 	}
 }
@@ -101,13 +101,12 @@ func commitSourceFile(t *testing.T, repo, text string) {
 	nodeGit(t, repo, "commit", "-q", "-m", "project file")
 }
 
-// newSourceWorld returns a release world whose runner runs testOrrery. Its repository's main holds mainFile as the
-// project file, unless mainFile is "", and origin holds main. The epic's branch commits tipFile on top of main, so the
-// branch is one commit ahead of origin and its tip is the candidate, and main is checked out again.
+// newSourceWorld returns a release world. Its repository's main holds mainFile as the project file, unless mainFile is
+// "", and origin holds main. The epic's branch commits tipFile on top of main, so the branch is one commit ahead of
+// origin and its tip is the candidate, and main is checked out again.
 func newSourceWorld(t *testing.T, mainFile, tipFile string) *releaseWorld {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.runner.orrery = testOrrery
 	if mainFile != "" {
 		commitSourceFile(t, w.repo, mainFile)
 	}
