@@ -844,6 +844,65 @@ func TestExecGateLaunchAndEnd(t *testing.T) {
 	})
 }
 
+// endingBeforeAttach is a Keeper whose gate attach runs only once the gate's child has ended. Its Link calls beforeAttach with
+// the holder's directory before it attaches, as a child that ends within the attach's round trip does.
+type endingBeforeAttach struct {
+	*localKeeper
+	beforeAttach func(dir string)
+}
+
+// Link calls beforeAttach for a gate_attach Work, and then attaches as localKeeper does.
+func (k endingBeforeAttach) Link(
+	ctx context.Context, name string, work *fleetv1.Work,
+) (net.Conn, *fleetv1.Result, error) {
+	if attach := work.GetGateAttach(); attach != nil {
+		k.beforeAttach(attach.GetHolderDir())
+	}
+	return k.localKeeper.Link(ctx, name, work)
+}
+
+// TestExecGateEndedBeforeAttachKeepsItsRecord launches a gate whose child ends before the Exec attaches to its holder, as a
+// child that ends within the attach's round trip does. The Exec launches the gate and leaves it detached, so the child is held
+// until the test releases it, after the launch and before the attach. The attach then fails with the holder ended, and the
+// failure must leave the gate's exit record in its directory: the engine reads a gate's outcome from that record when its
+// launch fails, so clearing the record would make a gate that ran look like a launch that never did. The holder is waited for
+// with holder.Ended, which waits on the holder's lock.
+func TestExecGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
+	t.Parallel()
+	stateDir := shortStateDir(t)
+	const session = "ended-before-attach"
+	fifo := makeFIFO(t)
+	keeper := endingBeforeAttach{localKeeper: &localKeeper{local: hostexec.NewLocal()}, beforeAttach: func(dir string) {
+		release(t, fifo)
+		if _, _, err := holder.Ended(t.Context(), dir); err != nil {
+			t.Fatalf("wait for the holder %s to end: %v", dir, err)
+		}
+	}}
+	exec := newHost(keeper).Exec()
+	dir, err := exec.SessionDir(filepath.Join(stateDir, "holders"), session)
+	if err != nil {
+		t.Fatalf("SessionDir %s: %v", session, err)
+	}
+	t.Cleanup(func() {
+		if clearErr := exec.Clear(context.WithoutCancel(t.Context()), dir); clearErr != nil {
+			t.Errorf("clear %s: %v", dir, clearErr)
+		}
+	})
+	_, err = exec.Launch(t.Context(), hostexec.Launch{
+		StateDir: stateDir,
+		Session:  session,
+		Path:     "/bin/sh",
+		Args:     []string{"-c", gateScript},
+		Env:      []string{"RELEASE=" + fifo},
+		Limit:    gateLimit,
+	})
+	requireErrIs(t, err, holder.ErrGone)
+	if _, err = os.Lstat(dir); err != nil {
+		t.Fatalf("the failed attach left no directory at %s: %v", dir, err)
+	}
+	requireExit(t, exec, dir)
+}
+
 // requireExit fails t unless the exit record of dir on the host is the one the gate's child left: it exited with status 3 after
 // it wrote done, and the Local's exit record of dir is the same.
 func requireExit(t *testing.T, exec *fleethost.Exec, dir string) {

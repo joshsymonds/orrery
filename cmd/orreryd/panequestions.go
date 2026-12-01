@@ -23,15 +23,15 @@ type paneQuestions struct {
 	server tmuxctl.Server
 }
 
-// paneAgent is what hostPaneQuestions asks of another host's agent: its ListPanes, which lists the host's panes with
-// their questions, and the decline of one pane's question. *fleethost.Host satisfies it.
+// paneAgent is what hostPaneQuestions asks of another host: its ListPanes, which lists the host's panes with their
+// questions, and the decline of one pane's question. *fleethost.Host satisfies it.
 type paneAgent interface {
 	ListPanes(ctx context.Context) ([]*v1.Pane, error)
 	DeclinePane(ctx context.Context, pane, questionHash string) error
 }
 
 // hostPaneQuestions is the enginehost.PaneQuestions of orreryd. A pane on the controller's own host, named controller,
-// is read and declined through local, and a pane on another host through that host's agent. A host that is neither is
+// is read and declined through local, and a pane on another host through that host. A host that is neither is
 // refused as a pane no host lists. PaneSeen ends the pane's pending notice through the notice router, keyed by the
 // pane's host.
 type hostPaneQuestions struct {
@@ -56,15 +56,15 @@ func newPaneQuestions(server tmuxctl.Server) *paneQuestions {
 }
 
 // controllerPaneQuestions returns the PaneQuestions the manager reads and declines panes through: the controller's own
-// panes, named opts.orrery, on the server questionServer names, and each remote host of hosts through its Host. Each
-// pane seen is reported to router.
+// panes, named opts.orrery, on the server questionServer names, and each of remotes, the remote hosts. Each pane seen is
+// reported to router.
 func controllerPaneQuestions(
 	opts options,
 	router enginehost.Router,
-	hosts map[string]*fleethost.Host,
+	remotes map[string]*fleethost.Host,
 ) *hostPaneQuestions {
-	agents := make(map[string]paneAgent, len(hosts))
-	for name, host := range hosts {
+	agents := make(map[string]paneAgent, len(remotes))
+	for name, host := range remotes {
 		agents[name] = host
 	}
 	return &hostPaneQuestions{

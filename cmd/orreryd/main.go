@@ -251,16 +251,13 @@ type options struct {
 	// node.Tailnet(). Production leaves it nil.
 	relayWhoIs node.WhoIs
 	// hostWrap is a test seam: it wraps each host that startSessions puts in its hostexec.Map, the controller's Local and
-	// each hosts.toml host's RemoteHost, by the host's name, in place of the host itself (see wrapHost). Production leaves
+	// each hosts.toml host's Exec, by the host's name, in place of the host itself (see wrapHost). Production leaves
 	// it nil.
 	hostWrap func(name string, host hostexec.Host) hostexec.Host
-	// nodeClock is a test seam: the clock each hosts.toml host's fleethost.Host times its holder and retry waits on
-	// (fleethost.Config.Clock), in place of holder.SystemClock (see remoteHosts). Production leaves it nil.
+	// nodeClock is a test seam: the clock that each fleethost.Host of a hosts.toml host times its holder and retry waits
+	// on (fleethost.Config.Clock), in place of holder.SystemClock. It is the holder clock of those hosts only, and nothing
+	// else reads it. Production leaves it nil.
 	nodeClock holder.Clock
-	// hostKeeper is the Keeper of the hosts file, which records each host's reports and queues its work. serve sets it to
-	// the keeper attachHostKeeper creates, before startSessions routes the hosts through it. It is nil with no store, and a
-	// test that calls startSessions directly sets it.
-	hostKeeper fleethost.Keeper
 	// probeNow is a test seam: the clock the limit prober reads in place of time.Now. Production leaves it nil.
 	probeNow func() time.Time
 	// probeExec is a test seam: the Exec the limit prober runs each probe with in place of running claude. Production
@@ -810,7 +807,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// The Fleet service is served only once the sessions start, below, so the Keeper set here is in place before any
 	// report reads it. Without a store there is no Keeper, and reports are refused as unavailable.
 	if st != nil {
-		startErr = errors.Join(startErr, attachHostKeeper(ctx, &opts, st, hub, logger, getenv))
+		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
 	}
 	// The gate slice takes its weight before the sessions and the gates they run start.
 	setGateSliceWeight(ctx, opts, logger)
@@ -1091,9 +1088,9 @@ type sessionHost struct {
 	warden     *enginehost.Warden
 	wardenWake wardenWakeRelay
 
-	// remotes holds the fleethost.Host of each hosts.toml host by name, whose host state the grants broker samples (see
+	// fleetHosts holds the fleethost.Host of each hosts.toml host by name, whose host state the grants broker samples (see
 	// startBroker).
-	remotes map[string]*fleethost.Host
+	fleetHosts map[string]*fleethost.Host
 
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
@@ -1238,7 +1235,7 @@ func startSessions(
 	var evidence enginehost.EvidenceCommands
 	var crons enginehost.CronCommands
 	// The controller's host is the one this machine runs as hostName, and every epic and contract the controller serves
-	// resolves its host through hosts. Each hosts.toml host's name resolves to its RemoteHost, which its agent serves, so
+	// resolves its host through hosts. Each hosts.toml host's name resolves to its Exec, which its remote host serves, so
 	// work whose host is that name runs on that machine.
 	hosts, remotes := routedHosts(ctx, opts, hostName, getenv, logger)
 	placement, err := hostPlacement(hostName, getenv, remotes)
@@ -1316,13 +1313,13 @@ func startSessions(
 
 // hostLoadOf returns the HostLoad of the manager whose controller is named own. The controller's own host reads its
 // load from its proc filesystem (hostload.Local), and each remote host reads its load from its stored heartbeat, through
-// its fleethost.Host. A host that is neither is an error.
-func hostLoadOf(own string, hosts map[string]*fleethost.Host) func(context.Context, string) (node.Load, error) {
+// its fleethost.Host's Load. A host that is neither is an error.
+func hostLoadOf(own string, remotes map[string]*fleethost.Host) func(context.Context, string) (node.Load, error) {
 	return func(ctx context.Context, host string) (node.Load, error) {
 		if host == own {
 			return hostload.Local()
 		}
-		remote, ok := hosts[host]
+		remote, ok := remotes[host]
 		if !ok {
 			return node.Load{}, fmt.Errorf("load of host %q: no such host", host)
 		}
@@ -1330,11 +1327,11 @@ func hostLoadOf(own string, hosts map[string]*fleethost.Host) func(context.Conte
 	}
 }
 
-// rootListers returns each host of the hosts.toml hosts by the host's name, as the roots its agent lists. A create placed
-// on that host lists the roots there, to ready its checkout under one.
-func rootListers(hosts map[string]*fleethost.Host) map[string]hostrepo.RootLister {
-	listers := make(map[string]hostrepo.RootLister, len(hosts))
-	for name, host := range hosts {
+// rootListers returns each remote host of a hosts.toml host by the host's name, as the roots its stored heartbeat lists. A
+// create placed on that host lists the roots there, to ready its checkout under one.
+func rootListers(remotes map[string]*fleethost.Host) map[string]hostrepo.RootLister {
+	listers := make(map[string]hostrepo.RootLister, len(remotes))
+	for name, host := range remotes {
 		listers[name] = host
 	}
 	return listers
@@ -1641,7 +1638,7 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			if host == hostName {
 				return hostload.LocalState()
 			}
-			remote, ok := h.remotes[host]
+			remote, ok := h.fleetHosts[host]
 			if !ok {
 				return grants.HostState{}, fmt.Errorf("no agent for host %q", host)
 			}
@@ -1669,14 +1666,14 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 	h.pools = h.broker
 }
 
-// grantHosts returns the processes of each remote host, by the host's name, which the grants broker follows for the
-// grants of that host.
-func grantHosts(hosts map[string]*fleethost.Host) map[string]grants.HostProcesses {
-	processes := make(map[string]grants.HostProcesses, len(hosts))
-	for name, host := range hosts {
-		processes[name] = host
+// grantHosts returns the processes of each remote host, by the host's name, which the grants broker follows for the grants
+// of that host.
+func grantHosts(remotes map[string]*fleethost.Host) map[string]grants.HostProcesses {
+	hosts := make(map[string]grants.HostProcesses, len(remotes))
+	for name, host := range remotes {
+		hosts[name] = host
 	}
-	return processes
+	return hosts
 }
 
 // holderLives reports whether the holder that serves the holder directory dir is running. A gate's grant names the
@@ -2234,7 +2231,7 @@ func appendPassLine(ctx context.Context, logger *slog.Logger, path string) {
 
 // newWakes builds the caller-event delivery over st, the loop the Steps engine's stored wake calls (see storedWake). It
 // is built before the Steps engine, so the wake reaches it from the first stored hold.
-// The caller-event delivery wakes a pane on a remote host through the hosts of the hosts file, by way of paneWaiters.
+// The caller-event delivery wakes a pane on a remote host through the remote hosts of the hosts file, by way of paneWaiters.
 // It also sets the processes the grants broker follows for the grants of each of those hosts (see grantHosts), and the
 // hosts the broker samples their state through, which startBroker hands the broker.
 func (h *sessionHost) newWakes(
@@ -2244,7 +2241,7 @@ func (h *sessionHost) newWakes(
 	logger *slog.Logger,
 ) {
 	h.grantHosts = grantHosts(remotes)
-	h.remotes = remotes
+	h.fleetHosts = remotes
 	opts.paneAgents = paneWaiters(remotes)
 	h.newCallerEvents(st, opts, logger)
 }

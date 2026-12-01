@@ -1,51 +1,67 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/tailcfg"
+
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/fleetagent"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/gates"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
 // Synthetic names and addresses only. routingController is the controller's own host name, which --host names, and
-// routingEpic is the epic stored on host b, and
-// routingLocalEpic the epic stored on the controller.
+// routingNode is the controller's node on the tailnet, which each agent admits. Agents a and b hold no listener: each
+// dials the relay from its own loopback address, so the fake WhoIs names each by its address. routingEpic is the epic
+// stored on host b, and routingLocalEpic the epic stored on the controller.
 const (
-	routingController = "synthetic-controller-host"
-	routingEpic       = "synthetic-repo-0a1b2c3/epic-remote-routing"
-	routingLocalEpic  = "synthetic-repo-4d5e6f7/epic-local-routing"
-	routingHostA      = "a"
-	routingHostB      = "b"
-	routingAddrA      = "127.0.0.2"
-	// routingAgentPort is the port each agent is listed at in hosts.toml. Only the address is matched, since no agent listens.
-	routingAgentPort = "7443"
-	routingAddrB     = "127.0.0.3"
+	routingController   = "synthetic-controller-host"
+	routingNode         = "synthetic-controller"
+	routingEpic         = "synthetic-repo-0a1b2c3/epic-remote-routing"
+	routingLocalEpic    = "synthetic-repo-4d5e6f7/epic-local-routing"
+	routingHostA        = "a"
+	routingHostB        = "b"
+	routingAddrA        = "127.0.0.2"
+	routingAddrB        = "127.0.0.3"
+	routingControllerIP = "127.0.0.1"
 	// routingStepID is the id of the no-epic step the test starts on host b, in the form a step id takes.
 	routingStepID = "5e0bb2c4d7a1490f8e3c6d2a9b1f0e74"
 )
@@ -88,6 +104,28 @@ const routingStatusSchema = `{"type":"object","additionalProperties":false,"requ
 // routingConclusion is the conclusion the evidence judge checks. It holds JUDGEHOLDS, which the fake claude answers as
 // a judge that holds it.
 const routingConclusion = "JUDGEHOLDS"
+
+// routingWhoIs names each address by its IP. The controller, at routingControllerIP, is routingNode, and every address
+// names the node whose Addresses hold its IP, so the relay admits a connection from an agent's loopback address as the
+// host that address is listed as in hosts.toml. Every peer is signed in as relayOwnerLogin, the login the relay admits.
+type routingWhoIs struct{}
+
+// WhoIs implements node.WhoIs.
+func (routingWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("split %s: %w", addr, err)
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", host, err)
+	}
+	peer := &tailcfg.Node{Addresses: []netip.Prefix{netip.PrefixFrom(ip, ip.BitLen())}}
+	if host == routingControllerIP {
+		peer.ComputedName = routingNode
+	}
+	return &apitype.WhoIsResponse{Node: peer, UserProfile: &tailcfg.UserProfile{LoginName: relayOwnerLogin}}, nil
+}
 
 // routingEnv is what the controller and the agents share: the shell and the fake claude, the environment holders run
 // under, the directories the agents admit, and the fleet secret.
@@ -239,15 +277,298 @@ func worktreePath(args []string) string {
 	return ""
 }
 
-// startRoutingAgent runs an agent named name until the test ends, with its holders under a state directory of its own, and
-// takes its work and sends its reports through the controller's relay at relay, from the loopback address local. The agent
-// admits the controller's node, its config and claude directories, the managed agent directory, and everything under the
-// test's root, where the epics' repositories and the controller's state directory are. Its launches are logged to log, and
-// planned answers each planner it launches. It returns the clock its timers are held on, which the test fires.
+// relayAgentConfig is what a relayAgent runs with: its host's name, the controller's relay address, the IP its connections
+// to the relay dial from (empty for the default), the fleet secret, its holders, its state directory, its roots, the
+// config and Claude directories it admits, and the clock its Take and Report wait on.
+type relayAgentConfig struct {
+	name      string
+	relay     string
+	bind      string
+	secret    string
+	holders   holderhost.Host
+	stateDir  string
+	roots     []string
+	configDir string
+	claudeDir string
+	clock     holder.Clock
+}
+
+// relayAgent is an agent of a test's hosts file: a node.Agent that carries out the host-work Works its host is queued,
+// with fleetagent's Take and Report running through the controller's relay. It holds no listener, so the controller reaches
+// its host only through the relay, as a host's agent does in production.
+type relayAgent struct {
+	cfg    relayAgentConfig
+	cancel context.CancelFunc
+	done   chan struct{}
+	errs   chan error
+}
+
+// start runs the agent's Take and Report until stop. It fails the test when the agent cannot be made.
+func (a *relayAgent) start(t *testing.T) {
+	t.Helper()
+	agent, err := node.NewAgent(node.AgentConfig{
+		Controller: routingNode, WhoIs: routingWhoIs{}, Holders: a.cfg.holders, StateDir: a.cfg.stateDir,
+		Roots: a.cfg.roots, ConfigDir: a.cfg.configDir, ClaudeDir: a.cfg.claudeDir, ManagedDir: agents.ManagedDir,
+		Local: hostexec.NewLocal(), Secret: a.cfg.secret,
+	})
+	if err != nil {
+		t.Fatalf("new agent %s: %v", a.cfg.name, err)
+	}
+	roots := a.cfg.roots
+	cfg := fleetagent.Config{
+		Host:     a.cfg.name,
+		Fleet:    relayFleetClient(a.cfg.relay, a.cfg.secret, a.cfg.bind),
+		Panes:    idlePanes{},
+		Folders:  func() ([]string, []string) { return node.FoldersUnder(roots), roots },
+		StateDir: a.cfg.stateDir,
+		Clock:    a.cfg.clock,
+		Logger:   slog.New(slog.DiscardHandler),
+		HostWork: agent,
+		LinkDial: func(ctx context.Context, id string) (net.Conn, error) {
+			return dialRelayLink(ctx, a.cfg.relay, a.cfg.secret, a.cfg.bind, id)
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		errs <- fleetagent.Take(ctx, cfg)
+	}()
+	go func() {
+		defer wg.Done()
+		errs <- fleetagent.Report(ctx, cfg)
+	}()
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	a.cancel, a.done, a.errs = cancel, done, errs
+}
+
+// running reports whether the agent's Take and Report run.
+func (a *relayAgent) running() bool {
+	return a.cancel != nil
+}
+
+// stop ends the agent's Take and Report, and fails the test with each error they returned. It does nothing when the agent
+// does not run.
+func (a *relayAgent) stop(t *testing.T) {
+	t.Helper()
+	if !a.running() {
+		return
+	}
+	a.cancel()
+	<-a.done
+	for range 2 {
+		if err := <-a.errs; err != nil {
+			t.Errorf("agent %s: %v", a.cfg.name, err)
+		}
+	}
+	a.cancel, a.done, a.errs = nil, nil, nil
+}
+
+// relayFleetClient returns the client of the controller's Fleet service that an agent makes its calls through. Each call
+// goes to the relay at addr with the fleet secret in protocol.HeaderSecret, over a connection that dials from bind when bind
+// is set, so the relay admits the call as the host bind is listed as. Each call uses a connection of its own, so a relay
+// that restarts is dialed afresh.
+func relayFleetClient(addr, secret, bind string) fleetv1connect.FleetClient {
+	transport := &http.Transport{DialContext: relayDialer(bind).DialContext, DisableKeepAlives: true}
+	return fleetv1connect.NewFleetClient(
+		&http.Client{Transport: secretTransport{base: transport, secret: secret}}, "http://"+addr,
+	)
+}
+
+// relayDialer returns the dialer of an agent's connections to the relay, which dial from bind when bind is set.
+func relayDialer(bind string) *net.Dialer {
+	dialer := &net.Dialer{}
+	if bind != "" {
+		dialer.LocalAddr = &net.TCPAddr{IP: net.ParseIP(bind)}
+	}
+	return dialer
+}
+
+// secretTransport is the RoundTripper of an agent's calls to the relay. It sends each request with the fleet secret in
+// protocol.HeaderSecret, as a host's forwarder does.
+type secretTransport struct {
+	base   http.RoundTripper
+	secret string
+}
+
+// RoundTrip sends a copy of req with the fleet secret set.
+func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set(protocol.HeaderSecret, t.secret)
+	return t.base.RoundTrip(clone)
+}
+
+// dialRelayLink dials the holder link of the Work whose id is id through the relay at addr, as an agent's LinkDial does: it
+// sends the upgrade of protocol.LinkPath with the fleet secret, and returns the connection once the controller answers 101
+// Switching Protocols. Any other answer fails the dial, and so does a ctx that ends before the answer.
+func dialRelayLink(ctx context.Context, addr, secret, bind, id string) (net.Conn, error) {
+	conn, err := relayDialer(bind).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("dial the relay: %w", err)
+	}
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		"http://"+addr+protocol.LinkPath+url.PathEscape(id),
+		nil,
+	)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("holder link request: %w", err), conn.Close())
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", protocol.LinkUpgrade)
+	req.Header.Set(protocol.HeaderSecret, secret)
+	// The connection closes if ctx ends while the controller is answering, so the upgrade cannot wait on it forever.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	reader := bufio.NewReader(conn)
+	err = req.Write(conn)
+	var resp *http.Response
+	if err == nil {
+		resp, err = http.ReadResponse(reader, req)
+	}
+	if !stop() {
+		return nil, fmt.Errorf("holder link %s: %w", id, ctx.Err())
+	}
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("holder link %s: %w", id, err), conn.Close())
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		return nil, errors.Join(
+			fmt.Errorf("holder link %s answered %s, not 101 Switching Protocols", id, resp.Status),
+			resp.Body.Close(), conn.Close(),
+		)
+	}
+	// The reader that read the answer must hold no bytes of the link, since the link would lose them.
+	if buffered := reader.Buffered(); buffered > 0 {
+		return nil, errors.Join(
+			fmt.Errorf("holder link %s carried %d bytes before the host answered", id, buffered), conn.Close(),
+		)
+	}
+	return conn, nil
+}
+
+// idlePanes is the panes of an agent in these tests: a host with no tmux pane. Its listing is empty, its watch reports
+// nothing until its context ends, and it has no load to report.
+type idlePanes struct{}
+
+// Handler serves the Panes service with an empty listing.
+func (idlePanes) Handler() http.Handler {
+	mux := http.NewServeMux()
+	path, handler := orreryv1connect.NewPanesHandler(idlePanesService{})
+	mux.Handle(path, handler)
+	return mux
+}
+
+// Watch reports no pane, and returns once ctx ends.
+func (idlePanes) Watch(ctx context.Context, _ func(node.PaneEvent) error) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Load reports no load.
+func (idlePanes) Load(context.Context) (node.Load, error) {
+	return node.Load{}, nil
+}
+
+// DeclinePane declines nothing, since the host has no pane that asks a question.
+func (idlePanes) DeclinePane(context.Context, string, string) error {
+	return node.ErrQuestionNotOpen
+}
+
+// idlePanesService answers the Panes listing of idlePanes with no pane.
+type idlePanesService struct {
+	orreryv1connect.UnimplementedPanesHandler
+}
+
+// List returns no pane.
+func (idlePanesService) List(
+	context.Context, *connect.Request[orreryv1.PanesListRequest],
+) (*connect.Response[orreryv1.PanesListResponse], error) {
+	return connect.NewResponse(&orreryv1.PanesListResponse{}), nil
+}
+
+// idleClock is the clock of an agent in these tests whose timers never fire, so the agent sends no heartbeat of its own and
+// makes no reconnect. A test that needs a heartbeat reports it itself.
+type idleClock struct{}
+
+// After returns a channel that never receives.
+func (idleClock) After(time.Duration) <-chan time.Time {
+	return make(chan time.Time)
+}
+
+// newTestKeeper returns the controller's Keeper of the remote hosts names, over st, that a test's controller serves its Fleet
+// service and its remote hosts through. It is the fleetctl Keeper that attachHostKeeper makes, with its clock and timers
+// given, and it discards what it logs.
+func newTestKeeper(
+	st *store.Store, names []string, now func() time.Time, after func(time.Duration) <-chan time.Time,
+) *fleetctl.Keeper {
+	return fleetctl.New(fleetctl.Config{
+		Store: st, Hosts: names, Now: now, After: after, Logger: slog.New(slog.DiscardHandler),
+	})
+}
+
+// reportHeartbeat stores an empty heartbeat from host through keeper, so the controller hears host at the keeper's time.
+func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
+	t.Helper()
+	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: &fleetv1.Heartbeat{}}}
+	if err := keeper.Report(t.Context(), host, req); err != nil {
+		t.Fatalf("report the heartbeat of %s: %v", host, err)
+	}
+}
+
+// awaitTakeOpen waits until the open Take of host takes the keeper's calls: until a call to host is no longer refused as
+// unavailable. A call refused that way queues nothing, so the probe leaves no item behind. The agent's Take opens on its own
+// goroutine, so the wait polls, and fire, when it is not nil, fires the waits the agent armed meanwhile, such as the
+// reconnect after a relay restart.
+func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, fire func()) {
+	t.Helper()
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
+	for {
+		_, err := keeper.CallHost(t.Context(), host, probe)
+		switch {
+		case err == nil:
+			return
+		case !errors.Is(err, holderhost.ErrUnreachable):
+			t.Fatalf("probe host %s: %v", host, err)
+		case t.Context().Err() != nil:
+			t.Fatalf("host %s never took the controller's calls: %v", host, t.Context().Err())
+		}
+		if fire != nil {
+			fire()
+		}
+		runtime.Gosched()
+	}
+}
+
+// reserveAddr returns a loopback address that no listener holds when it is returned. A fixture's relay listens on it, so
+// its address stays the same across a restart of the controller.
+func reserveAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve a relay address: %v", err)
+	}
+	addr := ln.Addr().String()
+	if err = ln.Close(); err != nil {
+		t.Fatalf("release the relay address %s: %v", addr, err)
+	}
+	return addr
+}
+
+// startRoutingAgent starts the agent named name, whose connections to the relay at relay dial from bind. The agent admits
+// the controller's node, its config and claude directories, the managed agent directory, and everything under the test's
+// root, where the epics' repositories and the controller's state directory are. Its launches are logged to log, and planned
+// answers each planner it launches. The agent runs until its fixture stops it.
 func startRoutingAgent(
-	t *testing.T, env routingEnv, name, local, relay string, log *routingLog,
+	t *testing.T, env routingEnv, name, bind, relay string, log *routingLog,
 	planned func(ctx context.Context) error,
-) *inboxClock {
+) *relayAgent {
 	t.Helper()
 	stateDir := filepath.Join(env.root, "agent-"+name)
 	if err := os.Mkdir(stateDir, 0o700); err != nil {
@@ -256,23 +577,22 @@ func startRoutingAgent(
 	holders := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell: env.shell, Claude: env.claude, Environ: env.environ, StateDir: stateDir, CronHook: true,
 	})
-	clock := newInboxClock()
-	stop := startInboxAgent(t, name, local, relay, node.AgentConfig{
-		Holders:  routingHolders{Local: holders, host: name, log: log, planned: planned},
-		StateDir: stateDir,
-		Roots:    []string{env.root}, ConfigDir: env.config, ClaudeDir: env.claudeDir, ManagedDir: agents.ManagedDir,
-		Local: hostexec.NewLocal(),
-	}, clock)
-	t.Cleanup(func() {
-		if err := stop(); err != nil {
-			t.Errorf("agent %s: %v", name, err)
-		}
-	})
-	return clock
+	agent := &relayAgent{cfg: relayAgentConfig{
+		name: name, relay: relay, bind: bind, secret: env.secret,
+		holders:   routingHolders{Local: holders, host: name, log: log, planned: planned},
+		stateDir:  stateDir,
+		roots:     []string{env.root},
+		configDir: env.config,
+		claudeDir: env.claudeDir,
+		clock:     idleClock{},
+	}}
+	agent.start(t)
+	return agent
 }
 
-// routingFixture is the controller and its two agents, all in this process, with no agent listening. recorders holds the
-// recorder of each host the controller reaches, by the host's name, so each host's calls are seen.
+// routingFixture is the controller and its two agents, all in this process. The agents reach the controller through its
+// relay, and their connections dial from their loopback addresses, so the relay admits each as its host. recorders holds
+// the recorder of each host the controller reaches, by the host's name, so each host's calls are seen.
 type routingFixture struct {
 	env       routingEnv
 	stateDir  string
@@ -286,13 +606,17 @@ type routingFixture struct {
 	recorders map[string]*hostexectest.Recorder
 	// routed holds the host that startSessions puts in its hostexec.Map under each name, before the recorder wraps it.
 	routed map[string]hostexec.Host
-	// keeper is the controller's Keeper of its two hosts, which startSessions routes their work through, and clocks holds
-	// the clock of each agent, by name, which awaitTake fires.
-	keeper *fleetctl.Keeper
-	clocks map[string]*inboxClock
 	log    *routingLog
 	// ended closes when the store ends the epic on host b, which is when that epic is released.
 	ended chan struct{}
+	// cancel ends the controller's context, which serve's signal context ends before sessions.stop() runs.
+	cancel context.CancelFunc
+	agents []*relayAgent
+}
+
+// routingNow is the clock of the controller's Keeper in these tests. It does not move, so no host goes silent in them.
+func routingNow() time.Time {
+	return time.Unix(1_800_000_000, 0)
 }
 
 // routingCarriedReads returns the path of each ReadFile among calls of a file under the evidence blobs of stateDir, the
@@ -317,10 +641,11 @@ func routingControllerWork(calls []hostexectest.Call, stateDir string) []hostexe
 	})
 }
 
-// newRoutingFixture starts the controller over a store of its own, with its relay listening on a loopback address. Agents a
-// and b are listed in the hosts file, and each runs from its own loopback address, through the relay, once the controller
-// has started. The epic on host b is seeded before the controller starts. The epic on the controller is seeded by its own
-// subtest, after the checks of b's work, so the controller's Local has no work of its own while b's runs.
+// newRoutingFixture starts the controller over a store of its own, and then agents a and b, which reach it through its relay.
+// Each agent is listed in the hosts file, which names the address each agent's connections dial from, and the controller's
+// Keeper holds each host's heartbeat from before it starts, so each host reads reachable. The epic on b is seeded before the
+// controller starts. The epic on the controller is seeded by its own subtest, after the checks of b's work, so the
+// controller's Local has no work of its own while b's runs.
 func newRoutingFixture(t *testing.T) *routingFixture {
 	t.Helper()
 	root, err := shortStateRoot()
@@ -352,17 +677,17 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	env.environ = os.Environ()
 	getenv := func(key string) string { return stateEnv[key] }
 
-	relay := relayFreeAddr(t)
+	relay := reserveAddr(t)
 	f := &routingFixture{
 		env: env, recorders: map[string]*hostexectest.Recorder{}, routed: map[string]hostexec.Host{},
-		log: newRoutingLog(), ended: make(chan struct{}), clocks: map[string]*inboxClock{},
+		log: newRoutingLog(), ended: make(chan struct{}),
 	}
-
+	// Each host's address is the one its connections dial from: the relay admits a connection by the address its IP names.
 	writeRoutingFile(t, filepath.Join(env.config, "orrery", "hosts.toml"), fmt.Sprintf(
 		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n\n[[hosts]]\nname = %q\naddress = %q\n",
 		routingController,
-		routingHostA, net.JoinHostPort(routingAddrA, routingAgentPort),
-		routingHostB, net.JoinHostPort(routingAddrB, routingAgentPort),
+		routingHostA, net.JoinHostPort(routingAddrA, "1"),
+		routingHostB, net.JoinHostPort(routingAddrB, "1"),
 	))
 	writeRoutingFile(t, filepath.Join(env.config, "orrery", "roles.toml"), fmt.Sprintf(
 		"planner = %q\nimplementer = %q\nreviewer = %q\njudge = %q\nrelease = %q\nwarden = %q\nevidence = %q\n",
@@ -388,50 +713,54 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	}
 	f.stateDir = stateDir
 
+	// The controller's Keeper hears each host from before it starts, at a time that does not move, so each host stays
+	// reachable for the whole test.
+	keeper := newTestKeeper(f.store, []string{routingHostA, routingHostB}, routingNow, idleClock{}.After)
+	reportHeartbeat(t, keeper, routingHostA)
+	reportHeartbeat(t, keeper, routingHostB)
+
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	opts, err := parseFlags([]string{
 		"--sessions", "--session-shell", env.shell, "--claude", env.claude,
 		"--socket", filepath.Join(root, "orreryd.sock"), "--host", routingController, "--fleet-secret", secretFile,
+		"--relay-listen", relay,
 	}, getenv)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	opts.orrery = routingController
+	opts.relayWhoIs = routingWhoIs{}
+	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper}
 	opts.hostWrap = func(name string, host hostexec.Host) hostexec.Host {
 		f.routed[name] = host
 		rec := hostexectest.NewRecorder(host)
 		f.recorders[name] = rec
 		return routingGit{Recorder: rec, host: name, log: f.log}
 	}
-	f.keeper = newRoutingKeeper(t, f.store)
-	opts.hostKeeper = f.keeper
-	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: f.keeper, Work: f.keeper}
-	opts.relayListen = relay
-	opts.relayWhoIs = inboxWhoIs{}
-	opts.nodeClock = newInboxClock()
-	// The controller runs under a context of its own, which the cleanup cancels before the controller stops, as serve's signal
-	// context has ended before the sessions stop.
-	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	ctx, cancel := context.WithCancel(context.Background())
+	f.cancel = cancel
 	host, err := startSessions(ctx, opts, routingController, f.store, &recordingRouter{}, nil, logger, getenv)
 	if err != nil {
 		cancel()
 		t.Fatalf("startSessions: %v", err)
 	}
 	f.host = host
+
+	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
+	f.agents = []*relayAgent{
+		startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log, nil),
+		startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log, planned),
+	}
 	t.Cleanup(func() {
-		cancel()
+		f.cancel()
 		if err := host.stop(); err != nil {
 			t.Errorf("stop sessions: %v", err)
 		}
+		for _, agent := range f.agents {
+			agent.stop(t)
+		}
 	})
-	// The agents start once the relay listens, and each Take is open before the controller's work reaches its host.
-	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
-	f.clocks[routingHostA] = startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log, nil)
-	f.clocks[routingHostB] = startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log, planned)
-	for _, name := range []string{routingHostA, routingHostB} {
-		awaitTake(t, f.keeper, f.clocks[name], name)
-	}
-	// startSessions wraps the controller's Local and host b's RemoteHost by name, so each one's calls are recorded.
+	// startSessions wraps the controller's Local and host b's remote host by name, so each one's calls are recorded.
 	for _, name := range []string{routingController, routingHostB} {
 		if f.recorders[name] == nil {
 			t.Fatalf("startSessions reaches host %s through no recorder", name)
@@ -452,26 +781,6 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		endSignal()
 	}
 	return f
-}
-
-// routingTime is the time the controller's Keeper reads as now in these tests. It is fixed, so each host reads reachable
-// from the heartbeat stored before the controller starts, and no timer of the test fires.
-func routingTime() time.Time {
-	return time.Unix(plannerWiringStamp, 0)
-}
-
-// newRoutingKeeper returns the controller's Keeper of hosts a and b over st. Each host's heartbeat is stored before the
-// controller starts, so each reads reachable at routingTime.
-func newRoutingKeeper(t *testing.T, st *store.Store) *fleetctl.Keeper {
-	t.Helper()
-	keeper := newInboxKeeper(st, []string{routingHostA, routingHostB}, routingTime)
-	for _, host := range []string{routingHostA, routingHostB} {
-		req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: &fleetv1.Heartbeat{}}}
-		if err := keeper.Report(t.Context(), host, req); err != nil {
-			t.Fatalf("store the heartbeat of %s: %v", host, err)
-		}
-	}
-	return keeper
 }
 
 // mustStorePath returns the store's path under getenv, failing the test when it has none.
@@ -913,9 +1222,9 @@ func TestRemoteRouting(t *testing.T) {
 	f := newRoutingFixture(t)
 	t.Run("epic on b runs its work through b", func(t *testing.T) {
 		f.awaitRelease(t)
-		// The work of the epic reaches b through the host that startSessions maps b's name to, which is b's agent.
+		// The work of the epic reaches b through the host that startSessions maps b's name to, which is b's remote host.
 		if _, ok := f.routed[routingHostB].(*fleethost.Exec); !ok {
-			t.Errorf("startSessions maps host b to %T, want its host's *fleethost.Exec", f.routed[routingHostB])
+			t.Errorf("startSessions maps host b to %T, want its remote host's *fleethost.Exec", f.routed[routingHostB])
 		}
 		bCalls := f.recorders[routingHostB].Calls()
 		if !routingGitCall(bCalls, f.repo, "rev-parse") {

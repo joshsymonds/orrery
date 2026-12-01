@@ -260,10 +260,12 @@ func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, 
 	}
 	process, err := host.attachGate(ctx, host.newGateLink(dir, cfg.Scope))
 	if err != nil {
-		// The gate runs with no controller now, so it is cleared, as node.Client's launch clears it when the attach fails.
+		// The failed attach stops the gate's holder, and dir stays. A child that ended before the attach has its exit record in
+		// dir, and the engine reads the gate's outcome from that record when its launch fails, so clearing dir would turn a gate
+		// that ran into a launch that never did. The engine clears dir itself when the record shows no outcome.
 		cleanCtx, cancel := host.bound(context.WithoutCancel(ctx))
 		defer cancel()
-		return nil, errors.Join(host.opErr("launch "+cfg.Session, err), host.clearGate(cleanCtx, dir))
+		return nil, errors.Join(host.opErr("launch "+cfg.Session, err), host.stopGate(cleanCtx, dir))
 	}
 	return process, nil
 }
