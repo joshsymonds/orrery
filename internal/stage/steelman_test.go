@@ -399,9 +399,10 @@ func TestStageSteelmanFreshWithDeltaRunsDiscovery(t *testing.T) {
 	if reply.GetStep().GetKind() != store.StepDiscovery || reply.GetStep().GetDelta() != "" {
 		t.Fatalf("step = %v, want a discovery step, since fresh runs discovery", reply.GetStep())
 	}
-	if len(fx.starter.starts) != 1 || !strings.HasPrefix(fx.starter.starts[0].Prompt, steelmanContract+discoveryOpening) ||
-		strings.Contains(fx.starter.starts[0].Prompt, "## The delta") {
-		t.Fatalf("starts = %+v, want one discovery start whose prompt holds no delta", fx.starter.starts)
+	starts := fx.starter.starts
+	if len(starts) != 1 || !strings.HasPrefix(starts[0].Prompt, steelmanContract+discoveryOpening) ||
+		strings.Contains(starts[0].Prompt, "## The delta") {
+		t.Fatalf("starts = %+v, want one discovery start whose prompt holds no delta", starts)
 	}
 }
 

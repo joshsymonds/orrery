@@ -108,8 +108,9 @@ func TestSteelmanNoBudgetPasses(t *testing.T) {
 		if fresh.GetStep().GetKind() != store.StepDiscovery {
 			t.Fatalf("step = %v, want a discovery step", fresh.GetStep())
 		}
-		if len(fx.starter.starts) != 1 || !strings.HasPrefix(fx.starter.starts[0].Prompt, steelmanContract+discoveryOpening) {
-			t.Fatalf("starts = %+v, want one discovery start", fx.starter.starts)
+		starts := fx.starter.starts
+		if len(starts) != 1 || !strings.HasPrefix(starts[0].Prompt, steelmanContract+discoveryOpening) {
+			t.Fatalf("starts = %+v, want one discovery start", starts)
 		}
 		returnSteelmanStep(t, fx, fresh.GetStep().GetStep(),
 			passDiscoveryReturn(t, ledgerFinding("S1", "R1"), ledgerFinding("S5", "R3")))
@@ -164,7 +165,10 @@ func TestSteelmanNoBudgetPasses(t *testing.T) {
 
 		// Each earlier item keeps every field it had, except that the later closure freezes the concern C1.
 		unfrozen := func(item *v1.StageLedgerItem) *v1.StageLedgerItem {
-			copied := proto.Clone(item).(*v1.StageLedgerItem)
+			copied, ok := proto.Clone(item).(*v1.StageLedgerItem)
+			if !ok {
+				t.Fatalf("clone of ledger item %v is not a ledger item", item)
+			}
 			copied.Frozen = false
 			return copied
 		}
