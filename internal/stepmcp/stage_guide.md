@@ -22,7 +22,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 - design_answer answers a question. Its maker says where the answer came from, and the maker carries the evidence its kind needs:
   - owner_serve: the owner answered through serve. The caller resolves to no session, and the answer is all it needs.
   - owner_conversation: the owner answered in the conversation. The caller resolves to a session, and the maker quotes the owner's words.
-  - conversation: the conversation decides for the owner. The caller resolves to a session, and the maker gives its reason and the delegation it rests on.
+  - conversation: the conversation decides for the owner. The caller resolves to a session, and the maker gives its reason and the delegation it rests on when there is one.
 - accept: true answers with the question's recommendation and takes no answer text. Otherwise the answer's words are required. A question already answered is refused.
 - The owner may say something in an open question's thread that is not an answer. The thread line reaches the conversation, and the question stays open.
 - design_reply replies in that thread, with words, as the conversation. The reply does not settle the question, and a settled question is refused.
@@ -39,7 +39,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 
 - design_approach stores an approach the design weighs: its name, its shape, its cost, what it wins and what it loses, what would make you reconsider it, the research steps it rests on, and whether you recommend it, with your reason. It returns the approach with its seq.
 - design_choose stores the approach the owner chose, by that seq, with the owner's words and a maker, as design_answer's makers are.
-- design_delegate stores the owner's delegation of kinds of decision on the design to the conversation, with the owner's message whole. A later decision with maker conversation gives the delegation it rests on.
+- design_delegate stores the owner's delegation of kinds of decision on the design to the conversation, with the owner's message whole. A later decision with maker conversation gives the delegation it rests on when there is one.
 
 ## Rows
 
