@@ -165,8 +165,8 @@ func (r *Runner) redEvidence(ctx context.Context, task store.EpicTask) (store.Ev
 // review gate at the task's gate position, run read-only at the revision the task's build reached. A model reviewer
 // carries its inline agent, and an agent reviewer's prompt heads the review prompt. The prompt of a reviewer that sets
 // gate_output carries the output of the gate the implementer's commit passed (passedGate) and the epic's base run
-// (readBaseRuns). The floor reviewer's prompt carries the facts guard.Check gives the commit between the task's base and
-// revision, read now; a check that errs fails the start, as a git error does at any other start.
+// (readBaseRuns). The floor reviewer's prompt carries the facts guard.Check gives the commit between the task's base
+// and revision, read now; a check that errs fails the start, as a git error does at any other start.
 func (r *Runner) reviewStart(
 	ctx context.Context, epic store.EpicRow, task store.EpicTask, id string,
 ) (enginehost.StepStart, error) {
