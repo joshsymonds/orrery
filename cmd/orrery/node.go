@@ -353,19 +353,15 @@ func dialLink(ctx context.Context, sessions, id string) (net.Conn, error) {
 			resp.Body.Close(), conn.Close(),
 		)
 	}
-	return linkConn{Conn: conn, reader: reader}, nil
-}
-
-// linkConn is a holder link once its upgrade is answered. Its reads first return the bytes that the reader of the answer
-// buffered, and then the connection's own.
-type linkConn struct {
-	net.Conn
-	reader *bufio.Reader
-}
-
-// Read reads from the answer's reader, which holds the link's bytes from the start.
-func (c linkConn) Read(p []byte) (int, error) {
-	return c.reader.Read(p)
+	// The controller speaks the holder wire only once the host has answered, so the reader that read the answer holds
+	// no bytes of the link. A byte the reader holds would be lost to the link, so the dial fails on one.
+	if buffered := reader.Buffered(); buffered > 0 {
+		return nil, errors.Join(
+			fmt.Errorf("node: holder link %s carried %d bytes before the host answered", id, buffered),
+			conn.Close(),
+		)
+	}
+	return conn, nil
 }
 
 // close closes each local socket that is bound, and returns the errors of those that fail to close.

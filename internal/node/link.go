@@ -78,13 +78,13 @@ func (a *Agent) linkSplice(
 // as gone does, and closes the link after the last byte. The holder's exit record is read before the link is dialed, and
 // the ok Result carries it.
 func (a *Agent) linkGone(
-	ctx context.Context, id string, g *fleetv1.Gone, dial func(context.Context) (net.Conn, error),
+	ctx context.Context, id string, spec *fleetv1.Gone, dial func(context.Context) (net.Conn, error),
 ) *fleetv1.Result {
-	session := g.GetSession()
+	session := spec.GetSession()
 	if _, err := a.holderOf(session); err != nil {
 		return linkFailure(id, err)
 	}
-	gone, err := a.cfg.Holders.OpenGone(ctx, session, g.GetOffset())
+	gone, err := a.cfg.Holders.OpenGone(ctx, session, spec.GetOffset())
 	if err != nil {
 		return linkFailure(id, err)
 	}
