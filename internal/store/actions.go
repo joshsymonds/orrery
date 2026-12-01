@@ -261,7 +261,8 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 	if err != nil {
 		return nil, err
 	}
-	if err := endAnsweredPark(ctx, queries, action, head); err != nil {
+	err = endAnsweredPark(ctx, queries, action, head)
+	if err != nil {
 		return nil, err
 	}
 	text := fmt.Sprintf("planner %s: %s", actionSummary(action), action.Reason)
