@@ -22,18 +22,43 @@ import (
 
 // newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, and each
 // host's pane transitions through hub.observeRemote, which routes them as that host's pane notices. The Keeper stamps
-// each heard time with now, the controller's clock, and logs to logger.
+// each heard time with now, the controller's clock, and logs to logger. It answers each remote host that the hosts file
+// that getenv locates lists, heard or not. A hosts file that does not load is an error.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
-) *fleetctl.Keeper {
+	getenv func(string) string,
+) (*fleetctl.Keeper, error) {
+	file, err := loadHostsFile(getenv)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(file.Hosts))
+	for _, host := range file.Hosts {
+		names = append(names, host.Name)
+	}
 	return fleetctl.New(fleetctl.Config{
 		Store: st,
+		Hosts: names,
 		Now:   now,
 		Transitions: func(host string, event node.PaneEvent) {
 			hub.observeRemote(ctx, host, event)
 		},
 		Logger: logger,
-	})
+	}), nil
+}
+
+// attachHostKeeper sets the Keeper of opts.fleet to the keeper of the hosts file that getenv locates, which records the
+// reports of the hosts in st. A hosts file that does not load is an error, and then no Keeper is set, so the Fleet
+// service refuses its RPCs as unavailable.
+func attachHostKeeper(
+	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
+) error {
+	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv)
+	if err != nil {
+		return err
+	}
+	opts.fleet.Keeper = keeper
+	return nil
 }
 
 // fleetSecretOf returns the fleet secret that the file at path holds, which each client of a hosts file's agent sends.

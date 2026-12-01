@@ -46,7 +46,11 @@ func TestHostReportsTransitionReachesHub(t *testing.T) {
 	notices := notice.New(noticeHostController, sender, sinks.Now, slog.New(slog.DiscardHandler))
 	hub := newNoticeHostRelay(t, sinks, notices)
 	st := openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db"))
-	keeper := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler))
+	noHosts := func(string) string { return "" }
+	keeper, err := newHostKeeper(ctx, st, hub, sinks.Now, slog.New(slog.DiscardHandler), noHosts)
+	if err != nil {
+		t.Fatalf("newHostKeeper: %v", err)
+	}
 
 	if err := keeper.Report(ctx, noticeHostA, waitingPaneReport(noticeHostA)); err != nil {
 		t.Fatalf("Report of %s: %v", noticeHostA, err)

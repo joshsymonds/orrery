@@ -801,7 +801,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// The Fleet service is served only once the sessions start, below, so the Keeper set here is in place before any
 	// report reads it. Without a store there is no Keeper, and reports are refused as unavailable.
 	if st != nil {
-		opts.fleet.Keeper = newHostKeeper(ctx, st, hub, time.Now, logger)
+		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
 	}
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
