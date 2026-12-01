@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -35,16 +34,6 @@ func proposeHostLoad() node.Load {
 	return node.Load{LoadPercent: 150.5, MemoryPercent: 40.75}
 }
 
-// instantClock is a clock whose every timer has already fired, so a client on it gives up each wait at once.
-type instantClock struct{}
-
-// After returns a channel that already holds a time.
-func (instantClock) After(time.Duration) <-chan time.Time {
-	fired := make(chan time.Time, 1)
-	fired <- time.Time{}
-	return fired
-}
-
 // installProposeClaude writes a fake claude that copies its stdin to the file stdin beside it and then prints reply. It
 // returns the path of the binary and the path of the stdin file.
 func installProposeClaude(t *testing.T, reply string) (string, string) {
@@ -62,20 +51,6 @@ cat "$D/reply"
 	}
 	writePickerFile(t, filepath.Join(dir, "reply"), reply)
 	return bin, filepath.Join(dir, "stdin")
-}
-
-// reportedClient returns the client of the host named name, whose address refuses connections. A proposal reads each
-// host's stored report and never asks the host, so the client is never called. Its clock has fired already, so a call
-// that did reach it would give up at once.
-func reportedClient(t *testing.T, name string) *node.Client {
-	t.Helper()
-	return node.NewClient(node.ClientConfig{
-		Name:    name,
-		Address: refusedAddress(t),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   instantClock{},
-		Secret:  routingSecret,
-	})
 }
 
 // startProposeServer returns the guarded handler of a Propose test, and the path the fake claude writes its stdin to.
@@ -102,12 +77,9 @@ func startProposeServer(t *testing.T, root string, bFolders []string, reply stri
 		Picker:    func() (open.Config, error) { return cfg, nil },
 		HostName:  routingController,
 		LocalLoad: func() (node.Load, error) { return proposeControllerLoad(), nil },
-		Hosts: []*node.Client{
-			reportedClient(t, routingHost),
-			reportedClient(t, proposeUnreachable),
-		},
-		Sessions: store.NewReader(path),
-		Now:      reportNow,
+		Hosts:     []string{routingHost, proposeUnreachable},
+		Sessions:  store.NewReader(path),
+		Now:       reportNow,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

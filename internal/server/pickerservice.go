@@ -37,13 +37,13 @@ type pickerServer struct {
 	reader    *store.Reader
 	now       func() time.Time
 	name      string
-	hosts     []*node.Client
+	hosts     []string
 	localLoad func() (node.Load, error)
 }
 
 // newPickerHandler returns the path and handler that serve Picker over the configuration, token store, tmux client,
 // store reader and clock it is given. The controller is named name and its load is read through localLoad
-// (hostload.Local when nil), and hosts are the agents of the other hosts a proposal may place a session on, whose
+// (hostload.Local when nil), and hosts are the orrery names of the other hosts a proposal may place a session on, whose
 // reports reader holds.
 func newPickerHandler(
 	picker func() (open.Config, error),
@@ -52,7 +52,7 @@ func newPickerHandler(
 	reader *store.Reader,
 	now func() time.Time,
 	name string,
-	hosts []*node.Client,
+	hosts []string,
 	localLoad func() (node.Load, error),
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
@@ -164,13 +164,13 @@ func (s pickerServer) choices(ctx context.Context, cfg open.Config) ([]open.Host
 	choices := []open.HostChoice{{
 		Name: s.name, LoadPercent: load.LoadPercent, MemoryPercent: load.MemoryPercent, Folders: folders,
 	}}
-	for _, client := range s.hosts {
-		report, ok := reports[client.Name()]
+	for _, host := range s.hosts {
+		report, ok := reports[host]
 		if !ok || !fleetctl.Online(report.heard, now) {
 			continue
 		}
 		choices = append(choices, open.HostChoice{
-			Name:          client.Name(),
+			Name:          host,
 			LoadPercent:   report.heartbeat.GetLoadPercent(),
 			MemoryPercent: report.heartbeat.GetMemoryPercent(),
 			Folders:       report.heartbeat.GetFolders(),

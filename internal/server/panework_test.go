@@ -13,7 +13,6 @@ import (
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -223,7 +222,7 @@ func pairedPaneWork(t *testing.T) (orreryv1connect.PanesClient, *paneWorkRig, pa
 	rig := newPaneWorkRig(t)
 	rig.startHost(t, b)
 	rig.awaitHost(t)
-	panes := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet})
+	panes := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 	return panes, rig, local, remote
 }
 

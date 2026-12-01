@@ -1,8 +1,6 @@
 package server_test
 
 import (
-	"context"
-	"net"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -19,7 +17,6 @@ import (
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -28,39 +25,16 @@ import (
 // readsBFolder is the folder host b reports under its root, which a proposal may name.
 const readsBFolder = "/b/project"
 
-// fakeAgent is the agent of each host the ReadsFromReports tests name. It is a loopback address that accepts each
-// connection and never answers one, so a call that reached a host would wait on it. Each dial that a client of the fake
-// makes counts as one call of the agent.
+// fakeAgent is the agent of each host the ReadsFromReports tests name. A controller holds no address of it, so no call
+// of a controller dials it. Each dial of the fake agent would count as one call of the agent.
 type fakeAgent struct {
-	addr   string
 	calls  atomic.Int64
 	called chan struct{}
 }
 
-// newFakeAgent returns a fake agent that hangs until the test ends.
-func newFakeAgent(t *testing.T) *fakeAgent {
-	t.Helper()
-	return &fakeAgent{addr: startHungAddress(t), called: make(chan struct{}, 1)}
-}
-
-// client returns the client of the host named name, which reaches the fake agent. Its clock never fires, so a call that
-// dialed the agent would wait on it.
-func (f *fakeAgent) client(name string) *node.Client {
-	var dialer net.Dialer
-	return node.NewClient(node.ClientConfig{
-		Name:    name,
-		Address: f.addr,
-		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			f.calls.Add(1)
-			select {
-			case f.called <- struct{}{}:
-			default:
-			}
-			return dialer.DialContext(ctx, network, address)
-		},
-		Clock:  quietClock{},
-		Secret: routingSecret,
-	})
+// newFakeAgent returns a fake agent that no call reaches.
+func newFakeAgent() *fakeAgent {
+	return &fakeAgent{called: make(chan struct{}, 1)}
 }
 
 // requireNoCalls requires that the fake agent was dialed no time.
@@ -169,12 +143,10 @@ func requirePanes(t *testing.T, want, got []*orreryv1.Pane) {
 	}
 }
 
-// readsHandler serves a controller whose hosts.toml hosts are b and c, both reached through fake. Its store holds only
-// host b's report, heard at reportUnix, and its clock is now. Its Picker is picker, or nil for no Picker. The
-// controller is routingController, with the local load of statusLocal.
-func readsHandler(
-	t *testing.T, fake *fakeAgent, now func() time.Time, picker func() (open.Config, error),
-) http.Handler {
+// readsHandler serves a controller whose hosts.toml hosts are b and c. Its store holds only host b's report, heard at
+// reportUnix, and its clock is now. Its Picker is picker, or nil for no Picker. The controller is routingController,
+// with the local load of statusLocal.
+func readsHandler(t *testing.T, now func() time.Time, picker func() (open.Config, error)) http.Handler {
 	t.Helper()
 	path := seedReports(t, storedReport{
 		host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: reportedHeartbeat(),
@@ -186,7 +158,7 @@ func readsHandler(
 		Push:       newPushStore(t),
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
 		LocalLoad:  statusLocal(),
-		Hosts:      []*node.Client{fake.client(routingHost), fake.client(statusHostC)},
+		Hosts:      []string{routingHost, statusHostC},
 		Sessions:   store.NewReader(path),
 		Picker:     picker,
 		Now:        now,
@@ -248,8 +220,8 @@ func awaitPropose(
 // and none of c's. No host is dialed.
 func TestReadsFromReportsPanesList(t *testing.T) {
 	t.Parallel()
-	fake := newFakeAgent(t)
-	panes := panesClient(t, readsHandler(t, fake, reportNow, nil))
+	fake := newFakeAgent()
+	panes := panesClient(t, readsHandler(t, reportNow, nil))
 
 	requirePanes(t, wantPanesOfB(false), awaitList(t, fake, panes))
 	requireNoCalls(t, fake)
@@ -260,8 +232,8 @@ func TestReadsFromReportsPanesList(t *testing.T) {
 // reported. c reads unreachable with heard 0 and both percents 0. No host is dialed.
 func TestReadsFromReportsHostStatus(t *testing.T) {
 	t.Parallel()
-	fake := newFakeAgent(t)
-	host := hostClient(t, readsHandler(t, fake, reportNow, nil))
+	fake := newFakeAgent()
+	host := hostClient(t, readsHandler(t, reportNow, nil))
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
@@ -276,14 +248,14 @@ func TestReadsFromReportsHostStatus(t *testing.T) {
 // reply that names c's folder, which c never reported, gets no proposal, and b's and the controller's folders do.
 func TestReadsFromReportsPickerPropose(t *testing.T) {
 	t.Parallel()
-	fake := newFakeAgent(t)
+	fake := newFakeAgent()
 	root := t.TempDir()
 	controllerDir := filepath.Join(root, "dir-a1")
 	mkdirAt(t, controllerDir)
 	claude, stdin := installProposeClaude(t, strings.Join([]string{
 		"c /c/project", "b " + readsBFolder, "a " + controllerDir,
 	}, "\n")+"\n")
-	picker := pickerClient(t, readsHandler(t, fake, reportNow, readsPicker(t, root, claude)))
+	picker := pickerClient(t, readsHandler(t, reportNow, readsPicker(t, root, claude)))
 
 	requireProposals(t, []*orreryv1.StartProposal{
 		{Host: routingHost, Dir: readsBFolder},
@@ -308,13 +280,13 @@ func TestReadsFromReportsPickerPropose(t *testing.T) {
 // these times.
 func TestReadsFromReportsOfflineAfterSixtySeconds(t *testing.T) {
 	t.Parallel()
-	fake := newFakeAgent(t)
+	fake := newFakeAgent()
 	root := t.TempDir()
 	controllerDir := filepath.Join(root, "dir-a1")
 	mkdirAt(t, controllerDir)
 	claude, _ := installProposeClaude(t, "b "+readsBFolder+"\na "+controllerDir+"\n")
 	clock := &reportClock{now: time.Unix(reportUnix, 0)}
-	handler := readsHandler(t, fake, clock.Now, readsPicker(t, root, claude))
+	handler := readsHandler(t, clock.Now, readsPicker(t, root, claude))
 	panes := panesClient(t, handler)
 	host := hostClient(t, handler)
 	picker := pickerClient(t, handler)

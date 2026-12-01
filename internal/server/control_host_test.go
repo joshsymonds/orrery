@@ -17,12 +17,8 @@ import (
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
 )
-
-// routingSecret is the fleet secret that the routing tests' agents admit, and that their clients send.
-const routingSecret = "fleet-secret-for-server-tests"
 
 // startRootedHost runs the host loop of routingHost for rig until the test ends. It is rig.startHost, except that the
 // host's folder checks admit a folder under roots, which each check_folder Work of a start resolves against.
@@ -54,8 +50,8 @@ func startRootedHost(t *testing.T, rig *paneWorkRig, roots ...string) {
 }
 
 // rigStartHandler returns the guarded handler of a Start test over the controller routingController. Its Fleet is the
-// Hosts client of rig, and its hosts.toml host is the agent of routingHost that rig holds, so a start on that host is
-// one call of the host's inbox and dials no agent. Its home is home and its engine is engine.
+// Hosts client of rig, and its hosts.toml host is routingHost, so a start on that host is one call of the host's inbox.
+// Its home is home and its engine is engine.
 func rigStartHandler(
 	t *testing.T,
 	home string,
@@ -70,7 +66,7 @@ func rigStartHandler(
 		Engine:   engine,
 		Home:     home,
 		HostName: routingController,
-		Hosts:    []*node.Client{rig.agent},
+		Hosts:    []string{routingHost},
 		Fleet:    rig.fleet,
 	})
 	if err != nil {

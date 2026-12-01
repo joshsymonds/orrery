@@ -6,7 +6,6 @@ import (
 	"connectrpc.com/connect"
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 )
@@ -29,7 +28,7 @@ func TestNoticeHostRemoteReads(t *testing.T) {
 	rig.startHost(t, b)
 	rig.awaitHost(t)
 	client := routingClient(t, a, server.Config{
-		Hosts:      []*node.Client{rig.agent},
+		Hosts:      []string{routingHost},
 		Fleet:      rig.fleet,
 		ReportSeen: func(pane string, _ int64) error { reports.note("seen " + pane); return nil },
 		ReportRead: func(pane string, _ int64) { reports.note("read " + pane) },

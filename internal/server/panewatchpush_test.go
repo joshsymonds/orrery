@@ -13,7 +13,6 @@ import (
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -54,7 +53,7 @@ func pushController(t *testing.T, rig *paneWorkRig, shutdown <-chan struct{}) or
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, "c", longCommand)
 	return routingClient(t, tmux, server.Config{
-		Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet, Shutdown: shutdown,
+		Hosts: []string{routingHost}, Fleet: rig.fleet, Shutdown: shutdown,
 	})
 }
 

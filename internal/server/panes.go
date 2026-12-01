@@ -22,7 +22,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/inotify"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -57,10 +56,10 @@ type panesServer struct {
 	// stepped, when set, is called with the pane of each WatchConversation step before the step reads the pane. A test
 	// sets it to count the reads of its streams. It is nil in production.
 	stepped func(pane string)
-	// hosts holds the agent of each hosts.toml host, in file order. List lists each host's panes from its stored report,
-	// and the WatchConversation of a host goes to its agent. It is nil for a server that lists its own panes alone, such
-	// as an agent's.
-	hosts []*node.Client
+	// hosts holds the orrery name of each hosts.toml host, in file order. List lists each host's panes from its stored
+	// report, and the WatchConversation of a host goes to that host. It is nil for a server that lists its own panes
+	// alone, such as an agent's.
+	hosts []string
 }
 
 // newPanesServer returns the Panes server over the tmux client, the store reader of turn ends, conversation state,
@@ -114,9 +113,9 @@ func newPanesServer(
 	}
 }
 
-// withHosts returns s with hosts as the agents of the hosts.toml hosts, in file order, whose reported panes List adds
-// after its own.
-func (s panesServer) withHosts(hosts []*node.Client) panesServer {
+// withHosts returns s with hosts as the orrery names of the hosts.toml hosts, in file order, whose reported panes List
+// adds after its own.
+func (s panesServer) withHosts(hosts []string) panesServer {
 	s.hosts = hosts
 	return s
 }
@@ -195,8 +194,8 @@ func (s panesServer) reportedPanes(ctx context.Context) ([]*v1.Pane, error) {
 	}
 	now := s.now()
 	panes := make([]*v1.Pane, 0, len(s.hosts))
-	for _, agent := range s.hosts {
-		report, ok := reports[agent.Name()]
+	for _, host := range s.hosts {
+		report, ok := reports[host]
 		if !ok {
 			continue
 		}
@@ -206,7 +205,7 @@ func (s panesServer) reportedPanes(ctx context.Context) ([]*v1.Pane, error) {
 			if pane == nil {
 				continue
 			}
-			pane.Host = agent.Name()
+			pane.Host = host
 			pane.Unreachable = !online
 			panes = append(panes, pane)
 		}

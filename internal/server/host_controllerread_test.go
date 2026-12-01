@@ -52,7 +52,7 @@ func controllerReadEntries(t *testing.T, fsys fstest.MapFS) []*orreryv1.HostEntr
 		LocalLoad: func() (node.Load, error) {
 			return hostload.Read(fsys, controllerReadCPUs)
 		},
-		Hosts:    statusClients(file, instantClocks),
+		Hosts:    statusHostNames(file),
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})

@@ -98,7 +98,7 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 		HostName:   inboxController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
 		LocalLoad:  statusLocal(),
-		Hosts:      statusClients(file, instantClocks),
+		Hosts:      statusHostNames(file),
 		Sessions:   store.NewReader(path),
 		Now:        reportNow,
 	})

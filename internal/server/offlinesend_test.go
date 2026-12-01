@@ -11,7 +11,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/waittest"
@@ -31,7 +30,7 @@ func TestOfflineSendQueuesReadsAnswerUnavailable(t *testing.T) {
 	side := startPaneWorkSide(t, b)
 	rig := newPaneWorkRig(t)
 	rig.reportHeard(t)
-	panes := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet})
+	panes := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	reads := []string{"Screen", "Conversation", "Older", "PullQueued"}
 	want := (&fleetctl.UnavailableError{Host: routingHost, Heard: paneWorkHeard()}).Error()
@@ -59,7 +58,7 @@ func TestOfflineSendQueuesSendsAnswerQueuedAndLandInOrder(t *testing.T) {
 	local := startPaneWorkSide(t, a)
 	remote := startPaneWorkSide(t, b)
 	rig := newPaneWorkRig(t)
-	panes := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet})
+	panes := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	readUpTo := int64(routedSeen)
 	sends := []struct {
