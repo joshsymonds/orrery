@@ -11,7 +11,7 @@ import { ActivityLines } from "./activitylines";
 import { type AskTarget, conversationAsk } from "./askmodel";
 import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
-import { type DockHandle, UnreachableDock } from "./dock";
+import { type DockHandle } from "./dock";
 import { ContractBody, type ContractDesign } from "./contract";
 import { ContractBand } from "./contractband";
 import { type ContractEpic, ContractRecord } from "./contractrecord";
@@ -1570,10 +1570,6 @@ export function App({
   // leaves it, as Escape does.
   const escapeRow = async (target: EscapeTarget, box: HTMLElement | null): Promise<void> => {
     const { row, state } = target;
-    // A row whose host does not answer takes nothing back and interrupts nothing: it has no input to take back from.
-    if (row.unreachable === true) {
-      return;
-    }
     const interrupting = state === stateWorking;
     const marked = interrupting && row.kind === "session";
     const failures: string[] = [];
@@ -3251,10 +3247,6 @@ export function App({
     return epic === undefined ? null : steeredBar(epic, epic.steering, endedLead(epic.slug));
   };
 
-  // unreachableDockOf is the line a row whose host does not answer draws in place of its dock, and null for a row that
-  // answers. The line is the whole dock, so no send, queue or interrupt is offered for the row.
-  const unreachableDockOf = (row: Row) => (row.unreachable === true ? <UnreachableDock host={row.host} /> : null);
-  // dockStandInOf is what stands in place of the cursor's kept row's dock: the unreachable line, else the ended bar.
   // designEndedBarOf is the bar in place of an ended conversation's dock while a design it works is still open (round 8,
   // design-convo-ended): it continues the design in a new conversation.
   const designEndedBarOf = (row: Row) => {
@@ -3272,7 +3264,8 @@ export function App({
       />
     );
   };
-  const dockStandInOf = (row: Row) => unreachableDockOf(row) ?? endedBarOf(row) ?? designEndedBarOf(row);
+  // dockStandInOf is what stands in place of the cursor's kept row's dock: the ended bar, else the design's ended bar.
+  const dockStandInOf = (row: Row) => endedBarOf(row) ?? designEndedBarOf(row);
 
   // unsteeredBar is the ended bar of an epic entry whose steerer has no listed row, when the epic is live: its lead
   // names the epic's steering, unsteered when it has none, else its conversation ended. An ended epic has none.
@@ -3855,7 +3848,7 @@ export function App({
       retractSending={retractSending}
       open={open}
       onToggleOpen={toggleOpen}
-      ask={readerRow?.unreachable === true ? undefined : askCalls}
+      ask={askCalls}
       onInterrupt={(row) =>
         void escapeRow({ row, column: "cursor", state: headState(row, cursorConversation) }, null)
       }
@@ -4098,7 +4091,6 @@ export function App({
             onInterrupt={(row) =>
               void escapeRow({ row, column: "pinned", state: headState(row, pinnedConversation) }, null)
             }
-            ended={unreachableDockOf}
           />,
         )}
         {epicEntry !== null && panelOpen && !wide && !noticesPage && !sheetHeld && (
