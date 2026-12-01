@@ -61,6 +61,13 @@ type Keeper struct {
 	mu      sync.Mutex
 	takes   map[string]*take
 	waiters map[int64]*waiter
+	// hostSeq numbers the host-work items that CallHost and Link queue, so the next one is 'h' followed by hostSeq+1. Each
+	// such item is held in memory only, so hostQueue holds, for each host, those no Take has sent yet, in the order they
+	// were queued, and hostWaits holds each one that no Result, dial or withdrawal has ended, by its id. All three are
+	// guarded by mu.
+	hostSeq   int64
+	hostQueue map[string][]*hostWait
+	hostWaits map[string]*hostWait
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
@@ -83,10 +90,12 @@ func New(cfg Config) *Keeper {
 		cfg.After = time.After
 	}
 	keeper := &Keeper{
-		cfg:     cfg,
-		takes:   make(map[string]*take),
-		waiters: make(map[int64]*waiter),
-		watches: make(map[string]*reachWatch),
+		cfg:       cfg,
+		takes:     make(map[string]*take),
+		waiters:   make(map[int64]*waiter),
+		watches:   make(map[string]*reachWatch),
+		hostQueue: make(map[string][]*hostWait),
+		hostWaits: make(map[string]*hostWait),
 	}
 	keeper.seedHeard()
 	return keeper
