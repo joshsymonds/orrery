@@ -875,6 +875,9 @@ type EpicTask struct {
 	SplitFrom   int64
 	NoVerdicts  string
 	Fault       string
+	ParkClass   string
+	Park        string
+	ParkWake    string
 }
 
 type EpicTaskContribute struct {

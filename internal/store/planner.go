@@ -80,7 +80,8 @@ type EpicTurn struct {
 // an orchestrator decision refused on the task, which no rule grant gives the task again until a decision adds them.
 // Kind is the task's kind, "" for an ordinary task or TaskKindDesign. Revises is the seq of the design task the task
 // revises, 0 for none. SplitFrom is the seq of the task this task was split from, 0 for none. Fault is the
-// infrastructure failure its build last reran its unit for, free, the zero TaskFault for none.
+// infrastructure failure its build last reran its unit for, free, the zero TaskFault for none. Park is the task's park,
+// the zero TaskPark for a task that is not parked.
 type EpicTask struct {
 	Seq          int64
 	Turn         int64
@@ -118,6 +119,7 @@ type EpicTask struct {
 	Revises   int64
 	SplitFrom int64
 	Fault     TaskFault
+	Park      TaskPark
 }
 
 // EpicQuestion is one question a planner turn asked, with its state. Turn is the seq of the turn that asked it. Label,
@@ -424,6 +426,7 @@ func taskOf(
 		NeedsFiles: needsFiles, GateChanges: gateChanges, Notes: notes,
 		Refused: refused, Version: 1, Versions: versions, Generation: stored.Generation, DependsOn: dependsOn,
 		Kind: stored.Kind, Revises: stored.Revises, SplitFrom: stored.SplitFrom, Fault: fault,
+		Park: TaskPark{Class: ParkClass(stored.ParkClass), Reason: stored.Park, Wake: stored.ParkWake},
 	}
 	overlayVersions(&task)
 	if task.Build.RedRun != "" {

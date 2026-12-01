@@ -2298,6 +2298,13 @@ WHERE epic_task_reviews.epic = sqlc.arg(epic) AND epic_task_reviews.task = sqlc.
 -- name: ClearEpicTaskBatch :exec
 UPDATE epic_tasks SET batch = '' WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
+-- name: SetEpicTaskPark :exec
+UPDATE epic_tasks SET park_class = sqlc.arg(park_class), park = sqlc.arg(park), park_wake = sqlc.arg(park_wake)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
+-- name: ClearEpicTaskPark :exec
+UPDATE epic_tasks SET park_class = '', park = '', park_wake = '' WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
 -- name: NextEpicTaskGeneration :exec
 UPDATE epic_tasks SET generation = generation + 1 WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
