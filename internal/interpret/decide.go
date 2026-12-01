@@ -39,6 +39,7 @@ const (
 	ActConclude  ActionKind = "conclude"
 	ActGapRound  ActionKind = "gap_round"
 	ActRerun     ActionKind = "rerun"
+	ActGapReview ActionKind = "gap_review"
 	ActWork      ActionKind = "work"
 	ActRun       ActionKind = "run"
 	ActRebuild   ActionKind = "rebuild"
@@ -65,8 +66,10 @@ const (
 // ended with Phase, Output and Question. GapRound starts the gap round
 // of the conclusion run at Path: the plan run in Runs, a trigger per live gap in Triggers, and a gap turn per live gap
 // in GapTurns. Rerun ends the rerun run at Path, whose Attempt ended passed with Output, Verdicts and Ledger: the one
-// verdict and the findings its reviewer's walk settled. Rebuild turns the build run at Path of Task, which ended at
-// Attempt, running at its next attempt. GapTask ends the task Task, whose stored build is Build, as a gap for Reason.
+// verdict and the findings its reviewer's walk settled. GapReview ends the gap round's review run at Path, whose
+// Attempt ended passed with Output, Verdicts and Ledger, through the store, which does not move the epic's phase.
+// Rebuild turns the build run at Path of Task, which ended at Attempt, running at its next attempt. GapTask ends the
+// task Task, whose stored build is Build, as a gap for Reason.
 type Action struct {
 	Kind        ActionKind
 	Runs        []store.NodeRun

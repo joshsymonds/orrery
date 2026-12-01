@@ -36,6 +36,33 @@ func (r *Runner) prepareReview(ctx context.Context, epic store.EpicRow, act Acti
 	return nil
 }
 
+// prepareGapReview freezes the review of epic at its stored base for the gap round's review run at act's path, through
+// the store's FreezeGapReview, which sets the run's revision and leaves the epic's phase as it is.
+func (r *Runner) prepareGapReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	base, err := storedBaseOf(epic)
+	if err != nil {
+		return err
+	}
+	if err = r.store.FreezeGapReview(ctx, epic.ID, act.Path, act.Run.Attempt, base, at); err != nil {
+		return fmt.Errorf("freeze gap review of epic %s: %w", epic.ID, err)
+	}
+	return nil
+}
+
+// gapReviewWork carries out the work of a gap round's review run at act's path: its prepare freezes the review at the
+// stored base (prepareGapReview), and its start starts the units its review asks for, as a review run's start does.
+func (r *Runner) gapReviewWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	switch act.Work {
+	case kinds.ActPrepare:
+		return r.prepareGapReview(ctx, epic, act, at)
+	case kinds.ActStart:
+		act.NodeKind = reviewNodeKind
+		return r.start(ctx, epic, act)
+	default:
+		return fmt.Errorf("work %s is not one a gap round's review carries out", act.Work)
+	}
+}
+
 // prepareClosure records the stored base of epic as the revision of the closure run, or of the rerun run, at act's path.
 // Neither takes refs, so none are recorded. A rerun run's revision is the stored base too, as a closure's is, and a
 // rerun is not frozen, so it does not freeze the review.
