@@ -18,21 +18,27 @@ var ErrNoClosureSkip = errors.New("no closure skip")
 // ignored. Rows only append, so an earlier disposition of an item stays stored after a later one.
 func (s *Store) AddDesignDisposition(ctx context.Context, disposition DesignDisposition) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		next, err := queries.NextDesignDispositionSeq(ctx, disposition.Design)
-		if err != nil {
-			return fmt.Errorf("number a disposition of design %s: %w", disposition.Design, err)
-		}
-		if err = queries.InsertDesignDisposition(ctx, sqlcgen.InsertDesignDispositionParams{
-			Design: disposition.Design, Seq: next, Item: disposition.Item, Disposition: disposition.Disposition,
-			Reason: disposition.Reason, Boundary: disposition.Boundary, Maker: disposition.Maker.Kind,
-			Quote: disposition.Maker.Quote, MakerReason: disposition.Maker.Reason,
-			Delegation: disposition.Maker.Delegation, Session: disposition.Session, At: disposition.At.Unix(),
-			Revised: disposition.Revised,
-		}); err != nil {
-			return fmt.Errorf("insert disposition %d of design %s: %w", next, disposition.Design, err)
-		}
-		return nil
+		return addDesignDisposition(ctx, queries, disposition)
 	})
+}
+
+// addDesignDisposition appends disposition to its design's dispositions as AddDesignDisposition does, with queries, so
+// that a write may append dispositions in the same transaction as its other statements.
+func addDesignDisposition(ctx context.Context, queries *sqlcgen.Queries, disposition DesignDisposition) error {
+	next, err := queries.NextDesignDispositionSeq(ctx, disposition.Design)
+	if err != nil {
+		return fmt.Errorf("number a disposition of design %s: %w", disposition.Design, err)
+	}
+	if err = queries.InsertDesignDisposition(ctx, sqlcgen.InsertDesignDispositionParams{
+		Design: disposition.Design, Seq: next, Item: disposition.Item, Disposition: disposition.Disposition,
+		Reason: disposition.Reason, Boundary: disposition.Boundary, Maker: disposition.Maker.Kind,
+		Quote: disposition.Maker.Quote, MakerReason: disposition.Maker.Reason,
+		Delegation: disposition.Maker.Delegation, Session: disposition.Session, At: disposition.At.Unix(),
+		Revised: disposition.Revised,
+	}); err != nil {
+		return fmt.Errorf("insert disposition %d of design %s: %w", next, disposition.Design, err)
+	}
+	return nil
 }
 
 // DesignDispositions returns the dispositions stored against the design, oldest first, which is by seq. A design with
