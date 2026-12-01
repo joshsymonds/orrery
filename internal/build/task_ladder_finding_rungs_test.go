@@ -50,90 +50,42 @@ func ladderFindingRungsRow(t *testing.T, rungs []store.TaskRung, rung int64) sto
 	return store.TaskRung{}
 }
 
-// ladderFindingRungsCheckRungs fails the test unless rungs are rungs 1 to 6 of a ladder that ended as a gap: each row's
-// kind is the kind of its rung, rungs 1 to 5 ended failed and rung 6 gapped, rung 1 was moved by nothing, and each rung
-// after it was moved by the finding of the rung before, at the gates in turn.
-func ladderFindingRungsCheckRungs(t *testing.T, rungs []store.TaskRung, gates []string) {
-	t.Helper()
-	kinds := []string{
-		store.RungAttempt, store.RungAttempt, store.RungOrchestrator, store.RungApproach, store.RungApproach,
-		store.RungGap,
-	}
-	if len(rungs) != len(kinds) {
-		t.Fatalf("rungs = %+v, want %d rungs", rungs, len(kinds))
-	}
-	for i, row := range rungs {
-		number := int64(i + 1)
-		if row.Rung != number || row.Kind != kinds[i] {
-			t.Errorf("rung %d = number %d kind %q, want number %d kind %q", i+1, row.Rung, row.Kind, number, kinds[i])
-		}
-		wantOutcome := store.RungFailed
-		if number == store.GapRung {
-			wantOutcome = store.RungGapped
-		}
-		if row.Outcome != wantOutcome {
-			t.Errorf("rung %d outcome = %q, want %q", number, row.Outcome, wantOutcome)
-		}
-		if number == 1 {
-			if row.MovedBy != "" || row.Gate != "" || row.Assertion != "" {
-				t.Errorf("rung 1 = %+v, want no moved_by, gate or assertion", row)
-			}
-			continue
-		}
-		wantGate := gates[(number-2)%2]
-		wantAssertion := fmt.Sprintf("F1 claim on rung %d", number-1)
-		if row.MovedBy != store.MovedByFinding || row.Gate != wantGate || row.Assertion != wantAssertion {
-			t.Errorf("rung %d = moved by %q gate %q assertion %q, want moved by %q gate %q assertion %q",
-				number, row.MovedBy, row.Gate, row.Assertion, store.MovedByFinding, wantGate, wantAssertion)
-		}
-	}
-}
-
-// TestTaskLadderFindingRowsEachRung: a confirmed finding that climbs a task off each of rungs 1 to 5 stores on the rung
-// it climbs to the gate and assertion of that finding, so every rung from 2 to the gap rung carries them, and the task
-// ends as a gap.
+// TestTaskLadderFindingRowsEachRung: each try a confirmed finding ends is ended failed, and the orchestrator's rerun starts
+// the try after it, moved by the finding at its gate, with the finding's gate recorded on its row. Five tries end so,
+// and the fifth ends with the task waiting on the orchestrator, open.
 func TestTaskLadderFindingRowsEachRung(t *testing.T) {
 	t.Parallel()
 	gates := ladderFindingRungsGates()
 	f := newPassFixture(t, gates...)
-	for r := int64(1); r <= store.LastRung; r++ {
+	for r := int64(1); r <= 5; r++ {
 		stored := f.task().Build
 		f.setBuild(store.TaskBuild{
 			Stage: StageVerify, Base: stored.Base, Attempt: r, GatePos: (r - 1) % 2, FindingPos: 1,
-			Revision: stored.Revision,
+			Revision: stored.Revision, Decisions: stored.Decisions,
 		})
 		gate := gates[(r-1)%2]
-		claim := fmt.Sprintf("claim on rung %d", r)
+		claim := fmt.Sprintf("claim on try %d", r)
 		assertion := "F1 " + claim
 		task := f.task()
 		task.Reviews = []store.TaskReview{ladderFindingRungsReview(r, (r-1)%2, gate, claim)}
 		action := Decide(View{Epic: passEpic, ReviewGates: gates, Task: task})
 		want := store.RungMove{MovedBy: store.MovedByFinding, Gate: gate, Assertion: assertion}
 		if action.Kind != ActFail || !reflect.DeepEqual(action.Move, want) {
-			t.Fatalf("rung %d decision = %v %+v, want a fail moved %+v", r, action.Kind, action.Move, want)
+			t.Fatalf("try %d decision = %v %+v, want a fail moved %+v", r, action.Kind, action.Move, want)
 		}
 		ladderClimbExecute(f, action)
-
-		after := f.task()
-		if after.Build.Attempt != r+1 {
-			t.Errorf("rung %d climb left the build on rung %d, want rung %d", r, after.Build.Attempt, r+1)
+		ladderClimbEndedAt(f, r)
+		if r == 5 {
+			break
 		}
-		row := ladderFindingRungsRow(t, after.Rungs, r+1)
-		if row.MovedBy != store.MovedByFinding || row.Gate != gate || row.Assertion != assertion ||
-			row.Kind != store.RungKind(r+1) {
-			t.Errorf("rung %d = %+v, want moved by %q at gate %q for %q, of kind %q",
-				r+1, row, store.MovedByFinding, gate, assertion, store.RungKind(r+1))
-		}
-		if prev := ladderFindingRungsRow(t, after.Rungs, r); prev.Outcome != store.RungFailed {
-			t.Errorf("rung %d outcome = %q, want %q", r, prev.Outcome, store.RungFailed)
+		ladderNextTry(f, writerImplementer)
+		row := ladderFindingRungsRow(t, f.task().Rungs, r+1)
+		if row.MovedBy != store.MovedByFinding || row.Gate != gate || row.Kind != store.RungAttempt {
+			t.Errorf("try %d = %+v, want moved by %q at gate %q, of kind %q",
+				r+1, row, store.MovedByFinding, gate, store.RungAttempt)
 		}
 	}
-
-	task := f.task()
-	if task.Status != store.TaskGap {
-		t.Errorf("task status = %q, want %q", task.Status, store.TaskGap)
-	}
-	ladderFindingRungsCheckRungs(t, task.Rungs, gates)
+	ladderClimbEndedAt(f, 5)
 }
 
 // TestTaskLadderOrchestratorAttemptReviewed: the orchestrator's own attempt, on rung 3, runs under the task's review
@@ -142,7 +94,7 @@ func TestTaskLadderFindingRowsEachRung(t *testing.T) {
 func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 	t.Parallel()
 	gates := ladderFindingRungsGates()
-	const attempt = store.OrchestratorRung
+	const attempt = 3
 	reviewStep := StepID(passEpic, 1, StageReview, attempt, 0, 0, 0)
 	greenRun := passRunID(StageGreen, attempt)
 
@@ -185,7 +137,7 @@ func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 		}
 	})
 
-	t.Run("the review starts over the store and a confirmed verify finding climbs to rung 4", func(t *testing.T) {
+	t.Run("the review starts over the store and a confirmed verify finding ends its try", func(t *testing.T) {
 		t.Parallel()
 		f := newPassFixture(t, gates...)
 		f.setGreen(attempt, evidence.VerdictHolds)
@@ -211,6 +163,8 @@ func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 				attempt, action.Kind, action.Move, want)
 		}
 		ladderClimbExecute(f, action)
+		ladderClimbEndedAt(f, attempt)
+		ladderNextTry(f, writerImplementer)
 		ladderClimbCheck(f, attempt, store.MovedByFinding)
 	})
 }

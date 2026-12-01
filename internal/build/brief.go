@@ -52,8 +52,8 @@ const reviewDeclaredHeading = "Gate-needed changes the implementer declared (eac
 // earlier tries declared, when they declared any, its evidence with the line on how the evidence judge reads it, the
 // Requirements it covers, the epic's Must Not Ship entries, the rules the epic's task-stage
 // reviewers judge by, the red run's exit and verdict with the end of its stdout log and, when redStderr is not empty,
-// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when a
-// climb stored it (previousTryLines), and the closing instructions:
+// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the try
+// stored it (previousTryLines), and the closing instructions:
 // continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
 // the start commit, and what each return status means. The brief names no epic, turn or owner decision: the
 // Deliverable carries every decision the implementer must follow.
@@ -161,9 +161,9 @@ func Brief(
 }
 
 // previousTryLines returns the brief's lines on the failure of the task's previous try: `From your previous try on this
-// task: <failure>`, then, when a climb stored failure as the cause of the rung the task is on and that rung names the
-// step it came from, the line that names the step and the commands that read its checks whole. A failure the climb cut
-// keeps its head, the lines before the stream it quotes, and its end, and the step's checks keep all of its output.
+// task: <failure>`, then, when the try the task is on stored failure as its cause and names the step the failure came
+// from, the line that names the step and the commands that read its checks whole. A failure the try cut keeps its head,
+// the lines before the stream it quotes, and its end, and the step's checks keep all of its output.
 func previousTryLines(task store.EpicTask, failure string) []string {
 	note := "From your previous try on this task: " + failure
 	step := failureStep(task, failure)
@@ -175,12 +175,12 @@ func previousTryLines(task store.EpicTask, failure string) []string {
 		"its end; `--before N` pages back and `--match TEXT` keeps only the lines that hold TEXT.", step, step, step)}
 }
 
-// failureStep returns the step the rung the task is on names, when that rung's cause is failure: the step whose
-// failure climbed the task onto it. It returns "" when no such rung names a step, as for a failure no climb stored.
+// failureStep returns the step the try the task is on names, when that try's cause is failure: the step whose failure
+// ended the try before it. It returns "" when no such try names a step, as for a failure no try stored.
 func failureStep(task store.EpicTask, failure string) string {
-	rung := store.RungOf(task.Build)
+	try := store.RungOf(task.Build)
 	for _, stored := range task.Rungs {
-		if stored.Rung == rung && stored.Cause == failure {
+		if stored.Rung == try && stored.Cause == failure {
 			return stored.Step
 		}
 	}

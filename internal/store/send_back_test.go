@@ -93,6 +93,18 @@ func sendBackFail(t *testing.T, s *Store, turn int64, reason string) {
 	sendBackCarry(t, s, sendBackAction(t, s, turn, EpicActionInput{Kind: ActionFailTask, Task: 1, Reason: reason}))
 }
 
+// sendBackClimb climbs task 1 of sendBackEpic one rung off its stored build, as a unit's failure with cause does: the
+// rung it left ends failed with cause, and the rung it climbs to is moved by unit.
+func sendBackClimb(t *testing.T, s *Store, cause string) {
+	t.Helper()
+	from := sendBackTask(t, s, 1).Build
+	to := ClimbedBuild(from, RungOf(from)+1, cause)
+	move := RungMove{MovedBy: MovedByUnit, Cause: cause, Step: from.Step}
+	if err := climbOnce(context.Background(), s, sendBackEpic, from, to, move, nil, sendBackAt()); err != nil {
+		t.Fatalf("ClimbTask of task 1 onto rung %d: %v", to.Attempt, err)
+	}
+}
+
 // sendBackTask returns task seq of sendBackEpic as the store reads it.
 func sendBackTask(t *testing.T, s *Store, seq int64) EpicTask {
 	t.Helper()
@@ -373,15 +385,15 @@ func sendBackOpen(t *testing.T, s *Store, seq int64, build TaskBuild) {
 }
 
 // TestSendBackRestartsTheLadderAtRungOne checks that a send_back of a task on rung 3 replaces its ladder with a rung 1
-// moved by send_back, and that the ladder then climbs normally: the next fail_task writes the outcome of rung 1 and the
+// moved by send_back, and that the ladder then climbs normally: the next climb writes the outcome of rung 1 and the
 // rung 2 it climbs to.
 func TestSendBackRestartsTheLadderAtRungOne(t *testing.T) {
 	t.Parallel()
 	const first, second = "the first failure", "the second failure"
 	s := sendBackStore(t)
 	sendBackOpen(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 1, Step: "step-1"})
-	sendBackFail(t, s, 1, first)
-	sendBackFail(t, s, 2, first)
+	sendBackClimb(t, s, first)
+	sendBackClimb(t, s, first)
 	if rung := sendBackTask(t, s, 1).Build.Attempt; rung != 3 {
 		t.Fatalf("attempt before the send_back = %d, want rung 3", rung)
 	}
@@ -389,14 +401,14 @@ func TestSendBackRestartsTheLadderAtRungOne(t *testing.T) {
 	sendBackCarry(t, s, sendBackAction(t, s, 3, sendBackInput()))
 
 	sendBackRequireReopened(t, s, sendBackBase)
-	sendBackFail(t, s, 4, second)
+	sendBackClimb(t, s, second)
 	at := sendBackAt()
 	want := []TaskRung{
 		{
 			Rung: 1, Kind: RungAttempt, MovedBy: MovedBySendBack, Cause: sendBackReason, Created: at,
 			Outcome: RungFailed, Reason: second, Ended: at,
 		},
-		{Rung: 2, Kind: RungAttempt, MovedBy: MovedByFailTask, Cause: second, Created: at},
+		{Rung: 2, Kind: RungAttempt, MovedBy: MovedByUnit, Cause: second, Created: at},
 	}
 	if got := sendBackTask(t, s, 1).Rungs; !reflect.DeepEqual(got, want) {
 		t.Errorf("rungs after the fail_task:\n got %+v\nwant %+v", got, want)
@@ -409,15 +421,16 @@ func TestSendBackRestartsTheLadderAtRungOne(t *testing.T) {
 func TestSendBackFromAGapClimbsAgainAndWakesThePlannerAgain(t *testing.T) {
 	t.Parallel()
 	s := sendBackStore(t)
-	sendBackOpen(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: LastRung, Step: "step-6"})
+	sendBackOpen(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 5, Step: "step-6"})
 	sendBackFail(t, s, 1, "the first gap")
 	if task := sendBackTask(t, s, 1); task.Status != TaskGap {
 		t.Fatalf("status after the gap = %q, want %q", task.Status, TaskGap)
 	}
 	sendBackCarry(t, s, sendBackAction(t, s, 2, sendBackInput()))
-	for turn := int64(3); turn <= 7; turn++ {
-		sendBackFail(t, s, turn, "climb again")
+	for range 5 - 1 {
+		sendBackClimb(t, s, "climb again")
 	}
+	sendBackFail(t, s, 3, "climb again")
 
 	if task := sendBackTask(t, s, 1); task.Status != TaskGap {
 		t.Fatalf("status after the second gap = %q, want %q", task.Status, TaskGap)
@@ -438,8 +451,8 @@ func TestSendBackStandingApproachEndsAtTheReopen(t *testing.T) {
 	s := sendBackStore(t)
 	sendBackDone(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 1, Revision: "rev-1"})
 	sendBackCarry(t, s, sendBackAction(t, s, 2, sendBackInput()))
-	for turn := int64(3); turn <= 5; turn++ {
-		sendBackFail(t, s, turn, "climb to the approach")
+	for range 4 - 1 {
+		sendBackClimb(t, s, "climb to the approach")
 	}
 	approach := sendBackAction(t, s, 6, EpicActionInput{
 		Kind: ActionChangeApproach, Task: 1, Deliverable: "the first recarve", Reason: "the first approach",
@@ -449,8 +462,8 @@ func TestSendBackStandingApproachEndsAtTheReopen(t *testing.T) {
 		t.Fatalf("first change of approach = %q, want taken", state)
 	}
 	sendBackCarry(t, s, sendBackAction(t, s, 7, sendBackInput()))
-	for turn := int64(8); turn <= 10; turn++ {
-		sendBackFail(t, s, turn, "climb to the approach again")
+	for range 4 - 1 {
+		sendBackClimb(t, s, "climb to the approach again")
 	}
 
 	again := sendBackAction(t, s, 11, EpicActionInput{

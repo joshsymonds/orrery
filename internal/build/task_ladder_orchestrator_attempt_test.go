@@ -27,11 +27,13 @@ func orchAttemptSetup(t *testing.T, lines string) startSetup {
 	return setup
 }
 
-// orchAttemptStart starts the implement step of startTask at attempt, and returns the one start it recorded.
-func orchAttemptStart(t *testing.T, setup startSetup, attempt int64) enginehost.StepStart {
+// orchAttemptStart starts the implement step of startTask on try attempt, stored under kind, and returns the one start it
+// recorded.
+func orchAttemptStart(t *testing.T, setup startSetup, attempt int64, kind string) enginehost.StepStart {
 	t.Helper()
 	task := startTask(setup.base)
 	task.Build.Attempt = attempt
+	task.Rungs = []store.TaskRung{{Rung: attempt, Kind: kind}}
 	id := StepID(setup.epic.ID, task.Seq, StageImplement, attempt, task.Build.Rerun, 0, 0)
 	steps := &startSteps{}
 	if _, err := startRunner(setup, steps, &startEvidence{}).startStep(
@@ -48,12 +50,16 @@ func TestRungThreeWritesRunsAttemptAgent(t *testing.T) {
 	setup := orchAttemptSetup(t, "attempt = \""+orchAttemptAttempt+"\"\n"+
 		"orchestrator = \""+orchAttemptOrchestrator+"\"\nplanner = \""+orchAttemptPlanner+"\"\n")
 	for _, attempt := range []int64{1, 2, 4, 5} {
-		if got := orchAttemptStart(t, setup, attempt).Agent; got != orchAttemptImplementer {
+		if got := orchAttemptStart(t, setup, attempt, store.RungAttempt).Agent; got != orchAttemptImplementer {
 			t.Errorf("attempt %d start Agent = %q, want the implementer's agent %q",
 				attempt, got, orchAttemptImplementer)
 		}
 	}
-	start := orchAttemptStart(t, setup, store.OrchestratorRung)
+	if got := orchAttemptStart(t, setup, 3, store.RungAttempt).Agent; got != orchAttemptImplementer {
+		t.Errorf("attempt 3 stored as an attempt start Agent = %q, want the implementer's agent %q: the stored kind "+
+			"decides, not the number", got, orchAttemptImplementer)
+	}
+	start := orchAttemptStart(t, setup, 3, store.RungOrchestrator)
 	if start.Agent != orchAttemptAttempt {
 		t.Errorf("attempt 3 start Agent = %q, want the attempt agent %q", start.Agent, orchAttemptAttempt)
 	}
@@ -77,7 +83,7 @@ func TestRungThreeWritesFallsBackToImplementer(t *testing.T) {
 	t.Parallel()
 	setup := orchAttemptSetup(t,
 		"orchestrator = \""+orchAttemptOrchestrator+"\"\nplanner = \""+orchAttemptPlanner+"\"\n")
-	if got := orchAttemptStart(t, setup, store.OrchestratorRung).Agent; got != orchAttemptImplementer {
+	if got := orchAttemptStart(t, setup, 3, store.RungOrchestrator).Agent; got != orchAttemptImplementer {
 		t.Errorf("attempt 3 start Agent = %q, want the implementer's agent %q when the role file has no attempt key",
 			got, orchAttemptImplementer)
 	}
@@ -86,7 +92,7 @@ func TestRungThreeWritesFallsBackToImplementer(t *testing.T) {
 func TestRungThreeWritesNeverResolvesOrchestratorOrPlanner(t *testing.T) {
 	t.Parallel()
 	setup := orchAttemptSetup(t, "orchestrator = 5\nplanner = true\n")
-	if got := orchAttemptStart(t, setup, store.OrchestratorRung).Agent; got != orchAttemptImplementer {
+	if got := orchAttemptStart(t, setup, 3, store.RungOrchestrator).Agent; got != orchAttemptImplementer {
 		t.Errorf("attempt 3 start Agent = %q, want the implementer's agent %q, never the orchestrator's or planner's",
 			got, orchAttemptImplementer)
 	}

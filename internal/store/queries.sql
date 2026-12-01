@@ -1296,17 +1296,37 @@ VALUES (
 ON CONFLICT (epic, task, generation, rung) DO NOTHING;
 
 -- name: InsertEpicTaskRungOutcome :execrows
+INSERT INTO epic_task_rung_outcomes (epic, task, generation, rung, outcome, reason, ended, tree, signature,
+    moved_by, gate, assertion, step)
+VALUES (
+    sqlc.arg(epic), sqlc.arg(task),
+    (SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = sqlc.arg(epic) AND tasks.seq = sqlc.arg(task)),
+    sqlc.arg(rung), sqlc.arg(outcome), sqlc.arg(reason), sqlc.arg(ended), sqlc.arg(tree), sqlc.arg(signature),
+    sqlc.arg(moved_by), sqlc.arg(gate), sqlc.arg(assertion), sqlc.arg(step)
+)
+ON CONFLICT (epic, task, generation, rung) DO NOTHING;
+
+-- name: GetEpicTaskRungOutcome :one
+SELECT outcomes.moved_by, outcomes.reason, outcomes.gate, outcomes.step
+FROM epic_task_rung_outcomes AS outcomes
+WHERE outcomes.epic = sqlc.arg(epic) AND outcomes.task = sqlc.arg(task) AND outcomes.rung = sqlc.arg(rung)
+    AND outcomes.generation = (
+        SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = sqlc.arg(epic) AND tasks.seq = sqlc.arg(task)
+    );
+
+-- name: SetEpicTaskRungGap :execrows
 INSERT INTO epic_task_rung_outcomes (epic, task, generation, rung, outcome, reason, ended)
 VALUES (
     sqlc.arg(epic), sqlc.arg(task),
     (SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = sqlc.arg(epic) AND tasks.seq = sqlc.arg(task)),
-    sqlc.arg(rung), sqlc.arg(outcome), sqlc.arg(reason), sqlc.arg(ended)
+    sqlc.arg(rung), 'gap', sqlc.arg(reason), sqlc.arg(ended)
 )
-ON CONFLICT (epic, task, generation, rung) DO NOTHING;
+ON CONFLICT (epic, task, generation, rung) DO UPDATE
+    SET outcome = excluded.outcome, reason = excluded.reason, ended = excluded.ended;
 
 -- name: ListEpicTaskRungs :many
 SELECT rungs.epic, rungs.task, rungs.rung, rungs.kind, rungs.moved_by, rungs.cause, rungs.gate, rungs.assertion,
-       rungs.step, rungs.created, outcomes.outcome, outcomes.reason, outcomes.ended
+       rungs.step, rungs.created, outcomes.outcome, outcomes.reason, outcomes.ended, outcomes.tree, outcomes.signature
 FROM epic_task_rungs AS rungs
 LEFT JOIN epic_task_rung_outcomes AS outcomes
     ON outcomes.epic = rungs.epic AND outcomes.task = rungs.task AND outcomes.generation = rungs.generation

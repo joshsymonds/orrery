@@ -25,7 +25,7 @@ const (
 
 // orchestratorPrompt renders the prompt of the orchestrator step that decides the request of view's task in epic, with
 // peers the epic's tasks, read from host: the role text, then the sections Contract, Decisions, Task, Worktree,
-// Requested files, Tasks, Return, Gate and History, each under a `## ` heading and None. when it has no lines
+// Requested files, Tasks, Return, Gate, Tries and History, each under a `## ` heading and None. when it has no lines
 // (planner.WriteSection). The facts orreryd reads come before the implementer's own account of them. It returns an
 // error when the contract or the task's evidence item cannot be encoded.
 func (r *Runner) orchestratorPrompt(
@@ -64,6 +64,7 @@ func (r *Runner) orchestratorPrompt(
 	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic.Repository, task, peers))
 	planner.WriteSection(&out, "Return", returnLines(view.Returned))
 	planner.WriteSection(&out, "Gate", r.gateLines(ctx, task, view.Returned))
+	planner.WriteSection(&out, "Tries", r.triesLines(ctx, epic.ID, task))
 	planner.WriteSection(&out, "History", r.historyLines(ctx, epic.ID, task))
 	return out.String(), nil
 }
@@ -406,6 +407,31 @@ func (r *Runner) gateLines(ctx context.Context, task store.EpicTask, step *store
 		lines = append(lines, fmt.Sprintf("Gate %s in round %d %s: %s", task.Gate, check.Round, result, check.Detail))
 		lines = appendTail(lines, "stdout", check.Stdout)
 		lines = appendTail(lines, "stderr", check.Stderr)
+	}
+	return lines
+}
+
+// triesLines returns the Tries section of task: each try of its current generation in order, with its number and kind.
+// A try that has ended names the failure that ended it, its moved_by, gate and step, read from its outcome
+// (store.Store.TryFailureOf), and its outcome: how it ended, its reason, which is the cause, and the tree it ran against.
+// A try with no outcome is open. A read that fails is logged and leaves that try's failure out.
+func (r *Runner) triesLines(ctx context.Context, epic string, task store.EpicTask) []string {
+	var lines []string
+	for _, rung := range task.Rungs {
+		lines = append(lines, fmt.Sprintf("- try %d, kind %s", rung.Rung, rung.Kind))
+		if rung.Outcome == "" {
+			lines = append(lines, "  outcome: open")
+			continue
+		}
+		failure, err := r.store.TryFailureOf(ctx, epic, task.Seq, rung.Rung)
+		if err != nil {
+			r.logger.WarnContext(ctx, "read try failure", "epic", epic, "task", task.Seq, "try", rung.Rung, "err", err)
+		}
+		if failure != (store.TryFailure{}) {
+			lines = append(lines, fmt.Sprintf("  ended by %s: gate: %s; step: %s", failure.MovedBy, failure.Gate,
+				failure.Step))
+		}
+		lines = append(lines, fmt.Sprintf("  outcome: %s; reason: %s; tree: %s", rung.Outcome, rung.Reason, rung.Tree))
 	}
 	return lines
 }

@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// ladderRungOneRed is the build of an open task in red at its base before its first attempt, which is on rung 1.
+// ladderRungOneRed is the build of an open task in red at its base before its first attempt, at rung 1.
 func ladderRungOneRed() TaskBuild {
 	return TaskBuild{Stage: "red", Base: "base-rev"}
 }
 
 // TestTaskLadderClimbFromRedBeforeFirstAttempt checks that a climb from a build at attempt 0 in red is from rung 1: it
-// writes rung 1 as an attempt ended failed and rung 2 moved by the unit, with no rung 0. A target of rung 1 is an error
-// that writes nothing, and RungOf reads rung 1 for attempt 0 and the attempt for any other.
+// writes rung 1 as an attempt ended failed and rung 2 moved by the unit, with no rung 0. RungOf reads rung 1 for attempt
+// 0 and the attempt for any other.
 func TestTaskLadderClimbFromRedBeforeFirstAttempt(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -29,19 +29,10 @@ func TestTaskLadderClimbFromRedBeforeFirstAttempt(t *testing.T) {
 		t.Errorf("RungOf(attempt 4) = %d, want 4", got)
 	}
 
-	refused := RungMove{MovedBy: MovedByUnit, Cause: climbCause, To: 1}
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, ClimbedBuild(from, 1, climbCause), refused, nil, nil,
-		climbedAt()); err == nil {
-		t.Fatal("ClimbTask to rung 1 from attempt 0 = nil, want an error")
-	}
-	if got := climbTaskOf(ctx, t, s, 1); got.Rungs != nil || !reflect.DeepEqual(got.Build, from) {
-		t.Errorf("after a refused climb: rungs %+v build %+v, want none and the build unchanged", got.Rungs, got.Build)
-	}
-
 	move := RungMove{MovedBy: MovedByUnit, Cause: climbCause, Step: "step-1"}
 	to := ClimbedBuild(from, 2, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
+	if err := climbOnce(ctx, s, climbEpic, from, to, move, nil, climbedAt()); err != nil {
+		t.Fatalf("climbOnce: %v", err)
 	}
 	got := climbTaskOf(ctx, t, s, 1)
 	wantRungs := []TaskRung{
@@ -53,6 +44,31 @@ func TestTaskLadderClimbFromRedBeforeFirstAttempt(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Build, to) {
 		t.Errorf("build = %+v, want %+v", got.Build, to)
+	}
+}
+
+// TestTaskLadderStartRefusesTheWrongTry checks that a try is started only on the try after the one that ended: a start
+// of rung 1 after rung 1 ended is an error that leaves the ended try as it is.
+func TestTaskLadderStartRefusesTheWrongTry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	from := ladderRungOneRed()
+	seedClimbTask(t, s, from)
+	move := RungMove{MovedBy: MovedByUnit, Cause: climbCause}
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = climbCause
+	if err := s.EndTry(ctx, climbEpic, 1, from, ended, move, "", nil, climbedAt()); err != nil {
+		t.Fatalf("EndTry of attempt 0: %v", err)
+	}
+	if err := s.StartTry(ctx, climbEpic, 1, ended, ClimbedBuild(from, 1, climbCause), RungAttempt, nil, nil,
+		climbedAt()); err == nil {
+		t.Fatal("StartTry of try 1 after try 1 ended = nil, want an error")
+	}
+	if got := climbTaskOf(ctx, t, s, 1); len(got.Rungs) != 1 || !reflect.DeepEqual(got.Build, ended) {
+		t.Errorf("after a refused start: rungs %+v build %+v, want only rung 1 and the build as ended", got.Rungs,
+			got.Build)
 	}
 }
 
@@ -69,7 +85,7 @@ func TestTaskLadderClimbStoresNeedsFilesAndCapsCause(t *testing.T) {
 	files := []string{"internal/other/a.go"}
 	move := RungMove{MovedBy: MovedByUnit, Cause: climbCause, NeedsFiles: files}
 	climbed := ClimbedBuild(from, 2, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, climbed, move, nil, nil, climbedAt()); err != nil {
+	if err := climbOnce(ctx, s, climbEpic, from, climbed, move, nil, climbedAt()); err != nil {
 		t.Fatalf("ClimbTask with needs files: %v", err)
 	}
 	if got := climbTaskOf(ctx, t, s, 1).NeedsFiles; !reflect.DeepEqual(got, files) {
@@ -78,7 +94,7 @@ func TestTaskLadderClimbStoresNeedsFilesAndCapsCause(t *testing.T) {
 
 	next := RungMove{MovedBy: MovedByUnit, Cause: climbCause}
 	again := ClimbedBuild(climbed, 3, next.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, climbed, again, next, nil, nil, climbedAt()); err != nil {
+	if err := climbOnce(ctx, s, climbEpic, climbed, again, next, nil, climbedAt()); err != nil {
 		t.Fatalf("ClimbTask with no needs files: %v", err)
 	}
 	if got := climbTaskOf(ctx, t, s, 1).NeedsFiles; len(got) != 0 {

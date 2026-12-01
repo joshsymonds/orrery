@@ -708,12 +708,21 @@ func (s crashStore) SetTaskBuildGateChanges(
 	})
 }
 
-func (s crashStore) ClimbTask(
-	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
+func (s crashStore) EndTry(
+	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
+	decision *store.TaskDecision, at time.Time,
+) error {
+	return s.w.act("EndTry", func() error {
+		return wrapErr("end try", s.Store.EndTry(ctx, epic, seq, from, to, move, park, decision, at))
+	})
+}
+
+func (s crashStore) StartTry(
+	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, kind string,
 	version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
 ) error {
-	return s.w.act("ClimbTask", func() error {
-		return wrapErr("climb task", s.Store.ClimbTask(ctx, epic, seq, from, to, move, version, decision, at))
+	return s.w.act("StartTry", func() error {
+		return wrapErr("start try", s.Store.StartTry(ctx, epic, seq, from, to, kind, version, decision, at))
 	})
 }
 

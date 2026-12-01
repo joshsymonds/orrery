@@ -10,8 +10,8 @@ import (
 
 // sendBackRoleSentence is the sentence role.md gives the planner about send_back: what the action does, from where, and
 // what the next implementer is told.
-const sendBackRoleSentence = "send_back names a task by its number and sends it back to implement on rung 1 from any " +
-	"rung, open, done or ended as a gap, with the reason as the failure its next implementer's brief carries."
+const sendBackRoleSentence = "send_back names a task by its number and sends it back to implement on its first try from any " +
+	"try, open, done or ended as a gap, with the reason as the failure its next implementer's brief carries."
 
 // sendBackNoResolve is a gate and judge that resolve every name, for a return that names none.
 func sendBackNoResolve(string) error {

@@ -156,18 +156,19 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 // CarryOutAction carries out action, a pending planner action, and returns the ids of the steps the runner must stop.
 // The control of its kind runs with the action's fields as given, in one write that also marks the action taken and
 // appends an epic decision naming the action and holding its reason. retry_node is RetryNode, retry_epic is RetryEpic,
-// fail_task climbs the task one rung off its stored build with the reason as the cause, as failPlannedTask does,
+// fail_task ends the open task as a gap on its current try with the reason as the cause, as failPlannedTask does,
 // resume_release is the planner's resume of a stopped release, close_epic is CloseEpic by the planner, change_approach
-// stores the task's change-of-approach version from the action's deliverable and evidence item, as changeApproach does,
-// send_back reopens the task at implement on rung 1 with the reason as its failure, as sendBack does, rerun_review
-// records a rerun of the epic's review for the action's reviewer, as rerunReview does, reopen_design adds the design
+// stores the task's change-of-approach version from the action's deliverable and evidence item and starts the task's
+// next try, as changeApproach does, send_back reopens the task at implement on rung 1 with the reason as its failure,
+// as sendBack does, rerun_review records a rerun of the epic's review for the action's reviewer, as rerunReview does,
+// reopen_design adds the design
 // task that revises the action's task, as reopenDesign does, which also replans a stopped release, split divides the
 // action's task into its descendants, as splitTask does, and hand_over hands the planner park its epic holds to the
 // owner, as handOver does. wait stores the epic's standing wait as takeWait does. Any other action taken ends the
 // epic's standing wait in this write.
 //
-// A close returns the step of the turn it ended and each step of the epic with no end. A fail_task and a send_back
-// return the open steps of the task they move. Every other action returns none.
+// A close returns the step of the turn it ended and each step of the epic with no end. A fail_task, a send_back, a
+// change_approach and a split return the open steps of the task they move. Every other action returns none.
 //
 // amend_evidence is not carried out in this write. Its amendment starts checking, as AmendEvidence starts one by the
 // planner, and the action stays pending until SettleAmendment takes or refuses it with its amendment; while it is pending
@@ -423,7 +424,7 @@ func carryOutAction(
 	case ActionCloseEpic:
 		return closePlannedEpic(ctx, queries, action, at)
 	case ActionChangeApproach:
-		return nil, changeApproach(ctx, queries, action, at)
+		return changeApproach(ctx, queries, action, at)
 	case ActionSendBack:
 		return sendBack(ctx, queries, action, at)
 	case ActionRerunReview:
@@ -504,43 +505,51 @@ func reopenDesign(ctx context.Context, queries *sqlcgen.Queries, action PlannerA
 	return replanStoppedEpic(ctx, queries, action.Epic, at)
 }
 
-// changeApproach stores the change-of-approach version of the task action names: its deliverable is the action's, its
-// evidence item is the action's when the item sets any field, which makes the version checking, and its files are the
-// action's Files added and Remove removed. A task that does not exist, a task that is not open, a task that is not on
-// ApproachRung, a task whose change of approach stands (ApproachStands), and a file the version refuses
-// (refuseApproachFiles) are each a RefusalError, and writes nothing.
-func changeApproach(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
+// changeApproach stores the change-of-approach version of the task action names in the caller's write, and returns the
+// steps of the task the runner must stop. Its deliverable is the action's, its evidence item is the action's when the item
+// sets any field, which makes the version checking, and its files are the action's Files added and Remove removed. A task
+// that does not exist, a task that is not open (notOpenRefusal), and a file the version refuses (refuseApproachFiles) are
+// each a RefusalError, and writes nothing.
+//
+// The version is the newest one in force, whatever the task's try and earlier versions. Unless the task is awaiting its
+// change of approach on the approach rung's own try (awaitsApproachTry), the change ends the task's try and starts the
+// next, as startApproachTry does. The version is the try's own then, and the build keeps it as it is. A unit running on the
+// task is stopped, since the returned steps are its open ones.
+func changeApproach(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
+) ([]string, error) {
 	task, err := queries.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: action.Epic, Seq: action.Task})
 	if errors.Is(err, sql.ErrNoRows) {
-		return RefusalError(fmt.Sprintf("task %d of epic %s does not exist", action.Task, action.Epic))
+		return nil, RefusalError(fmt.Sprintf("task %d of epic %s does not exist", action.Task, action.Epic))
 	}
 	if err != nil {
-		return fmt.Errorf("read task %d of epic %s: %w", action.Task, action.Epic, err)
+		return nil, fmt.Errorf("read task %d of epic %s: %w", action.Task, action.Epic, err)
 	}
-	if task.Status != "open" {
-		return RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
-	}
-	if rung := buildOf(task).Attempt; rung != ApproachRung {
-		return RefusalError(fmt.Sprintf("task %d of epic %s is on rung %d, not rung %d; send_back reopens it at "+
-			"implement with your reason as its failure, and fail_task climbs it one rung",
-			action.Task, action.Epic, rung, ApproachRung))
+	if task.Status != taskOpen {
+		return nil, notOpenRefusal(action.Epic, action.Task, task.Status)
 	}
 	rows, err := queries.ListEpicTaskVersions(ctx, action.Epic)
 	if err != nil {
-		return fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
+		return nil, fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
 	}
 	versions, err := taskVersionsOf(rows)
 	if err != nil {
-		return fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
-	}
-	if ApproachStands(versions[action.Task]) {
-		return RefusalError(fmt.Sprintf("task %d of epic %s already has a change of approach; send_back reopens it "+
-			"at implement with your reason as its failure, and fail_task climbs it one rung",
-			action.Task, action.Epic))
+		return nil, fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
 	}
 	err = refuseApproachFiles(ctx, queries, action)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	rungRows, err := queries.ListEpicTaskRungs(ctx, action.Epic)
+	if err != nil {
+		return nil, fmt.Errorf("read rungs of epic %s: %w", action.Epic, err)
+	}
+	from := buildOf(task)
+	if !awaitsApproachTry(from, taskRungsOf(rungRows)[action.Task], versions[action.Task]) {
+		err = startApproachTry(ctx, queries, action, from, at)
+		if err != nil {
+			return nil, err
+		}
 	}
 	in := TaskVersionInput{
 		Source: SourceApproach, Reason: action.Reason, Deliverable: &action.Deliverable,
@@ -549,7 +558,92 @@ func changeApproach(ctx context.Context, queries *sqlcgen.Queries, action Planne
 	if !reflect.ValueOf(action.Item).IsZero() {
 		in.Evidence = &action.Item
 	}
-	return appendTaskVersion(ctx, queries, action.Epic, action.Task, actionDecisionID(action), in, at)
+	err = appendTaskVersion(ctx, queries, action.Epic, action.Task, actionDecisionID(action), in, at)
+	if err != nil {
+		return nil, err
+	}
+	return openTaskSteps(ctx, queries, action.Epic, action.Task)
+}
+
+// awaitsApproachTry reports whether the try of a task built as from, with ladder rungs and versions, is the approach rung's
+// own try awaiting its change of approach: its rungs show a climb onto the approach rung (AwaitsApproach), no change of
+// approach stands, and no unit of the try has started, its build in implement with no step and no refs snapshot. A change
+// of approach to such a try is that try's version, and ends nothing.
+func awaitsApproachTry(from TaskBuild, rungs []TaskRung, versions []TaskVersion) bool {
+	return AwaitsApproach(rungs) && !ApproachStands(versions) &&
+		from.Stage == stageImplement && from.Step == "" && from.Refs == ""
+}
+
+// stageImplement is the stage of a build that runs its implementer, the stage a change of approach starts its try on.
+const stageImplement = "implement"
+
+// AwaitsApproach reports whether the ladder rungs of a task, in rung order, show that it climbed onto the approach rung and
+// waits for its change of approach: its last rung is of kind RungApproach, and the rung before it is not. A climb onto a
+// later approach rung from an approach rung waits for nothing, and so does a try a change of approach started, which
+// stores its version in the same write.
+func AwaitsApproach(rungs []TaskRung) bool {
+	n := len(rungs)
+	if n == 0 || rungs[n-1].Kind != RungApproach {
+		return false
+	}
+	return n == 1 || rungs[n-2].Kind != RungApproach
+}
+
+// startApproachTry ends the try of the task action names, built as from, as failed for the planner's change of approach, and
+// starts the next try, the rung after it, of kind RungApproach, on implement, with no moved_by, which the rung table
+// allows no value for a change of approach: its cause is the change. The build is ClimbedBuild's, which clears its
+// step, refs, rerun, no verdicts, gate and finding positions and its hold for the planner, and keeps its base, red run,
+// decisions and guard. The build moves from from in this write, and an orchestrator's question from holds is overtaken as
+// the task moved on without it.
+func startApproachTry(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, from TaskBuild, at time.Time,
+) error {
+	seq := action.Task
+	cause := CapTurnText("the planner's change of approach: " + action.Reason)
+	rung := RungOf(from)
+	to := ClimbedBuild(from, rung+1, cause)
+	to.Stage = stageImplement
+	if _, err := queries.InsertEpicTaskRung(ctx, sqlcgen.InsertEpicTaskRungParams{
+		Epic: action.Epic, Task: seq, Rung: rung, Kind: RungAttempt, Created: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("insert rung %d of task %d of epic %s: %w", rung, seq, action.Epic, err)
+	}
+	if _, err := queries.InsertEpicTaskRungOutcome(ctx, sqlcgen.InsertEpicTaskRungOutcomeParams{
+		Epic: action.Epic, Task: seq, Rung: rung, Outcome: RungFailed, Reason: cause, Ended: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("insert outcome of rung %d of task %d of epic %s: %w", rung, seq, action.Epic, err)
+	}
+	if err := moveTask(ctx, queries, action.Epic, seq, from, to); err != nil {
+		return err
+	}
+	if err := overtakeAsk(ctx, queries, action.Epic, seq, from, "it changed its approach", at); err != nil {
+		return err
+	}
+	if _, err := queries.InsertEpicTaskRung(ctx, sqlcgen.InsertEpicTaskRungParams{
+		Epic: action.Epic, Task: seq, Rung: to.Attempt, Kind: RungApproach, Cause: cause, Created: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("insert rung %d of task %d of epic %s: %w", to.Attempt, seq, action.Epic, err)
+	}
+	return nil
+}
+
+// notOpenRefusal returns the RefusalError of a planner action that acts only on an open task, when task seq of epic has
+// status and is not open. It names what is possible instead: send_back reopens a done, gap or failed task, and a split
+// task is acted on through its descendants.
+func notOpenRefusal(epic string, seq int64, status string) RefusalError {
+	const reopen = "send_back reopens it at implement with your reason as its failure"
+	switch status {
+	case taskDone:
+		return RefusalError(fmt.Sprintf("task %d of epic %s is done; %s", seq, epic, reopen))
+	case TaskGap:
+		return RefusalError(fmt.Sprintf("task %d of epic %s ended as a gap; %s", seq, epic, reopen))
+	case taskFailed:
+		return RefusalError(fmt.Sprintf("task %d of epic %s has failed; %s", seq, epic, reopen))
+	case TaskSplit:
+		return RefusalError(fmt.Sprintf(
+			"task %d of epic %s was split into its descendants; act on those instead", seq, epic))
+	}
+	return RefusalError(fmt.Sprintf("task %d of epic %s is not open", seq, epic))
 }
 
 // refuseApproachFiles returns a RefusalError for the files of a change of approach that the task of action cannot have:
@@ -584,11 +678,12 @@ func refuseApproachFiles(ctx context.Context, queries *sqlcgen.Queries, action P
 	return nil
 }
 
-// failPlannedTask climbs the task action names one rung off the build the task stores, with the planner's reason as the
-// cause, as ClimbTask does: the rung it climbs to is the one after its own, and from LastRung it is GapRung, which ends
-// the task as a gap. The climb moves by fail_task and records the build's step. It returns the ids of the task's steps
-// with no end. A task that does not exist, or is not open, is a RefusalError, and so is a stored build that moved under
-// the climb.
+// failPlannedTask ends the open task action names as a gap on the try it is on, with the planner's reason as the cause,
+// in the caller's write. There is no climb: the task keeps its rung, and its build is cleared as a climb clears one
+// (ClimbedBuild). The try's row is written when none is, its outcome is gap, its status is TaskGap, and the trigger
+// `T<seq>-gap` (or the next free id) wakes the planner with `task T<seq> ended as a gap: <cause>` (endTaskAsGap). It
+// returns the ids of the task's steps with no end. A task that does not exist is a RefusalError. So is a task that is
+// not open, which send_back reopens when it is done or a gap, and so is a stored build that moved under the write.
 func failPlannedTask(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
 ) ([]string, error) {
@@ -599,21 +694,33 @@ func failPlannedTask(
 	if err != nil {
 		return nil, fmt.Errorf("read task %d of epic %s: %w", action.Task, action.Epic, err)
 	}
+	notOpen := RefusalError(fmt.Sprintf(
+		"task %d of epic %s is not open; send_back reopens a done or gap task", action.Task, action.Epic))
 	if task.Status != taskOpen {
-		return nil, RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
+		return nil, notOpen
 	}
 	from := buildOf(task)
 	cause := CapTurnText(action.Reason)
-	to := ClimbedBuild(from, min(RungOf(from)+1, GapRung), cause)
-	move := RungMove{MovedBy: MovedByFailTask, Cause: cause, Step: from.Step}
-	err = checkClimb(action.Epic, action.Task, from, to, move)
+	to := ClimbedBuild(from, RungOf(from), cause)
+	err = moveTask(ctx, queries, action.Epic, action.Task, from, to)
+	if errors.Is(err, ErrTaskMoved) {
+		return nil, notOpen
+	}
 	if err != nil {
 		return nil, err
 	}
-	err = climbTask(ctx, queries, action.Epic, action.Task, from, to, move, nil, nil, at)
-	if errors.Is(err, ErrTaskMoved) {
-		return nil, RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
+	if to.Question != from.Question {
+		err = overtakeAsk(ctx, queries, action.Epic, action.Task, from, "it ended as a gap", at)
+		if err != nil {
+			return nil, err
+		}
 	}
+	rung := RungOf(from)
+	err = insertTryRung(ctx, queries, action.Epic, action.Task, rung, at)
+	if err != nil {
+		return nil, err
+	}
+	err = endTaskAsGap(ctx, queries, action.Epic, action.Task, rung, cause, at)
 	if err != nil {
 		return nil, err
 	}

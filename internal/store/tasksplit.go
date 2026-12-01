@@ -16,11 +16,11 @@ import (
 const minSplitDescendants = 2
 
 // splitTask splits the task action names into the descendants action holds, in the caller's write, as CarryOutAction
-// describes. The task must be open, on ApproachRung, with no change of approach standing, and it must not be a
-// descendant of a split. The split has at least two descendants, each with files, no file in two descendants or twice
-// in one, and the descendants' files together exactly the task's current files. Each Requirement the task claims is
-// claimed by exactly one descendant, and no descendant claims a Requirement the task does not. Any other split is a
-// RefusalError and writes nothing.
+// describes. The task must be open, on whatever try it is on, and a descendant of a split may split as any task may. The
+// split has at least two descendants, each with files, no file in two descendants or twice in one, and the descendants'
+// files together exactly the task's current files. Each Requirement the task claims is claimed by exactly one
+// descendant, and no descendant claims a Requirement the task does not. Any other split is a RefusalError and writes
+// nothing.
 //
 // The write sets the task's status to TaskSplit and removes its claim rows, so its claims move to its descendants. It
 // inserts each descendant as an open ordinary task with the next seqs, planned on the action's turn, with its title,
@@ -105,27 +105,7 @@ func checkSplit(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return fmt.Errorf("read task %d of epic %s: %w", action.Task, action.Epic, err)
 	}
 	if task.Status != taskOpen {
-		return RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
-	}
-	if rung := buildOf(task).Attempt; rung != ApproachRung {
-		return RefusalError(fmt.Sprintf("task %d of epic %s is on rung %d, not rung %d",
-			action.Task, action.Epic, rung, ApproachRung))
-	}
-	rows, err := queries.ListEpicTaskVersions(ctx, action.Epic)
-	if err != nil {
-		return fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
-	}
-	versions, err := taskVersionsOf(rows)
-	if err != nil {
-		return fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
-	}
-	if ApproachStands(versions[action.Task]) {
-		return RefusalError(fmt.Sprintf("task %d of epic %s already has a change of approach",
-			action.Task, action.Epic))
-	}
-	if task.SplitFrom != 0 {
-		return RefusalError(fmt.Sprintf("task %d of epic %s is a descendant of a split and may not split",
-			action.Task, action.Epic))
+		return notOpenRefusal(action.Epic, action.Task, task.Status)
 	}
 	if len(action.Split) < minSplitDescendants {
 		return RefusalError(fmt.Sprintf("the split of task %d of epic %s has fewer than two descendants",

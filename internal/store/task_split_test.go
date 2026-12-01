@@ -279,9 +279,9 @@ func TestTaskSplitRefusesOneDescendant(t *testing.T) {
 	splitRefusedAlone(t, s, action, "the split of task 1 of epic "+climbEpic+" has fewer than two descendants")
 }
 
-// TestTaskSplitRefusesDescendantSplit checks that a split of a task that is itself a descendant of a split is refused, and
-// writes nothing. The task is on the approach rung with its files and claims, so only its SplitFrom refuses the split.
-func TestTaskSplitRefusesDescendantSplit(t *testing.T) {
+// TestTaskSplitDescendantSplits checks that a task which is itself a descendant of a split may split: the split is taken as
+// any split is, which ends the task as split and inserts its descendants with the task as their split-from task.
+func TestTaskSplitDescendantSplits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
@@ -292,53 +292,45 @@ func TestTaskSplitRefusesDescendantSplit(t *testing.T) {
 		t.Fatalf("set split from of task 1: %v", err)
 	}
 	action := splitAction(t, s, splitDescendants())
-	splitRefusedAlone(t, s, action, "task 1 of epic "+climbEpic+" is a descendant of a split and may not split")
+	if _, err := s.CarryOutAction(ctx, action, closeAt()); err != nil {
+		t.Fatalf("CarryOutAction: %v", err)
+	}
+	if state, refusal := ladderApproachState(t, s, action); state != actionTaken || refusal != "" {
+		t.Errorf("action state = %q refusal %q, want taken", state, refusal)
+	}
+	if got := climbTaskOf(ctx, t, s, 1).Status; got != TaskSplit {
+		t.Errorf("status of task 1 = %q, want %q", got, TaskSplit)
+	}
+	for _, seq := range []int64{2, 3} {
+		if got := climbTaskOf(ctx, t, s, seq).SplitFrom; got != 1 {
+			t.Errorf("task %d SplitFrom = %d, want 1", seq, got)
+		}
+	}
 }
 
-// TestTaskSplitRefusesTaskNotAwaitingApproach checks that a split is refused, and writes nothing, for a task that is not
-// awaiting approach: a task on rung 2, a task whose change of approach stands, a task that is not open, and a task that does
-// not exist.
-func TestTaskSplitRefusesTaskNotAwaitingApproach(t *testing.T) {
+// TestTaskSplitRefusesTaskNotOpen checks that a split is refused, and writes nothing, for a task that is not open: a task
+// that is done, one that ended as a gap, and a task that does not exist. Each refusal names what is possible instead.
+func TestTaskSplitRefusesTaskNotOpen(t *testing.T) {
 	t.Parallel()
-	t.Run("a task on rung 2", func(t *testing.T) {
-		t.Parallel()
-		s := openEpicStore(t)
-		from := climbFrom()
-		from.Attempt = 2
-		seedClimbTask(t, s, from)
-		action := splitAction(t, s, splitDescendants())
-		splitRefusedAlone(t, s, action, "task 1 of epic "+climbEpic+" is on rung 2, not rung 4")
-	})
-	t.Run("a change of approach that stands", func(t *testing.T) {
-		t.Parallel()
-		ctx := context.Background()
-		s := openEpicStore(t)
-		splitSeed(t, s, "")
-		pending := storeActions(t, s, climbEpic,
-			EpicActionInput{
-				Kind:        ActionChangeApproach,
-				Task:        1,
-				Deliverable: ladderApproachDeliverable,
-				Reason:      ladderApproachReason,
-			},
-			EpicActionInput{Kind: ActionSplit, Task: 1, Split: splitDescendants(), Reason: splitReason},
-		)
-		if _, err := s.CarryOutAction(ctx, pending[0], closeAt()); err != nil {
-			t.Fatalf("change approach of task 1: %v", err)
-		}
-		splitRefusedAlone(t, s, pending[1], "task 1 of epic "+climbEpic+" already has a change of approach")
-	})
-	t.Run("a task that is not open", func(t *testing.T) {
-		t.Parallel()
-		ctx := context.Background()
-		s := openEpicStore(t)
-		splitSeed(t, s, "")
-		if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = 'done' WHERE epic = ? AND seq = 1`,
-			climbEpic); err != nil {
-			t.Fatalf("set status of task 1: %v", err)
-		}
-		splitRefusedAlone(t, s, splitAction(t, s, splitDescendants()), "task 1 of epic "+climbEpic+" is not open")
-	})
+	for _, c := range []struct {
+		status  string
+		refusal string
+	}{
+		{"done", "task 1 of epic " + climbEpic + " is done; send_back reopens it at implement with your reason as its failure"},
+		{"gap", "task 1 of epic " + climbEpic + " ended as a gap; send_back reopens it at implement with your reason as its failure"},
+	} {
+		t.Run("a task that is "+c.status, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			s := openEpicStore(t)
+			splitSeed(t, s, "")
+			if _, err := s.fixtureExec(ctx, `UPDATE epic_tasks SET status = ? WHERE epic = ? AND seq = 1`,
+				c.status, climbEpic); err != nil {
+				t.Fatalf("set status of task 1: %v", err)
+			}
+			splitRefusedAlone(t, s, splitAction(t, s, splitDescendants()), c.refusal)
+		})
+	}
 	t.Run("a task that does not exist", func(t *testing.T) {
 		t.Parallel()
 		s := openEpicStore(t)
@@ -426,7 +418,9 @@ func TestTaskSplitRefusesActionsOnSplitTask(t *testing.T) {
 	}
 	const split = "task 1 of epic " + climbEpic + " was split into its descendants"
 	const notOpen = "task 1 of epic " + climbEpic + " is not open"
-	refusals := []string{split, notOpen, notOpen, split}
+	const failNotOpen = notOpen + "; send_back reopens a done or gap task"
+	const splitActOn = split + "; act on those instead"
+	refusals := []string{split, failNotOpen, splitActOn, split}
 	for i, refusal := range refusals {
 		splitRefusedAlone(t, s, pending[i+1], refusal)
 	}

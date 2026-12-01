@@ -12,8 +12,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The roles in the role file the implementer and verifier steps run under. The attempt role is the agent of the
-// orchestrator's own attempt on rung 3, which the implementer's agent stands in for when the role file names none.
+// The roles in the role file the implementer and verifier steps run under. The attempt role is the agent of an attempt the
+// orchestrator writes, which the implementer's agent stands in for when the role file names none.
 const (
 	roleAttempt     = "attempt"
 	roleImplementer = "implementer"
@@ -81,10 +81,10 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 // earlier work on its branch. The step is checked from the task's base, with the brief, the task's files, and the
 // command gate the epic names for the task. A gate that is an agent gate is an error. The step is unjudged: its done
 // return is judged by the build's own units, green and the review gates, which read the whole change, so no Haiku judge
-// reads it first. Rung 3 (store.OrchestratorRung)
-// is the orchestrator's own writing attempt under the task's files, gate and reviews, so it runs the attempt agent, or
-// the implementer's when the role file has no attempt key; it never runs the orchestrator's or the planner's agent. No
-// other rung changes the agent.
+// reads it first. A try the orchestrator writes (store.RungOrchestrator, as its kind is stored) is the orchestrator's own
+// writing attempt under the task's files, gate and reviews, so it runs the attempt agent, or the implementer's when the
+// role file has no attempt key; it never runs the orchestrator's or the planner's agent. Every other try runs the
+// implementer's agent.
 func (r *Runner) implementerStart(
 	ctx context.Context, epic store.EpicRow, task store.EpicTask, id string,
 ) (enginehost.StepStart, error) {
@@ -92,7 +92,7 @@ func (r *Runner) implementerStart(
 		agent string
 		err   error
 	)
-	if task.Build.Attempt == store.OrchestratorRung {
+	if tryKind(task) == store.RungOrchestrator {
 		agent, err = roles.AgentOr(r.getenv, roleAttempt, roleImplementer)
 	} else {
 		agent, err = roles.Agent(r.getenv, roleImplementer)
@@ -132,6 +132,18 @@ func (r *Runner) implementerStart(
 		Task:        taskLabel(task.Seq),
 		Purpose:     fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
 	}, nil
+}
+
+// tryKind returns the kind the task's current try is stored under, which names who writes it, or "" when the try has no
+// row: a task's first try has none until it ends. The kind is read from the row, never from the try's number.
+func tryKind(task store.EpicTask) string {
+	rung := store.RungOf(task.Build)
+	for _, stored := range task.Rungs {
+		if stored.Rung == rung {
+			return stored.Kind
+		}
+	}
+	return ""
 }
 
 // redEvidence returns the red run of task, the stdout log the run left, and the stderr log it left. A log the run does

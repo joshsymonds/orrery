@@ -26,8 +26,7 @@ func (s stallStepStore) Step(_ context.Context, id string) (store.StepRow, error
 }
 
 // TestStallCauseSaysWhyEachOpenTaskIsIdle checks that a stall's cause names each open task with why it is idle: its
-// stage and rung, its hold and what the hold waits on, its last end and its failure, and that it awaits its change of
-// approach when it is on rung 4 with none standing. A task that is not open is left out.
+// stage and rung, its hold and what the hold waits on, its last end and its failure. A task that is not open is left out.
 func TestStallCauseSaysWhyEachOpenTaskIsIdle(t *testing.T) {
 	t.Parallel()
 	ended := time.Date(2026, 11, 27, 9, 30, 0, 0, time.UTC)
@@ -75,8 +74,7 @@ func TestStallCauseSaysWhyEachOpenTaskIsIdle(t *testing.T) {
 		`- T2 "Ask": stage green on rung 2; held asked: waits on the answer to Q3, which is open; ` +
 			`last end: step step-asked ended goal_unmet at 2026-11-27T09:30:00Z (the judge found no test); ` +
 			`last failure: green not met: exit 1`,
-		`- T3 "Approach": stage implement on rung 4; no hold; last end: none; ` +
-			`awaits its change of approach: change_approach or split answers T3-approach`,
+		`- T3 "Approach": stage implement on rung 4; no hold; last end: none`,
 		`- T4 "Running step": stage implement on rung 1; held parked: its build parked and waits for the park's answer; ` +
 			`last end: step step-open has not ended`,
 		`- T6 "Ran": stage red on rung 1; no hold; last end: node run plan/T6/build ended failed at ` +

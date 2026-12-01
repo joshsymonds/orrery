@@ -194,6 +194,7 @@ func ladderCarryMovesOnto(t *testing.T, setBase func(*passFixture, string)) {
 	ahead := commitOff(t, f.repo, f.base, "other.go", "package other\n")
 	setBase(f, ahead)
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"})
+	ladderNextTry(f, writerImplementer)
 
 	task := f.task()
 	if task.Build.Attempt != 2 || task.Build.Base != ahead {
@@ -215,6 +216,7 @@ func TestTaskLadderCarryRefusedKeepsWorkOnRef(t *testing.T) {
 	ladderCarryCandidate(f, commitOff(t, f.repo, f.base, "thing.go", "package thing // theirs\n"))
 	deliverable := f.task().Deliverable
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"})
+	ladderNextTry(f, writerImplementer)
 	ref := CarryRef(passEpic, 1, 2)
 
 	task := f.task()
@@ -237,17 +239,15 @@ func TestTaskLadderCarryRefusedKeepsWorkOnRef(t *testing.T) {
 		t.Errorf("%s = %q after the climb, want it deleted", WipRef(passEpic, 1), got)
 	}
 	if n := len(task.Versions); n != 1 {
-		t.Fatalf("task has %d versions, want one carry version", n)
+		t.Fatalf("task has %d versions, want the next try's version alone", n)
 	}
 	version := task.Versions[0]
-	if version.Source != store.SourceCarry || version.State != store.VersionApplied {
-		t.Errorf("version source %q state %q, want carry applied", version.Source, version.State)
+	if version.State != store.VersionApplied {
+		t.Errorf("version state %q, want applied", version.State)
 	}
-	if !strings.Contains(version.Reason, ref) {
-		t.Errorf("version reason %q, want it to name %s", version.Reason, ref)
-	}
-	if want := deliverable + "\n\n" + version.Reason; version.Deliverable == nil || *version.Deliverable != want {
-		t.Errorf("version deliverable = %v, want the deliverable and the reason", version.Deliverable)
+	if version.Deliverable == nil || !strings.HasPrefix(*version.Deliverable, deliverable+"\n\n") ||
+		!strings.Contains(*version.Deliverable, ref) {
+		t.Errorf("version deliverable = %v, want the deliverable, then a note that names %s", version.Deliverable, ref)
 	}
 }
 
@@ -262,10 +262,14 @@ func TestTaskLadderCarrySkips(t *testing.T) {
 		git := &ladderCarryGit{}
 		if !f.gitRunner(git).execute(f.ctx, f.epic(), View{Epic: passEpic, Task: f.task()},
 			Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"}) {
-			t.Fatal("execute = false, want the climb written")
+			t.Fatal("execute = false, want the try ended")
 		}
 		if len(git.moves) != 0 {
-			t.Errorf("moves %v, want none", git.moves)
+			t.Errorf("moves %v, want none before the next try starts", git.moves)
+		}
+		ladderNextTryWith(f, f.gitRunner(git), writerImplementer)
+		if len(git.moves) != 0 {
+			t.Errorf("moves %v, want none: the base is the task's own", git.moves)
 		}
 		task := f.task()
 		if task.Build.Attempt != 2 || task.Build.Base != f.base || len(task.Versions) != 0 {
@@ -273,24 +277,23 @@ func TestTaskLadderCarrySkips(t *testing.T) {
 				task.Build.Attempt, task.Build.Base, len(task.Versions), f.base)
 		}
 	})
-	t.Run("the gap rung moves nothing, stores no carry version and removes the worktrees", func(t *testing.T) {
+	t.Run("a fifth try's failure moves nothing, stores no carry version and keeps the worktrees", func(t *testing.T) {
 		t.Parallel()
-		f, worktree := ladderCarryFixture(t, StageGreen, store.LastRung)
+		f, worktree := ladderCarryFixture(t, StageGreen, 5)
 		ladderCarryWork(t, worktree, "thing.go", "package thing // mine\n")
 		ladderCarryCandidate(f, commitOff(t, f.repo, f.base, "thing.go", "package thing // theirs\n"))
 		git := &ladderCarryGit{}
 		if !f.gitRunner(git).execute(f.ctx, f.epic(), View{Epic: passEpic, Task: f.task()},
 			Action{Kind: ActFail, Reason: "green not met: exit 1, verdict fails"}) {
-			t.Fatal("execute = false, want the climb written")
+			t.Fatal("execute = false, want the try ended")
 		}
 		if len(git.moves) != 0 {
 			t.Errorf("moves %v, want none", git.moves)
 		}
-		task := f.task()
-		if task.Build.Attempt != store.GapRung || task.Status != store.TaskGap || len(task.Versions) != 0 {
-			t.Errorf("status %q attempt %d with %d versions, want a gap on rung %d with none",
-				task.Status, task.Build.Attempt, len(task.Versions), store.GapRung)
+		ladderClimbEndedAt(f, 5)
+		if n := len(f.task().Versions); n != 0 {
+			t.Errorf("task has %d versions, want none", n)
 		}
-		f.expectNoWorktrees(worktree)
+		ladderClimbKeepsWorktrees(f, worktree)
 	})
 }

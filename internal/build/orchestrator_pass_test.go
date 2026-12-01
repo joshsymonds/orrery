@@ -237,12 +237,15 @@ func TestOrchestratePassFailKeepsTheLongerFailureAndRecordsTheDecision(t *testin
 		t.Fatalf("task failure of %d bytes, want the %d bytes of the decided cut, its first line and its end",
 			len(task.Build.Failure), store.TaskDecisionMax)
 	}
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByFailDecision)
+	ladderClimbEndedAt(f, store.RungOf(before))
+	if task.Build.Held != HeldParked {
+		t.Errorf("build held %q, want parked for the planner", task.Build.Held)
+	}
 	if want := []string{"internal/other/a.go"}; !reflect.DeepEqual(task.NeedsFiles, want) {
 		t.Errorf("NeedsFiles = %v, want %v", task.NeedsFiles, want)
 	}
-	if got := f.pendingTriggers(); len(got) != 0 {
-		t.Errorf("pending triggers = %v, want none: a climb to rung 2 adds no trigger", got)
+	if got := f.pendingTriggers(); len(got) != 1 || !strings.HasPrefix(got[0], "park:") {
+		t.Errorf("pending triggers = %v, want the park's trigger, which wakes the planner", got)
 	}
 	if d := f.epic().Decisions; len(d) == 0 || d[len(d)-1].Text != "T1 fail: the code says so" ||
 		d[len(d)-1].ID != "T1-request-1" {
@@ -316,7 +319,7 @@ func TestOrchestratePassBlockedReturnParksForThePlanner(t *testing.T) {
 	}
 	epic := f.epic()
 	if epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, "T1 orchestrator "+orchID(0, 0)+
-		" returned blocked, so the implementer's request is undecided and no rung was spent") ||
+		" returned blocked, so the implementer's request is undecided and no try was ended") ||
 		!strings.Contains(epic.Parked, "It lacks: which of R1's two fields the owner meant. The request: returned "+
 			"blocked: the spec does not say which field") {
 		t.Fatalf("epic parked %q as %q, want a task park naming what the orchestrator lacks", epic.Parked,
@@ -664,5 +667,5 @@ func TestOrchestratePassWaitingTaskWhoseMoveFailsClimbsWithTheReason(t *testing.
 	if !strings.HasPrefix(task.Build.Failure, "T1 could not move onto the new base "+newBase+": ") {
 		t.Fatalf("task failure %q, want the move's failure naming the base", task.Build.Failure)
 	}
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
+	ladderClimbEndedAt(f, store.RungOf(before))
 }

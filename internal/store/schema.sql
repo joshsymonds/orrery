@@ -695,7 +695,7 @@ CREATE TABLE epic_task_rung_outcomes (
     rung INTEGER NOT NULL,
     outcome TEXT NOT NULL CHECK (outcome IN ('failed', 'accepted', 'gap')),
     reason TEXT NOT NULL DEFAULT '',
-    ended INTEGER NOT NULL,
+    ended INTEGER NOT NULL, tree TEXT NOT NULL DEFAULT '', signature TEXT NOT NULL DEFAULT '', moved_by TEXT NOT NULL DEFAULT '', gate TEXT NOT NULL DEFAULT '', assertion TEXT NOT NULL DEFAULT '', step TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, task, generation, rung)
 );
 CREATE TABLE epic_task_rungs (
@@ -1465,6 +1465,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (167,17
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (168,180,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (169,181,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (170,182,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (171,183,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

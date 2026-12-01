@@ -32,6 +32,12 @@ func orchBuild(decisions int64) store.TaskBuild {
 	}
 }
 
+// handOffFor returns the park reason a fail decision of the return ret, made on view, hands the task to the planner with.
+func handOffFor(view View, ret string) string {
+	parsed, _ := parseOrchestratorReturn(ret)
+	return handOffText(view, parsed)
+}
+
 // orchView returns the view of task 3, owning a.go, at orchestrate with decisions made, whose orchestrator step is step,
 // among peers.
 func orchView(decisions int64, step *store.StepRow, peers ...Peer) View {
@@ -98,7 +104,7 @@ func orchReturn(t *testing.T, fields map[string]any) string {
 	t.Helper()
 	ret := map[string]any{
 		"status": "done", "evidence": "a.go:3 calls b", "decision": "", "version": emptyVersion(),
-		"after_tasks": []int64{}, "failure": "", "needs_files": []string{}, "reason": "the code says so",
+		"writer": "", "after_tasks": []int64{}, "failure": "", "needs_files": []string{}, "reason": "the code says so",
 		"question": map[string]any{
 			"label": "", "text": "", "choices": []any{}, "recommended": "", "why": "", "confidence": "",
 			"catastrophe": "",
@@ -106,6 +112,10 @@ func orchReturn(t *testing.T, fields map[string]any) string {
 	}
 	for key, value := range fields {
 		ret[key] = value
+	}
+	if decision, _ := ret["decision"].(string); (decision == decisionRerun || decision == decisionGrant ||
+		decision == decisionReBrief) && ret["writer"] == "" {
+		ret["writer"] = writerImplementer
 	}
 	data, err := json.Marshal(ret)
 	if err != nil {
@@ -459,13 +469,13 @@ func TestDecideOrchestrate(t *testing.T) {
 	repeatedPark.Held = HeldParked
 	repeatedReason := "T3 orchestrator orch-step-2 ended failed with no decision to carry out (claude exited again), " +
 		"as orch-step did on the same request and state, so the request is undecided, orreryd does not run the " +
-		"orchestrator again until the park is retried, and no rung was spent; retry_epic runs the orchestrator " +
-		"again, and fail_task climbs the task. The request: returned needs_context: the spec is short"
+		"orchestrator again until the park is retried, and no try was ended; retry_epic runs the orchestrator " +
+		"again, and fail_task ends the task as a gap. The request: returned needs_context: the spec is short"
 	parked := orchBuild(0)
 	parked.Held = HeldParked
 	blockedReason := "T3 orchestrator orch-step returned blocked, so the implementer's request is undecided and no " +
-		"rung was spent; retry_epic runs the orchestrator again with this turn's decisions in its prompt, and " +
-		"fail_task climbs the task. It lacks: a.go:3 calls b. The request: returned needs_context: the spec is short"
+		"try was ended; retry_epic runs the orchestrator again with this turn's decisions in its prompt, and " +
+		"fail_task ends the task as a gap. It lacks: a.go:3 calls b. The request: returned needs_context: the spec is short"
 	blockedReturned := orchView(0, &store.StepRow{
 		ID: "orch-step", End: endReturned, Status: statusBlocked,
 		Result: orchReturn(t, map[string]any{"status": "blocked"}),
@@ -532,6 +542,7 @@ func TestDecideOrchestrate(t *testing.T) {
 					ID: "T3-request-2", Text: "T3 fail: the code says so", Refused: []string{"b.go"},
 				},
 				Move: store.RungMove{MovedBy: store.MovedByFailDecision},
+				Park: handOffFor(orchView(1, orchDone(failRet)), failRet),
 			},
 		},
 		{
@@ -582,12 +593,12 @@ func TestDecideOrchestrate(t *testing.T) {
 			want: Action{Kind: ActPark, Next: parked, Reason: blockedReason},
 		},
 		{
-			name: "a return that does not decode decides nothing and reruns the orchestrator, climbing no rung",
+			name: "a return that does not decode decides nothing and reruns the orchestrator, ending no try",
 			view: undecodable,
 			want: Action{Kind: ActMove, Next: noDecision(undecodable, endDone)},
 		},
 		{
-			name: "a failed step decides nothing and reruns the orchestrator, climbing no rung",
+			name: "a failed step decides nothing and reruns the orchestrator, ending no try",
 			view: failedStep,
 			want: Action{Kind: ActMove, Next: noDecision(failedStep, "failed")},
 		},
@@ -597,7 +608,7 @@ func TestDecideOrchestrate(t *testing.T) {
 			want: Action{Kind: ActMove, Next: noDecision(silentAfter, "silent")},
 		},
 		{
-			name: "a failed step after a failed one on the same request parks for the planner, climbing no rung",
+			name: "a failed step after a failed one on the same request parks for the planner, ending no try",
 			view: failedAgain,
 			want: Action{Kind: ActPark, Next: repeatedPark, Reason: repeatedReason},
 		},
@@ -654,7 +665,7 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 		"as T3-request-1, the rerun orreryd carried out since the task last parked, so it was not carried out: the " +
 		"implementer would run again under the same spec, at the same tree tree-c1, after the same request. retry_epic " +
 		"runs the orchestrator again with this turn's decisions in its prompt and carries out its decision even when " +
-		"it repeats, and fail_task climbs the task. The request: returned needs_context: the spec is short"}
+		"it repeats, and fail_task ends the task as a gap. The request: returned needs_context: the spec is short"}
 	if got := Decide(repeat); !reflect.DeepEqual(got, want) {
 		t.Errorf("the same rerun at the same commit = %+v, want %+v", got, want)
 	}
@@ -687,9 +698,8 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 			}
 			return view
 		}(),
-		"another rung": func() View {
-			view := decided(rerunRet, "c1")
-			view.Task.Build.Attempt = 2
+		"another tree": func() View {
+			view := decided(rerunRet, "c2")
 			return view
 		}(),
 		"another spec": func() View {
@@ -1007,10 +1017,10 @@ func TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime(t *testing.
 			"or asked did",
 		"That one is not carried out, and orreryd hands the task to the planner with that fact.",
 		"A turn that ends with no decision, or whose decision orreryd refuses when it carries it out because the " +
-			"state changed while it ran, spends no rung: orreryd runs you again on the state as it is then",
-		"A turn that ends as an earlier one on the same request did, the same way or refused alike, hands the task " +
-			"to the planner.",
-		"A blocked return decides nothing and spends no rung: orreryd wakes the planner with your evidence",
+			"state changed while it ran, ends no try: orreryd runs you again on the state as it is then",
+		"A turn that ends as an earlier one on the same request or failure did, the same way or refused alike, hands " +
+			"the task to the planner.",
+		"A blocked return decides nothing and ends no try: orreryd wakes the planner with your evidence",
 	} {
 		if !strings.Contains(OrchestratorRole, want) {
 			t.Errorf("orchestrator role does not say %q", want)
