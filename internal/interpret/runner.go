@@ -106,7 +106,7 @@ type Store interface {
 		ctx context.Context, epic, path string, attempt int64, outcome, output string, round store.ReviewRound,
 		closures []store.Closure, at time.Time,
 	) error
-	HoldReviewStep(ctx context.Context, epic, step, reason string, at time.Time) error
+	TellReviewStop(ctx context.Context, epic, step, reason string, at time.Time) error
 	OpenAmendments(ctx context.Context) ([]store.EvidenceAmendment, error)
 	SettleAmendment(ctx context.Context, epic string, seq int64, at time.Time) error
 	StopAmendment(ctx context.Context, epic string, seq int64, reason string, at time.Time) error
@@ -645,7 +645,7 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 		err = r.store.RecaptureEvidence(ctx, epic.ID, act.Items, at)
 	case ActBatch:
 		err = r.endBatch(ctx, epic, act, at)
-	case ActHold, ActReview, ActClosure, ActConclude, ActGapRound, ActRerun:
+	case ActStopTry, ActReview, ActClosure, ActConclude, ActGapRound, ActRerun:
 		return r.carryReview(ctx, epic.ID, act, at)
 	case ActWork:
 		err = r.work(ctx, epic, act, at)
@@ -682,17 +682,17 @@ func (r *Runner) moveRun(ctx context.Context, epic string, act Action, at time.T
 	return nil
 }
 
-// carryReview writes one review action of epic to the store at at: the hold of a stopped review step, the verdicts and
-// ledger of a review run, the round and closures of a closure run, the ending of a conclusion run, the gap round a
-// conclusion starts, or the end of a rerun run with the verdict and findings its reviewer settled, which replace the
-// reviewer's stored verdict and findings.
+// carryReview writes one review action of epic to the store at at: the held stop of a review step's try, which tells
+// the owner and never pauses the epic, the verdicts and ledger of a review run, the round and closures of a closure
+// run, the ending of a conclusion run, the gap round a conclusion starts, or the end of a rerun run with the verdict
+// and findings its reviewer settled, which replace the reviewer's stored verdict and findings.
 func (r *Runner) carryReview(ctx context.Context, epic string, act Action, at time.Time) error {
 	var err error
 	switch act.Kind {
 	case ActGapRound:
 		err = r.store.StartGapRound(ctx, epic, act.Runs[0], act.Triggers, act.GapTurns, at)
-	case ActHold:
-		err = r.store.HoldReviewStep(ctx, epic, act.IDs[0], act.Reason, at)
+	case ActStopTry:
+		err = r.store.TellReviewStop(ctx, epic, act.IDs[0], act.Reason, at)
 	case ActReview:
 		err = r.store.EndReview(ctx, epic, act.Path, act.Attempt, act.Output, act.Verdicts, act.Ledger, at)
 	case ActRerun:
