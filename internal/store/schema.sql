@@ -354,7 +354,7 @@ CREATE TABLE epic_reviewers (
     tools TEXT NOT NULL,
     effort TEXT NOT NULL,
     limit_seconds INTEGER NOT NULL,
-    verify INTEGER NOT NULL,
+    verify INTEGER NOT NULL, gate_output INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (epic, position),
     UNIQUE (epic, name)
 );
@@ -868,7 +868,7 @@ CREATE TABLE design_steps (
     revision TEXT NOT NULL,
     delta TEXT NOT NULL,
     created INTEGER NOT NULL
-);
+, doing TEXT NOT NULL DEFAULT '');
 CREATE INDEX design_steps_design ON design_steps (design);
 CREATE TABLE design_questions (
     design TEXT NOT NULL,
@@ -991,7 +991,7 @@ CREATE TABLE contract_row_writes (
     maker_reason TEXT NOT NULL,
     delegation TEXT NOT NULL,
     session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
-    at INTEGER NOT NULL,
+    at INTEGER NOT NULL, step TEXT NOT NULL DEFAULT '', value TEXT NOT NULL DEFAULT '', rated INTEGER NOT NULL DEFAULT 0 CHECK (rated IN (0, 1)),
     PRIMARY KEY (contract, seq)
 );
 CREATE TABLE contract_refusals (
@@ -1298,7 +1298,7 @@ CREATE TABLE gate_costs (
     peak_bytes INTEGER NOT NULL,
     killed INTEGER NOT NULL,
     ended INTEGER NOT NULL
-);
+, run_usec INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX gate_costs_argv ON gate_costs (project, argv);
 CREATE INDEX gate_costs_kind ON gate_costs (project, kind);
 CREATE TABLE epic_waits (
@@ -1376,6 +1376,15 @@ CREATE TABLE host_inbox (
     result BLOB NULL
 );
 CREATE INDEX host_inbox_host_id ON host_inbox (host, id);
+CREATE TABLE pushed_design_notices (
+    design TEXT NOT NULL,
+    design_epic TEXT NOT NULL,
+    design_contract TEXT NOT NULL,
+    design_question TEXT NOT NULL,
+    design_step TEXT NOT NULL,
+    time INTEGER NOT NULL,
+    PRIMARY KEY (design, design_epic, design_contract, design_question, design_step)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1446,8 +1455,12 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (159,17
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (160,172,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (161,173,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (162,175,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (163,178,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (162,174,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (163,175,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (164,176,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (165,177,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (166,178,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (167,179,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);

@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -23,10 +24,10 @@ const (
 )
 
 // reviewWorkCall is one Start a reviewWorkReviewers received: the reviewer's name, the base, the revision, the Done
-// gate checks and the base cost checks.
+// gate checks and the base run.
 type reviewWorkCall struct {
 	name, base, revision string
-	doneGates, baseCost  []store.NodeCheck
+	doneGates, baseRun   []store.NodeCheck
 }
 
 // reviewWorkReviewers stands in for the reviewers service. It records each Start and returns the read-only step a
@@ -42,10 +43,10 @@ func (*reviewWorkReviewers) Epic(store.EpicRow) []kinds.Reviewer {
 
 // Start records the call and returns the reviewer's step, which carries no id or labels.
 func (r *reviewWorkReviewers) Start(
-	_ context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseCost []store.NodeCheck,
+	_ context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
 ) (enginehost.StepStart, error) {
 	r.calls = append(r.calls, reviewWorkCall{
-		name: name, base: base, revision: revision, doneGates: doneGates, baseCost: baseCost,
+		name: name, base: base, revision: revision, doneGates: doneGates, baseRun: baseRun,
 	})
 	return enginehost.StepStart{
 		Agent: "reviewer-" + name, Prompt: "review as " + name, Schema: `{"type":"object"}`,
@@ -293,11 +294,11 @@ func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 	}
 }
 
-// TestReviewStartGivesTestParsimonyTheDoneGateChecksAtTheFrozenRevision: the test_parsimony reviewer's start carries the
-// checks of the Done gates the integrate run ran at the frozen revision, with their kept output, so its prompt can carry
-// their budget lines: the rerun that decided a gate, not the attempt that exited 75, a lost check or a check at another
-// revision. Another reviewer's start carries none.
-func TestReviewStartGivesTestParsimonyTheDoneGateChecksAtTheFrozenRevision(t *testing.T) {
+// TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision: a reviewer that sets gate_output has its
+// start carry the checks of the Done gates the integrate run ran at the frozen revision, with their kept output, so its
+// prompt can give their output: the rerun that decided a gate, not the attempt that exited 75, a lost check or a check at
+// another revision. A reviewer that does not set gate_output has its start carry none.
+func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
@@ -335,31 +336,38 @@ func TestReviewStartGivesTestParsimonyTheDoneGateChecksAtTheFrozenRevision(t *te
 		}
 	}
 	run := reviewWorkFrozenRun(t, s)
-	reviewers := &reviewWorkReviewers{}
+	fake := &reviewWorkReviewers{}
 	steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}}
-	runner := reviewWorkRunner(s, steps, reviewers, reviewWorkGetenv(t))
-	parsimonyID := workID(t, s, "review", "reviewer 1")
+	runner := reviewWorkRunner(s, steps, fake, reviewWorkGetenv(t))
+	budgetID := workID(t, s, "review", "reviewer 1")
 	securityID := workID(t, s, "review", "reviewer 2")
 	act := Action{
 		Kind: ActWork, Work: kinds.ActStart, Path: "review", NodeKind: reviewNodeKind, Run: run,
-		IDs: []string{parsimonyID, securityID},
+		IDs: []string{budgetID, securityID},
 		Units: []kinds.Unit{
-			{ID: parsimonyID, Part: "reviewer 1", Reviewer: "test_parsimony"},
+			{ID: budgetID, Part: "reviewer 1", Reviewer: "budget_watch"},
 			{ID: securityID, Part: "reviewer 2", Reviewer: "security"},
 		},
 	}
-	if err := runner.work(ctx, epicOf(t, s), act, runClock()); err != nil {
+	// The epic is given with its reviewers as the epic holds them, one of which sets gate_output.
+	budget := rvReviewer("budget_watch", true, true, reviewers.StageEpic)
+	budget.GateOutput = true
+	epic := store.EpicRow{
+		ID: runEpic, Repository: runRepo, Base: runBase,
+		Reviewers: []reviewers.Reviewer{budget, rvReviewer("security", true, true, reviewers.StageEpic)},
+	}
+	if err := runner.work(ctx, epic, act, runClock()); err != nil {
 		t.Fatalf("work: %v", err)
 	}
 
-	if len(reviewers.calls) != 2 {
-		t.Fatalf("reviewer starts = %+v, want 2", reviewers.calls)
+	if len(fake.calls) != 2 {
+		t.Fatalf("reviewer starts = %+v, want 2", fake.calls)
 	}
-	gates := reviewers.calls[0].doneGates
+	gates := fake.calls[0].doneGates
 	if len(gates) != 1 || gates[0].ID != gateID || gates[0].Stdout != stdout {
-		t.Errorf("test_parsimony Done gate checks = %+v, want the check %s with stdout %q", gates, gateID, stdout)
+		t.Errorf("budget_watch Done gate checks = %+v, want the check %s with stdout %q", gates, gateID, stdout)
 	}
-	if gates := reviewers.calls[1].doneGates; gates != nil {
+	if gates := fake.calls[1].doneGates; gates != nil {
 		t.Errorf("security Done gate checks = %+v, want none", gates)
 	}
 }

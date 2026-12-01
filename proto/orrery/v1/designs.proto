@@ -240,6 +240,13 @@ message DesignStep {
 
   // The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
   DesignSteelmanReturn steelman = 12;
+
+  // The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+  // Empty for the other kinds and while no row came from the step.
+  repeated DesignStepBecame became = 13;
+
+  // What the step is doing now, in the words the running step reports; empty when it reports none.
+  string doing = 14;
 }
 
 // DesignStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
@@ -249,6 +256,19 @@ message DesignStepRead {
 
   // The contract's version the step was read over; 0 for a draft.
   int64 version = 2;
+}
+
+// DesignStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
+// the row's current text.
+message DesignStepBecame {
+  // The id of the contract the row belongs to.
+  string contract = 1;
+
+  // The F, R or P row the step became.
+  string row = 2;
+
+  // The row's current text, as the contract holds it.
+  string text = 3;
 }
 
 // DesignOption is one option of a question, with what the option means for the design.

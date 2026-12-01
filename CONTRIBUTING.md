@@ -137,7 +137,7 @@ No test run has a wall-clock budget: a run is red because a test failed, never b
 
 A package the baseline lists but the run did not test is not mentioned.
 
-The check also writes these lines to `test-artifacts/test-budget.lines` (`scripts/test-budget.sh check --lines`), and the gates print them again as their last output. `just check` prints the file after its last check, and `check-changed` prints its budget lines again, followed by its `check-changed: OK after …` line, after the checks that follow its Go tests. A gate keeps only the tail of each output stream, 4 KiB for a node check and 8 KiB for a step gate, and the checks after `cover` print far more than that. The `test_parsimony` reviewer reads the budget lines from that tail.
+The check also writes these lines to `test-artifacts/test-budget.lines` (`scripts/test-budget.sh check --lines`), and the gates print them again as their last output. `just check` prints the file after its last check, and `check-changed` prints its budget lines again, followed by its `check-changed: OK after …` line, after the checks that follow its Go tests. A gate keeps only the tail of each output stream, 4 KiB for a node check and 8 KiB for a step gate, and the checks after `cover` print far more than that. Orrery's own `test_parsimony` reviewer, declared in `.orrery/project.toml`, reads the budget lines from the gate output.
 
 The baseline is measured on the gate box, where an epic's `check` and `check-changed` run. The same tests take more CPU time on some machines than on others. A 32-core workstation measured 20% to 80% more per package than the 64-core box, about 40% in total, so a full `cover` or `check-changed` there reports the largest packages over budget without failing.
 

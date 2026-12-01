@@ -24,12 +24,11 @@ func patchTagStep() store.EpicReleaseStep {
 
 // newReplanStepsWorld returns a replan world whose epic runs replanFlow with its plan ended, stored clean with steps as its
 // release steps and reviewerList as its merged reviewers, as an epic that ended clean leaves it. Origin's main has not
-// moved past the epic's base, so the release's candidate is the epic's branch tip. The runner runs testOrrery, so a step
-// that names a kind starts as a check.
+// moved past the epic's base, so the release's candidate is the epic's branch tip. A step that
+// names a kind starts as a check.
 func newReplanStepsWorld(t *testing.T, reviewerList []reviewers.Reviewer, steps ...store.EpicReleaseStep) replanWorld {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.runner.orrery = testOrrery
 	w.runner.reviewers = &releaseReviewers{}
 	w.reviewerList = reviewerList
 	plans := &fakePlanner{known: []string{runEpic}}

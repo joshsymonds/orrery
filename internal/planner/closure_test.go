@@ -16,7 +16,7 @@ const closureConclusion = "the findings this task corrects are closed"
 
 // closureRolePara is the paragraph role.md gives the planner on when a task may carry evidence of kind closure.
 const closureRolePara = "A task planned for a ledger trigger whose correction only changes tests, such as deleting, " +
-	"merging, renaming or re-timing tests for a test_parsimony finding, and whose files are all test files, may " +
+	"merging, renaming or re-timing tests for a reviewer's finding about the tests, and whose files are all test files, may " +
 	"carry evidence of kind closure: its conclusion names the findings it corrects, and every other field is empty. " +
 	"A closure task changes only tests, and its reviewers read its change. A closure task runs no red and no green; " +
 	"it moves from its gate to review, and the round's closure check settles it. The check refuses kind closure " +

@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import { ByMark } from "./bymark";
 import { type ByMark as Mark, type RowAbout, rowName } from "./contracts";
 import { DecisionLine, IdChip, RatingChip } from "./contractline";
-import type { ContractDecision } from "./gen/orrery/v1/contracts_pb";
+import type { ContractDecision, ContractFailureRated } from "./gen/orrery/v1/contracts_pb";
 import type { DesignDelegation, DesignLogLine, DesignQuestion, DesignStep } from "./gen/orrery/v1/designs_pb";
 import type { EpicContract, EpicRequirement } from "./gen/orrery/v1/epics_pb";
 import { Icon, type IconName } from "./glyphs";
@@ -102,6 +102,9 @@ interface ContractBodyProps {
   // work is the work of an accepted contract, drawn under the decision line and before the sections (round 8,
   // contract-work). Absent, nothing is drawn there.
   work?: ComponentChildren;
+  // rated is the failure rows the owner or the Director rated, oldest first, each with who rated it. Under a failure
+  // with a rating, the newest of its ratings is drawn. Absent, no failure says who rated it.
+  rated?: readonly ContractFailureRated[];
 }
 
 const noMarks: DocMarks = {
@@ -193,6 +196,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
     design,
     frozen = false,
     drafting = false,
+    rated = [],
   } = props;
   const attending = props.attending ?? true;
   const marks = props.marks ?? noMarks;
@@ -244,6 +248,18 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
     pending: marks.pending.has(id),
     refused: marks.refused.has(id),
   });
+  // ratedBy draws who rated a failure row, under it, as the row's detail: the newest rating the record holds for the row.
+  // A row with no rating draws nothing.
+  const ratedBy = (id: string): JSX.Element | null => {
+    const newest = rated.filter((rating) => rating.row === id).at(-1);
+    return newest === undefined ? null : (
+      <div class="tr-detail">
+        <p class="inote">
+          <span>{ratedWords(newest)}</span>
+        </p>
+      </div>
+    );
+  };
   // refusal draws the checks' refusal of a row under it, as the row's detail.
   const refusal = (key: string): JSX.Element | null => {
     const why = marks.refused.get(key);
@@ -298,6 +314,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
                   {failure.response}{talk(failure.id, failure.text)}
                 </span>
               </Row>
+              {ratedBy(failure.id)}
               {refusal(failure.id)}
             </Fragment>
           ))}
@@ -614,6 +631,18 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
       </Section>
     </article>
   );
+}
+
+// ratedWords is the line that says who rated a failure row and when, with the words it was rated in (round 8, the rated
+// line): "Rated by you · ‹time› “‹words›”" for the owner, through serve or in the conversation; "Rated by the Director ·
+// ‹time› “‹reason›”" for a decision the conversation made for him; and "Rated by the Director · ‹time› “‹words›”" for a
+// whole version or the conversation's own write. The quoted words are left out when there are none.
+function ratedWords(rating: ContractFailureRated): string {
+  const kind = rating.maker?.kind ?? "";
+  const who = kind === "owner_serve" || kind === "owner_conversation" ? "you" : "the Director";
+  const words = kind === "conversation" ? (rating.maker?.reason ?? "") : rating.words;
+  const quoted = words === "" ? "" : ` “${words}”`;
+  return `Rated by ${who} · ${clock(rating.time)}${quoted}`;
 }
 
 // count is a section head's count: the number of its rows, or none when it has none.

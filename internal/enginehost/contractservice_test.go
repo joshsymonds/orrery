@@ -281,6 +281,8 @@ func TestContractRecordGetAndListReadTheContractBack(t *testing.T) {
 		{Kind: store.LeftAddition, Ref: "A2", Text: "addition neither kept nor struck"},
 		{Kind: store.LeftAddition, Ref: "A3", Text: "addition neither kept nor struck"},
 	}
+	// Version 1 first holds both failures, and no row write rated them, so version 1 is what rated them.
+	want.Rated = firstHeldRated(want.GetVersions()[0], "F1", "F2")
 	got, err := server.contracts.GetContract(
 		t.Context(), connect.NewRequest(&v1.GetContractRequest{Id: epicServiceID}))
 	if err != nil {

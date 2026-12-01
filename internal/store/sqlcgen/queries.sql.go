@@ -1189,6 +1189,30 @@ func (q *Queries) DeletePushedAlertNotice(ctx context.Context, alert string) err
 	return err
 }
 
+const deletePushedDesignNotice = `-- name: DeletePushedDesignNotice :exec
+DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
+    AND design_question = ? AND design_step = ?
+`
+
+type DeletePushedDesignNoticeParams struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+}
+
+func (q *Queries) DeletePushedDesignNotice(ctx context.Context, arg DeletePushedDesignNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, deletePushedDesignNotice,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
+	)
+	return err
+}
+
 const deletePushedEpicNotice = `-- name: DeletePushedEpicNotice :exec
 DELETE FROM pushed_epic_notices WHERE epic = ?
 `
@@ -1635,7 +1659,7 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 }
 
 const expectedGateCost = `-- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes FROM gate_costs
+SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
 WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1
@@ -1650,12 +1674,13 @@ type ExpectedGateCostParams struct {
 type ExpectedGateCostRow struct {
 	CpuUsec   int64
 	PeakBytes int64
+	RunUsec   int64
 }
 
 func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
 	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Project, arg.Argv, arg.Kind)
 	var i ExpectedGateCostRow
-	err := row.Scan(&i.CpuUsec, &i.PeakBytes)
+	err := row.Scan(&i.CpuUsec, &i.PeakBytes, &i.RunUsec)
 	return i, err
 }
 
@@ -2090,7 +2115,7 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 }
 
 const getDesignStep = `-- name: GetDesignStep :one
-SELECT step, design, kind, subject, repository, revision, delta, created FROM design_steps WHERE step = ?
+SELECT step, design, kind, subject, repository, revision, delta, created, doing FROM design_steps WHERE step = ?
 `
 
 func (q *Queries) GetDesignStep(ctx context.Context, step string) (DesignStep, error) {
@@ -2105,6 +2130,7 @@ func (q *Queries) GetDesignStep(ctx context.Context, step string) (DesignStep, e
 		&i.Revision,
 		&i.Delta,
 		&i.Created,
+		&i.Doing,
 	)
 	return i, err
 }
@@ -3539,8 +3565,8 @@ func (q *Queries) InsertContractRefusal(ctx context.Context, arg InsertContractR
 
 const insertContractRowWrite = `-- name: InsertContractRowWrite :exec
 INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 delegation, session, at, step, value, rated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertContractRowWriteParams struct {
@@ -3557,6 +3583,9 @@ type InsertContractRowWriteParams struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Step        string
+	Value       string
+	Rated       int64
 }
 
 func (q *Queries) InsertContractRowWrite(ctx context.Context, arg InsertContractRowWriteParams) error {
@@ -3574,6 +3603,9 @@ func (q *Queries) InsertContractRowWrite(ctx context.Context, arg InsertContract
 		arg.Delegation,
 		arg.Session,
 		arg.At,
+		arg.Step,
+		arg.Value,
+		arg.Rated,
 	)
 	return err
 }
@@ -5078,8 +5110,8 @@ func (q *Queries) InsertEpicReviewVerdict(ctx context.Context, arg InsertEpicRev
 
 const insertEpicReviewer = `-- name: InsertEpicReviewer :exec
 INSERT INTO epic_reviewers (epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort,
-                            limit_seconds, verify)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            limit_seconds, verify, gate_output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicReviewerParams struct {
@@ -5097,6 +5129,7 @@ type InsertEpicReviewerParams struct {
 	Effort       string
 	LimitSeconds int64
 	Verify       int64
+	GateOutput   int64
 }
 
 func (q *Queries) InsertEpicReviewer(ctx context.Context, arg InsertEpicReviewerParams) error {
@@ -5115,6 +5148,7 @@ func (q *Queries) InsertEpicReviewer(ctx context.Context, arg InsertEpicReviewer
 		arg.Effort,
 		arg.LimitSeconds,
 		arg.Verify,
+		arg.GateOutput,
 	)
 	return err
 }
@@ -5853,7 +5887,7 @@ func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunPa
 }
 
 const insertGateCost = `-- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertGateCostParams struct {
@@ -5862,6 +5896,7 @@ type InsertGateCostParams struct {
 	Argv      string
 	CpuUsec   int64
 	PeakBytes int64
+	RunUsec   int64
 	Killed    int64
 	Ended     int64
 }
@@ -5873,6 +5908,7 @@ func (q *Queries) InsertGateCost(ctx context.Context, arg InsertGateCostParams) 
 		arg.Argv,
 		arg.CpuUsec,
 		arg.PeakBytes,
+		arg.RunUsec,
 		arg.Killed,
 		arg.Ended,
 	)
@@ -7425,7 +7461,7 @@ func (q *Queries) ListContractRefusals(ctx context.Context, contract string) ([]
 }
 
 const listContractRowWrites = `-- name: ListContractRowWrites :many
-SELECT contract, seq, version, "row", "action", depends, words, maker, quote, maker_reason, delegation, session, at FROM contract_row_writes WHERE contract = ? ORDER BY seq
+SELECT contract, seq, version, "row", "action", depends, words, maker, quote, maker_reason, delegation, session, at, step, value, rated FROM contract_row_writes WHERE contract = ? ORDER BY seq
 `
 
 func (q *Queries) ListContractRowWrites(ctx context.Context, contract string) ([]ContractRowWrite, error) {
@@ -7451,6 +7487,9 @@ func (q *Queries) ListContractRowWrites(ctx context.Context, contract string) ([
 			&i.Delegation,
 			&i.Session,
 			&i.At,
+			&i.Step,
+			&i.Value,
+			&i.Rated,
 		); err != nil {
 			return nil, err
 		}
@@ -8115,7 +8154,7 @@ func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]Des
 }
 
 const listDesignSteps = `-- name: ListDesignSteps :many
-SELECT step, design, kind, subject, repository, revision, delta, created FROM design_steps WHERE design = ? ORDER BY created, step
+SELECT step, design, kind, subject, repository, revision, delta, created, doing FROM design_steps WHERE design = ? ORDER BY created, step
 `
 
 func (q *Queries) ListDesignSteps(ctx context.Context, design string) ([]DesignStep, error) {
@@ -8136,6 +8175,7 @@ func (q *Queries) ListDesignSteps(ctx context.Context, design string) ([]DesignS
 			&i.Revision,
 			&i.Delta,
 			&i.Created,
+			&i.Doing,
 		); err != nil {
 			return nil, err
 		}
@@ -9984,7 +10024,7 @@ func (q *Queries) ListEpicReviewVerdicts(ctx context.Context, epic string) ([]Ep
 }
 
 const listEpicReviewers = `-- name: ListEpicReviewers :many
-SELECT epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort, limit_seconds, verify FROM epic_reviewers WHERE epic = ? ORDER BY position
+SELECT epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort, limit_seconds, verify, gate_output FROM epic_reviewers WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicReviewers(ctx context.Context, epic string) ([]EpicReviewer, error) {
@@ -10011,6 +10051,7 @@ func (q *Queries) ListEpicReviewers(ctx context.Context, epic string) ([]EpicRev
 			&i.Effort,
 			&i.LimitSeconds,
 			&i.Verify,
+			&i.GateOutput,
 		); err != nil {
 			return nil, err
 		}
@@ -13637,6 +13678,41 @@ func (q *Queries) ListPushedAlertNotices(ctx context.Context) ([]PushedAlertNoti
 	return items, nil
 }
 
+const listPushedDesignNotices = `-- name: ListPushedDesignNotices :many
+SELECT design, design_epic, design_contract, design_question, design_step, time FROM pushed_design_notices
+ORDER BY design, design_epic, design_contract, design_question, design_step
+`
+
+func (q *Queries) ListPushedDesignNotices(ctx context.Context) ([]PushedDesignNotice, error) {
+	rows, err := q.db.QueryContext(ctx, listPushedDesignNotices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PushedDesignNotice
+	for rows.Next() {
+		var i PushedDesignNotice
+		if err := rows.Scan(
+			&i.Design,
+			&i.DesignEpic,
+			&i.DesignContract,
+			&i.DesignQuestion,
+			&i.DesignStep,
+			&i.Time,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPushedEpicNotices = `-- name: ListPushedEpicNotices :many
 SELECT epic, time FROM pushed_epic_notices ORDER BY epic
 `
@@ -14038,7 +14114,7 @@ func (q *Queries) ListRunningCallerSteps(ctx context.Context, caller string) ([]
 }
 
 const listRunningDesignSteps = `-- name: ListRunningDesignSteps :many
-SELECT design_steps.step, design_steps.design, design_steps.kind, design_steps.subject, design_steps.repository, design_steps.revision, design_steps.delta, design_steps.created FROM design_steps
+SELECT design_steps.step, design_steps.design, design_steps.kind, design_steps.subject, design_steps.repository, design_steps.revision, design_steps.delta, design_steps.created, design_steps.doing FROM design_steps
 JOIN steps ON steps.id = design_steps.step
 WHERE steps.end_value = '' AND CAST(COALESCE(
     (SELECT newest.session FROM design_conversations AS newest WHERE newest.design = design_steps.design
@@ -14069,6 +14145,7 @@ func (q *Queries) ListRunningDesignSteps(ctx context.Context, session string) ([
 			&i.Revision,
 			&i.Delta,
 			&i.Created,
+			&i.Doing,
 		); err != nil {
 			return nil, err
 		}
@@ -16850,6 +16927,20 @@ func (q *Queries) SetDesignEdgeReason(ctx context.Context, arg SetDesignEdgeReas
 	return err
 }
 
+const setDesignStepDoing = `-- name: SetDesignStepDoing :exec
+UPDATE design_steps SET doing = ? WHERE step = ?
+`
+
+type SetDesignStepDoingParams struct {
+	Doing string
+	Step  string
+}
+
+func (q *Queries) SetDesignStepDoing(ctx context.Context, arg SetDesignStepDoingParams) error {
+	_, err := q.db.ExecContext(ctx, setDesignStepDoing, arg.Doing, arg.Step)
+	return err
+}
+
 const setEpicBranch = `-- name: SetEpicBranch :exec
 UPDATE epics SET branch = ? WHERE id = ?
 `
@@ -18701,6 +18792,33 @@ type UpsertPushedAlertNoticeParams struct {
 
 func (q *Queries) UpsertPushedAlertNotice(ctx context.Context, arg UpsertPushedAlertNoticeParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPushedAlertNotice, arg.Alert, arg.Time)
+	return err
+}
+
+const upsertPushedDesignNotice = `-- name: UpsertPushedDesignNotice :exec
+INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time
+`
+
+type UpsertPushedDesignNoticeParams struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Time           int64
+}
+
+func (q *Queries) UpsertPushedDesignNotice(ctx context.Context, arg UpsertPushedDesignNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, upsertPushedDesignNotice,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
+		arg.Time,
+	)
 	return err
 }
 

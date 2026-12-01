@@ -15,7 +15,7 @@ const (
 	skipHistorySession  = "skip-history-session"
 )
 
-// seedSkipHistory writes into s, a store at version 175, the rows the closure skip history test starts from: a closure
+// seedSkipHistory writes into s, a store at version 178, the rows the closure skip history test starts from: a closure
 // skip row for each of three designs, and the log lines the numbered and the logged design already hold.
 func seedSkipHistory(t *testing.T, s *Store) {
 	t.Helper()
@@ -54,17 +54,17 @@ func seedSkipHistory(t *testing.T, s *Store) {
 	}
 }
 
-// TestSteelmanNoBudgetStoredSkipReadsAsHistory checks 00178_closure_skip_history.sql on a store at version 175 that
+// TestSteelmanNoBudgetStoredSkipReadsAsHistory checks 00179_closure_skip_history.sql on a store at version 178 that
 // holds closure skip rows. Up leaves the table gone, and each design's log then holds exactly one closure skipped line
 // with the skip's reason, at the skip's time and session: a design whose log had none gets one, a design whose log had
 // other lines gets its line after them, and a design whose log already held a closure skipped line keeps that line alone.
 func TestSteelmanNoBudgetStoredSkipReadsAsHistory(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, provider := storeAtVersion(t, 175)
+	s, provider := storeAtVersion(t, 178)
 	seedSkipHistory(t, s)
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00178: %v", err)
+		t.Fatalf("Up of 00179: %v", err)
 	}
 
 	var tables int

@@ -39,14 +39,15 @@ func TestDecideReviewRunActions(t *testing.T) {
 			}},
 		},
 		{
-			name: "stopped review step gives the hold of its step with the stop as its reason",
+			name: "stopped review step gives the stop of its try with the stop as its reason",
 			flow: []workflow.Node{review},
 			rows: rowsOf(nil, nil, run),
 			reg: map[string]kinds.Kind{"review": scripted{0: {
-				Kind: kinds.ActHold, IDs: []string{reviewer}, Output: "reviewer 1 stopped: owner stopped it",
+				Kind: kinds.ActStopTry, IDs: []string{reviewer}, Output: "reviewer 1 stopped: owner stopped it",
 			}}},
 			want: []Action{{
-				Kind: ActHold, Path: "review", IDs: []string{reviewer}, Reason: "reviewer 1 stopped: owner stopped it",
+				Kind: ActStopTry, Path: "review", IDs: []string{reviewer},
+				Reason: "reviewer 1 stopped: owner stopped it",
 			}},
 		},
 		{

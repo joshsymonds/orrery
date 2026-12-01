@@ -1,0 +1,105 @@
+package enginehost
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/node"
+)
+
+// wardenTestInput returns the input of a warden step on host box, read at a fixed time: one running capture, one
+// waiting request, the host's sample and its load. The load is unread, and LoadErr says why, when loadErr is set.
+func wardenTestInput(loadErr string) WardenPromptInput {
+	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	return WardenPromptInput{
+		Board: grants.Board{
+			Host: "box",
+			At:   at,
+			Running: []grants.BoardRun{{
+				Grant: "g1", Epic: "epic-a", Ref: "cap-1", Project: "/a", Kind: grants.KindCapture,
+				Command: []string{"gradle", "test"},
+				Expected: grants.Expectation{
+					PeakBytes: 3 << 30, CPUUsec: 2500000, RunUsec: 60000000, Measured: true,
+				},
+				Current: 2 << 30, CurrentSeen: true, Since: at.Add(-150 * time.Second),
+			}},
+			Waiting: []grants.BoardWait{{
+				Request: "req-2", Epic: "epic-b", Ref: "cap-2", Project: "/b", Kind: grants.KindCapture,
+				Command: []string{"sleep", "9"}, Since: at.Add(-90 * time.Second), Reason: grants.WaitMemory,
+			}},
+			Sample: grants.HostSample{
+				Host: "box", At: at, Read: true,
+				State: grants.HostState{
+					PressureSomeAvg10: 0.25, PressureRead: true, MemTotal: 8 << 30, MemAvailable: 4 << 30,
+					CPUs: 4, GateSliceMemory: 512 << 20,
+				},
+				GateSliceCPUPercent: 12.5,
+			},
+		},
+		Load:    node.Load{LoadPercent: 150, MemoryPercent: 50},
+		LoadErr: loadErr,
+		Wake: grants.WardenWake{
+			Host: "box", At: at,
+			Reasons: []grants.WakeReason{grants.WakeBehindForecast, grants.WakeCheck},
+			Why:     []string{"cap-1 of epic-a has run 2m30s, past its expected run of 1m0s"},
+		},
+		Last: "wait: kept the queue",
+	}
+}
+
+// TestWardenBoard checks that the warden's prompt holds, in order, its role, the host's board with each running and
+// waiting request and the host's pressure, memory, gate slice and load, why the step woke, the last step's decision,
+// and the choices, and that it holds no epic's history.
+func TestWardenBoard(t *testing.T) {
+	t.Parallel()
+	prompt := WardenPrompt(wardenTestInput(""))
+	parts := []string{
+		"You are the warden of host box. You keep this host's heavy work draining",
+		"You are read-only: you change nothing except through the choice you return,",
+		"Board of host box, read at 2026-11-30T12:00:00Z.",
+		"Running (1):",
+		`- ref cap-1, grant g1, epic epic-a, kind capture, argv ["gradle","test"]. ` +
+			"Expected peak 3.0 GiB, 2.5 CPU-s, run 1m0s; memory now 2.0 GiB; running 2m30s.",
+		"Waiting (1), in queue order:",
+		`- request req-2, ref cap-2, epic epic-b, kind capture, argv ["sleep","9"]. ` +
+			"Expected unmeasured; waited 1m30s; reason memory.",
+		"Host: pressure some avg10 0.25, memory 4.0 GiB available of 8.0 GiB.",
+		"Gate slice: 512 MiB of 8.0 GiB memory, 12.5% of 4 CPUs (0.5 CPUs).",
+		"Load: 150% of CPUs over one minute; memory 50% in use.",
+		"Woken at 2026-11-30T12:00:00Z by behind forecast, check.",
+		"- cap-1 of epic-a has run 2m30s, past its expected run of 1m0s",
+		"Your last step decided: wait: kept the queue",
+		"Any choice may carry nextCheckSeconds.",
+		"- reorder: requests,",
+		"- cancel: capture,",
+		"- ask: epic, briefs,",
+		"- wait: keep the queue as it is.",
+		"- tell: words,",
+	}
+	at := 0
+	for _, part := range parts {
+		i := strings.Index(prompt[at:], part)
+		if i < 0 {
+			t.Fatalf("prompt lacks %q after offset %d:\n%s", part, at, prompt)
+		}
+		at += i + len(part)
+	}
+	if strings.Contains(strings.ToLower(prompt), "history") {
+		t.Errorf("prompt holds epic history:\n%s", prompt)
+	}
+}
+
+// TestWardenBoardUnreadLoadSaysWhy checks that a load the host could not read is written as unread, with the reason,
+// in place of a load.
+func TestWardenBoardUnreadLoadSaysWhy(t *testing.T) {
+	t.Parallel()
+	prompt := WardenPrompt(wardenTestInput("read /proc/loadavg: no such file"))
+	if !strings.Contains(prompt, "Load: not read: read /proc/loadavg: no such file.\n") {
+		t.Errorf("prompt does not say the load is unread with its reason:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "% of CPUs over one minute") {
+		t.Errorf("prompt gives a load although it was not read:\n%s", prompt)
+	}
+}

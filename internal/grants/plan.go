@@ -91,11 +91,13 @@ const KindNodeCheck Kind = "node check"
 // KindStepGate is a request for a step gate.
 const KindStepGate Kind = "step gate"
 
-// Expectation is what a request's command is expected to cost: its peak memory in bytes and its CPU time in
-// microseconds. Measured reports whether PeakBytes and CPUUsec were measured.
+// Expectation is what a request's command is expected to cost: its peak memory in bytes, its CPU time in microseconds and
+// its wall-clock run time in microseconds. Measured reports whether PeakBytes and CPUUsec were measured. RunUsec is the
+// measured wall-clock run time, and it is zero when the run time was not measured.
 type Expectation struct {
 	PeakBytes int64
 	CPUUsec   int64
+	RunUsec   int64
 	Measured  bool
 }
 

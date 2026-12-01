@@ -310,58 +310,78 @@ func TestEpicReviewersStartPromptListsTheEvidenceAmendments(t *testing.T) {
 	}
 }
 
-// TestEpicReviewersStartEndsTestParsimonyWithTheDoneGatesTestCost: the test_parsimony reviewer's prompt ends with the
-// Test cost section, holding the budget lines of the Done gate checks' stdout and stderr, or "no budget lines" when
-// they hold none.
-func TestEpicReviewersStartEndsTestParsimonyWithTheDoneGatesTestCost(t *testing.T) {
-	t.Parallel()
-	parsimony := rvReviewer(reviewers.TestParsimony, true, true, reviewers.StageEpic)
-	check := store.NodeCheck{
-		Stdout: "ok  \tgithub.com/x/internal/store\t41.2s\n" +
-			"test-budget: internal/store 212 cpu-s > 160 (+33%)\n" +
-			"test-budget: 2 packages checked, none over twice its baseline\n",
-		Stderr: "tests exceeded 360s budget\ncheck-changed: OK after 97s\n",
+// rvDoneGates are two invented Done gate checks that ran at the frozen revision: one that ran under an argv, and one that
+// has none, so its run is labeled with its id. Each keeps the output its run ended with.
+func rvDoneGates() []store.NodeCheck {
+	return []store.NodeCheck{
+		{ID: "done-lint", Argv: []string{"make", "lint"}, Stdout: "lint: 3 files\nlint: clean\n"},
+		{ID: "done-wire", Stderr: "wire: 2 warnings\n"},
 	}
+}
+
+// rvBaseRun is an invented cost check at the base, whose argv labels its run and whose stdout it keeps.
+func rvBaseRun() []store.NodeCheck {
+	return []store.NodeCheck{{ID: "cost-base", Argv: []string{"just", "cost"}, Stdout: "cost: 4 units\n"}}
+}
+
+// rvGateOutput is the gate output section of rvDoneGates and rvBaseRun, line by line as a review prompt holds it.
+func rvGateOutput() []string {
+	return []string{
+		"Gate output: the kept tails of each stream of the gates the change passed, and of the same gates run at the " +
+			"epic's base, verbatim.",
+		"candidate run: make lint",
+		"stdout:",
+		"lint: 3 files",
+		"lint: clean",
+		"stderr: (empty)",
+		"candidate run: done-wire",
+		"stdout: (empty)",
+		"stderr:",
+		"wire: 2 warnings",
+		"base run: just cost",
+		"stdout:",
+		"cost: 4 units",
+		"stderr: (empty)",
+	}
+}
+
+// TestReviewersHaveNoRepository_EpicStageGateOutputEndsAnyGateOutputReviewersPrompt: a reviewer that sets gate_output gets
+// its prompt ended by the gate output of the Done gate checks and the base run, verbatim, whatever its name and at either
+// stage.
+func TestReviewersHaveNoRepository_EpicStageGateOutputEndsAnyGateOutputReviewersPrompt(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
-		name      string
-		doneGates []store.NodeCheck
-		want      []string
+		name, stage string
 	}{
-		{
-			name:      "budget lines",
-			doneGates: []store.NodeCheck{check},
-			want: []string{
-				"- test-budget: internal/store 212 cpu-s > 160 (+33%)",
-				"- test-budget: 2 packages checked, none over twice its baseline",
-				"- check-changed: OK after 97s",
-			},
-		},
-		{name: "no Done gate check", want: []string{"- no budget lines"}},
+		{name: "budget_watch", stage: reviewers.StageEpic},
+		{name: "alpha", stage: reviewers.StageEpic},
+		{name: "budget_release", stage: reviewers.StageRelease},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			reviewer := rvReviewer(tc.name, true, true, tc.stage)
+			reviewer.GateOutput = true
 			got, err := NewEpicReviewers().Start(
-				context.Background(),
-				rvEpic(parsimony), reviewers.TestParsimony, "base111", "frozen222", tc.doneGates, nil)
+				context.Background(), rvEpic(reviewer), tc.name, "base111", "frozen222", rvDoneGates(), rvBaseRun())
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
-			want := strings.Join(append([]string{rvWantPrompt(), reviewers.TestCostHeading}, tc.want...), "\n")
-			if got.Prompt != want {
-				t.Errorf("Prompt\n got:\n%s\nwant:\n%s", got.Prompt, want)
+			want := "\n" + strings.Join(rvGateOutput(), "\n")
+			if !strings.HasSuffix(got.Prompt, want) {
+				t.Errorf("Prompt\n got:\n%s\nwant it to end:\n%s", got.Prompt, want)
 			}
 		})
 	}
 }
 
-// TestEpicReviewersStartGivesNoOtherReviewerTheTestCost: a reviewer other than test_parsimony gets no Test cost section,
-// even with Done gate checks that hold budget lines.
-func TestEpicReviewersStartGivesNoOtherReviewerTheTestCost(t *testing.T) {
+// TestReviewersHaveNoRepository_EpicStageReviewerWithoutGateOutputGetsNoGateOutput: a reviewer that does not set gate_output
+// gets no gate output section, even with Done gate checks and a base run that hold output, so its prompt is the epic's.
+func TestReviewersHaveNoRepository_EpicStageReviewerWithoutGateOutputGetsNoGateOutput(t *testing.T) {
 	t.Parallel()
-	check := store.NodeCheck{Stdout: "test-budget: internal/store 212 cpu-s > 160 (+33%)\n"}
+	alpha := rvReviewer("alpha", true, true, reviewers.StageEpic)
 	got, err := NewEpicReviewers().Start(
-		context.Background(), rvEpic(rvModel()), "correctness", "base111", "frozen222", []store.NodeCheck{check}, nil)
+		context.Background(), rvEpic(alpha), "alpha", "base111", "frozen222", rvDoneGates(), rvBaseRun())
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

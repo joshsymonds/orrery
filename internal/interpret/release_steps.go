@@ -154,19 +154,29 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 // names, stored under act's id, so the release reads the check as the step's work. The check runs `orrery release-step`
 // with the step's kind and parameters (releasestep.Argv) under a holder, in a worktree of the epic's repository detached
 // at act's start, within the kind's limit (releasestep.Limit). A kind that does the controller's work runs on the
-// controller's own host (releasestep.OnController), and any other on the epic's host. That command carries out the step's
-// mechanics and checks its postcondition in code, and the step passes when it exits 0 (recordKindStep). The command names the epic's title
-// as the change. A runner given no orrery binary records the step failed at once.
+// controller's own host (releasestep.OnController), and any other on the epic's host. The argv names Orrery's binary as
+// hostexec.Orrery, so the host the check runs on runs its own orrery, never a path only the controller has. That command
+// carries out the step's mechanics and checks its postcondition in code, and the step passes when it exits 0
+// (recordKindStep). The command names the epic's title as the change. A step whose stored parameters its kind refuses
+// (releasestep.Problem) runs with the parameters of the step of its kind in the project file at act's start
+// (candidateKindParams), and its text, target and undo stay as stored; when that file gives none the kind accepts, the
+// step is recorded failed naming the stored refusal and why the file gave none.
 func (r *Runner) startKindStep(
 	ctx context.Context, epic store.EpicRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
 ) error {
-	if r.orrery == "" {
-		return r.failReleaseStep(ctx, epic, act, position, step, at, errNoOrrery)
-	}
 	start := act.Items[1]
+	params := step.Params
+	if field, reason := releasestep.Problem(step.Kind, params); field != "" {
+		candidate, err := r.candidateKindParams(ctx, epic, start, position, step.Kind)
+		if err != nil {
+			return r.failReleaseStep(ctx, epic, act, position, step, at, fmt.Errorf(
+				"its stored parameters are refused by its kind %s (%s: %s), and %w", step.Kind, field, reason, err))
+		}
+		params = candidate
+	}
 	check := store.NodeCheck{
 		ID: act.IDs[0], Epic: epic.ID, Path: act.Path, Revision: start,
-		Argv:         releasestep.Argv(r.orrery, step.Kind, step.Params, start, epic.Title),
+		Argv:         releasestep.Argv(step.Kind, params, start, epic.Title),
 		Limit:        int64(releasestep.Limit(step.Kind) / time.Second),
 		OnController: releasestep.OnController(step.Kind),
 	}
@@ -176,8 +186,32 @@ func (r *Runner) startKindStep(
 	return nil
 }
 
-// errNoOrrery is why a release step that names a kind does not start on a runner given no orrery binary.
-var errNoOrrery = errors.New("the runner was not given the orrery binary a release step that names a kind runs")
+// candidateKindParams returns the parameters of the release step of kind at position in the project file of epic's
+// repository at start, the release candidate, read on the epic's host (enginehost.ReadProjectReleaseStep). It returns
+// why it gives none when the host or the file cannot be read, the file does not parse, the file holds no step of kind
+// to take, or kind refuses that step's parameters too.
+func (r *Runner) candidateKindParams(
+	ctx context.Context, epic store.EpicRow, start string, position int64, kind string,
+) (releasestep.Params, error) {
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return releasestep.Params{}, fmt.Errorf("the candidate's project file could not be read: %w", err)
+	}
+	params, found, err := enginehost.ReadProjectReleaseStep(ctx, host, epic.Repository, start, position, kind)
+	if err != nil {
+		return releasestep.Params{}, fmt.Errorf("the candidate's project file at %s gives none: %w", start, err)
+	}
+	if !found {
+		return releasestep.Params{}, fmt.Errorf(
+			"the candidate %s holds no project file with a %s step at position %d or as its only %s step",
+			start, kind, position, kind)
+	}
+	if field, reason := releasestep.Problem(kind, params); field != "" {
+		return releasestep.Params{}, fmt.Errorf(
+			"the %s step of the candidate's project file at %s is refused too (%s: %s)", kind, start, field, reason)
+	}
+	return params, nil
+}
 
 // releaseStepTask returns the task the start of the release step at position, under id, carries. The rows of a release
 // read a step under its run's id, so a step under any other id, such as the first step of a candidate prepared again,

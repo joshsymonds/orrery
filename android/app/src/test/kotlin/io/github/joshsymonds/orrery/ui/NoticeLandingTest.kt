@@ -90,12 +90,15 @@ class NoticeLandingTest {
 
     private val session = pane(SESSION_ID, headless = true)
 
+    // The landing of a notice row: its design key and state, as the notices page and a push's tap both hand them over.
+    private fun landingOf(row: NoticeRow, tree: TreeData?): DesignLanding = designLandingOf(row.designKey, row.state, tree)
+
     private fun treeOf(panes: List<Pane>, designs: List<DesignRow> = listOf(design)): TreeData =
         TreeData(panes, emptySet(), emptyList(), emptyMap(), emptyList(), "", designs)
 
     @Test
     fun aQuestionLandsInItsConversationAtTheMessageThatAsks() {
-        val landing = designLandingOf(row(designQuestion = "Q2"), treeOf(listOf(session)))
+        val landing = landingOf(row(designQuestion = "Q2"), treeOf(listOf(session)))
 
         assertEquals(DesignLanding.Conversation(session, asked = AskedQuestion(DESIGN_ID, "Q2")), landing)
     }
@@ -104,8 +107,8 @@ class NoticeLandingTest {
     fun theSteelmansChoicesAndAnEpicThatCannotStartLandInTheConversation() {
         val tree = treeOf(listOf(session))
 
-        assertEquals(DesignLanding.Conversation(session), designLandingOf(row(designStep = "example-step"), tree))
-        assertEquals(DesignLanding.Conversation(session), designLandingOf(row(designEpic = "example-repo/alert-history"), tree))
+        assertEquals(DesignLanding.Conversation(session), landingOf(row(designStep = "example-step"), tree))
+        assertEquals(DesignLanding.Conversation(session), landingOf(row(designEpic = "example-repo/alert-history"), tree))
     }
 
     @Test
@@ -113,8 +116,8 @@ class NoticeLandingTest {
         val tree = treeOf(listOf(session))
         val onDesign = DesignLanding.Conversation(session, sheet = SheetSubject.Thing(designLinkOf(design)))
 
-        assertEquals(onDesign, designLandingOf(row(designContract = "example-repo/change-feed"), tree))
-        assertEquals(onDesign, designLandingOf(row(state = "done", designEpic = "example-repo/change-feed"), tree))
+        assertEquals(onDesign, landingOf(row(designContract = "example-repo/change-feed"), tree))
+        assertEquals(onDesign, landingOf(row(state = "done", designEpic = "example-repo/change-feed"), tree))
     }
 
     @Test
@@ -122,14 +125,14 @@ class NoticeLandingTest {
         val tmux = pane("%4", headless = false, orreryId = ORRERY_ID)
         val tree = treeOf(listOf(session, tmux), listOf(design.copy(conversation = ORRERY_ID)))
 
-        assertEquals(DesignLanding.Conversation(tmux), designLandingOf(row(designStep = "example-step"), tree))
+        assertEquals(DesignLanding.Conversation(tmux), landingOf(row(designStep = "example-step"), tree))
     }
 
     @Test
     fun withNoListedConversationTheDesignsOwnPageOpens() {
-        assertEquals(DesignLanding.Design(DESIGN_ID), designLandingOf(row(designQuestion = "Q2"), treeOf(emptyList())))
-        assertEquals(DesignLanding.Design(DESIGN_ID), designLandingOf(row(designQuestion = "Q2"), treeOf(listOf(session), emptyList())))
-        assertEquals(DesignLanding.Design(DESIGN_ID), designLandingOf(row(designQuestion = "Q2"), null))
+        assertEquals(DesignLanding.Design(DESIGN_ID), landingOf(row(designQuestion = "Q2"), treeOf(emptyList())))
+        assertEquals(DesignLanding.Design(DESIGN_ID), landingOf(row(designQuestion = "Q2"), treeOf(listOf(session), emptyList())))
+        assertEquals(DesignLanding.Design(DESIGN_ID), landingOf(row(designQuestion = "Q2"), null))
     }
 
     // The conversation is brought to the asked question once, as soon as its entries draw the question's thread.
