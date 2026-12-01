@@ -536,6 +536,7 @@ func (a *actionTree) addPane(p actionPane) {
 	id := strings.TrimSpace(out)
 	a.panes[p.session] = id
 	a.setOptions(id, p)
+	a.awaitPaneDir(id, p)
 }
 
 // splitPane adds a pane to the session p.session, running the command addPane runs there, and
@@ -547,7 +548,28 @@ func (a *actionTree) splitPane(p actionPane) {
 	if err != nil {
 		a.t.Fatalf("split-window %s: %v", p.session, err)
 	}
-	a.setOptions(strings.TrimSpace(out), p)
+	id := strings.TrimSpace(out)
+	a.setOptions(id, p)
+	a.awaitPaneDir(id, p)
+}
+
+// awaitPaneDir waits until pane id is in the directory of p. The pane starts in the base directory and cds into its
+// own (paneCommand), and the tree reads a pane's directory from tmux's pane_current_path, so a tree started before the
+// cd would take the base directory as the pane's group. The pane appends to the changes file after its cd, which wakes
+// the wait.
+func (a *actionTree) awaitPaneDir(id string, p actionPane) {
+	a.t.Helper()
+	want := a.dir(p.dir)
+	waitFor(a.t, a.src, "pane "+id+" in "+want, func() error {
+		got, err := a.client.Run(a.t.Context(), "display-message", "-p", "-t", id, "#{pane_current_path}")
+		if err != nil {
+			return fmt.Errorf("pane path of %s: %w", id, err)
+		}
+		if got = strings.TrimSuffix(got, "\n"); got != want {
+			return fmt.Errorf("pane %s path = %q, want %q", id, got, want)
+		}
+		return nil
+	})
 }
 
 // paneCommand creates the directory of p and returns the long-lived command its pane runs there.
@@ -974,10 +996,21 @@ func newWaitSource(t *testing.T) *waitSource {
 
 // waitFor checks cond, then blocks until a change on src and checks again after each one; what names the condition. A
 // change made after a check leaves a signal pending, so the next wait returns at once. It has no deadline of its own:
-// the test binary's timeout ends a wait that never ends.
-func waitFor(t *testing.T, src *waitSource, _ string, cond func() error) {
+// the test binary's timeout ends a wait that never ends. Each time the reason cond gives changes, it is written to
+// stderr with the test and what: go test shows a package's output only when the package fails, so a passing run shows
+// nothing, and a wait ended by the timeout's panic leaves its last line naming the condition that never came true.
+func waitFor(t *testing.T, src *waitSource, what string, cond func() error) {
 	t.Helper()
-	for cond() != nil {
+	last := ""
+	for {
+		err := cond()
+		if err == nil {
+			return
+		}
+		if reason := err.Error(); reason != last {
+			last = reason
+			fmt.Fprintf(os.Stderr, "%s: waiting for %s: %s\n", t.Name(), what, reason)
+		}
 		<-src.changed
 	}
 }

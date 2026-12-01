@@ -185,9 +185,11 @@ func (e remoteEntry) Info() (fs.FileInfo, error) { return e.info, nil }
 
 // hostLaunch starts the child that cfg describes under a holder on the remote machine, and attaches to it, as Local does.
 // The session's holder under cfg.StateDir is cleared first, as Local's launch clears it. The agent then launches the gate,
-// and the Client attaches to the holder through gate-attach, so the returned Held is the attached holder's Process. A
-// launch needs a state directory that the controller names, since the holder's directory is computed from it, and it
-// fails on a LimitSignal, which is a test seam that does not travel to the agent.
+// and the Client attaches to the holder through gate-attach, so the returned Held is the attached holder's Process. An
+// attach that fails stops the holder and leaves its directory, as Local's launch does. A gate whose child ends before the
+// attach has a holder that ends with it, so its exit record, which is the gate's outcome, stays for the caller to read
+// before it clears the directory. A launch needs a state directory that the controller names, since the holder's
+// directory is computed from it, and it fails on a LimitSignal, which is a test seam that does not travel to the agent.
 func (c *Client) hostLaunch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	switch {
 	case cfg.StateDir == "":
@@ -219,11 +221,12 @@ func (c *Client) hostLaunch(ctx context.Context, cfg hostexec.Launch) (hostexec.
 	}
 	process, err := c.attachGate(ctx, c.gateLink(dir, cfg.Scope))
 	if err != nil {
-		// The gate runs with no controller now, so it is cleared, as Local's launch abandons its holder when the attach fails.
-		cleanCtx, cancel := c.bound(context.WithoutCancel(ctx))
+		// The gate runs with no controller now, so its holder is stopped, as Local's launch abandons its holder when the
+		// attach fails. The directory stays with the exit record a gate that already ended left in it.
+		stopCtx, cancel := c.bound(context.WithoutCancel(ctx))
 		defer cancel()
 		return nil, errors.Join(fmt.Errorf("node: attach %s on %s: %w", cfg.Session, c.cfg.Name, err),
-			c.hostClear(cleanCtx, dir))
+			c.hostStop(stopCtx, dir))
 	}
 	return process, nil
 }
