@@ -13,14 +13,20 @@ import (
 // unitPrefix starts the name of the transient unit that an UpdateOrrery's install runs in. The Work's id follows it.
 const unitPrefix = "orrery-update-"
 
+// unitActive and unitActivating are the states systemd reports for a unit that is running.
+const (
+	unitActive     = "active"
+	unitActivating = "activating"
+)
+
 // unitFailed is the state systemd reports for a unit whose run failed.
 const unitFailed = "failed"
 
 // updateOrrery carries out the UpdateOrrery that id names, whose done file is at path. It returns the Result the Work
 // answers with, and whether it answers at all. A target build that is the build this host runs needs no install, so the
 // Work is answered at once. A target that names no build is never that build, so an install runs for it. Otherwise an
-// install that has not started is started, and one that has started is checked on its unit. started is whether the done
-// file marks an install that has started.
+// install that has not started is started, and one that has started is checked on its unit, which answers once the
+// unit has failed or ended. started is whether the done file marks an install that has started.
 func updateOrrery(
 	ctx context.Context, cfg Config, id string, update *fleetv1.UpdateOrrery, path string, started bool,
 ) (*fleetv1.Result, bool, error) {
@@ -29,7 +35,7 @@ func updateOrrery(
 	case target != "" && target == cfg.Build:
 		return &fleetv1.Result{Id: id, Ok: true, Build: cfg.Build}, true, nil
 	case started:
-		return checkUpdate(ctx, cfg, id)
+		return checkUpdate(ctx, cfg, id, target)
 	default:
 		return startUpdate(ctx, cfg, id, update, path)
 	}
@@ -57,19 +63,29 @@ func startUpdate(
 	return nil, false, nil
 }
 
-// checkUpdate answers an install that has started from the state of its unit: a failed unit answers a failed Result
-// that names the state. In any other state the install is still running, or has ended without the agent running the
-// target build. Then nothing is answered and nothing is run again, and the Work waits for the next delivery.
-func checkUpdate(ctx context.Context, cfg Config, id string) (*fleetv1.Result, bool, error) {
+// checkUpdate answers an install that has started from the state of its unit, whose target build is target. A unit that
+// is running answers nothing, and nothing is run again: the agent checks the unit again while its stream stays open. A
+// failed unit answers a failed Result that names the state. Any other state means the install has ended, and the Result
+// is ok only when the agent runs target. Otherwise its detail names the unit, says the install ended, and names the
+// build the host runs and the target.
+func checkUpdate(ctx context.Context, cfg Config, id, target string) (*fleetv1.Result, bool, error) {
 	unit := unitPrefix + id
 	state, err := cfg.UnitState(ctx, unit)
 	if err != nil {
 		return nil, false, fmt.Errorf("fleetagent: read the state of unit %s: %w", unit, err)
 	}
-	if state != unitFailed {
+	switch state {
+	case unitActive, unitActivating:
 		return nil, false, nil
+	case unitFailed:
+		return &fleetv1.Result{Id: id, Build: cfg.Build, Detail: fmt.Sprintf("unit %s is %s", unit, state)}, true, nil
 	}
-	result := &fleetv1.Result{Id: id, Build: cfg.Build, Detail: fmt.Sprintf("unit %s is %s", unit, state)}
+	result := &fleetv1.Result{Id: id, Ok: cfg.Build != "" && cfg.Build == target, Build: cfg.Build}
+	if !result.Ok {
+		result.Detail = fmt.Sprintf(
+			"unit %s has ended: the install ended while this host runs build %q, and the target is %q",
+			unit, cfg.Build, target)
+	}
 	return result, true, nil
 }
 
