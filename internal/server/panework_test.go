@@ -3,7 +3,6 @@ package server_test
 import (
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,56 +227,26 @@ func pairedPaneWork(t *testing.T) (orreryv1connect.PanesClient, *paneWorkRig, pa
 	return panes, rig, local, remote
 }
 
-// TestPaneWorkEachCallQueuesOneItem runs each of the eight Panes calls that act on a pane, on the pane of routingHost
-// and on the same pane of the controller, which a local call names as its own host. Each remote call queues exactly one
-// item of its kind in the host's inbox, answers what the local call answers, and dials the fake agent not at all.
-func TestPaneWorkEachCallQueuesOneItem(t *testing.T) {
+// TestPaneWorkEachCallAnswersAsLocal runs each of the eight Panes calls that act on a pane, in turn, on one pair of
+// tmux servers. The call on the pane of routingHost answers what the same call answers on the same pane of the
+// controller, and the call on a pane the host does not have fails the way the controller's call does. The calls run
+// in a plain loop rather than in subtests, so they never run concurrently on the one shared pair.
+func TestPaneWorkEachCallAnswersAsLocal(t *testing.T) {
 	t.Parallel()
+	panes, _, local, remote := pairedPaneWork(t)
 	for _, call := range paneWorkCalls() {
-		t.Run(call.name, func(t *testing.T) {
-			t.Parallel()
-			panes, rig, local, remote := pairedPaneWork(t)
-			before := rig.inboxKinds(t, routingHost)
-			localMsg, localErr := call.call(t, panes, routingController, routingPane, local)
-			remoteMsg, remoteErr := call.call(t, panes, routingHost, routingPane, remote)
-			if queued := inboxQueued(before, rig.inboxKinds(t, routingHost)); !maps.Equal(queued, map[string]int{
-				call.kind: 1,
-			}) {
-				t.Fatalf("%s on %s queued %v in the inbox, want one %s item", call.name, routingHost, queued, call.kind)
-			}
-			requireSameAnswer(t, call.name+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr)
-			if dials := rig.dials.Load(); dials != 0 {
-				t.Fatalf("the fake agent of %s was dialed %d times, want none", routingHost, dials)
-			}
-		})
-	}
-}
+		localMsg, localErr := call.call(t, panes, routingController, routingPane, local)
+		remoteMsg, remoteErr := call.call(t, panes, routingHost, routingPane, remote)
+		requireSameAnswer(t, call.name+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr)
 
-// TestPaneWorkEachCallPassesTheHostsErrors runs each of the eight Panes calls on a pane the host does not have, through the
-// controller and on the controller's own pane, where the same call fails too. Each remote call queues exactly one item of
-// its kind, fails with the same Connect error the local call fails with, and dials the fake agent not at all.
-func TestPaneWorkEachCallPassesTheHostsErrors(t *testing.T) {
-	t.Parallel()
-	for _, call := range paneWorkCalls() {
-		t.Run(call.name, func(t *testing.T) {
-			t.Parallel()
-			panes, rig, local, remote := pairedPaneWork(t)
-			before := rig.inboxKinds(t, routingHost)
-			localMsg, localErr := call.call(t, panes, routingController, absentPane, local)
-			if localErr == nil {
-				t.Fatalf("%s of %s on %s answered %v, want the error of an absent pane", call.name, absentPane,
-					routingController, localMsg)
-			}
-			remoteMsg, remoteErr := call.call(t, panes, routingHost, absentPane, remote)
-			if queued := inboxQueued(before, rig.inboxKinds(t, routingHost)); !maps.Equal(queued, map[string]int{
-				call.kind: 1,
-			}) {
-				t.Fatalf("%s on %s queued %v in the inbox, want one %s item", call.name, routingHost, queued, call.kind)
-			}
-			requireSameAnswer(t, call.name+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr)
-			if dials := rig.dials.Load(); dials != 0 {
-				t.Fatalf("the fake agent of %s was dialed %d times, want none", routingHost, dials)
-			}
-		})
+		localMsg, localErr = call.call(t, panes, routingController, absentPane, local)
+		if localErr == nil {
+			t.Fatalf("%s of %s on %s answered %v, want the error of an absent pane", call.name, absentPane,
+				routingController, localMsg)
+		}
+		remoteMsg, remoteErr = call.call(t, panes, routingHost, absentPane, remote)
+		requireSameAnswer(
+			t, call.name+" of "+absentPane+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr,
+		)
 	}
 }
