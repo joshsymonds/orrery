@@ -46,9 +46,15 @@ func TestPushDesignNoticePayloadsMatchFixture(t *testing.T) {
 	}{
 		"question": {
 			note: Notification{
-				Host: "synthetic-host", Project: "Tide alerts · Q2", State: protocol.StateWaiting,
-				Summary: "Which port do the office's alerts go to?", Block: "question", BlockRef: "Q2", Time: 1700000200,
-				Design: fixtureDesign, DesignQuestion: "Q2",
+				Host:           "synthetic-host",
+				Project:        "Tide alerts · Q2",
+				State:          protocol.StateWaiting,
+				Summary:        "Which port do the office's alerts go to?",
+				Block:          "question",
+				BlockRef:       "Q2",
+				Time:           1700000200,
+				Design:         fixtureDesign,
+				DesignQuestion: "Q2",
 			},
 			want: fixture.Question,
 		},
@@ -84,7 +90,9 @@ func TestPushDesignNoticePayloadsMatchFixture(t *testing.T) {
 
 func TestPushDesignClearPayloadMatchesFixture(t *testing.T) {
 	t.Parallel()
-	body, err := clearPayload(Clear{Host: "synthetic-host", Seen: 1700000300, Design: fixtureDesign, DesignQuestion: "Q2"})
+	body, err := clearPayload(
+		Clear{Host: "synthetic-host", Seen: 1700000300, Design: fixtureDesign, DesignQuestion: "Q2"},
+	)
 	if err != nil {
 		t.Fatalf("clearPayload: %v", err)
 	}
