@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	"github.com/BurntSushi/toml"
@@ -20,7 +21,8 @@ const keyPrompt = "prompt"
 
 // Project reads the reviewers of the project file that pools.Discover finds for dir on host, which reads the file. It
 // returns nil when there is no project file. getenv reads the environment for the machine's pool file, as
-// pools.Discover does.
+// pools.Discover does. Each entry's prompt_file is read on host from the checkout that holds the project file, and its
+// text becomes the entry's Prompt.
 func Project(ctx context.Context, host hostexec.Host, dir string, getenv func(string) string) ([]Entry, error) {
 	files, err := pools.Discover(ctx, host, dir, getenv)
 	if err != nil {
@@ -33,7 +35,55 @@ func Project(ctx context.Context, host hostexec.Host, dir string, getenv func(st
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", files.ProjectFile, err)
 	}
-	return ParseProject(files.ProjectFile, data)
+	entries, err := ParseProject(files.ProjectFile, data)
+	if err != nil {
+		return nil, err
+	}
+	return withPromptFiles(ctx, host, projectRoot(files.ProjectFile), entries)
+}
+
+// projectRoot returns the directory that a prompt_file is relative to: the checkout that holds the project file, which
+// is the directory above the .orrery directory the file sits in. In a linked worktree pools.Discover names the main
+// checkout as the project, but the project file was read from this worktree, so its prompt files are read from here.
+func projectRoot(projectFile string) string {
+	return filepath.Dir(filepath.Dir(projectFile))
+}
+
+// withPromptFiles reads the prompt_file of each entry with readPromptFile. It returns entries, or nil and the first
+// refusal.
+func withPromptFiles(ctx context.Context, host hostexec.Host, root string, entries []Entry) ([]Entry, error) {
+	for i := range entries {
+		if err := readPromptFile(ctx, host, root, &entries[i]); err != nil {
+			return nil, err
+		}
+	}
+	return entries, nil
+}
+
+// readPromptFile sets the Prompt of entry to the text of its prompt_file, read on host from the project directory root.
+// It refuses a prompt_file beside prompt, an empty one, one that is not a path inside root, and one that does not
+// read. An entry without a prompt_file is left as it is. A file with empty text is left for Merge to refuse as an
+// empty prompt.
+func readPromptFile(ctx context.Context, host hostexec.Host, root string, entry *Entry) error {
+	if entry.PromptFile == nil {
+		return nil
+	}
+	rel := *entry.PromptFile
+	switch {
+	case entry.Prompt != nil:
+		return refuse(*entry, "prompt_file", "cannot sit beside prompt")
+	case rel == "":
+		return refuse(*entry, "prompt_file", "is empty")
+	case !filepath.IsLocal(rel):
+		return refuse(*entry, "prompt_file", fmt.Sprintf("%q must be a path inside the project", rel))
+	}
+	data, err := host.ReadFile(ctx, filepath.Join(root, rel))
+	if err != nil {
+		return refuse(*entry, "prompt_file", fmt.Sprintf("%q cannot be read: %v", rel, err))
+	}
+	text := string(data)
+	entry.Prompt = &text
+	return nil
 }
 
 // ParseProject reads the [[reviewers]] entries of a project file. path names the file in errors; data is its contents.
@@ -101,6 +151,8 @@ func (entry *Entry) set(key string, value any) (known, typed bool) {
 		return true, assignList(value, &entry.MustNot)
 	case keyPrompt:
 		return true, assignPtr(value, &entry.Prompt)
+	case "prompt_file":
+		return true, assignPtr(value, &entry.PromptFile)
 	case "agent":
 		return true, assignPtr(value, &entry.Agent)
 	case "model":
@@ -113,6 +165,8 @@ func (entry *Entry) set(key string, value any) (known, typed bool) {
 		return true, assignPtr(value, &entry.Limit)
 	case "verify":
 		return true, assignPtr(value, &entry.Verify)
+	case "gate_output":
+		return true, assignPtr(value, &entry.GateOutput)
 	}
 	return false, false
 }

@@ -1404,9 +1404,8 @@ type EpicReleaseStep struct {
 	Target string `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
 	// How the step is undone.
 	Undo string `protobuf:"bytes,3,opt,name=undo,proto3" json:"undo,omitempty"`
-	// The built-in mechanics the step runs as: push-main, tag, pin-flake or update. orreryd carries out a step that names
-	// a kind as code and checks its postcondition in code. Empty runs the step as an agent step, which the release judge
-	// rules on.
+	// The built-in mechanics the step runs as: push-main, tag or command. orreryd carries out a step that names a kind as
+	// code and checks its postcondition in code. Empty runs the step as an agent step, which the release judge rules on.
 	Kind string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The parameters of the step's kind. A step with no kind sets none.
 	Params        *EpicReleaseParams `protobuf:"bytes,5,opt,name=params,proto3" json:"params,omitempty"`
@@ -1482,26 +1481,19 @@ func (x *EpicReleaseStep) GetParams() *EpicReleaseParams {
 // EpicReleaseParams are the parameters of a release step's kind. Each kind sets the ones it reads and no others.
 type EpicReleaseParams struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The branch of origin a push-main step fast-forwards, and the branch of the flake repository's origin a pin-flake
-	// step pins on and an update step builds from.
+	// The branch of origin a push-main step fast-forwards.
 	Branch string `protobuf:"bytes,1,opt,name=branch,proto3" json:"branch,omitempty"`
-	// What every version tag starts with, before MAJOR.MINOR.PATCH: the tags a tag step names and a pin-flake step pins.
+	// What every version tag starts with, before MAJOR.MINOR.PATCH: the tags a tag step names.
 	Prefix string `protobuf:"bytes,2,opt,name=prefix,proto3" json:"prefix,omitempty"`
-	// The flake repository a pin-flake step pins in and an update step builds: an absolute path, or one that starts with
-	// ~/.
-	Flake string `protobuf:"bytes,3,opt,name=flake,proto3" json:"flake,omitempty"`
-	// The flake input a pin-flake step pins.
-	Input string `protobuf:"bytes,4,opt,name=input,proto3" json:"input,omitempty"`
-	// The url a pin-flake step sets the input to, with {tag} where the tag goes.
-	Url string `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
-	// The argv an update step runs in the flake repository to switch the machine to it.
+	// The argv a command step runs when its check does not hold, with {candidate} where the candidate commit goes.
 	Run []string `protobuf:"bytes,6,rep,name=run,proto3" json:"run,omitempty"`
-	// The systemd user units an update step checks run a build that holds the candidate.
-	Units []string `protobuf:"bytes,7,rep,name=units,proto3" json:"units,omitempty"`
-	// The package a hosts step installs on each host.
-	Package string `protobuf:"bytes,8,opt,name=package,proto3" json:"package,omitempty"`
-	// The nix argv a hosts step runs to build the package on each host.
-	Nix           []string `protobuf:"bytes,9,rep,name=nix,proto3" json:"nix,omitempty"`
+	// The argv a command step runs whose exit 0 means the step's postcondition holds, with {candidate} where the
+	// candidate commit goes.
+	Check []string `protobuf:"bytes,10,rep,name=check,proto3" json:"check,omitempty"`
+	// Where a command step runs: "controller" for the controller's own host, or empty for the epic's host.
+	On string `protobuf:"bytes,11,opt,name=on,proto3" json:"on,omitempty"`
+	// How many seconds a command step may run before its holder stops it, or the default when 0.
+	Limit         int64 `protobuf:"varint,12,opt,name=limit,proto3" json:"limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1550,27 +1542,6 @@ func (x *EpicReleaseParams) GetPrefix() string {
 	return ""
 }
 
-func (x *EpicReleaseParams) GetFlake() string {
-	if x != nil {
-		return x.Flake
-	}
-	return ""
-}
-
-func (x *EpicReleaseParams) GetInput() string {
-	if x != nil {
-		return x.Input
-	}
-	return ""
-}
-
-func (x *EpicReleaseParams) GetUrl() string {
-	if x != nil {
-		return x.Url
-	}
-	return ""
-}
-
 func (x *EpicReleaseParams) GetRun() []string {
 	if x != nil {
 		return x.Run
@@ -1578,25 +1549,25 @@ func (x *EpicReleaseParams) GetRun() []string {
 	return nil
 }
 
-func (x *EpicReleaseParams) GetUnits() []string {
+func (x *EpicReleaseParams) GetCheck() []string {
 	if x != nil {
-		return x.Units
+		return x.Check
 	}
 	return nil
 }
 
-func (x *EpicReleaseParams) GetPackage() string {
+func (x *EpicReleaseParams) GetOn() string {
 	if x != nil {
-		return x.Package
+		return x.On
 	}
 	return ""
 }
 
-func (x *EpicReleaseParams) GetNix() []string {
+func (x *EpicReleaseParams) GetLimit() int64 {
 	if x != nil {
-		return x.Nix
+		return x.Limit
 	}
-	return nil
+	return 0
 }
 
 // EpicDecisionInput is a decision the owner made before the contract was created.
@@ -8035,17 +8006,16 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x12\n" +
 	"\x04undo\x18\x03 \x01(\tR\x04undo\x12\x12\n" +
 	"\x04kind\x18\x04 \x01(\tR\x04kind\x12;\n" +
-	"\x06params\x18\x05 \x01(\v2#.orrery.engine.v1.EpicReleaseParamsR\x06params\"\xd5\x01\n" +
+	"\x06params\x18\x05 \x01(\v2#.orrery.engine.v1.EpicReleaseParamsR\x06params\"\xdd\x01\n" +
 	"\x11EpicReleaseParams\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x16\n" +
-	"\x06prefix\x18\x02 \x01(\tR\x06prefix\x12\x14\n" +
-	"\x05flake\x18\x03 \x01(\tR\x05flake\x12\x14\n" +
-	"\x05input\x18\x04 \x01(\tR\x05input\x12\x10\n" +
-	"\x03url\x18\x05 \x01(\tR\x03url\x12\x10\n" +
+	"\x06prefix\x18\x02 \x01(\tR\x06prefix\x12\x10\n" +
 	"\x03run\x18\x06 \x03(\tR\x03run\x12\x14\n" +
-	"\x05units\x18\a \x03(\tR\x05units\x12\x18\n" +
-	"\apackage\x18\b \x01(\tR\apackage\x12\x10\n" +
-	"\x03nix\x18\t \x03(\tR\x03nix\"7\n" +
+	"\x05check\x18\n" +
+	" \x03(\tR\x05check\x12\x0e\n" +
+	"\x02on\x18\v \x01(\tR\x02on\x12\x14\n" +
+	"\x05limit\x18\f \x01(\x03R\x05limitJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"R\x05flakeR\x05inputR\x03urlR\x05unitsR\apackageR\x03nix\"7\n" +
 	"\x11EpicDecisionInput\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"\x9e\x01\n" +

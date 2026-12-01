@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
+import io.github.joshsymonds.orrery.api.DesignKey
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
@@ -49,6 +51,7 @@ import io.github.joshsymonds.orrery.ui.AskedQuestion
 import io.github.joshsymonds.orrery.ui.ContractScreen
 import io.github.joshsymonds.orrery.ui.DesignLanding
 import io.github.joshsymonds.orrery.ui.DesignScreen
+import io.github.joshsymonds.orrery.ui.designLandingOf
 import io.github.joshsymonds.orrery.ui.inboxTitleOf
 import io.github.joshsymonds.orrery.ui.EpicOpening
 import io.github.joshsymonds.orrery.ui.EpicScreen
@@ -68,6 +71,7 @@ import io.github.joshsymonds.orrery.ui.SettingsScreen
 import io.github.joshsymonds.orrery.ui.SheetSubject
 import io.github.joshsymonds.orrery.ui.StepMode
 import io.github.joshsymonds.orrery.ui.WelcomeScreen
+import io.github.joshsymonds.orrery.ui.readTree
 import io.github.joshsymonds.orrery.ui.steererOf
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTheme
@@ -97,6 +101,9 @@ class MainActivity : ComponentActivity() {
     // one open, and a send or Not about this clears it.
     private var conversationAbout by mutableStateOf<ConversationAbout?>(null)
 
+    // The design notice a notification's tap asked to open, until the tree it lands against is read; null when none waits.
+    private var designOpening by mutableStateOf<DesignOpening?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -107,7 +114,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             pushSetup.start()
         }
-        openExtra(intent)?.let { screen = it }
+        open(intent)
         val settings = ServerSettings(this)
         setContent {
             OrreryTheme {
@@ -123,6 +130,15 @@ class MainActivity : ComponentActivity() {
                     // With no server saved or built in, Welcome is the only page; the screen asked for (a
                     // notification's, say) shows once an address answers.
                     var hasServer by remember { mutableStateOf(settings.hasServer) }
+                    // A design notice's tap lands where its row on the notices page lands, against the tree read now,
+                    // once a server answers.
+                    val opening = designOpening
+                    LaunchedEffect(opening, client, hasServer) {
+                        if (opening == null || !hasServer) return@LaunchedEffect
+                        val tree = readTree(client, held = null)
+                        screen = landingScreen(designLandingOf(opening.key, opening.state, tree), back = Screen.Panes)
+                        designOpening = null
+                    }
                     val scope = rememberCoroutineScope()
                     // Opens the conversation that steers an epic once a steering settles on it.
                     val openSteerer: (String) -> Unit = { id -> scope.launch { screen = steererScreen(client, id) } }
@@ -190,6 +206,7 @@ class MainActivity : ComponentActivity() {
                                             designId = current.id,
                                             onBack = { screen = current.back },
                                             onOpenContract = { id -> screen = Screen.Contract(id, back = current) },
+                                            onOpenRow = { id, row -> screen = Screen.Contract(id, back = current, row = row) },
                                         )
                                     }
                                     is Screen.Epic -> {
@@ -272,10 +289,11 @@ class MainActivity : ComponentActivity() {
                                             onTalk = if (current.live) { { screen = current.talk } } else null,
                                             onOpenEpic = { id -> screen = Screen.Epic(id, back = current) },
                                             onOpenContract = { id ->
-                                                screen = current.copy(epicId = id)
+                                                screen = current.copy(epicId = id, row = null)
                                             },
                                             onOpenWriter = openSteerer,
                                             writerOf = { id -> listedSteerer(id)?.let(::inboxTitleOf) },
+                                            row = current.row,
                                         )
                                     }
                                     is Screen.Step -> {
@@ -466,7 +484,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openExtra(intent)?.let { screen = it }
+        open(intent)
+    }
+
+    /**
+     * Opens what a notice's [intent] names: a design's notice once the tree it lands against is read, else the screen
+     * [openExtra] gives at once. An intent that names nothing leaves the screen as it is.
+     */
+    private fun open(intent: Intent) {
+        val design = intent.getStringExtra(PushNotifier.EXTRA_DESIGN).orEmpty()
+        if (design.isEmpty()) {
+            openExtra(intent)?.let { screen = it }
+            return
+        }
+        designOpening = DesignOpening(
+            DesignKey(
+                design = design,
+                epic = intent.getStringExtra(PushNotifier.EXTRA_DESIGN_EPIC).orEmpty(),
+                contract = intent.getStringExtra(PushNotifier.EXTRA_DESIGN_CONTRACT).orEmpty(),
+                question = intent.getStringExtra(PushNotifier.EXTRA_DESIGN_QUESTION).orEmpty(),
+                step = intent.getStringExtra(PushNotifier.EXTRA_DESIGN_STEP).orEmpty(),
+            ),
+            state = intent.getStringExtra(PushNotifier.EXTRA_STATE).orEmpty(),
+        )
     }
 
     /** The screen a notice's intent opens: its pane, its headless session, or its epic at the block it is about. */
@@ -591,6 +631,9 @@ class MainActivity : ComponentActivity() {
     /** A row's About, and the conversation screen it was set on, which the About returns to. */
     private data class ConversationAbout(val screen: Screen, val about: RowAbout)
 
+    /** A design notice a notification's tap opens: its design [key] and its [state], which say where it lands. */
+    private data class DesignOpening(val key: DesignKey, val state: String)
+
     private sealed interface Screen {
         data object Panes : Screen
         data object Settings : Screen
@@ -644,13 +687,15 @@ class MainActivity : ComponentActivity() {
          * transcript line, or a contract row in the inbox tree: back returns to [back], which is the epic unless a
          * conversation or the inbox opened it. [live] is whether the contract's row controls and its actions are on, which
          * a conversation sets while it is not stopped or failed. [talk] is the conversation screen that a row's control or
-         * Talk about it opens with its About set, which is [back] when a conversation opened it.
+         * Talk about it opens with its About set, which is [back] when a conversation opened it. [row] is the row it opens
+         * at, as a research report's Became link on a design's page names it; null opens it at its top.
          */
         data class Contract(
             val epicId: String,
             val back: Screen = Epic(epicId),
             val live: Boolean = false,
             val talk: Screen = back,
+            val row: String? = null,
         ) : Screen
 
         /** A task's phase output, reached from its epic: back returns to [back], the epic, and [phase] is open. */

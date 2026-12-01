@@ -180,6 +180,22 @@ func startStandIn(t *testing.T, mode, bin, session, stateDir string) (*exec.Cmd,
 	return cmd, stdin
 }
 
+// TestLeakedLeavesOutAProcessThatEndsWhileItIsRead: a process listed in the proc directory that ends before its command
+// line is read fails that read with ESRCH or a missing file, and one this user cannot read fails it with a permission
+// error; each is left out of the scan rather than ending it. Any other read error ends the scan.
+func TestLeakedLeavesOutAProcessThatEndsWhileItIsRead(t *testing.T) {
+	t.Parallel()
+	read := func(err error) error { return &os.PathError{Op: "read", Path: "/proc/2450671/cmdline", Err: err} }
+	for _, err := range []error{read(syscall.ESRCH), read(syscall.ENOENT), read(syscall.EACCES)} {
+		if !leftOut(err) {
+			t.Errorf("leftOut(%v) = false, want the process left out", err)
+		}
+	}
+	if err := read(syscall.EIO); leftOut(err) {
+		t.Errorf("leftOut(%v) = true, want the read error to end the scan", err)
+	}
+}
+
 func TestReportLeaksKillsAHolderTheRunLeftAndFails(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

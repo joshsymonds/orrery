@@ -20,8 +20,8 @@ const (
 	DispositionAcceptedAsRisk      = "accepted_as_risk"
 )
 
-// The makers of a stage call, the values of the maker columns of design_questions, design_dispositions and
-// design_closure_skips. A question's maker is "" until it is answered.
+// The makers of a stage call, the values of the maker columns of design_questions and design_dispositions. A question's
+// maker is "" until it is answered.
 const (
 	StageMakerOwnerServe        = "owner_serve"
 	StageMakerOwnerConversation = "owner_conversation"
@@ -36,6 +36,9 @@ const (
 	PlacePhone    = "phone"
 )
 
+// QuestionClosedByAccept is the ClosedBy of a question the owner accepted open, closing it without an answer.
+const QuestionClosedByAccept = "accept"
+
 // ContractDraft is a contract the stage is writing and has not yet proposed. Body is the EpicContract in protobuf JSON,
 // and Decisions are its decisions. Design is "" for none. Created and Updated are when the draft was first and last
 // written.
@@ -47,10 +50,10 @@ type ContractDraft struct {
 }
 
 // DesignStep is one step the stage recorded against a design. Kind is one of the Step constants, and Subject is the
-// research question or the reproduce command.
+// research question or the reproduce command. Doing is what the running step reports it is doing, "" until it reports.
 type DesignStep struct {
-	Step, Design, Kind, Subject, Repository, Revision, Delta string
-	Created                                                  time.Time
+	Step, Design, Kind, Subject, Repository, Revision, Delta, Doing string
+	Created                                                         time.Time
 }
 
 // StageMaker is who made a stage call. Kind is one of the StageMaker constants, and Quote, Reason and Delegation are the
@@ -78,7 +81,8 @@ type QuestionRow struct {
 // recommended, and Concerns are the contract rows the question concerns. Answered is the zero time until the question
 // is answered, and Maker is the zero StageMaker until then. Place is the place the answer was given, one of the Place
 // constants, and "" until the question is answered or when none was said. Finding is the finding the question was asked
-// on, and "" when none was given.
+// on, and "" when none was given. ClosedBy is how the question was closed without an answer: QuestionClosedByAccept
+// when the owner accepted it open, and "" otherwise.
 type DesignQuestion struct {
 	Design, Contract, Text string
 	Seq                    int64
@@ -95,6 +99,7 @@ type DesignQuestion struct {
 	Answerer               string
 	Answered               time.Time
 	Place                  string
+	ClosedBy               string
 }
 
 // DesignDisposition is one disposition of a design item, numbered by Seq within the design. The newest disposition of
@@ -108,12 +113,4 @@ type DesignDisposition struct {
 	Maker                     StageMaker
 	Session                   string
 	At                        time.Time
-}
-
-// ClosureSkip is the record that a design's closure was skipped, with its reason. Each design has at most one.
-type ClosureSkip struct {
-	Design, Reason string
-	Maker          StageMaker
-	Session        string
-	At             time.Time
 }

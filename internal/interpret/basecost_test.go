@@ -2,7 +2,6 @@ package interpret
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -10,68 +9,82 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestEpicReviewPromptShowsDeltaBaseCost: the test_parsimony reviewer's prompt, started with the epic's cost checks at
-// its base, gives the package's change, its base and the delta in place of the Done gate's baseline line.
-func TestEpicReviewPromptShowsDeltaBaseCost(t *testing.T) {
-	t.Parallel()
-	parsimony := rvReviewer(reviewers.TestParsimony, true, true, reviewers.StageEpic)
-	doneGate := store.NodeCheck{
-		Stdout: "test-budget: cost internal/store 195.0\n" +
-			"test-budget: internal/store 195 cpu-s > 124 (+57%)\n",
-	}
-	base := store.NodeCheck{Path: "cost", State: store.NodeEnded, Stdout: "test-budget: cost internal/store 190.0\n"}
-	got, err := NewEpicReviewers().Start(
-		context.Background(), rvEpic(parsimony), reviewers.TestParsimony, "base111", "frozen222",
-		[]store.NodeCheck{doneGate}, []store.NodeCheck{base})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	want := strings.Join([]string{
-		rvWantPrompt(), reviewers.TestCostHeading, "- internal/store: 195 cpu-s, base 190 cpu-s, +5",
-	}, "\n")
-	if got.Prompt != want {
-		t.Errorf("Prompt\n got:\n%s\nwant:\n%s", got.Prompt, want)
-	}
-}
-
-// TestReviewWorkReadsBaseCostBaseCost: the runner's start of an epic-stage test_parsimony unit passes the epic's cost
-// check at its base to the reviewers' Start as its base cost.
-func TestReviewWorkReadsBaseCostBaseCost(t *testing.T) {
+// TestReviewersHaveNoRepository_EpicStageRunnerGivesOnlyGateOutputReviewersTheRuns: the runner's start of each epic-stage
+// review unit gives a reviewer that sets gate_output, under any name, the Done gate checks at the frozen revision and the
+// epic's cost checks at its base as its base run, and gives a reviewer that does not set gate_output neither.
+func TestReviewersHaveNoRepository_EpicStageRunnerGivesOnlyGateOutputReviewersTheRuns(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
-	createRunEpic(t, s, store.EpicWorkflow{})
-	run := reviewWorkFrozenRun(t, s)
+	budget := rvReviewer("budget_watch", true, true, reviewers.StageEpic)
+	budget.GateOutput = true
+	epic := store.EpicRow{
+		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: runPhase,
+		Created: runClock(), Changed: runClock(), DoneGates: []string{"lint"},
+		Reviewers: []reviewers.Reviewer{budget, rvReviewer("alpha", true, true, reviewers.StageEpic)},
+	}
+	if err := s.CreateEpic(ctx, epic); err != nil {
+		t.Fatalf("CreateEpic: %v", err)
+	}
+	integrate := reviewWorkStartRun(t, s, "integrate")
+	if err := s.PrepareNode(ctx, runEpic, integrate.Path, integrate.Attempt, reviewWorkFrozen, ""); err != nil {
+		t.Fatalf("PrepareNode: %v", err)
+	}
 	const (
-		costID = "cost-check-base"
-		stdout = "test-budget: cost internal/store 190.0\n"
+		lintID  = "done-lint-check"
+		lintOut = "lint: 3 files\n"
+		costID  = "cost-base-check"
+		costOut = "cost: 4 units\n"
 	)
 	if err := s.AddNodeCheck(ctx, store.NodeCheck{
-		ID: costID, Epic: runEpic, Path: "cost", Revision: runBase, Argv: []string{"just", "check"},
+		ID: lintID, Epic: runEpic, Path: integrate.Path, Revision: reviewWorkFrozen, Argv: []string{"make", "lint"},
 	}, runClock()); err != nil {
-		t.Fatalf("AddNodeCheck: %v", err)
+		t.Fatalf("AddNodeCheck lint: %v", err)
 	}
-	if err := s.EndNodeCheck(ctx, costID, store.NodeCheckEnd{Stdout: stdout}, runClock()); err != nil {
-		t.Fatalf("EndNodeCheck: %v", err)
+	if err := s.EndNodeCheck(ctx, lintID, store.NodeCheckEnd{Stdout: lintOut}, runClock()); err != nil {
+		t.Fatalf("EndNodeCheck lint: %v", err)
 	}
+	if err := s.AddNodeCheck(ctx, store.NodeCheck{
+		ID: costID, Epic: runEpic, Path: "cost", Revision: runBase, Argv: []string{"just", "cost"},
+	}, runClock()); err != nil {
+		t.Fatalf("AddNodeCheck cost: %v", err)
+	}
+	if err := s.EndNodeCheck(ctx, costID, store.NodeCheckEnd{Stdout: costOut}, runClock()); err != nil {
+		t.Fatalf("EndNodeCheck cost: %v", err)
+	}
+
+	run := reviewWorkFrozenRun(t, s)
 	fake := &reviewWorkReviewers{}
 	steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}}
 	runner := reviewWorkRunner(s, steps, fake, reviewWorkGetenv(t))
-	parsimonyID := workID(t, s, "review", "reviewer 1")
+	budgetID := workID(t, s, "review", "reviewer 1")
+	alphaID := workID(t, s, "review", "reviewer 2")
 	act := Action{
 		Kind: ActWork, Work: kinds.ActStart, Path: "review", NodeKind: reviewNodeKind, Run: run,
-		IDs:   []string{parsimonyID},
-		Units: []kinds.Unit{{ID: parsimonyID, Part: "reviewer 1", Reviewer: reviewers.TestParsimony}},
+		IDs: []string{budgetID, alphaID},
+		Units: []kinds.Unit{
+			{ID: budgetID, Part: "reviewer 1", Reviewer: "budget_watch"},
+			{ID: alphaID, Part: "reviewer 2", Reviewer: "alpha"},
+		},
 	}
-	if err := runner.work(ctx, epicOf(t, s), act, runClock()); err != nil {
+	if err := runner.work(ctx, epic, act, runClock()); err != nil {
 		t.Fatalf("work: %v", err)
 	}
 
-	if len(fake.calls) != 1 {
-		t.Fatalf("reviewer starts = %+v, want 1", fake.calls)
+	if len(fake.calls) != 2 {
+		t.Fatalf("reviewer starts = %+v, want 2", fake.calls)
 	}
-	baseCost := fake.calls[0].baseCost
-	if len(baseCost) != 1 || baseCost[0].ID != costID || baseCost[0].Stdout != stdout {
-		t.Errorf("test_parsimony base cost checks = %+v, want the check %s with stdout %q", baseCost, costID, stdout)
+	gated := fake.calls[0]
+	if gated.name != "budget_watch" || len(gated.doneGates) != 1 || gated.doneGates[0].ID != lintID ||
+		gated.doneGates[0].Stdout != lintOut {
+		t.Errorf("budget_watch Done gate checks = %+v, want the check %s with stdout %q",
+			gated.doneGates, lintID, lintOut)
+	}
+	if len(gated.baseRun) != 1 || gated.baseRun[0].ID != costID || gated.baseRun[0].Stdout != costOut {
+		t.Errorf("budget_watch base run = %+v, want the check %s with stdout %q", gated.baseRun, costID, costOut)
+	}
+	plain := fake.calls[1]
+	if plain.name != "alpha" || plain.doneGates != nil || plain.baseRun != nil {
+		t.Errorf("alpha Done gate checks %+v and base run %+v, want none", plain.doneGates, plain.baseRun)
 	}
 }

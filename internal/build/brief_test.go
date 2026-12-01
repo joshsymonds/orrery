@@ -378,74 +378,102 @@ func TestReviewPromptEmptySectionsPrintNone(t *testing.T) {
 	}
 }
 
-// TestReviewPromptEndsTestParsimonyWithTheGatesTestCost: the test_parsimony reviewer's prompt ends with the Test cost
-// section, holding the budget lines of the gate check's stdout and stderr in order, or "no budget lines" when the check
-// holds none or the task has no gate check.
-func TestReviewPromptEndsTestParsimonyWithTheGatesTestCost(t *testing.T) {
+// TestReviewersHaveNoRepository_TaskStageGateOutputReviewerOfAnyNameGetsBothSides: a task-stage reviewer that sets
+// gate_output, whatever its name, ends its prompt with the gate output section: the candidate gate run the change
+// passed, then each base run, each stream verbatim.
+func TestReviewersHaveNoRepository_TaskStageGateOutputReviewerOfAnyNameGetsBothSides(t *testing.T) {
 	t.Parallel()
-	gateOutput := store.StepCheck{
+	gate := store.StepCheck{
 		Name: "gate", OK: true, Detail: "gate exited 0",
-		Stdout: "check-changed: base 212dc29, 3 changed files\n" +
-			"ok  \tgithub.com/joshsymonds/orrery/internal/store\t41.2s\n" +
-			"test-budget: internal/store 212 cpu-s > 160 (+33%)\n" +
-			"test-budget: internal/new 12 cpu-s, no baseline\n" +
-			"test-budget: 2 packages checked, none over twice its baseline\n" +
-			"check-changed: Android untouched; android-test skipped\n" +
-			"check-changed: OK after 97s of its 240s budget\n",
+		Stdout: "ok  \tgithub.com/joshsymonds/orrery/internal/store\t41.2s\n",
 		Stderr: "golangci-lint: 0 issues\n",
 	}
-	exceeded := store.StepCheck{
-		Name: "gate", Detail: "gate exited 124",
-		Stderr: "check-changed: exceeded 240s budget (Go tests was running)\n",
+	base := []reviewers.GateRun{
+		{Label: "scripts/test-budget.sh ./internal/store", Stdout: "test-budget: cost internal/store 190.0\n"},
+		{Label: "cost-2", Stderr: "warn: slow\n"},
 	}
-	cases := []struct {
-		name string
-		gate store.StepCheck
-		want []string
-	}{
-		{
-			name: "passed gate",
-			gate: gateOutput,
-			want: []string{
-				"- test-budget: internal/store 212 cpu-s > 160 (+33%)",
-				"- test-budget: internal/new 12 cpu-s, no baseline",
-				"- test-budget: 2 packages checked, none over twice its baseline",
-				"- check-changed: OK after 97s of its 240s budget",
-			},
-		},
-		{
-			name: "check-changed exceeded line is no budget line",
-			gate: exceeded,
-			want: []string{"- no budget lines"},
-		},
-		{
-			name: "output without budget lines",
-			gate: store.StepCheck{Name: "gate", OK: true, Stdout: "all good\n"},
-			want: []string{"- no budget lines"},
-		},
-		{name: "no gate check", want: []string{"- no budget lines"}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+	wantSection := strings.Join([]string{
+		"Gate output: the kept tails of each stream of the gates the change passed, " +
+			"and of the same gates run at the epic's base, verbatim.",
+		"candidate run: gate",
+		"stdout:",
+		"ok  \tgithub.com/joshsymonds/orrery/internal/store\t41.2s",
+		"stderr:",
+		"golangci-lint: 0 issues",
+		"base run: scripts/test-budget.sh ./internal/store",
+		"stdout:",
+		"test-budget: cost internal/store 190.0",
+		"stderr: (empty)",
+		"base run: cost-2",
+		"stdout: (empty)",
+		"stderr:",
+		"warn: slow",
+	}, "\n")
+	for _, name := range []string{"rigor", "alpha"} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := ReviewPrompt(briefEpic(), briefTask(), reviewers.TestParsimony, "base1", "rev1", tc.gate, nil)
-			plain := ReviewPrompt(briefEpic(), briefTask(), "floor", "base1", "rev1", tc.gate, nil)
-			want := strings.Join(append([]string{plain, reviewers.TestCostHeading}, tc.want...), "\n")
-			if got != want {
+			epic := reviewEpic(name, true)
+			got := ReviewPrompt(epic, briefTask(), name, "base1", "rev1", gate, base)
+			plain := ReviewPrompt(epic, briefTask(), "floor", "base1", "rev1", gate, base)
+			if want := plain + "\n" + wantSection; got != want {
 				t.Fatalf("review prompt\n got:\n%s\nwant:\n%s", got, want)
 			}
 		})
 	}
 }
 
-// TestReviewPromptGivesNoOtherReviewerTheTestCost: a reviewer other than test_parsimony gets no Test cost section, even
-// when the gate check holds budget lines.
-func TestReviewPromptGivesNoOtherReviewerTheTestCost(t *testing.T) {
+// TestReviewersHaveNoRepository_TaskStageNoRunSaysSo: a gate_output reviewer whose task has no passed gate run, or
+// whose epic has no base run, is told so in place of those runs.
+func TestReviewersHaveNoRepository_TaskStageNoRunSaysSo(t *testing.T) {
 	t.Parallel()
+	passed := store.StepCheck{Name: "gate", OK: true, Stdout: "PASS\n"}
+	cases := []struct {
+		name string
+		gate store.StepCheck
+		want string
+	}{
+		{
+			name: "no passed gate run and no base run",
+			want: "candidate: the change has no kept gate run.\n" +
+				"base: the epic's base run did not run or has not ended.",
+		},
+		{
+			name: "no base run",
+			gate: passed,
+			want: "candidate run: gate\nstdout:\nPASS\nstderr: (empty)\n" +
+				"base: the epic's base run did not run or has not ended.",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := ReviewPrompt(reviewEpic("rigor", true), briefTask(), "rigor", "base1", "rev1", tc.gate, nil)
+			if !strings.HasSuffix(got, "\n"+tc.want) {
+				t.Fatalf("review prompt does not end with\n%s\nprompt:\n%s", tc.want, got)
+			}
+		})
+	}
+}
+
+// TestReviewersHaveNoRepository_TaskStageReviewerWithoutGateOutputGetsNoSection: a reviewer that does not set
+// gate_output gets no gate output section, whatever gate check and base runs it is given, and the prompt is the one it
+// has with neither.
+func TestReviewersHaveNoRepository_TaskStageReviewerWithoutGateOutputGetsNoSection(t *testing.T) {
+	t.Parallel()
+	epic := reviewEpic("rigor", false)
 	gate := store.StepCheck{Name: "gate", OK: true, Stdout: "test-budget: internal/store 212 cpu-s > 160 (+33%)\n"}
-	got := ReviewPrompt(briefEpic(), briefTask(), "floor", "base1", "rev1", gate, nil)
-	if strings.Contains(got, "Test cost") || strings.Contains(got, "test-budget") {
-		t.Fatalf("floor review prompt carries the Test cost section:\n%s", got)
+	base := []reviewers.GateRun{{Label: "cost", Stdout: "test-budget: cost internal/store 190.0\n"}}
+	for _, name := range []string{"floor", "rigor"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := ReviewPrompt(epic, briefTask(), name, "base1", "rev1", gate, base)
+			if strings.Contains(got, "Gate output:") {
+				t.Fatalf("review prompt of %s carries the gate output section:\n%s", name, got)
+			}
+			if want := ReviewPrompt(epic, briefTask(), name, "base1", "rev1", store.StepCheck{}, nil); got != want {
+				t.Fatalf("review prompt of %s depends on the gate and base runs\n got:\n%s\nwant:\n%s", name, got, want)
+			}
+		})
 	}
 }
 

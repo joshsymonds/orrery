@@ -106,17 +106,12 @@ type designDisposeArgs struct {
 	Delegation  string `json:"delegation,omitempty"  jsonschema:"the owner's words it decides on, for conversation"`
 }
 
-// designSteelmanArgs is the arguments of design_steelman, described for its input schema. Reason is the skipped
-// closure's reason and MakerReason the maker's, since the two are kept apart.
+// designSteelmanArgs is the arguments of design_steelman, described for its input schema. Fresh asks for a new discovery
+// pass whatever the design holds.
 type designSteelmanArgs struct {
-	Design      string `json:"design"                jsonschema:"the design or contract the pass checks"`
-	Delta       string `json:"delta,omitempty"       jsonschema:"what the revision changed since discovery, for the closure pass"`
-	SkipClosure bool   `json:"skipClosure,omitempty" jsonschema:"true to record the closure as skipped rather than run it"`
-	Reason      string `json:"reason,omitempty"      jsonschema:"why the closure is skipped, for skipClosure"`
-	Maker       string `json:"maker,omitempty"       jsonschema:"owner_serve, owner_conversation or conversation, for skipClosure"`
-	Quote       string `json:"quote,omitempty"       jsonschema:"the owner's words, for owner_conversation"`
-	MakerReason string `json:"makerReason,omitempty" jsonschema:"why the conversation decides, for conversation"`
-	Delegation  string `json:"delegation,omitempty"  jsonschema:"the owner's words it decides on, for conversation"`
+	Design string `json:"design"          jsonschema:"the design or contract the pass checks"`
+	Delta  string `json:"delta,omitempty" jsonschema:"what the revision changed since the last pass, for the closure pass"`
+	Fresh  bool   `json:"fresh,omitempty" jsonschema:"true to run a new discovery pass whose findings join the ledger open"`
 }
 
 // stageTools returns the stage tools, each calling stage. A nil stage answers each call with a tool error.
@@ -204,10 +199,12 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 		},
 		{
 			Name: "design_steelman",
-			Description: "Run one steelman pass on design. With no counted discovery it is the discovery pass; with one " +
-				"it is the closure pass on delta against the frozen ledger, or with skipClosure and reason the closure " +
-				"is recorded skipped. Returns the step; its verdict is in design_stage once it returns. A pass whose " +
-				"verdict is BLOCKED, or that returns nothing, does not count.",
+			Description: "Run one steelman pass on design. With no counted discovery, or with fresh, it is a discovery " +
+				"pass whose findings join the ledger open; otherwise it is the closure pass on delta against the frozen " +
+				"ledger, and delta is required. Passes have no budget: each call runs one, and a design may run as many " +
+				"as its work needs. Returns the step; its verdict is in design_stage once it returns. A pass whose " +
+				"verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another pass " +
+				"of the design is still running.",
 			InputSchema: steelman,
 			Handler:     designSteelmanHandler(stage),
 		},
@@ -430,10 +427,7 @@ func designSteelmanHandler(stage enginev1connect.StageClient) ToolHandler {
 			return stageUnavailable(), nil
 		}
 		steelman, err := stage.Steelman(ctx, connect.NewRequest(&v1.SteelmanRequest{
-			Design: args.Design, Delta: args.Delta, SkipClosure: args.SkipClosure, Reason: args.Reason,
-			Maker: &v1.StageMaker{
-				Kind: args.Maker, Quote: args.Quote, Reason: args.MakerReason, Delegation: args.Delegation,
-			},
+			Design: args.Design, Delta: args.Delta, Fresh: args.Fresh,
 		}))
 		if err != nil {
 			return toolFailure(err), nil

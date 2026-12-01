@@ -19,11 +19,11 @@ const runningStatus = "running"
 // row's status and report, and the questions its design_questions rows record, oldest first, each with its answer once
 // it has one. A steelman step carries its pass's verdict, whether the pass counts, and its typed return. It also
 // returns the design's ledger, read as readLedger reads it, whether the ledger is frozen, and whether the discovery and
-// closure passes counted and whether the closure was skipped. It also returns the design's log, oldest first, and its
+// closure passes counted. It also returns the design's log, oldest first, and its
 // approaches, oldest first, with its choice of an approach, which is unset until one is stored. It also returns the
 // design's delegations, oldest first, each with the decisions the conversation made under it. A design no step names
 // has no steps, one no question names has no questions, one no line names has no log, and one no delegation names
-// has none.
+// has none. A research or reproduce step carries the contract rows it became, as becameByStep gives them.
 func (s *Service) GetStage(
 	ctx context.Context,
 	req *connect.Request[v1.GetStageRequest],
@@ -33,12 +33,17 @@ func (s *Service) GetStage(
 	if err != nil {
 		return nil, internalError(err)
 	}
+	became, err := s.becameByStep(ctx, design, rows)
+	if err != nil {
+		return nil, internalError(err)
+	}
 	steps := make([]*v1.StageStep, 0, len(rows))
 	for _, row := range rows {
 		step, readErr := s.readStageStep(ctx, row)
 		if readErr != nil {
 			return nil, internalError(readErr)
 		}
+		step.Became = became[row.Step]
 		steps = append(steps, step)
 	}
 	questions, err := s.cfg.Store.DesignQuestions(ctx, design)
@@ -58,10 +63,6 @@ func (s *Service) GetStage(
 		items = append(items, stageLedgerItemOf(item))
 	}
 	discoveryCounted, closureCounted := countedPasses(steps)
-	skipped, err := s.closureSkipped(ctx, design)
-	if err != nil {
-		return nil, internalError(err)
-	}
 	lines, err := s.cfg.Store.DesignLog(ctx, design)
 	if err != nil {
 		return nil, internalError(err)
@@ -85,7 +86,7 @@ func (s *Service) GetStage(
 	return connect.NewResponse(&v1.GetStageResponse{
 		Stage: &v1.DesignStage{
 			Design: design, Steps: steps, Questions: asked, Ledger: items, Frozen: frozen,
-			ClosureSkipped: skipped, DiscoveryCounted: discoveryCounted, ClosureCounted: closureCounted,
+			DiscoveryCounted: discoveryCounted, ClosureCounted: closureCounted,
 			Log: logged, Approaches: approaches, Choice: choice, Delegations: delegated,
 		},
 	}), nil
@@ -186,7 +187,8 @@ func steelmanRowRefsOf(refs []SteelmanRowRef) []*v1.StageRowRef {
 
 // stageStepOf returns the StageStep of the design step row and its step row. The step is running while it has not
 // ended, and its status is then its own status. Its report is empty until it returns. An ended step carries when it
-// ended and why, and a running step carries neither.
+// ended and why, and a running step carries neither. A running step carries its doing line, which is empty until it
+// runs a tool call; an ended step carries no doing line.
 func stageStepOf(row store.DesignStep, step store.StepRow) *v1.StageStep {
 	message := &v1.StageStep{
 		Step:       row.Step,
@@ -203,7 +205,9 @@ func stageStepOf(row store.DesignStep, step store.StepRow) *v1.StageStep {
 		message.Status = step.Status
 		message.Ended = step.Ended.Unix()
 		message.Reason = endReasonOf(step)
+		return message
 	}
+	message.Doing = row.Doing
 	return message
 }
 

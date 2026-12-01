@@ -180,7 +180,7 @@ export const DesignPage: Stories = {
       <drawing.DesignPage
         design={design}
         get={recordOf(design, {
-          stage: { steps: [...back, discoveryStep("READY")], questions: all, discoveryCounted: true, closureSkipped: true, frozen: true },
+          stage: { steps: [...back, discoveryStep("READY")], questions: all, discoveryCounted: true },
           approaches,
           choice: chosen,
           log: [...fullLog, logLines.accepted],

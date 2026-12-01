@@ -1,6 +1,9 @@
 package reviewers
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -88,21 +91,6 @@ func TestDefaultsMerge(t *testing.T) {
 			Enabled: true,
 		},
 		{
-			Name:  "test_parsimony",
-			Stage: []string{StageEpic},
-			MustNot: []string{
-				"The change adds a test that uses a real wait or a real clock.",
-				"The change adds a test that starts its own real resource where a shared one exists.",
-				"The change adds a test in a package that unrelated changes will select.",
-				"The change adds a redundant or tautological test.",
-				"The change adds an unjustified golden suite.",
-				"The change adds a test that asserts wall-clock timing.",
-				"The change adds a test that checks model output deterministically.",
-				testCostMustNot,
-			},
-			Model: "sonnet", Tools: readOnly, Limit: 1800, Verify: true, Enabled: true,
-		},
-		{
 			Name:    "release",
 			Stage:   []string{StageRelease},
 			MustNot: []string{releaseMustNot},
@@ -128,57 +116,6 @@ func TestDefaultsMerge(t *testing.T) {
 // a danger the contract did not anticipate.
 const releaseMustNot = "The candidate carries a clear danger to the release's destination that the contract did not anticipate."
 
-// testCostMustNot is the test_parsimony must_not that judges what the tests a change adds cost.
-const testCostMustNot = "The change adds or changes tests that push a package's test CPU cost over its base (a Test " +
-	"cost line marked over), or, for a package with no base measurement, over its budget (a test-budget line in Test " +
-	"cost), or a test whose own run is slow (seconds, not milliseconds), without a stated reason in the task."
-
-// TestTestParsimonyGateAssertsTestCost: the test_parsimony reviewer's compiled gate carries the test cost must_not, so
-// a review can fail a change on what its tests cost.
-func TestTestParsimonyGateAssertsTestCost(t *testing.T) {
-	t.Parallel()
-	rs := mergedDefaults(t)
-	i := slices.Index(names(rs), TestParsimony)
-	if i < 0 {
-		t.Fatalf("no %s reviewer in %v", TestParsimony, names(rs))
-	}
-	want := gates.Assertion{Text: testCostMustNot, Kind: gates.KindMustNot}
-	if got := rs[i].Gate().Assertions; !slices.Contains(got, want) {
-		t.Errorf("%s gate assertions = %+v, want one to be %+v", TestParsimony, got, want)
-	}
-}
-
-// TestTestParsimonyRoleAdmitsTestCost: the test_parsimony role text admits a test cost finding, reads it from the Test
-// cost section, and lets a migration test migrate only what it tests.
-func TestTestParsimonyRoleAdmitsTestCost(t *testing.T) {
-	t.Parallel()
-	var admissible string
-	for line := range strings.Lines(testParsimonyRole) {
-		if strings.HasPrefix(line, "- **Admissible as a Quality Bar defect:**") {
-			admissible = line
-		}
-	}
-	for _, phrase := range []string{
-		"push a package's test CPU cost over its base (a `, over` line in Test cost)",
-		"a test whose own run is slow (seconds, not milliseconds), without a stated reason in the task (rule 5)",
-	} {
-		if !strings.Contains(admissible, phrase) {
-			t.Errorf("admissible list %q does not name %q", admissible, phrase)
-		}
-	}
-	for _, phrase := range []string{
-		"Read the prompt's Test cost section",
-		"A migration test may migrate what it tests; it may not replay the whole migration chain per test.",
-	} {
-		if !strings.Contains(testParsimonyRole, phrase) {
-			t.Errorf("test_parsimony role text does not say %q", phrase)
-		}
-	}
-	if strings.Contains(testParsimonyRole, "unless the test is about migrations") {
-		t.Error("test_parsimony role text still exempts migration tests from the shared fixture")
-	}
-}
-
 func TestDefaultsSource(t *testing.T) {
 	t.Parallel()
 	for i, entry := range Defaults() {
@@ -198,7 +135,7 @@ func TestDefaultsForStage(t *testing.T) {
 		want  []string
 	}{
 		{stage: StageTask, want: []string{"floor"}},
-		{stage: StageEpic, want: []string{"conformance", "integration", "security", "test_parsimony"}},
+		{stage: StageEpic, want: []string{"conformance", "integration", "security"}},
 		{stage: StageRelease, want: []string{"release"}},
 	}
 	for _, tc := range tests {
@@ -312,7 +249,7 @@ func TestGenerateLeavesInputAlone(t *testing.T) {
 }
 
 // TestReviewerRolesPromptsTightened: the default reviewers' role texts leave the verdict instruction's report paragraph
-// to the shared verdict schema, keep the report sentence each role adds, and quote no owner in test_parsimony.
+// to the shared verdict schema, and keep the report sentence each role adds.
 func TestReviewerRolesPromptsTightened(t *testing.T) {
 	t.Parallel()
 	const reportSentence = "Report your findings in the gate's verdict schema."
@@ -327,11 +264,6 @@ func TestReviewerRolesPromptsTightened(t *testing.T) {
 		{name: "security", prompt: securityRole, sentences: []string{
 			reportSentence,
 			"For each security, data-loss or resource claim, fill precondition and consequence.",
-		}},
-		{name: "test_parsimony", prompt: testParsimonyRole, sentences: []string{
-			reportSentence,
-			"Each fails result adds one finding that cites the assertion, with the test, the rule it breaks, " +
-				"its file and symbol, and the concrete fix.",
 		}},
 	}
 	t.Run("no reviewer role file repeats the verdict instruction's report paragraph", func(t *testing.T) {
@@ -360,12 +292,93 @@ func TestReviewerRolesPromptsTightened(t *testing.T) {
 			}
 		}
 	})
-	t.Run("test_parsimony carries no owner quotation", func(t *testing.T) {
-		t.Parallel()
-		for _, phrase := range []string{"**Source:**", "the owner ("} {
-			if strings.Contains(testParsimonyRole, phrase) {
-				t.Errorf("test_parsimony role text quotes the owner: contains %q", phrase)
-			}
+}
+
+// TestReviewersHaveNoRepository_DefaultsNameFiveReviewersAndSetNoGateOutput: orrery's defaults name the five
+// reviewers that judge any repository, and none of them sets gate_output, which a project's own reviewer sets for the
+// gate output.
+func TestReviewersHaveNoRepository_DefaultsNameFiveReviewersAndSetNoGateOutput(t *testing.T) {
+	t.Parallel()
+	entries := Defaults()
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name)
+		if entry.GateOutput != nil {
+			t.Errorf("default %s sets gate_output, want no default to", entry.Name)
 		}
-	})
+	}
+	want := []string{"floor", "conformance", "integration", "security", "release"}
+	if !slices.Equal(names, want) {
+		t.Errorf("Defaults() names = %v, want %v", names, want)
+	}
+}
+
+// TestReviewersHaveNoRepository_ProjectWithoutReviewersMergesNoGateOutputReviewer: a project file with no [[reviewers]]
+// merged over the defaults leaves the five defaults, and no reviewer of them sets gate_output or is test_parsimony.
+func TestReviewersHaveNoRepository_ProjectWithoutReviewersMergesNoGateOutputReviewer(t *testing.T) {
+	t.Parallel()
+	const invented = "[gates.synthetic]\nargv = [\"/opt/synthetic/check\"]\nlimit = 60\n"
+	project, err := ParseProject("synthetic/.orrery/project.toml", []byte(invented))
+	if err != nil {
+		t.Fatalf("ParseProject: %v", err)
+	}
+	merged, err := Merge(Defaults(), project)
+	if err != nil {
+		t.Fatalf("Merge(Defaults(), project): %v", err)
+	}
+	names := make([]string, 0, len(merged))
+	for _, rev := range merged {
+		names = append(names, rev.Name)
+		if rev.GateOutput {
+			t.Errorf("reviewer %s sets gate_output, want none to", rev.Name)
+		}
+		if rev.Name == "test_parsimony" {
+			t.Errorf("a repository with no [[reviewers]] merges a test_parsimony reviewer")
+		}
+	}
+	want := []string{"floor", "conformance", "integration", "security", "release"}
+	if !slices.Equal(names, want) {
+		t.Errorf("merged reviewers = %v, want %v", names, want)
+	}
+}
+
+// TestReviewersHaveNoRepository_NoEngineFileHoldsBudgetLines: no non-test Go file under internal/ or cmd/ holds a
+// test-budget line prefix, the check-changed line or the Test cost heading, which only a project's own reviewer reads
+// from the gate output. A failure names each file that holds one.
+func TestReviewersHaveNoRepository_NoEngineFileHoldsBudgetLines(t *testing.T) {
+	t.Parallel()
+	needles := []string{"test-budget: ", "check-changed: OK after ", `"Test cost`}
+	root := filepath.Join("..", "..")
+	scanned := 0
+	var held []string
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			scanned++
+			for _, needle := range needles {
+				if strings.Contains(string(data), needle) {
+					held = append(held, path+" holds "+needle)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("scan %s: %v", dir, err)
+		}
+	}
+	if scanned == 0 {
+		t.Fatalf("scanned no non-test Go file under internal/ or cmd/")
+	}
+	for _, h := range held {
+		t.Errorf("%s", h)
+	}
 }

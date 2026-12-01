@@ -173,6 +173,9 @@ type ContractRowWrite struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Step        string
+	Value       string
+	Rated       int64
 }
 
 type ContractShown struct {
@@ -183,18 +186,19 @@ type ContractShown struct {
 }
 
 type ContractState struct {
-	Contract    string
-	Seq         int64
-	State       string
-	Version     int64
-	Session     string
-	Words       string
-	At          int64
-	Base        string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
+	Contract     string
+	Seq          int64
+	State        string
+	Version      int64
+	Session      string
+	Words        string
+	At           int64
+	Base         string
+	Maker        string
+	Quote        string
+	MakerReason  string
+	Delegation   string
+	AcceptedOpen string
 }
 
 type ContractVersion struct {
@@ -267,17 +271,6 @@ type DesignApproachChoice struct {
 	Seq         int64
 	Approach    int64
 	Words       string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
-	Session     string
-	At          int64
-}
-
-type DesignClosureSkip struct {
-	Design      string
-	Reason      string
 	Maker       string
 	Quote       string
 	MakerReason string
@@ -377,6 +370,7 @@ type DesignQuestion struct {
 	Concerns       string
 	Place          string
 	Finding        string
+	ClosedBy       string
 }
 
 type DesignStep struct {
@@ -388,6 +382,7 @@ type DesignStep struct {
 	Revision   string
 	Delta      string
 	Created    int64
+	Doing      string
 }
 
 type DesignStepRead struct {
@@ -743,6 +738,7 @@ type EpicReleaseStep struct {
 	Undo     string
 	Kind     string
 	Params   string
+	Source   string
 }
 
 type EpicRequirement struct {
@@ -806,6 +802,7 @@ type EpicReviewer struct {
 	Effort       string
 	LimitSeconds int64
 	Verify       int64
+	GateOutput   int64
 }
 
 type EpicRevision struct {
@@ -1186,6 +1183,7 @@ type GateCost struct {
 	PeakBytes int64
 	Killed    int64
 	Ended     int64
+	RunUsec   int64
 }
 
 type GateTriage struct {
@@ -1386,6 +1384,15 @@ type PushedAccountNotice struct {
 type PushedAlertNotice struct {
 	Alert string
 	Time  int64
+}
+
+type PushedDesignNotice struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Time           int64
 }
 
 type PushedEpicNotice struct {

@@ -23,7 +23,10 @@ data class RecordMakerRow(
  * is set only for a steelman pass, and [counted] is whether it counts toward the design's budget of passes. [ended] is when
  * the step ended, in unix seconds, 0 while it runs; [reason] is why it failed or ended without a return, empty while it runs
  * and when it returned; [reads] are the contracts its stage read it over, empty while it runs. [steelman] is the typed
- * return a discovery or closure step kept, null for other kinds and while no return is kept.
+ * return a discovery or closure step kept, null for other kinds and while no return is kept. [became] are the contract rows
+ * a research or reproduce step's report was written into, oldest first, empty for other kinds and while none came from it;
+ * [doing] is the running step's current tool call in a few words ("Read push/send.go"), empty before its first call and
+ * once it has ended.
  */
 data class DesignStepRow(
     val step: String = "",
@@ -38,7 +41,12 @@ data class DesignStepRow(
     val reason: String = "",
     val reads: List<DesignStepReadRow> = emptyList(),
     val steelman: DesignSteelmanReturnRow? = null,
+    val became: List<DesignStepBecameRow> = emptyList(),
+    val doing: String = "",
 )
+
+/** A contract row a research or reproduce step became: the [contract] it belongs to, the F, R or P [row], and its current [text]. */
+data class DesignStepBecameRow(val contract: String = "", val row: String = "", val text: String = "")
 
 /**
  * The typed return one steelman pass kept (O.steelman in design.js): its [status], done or blocked; the [pass], discovery
@@ -261,17 +269,15 @@ data class DesignDelegationRow(
 
 /**
  * A design's stage: its [steps], [questions], and [ledger] in the order they were made, and the flags that say where the
- * stage stands. [frozen] is whether the ledger is frozen, closure having started or been recorded as skipped, and
- * [closureSkipped] whether closure was recorded as skipped. [discoveryCounted] and [closureCounted] are whether each pass
- * counts toward the design's budget. The stage strip, the Steelman section and the Ledger draw it (O.dtrack, O.steelman
- * and O.ledger in design.js).
+ * stage stands. [frozen] is whether the ledger is frozen, closure having started, and [discoveryCounted] and
+ * [closureCounted] are whether each pass counts toward the design's budget. The stage strip, the Steelman section and the
+ * Ledger draw it (O.dtrack, O.steelman and O.ledger in design.js).
  */
 data class DesignStageRow(
     val steps: List<DesignStepRow> = emptyList(),
     val questions: List<DesignQuestionRow> = emptyList(),
     val ledger: List<DesignLedgerItemRow> = emptyList(),
     val frozen: Boolean = false,
-    val closureSkipped: Boolean = false,
     val discoveryCounted: Boolean = false,
     val closureCounted: Boolean = false,
 )
@@ -395,8 +401,9 @@ data class ContractLengthRow(
 
 /**
  * A contract's stage as its page reads it: the [working] copy being written (null when there is none), its [refusals],
- * [writes] and [left] to settle, its [work] once it is accepted, the rows it [shown] the owner, and its [length] (null when
- * it is not measured). The contract page draws all of it (ContractPage, and O.contractPage in contract.js).
+ * [writes] and [left] to settle, its [work] once it is accepted, the rows it [shown] the owner, its [length] (null when it
+ * is not measured), and who [rated] each failure, oldest first. The contract page draws all of it (ContractPage, and
+ * O.contractPage in contract.js).
  */
 data class ContractStageRow(
     val working: ContractWorkingRow? = null,
@@ -406,6 +413,22 @@ data class ContractStageRow(
     val work: List<ContractRequirementWorkRow> = emptyList(),
     val shown: List<ContractShownRow> = emptyList(),
     val length: ContractLengthRow? = null,
+    val rated: List<ContractFailureRatedRow> = emptyList(),
+)
+
+/**
+ * What set a failure row's rating (its rating, verb and response): the F [row]; the [seq] of the row write that set it, 0
+ * when a whole version did; the [version] it was made on; its [maker], null when a whole version set it; the session that
+ * stored it ([writer]); the [words] it was made with; and when, in unix seconds ([time]).
+ */
+data class ContractFailureRatedRow(
+    val row: String = "",
+    val seq: Long = 0L,
+    val version: Long = 0L,
+    val maker: RecordMakerRow? = null,
+    val writer: String = "",
+    val words: String = "",
+    val time: Long = 0L,
 )
 
 /** The answer to an owner's answer to a design's question: the question as the stage holds it now, or the server's refusal. */

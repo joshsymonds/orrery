@@ -82,8 +82,11 @@ import kotlinx.coroutines.launch
 internal sealed interface SheetSubject {
     val key: String
 
-    /** A design, contract or epic the sheet is open on, opened from [link] in the conversation's title row. */
-    data class Thing(val link: WorkLink) : SheetSubject {
+    /**
+     * A design, contract or epic the sheet is open on, opened from [link] in the conversation's title row. A contract opens
+     * at its [row] when one is named, as a research report's Became link opens it, and at its top otherwise.
+     */
+    data class Thing(val link: WorkLink, val row: String? = null) : SheetSubject {
         override val key: String get() = link.key
     }
 
@@ -735,7 +738,7 @@ internal fun SheetBody(subject: SheetSubject, record: SheetRecord, actions: Shee
     key(subject.key) {
         when (subject) {
             SheetSubject.All -> AllBody(record, actions)
-            is SheetSubject.Thing -> ThingBody(subject.link, record, actions)
+            is SheetSubject.Thing -> ThingBody(subject, record, actions)
             is SheetSubject.Running -> RunningBody(subject, record)
         }
     }
@@ -760,7 +763,8 @@ private fun AllBody(record: SheetRecord, actions: SheetActions) {
 }
 
 @Composable
-private fun ThingBody(link: WorkLink, record: SheetRecord, actions: SheetActions) {
+private fun ThingBody(subject: SheetSubject.Thing, record: SheetRecord, actions: SheetActions) {
+    val link = subject.link
     when (link.kind) {
         WorkKind.DESIGN -> DesignBody(link, record, actions)
         WorkKind.EPIC -> EpicScreen(
@@ -776,7 +780,7 @@ private fun ThingBody(link: WorkLink, record: SheetRecord, actions: SheetActions
             now = { record.now },
             titled = false,
         )
-        WorkKind.CONTRACT -> SheetContract(link, record, actions)
+        WorkKind.CONTRACT -> SheetContract(link, record, actions, subject.row)
     }
 }
 
@@ -808,6 +812,9 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
                 },
                 onOpenContract = { id -> design.contracts.firstOrNull { it.id == id }?.let { actions.show(SheetSubject.Thing(contractLinkOf(it))) } },
                 modifier = padded,
+                onOpenRow = { id, row ->
+                    design.contracts.firstOrNull { it.id == id }?.let { actions.show(SheetSubject.Thing(contractLinkOf(it), row)) }
+                },
                 card = DesignCardFacts(
                     listed = record.contracts,
                     gets = stages.getsOf(link.id),
@@ -870,10 +877,10 @@ private const val CONVERSATION_WORDS = "this conversation"
 // the design stages, so its questions are drawn and answered there, its band names the design's other contracts, and its
 // record reads again each time the design's read changes. Its row Abouts fold the sheet back to the conversation, the band
 // and the work switch the sheet to another contract or the epic, and the writer link folds back to this conversation or
-// opens the one that wrote it. Each Get it reads is held for the sheet's head. The body is tagged as the sheet's contract
-// body has always been.
+// opens the one that wrote it. Each Get it reads is held for the sheet's head. It opens at [row] when one is named. The body
+// is tagged as the sheet's contract body has always been.
 @Composable
-private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetActions) {
+private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetActions, row: String?) {
     val stages = record.stages
     val id = link.id
     val owner = record.designs.firstOrNull { design -> design.contracts.any { it.id == id } }
@@ -917,6 +924,7 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
         onRead = record.gets::hold,
         rimOf = { epic -> record.held.details[epic]?.let { epicMarkOf(it.requirements, it.centre) } },
         releaseTagOf = record.held::releaseTagOf,
+        reveal = row,
     )
 }
 

@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { type ComponentChildren, Fragment, type JSX } from "preact";
 import { useRef, useState } from "preact/hooks";
 
-import type { RowAbout } from "./contracts";
+import { contractSlug, type RowAbout } from "./contracts";
 import { DesignCard, type DesignCardProps } from "./designcard";
 import { DecidedForYou, DelegatedBanner } from "./designdelegated";
 import { ByMark } from "./bymark";
@@ -46,6 +46,7 @@ import {
   type DesignStage,
   DesignStageSchema,
   type DesignStep,
+  type DesignStepBecame,
   type DesignsGetResponse,
 } from "./gen/orrery/v1/designs_pb";
 import { Icon, type IconName, StateGlyph } from "./glyphs";
@@ -302,13 +303,43 @@ function TextField(props: { label: string; text: string; tone?: string }): JSX.E
   );
 }
 
+// BecameField draws the contract rows a research or reproduce step became, under its report (round 8, the became rows):
+// each row's contract by its name, the row's id chip and its text, each a link that opens the row on its contract. A step
+// that became no row draws nothing.
+function BecameField(props: { became: readonly DesignStepBecame[]; onOpenContract: (id: string) => void }): JSX.Element | null {
+  const { became, onOpenContract } = props;
+  if (became.length === 0) {
+    return null;
+  }
+  return (
+    <Field label="Became">
+      <span class="became">
+        {became.map((row, index) => (
+          <Fragment key={index}>
+            <button type="button" class="link became-row" onClick={() => onOpenContract(row.contract)}>
+              <span class="strong">{contractSlug(row.contract)}</span> <IdChip id={row.row} />{" "}
+              <span>{row.text}</span>
+            </button>{" "}
+          </Fragment>
+        ))}
+      </span>
+    </Field>
+  );
+}
+
 // ResearchReport draws a step's report when its row is opened (round 8, ResearchReport): the answer, NOT FOUND in
 // attention; each evidence line; what was not inspected; the reproduction and the root cause on a bug's path; that it was
-// blocked (attention) or failed (bad). A reproduce step's report is its command, its exit and its output; a report that
-// is not the scout's return is its text.
-function ResearchReport({ step, report }: { step: DesignStep; report: ScoutReport | null }): JSX.Element {
+// blocked (attention) or failed (bad); and the contract rows it became. A reproduce step's report is its command, its exit
+// and its output; a report that is not the scout's return is its text.
+function ResearchReport(props: {
+  step: DesignStep;
+  report: ScoutReport | null;
+  onOpenContract: (id: string) => void;
+}): JSX.Element {
+  const { step, report, onOpenContract } = props;
   const end = stepEndOf(step);
   const failed = end === "failed" && <TextField label="Failed" text="The step ended with no report." tone="is-bad" />;
+  const became = <BecameField became={step.became} onOpenContract={onOpenContract} />;
   if (step.kind === "reproduce") {
     const run = reproductionOf(step.report);
     return (
@@ -324,6 +355,7 @@ function ResearchReport({ step, report }: { step: DesignStep; report: ScoutRepor
         )}
         {end === "running" && <TextField label="Output" text="Not back yet." />}
         {failed}
+        {became}
       </div>
     );
   }
@@ -337,6 +369,7 @@ function ResearchReport({ step, report }: { step: DesignStep; report: ScoutRepor
         )}
         {end === "running" && <TextField label="Answer" text="Not back yet." />}
         {failed}
+        {became}
       </div>
     );
   }
@@ -367,6 +400,7 @@ function ResearchReport({ step, report }: { step: DesignStep; report: ScoutRepor
       )}
       <TextField label="Root cause" text={report.rootCause} />
       {end === "blocked" && <TextField label="Blocked" text="A required action was not performed." tone="is-attention" />}
+      {became}
     </div>
   );
 }
@@ -375,7 +409,8 @@ function ResearchReport({ step, report }: { step: DesignStep; report: ScoutRepor
 // oldest first, each a button with its state glyph, the question in bold and its second line, its end chips (what it did
 // not find, that it started again), its running clock or the time it ended, and a chevron. One row opens at a time,
 // lit, to its report under it; a press on the open row shuts it.
-function Research({ stage, now }: { stage: DesignStage; now: number }): JSX.Element | null {
+function Research(props: { stage: DesignStage; now: number; onOpenContract: (id: string) => void }): JSX.Element | null {
+  const { stage, now, onOpenContract } = props;
   const steps = researchStepsOf(stage);
   const [open, setOpen] = useState<string | null>(null);
   if (steps.length === 0) {
@@ -413,6 +448,7 @@ function Research({ stage, now }: { stage: DesignStage; now: number }): JSX.Elem
                     found.evidence > 0 && <span class="chip attention">{`${found.evidence} not found`}</span>
                   )}
                   {startedAgain(step, steps) && <span class="chip live">started again</span>}
+                  {end === "running" && step.doing !== "" && <span class="ink-3">{step.doing}</span>}
                   <span class="id" title={end === "running" ? undefined : `started ${noticeClock(step.created)}`}>
                     {end === "running" ? clockOf(step, now) : endClockOf(step)}
                   </span>
@@ -421,7 +457,7 @@ function Research({ stage, now }: { stage: DesignStage; now: number }): JSX.Elem
               </button>
               {lit && (
                 <div class="tr-detail">
-                  <ResearchReport step={step} report={report} />
+                  <ResearchReport step={step} report={report} onOpenContract={onOpenContract} />
                 </div>
               )}
             </Fragment>
@@ -930,7 +966,7 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
           inConversation={props.inConversation}
         />
       )}
-      {get.stage !== undefined && <Research stage={stage} now={now} />}
+      {get.stage !== undefined && <Research stage={stage} now={now} onOpenContract={onOpenContract} />}
       <Log lines={get.log} record={get} done={done} />
       {wayOn && (
         <div class="cmdbar design-cmdbar">

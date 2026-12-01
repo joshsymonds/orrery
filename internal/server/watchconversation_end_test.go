@@ -148,7 +148,7 @@ func TestWatchConversationEndsStalledReaderAtSendDeadline(t *testing.T) {
 	// been checked, and release applies it as already due. The healthy stream's sends wait on its reader, never on a
 	// real deadline, so a reader slowed by load cannot see its stream ended. It is idle with no deadline in force by
 	// the release, which then changes nothing for it.
-	obs.setHold(true)
+	obs.holdNew()
 	dialed := make(chan net.Conn, 1)
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
 	stalled := openConversation(t, orreryv1connect.NewPanesClient(stalledHTTP, url), req)

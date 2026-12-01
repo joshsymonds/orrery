@@ -27,6 +27,8 @@ public  final class DesignStep extends
     verdict_ = "";
     reason_ = "";
     reads_ = emptyProtobufList();
+    became_ = emptyProtobufList();
+    doing_ = "";
   }
   private int bitField0_;
   public static final int STEP_FIELD_NUMBER = 1;
@@ -826,6 +828,222 @@ public  final class DesignStep extends
   private void clearSteelman() {
     steelman_ = null;
     bitField0_ = (bitField0_ & ~0x00000001);
+  }
+
+  public static final int BECAME_FIELD_NUMBER = 13;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame> became_;
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame> getBecameList() {
+    return became_;
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecameOrBuilder> 
+      getBecameOrBuilderList() {
+    return became_;
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  @java.lang.Override
+  public int getBecameCount() {
+    return became_.size();
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame getBecame(int index) {
+    return became_.get(index);
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecameOrBuilder getBecameOrBuilder(
+      int index) {
+    return became_.get(index);
+  }
+  private void ensureBecameIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame> tmp = became_;
+    if (!tmp.isModifiable()) {
+      became_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  private void setBecame(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame value) {
+    java.util.Objects.requireNonNull(value);
+    ensureBecameIsMutable();
+    became_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  private void addBecame(io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame value) {
+    java.util.Objects.requireNonNull(value);
+    ensureBecameIsMutable();
+    became_.add(value);
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  private void addBecame(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame value) {
+    java.util.Objects.requireNonNull(value);
+    ensureBecameIsMutable();
+    became_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  private void addAllBecame(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame> values) {
+    ensureBecameIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, became_);
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  private void clearBecame() {
+    became_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+   * Empty for the other kinds and while no row came from the step.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+   */
+  private void removeBecame(int index) {
+    ensureBecameIsMutable();
+    became_.remove(index);
+  }
+
+  public static final int DOING_FIELD_NUMBER = 14;
+  private java.lang.String doing_;
+  /**
+   * <pre>
+   * What the step is doing now, in the words the running step reports; empty when it reports none.
+   * </pre>
+   *
+   * <code>string doing = 14 [json_name = "doing"];</code>
+   * @return The doing.
+   */
+  @java.lang.Override
+  public java.lang.String getDoing() {
+    return doing_;
+  }
+  /**
+   * <pre>
+   * What the step is doing now, in the words the running step reports; empty when it reports none.
+   * </pre>
+   *
+   * <code>string doing = 14 [json_name = "doing"];</code>
+   * @return The bytes for doing.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDoingBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(doing_);
+  }
+  /**
+   * <pre>
+   * What the step is doing now, in the words the running step reports; empty when it reports none.
+   * </pre>
+   *
+   * <code>string doing = 14 [json_name = "doing"];</code>
+   * @param value The doing to set.
+   */
+  private void setDoing(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    doing_ = value;
+  }
+  /**
+   * <pre>
+   * What the step is doing now, in the words the running step reports; empty when it reports none.
+   * </pre>
+   *
+   * <code>string doing = 14 [json_name = "doing"];</code>
+   */
+  private void clearDoing() {
+
+    doing_ = getDefaultInstance().getDoing();
+  }
+  /**
+   * <pre>
+   * What the step is doing now, in the words the running step reports; empty when it reports none.
+   * </pre>
+   *
+   * <code>string doing = 14 [json_name = "doing"];</code>
+   * @param value The bytes for doing to set.
+   */
+  private void setDoingBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    doing_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep parseFrom(
@@ -1765,6 +1983,237 @@ public  final class DesignStep extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame> getBecameList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getBecameList());
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    @java.lang.Override
+    public int getBecameCount() {
+      return instance.getBecameCount();
+    }/**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame getBecame(int index) {
+      return instance.getBecame(index);
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder setBecame(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame value) {
+      copyOnWrite();
+      instance.setBecame(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder setBecame(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame.Builder builderForValue) {
+      copyOnWrite();
+      instance.setBecame(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder addBecame(io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame value) {
+      copyOnWrite();
+      instance.addBecame(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder addBecame(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame value) {
+      copyOnWrite();
+      instance.addBecame(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder addBecame(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame.Builder builderForValue) {
+      copyOnWrite();
+      instance.addBecame(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder addBecame(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame.Builder builderForValue) {
+      copyOnWrite();
+      instance.addBecame(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder addAllBecame(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame> values) {
+      copyOnWrite();
+      instance.addAllBecame(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder clearBecame() {
+      copyOnWrite();
+      instance.clearBecame();
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+     * Empty for the other kinds and while no row came from the step.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignStepBecame became = 13 [json_name = "became"];</code>
+     */
+    public Builder removeBecame(int index) {
+      copyOnWrite();
+      instance.removeBecame(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * What the step is doing now, in the words the running step reports; empty when it reports none.
+     * </pre>
+     *
+     * <code>string doing = 14 [json_name = "doing"];</code>
+     * @return The doing.
+     */
+    @java.lang.Override
+    public java.lang.String getDoing() {
+      return instance.getDoing();
+    }
+    /**
+     * <pre>
+     * What the step is doing now, in the words the running step reports; empty when it reports none.
+     * </pre>
+     *
+     * <code>string doing = 14 [json_name = "doing"];</code>
+     * @return The bytes for doing.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDoingBytes() {
+      return instance.getDoingBytes();
+    }
+    /**
+     * <pre>
+     * What the step is doing now, in the words the running step reports; empty when it reports none.
+     * </pre>
+     *
+     * <code>string doing = 14 [json_name = "doing"];</code>
+     * @param value The doing to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDoing(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDoing(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * What the step is doing now, in the words the running step reports; empty when it reports none.
+     * </pre>
+     *
+     * <code>string doing = 14 [json_name = "doing"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDoing() {
+      copyOnWrite();
+      instance.clearDoing();
+      return this;
+    }
+    /**
+     * <pre>
+     * What the step is doing now, in the words the running step reports; empty when it reports none.
+     * </pre>
+     *
+     * <code>string doing = 14 [json_name = "doing"];</code>
+     * @param value The bytes for doing to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDoingBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDoingBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignStep)
   }
   @java.lang.Override
@@ -1795,11 +2244,14 @@ public  final class DesignStep extends
             "reads_",
             io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead.class,
             "steelman_",
+            "became_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepBecame.class,
+            "doing_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0002\t\u0002\n\u0208\u000b\u001b" +
-              "\f\u1009\u0000";
+              "\u0000\u000e\u0000\u0001\u0001\u000e\u000e\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0002\t\u0002\n\u0208" +
+              "\u000b\u001b\f\u1009\u0000\r\u001b\u000e\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

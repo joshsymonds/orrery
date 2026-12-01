@@ -27,10 +27,10 @@ const (
 )
 
 // Decide decides a closure run. Without a revision it prepares the run. Otherwise it closes each open finding of its
-// round that an owner's answer closes, and walks the close chain of every other one. It then holds the epic for a
-// stopped step, starts the work the chains ask for, waits while a chain runs, or ends with the closures the answers and
-// the chains settled. A finding an answer closes starts no verifier, and a verifier of it that already runs is not
-// waited for: the owner's answer settles it whatever the verifier finds.
+// round that an owner's answer closes, and walks the close chain of every other one. It then holds a stopped step for
+// its part to try again, starts the work the chains ask for, waits while a chain runs, or ends with the closures the
+// answers and the chains settled. A finding an answer closes starts no verifier, and a verifier of it that already runs
+// is not waited for: the owner's answer settles it whatever the verifier finds.
 func (Closure) Decide(node Node, rows Rows) Action {
 	if node.Run.Revision == "" {
 		return prepare(rows)

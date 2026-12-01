@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -241,8 +243,22 @@ func decodeContractReply(t *testing.T, text string, msg proto.Message) {
 	}
 }
 
-// fakeContracts answers the write commands with a stored contract that carries the request's id, and records each
-// request. The reads and the propose are not expected here.
+// fakeLengthWarning is the length warning the fake's revise answers with.
+const fakeLengthWarning = "contract: 412 lines above the checks, at or past the warning of 300 lines"
+
+// fakeStored returns the stored contract a fake write answers with: id in state at version 3, with open decisions
+// open, and its three versions, whose words an acknowledgement leaves out.
+func fakeStored(id, state string, open int64) *v1.StoredContract {
+	versions := make([]*v1.ContractVersion, 0, 3)
+	for n := int64(1); n <= 3; n++ {
+		versions = append(versions, &v1.ContractVersion{Version: n, Words: fmt.Sprintf("Synthetic version %d.", n)})
+	}
+	return &v1.StoredContract{Id: id, State: state, Version: 3, OpenDecisions: open, Versions: versions}
+}
+
+// fakeContracts answers the write commands with a stored contract that carries the request's id at version 3 with its
+// versions (fakeStored), and the revise with a length warning too, and records each request. The reads and the
+// propose are not expected here.
 type fakeContracts struct {
 	mu        sync.Mutex
 	revises   []*v1.ReviseContractRequest
@@ -270,7 +286,9 @@ func (f *fakeContracts) ReviseContract(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.revises = append(f.revises, req.Msg)
-	return connect.NewResponse(&v1.ReviseContractResponse{Contract: &v1.StoredContract{Id: req.Msg.GetId()}}), nil
+	return connect.NewResponse(&v1.ReviseContractResponse{
+		Contract: fakeStored(req.Msg.GetId(), "proposed", 1), Warnings: []string{fakeLengthWarning},
+	}), nil
 }
 
 func (f *fakeContracts) AcceptContract(
@@ -280,7 +298,7 @@ func (f *fakeContracts) AcceptContract(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.accepts = append(f.accepts, req.Msg)
-	return connect.NewResponse(&v1.AcceptContractResponse{Contract: &v1.StoredContract{Id: req.Msg.GetId()}}), nil
+	return connect.NewResponse(&v1.AcceptContractResponse{Contract: fakeStored(req.Msg.GetId(), "accepted", 0)}), nil
 }
 
 func (f *fakeContracts) SetAsideContract(
@@ -290,7 +308,9 @@ func (f *fakeContracts) SetAsideContract(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.setAsides = append(f.setAsides, req.Msg)
-	return connect.NewResponse(&v1.SetAsideContractResponse{Contract: &v1.StoredContract{Id: req.Msg.GetId()}}), nil
+	return connect.NewResponse(&v1.SetAsideContractResponse{
+		Contract: fakeStored(req.Msg.GetId(), "set_aside", 1),
+	}), nil
 }
 
 func (f *fakeContracts) ReopenContract(
@@ -300,7 +320,7 @@ func (f *fakeContracts) ReopenContract(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reopens = append(f.reopens, req.Msg)
-	return connect.NewResponse(&v1.ReopenContractResponse{Contract: &v1.StoredContract{Id: req.Msg.GetId()}}), nil
+	return connect.NewResponse(&v1.ReopenContractResponse{Contract: fakeStored(req.Msg.GetId(), "proposed", 1)}), nil
 }
 
 func (f *fakeContracts) GetContract(
@@ -340,9 +360,10 @@ func (f *fakeContracts) calls() fakeContractCalls {
 	}
 }
 
-// TestContractRecordProposeStoresAndReadsBack checks that contract_propose over a real daemon stores the file's
-// contract as version 1 in state proposed, at the clock's time, with the caller's session as writer, the words and the
-// file's decisions, and that contract_get and contract_list read the same contract back.
+// TestContractRecordProposeStoresAndReadsBack checks that contract_propose over a real daemon answers a short
+// acknowledgement naming the contract's id, its state proposed, version 1, its one open decision and its length
+// warning, and none of the stored contract, and that contract_get reads back the file's contract stored as version 1 at the clock's time, with
+// the caller's session as writer, the words and the file's decisions, and contract_list lists it.
 func TestContractRecordProposeStoresAndReadsBack(t *testing.T) {
 	t.Parallel()
 	p := contractPeer(t, startContractDaemon(t))
@@ -355,19 +376,35 @@ func TestContractRecordProposeStoresAndReadsBack(t *testing.T) {
 	if proposed.isError {
 		t.Fatalf("contract_propose refused: %s", proposed.text)
 	}
-	var reply v1.ProposeContractResponse
-	decodeContractReply(t, proposed.text, &reply)
-	stored := reply.GetContract()
+	// The synthetic contract runs past the default warning length, so the daemon's length warning follows.
+	wantAck := "contract " + contractTestID + ": state proposed, version 1, 1 open decisions\nproposed as version 1\n" +
+		"warning: contract: 56 lines above the checks, at or past the warning of 41 lines"
+	if proposed.text != wantAck {
+		t.Errorf("contract_propose = %q, want the acknowledgement %q", proposed.text, wantAck)
+	}
+
+	got := p.tool("contract_get", contractTestArgs(t, map[string]any{"id": contractTestID}))
+	if got.isError {
+		t.Fatalf("contract_get refused: %s", got.text)
+	}
+	var read v1.GetContractResponse
+	decodeContractReply(t, got.text, &read)
+	stored := read.GetContract()
 	at := contractTestNow().Unix()
-	if stored.GetId() != contractTestID || stored.GetState() != "proposed" || stored.GetVersion() != 1 {
-		t.Fatalf("stored id, state and version = %s, %s, %d; want %s, proposed, 1",
-			stored.GetId(), stored.GetState(), stored.GetVersion(), contractTestID)
+	if stored.GetId() != contractTestID || stored.GetState() != "proposed" || stored.GetVersion() != 1 ||
+		stored.GetOpenDecisions() != 1 {
+		t.Fatalf("stored id, state, version and open decisions = %s, %s, %d, %d; want %s, proposed, 1, 1",
+			stored.GetId(), stored.GetState(), stored.GetVersion(), stored.GetOpenDecisions(), contractTestID)
 	}
 	if stored.GetCreated() != at || stored.GetChanged() != at {
 		t.Errorf("created, changed = %d, %d; want the clock's %d", stored.GetCreated(), stored.GetChanged(), at)
 	}
 	if stored.GetConversation() != contractTestSession {
 		t.Errorf("conversation = %q, want the caller's session %q", stored.GetConversation(), contractTestSession)
+	}
+	if states := stored.GetStates(); len(states) != 1 || states[0].GetState() != "proposed" ||
+		states[0].GetVersion() != 1 || states[0].GetTime() != at {
+		t.Errorf("states = %v, want the one proposal of version 1 at %d", states, at)
 	}
 	if len(stored.GetVersions()) != 1 {
 		t.Fatalf("versions = %d, want 1", len(stored.GetVersions()))
@@ -383,25 +420,22 @@ func TestContractRecordProposeStoresAndReadsBack(t *testing.T) {
 		decisions[1].GetAnswer() != "Synthetic option three." {
 		t.Errorf("version decisions = %v, want D1 open and D2 answered", decisions)
 	}
-
-	got := p.tool("contract_get", contractTestArgs(t, map[string]any{"id": contractTestID}))
-	if got.isError {
-		t.Fatalf("contract_get refused: %s", got.text)
-	}
-	var read v1.GetContractResponse
-	decodeContractReply(t, got.text, &read)
 	// The proposed contract leaves D1 open and both additions unkept, which contract_get lists as what is left.
-	want, ok := proto.Clone(stored).(*v1.StoredContract)
-	if !ok {
-		t.Fatalf("clone of the proposed contract is %T, want *v1.StoredContract", stored)
-	}
-	want.Left = []*v1.ContractLeft{
+	wantLeft := []*v1.ContractLeft{
 		{Kind: store.LeftDecision, Ref: "D1", Text: "decision not yet answered"},
 		{Kind: store.LeftAddition, Ref: "A1", Text: "addition neither kept nor struck"},
 		{Kind: store.LeftAddition, Ref: "A2", Text: "addition neither kept nor struck"},
 	}
-	if !proto.Equal(read.GetContract(), want) {
-		t.Errorf("contract_get = %v, want the proposed contract %v", read.GetContract(), want)
+	if !slices.EqualFunc(stored.GetLeft(), wantLeft, protoEqual[*v1.ContractLeft]) {
+		t.Errorf("left = %v, want %v", stored.GetLeft(), wantLeft)
+	}
+	// Version 1 first holds both failures, and no row write rated them, so version 1 names the proposal as the rating.
+	wantRated := []*v1.StageFailureRated{
+		{Row: "F1", Version: 1, Writer: contractTestSession, Words: contractTestWords, At: at},
+		{Row: "F2", Version: 1, Writer: contractTestSession, Words: contractTestWords, At: at},
+	}
+	if !slices.EqualFunc(stored.GetRated(), wantRated, protoEqual[*v1.StageFailureRated]) {
+		t.Errorf("rated = %v, want %v", stored.GetRated(), wantRated)
 	}
 
 	listed := p.tool("contract_list", `{}`)
@@ -413,6 +447,11 @@ func TestContractRecordProposeStoresAndReadsBack(t *testing.T) {
 	if len(list.GetContracts()) != 1 || list.GetContracts()[0].GetId() != contractTestID {
 		t.Errorf("contract_list = %v, want the one proposed contract", list.GetContracts())
 	}
+}
+
+// protoEqual reports whether a and b are equal messages.
+func protoEqual[M proto.Message](a, b M) bool {
+	return proto.Equal(a, b)
 }
 
 // TestContractRecordProposeRefusesAPathThatDoesNotRead checks that contract_propose refuses a path that does not read,
@@ -442,6 +481,8 @@ func TestContractRecordProposeRefusesAPathThatDoesNotRead(t *testing.T) {
 
 // TestContractRecordWriteToolsSendTheirRequests checks that contract_revise, contract_accept, contract_set_aside and
 // contract_reopen send their request's id and words, and that contract_revise sends the file's body and decisions.
+// Each answers the acknowledgement of the stored contract its call returns, with the revise's length warning, and none
+// of its versions.
 func TestContractRecordWriteToolsSendTheirRequests(t *testing.T) {
 	t.Parallel()
 	repo, base := contractTestRepo(t)
@@ -475,6 +516,8 @@ func TestContractRecordWriteToolsSendTheirRequests(t *testing.T) {
 			decisions[1].GetAnswer() != "Synthetic option three." {
 			t.Errorf("revise decisions = %v, want the file's D1 and D2", decisions)
 		}
+		wantContractAck(t, outcome.text, "state proposed, version 3, 1 open decisions\nstored version 3\nwarning: "+
+			fakeLengthWarning)
 	})
 
 	t.Run("contract_accept", func(t *testing.T) {
@@ -491,6 +534,7 @@ func TestContractRecordWriteToolsSendTheirRequests(t *testing.T) {
 		if len(accepts) != 1 || accepts[0].GetId() != contractTestID || accepts[0].GetWords() != "Synthetic accept." {
 			t.Errorf("accept requests = %v, want one for %s with the words", accepts, contractTestID)
 		}
+		wantContractAck(t, outcome.text, "state accepted, version 3, 0 open decisions\naccepted version 3")
 	})
 
 	t.Run("contract_set_aside", func(t *testing.T) {
@@ -508,6 +552,7 @@ func TestContractRecordWriteToolsSendTheirRequests(t *testing.T) {
 			setAsides[0].GetWords() != "Synthetic set aside." {
 			t.Errorf("set-aside requests = %v, want one for %s with the words", setAsides, contractTestID)
 		}
+		wantContractAck(t, outcome.text, "state set_aside, version 3, 1 open decisions\nset aside at version 3")
 	})
 
 	t.Run("contract_reopen", func(t *testing.T) {
@@ -524,7 +569,17 @@ func TestContractRecordWriteToolsSendTheirRequests(t *testing.T) {
 		if len(reopens) != 1 || reopens[0].GetId() != contractTestID || reopens[0].GetWords() != "Synthetic reopen." {
 			t.Errorf("reopen requests = %v, want one for %s with the words", reopens, contractTestID)
 		}
+		wantContractAck(t, outcome.text, "state proposed, version 3, 1 open decisions\nreopened at version 3")
 	})
+}
+
+// wantContractAck fails the test unless text is the acknowledgement of contractTestID whose line 1 ends with rest's
+// first line and whose other lines are rest's others.
+func wantContractAck(t *testing.T, text, rest string) {
+	t.Helper()
+	if want := "contract " + contractTestID + ": " + rest; text != want {
+		t.Errorf("reply = %q, want the acknowledgement %q", text, want)
+	}
 }
 
 // TestContractRecordCallContractToolRunsTheNamedTool checks that CallContractTool runs the contract tool it names, and

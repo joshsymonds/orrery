@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -51,13 +53,65 @@ const ContractAccepted = "accepted"
 // ContractSetAside is the state of a contract its conversation or its owner has set aside.
 const ContractSetAside = "set_aside"
 
+// AcceptedOpen is what the owner accepted a contract with open. Design is the design the accept was made for. Items are
+// the ledger item ids, Questions the seqs of the design questions, and Discovery is true when the owner accepted a
+// design with no counted discovery. The zero AcceptedOpen accepts nothing open.
+type AcceptedOpen struct {
+	Design    string
+	Items     []string
+	Questions []int64
+	Discovery bool
+}
+
+// IsZero reports whether a is the zero AcceptedOpen, which accepts nothing open.
+func (a AcceptedOpen) IsZero() bool {
+	return a.Design == "" && len(a.Items) == 0 && len(a.Questions) == 0 && !a.Discovery
+}
+
+// acceptedOpenStored is the JSON object an accepted_open column holds. The design is not stored: the state's contract
+// names it.
+type acceptedOpenStored struct {
+	Items     []string `json:"items"`
+	Questions []int64  `json:"questions"`
+	Discovery bool     `json:"discovery"`
+}
+
+// decodeAcceptedOpen returns the AcceptedOpen that stored, an accepted_open column's value, holds. An empty column
+// decodes to the zero AcceptedOpen. Its Design is left empty.
+func decodeAcceptedOpen(stored string) (AcceptedOpen, error) {
+	if stored == "" {
+		return AcceptedOpen{}, nil
+	}
+	var wire acceptedOpenStored
+	if err := json.Unmarshal([]byte(stored), &wire); err != nil {
+		return AcceptedOpen{}, fmt.Errorf("decode accepted open: %w", err)
+	}
+	return AcceptedOpen{Items: wire.Items, Questions: wire.Questions, Discovery: wire.Discovery}, nil
+}
+
+// encodeAcceptedOpen returns the accepted_open column's value for open: the empty string when open accepts nothing
+// open, and otherwise the JSON object decodeAcceptedOpen reads back. Its Design is not stored.
+func encodeAcceptedOpen(open AcceptedOpen) (string, error) {
+	if len(open.Items) == 0 && len(open.Questions) == 0 && !open.Discovery {
+		return "", nil
+	}
+	stored := acceptedOpenStored{Items: open.Items, Questions: open.Questions, Discovery: open.Discovery}
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		return "", fmt.Errorf("encode accepted open: %w", err)
+	}
+	return string(raw), nil
+}
+
 // ContractChange is a change of a contract's state. Session is the sessions row id of the session that makes it, and
 // "" for the owner. Words are what the session said. Base is the commit an accept stores as the contract's base, and
 // Maker is who the change is made for, stored with the state; the changes that store no base leave it "", and the
-// changes that store no maker leave it the zero StageMaker.
+// changes that store no maker leave it the zero StageMaker. Open is what an accept accepts open, the zero AcceptedOpen
+// for none.
 type ContractChange struct {
 	Session, Words, Base string
 	Maker                StageMaker
+	Open                 AcceptedOpen
 	At                   int64
 }
 
@@ -129,7 +183,10 @@ func requireDesignWriter(ctx context.Context, queries *sqlcgen.Queries, design, 
 
 // AcceptContract accepts the contract id at its newest version. It returns an error that matches ErrNoContract when no
 // contract has id, ErrContractState unless the contract is proposed, and an error that matches ErrOpenDecisions, ending
-// with the open ids joined by ", ", while a decision of the newest version has no answer.
+// with the open ids joined by ", ", while a decision of the newest version has no answer. In the same write it stores
+// what change.Open names: the accepted state keeps the open set, each of its items gets a disposition accepted_as_risk
+// of its design with change's words as the reason, and each of its questions is closed by the accept, answered with
+// change's words, unless a question is already answered, which refuses the whole accept and stores nothing.
 func (s *Store) AcceptContract(ctx context.Context, id string, change ContractChange) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		listing, err := readContractListing(ctx, queries, id)
@@ -158,8 +215,34 @@ func (s *Store) AcceptContract(ctx context.Context, id string, change ContractCh
 		if len(open) > 0 {
 			return fmt.Errorf("contract %s: %w: %s", id, ErrOpenDecisions, strings.Join(open, ", "))
 		}
-		return appendContractState(withEpicEvent(ctx), queries, id, ContractAccepted, listing.Version, change)
+		err = appendContractState(withEpicEvent(ctx), queries, id, ContractAccepted, listing.Version, change)
+		if err != nil {
+			return err
+		}
+		return recordAcceptedOpen(ctx, queries, change)
 	})
+}
+
+// recordAcceptedOpen stores what change accepts open, with queries: a disposition accepted_as_risk for each item
+// change.Open names, numbered as AddDesignDisposition numbers it, and each question change.Open names closed by the
+// accept. The dispositions and questions are of change.Open.Design, the design the accept was made for. It returns the
+// first error of the writes.
+func recordAcceptedOpen(ctx context.Context, queries *sqlcgen.Queries, change ContractChange) error {
+	design := change.Open.Design
+	for _, item := range change.Open.Items {
+		if err := addDesignDisposition(ctx, queries, DesignDisposition{
+			Design: design, Item: item, Disposition: DispositionAcceptedAsRisk, Reason: change.Words,
+			Maker: change.Maker, Session: change.Session, At: time.Unix(change.At, 0),
+		}); err != nil {
+			return fmt.Errorf("accept item %s of design %s: %w", item, design, err)
+		}
+	}
+	for _, seq := range change.Open.Questions {
+		if err := closeQuestionByAccept(ctx, queries, design, seq, change); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetAsideContract sets the contract id aside at its newest version. It returns an error that matches ErrNoContract
@@ -256,8 +339,8 @@ func insertContractVersion(ctx context.Context, queries *sqlcgen.Queries, id str
 }
 
 // appendContractState records state as the next state of the contract id, entered at version by the session of change
-// with its words and base at its time. A change that names a maker stores the maker's columns with the state, in the
-// same write.
+// with its words, base and what it accepted open at its time. A change that names a maker stores the maker's columns
+// with the state, in the same write.
 func appendContractState(
 	ctx context.Context, queries *sqlcgen.Queries, id, state string, version int64, change ContractChange,
 ) error {
@@ -266,15 +349,20 @@ func appendContractState(
 		return fmt.Errorf("count states of contract %s: %w", id, err)
 	}
 	seq := count + 1
+	acceptedOpen, err := encodeAcceptedOpen(change.Open)
+	if err != nil {
+		return fmt.Errorf("encode accepted open of state %s of contract %s: %w", state, id, err)
+	}
 	if err = queries.InsertContractState(ctx, sqlcgen.InsertContractStateParams{
-		Contract: id,
-		Seq:      seq,
-		State:    state,
-		Version:  version,
-		Session:  change.Session,
-		Words:    change.Words,
-		At:       change.At,
-		Base:     change.Base,
+		Contract:     id,
+		Seq:          seq,
+		State:        state,
+		Version:      version,
+		Session:      change.Session,
+		Words:        change.Words,
+		At:           change.At,
+		Base:         change.Base,
+		AcceptedOpen: acceptedOpen,
 	}); err != nil {
 		return fmt.Errorf("insert state %s of contract %s: %w", state, id, err)
 	}

@@ -16,9 +16,66 @@ import (
 // clearLockHeldFor is how long a test holds the session lock before it releases it, so Clear waits on the lock.
 const clearLockHeldFor = 50 * time.Millisecond
 
-// wedgedStopTimeout is the deadline the tests give Stop when the holder never answers. Stop gives the holder most of it
-// before it kills the holder, so the kill and the wait for the lock fit inside it.
-const wedgedStopTimeout = 3 * time.Second
+// wedgedKillTimeout is the deadline the tests that kill a holder that never answers give Stop and Clear. Their wait for
+// the holder's answer runs on a fake clock the test fires, so the deadline only bounds the kill and the wait for the lock
+// that follow, which run in real time: a hang guard that no passing run reaches.
+const wedgedKillTimeout = time.Hour
+
+// wedgedGiveUpTimeout is the deadline of the test whose Stop gives up on a holder it may not kill. Stop waits it out.
+const wedgedGiveUpTimeout = 3 * time.Second
+
+// runWedged runs op, the work of Stop or Clear, on dir, whose holder never answers, under a ctx of wedgedKillTimeout,
+// with its wait for the holder's answer on a fake clock. It checks that op armed that wait for the time left before the
+// deadline less stopKillReserve, so the kill and the wait for the lock keep that much, fires it, and returns whether
+// ctx had ended once op returned, and op's error.
+func runWedged(t *testing.T, dir string, op func(context.Context, string, Clock) error) (bool, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), wedgedKillTimeout)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	clock := newFakeClock()
+	before := time.Now()
+	result := make(chan error, 1)
+	ended := make(chan struct{})
+	go func() {
+		result <- op(ctx, dir, clock)
+		close(ended)
+	}()
+	if !clock.waitArmedOr(1, ended) {
+		t.Fatalf("returned %v before it armed its wait for the holder's answer", <-result)
+	}
+	after := time.Now()
+	clock.mu.Lock()
+	wait := clock.waiters[0].deadline.Sub(clock.now)
+	clock.mu.Unlock()
+	// The wait was armed between before and after, so the time left then lies between what was left at each.
+	low, high := deadline.Sub(after)-stopKillReserve, deadline.Sub(before)-stopKillReserve
+	if wait < low || wait > high {
+		t.Fatalf("the wait for the holder's answer = %v, want the time left less %v, from %v to %v",
+			wait, stopKillReserve, low, high)
+	}
+	clock.Advance(wait)
+	err := <-result
+	return ctx.Err() != nil, err
+}
+
+func TestAnswerWaitKeepsTheKillReserve(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		left, want time.Duration
+	}{
+		{left: time.Hour, want: time.Hour - stopKillReserve},
+		{left: 3 * time.Second, want: 3*time.Second - stopKillReserve},
+		{left: 2 * stopKillReserve, want: stopKillReserve},
+		{left: stopKillReserve, want: stopKillReserve / stopAnswerDivisor},
+		{left: 0, want: 0},
+	}
+	for _, tc := range cases {
+		if got := answerWait(tc.left); got != tc.want {
+			t.Errorf("answerWait(%v) = %v, want %v", tc.left, got, tc.want)
+		}
+	}
+}
 
 // requireDirGone fails when dir still exists.
 func requireDirGone(t *testing.T, dir string) {
@@ -270,15 +327,13 @@ func TestStopOnWedgedHolderKillsItAndItsChildWithinDeadline(t *testing.T) {
 
 	dir, pids := startWedged(t)
 	writeRecord(t, dir, pids)
-	ctx, cancel := context.WithTimeout(t.Context(), wedgedStopTimeout)
-	defer cancel()
 
-	stopped := startAsync(func() error { return Stop(ctx, dir) })
-	if err := awaitResult(t, "Stop", stopped); err != nil {
+	ctxEnded, err := runWedged(t, dir, stopWith)
+	if err != nil {
 		t.Fatalf("Stop = %v, want nil", err)
 	}
-	if ctx.Err() != nil {
-		t.Fatalf("Stop returned after its context ended: %v", ctx.Err())
+	if ctxEnded {
+		t.Fatal("Stop returned after its context ended")
 	}
 	if procRunning(t, pids.Holder, pids.HolderStart) {
 		t.Errorf("holder %d still runs after Stop", pids.Holder)
@@ -299,7 +354,7 @@ func TestStopDoesNotSignalHolderWhoseRecordedStartDiffers(t *testing.T) {
 	holderStart := pids.HolderStart
 	pids.HolderStart += "1"
 	writeRecord(t, dir, pids)
-	ctx, cancel := context.WithTimeout(t.Context(), wedgedStopTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), wedgedGiveUpTimeout)
 	defer cancel()
 
 	if err := Stop(ctx, dir); !errors.Is(err, ErrLocked) {
@@ -321,11 +376,8 @@ func TestClearStopsWedgedHolderThenRemovesDir(t *testing.T) {
 
 	dir, pids := startWedged(t)
 	writeRecord(t, dir, pids)
-	ctx, cancel := context.WithTimeout(t.Context(), wedgedStopTimeout)
-	defer cancel()
 
-	cleared := startAsync(func() error { return Clear(ctx, dir) })
-	if err := awaitResult(t, "Clear", cleared); err != nil {
+	if _, err := runWedged(t, dir, clearWith); err != nil {
 		t.Fatalf("Clear = %v, want nil", err)
 	}
 	requireDirGone(t, dir)

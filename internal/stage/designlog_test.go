@@ -132,7 +132,7 @@ func TestDesignLogRecordsLogStageResearchAndReproduceStarts(t *testing.T) {
 	}
 }
 
-func TestDesignLogRecordsLogStageSteelmanStartAndClosureSkip(t *testing.T) {
+func TestDesignLogRecordsLogStageSteelmanStartAndClosureStart(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
@@ -143,10 +143,9 @@ func TestDesignLogRecordsLogStageSteelmanStartAndClosureSkip(t *testing.T) {
 	}
 	discovery := started.GetStep().GetStep()
 	returnSteelmanStep(t, fx, discovery, ledgerDiscoveryReturn(t))
-	if _, err = steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{
-		SkipClosure: true, Reason: "a rename", Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe},
-	}); err != nil {
-		t.Fatalf("Steelman skip: %v", err)
+	closure, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "R1 now names the queue."})
+	if err != nil {
+		t.Fatalf("Steelman closure: %v", err)
 	}
 
 	at := stageResearchNow().Unix()
@@ -160,8 +159,8 @@ func TestDesignLogRecordsLogStageSteelmanStartAndClosureSkip(t *testing.T) {
 			IDs: []string{discovery}, Words: "REVISE",
 		},
 		{
-			Design: stageDesign, Seq: 3, At: at, Maker: store.LogMakerOwner, Session: "", What: "closure skipped",
-			Words: "a rename",
+			Design: stageDesign, Seq: 3, At: at, Maker: store.LogMakerOwner, Session: "", What: "steelman started",
+			IDs: []string{closure.GetStep().GetStep()}, Words: "R1 now names the queue.",
 		},
 	}
 	if got := storedLog(t, fx); !reflect.DeepEqual(got, want) {

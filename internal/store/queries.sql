@@ -595,6 +595,19 @@ DELETE FROM pushed_account_notices WHERE account_key = ?;
 -- name: ListPushedAccountNotices :many
 SELECT * FROM pushed_account_notices ORDER BY account_key;
 
+-- name: UpsertPushedDesignNotice :exec
+INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time;
+
+-- name: DeletePushedDesignNotice :exec
+DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
+    AND design_question = ? AND design_step = ?;
+
+-- name: ListPushedDesignNotices :many
+SELECT * FROM pushed_design_notices
+ORDER BY design, design_epic, design_contract, design_question, design_step;
+
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (
@@ -806,10 +819,13 @@ INSERT INTO epic_alternatives (epic, position, alternative, why_not, reconsider)
 SELECT * FROM epic_alternatives WHERE epic = ? ORDER BY position;
 
 -- name: InsertEpicReleaseStep :exec
-INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicReleaseSteps :many
 SELECT * FROM epic_release_steps WHERE epic = ? ORDER BY position;
+
+-- name: DeleteEpicReleaseSteps :exec
+DELETE FROM epic_release_steps WHERE epic = ?;
 
 -- name: InsertEpicReleaseRun :exec
 INSERT INTO epic_release_runs (epic, part, position, attempt, step, start, head, finish, commits, evidence, passed,
@@ -1018,6 +1034,9 @@ UPDATE epics SET steerer = ? WHERE id = ?;
 -- name: SetEpicReleaseTag :exec
 UPDATE epics SET release_tag = ? WHERE id = ?;
 
+-- name: SetEpicReleaseThen :exec
+UPDATE epics SET release_then = ? WHERE id = ?;
+
 -- name: ListEpicPlanStates :many
 SELECT epics.id, epics.paused, epics.parked, epics.park_class,
     CAST(EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id AND epic_turns.state = 'running') AS INTEGER) AS running,
@@ -1151,8 +1170,8 @@ VALUES (
 
 -- name: InsertEpicReviewer :exec
 INSERT INTO epic_reviewers (epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort,
-                            limit_seconds, verify)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            limit_seconds, verify, gate_output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicReviewers :many
 SELECT * FROM epic_reviewers WHERE epic = ? ORDER BY position;
@@ -1578,6 +1597,22 @@ WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
     WHERE b.run = evidence_runs.id AND c.state = 'running')
 ORDER BY created, id;
+
+-- name: ListUnservedBriefsOfGatherer :many
+SELECT * FROM evidence_runs
+WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY created, id;
+
+-- name: ListUnservedEpicBriefs :many
+SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') AS TEXT) AS gatherer_step,
+    CAST(COALESCE(g.end_reason, '') AS TEXT) AS gatherer_end
+FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
+WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY r.created, r.id;
 
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
@@ -2278,7 +2313,8 @@ INSERT INTO contract_versions (contract, version, repository, title, care, body,
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertContractState :exec
-INSERT INTO contract_states (contract, seq, state, version, session, words, at, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, accepted_open)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListContractListings :many
 SELECT contracts.id, contracts.created,
@@ -2678,6 +2714,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 -- name: GetDesignStep :one
 SELECT * FROM design_steps WHERE step = ?;
 
+-- name: SetDesignStepDoing :exec
+UPDATE design_steps SET doing = ? WHERE step = ?;
+
 -- name: ListDesignSteps :many
 SELECT * FROM design_steps WHERE design = ? ORDER BY created, step;
 
@@ -2708,6 +2747,12 @@ UPDATE design_questions SET answer = sqlc.arg(answer), accepted = sqlc.arg(accep
     answerer = sqlc.arg(answerer), answered = sqlc.arg(answered), place = sqlc.arg(place)
 WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
 
+-- name: CloseDesignQuestionByAccept :execrows
+UPDATE design_questions SET answer = sqlc.arg(answer), closed_by = 'accept', maker = sqlc.arg(maker),
+    quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason), delegation = sqlc.arg(delegation),
+    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered)
+WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
+
 -- name: GetDesignQuestion :one
 SELECT * FROM design_questions WHERE design = ? AND seq = ?;
 
@@ -2724,13 +2769,6 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_dispositions WHERE
 
 -- name: ListDesignDispositions :many
 SELECT * FROM design_dispositions WHERE design = ? ORDER BY seq;
-
--- name: InsertDesignClosureSkip :exec
-INSERT INTO design_closure_skips (design, reason, maker, quote, maker_reason, delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: GetDesignClosureSkip :one
-SELECT * FROM design_closure_skips WHERE design = ?;
 
 -- name: InsertDesignApproach :exec
 INSERT INTO design_approaches (design, seq, name, shape, cost, wins, loses, reconsider, research, recommended, reason,
@@ -2792,8 +2830,8 @@ DELETE FROM contract_working WHERE contract = ?;
 
 -- name: InsertContractRowWrite :exec
 INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                 delegation, session, at, step, value, rated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListContractRowWrites :many
 SELECT * FROM contract_row_writes WHERE contract = ? ORDER BY seq;
@@ -2863,10 +2901,10 @@ INSERT INTO design_notices_told (design, epic, contract, question, step, told) V
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 
 -- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes FROM gate_costs
+SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
 WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1;

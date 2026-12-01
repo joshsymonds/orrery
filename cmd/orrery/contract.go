@@ -12,7 +12,7 @@ import (
 )
 
 // contractForms names every form of `orrery contract`, for the usage error of a missing or unknown verb.
-const contractForms = "list, get ID, propose ID FILE WORDS, revise ID FILE WORDS, accept ID [WORDS], " +
+const contractForms = "list, get ID, propose ID FILE WORDS, revise ID FILE WORDS, accept ID [WORDS [ACCEPTING...]], " +
 	"set-aside ID WORDS, reopen ID [WORDS]"
 
 // contractIDArgs is the arguments of a contract tool that takes one id.
@@ -32,6 +32,14 @@ type contractFileArgs struct {
 type contractWordsArgs struct {
 	ID    string `json:"id"`
 	Words string `json:"words,omitempty"`
+}
+
+// contractAcceptArgs is the arguments of contract_accept: the id, the words, and the ids the owner accepts open. Words
+// and Accepting are omitted when the form names none.
+type contractAcceptArgs struct {
+	ID        string   `json:"id"`
+	Words     string   `json:"words,omitempty"`
+	Accepting []string `json:"accepting,omitempty"`
 }
 
 // contractCommand implements `orrery contract`. Each form turns its arguments into the arguments of the contract tool
@@ -63,7 +71,9 @@ func contractCommand(
 		return contractInvoke(ctx, contracts, "contract_"+verb, contractFileArgs{
 			ID: rest[0], Path: rest[1], Words: rest[2],
 		}, stdout)
-	case "accept", "reopen":
+	case "accept":
+		return contractAccept(ctx, contracts, rest, stdout)
+	case "reopen":
 		if len(rest) != 1 && len(rest) != 2 {
 			return contractForm(verb + " ID [WORDS]")
 		}
@@ -80,6 +90,23 @@ func contractCommand(
 	default:
 		return contractForm(contractForms)
 	}
+}
+
+// contractAccept implements `orrery contract accept ID [WORDS [ACCEPTING...]]`: the first argument is the id, the second
+// the words, and every argument after the words is an id the owner accepts open.
+func contractAccept(
+	ctx context.Context, contracts enginev1connect.ContractsClient, rest []string, stdout io.Writer,
+) error {
+	if len(rest) == 0 {
+		return contractForm("accept ID [WORDS [ACCEPTING...]]")
+	}
+	var accepting []string
+	if len(rest) > 2 {
+		accepting = rest[2:]
+	}
+	return contractInvoke(ctx, contracts, "contract_accept", contractAcceptArgs{
+		ID: rest[0], Words: optionalArgument(rest, 1), Accepting: accepting,
+	}, stdout)
 }
 
 // optionalArgument returns args[i], or the empty string when args has no element i.

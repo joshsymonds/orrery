@@ -30,11 +30,16 @@ const stopAnswerDivisor = 2
 // lock is free and releases it. When ctx ends first, Stop returns an error that wraps ErrLocked. A dir that does not
 // exist has no holder, so Stop returns nil for it.
 func Stop(ctx context.Context, dir string) error {
+	return stopWith(ctx, dir, SystemClock{})
+}
+
+// stopWith is Stop with the wait for the holder's answer timed on clock.
+func stopWith(ctx context.Context, dir string, clock Clock) error {
 	present, err := dirPresent(dir)
 	if err != nil || !present {
 		return err
 	}
-	lock, err := stopHolder(ctx, dir)
+	lock, err := stopHolder(ctx, dir, clock)
 	if err != nil {
 		return fmt.Errorf("holder: stop %s: %w", dir, err)
 	}
@@ -76,11 +81,16 @@ func Kill(ctx context.Context, dir string) error {
 // Clear removes dir with everything in it. A dir that does not exist is already empty, so Clear returns nil. When ctx
 // ends while the lock is still held, Clear returns an error that wraps ErrLocked and leaves dir in place.
 func Clear(ctx context.Context, dir string) error {
+	return clearWith(ctx, dir, SystemClock{})
+}
+
+// clearWith is Clear with the wait for the holder's answer timed on clock.
+func clearWith(ctx context.Context, dir string, clock Clock) error {
 	present, err := dirPresent(dir)
 	if err != nil || !present {
 		return err
 	}
-	lock, err := stopHolder(ctx, dir)
+	lock, err := stopHolder(ctx, dir, clock)
 	if err != nil {
 		// The controller of a holder that ended removes its directory, and can do so while this clear runs. A
 		// directory gone by now is as cleared as this clear would leave it.
@@ -109,14 +119,18 @@ func dirPresent(dir string) (bool, error) {
 }
 
 // stopHolder stops the holder serving dir, as Stop does, and returns the session lock once it is free and taken. The
-// caller holds the lock until it has left dir or removed it, so no holder starts there in between. The holder is killed
-// only while ctx is live: a caller whose ctx has ended asked Stop to give up, not to kill.
-func stopHolder(ctx context.Context, dir string) (*os.File, error) {
+// wait for the holder's answer is timed on clock: it ends answerWait of the time left before ctx's deadline, and has no
+// bound when ctx has none. The caller holds the lock until it has left dir or removed it, so no holder starts there in
+// between. The holder is killed only while ctx is live: a caller whose ctx has ended asked Stop to give up, not to kill.
+func stopHolder(ctx context.Context, dir string, clock Clock) (*os.File, error) {
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return nil, err
 	}
-	due := answerDue(ctx)
+	var due <-chan time.Time
+	if deadline, ok := ctx.Deadline(); ok {
+		due = clock.After(answerWait(time.Until(deadline)))
+	}
 	if stopErr := stopBounded(ctx, sock, due); stopErr != nil && ctx.Err() == nil {
 		if err = killUnattachable(ctx, dir); err != nil {
 			return nil, errors.Join(stopErr, err)
@@ -125,36 +139,55 @@ func stopHolder(ctx context.Context, dir string) (*os.File, error) {
 	return awaitLock(ctx, filepath.Join(dir, LockName))
 }
 
-// answerDue returns when a holder's answer to stop is due, which is the zero time when ctx has no deadline. The answer
-// is due at the later of stopKillReserve before ctx's deadline and the share of the time left that stopAnswerDivisor
-// names, so a holder that never answers still leaves time to be killed and for the lock to be seen free.
-func answerDue(ctx context.Context) time.Time {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return time.Time{}
-	}
-	now := time.Now()
-	left := deadline.Sub(now)
-	return now.Add(max(left-stopKillReserve, left/stopAnswerDivisor))
+// answerWait returns how long a stop waits for a holder's answer when left is the time before ctx's deadline: the longer
+// of left less stopKillReserve and the share of left that stopAnswerDivisor names, so a holder that never answers still
+// leaves time to be killed and for the lock to be seen free.
+func answerWait(left time.Duration) time.Duration {
+	return max(left-stopKillReserve, left/stopAnswerDivisor)
 }
 
 // stopBounded dials the holder on sock, sends it stop and waits for it to answer stopped. due bounds each step: the dial,
-// the hello the holder answers, and the wait for stopped. A zero due leaves them unbounded. Dial waits for the hello with
-// no deadline, so the exchange runs here, where the connection's deadline is set.
-func stopBounded(ctx context.Context, sock string, due time.Time) error {
-	dialer := net.Dialer{Deadline: due}
-	raw, err := dialer.DialContext(ctx, "unix", sock)
+// the hello the holder answers, and the wait for stopped all end once it delivers, with an error that wraps
+// os.ErrDeadlineExceeded, or once ctx ends. A nil due leaves them bounded by ctx alone. Dial waits for the hello with no
+// deadline, so the exchange runs here, on a goroutine whose connection is closed when the bound or ctx ends first.
+func stopBounded(ctx context.Context, sock string, due <-chan time.Time) error {
+	answerCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	if due != nil {
+		go func() {
+			select {
+			case <-due:
+				cancel(os.ErrDeadlineExceeded)
+			case <-answerCtx.Done():
+			}
+		}()
+	}
+	var dialer net.Dialer
+	raw, err := dialer.DialContext(answerCtx, "unix", sock)
 	if err != nil {
-		return fmt.Errorf("holder: dial %s: %w", sock, err)
+		return fmt.Errorf("holder: dial %s: %w", sock, errors.Join(err, context.Cause(answerCtx)))
 	}
 	conn := &Conn{conn: raw, frames: NewFrameReader(raw), controllerVersion: WireVersion}
-	if err = raw.SetDeadline(due); err != nil {
-		return conn.closeAfter(fmt.Errorf("holder: set deadline on %s: %w", sock, err))
+	stopped := make(chan error, 1)
+	go func() {
+		if greetErr := conn.greet(); greetErr != nil {
+			stopped <- conn.closeAfter(greetErr)
+			return
+		}
+		stopped <- conn.Stop()
+	}()
+	select {
+	case err = <-stopped:
+		return err
+	case <-answerCtx.Done():
 	}
-	if err = conn.greet(); err != nil {
-		return conn.closeAfter(err)
+	// An answer that came as the bound fired still counts.
+	select {
+	case err = <-stopped:
+		return err
+	default:
 	}
-	return conn.Stop()
+	return conn.closeAfter(fmt.Errorf("holder: stop %s: no answer: %w", sock, context.Cause(answerCtx)))
 }
 
 // killUnattachable SIGKILLs the holder that dir's pids record names, and then the child it records, when the session lock

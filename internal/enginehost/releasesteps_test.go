@@ -14,9 +14,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/releasestep"
 )
 
-// TestProjectRelease_RepoStepsAllNameKinds checks that orrery's own project file releases by the four built-in kinds in
-// order, so its release needs no agent step and no judge, and that every step passes the contract's checks.
-func TestProjectRelease_RepoStepsAllNameKinds(t *testing.T) {
+// TestOrreryReleaseStepsProjectFileAccepted checks that orrery's own project file releases by push-main, tag and three
+// command steps in order, so its release needs no agent step and no judge, and that every step passes the contract's
+// checks.
+func TestOrreryReleaseStepsProjectFileAccepted(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", ".orrery", "project.toml"))
 	if err != nil {
@@ -30,28 +31,36 @@ func TestProjectRelease_RepoStepsAllNameKinds(t *testing.T) {
 	for _, step := range steps {
 		kinds = append(kinds, step.GetKind())
 	}
-	if !slices.Equal(kinds, releasestep.Kinds()) {
-		t.Errorf("kinds of the repo's release steps = %q, want %q", kinds, releasestep.Kinds())
+	want := []string{
+		releasestep.KindPushMain, releasestep.KindTag,
+		releasestep.KindCommand, releasestep.KindCommand, releasestep.KindCommand,
+	}
+	if !slices.Equal(kinds, want) {
+		t.Errorf("kinds of the repo's release steps = %q, want %q", kinds, want)
 	}
 	if err = checkEpicReleaseSteps(steps); err != nil {
 		t.Errorf("checkEpicReleaseSteps of the repo's release steps = %v, want nil", err)
 	}
 }
 
-// kindProjectFile is a project file whose release gives an update step, which names a kind with string and list
-// parameters, and an agent step after it.
+// kindProjectFile is a project file whose release gives a push-main step and a tag step, which each name a kind with a
+// string parameter, and an agent step after them.
 const kindProjectFile = `[release]
 then = "Synthetic release line."
 
 [[release.steps]]
-step = "Synthetic update step."
-target = "Synthetic machine."
-undo = "Synthetic undo."
-kind = "update"
+step = "Synthetic push step."
+target = "Synthetic branch."
+undo = "Synthetic push undo."
+kind = "push-main"
 branch = "main"
-flake = "~/flake"
-run = ["update"]
-units = ["one", "two"]
+
+[[release.steps]]
+step = "Synthetic tag step."
+target = "Synthetic tags."
+undo = "Synthetic tag undo."
+kind = "tag"
+prefix = "v"
 
 [[release.steps]]
 step = "Synthetic agent step."
@@ -62,9 +71,12 @@ undo = "Synthetic agent undo."
 func kindProjectSteps() []*v1.EpicReleaseStep {
 	return []*v1.EpicReleaseStep{
 		{
-			Step: "Synthetic update step.", Target: "Synthetic machine.", Undo: "Synthetic undo.", Kind: "update",
-			Params: &v1.EpicReleaseParams{Branch: "main", Flake: "~/flake", Run: []string{"update"},
-				Units: []string{"one", "two"}},
+			Step: "Synthetic push step.", Target: "Synthetic branch.", Undo: "Synthetic push undo.", Kind: "push-main",
+			Params: &v1.EpicReleaseParams{Branch: "main"},
+		},
+		{
+			Step: "Synthetic tag step.", Target: "Synthetic tags.", Undo: "Synthetic tag undo.", Kind: "tag",
+			Params: &v1.EpicReleaseParams{Prefix: "v"},
 		},
 		{Step: "Synthetic agent step.", Undo: "Synthetic agent undo."},
 	}
@@ -87,73 +99,37 @@ func TestProjectRelease_ReadsKindAndParams(t *testing.T) {
 	}
 }
 
-// hostsProjectFile is a project file whose release gives a hosts step: its package and nix files, and the install argv
-// that runs with {host} replaced by each host's name.
-const hostsProjectFile = `[release]
-then = "Synthetic release line."
-
-[[release.steps]]
-step = "Synthetic hosts step."
-target = "Synthetic hosts."
-undo = "Synthetic undo."
-kind = "hosts"
-package = "./cmd/synthetic"
-nix = ["flake.nix", "nix/module.nix"]
-run = ["install", "{host}"]
-`
-
-func TestProjectRelease_ReadsHostsPackageAndNix(t *testing.T) {
-	t.Parallel()
-	steps, _, _, err := parseProjectRelease([]byte(hostsProjectFile))
-	if err != nil {
-		t.Fatalf("parseProjectRelease error = %v, want nil", err)
-	}
-	want := &v1.EpicReleaseStep{
-		Step: "Synthetic hosts step.", Target: "Synthetic hosts.", Undo: "Synthetic undo.", Kind: "hosts",
-		Params: &v1.EpicReleaseParams{
-			Package: "./cmd/synthetic",
-			Nix:     []string{"flake.nix", "nix/module.nix"},
-			Run:     []string{"install", "{host}"},
-		},
-	}
-	if len(steps) != 1 || !proto.Equal(steps[0], want) {
-		t.Errorf("steps = %v, want [%v]", steps, want)
-	}
-}
-
 func TestProjectRelease_RefusesMalformedKind(t *testing.T) {
 	t.Parallel()
 	const head = "[release]\n[[release.steps]]\nstep = \"publish\"\nundo = \"unpublish\"\n"
-	const hostsHead = head + "kind = \"hosts\"\npackage = \"./cmd/synthetic\"\nnix = [\"flake.nix\"]\n" +
-		"run = [\"install\"]\n"
+	const commandHead = head + "kind = \"command\"\ncheck = [\"check-it\"]\nrun = [\"fix-it\"]\n"
 	cases := []struct {
 		name, text, field, reason string
 	}{
 		{
-			name:   "a hosts step with no package",
-			text:   head + "kind = \"hosts\"\nnix = [\"flake.nix\"]\nrun = [\"install\"]\n",
-			field:  "release.steps[0].package",
-			reason: "missing: a hosts step needs it",
+			name:   "a command step with no run",
+			text:   head + "kind = \"command\"\ncheck = [\"check-it\"]\n",
+			field:  "release.steps[0].run",
+			reason: "missing: a command step needs it",
 		},
 		{
-			name: "a hosts step with a blank nix element",
-			text: head + "kind = \"hosts\"\npackage = \"./cmd/synthetic\"\nnix = [\"flake.nix\", \" \"]\n" +
-				"run = [\"install\"]\n",
-			field:  "release.steps[0].nix",
+			name:   "a command step with a blank check element",
+			text:   head + "kind = \"command\"\ncheck = [\"check-it\", \" \"]\nrun = [\"fix-it\"]\n",
+			field:  "release.steps[0].check",
 			reason: "holds a blank element",
 		},
 		{
-			name:   "a hosts step with a flake it does not read",
-			text:   hostsHead + "flake = \"~/flake\"\n",
-			field:  "release.steps[0].flake",
-			reason: "not a parameter of a hosts step",
+			name:   "a command step with a branch it does not read",
+			text:   commandHead + "branch = \"main\"\n",
+			field:  "release.steps[0].branch",
+			reason: "not a parameter of a command step",
 		},
 		{
 			name:  "unknown kind",
 			text:  head + "kind = \"deploy\"\n",
 			field: "release.steps[0].kind",
-			reason: `unknown kind "deploy": a release step's kind is one of push-main, tag, pin-flake, update, hosts, ` +
-				"or empty for an agent step",
+			reason: `unknown kind "deploy": a release step's kind is one of push-main, tag, command, or empty for an ` +
+				"agent step",
 		},
 		{
 			name:   "a parameter the kind needs is missing",
@@ -180,10 +156,10 @@ func TestProjectRelease_RefusesMalformedKind(t *testing.T) {
 			reason: reasonNotStrings,
 		},
 		{
-			name:   "units with an element that is not a string",
-			text:   head + "units = [\"one\", 2]\n",
+			name:   "a key the engine no longer reads",
+			text:   commandHead + "units = [\"one\"]\n",
 			field:  "release.steps[0].units",
-			reason: reasonNotStrings,
+			reason: reasonUnknownKey,
 		},
 		{
 			name:   "kind not a string",
@@ -233,25 +209,23 @@ func TestCreateEpic_ContractReleaseStepKindIsChecked(t *testing.T) {
 			name: "unknown kind",
 			step: &v1.EpicReleaseStep{Step: "Synthetic.", Undo: "Synthetic undo.", Kind: "deploy"},
 			want: `release_steps[0].kind: unknown kind "deploy": a release step's kind is one of push-main, tag, ` +
-				"pin-flake, update, hosts, or empty for an agent step",
+				"command, or empty for an agent step",
 		},
 		{
 			name: "a parameter the kind needs is missing",
 			step: &v1.EpicReleaseStep{
-				Step: "Synthetic.", Undo: "Synthetic undo.", Kind: "pin-flake",
-				Params: &v1.EpicReleaseParams{Branch: "main", Prefix: "v", Flake: "/flake", Input: "orrery"},
+				Step: "Synthetic.", Undo: "Synthetic undo.", Kind: "command",
+				Params: &v1.EpicReleaseParams{Run: []string{"fix-it"}},
 			},
-			want: "release_steps[0].params.url: missing: a pin-flake step needs it",
+			want: "release_steps[0].params.check: missing: a command step needs it",
 		},
 		{
-			name: "a url with no tag slot",
+			name: "a blank check element",
 			step: &v1.EpicReleaseStep{
-				Step: "Synthetic.", Undo: "Synthetic undo.", Kind: "pin-flake",
-				Params: &v1.EpicReleaseParams{
-					Branch: "main", Prefix: "v", Flake: "/flake", Input: "orrery", Url: "github:owner/repo",
-				},
+				Step: "Synthetic.", Undo: "Synthetic undo.", Kind: "command",
+				Params: &v1.EpicReleaseParams{Check: []string{"check-it", " "}, Run: []string{"fix-it"}},
 			},
-			want: "release_steps[0].params.url: holds {tag} not exactly once",
+			want: "release_steps[0].params.check: holds a blank element",
 		},
 	}
 	for _, tc := range cases {

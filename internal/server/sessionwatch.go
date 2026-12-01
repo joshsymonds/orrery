@@ -636,8 +636,9 @@ func (w *sessionWatch) backgroundRows(now int64) []*orreryv1.BackgroundTask {
 // taskStep is the type of the background row of a design step.
 const taskStep = "step"
 
-// designStepRow returns the background row of a running design step: its step id, its design, its start, and the words
-// for what it is for (see designStepWords). The step runs, so its row has no end and no activity.
+// designStepRow returns the background row of a running design step: its step id, its design, its start, the words for
+// what it is for (see designStepWords), and its activity, the doing line it reports (empty until it runs a tool). The
+// step runs, so its row has no end.
 func designStepRow(step store.DesignStep) *orreryv1.BackgroundTask {
 	return &orreryv1.BackgroundTask{
 		Id:          step.Step,
@@ -645,6 +646,7 @@ func designStepRow(step store.DesignStep) *orreryv1.BackgroundTask {
 		Type:        taskStep,
 		Status:      taskRunning,
 		Started:     step.Created.Unix(),
+		Activity:    step.Doing,
 		Design:      &orreryv1.EngineDesign{Design: step.Design},
 	}
 }

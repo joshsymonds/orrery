@@ -26,6 +26,7 @@ public  final class ContractsGetResponse extends
     left_ = emptyProtobufList();
     work_ = emptyProtobufList();
     shown_ = emptyProtobufList();
+    rated_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int CONTRACT_FIELD_NUMBER = 1;
@@ -1203,6 +1204,144 @@ public  final class ContractsGetResponse extends
   private void clearLength() {
     length_ = null;
     bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int RATED_FIELD_NUMBER = 11;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated> rated_;
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated> getRatedList() {
+    return rated_;
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRatedOrBuilder> 
+      getRatedOrBuilderList() {
+    return rated_;
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  @java.lang.Override
+  public int getRatedCount() {
+    return rated_.size();
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated getRated(int index) {
+    return rated_.get(index);
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRatedOrBuilder getRatedOrBuilder(
+      int index) {
+    return rated_.get(index);
+  }
+  private void ensureRatedIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated> tmp = rated_;
+    if (!tmp.isModifiable()) {
+      rated_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  private void setRated(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRatedIsMutable();
+    rated_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  private void addRated(io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRatedIsMutable();
+    rated_.add(value);
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  private void addRated(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated value) {
+    java.util.Objects.requireNonNull(value);
+    ensureRatedIsMutable();
+    rated_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  private void addAllRated(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated> values) {
+    ensureRatedIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, rated_);
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  private void clearRated() {
+    rated_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The failure rows the owner rated, oldest first.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+   */
+  private void removeRated(int index) {
+    ensureRatedIsMutable();
+    rated_.remove(index);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse parseFrom(
@@ -2581,6 +2720,156 @@ public  final class ContractsGetResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated> getRatedList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getRatedList());
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    @java.lang.Override
+    public int getRatedCount() {
+      return instance.getRatedCount();
+    }/**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated getRated(int index) {
+      return instance.getRated(index);
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder setRated(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated value) {
+      copyOnWrite();
+      instance.setRated(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder setRated(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated.Builder builderForValue) {
+      copyOnWrite();
+      instance.setRated(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder addRated(io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated value) {
+      copyOnWrite();
+      instance.addRated(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder addRated(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated value) {
+      copyOnWrite();
+      instance.addRated(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder addRated(
+        io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated.Builder builderForValue) {
+      copyOnWrite();
+      instance.addRated(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder addRated(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated.Builder builderForValue) {
+      copyOnWrite();
+      instance.addRated(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder addAllRated(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated> values) {
+      copyOnWrite();
+      instance.addAllRated(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder clearRated() {
+      copyOnWrite();
+      instance.clearRated();
+      return this;
+    }
+    /**
+     * <pre>
+     * The failure rows the owner rated, oldest first.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.ContractFailureRated rated = 11 [json_name = "rated"];</code>
+     */
+    public Builder removeRated(int index) {
+      copyOnWrite();
+      instance.removeRated(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ContractsGetResponse)
   }
   @java.lang.Override
@@ -2615,11 +2904,13 @@ public  final class ContractsGetResponse extends
             "shown_",
             io.github.joshsymonds.orrery.gen.orrery.v1.ContractShown.class,
             "length_",
+            "rated_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated.class,
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0007\u0000\u0001\u1009\u0000\u0002\u001b\u0003" +
-              "\u001b\u0004\u1009\u0001\u0005\u001b\u0006\u001b\u0007\u001b\b\u001b\t\u001b\n\u1009" +
-              "\u0002";
+              "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\b\u0000\u0001\u1009\u0000\u0002" +
+              "\u001b\u0003\u001b\u0004\u1009\u0001\u0005\u001b\u0006\u001b\u0007\u001b\b\u001b" +
+              "\t\u001b\n\u1009\u0002\u000b\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

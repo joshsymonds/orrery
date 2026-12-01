@@ -239,6 +239,71 @@ func (x *ContractVersion) GetReadBy() []string {
 	return nil
 }
 
+// ContractAcceptedOpen is what the owner accepted a contract with open: the ids of the open items, questions and the
+// discovery a design had no counted pass for.
+type ContractAcceptedOpen struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The ids of the ledger items the owner accepted open, as design_stage shows them.
+	Items []string `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// The Q<n> ids of the design questions the owner accepted open.
+	Questions []string `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
+	// True when the owner accepted a design with no counted discovery.
+	Discovery     bool `protobuf:"varint,3,opt,name=discovery,proto3" json:"discovery,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContractAcceptedOpen) Reset() {
+	*x = ContractAcceptedOpen{}
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContractAcceptedOpen) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContractAcceptedOpen) ProtoMessage() {}
+
+func (x *ContractAcceptedOpen) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContractAcceptedOpen.ProtoReflect.Descriptor instead.
+func (*ContractAcceptedOpen) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ContractAcceptedOpen) GetItems() []string {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ContractAcceptedOpen) GetQuestions() []string {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+func (x *ContractAcceptedOpen) GetDiscovery() bool {
+	if x != nil {
+		return x.Discovery
+	}
+	return false
+}
+
 // ContractStateChange is one change of a contract's state, recorded when the state moved.
 type ContractStateChange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -255,14 +320,16 @@ type ContractStateChange struct {
 	// When the change was made, in unix seconds.
 	Time int64 `protobuf:"varint,6,opt,name=time,proto3" json:"time,omitempty"`
 	// Who made the change and the evidence it rests on; empty when the change was made by none.
-	Maker         *StageMaker `protobuf:"bytes,7,opt,name=maker,proto3" json:"maker,omitempty"`
+	Maker *StageMaker `protobuf:"bytes,7,opt,name=maker,proto3" json:"maker,omitempty"`
+	// What the owner accepted the contract with open; unset when the change accepted none open.
+	AcceptedOpen  *ContractAcceptedOpen `protobuf:"bytes,8,opt,name=accepted_open,json=acceptedOpen,proto3" json:"accepted_open,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ContractStateChange) Reset() {
 	*x = ContractStateChange{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[2]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -274,7 +341,7 @@ func (x *ContractStateChange) String() string {
 func (*ContractStateChange) ProtoMessage() {}
 
 func (x *ContractStateChange) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[2]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -287,7 +354,7 @@ func (x *ContractStateChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContractStateChange.ProtoReflect.Descriptor instead.
 func (*ContractStateChange) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{2}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ContractStateChange) GetState() string {
@@ -339,6 +406,13 @@ func (x *ContractStateChange) GetMaker() *StageMaker {
 	return nil
 }
 
+func (x *ContractStateChange) GetAcceptedOpen() *ContractAcceptedOpen {
+	if x != nil {
+		return x.AcceptedOpen
+	}
+	return nil
+}
+
 // ContractWorking is the working copy of a contract a design holds, before it is proposed.
 type ContractWorking struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -360,7 +434,7 @@ type ContractWorking struct {
 
 func (x *ContractWorking) Reset() {
 	*x = ContractWorking{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[3]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -372,7 +446,7 @@ func (x *ContractWorking) String() string {
 func (*ContractWorking) ProtoMessage() {}
 
 func (x *ContractWorking) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[3]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -385,7 +459,7 @@ func (x *ContractWorking) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContractWorking.ProtoReflect.Descriptor instead.
 func (*ContractWorking) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{3}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ContractWorking) GetVersion() int64 {
@@ -451,7 +525,7 @@ type ContractRefusal struct {
 
 func (x *ContractRefusal) Reset() {
 	*x = ContractRefusal{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[4]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -463,7 +537,7 @@ func (x *ContractRefusal) String() string {
 func (*ContractRefusal) ProtoMessage() {}
 
 func (x *ContractRefusal) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[4]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -476,7 +550,7 @@ func (x *ContractRefusal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContractRefusal.ProtoReflect.Descriptor instead.
 func (*ContractRefusal) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{4}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ContractRefusal) GetSeq() int64 {
@@ -536,7 +610,7 @@ type ContractLeft struct {
 
 func (x *ContractLeft) Reset() {
 	*x = ContractLeft{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[5]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -548,7 +622,7 @@ func (x *ContractLeft) String() string {
 func (*ContractLeft) ProtoMessage() {}
 
 func (x *ContractLeft) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[5]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -561,7 +635,7 @@ func (x *ContractLeft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContractLeft.ProtoReflect.Descriptor instead.
 func (*ContractLeft) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{5}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ContractLeft) GetKind() string {
@@ -600,7 +674,7 @@ type ContractShown struct {
 
 func (x *ContractShown) Reset() {
 	*x = ContractShown{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[6]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -612,7 +686,7 @@ func (x *ContractShown) String() string {
 func (*ContractShown) ProtoMessage() {}
 
 func (x *ContractShown) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[6]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -625,7 +699,7 @@ func (x *ContractShown) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContractShown.ProtoReflect.Descriptor instead.
 func (*ContractShown) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{6}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ContractShown) GetVersion() int64 {
@@ -685,14 +759,16 @@ type StoredContract struct {
 	// The rows the contract's stage left open, empty in a listing.
 	Left []*ContractLeft `protobuf:"bytes,16,rep,name=left,proto3" json:"left,omitempty"`
 	// The rows of the contract versions the owner was shown, oldest first; empty in a listing.
-	Shown         []*ContractShown `protobuf:"bytes,17,rep,name=shown,proto3" json:"shown,omitempty"`
+	Shown []*ContractShown `protobuf:"bytes,17,rep,name=shown,proto3" json:"shown,omitempty"`
+	// The failure rows the owner rated, oldest first; empty in a listing.
+	Rated         []*StageFailureRated `protobuf:"bytes,18,rep,name=rated,proto3" json:"rated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StoredContract) Reset() {
 	*x = StoredContract{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[7]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -704,7 +780,7 @@ func (x *StoredContract) String() string {
 func (*StoredContract) ProtoMessage() {}
 
 func (x *StoredContract) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[7]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -717,7 +793,7 @@ func (x *StoredContract) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredContract.ProtoReflect.Descriptor instead.
 func (*StoredContract) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{7}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StoredContract) GetId() string {
@@ -839,6 +915,113 @@ func (x *StoredContract) GetShown() []*ContractShown {
 	return nil
 }
 
+func (x *StoredContract) GetRated() []*StageFailureRated {
+	if x != nil {
+		return x.Rated
+	}
+	return nil
+}
+
+// StageFailureRated is a failure row of a contract that the owner rated, with the write or version that rated it.
+type StageFailureRated struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The F row the rating is on.
+	Row string `protobuf:"bytes,1,opt,name=row,proto3" json:"row,omitempty"`
+	// The seq of the row write that set the rating, or 0 when a whole version set it.
+	Seq int64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
+	// The number of the contract version the rating was made on.
+	Version int64 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	// Who made the rating and the evidence it rests on; unset when a whole version set it.
+	Maker *StageMaker `protobuf:"bytes,4,opt,name=maker,proto3" json:"maker,omitempty"`
+	// The sessions row id of the session that stored the write or version that rated the row.
+	Writer string `protobuf:"bytes,5,opt,name=writer,proto3" json:"writer,omitempty"`
+	// The owner's words the rating is made with.
+	Words string `protobuf:"bytes,6,opt,name=words,proto3" json:"words,omitempty"`
+	// When the rating was stored, in unix seconds.
+	At            int64 `protobuf:"varint,7,opt,name=at,proto3" json:"at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StageFailureRated) Reset() {
+	*x = StageFailureRated{}
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StageFailureRated) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StageFailureRated) ProtoMessage() {}
+
+func (x *StageFailureRated) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StageFailureRated.ProtoReflect.Descriptor instead.
+func (*StageFailureRated) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *StageFailureRated) GetRow() string {
+	if x != nil {
+		return x.Row
+	}
+	return ""
+}
+
+func (x *StageFailureRated) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *StageFailureRated) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *StageFailureRated) GetMaker() *StageMaker {
+	if x != nil {
+		return x.Maker
+	}
+	return nil
+}
+
+func (x *StageFailureRated) GetWriter() string {
+	if x != nil {
+		return x.Writer
+	}
+	return ""
+}
+
+func (x *StageFailureRated) GetWords() string {
+	if x != nil {
+		return x.Words
+	}
+	return ""
+}
+
+func (x *StageFailureRated) GetAt() int64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
 // ProposeContractRequest asks for a new contract with its first version.
 type ProposeContractRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -858,7 +1041,7 @@ type ProposeContractRequest struct {
 
 func (x *ProposeContractRequest) Reset() {
 	*x = ProposeContractRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -870,7 +1053,7 @@ func (x *ProposeContractRequest) String() string {
 func (*ProposeContractRequest) ProtoMessage() {}
 
 func (x *ProposeContractRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[8]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -883,7 +1066,7 @@ func (x *ProposeContractRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeContractRequest.ProtoReflect.Descriptor instead.
 func (*ProposeContractRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{8}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ProposeContractRequest) GetId() string {
@@ -934,7 +1117,7 @@ type ProposeContractResponse struct {
 
 func (x *ProposeContractResponse) Reset() {
 	*x = ProposeContractResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -946,7 +1129,7 @@ func (x *ProposeContractResponse) String() string {
 func (*ProposeContractResponse) ProtoMessage() {}
 
 func (x *ProposeContractResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[9]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -959,7 +1142,7 @@ func (x *ProposeContractResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeContractResponse.ProtoReflect.Descriptor instead.
 func (*ProposeContractResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{9}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ProposeContractResponse) GetContract() *StoredContract {
@@ -993,7 +1176,7 @@ type ReviseContractRequest struct {
 
 func (x *ReviseContractRequest) Reset() {
 	*x = ReviseContractRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[10]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1005,7 +1188,7 @@ func (x *ReviseContractRequest) String() string {
 func (*ReviseContractRequest) ProtoMessage() {}
 
 func (x *ReviseContractRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[10]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1018,7 +1201,7 @@ func (x *ReviseContractRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviseContractRequest.ProtoReflect.Descriptor instead.
 func (*ReviseContractRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{10}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReviseContractRequest) GetId() string {
@@ -1062,7 +1245,7 @@ type ReviseContractResponse struct {
 
 func (x *ReviseContractResponse) Reset() {
 	*x = ReviseContractResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[11]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1074,7 +1257,7 @@ func (x *ReviseContractResponse) String() string {
 func (*ReviseContractResponse) ProtoMessage() {}
 
 func (x *ReviseContractResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[11]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1087,7 +1270,7 @@ func (x *ReviseContractResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviseContractResponse.ProtoReflect.Descriptor instead.
 func (*ReviseContractResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{11}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ReviseContractResponse) GetContract() *StoredContract {
@@ -1112,14 +1295,17 @@ type AcceptContractRequest struct {
 	// The words the owner accepts the contract with.
 	Words string `protobuf:"bytes,2,opt,name=words,proto3" json:"words,omitempty"`
 	// Who accepts the contract and the evidence it rests on; empty when none is given.
-	Maker         *StageMaker `protobuf:"bytes,3,opt,name=maker,proto3" json:"maker,omitempty"`
+	Maker *StageMaker `protobuf:"bytes,3,opt,name=maker,proto3" json:"maker,omitempty"`
+	// The ids the owner accepts the contract with open: ledger item ids as design_stage shows them, Q<n> for a design
+	// question, and the word discovery for a design with no counted discovery. Empty accepts nothing open.
+	Accepting     []string `protobuf:"bytes,4,rep,name=accepting,proto3" json:"accepting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AcceptContractRequest) Reset() {
 	*x = AcceptContractRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[12]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1131,7 +1317,7 @@ func (x *AcceptContractRequest) String() string {
 func (*AcceptContractRequest) ProtoMessage() {}
 
 func (x *AcceptContractRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[12]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1144,7 +1330,7 @@ func (x *AcceptContractRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptContractRequest.ProtoReflect.Descriptor instead.
 func (*AcceptContractRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{12}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AcceptContractRequest) GetId() string {
@@ -1168,6 +1354,13 @@ func (x *AcceptContractRequest) GetMaker() *StageMaker {
 	return nil
 }
 
+func (x *AcceptContractRequest) GetAccepting() []string {
+	if x != nil {
+		return x.Accepting
+	}
+	return nil
+}
+
 // AcceptContractResponse carries the contract stored by AcceptContract.
 type AcceptContractResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1179,7 +1372,7 @@ type AcceptContractResponse struct {
 
 func (x *AcceptContractResponse) Reset() {
 	*x = AcceptContractResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[13]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1191,7 +1384,7 @@ func (x *AcceptContractResponse) String() string {
 func (*AcceptContractResponse) ProtoMessage() {}
 
 func (x *AcceptContractResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[13]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1204,7 +1397,7 @@ func (x *AcceptContractResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptContractResponse.ProtoReflect.Descriptor instead.
 func (*AcceptContractResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{13}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AcceptContractResponse) GetContract() *StoredContract {
@@ -1227,7 +1420,7 @@ type SetAsideContractRequest struct {
 
 func (x *SetAsideContractRequest) Reset() {
 	*x = SetAsideContractRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[14]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1239,7 +1432,7 @@ func (x *SetAsideContractRequest) String() string {
 func (*SetAsideContractRequest) ProtoMessage() {}
 
 func (x *SetAsideContractRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[14]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1252,7 +1445,7 @@ func (x *SetAsideContractRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAsideContractRequest.ProtoReflect.Descriptor instead.
 func (*SetAsideContractRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{14}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SetAsideContractRequest) GetId() string {
@@ -1280,7 +1473,7 @@ type SetAsideContractResponse struct {
 
 func (x *SetAsideContractResponse) Reset() {
 	*x = SetAsideContractResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[15]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1292,7 +1485,7 @@ func (x *SetAsideContractResponse) String() string {
 func (*SetAsideContractResponse) ProtoMessage() {}
 
 func (x *SetAsideContractResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[15]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1305,7 +1498,7 @@ func (x *SetAsideContractResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAsideContractResponse.ProtoReflect.Descriptor instead.
 func (*SetAsideContractResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{15}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SetAsideContractResponse) GetContract() *StoredContract {
@@ -1328,7 +1521,7 @@ type ReopenContractRequest struct {
 
 func (x *ReopenContractRequest) Reset() {
 	*x = ReopenContractRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[16]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1340,7 +1533,7 @@ func (x *ReopenContractRequest) String() string {
 func (*ReopenContractRequest) ProtoMessage() {}
 
 func (x *ReopenContractRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[16]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1353,7 +1546,7 @@ func (x *ReopenContractRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenContractRequest.ProtoReflect.Descriptor instead.
 func (*ReopenContractRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{16}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ReopenContractRequest) GetId() string {
@@ -1381,7 +1574,7 @@ type ReopenContractResponse struct {
 
 func (x *ReopenContractResponse) Reset() {
 	*x = ReopenContractResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[17]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1393,7 +1586,7 @@ func (x *ReopenContractResponse) String() string {
 func (*ReopenContractResponse) ProtoMessage() {}
 
 func (x *ReopenContractResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[17]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1406,7 +1599,7 @@ func (x *ReopenContractResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenContractResponse.ProtoReflect.Descriptor instead.
 func (*ReopenContractResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{17}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ReopenContractResponse) GetContract() *StoredContract {
@@ -1427,7 +1620,7 @@ type GetContractRequest struct {
 
 func (x *GetContractRequest) Reset() {
 	*x = GetContractRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[18]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1439,7 +1632,7 @@ func (x *GetContractRequest) String() string {
 func (*GetContractRequest) ProtoMessage() {}
 
 func (x *GetContractRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[18]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1452,7 +1645,7 @@ func (x *GetContractRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContractRequest.ProtoReflect.Descriptor instead.
 func (*GetContractRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{18}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetContractRequest) GetId() string {
@@ -1473,7 +1666,7 @@ type GetContractResponse struct {
 
 func (x *GetContractResponse) Reset() {
 	*x = GetContractResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1485,7 +1678,7 @@ func (x *GetContractResponse) String() string {
 func (*GetContractResponse) ProtoMessage() {}
 
 func (x *GetContractResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[19]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1498,7 +1691,7 @@ func (x *GetContractResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContractResponse.ProtoReflect.Descriptor instead.
 func (*GetContractResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{19}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetContractResponse) GetContract() *StoredContract {
@@ -1517,7 +1710,7 @@ type ListContractsRequest struct {
 
 func (x *ListContractsRequest) Reset() {
 	*x = ListContractsRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1529,7 +1722,7 @@ func (x *ListContractsRequest) String() string {
 func (*ListContractsRequest) ProtoMessage() {}
 
 func (x *ListContractsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[20]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1542,7 +1735,7 @@ func (x *ListContractsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContractsRequest.ProtoReflect.Descriptor instead.
 func (*ListContractsRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{20}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{22}
 }
 
 // ListContractsResponse carries the summary of every stored contract.
@@ -1556,7 +1749,7 @@ type ListContractsResponse struct {
 
 func (x *ListContractsResponse) Reset() {
 	*x = ListContractsResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1568,7 +1761,7 @@ func (x *ListContractsResponse) String() string {
 func (*ListContractsResponse) ProtoMessage() {}
 
 func (x *ListContractsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[21]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1581,7 +1774,7 @@ func (x *ListContractsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListContractsResponse.ProtoReflect.Descriptor instead.
 func (*ListContractsResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{21}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListContractsResponse) GetContracts() []*StoredContract {
@@ -1617,7 +1810,7 @@ type ContractDraft struct {
 
 func (x *ContractDraft) Reset() {
 	*x = ContractDraft{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1629,7 +1822,7 @@ func (x *ContractDraft) String() string {
 func (*ContractDraft) ProtoMessage() {}
 
 func (x *ContractDraft) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[22]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1642,7 +1835,7 @@ func (x *ContractDraft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContractDraft.ProtoReflect.Descriptor instead.
 func (*ContractDraft) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{22}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ContractDraft) GetId() string {
@@ -1720,7 +1913,7 @@ type DraftContractRequest struct {
 
 func (x *DraftContractRequest) Reset() {
 	*x = DraftContractRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1732,7 +1925,7 @@ func (x *DraftContractRequest) String() string {
 func (*DraftContractRequest) ProtoMessage() {}
 
 func (x *DraftContractRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[23]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1745,7 +1938,7 @@ func (x *DraftContractRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftContractRequest.ProtoReflect.Descriptor instead.
 func (*DraftContractRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{23}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DraftContractRequest) GetId() string {
@@ -1794,7 +1987,7 @@ type DraftContractResponse struct {
 
 func (x *DraftContractResponse) Reset() {
 	*x = DraftContractResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1806,7 +1999,7 @@ func (x *DraftContractResponse) String() string {
 func (*DraftContractResponse) ProtoMessage() {}
 
 func (x *DraftContractResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[24]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1819,7 +2012,7 @@ func (x *DraftContractResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftContractResponse.ProtoReflect.Descriptor instead.
 func (*DraftContractResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{24}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DraftContractResponse) GetDraft() *ContractDraft {
@@ -1842,7 +2035,7 @@ type ProposeWorkingRequest struct {
 
 func (x *ProposeWorkingRequest) Reset() {
 	*x = ProposeWorkingRequest{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1854,7 +2047,7 @@ func (x *ProposeWorkingRequest) String() string {
 func (*ProposeWorkingRequest) ProtoMessage() {}
 
 func (x *ProposeWorkingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[25]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1867,7 +2060,7 @@ func (x *ProposeWorkingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeWorkingRequest.ProtoReflect.Descriptor instead.
 func (*ProposeWorkingRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{25}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ProposeWorkingRequest) GetId() string {
@@ -1897,7 +2090,7 @@ type ProposeWorkingResponse struct {
 
 func (x *ProposeWorkingResponse) Reset() {
 	*x = ProposeWorkingResponse{}
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[26]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1909,7 +2102,7 @@ func (x *ProposeWorkingResponse) String() string {
 func (*ProposeWorkingResponse) ProtoMessage() {}
 
 func (x *ProposeWorkingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_contract_proto_msgTypes[26]
+	mi := &file_orrery_engine_v1_contract_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1922,7 +2115,7 @@ func (x *ProposeWorkingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProposeWorkingResponse.ProtoReflect.Descriptor instead.
 func (*ProposeWorkingResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{26}
+	return file_orrery_engine_v1_contract_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ProposeWorkingResponse) GetContract() *StoredContract {
@@ -1961,7 +2154,11 @@ const file_orrery_engine_v1_contract_proto_rawDesc = "" +
 	"\x04time\x18\x06 \x01(\x03R\x04time\x12!\n" +
 	"\fchanged_rows\x18\a \x03(\tR\vchangedRows\x12)\n" +
 	"\x10changed_sections\x18\b \x03(\tR\x0fchangedSections\x12\x17\n" +
-	"\aread_by\x18\t \x03(\tR\x06readBy\"\xcd\x01\n" +
+	"\aread_by\x18\t \x03(\tR\x06readBy\"h\n" +
+	"\x14ContractAcceptedOpen\x12\x14\n" +
+	"\x05items\x18\x01 \x03(\tR\x05items\x12\x1c\n" +
+	"\tquestions\x18\x02 \x03(\tR\tquestions\x12\x1c\n" +
+	"\tdiscovery\x18\x03 \x01(\bR\tdiscovery\"\x9a\x02\n" +
 	"\x13ContractStateChange\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x0e\n" +
@@ -1969,7 +2166,8 @@ const file_orrery_engine_v1_contract_proto_rawDesc = "" +
 	"\asession\x18\x04 \x01(\tR\asession\x12\x14\n" +
 	"\x05words\x18\x05 \x01(\tR\x05words\x12\x12\n" +
 	"\x04time\x18\x06 \x01(\x03R\x04time\x122\n" +
-	"\x05maker\x18\a \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\"\xfe\x01\n" +
+	"\x05maker\x18\a \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\x12K\n" +
+	"\raccepted_open\x18\b \x01(\v2&.orrery.engine.v1.ContractAcceptedOpenR\facceptedOpen\"\xfe\x01\n" +
 	"\x0fContractWorking\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12:\n" +
 	"\bcontract\x18\x02 \x01(\v2\x1e.orrery.engine.v1.EpicContractR\bcontract\x12@\n" +
@@ -1991,7 +2189,7 @@ const file_orrery_engine_v1_contract_proto_rawDesc = "" +
 	"\rContractShown\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12\x10\n" +
 	"\x03row\x18\x02 \x01(\tR\x03row\x12\x12\n" +
-	"\x04time\x18\x03 \x01(\x03R\x04time\"\xb3\x05\n" +
+	"\x04time\x18\x03 \x01(\x03R\x04time\"\xee\x05\n" +
 	"\x0eStoredContract\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -2012,7 +2210,16 @@ const file_orrery_engine_v1_contract_proto_rawDesc = "" +
 	"\brefusals\x18\x0e \x03(\v2!.orrery.engine.v1.ContractRefusalR\brefusals\x123\n" +
 	"\x04rows\x18\x0f \x03(\v2\x1f.orrery.engine.v1.StageRowWriteR\x04rows\x122\n" +
 	"\x04left\x18\x10 \x03(\v2\x1e.orrery.engine.v1.ContractLeftR\x04left\x125\n" +
-	"\x05shown\x18\x11 \x03(\v2\x1f.orrery.engine.v1.ContractShownR\x05shown\"\xd4\x01\n" +
+	"\x05shown\x18\x11 \x03(\v2\x1f.orrery.engine.v1.ContractShownR\x05shown\x129\n" +
+	"\x05rated\x18\x12 \x03(\v2#.orrery.engine.v1.StageFailureRatedR\x05rated\"\xc3\x01\n" +
+	"\x11StageFailureRated\x12\x10\n" +
+	"\x03row\x18\x01 \x01(\tR\x03row\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x03R\x03seq\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\x03R\aversion\x122\n" +
+	"\x05maker\x18\x04 \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\x12\x16\n" +
+	"\x06writer\x18\x05 \x01(\tR\x06writer\x12\x14\n" +
+	"\x05words\x18\x06 \x01(\tR\x05words\x12\x0e\n" +
+	"\x02at\x18\a \x01(\x03R\x02at\"\xd4\x01\n" +
 	"\x16ProposeContractRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12:\n" +
 	"\bcontract\x18\x02 \x01(\v2\x1e.orrery.engine.v1.EpicContractR\bcontract\x12@\n" +
@@ -2029,11 +2236,12 @@ const file_orrery_engine_v1_contract_proto_rawDesc = "" +
 	"\x05words\x18\x04 \x01(\tR\x05words\"r\n" +
 	"\x16ReviseContractResponse\x12<\n" +
 	"\bcontract\x18\x01 \x01(\v2 .orrery.engine.v1.StoredContractR\bcontract\x12\x1a\n" +
-	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"q\n" +
+	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"\x8f\x01\n" +
 	"\x15AcceptContractRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05words\x18\x02 \x01(\tR\x05words\x122\n" +
-	"\x05maker\x18\x03 \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\"V\n" +
+	"\x05maker\x18\x03 \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\x12\x1c\n" +
+	"\taccepting\x18\x04 \x03(\tR\taccepting\"V\n" +
 	"\x16AcceptContractResponse\x12<\n" +
 	"\bcontract\x18\x01 \x01(\v2 .orrery.engine.v1.StoredContractR\bcontract\"?\n" +
 	"\x17SetAsideContractRequest\x12\x0e\n" +
@@ -2100,93 +2308,98 @@ func file_orrery_engine_v1_contract_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_contract_proto_rawDescData
 }
 
-var file_orrery_engine_v1_contract_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_orrery_engine_v1_contract_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_orrery_engine_v1_contract_proto_goTypes = []any{
 	(*ContractDecision)(nil),         // 0: orrery.engine.v1.ContractDecision
 	(*ContractVersion)(nil),          // 1: orrery.engine.v1.ContractVersion
-	(*ContractStateChange)(nil),      // 2: orrery.engine.v1.ContractStateChange
-	(*ContractWorking)(nil),          // 3: orrery.engine.v1.ContractWorking
-	(*ContractRefusal)(nil),          // 4: orrery.engine.v1.ContractRefusal
-	(*ContractLeft)(nil),             // 5: orrery.engine.v1.ContractLeft
-	(*ContractShown)(nil),            // 6: orrery.engine.v1.ContractShown
-	(*StoredContract)(nil),           // 7: orrery.engine.v1.StoredContract
-	(*ProposeContractRequest)(nil),   // 8: orrery.engine.v1.ProposeContractRequest
-	(*ProposeContractResponse)(nil),  // 9: orrery.engine.v1.ProposeContractResponse
-	(*ReviseContractRequest)(nil),    // 10: orrery.engine.v1.ReviseContractRequest
-	(*ReviseContractResponse)(nil),   // 11: orrery.engine.v1.ReviseContractResponse
-	(*AcceptContractRequest)(nil),    // 12: orrery.engine.v1.AcceptContractRequest
-	(*AcceptContractResponse)(nil),   // 13: orrery.engine.v1.AcceptContractResponse
-	(*SetAsideContractRequest)(nil),  // 14: orrery.engine.v1.SetAsideContractRequest
-	(*SetAsideContractResponse)(nil), // 15: orrery.engine.v1.SetAsideContractResponse
-	(*ReopenContractRequest)(nil),    // 16: orrery.engine.v1.ReopenContractRequest
-	(*ReopenContractResponse)(nil),   // 17: orrery.engine.v1.ReopenContractResponse
-	(*GetContractRequest)(nil),       // 18: orrery.engine.v1.GetContractRequest
-	(*GetContractResponse)(nil),      // 19: orrery.engine.v1.GetContractResponse
-	(*ListContractsRequest)(nil),     // 20: orrery.engine.v1.ListContractsRequest
-	(*ListContractsResponse)(nil),    // 21: orrery.engine.v1.ListContractsResponse
-	(*ContractDraft)(nil),            // 22: orrery.engine.v1.ContractDraft
-	(*DraftContractRequest)(nil),     // 23: orrery.engine.v1.DraftContractRequest
-	(*DraftContractResponse)(nil),    // 24: orrery.engine.v1.DraftContractResponse
-	(*ProposeWorkingRequest)(nil),    // 25: orrery.engine.v1.ProposeWorkingRequest
-	(*ProposeWorkingResponse)(nil),   // 26: orrery.engine.v1.ProposeWorkingResponse
-	(*EpicContract)(nil),             // 27: orrery.engine.v1.EpicContract
-	(*StageMaker)(nil),               // 28: orrery.engine.v1.StageMaker
-	(*StageRowWrite)(nil),            // 29: orrery.engine.v1.StageRowWrite
+	(*ContractAcceptedOpen)(nil),     // 2: orrery.engine.v1.ContractAcceptedOpen
+	(*ContractStateChange)(nil),      // 3: orrery.engine.v1.ContractStateChange
+	(*ContractWorking)(nil),          // 4: orrery.engine.v1.ContractWorking
+	(*ContractRefusal)(nil),          // 5: orrery.engine.v1.ContractRefusal
+	(*ContractLeft)(nil),             // 6: orrery.engine.v1.ContractLeft
+	(*ContractShown)(nil),            // 7: orrery.engine.v1.ContractShown
+	(*StoredContract)(nil),           // 8: orrery.engine.v1.StoredContract
+	(*StageFailureRated)(nil),        // 9: orrery.engine.v1.StageFailureRated
+	(*ProposeContractRequest)(nil),   // 10: orrery.engine.v1.ProposeContractRequest
+	(*ProposeContractResponse)(nil),  // 11: orrery.engine.v1.ProposeContractResponse
+	(*ReviseContractRequest)(nil),    // 12: orrery.engine.v1.ReviseContractRequest
+	(*ReviseContractResponse)(nil),   // 13: orrery.engine.v1.ReviseContractResponse
+	(*AcceptContractRequest)(nil),    // 14: orrery.engine.v1.AcceptContractRequest
+	(*AcceptContractResponse)(nil),   // 15: orrery.engine.v1.AcceptContractResponse
+	(*SetAsideContractRequest)(nil),  // 16: orrery.engine.v1.SetAsideContractRequest
+	(*SetAsideContractResponse)(nil), // 17: orrery.engine.v1.SetAsideContractResponse
+	(*ReopenContractRequest)(nil),    // 18: orrery.engine.v1.ReopenContractRequest
+	(*ReopenContractResponse)(nil),   // 19: orrery.engine.v1.ReopenContractResponse
+	(*GetContractRequest)(nil),       // 20: orrery.engine.v1.GetContractRequest
+	(*GetContractResponse)(nil),      // 21: orrery.engine.v1.GetContractResponse
+	(*ListContractsRequest)(nil),     // 22: orrery.engine.v1.ListContractsRequest
+	(*ListContractsResponse)(nil),    // 23: orrery.engine.v1.ListContractsResponse
+	(*ContractDraft)(nil),            // 24: orrery.engine.v1.ContractDraft
+	(*DraftContractRequest)(nil),     // 25: orrery.engine.v1.DraftContractRequest
+	(*DraftContractResponse)(nil),    // 26: orrery.engine.v1.DraftContractResponse
+	(*ProposeWorkingRequest)(nil),    // 27: orrery.engine.v1.ProposeWorkingRequest
+	(*ProposeWorkingResponse)(nil),   // 28: orrery.engine.v1.ProposeWorkingResponse
+	(*EpicContract)(nil),             // 29: orrery.engine.v1.EpicContract
+	(*StageMaker)(nil),               // 30: orrery.engine.v1.StageMaker
+	(*StageRowWrite)(nil),            // 31: orrery.engine.v1.StageRowWrite
 }
 var file_orrery_engine_v1_contract_proto_depIdxs = []int32{
-	27, // 0: orrery.engine.v1.ContractVersion.contract:type_name -> orrery.engine.v1.EpicContract
+	29, // 0: orrery.engine.v1.ContractVersion.contract:type_name -> orrery.engine.v1.EpicContract
 	0,  // 1: orrery.engine.v1.ContractVersion.decisions:type_name -> orrery.engine.v1.ContractDecision
-	28, // 2: orrery.engine.v1.ContractStateChange.maker:type_name -> orrery.engine.v1.StageMaker
-	27, // 3: orrery.engine.v1.ContractWorking.contract:type_name -> orrery.engine.v1.EpicContract
-	0,  // 4: orrery.engine.v1.ContractWorking.decisions:type_name -> orrery.engine.v1.ContractDecision
-	1,  // 5: orrery.engine.v1.StoredContract.versions:type_name -> orrery.engine.v1.ContractVersion
-	2,  // 6: orrery.engine.v1.StoredContract.states:type_name -> orrery.engine.v1.ContractStateChange
-	3,  // 7: orrery.engine.v1.StoredContract.working:type_name -> orrery.engine.v1.ContractWorking
-	4,  // 8: orrery.engine.v1.StoredContract.refusals:type_name -> orrery.engine.v1.ContractRefusal
-	29, // 9: orrery.engine.v1.StoredContract.rows:type_name -> orrery.engine.v1.StageRowWrite
-	5,  // 10: orrery.engine.v1.StoredContract.left:type_name -> orrery.engine.v1.ContractLeft
-	6,  // 11: orrery.engine.v1.StoredContract.shown:type_name -> orrery.engine.v1.ContractShown
-	27, // 12: orrery.engine.v1.ProposeContractRequest.contract:type_name -> orrery.engine.v1.EpicContract
-	0,  // 13: orrery.engine.v1.ProposeContractRequest.decisions:type_name -> orrery.engine.v1.ContractDecision
-	7,  // 14: orrery.engine.v1.ProposeContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
-	27, // 15: orrery.engine.v1.ReviseContractRequest.contract:type_name -> orrery.engine.v1.EpicContract
-	0,  // 16: orrery.engine.v1.ReviseContractRequest.decisions:type_name -> orrery.engine.v1.ContractDecision
-	7,  // 17: orrery.engine.v1.ReviseContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
-	28, // 18: orrery.engine.v1.AcceptContractRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	7,  // 19: orrery.engine.v1.AcceptContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
-	7,  // 20: orrery.engine.v1.SetAsideContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
-	7,  // 21: orrery.engine.v1.ReopenContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
-	7,  // 22: orrery.engine.v1.GetContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
-	7,  // 23: orrery.engine.v1.ListContractsResponse.contracts:type_name -> orrery.engine.v1.StoredContract
-	27, // 24: orrery.engine.v1.ContractDraft.contract:type_name -> orrery.engine.v1.EpicContract
-	0,  // 25: orrery.engine.v1.ContractDraft.decisions:type_name -> orrery.engine.v1.ContractDecision
-	27, // 26: orrery.engine.v1.DraftContractRequest.contract:type_name -> orrery.engine.v1.EpicContract
-	0,  // 27: orrery.engine.v1.DraftContractRequest.decisions:type_name -> orrery.engine.v1.ContractDecision
-	22, // 28: orrery.engine.v1.DraftContractResponse.draft:type_name -> orrery.engine.v1.ContractDraft
-	7,  // 29: orrery.engine.v1.ProposeWorkingResponse.contract:type_name -> orrery.engine.v1.StoredContract
-	8,  // 30: orrery.engine.v1.Contracts.ProposeContract:input_type -> orrery.engine.v1.ProposeContractRequest
-	10, // 31: orrery.engine.v1.Contracts.ReviseContract:input_type -> orrery.engine.v1.ReviseContractRequest
-	12, // 32: orrery.engine.v1.Contracts.AcceptContract:input_type -> orrery.engine.v1.AcceptContractRequest
-	14, // 33: orrery.engine.v1.Contracts.SetAsideContract:input_type -> orrery.engine.v1.SetAsideContractRequest
-	16, // 34: orrery.engine.v1.Contracts.ReopenContract:input_type -> orrery.engine.v1.ReopenContractRequest
-	18, // 35: orrery.engine.v1.Contracts.GetContract:input_type -> orrery.engine.v1.GetContractRequest
-	20, // 36: orrery.engine.v1.Contracts.ListContracts:input_type -> orrery.engine.v1.ListContractsRequest
-	23, // 37: orrery.engine.v1.Contracts.DraftContract:input_type -> orrery.engine.v1.DraftContractRequest
-	25, // 38: orrery.engine.v1.Contracts.ProposeWorking:input_type -> orrery.engine.v1.ProposeWorkingRequest
-	9,  // 39: orrery.engine.v1.Contracts.ProposeContract:output_type -> orrery.engine.v1.ProposeContractResponse
-	11, // 40: orrery.engine.v1.Contracts.ReviseContract:output_type -> orrery.engine.v1.ReviseContractResponse
-	13, // 41: orrery.engine.v1.Contracts.AcceptContract:output_type -> orrery.engine.v1.AcceptContractResponse
-	15, // 42: orrery.engine.v1.Contracts.SetAsideContract:output_type -> orrery.engine.v1.SetAsideContractResponse
-	17, // 43: orrery.engine.v1.Contracts.ReopenContract:output_type -> orrery.engine.v1.ReopenContractResponse
-	19, // 44: orrery.engine.v1.Contracts.GetContract:output_type -> orrery.engine.v1.GetContractResponse
-	21, // 45: orrery.engine.v1.Contracts.ListContracts:output_type -> orrery.engine.v1.ListContractsResponse
-	24, // 46: orrery.engine.v1.Contracts.DraftContract:output_type -> orrery.engine.v1.DraftContractResponse
-	26, // 47: orrery.engine.v1.Contracts.ProposeWorking:output_type -> orrery.engine.v1.ProposeWorkingResponse
-	39, // [39:48] is the sub-list for method output_type
-	30, // [30:39] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	30, // 2: orrery.engine.v1.ContractStateChange.maker:type_name -> orrery.engine.v1.StageMaker
+	2,  // 3: orrery.engine.v1.ContractStateChange.accepted_open:type_name -> orrery.engine.v1.ContractAcceptedOpen
+	29, // 4: orrery.engine.v1.ContractWorking.contract:type_name -> orrery.engine.v1.EpicContract
+	0,  // 5: orrery.engine.v1.ContractWorking.decisions:type_name -> orrery.engine.v1.ContractDecision
+	1,  // 6: orrery.engine.v1.StoredContract.versions:type_name -> orrery.engine.v1.ContractVersion
+	3,  // 7: orrery.engine.v1.StoredContract.states:type_name -> orrery.engine.v1.ContractStateChange
+	4,  // 8: orrery.engine.v1.StoredContract.working:type_name -> orrery.engine.v1.ContractWorking
+	5,  // 9: orrery.engine.v1.StoredContract.refusals:type_name -> orrery.engine.v1.ContractRefusal
+	31, // 10: orrery.engine.v1.StoredContract.rows:type_name -> orrery.engine.v1.StageRowWrite
+	6,  // 11: orrery.engine.v1.StoredContract.left:type_name -> orrery.engine.v1.ContractLeft
+	7,  // 12: orrery.engine.v1.StoredContract.shown:type_name -> orrery.engine.v1.ContractShown
+	9,  // 13: orrery.engine.v1.StoredContract.rated:type_name -> orrery.engine.v1.StageFailureRated
+	30, // 14: orrery.engine.v1.StageFailureRated.maker:type_name -> orrery.engine.v1.StageMaker
+	29, // 15: orrery.engine.v1.ProposeContractRequest.contract:type_name -> orrery.engine.v1.EpicContract
+	0,  // 16: orrery.engine.v1.ProposeContractRequest.decisions:type_name -> orrery.engine.v1.ContractDecision
+	8,  // 17: orrery.engine.v1.ProposeContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
+	29, // 18: orrery.engine.v1.ReviseContractRequest.contract:type_name -> orrery.engine.v1.EpicContract
+	0,  // 19: orrery.engine.v1.ReviseContractRequest.decisions:type_name -> orrery.engine.v1.ContractDecision
+	8,  // 20: orrery.engine.v1.ReviseContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
+	30, // 21: orrery.engine.v1.AcceptContractRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	8,  // 22: orrery.engine.v1.AcceptContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
+	8,  // 23: orrery.engine.v1.SetAsideContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
+	8,  // 24: orrery.engine.v1.ReopenContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
+	8,  // 25: orrery.engine.v1.GetContractResponse.contract:type_name -> orrery.engine.v1.StoredContract
+	8,  // 26: orrery.engine.v1.ListContractsResponse.contracts:type_name -> orrery.engine.v1.StoredContract
+	29, // 27: orrery.engine.v1.ContractDraft.contract:type_name -> orrery.engine.v1.EpicContract
+	0,  // 28: orrery.engine.v1.ContractDraft.decisions:type_name -> orrery.engine.v1.ContractDecision
+	29, // 29: orrery.engine.v1.DraftContractRequest.contract:type_name -> orrery.engine.v1.EpicContract
+	0,  // 30: orrery.engine.v1.DraftContractRequest.decisions:type_name -> orrery.engine.v1.ContractDecision
+	24, // 31: orrery.engine.v1.DraftContractResponse.draft:type_name -> orrery.engine.v1.ContractDraft
+	8,  // 32: orrery.engine.v1.ProposeWorkingResponse.contract:type_name -> orrery.engine.v1.StoredContract
+	10, // 33: orrery.engine.v1.Contracts.ProposeContract:input_type -> orrery.engine.v1.ProposeContractRequest
+	12, // 34: orrery.engine.v1.Contracts.ReviseContract:input_type -> orrery.engine.v1.ReviseContractRequest
+	14, // 35: orrery.engine.v1.Contracts.AcceptContract:input_type -> orrery.engine.v1.AcceptContractRequest
+	16, // 36: orrery.engine.v1.Contracts.SetAsideContract:input_type -> orrery.engine.v1.SetAsideContractRequest
+	18, // 37: orrery.engine.v1.Contracts.ReopenContract:input_type -> orrery.engine.v1.ReopenContractRequest
+	20, // 38: orrery.engine.v1.Contracts.GetContract:input_type -> orrery.engine.v1.GetContractRequest
+	22, // 39: orrery.engine.v1.Contracts.ListContracts:input_type -> orrery.engine.v1.ListContractsRequest
+	25, // 40: orrery.engine.v1.Contracts.DraftContract:input_type -> orrery.engine.v1.DraftContractRequest
+	27, // 41: orrery.engine.v1.Contracts.ProposeWorking:input_type -> orrery.engine.v1.ProposeWorkingRequest
+	11, // 42: orrery.engine.v1.Contracts.ProposeContract:output_type -> orrery.engine.v1.ProposeContractResponse
+	13, // 43: orrery.engine.v1.Contracts.ReviseContract:output_type -> orrery.engine.v1.ReviseContractResponse
+	15, // 44: orrery.engine.v1.Contracts.AcceptContract:output_type -> orrery.engine.v1.AcceptContractResponse
+	17, // 45: orrery.engine.v1.Contracts.SetAsideContract:output_type -> orrery.engine.v1.SetAsideContractResponse
+	19, // 46: orrery.engine.v1.Contracts.ReopenContract:output_type -> orrery.engine.v1.ReopenContractResponse
+	21, // 47: orrery.engine.v1.Contracts.GetContract:output_type -> orrery.engine.v1.GetContractResponse
+	23, // 48: orrery.engine.v1.Contracts.ListContracts:output_type -> orrery.engine.v1.ListContractsResponse
+	26, // 49: orrery.engine.v1.Contracts.DraftContract:output_type -> orrery.engine.v1.DraftContractResponse
+	28, // 50: orrery.engine.v1.Contracts.ProposeWorking:output_type -> orrery.engine.v1.ProposeWorkingResponse
+	42, // [42:51] is the sub-list for method output_type
+	33, // [33:42] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_contract_proto_init() }
@@ -2202,7 +2415,7 @@ func file_orrery_engine_v1_contract_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_contract_proto_rawDesc), len(file_orrery_engine_v1_contract_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   27,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

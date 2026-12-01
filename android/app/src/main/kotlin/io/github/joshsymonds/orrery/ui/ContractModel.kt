@@ -2,6 +2,7 @@ package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.ContractDecisionRow
 import io.github.joshsymonds.orrery.api.ContractLeftRow
+import io.github.joshsymonds.orrery.api.ContractFailureRatedRow
 import io.github.joshsymonds.orrery.api.ContractLengthRow
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRefusalRow
@@ -309,6 +310,18 @@ fun writeMark(
     delegations: List<DesignDelegationRow>,
     zone: ZoneId = ZoneId.systemDefault(),
 ): MadeBy = markOf(write.maker, owner = false, write.time, write.words, verb, delegations, zone)
+
+/**
+ * Who set a failure row's rating, from what [rated] it (round 8, the rated line under a failure): you, through the app or in
+ * the conversation, with the words you rated it in; or the Director, with its reason when it rated the row for you, and
+ * else with the words its write or version was stored with.
+ */
+fun ratedMarkOf(rated: ContractFailureRatedRow, zone: ZoneId = ZoneId.systemDefault()): MadeBy {
+    val kind = rated.maker?.kind.orEmpty()
+    val owner = kind == "owner_serve" || kind == "owner_conversation"
+    val words = if (kind == "conversation") rated.maker?.reason.orEmpty() else rated.words
+    return MadeBy(if (owner) WHO_YOU else WHO_DIRECTOR, "Rated", contractClock(rated.time, zone), where = "", words = words, via = "")
+}
 
 /** The by-mark of the last change of [record] to [state], or null when it has none. */
 fun changeMark(

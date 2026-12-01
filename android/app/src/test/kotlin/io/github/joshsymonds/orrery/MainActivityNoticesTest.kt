@@ -37,6 +37,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.NoticesSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.orrery.push.PushNotifier
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -244,10 +245,14 @@ class MainActivityNoticesTest {
         .setRead(false)
         .build()
 
-    private fun launch(): ActivityController<MainActivity> {
-        val intent = Intent(context, MainActivity::class.java)
-        return Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
-    }
+    private fun launch(intent: Intent = Intent(context, MainActivity::class.java)): ActivityController<MainActivity> =
+        Robolectric.buildActivity(MainActivity::class.java, intent).setup().also { launched += it }
+
+    /** A design notice's push tap, as PushNotifier builds it: the design [DESIGN_ID], the part [part] sets, and its [state]. */
+    private fun designTap(state: String, part: (Intent) -> Unit): Intent = Intent(context, MainActivity::class.java)
+        .putExtra(PushNotifier.EXTRA_DESIGN, DESIGN_ID)
+        .putExtra(PushNotifier.EXTRA_STATE, state)
+        .also(part)
 
     /** Launches the app and opens its Notices from the bell on the home screen. */
     private fun openNoticesFromHome(): ActivityController<MainActivity> {
@@ -487,6 +492,39 @@ class MainActivityNoticesTest {
         controller.get().onBackPressedDispatcher.onBackPressed()
 
         awaitNode(hasTestTag(NOTICES_BACK))
+        awaitNone(hasTestTag("design-screen"))
+    }
+
+    // R6 (round8-rows-and-steps): a design notice's push lands where its row on the Notices page lands. Proposed contracts
+    // land on the design, as the sheet over the conversation that works it; back folds the sheet, then returns home.
+    @Test
+    fun aDesignPushForProposedContractsOpensItsConversationWithTheSheetOnTheDesign() {
+        serveDesign(conversation = SESSION_ID)
+        serveNotices()
+
+        val controller = launch(designTap("waiting") { it.putExtra(PushNotifier.EXTRA_DESIGN_CONTRACT, "example-repo/example-contract") })
+
+        awaitNode(hasTestTag("head-back"))
+        awaitNode(hasTestTag("sheet-body:design:$DESIGN_ID"))
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        awaitNone(hasTestTag("sheet-body:design:$DESIGN_ID"))
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        awaitNode(hasTestTag(BELL))
+    }
+
+    // R6: a design push no listed conversation works opens on the design's own page, from a running app's new intent too.
+    @Test
+    fun aDesignPushNoConversationWorksOpensTheDesignsPage() {
+        serveDesign(conversation = "")
+        serveNotices()
+        val controller = launch()
+        awaitNode(hasTestTag(BELL))
+
+        controller.newIntent(designTap("waiting") { it.putExtra(PushNotifier.EXTRA_DESIGN_STEP, "example-step") })
+
+        awaitNode(hasTestTag("design-screen"))
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        awaitNode(hasTestTag(BELL))
         awaitNone(hasTestTag("design-screen"))
     }
 

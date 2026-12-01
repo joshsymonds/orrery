@@ -71,6 +71,7 @@ type Store interface {
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	StartRelease(ctx context.Context, epic string, at time.Time) error
+	ReplaceReleaseSteps(ctx context.Context, epic string, steps []store.EpicReleaseStep, then string) error
 	StopRelease(ctx context.Context, epic, path string, attempt int64, reason string, at time.Time) error
 	ReplanRelease(
 		ctx context.Context, epic, path string, attempt int64, plan store.NodeRun, trigger store.NodeTrigger,
@@ -94,6 +95,11 @@ type Store interface {
 		ctx context.Context, epic, path string, attempt int64, output string, verdicts []store.ReviewVerdict,
 		ledger []store.LedgerFinding, at time.Time,
 	) error
+	FreezeGapReview(ctx context.Context, epic, path string, attempt int64, revision string, at time.Time) error
+	EndGapReview(
+		ctx context.Context, epic, path string, attempt int64, output string, verdicts []store.ReviewVerdict,
+		ledger []store.LedgerFinding, at time.Time,
+	) error
 	EndReviewRerun(
 		ctx context.Context, epic string, end store.NodeEnd, verdict store.ReviewVerdict,
 		findings []store.LedgerFinding, at time.Time,
@@ -102,7 +108,7 @@ type Store interface {
 		ctx context.Context, epic, path string, attempt int64, outcome, output string, round store.ReviewRound,
 		closures []store.Closure, at time.Time,
 	) error
-	HoldReviewStep(ctx context.Context, epic, step, reason string, at time.Time) error
+	TellReviewStop(ctx context.Context, epic, step, reason string, at time.Time) error
 	OpenAmendments(ctx context.Context) ([]store.EvidenceAmendment, error)
 	SettleAmendment(ctx context.Context, epic string, seq int64, at time.Time) error
 	StopAmendment(ctx context.Context, epic string, seq int64, reason string, at time.Time) error
@@ -167,11 +173,11 @@ type Builder interface {
 
 // Reviewers reads the epic-stage reviewers enabled for an epic, and starts the step of one reviewer, verifier or closure
 // verifier at a revision of the epic's repository. Start's doneGates are the checks of the Done gates that ran at
-// revision, and its baseCost the epic's cost checks at its base, the base measurement of test cost.
+// revision, and its baseRun the epic's cost checks at its base: the gate output a reviewer that sets gate_output is given.
 type Reviewers interface {
 	Epic(epic store.EpicRow) []kinds.Reviewer
 	Start(
-		ctx context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseCost []store.NodeCheck,
+		ctx context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
 	) (enginehost.StepStart, error)
 }
 
@@ -191,9 +197,6 @@ type Config struct {
 	Reviewers Reviewers
 	Ending    Ending
 	StateDir  string
-	// Orrery is the absolute path of the orrery binary a release step that names a kind runs as `orrery release-step`
-	// (releasestep.Argv). A Runner with none cannot start such a step, and records it failed.
-	Orrery string
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
@@ -231,7 +234,6 @@ type Runner struct {
 	reviewers  Reviewers
 	ending     Ending
 	stateDir   string
-	orrery     string
 	hosts      hostexec.Hosts
 	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	heldRetry  time.Duration
@@ -278,7 +280,7 @@ const builtinEpic = "epic"
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
-		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir, orrery: cfg.Orrery,
+		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir,
 		hosts:      cfg.Hosts,
 		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
@@ -641,10 +643,14 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 		err = r.store.RecaptureEvidence(ctx, epic.ID, act.Items, at)
 	case ActBatch:
 		err = r.endBatch(ctx, epic, act, at)
-	case ActHold, ActReview, ActClosure, ActConclude, ActGapRound, ActRerun:
+	case ActStopTry, ActReview, ActGapReview, ActClosure, ActConclude, ActGapRound, ActRerun:
 		return r.carryReview(ctx, epic.ID, act, at)
 	case ActWork:
-		err = r.work(ctx, epic, act, at)
+		if act.NodeKind == gapReviewNodeKind {
+			err = r.gapReviewWork(ctx, epic, act, at)
+		} else {
+			err = r.work(ctx, epic, act, at)
+		}
 	default:
 		return fmt.Errorf("action %s changes no node run", act.Kind)
 	}
@@ -678,19 +684,22 @@ func (r *Runner) moveRun(ctx context.Context, epic string, act Action, at time.T
 	return nil
 }
 
-// carryReview writes one review action of epic to the store at at: the hold of a stopped review step, the verdicts and
-// ledger of a review run, the round and closures of a closure run, the ending of a conclusion run, the gap round a
-// conclusion starts, or the end of a rerun run with the verdict and findings its reviewer settled, which replace the
-// reviewer's stored verdict and findings.
+// carryReview writes one review action of epic to the store at at: the held stop of a review step's try, which tells
+// the owner and never pauses the epic, the verdicts and ledger of a review run, the verdicts and ledger of a gap
+// round's review run, which leave the epic's phase as it is, the round and closures of a closure run, the ending of a
+// conclusion run, the gap round a conclusion starts, or the end of a rerun run with the verdict and findings its
+// reviewer settled, which replace the reviewer's stored verdict and findings.
 func (r *Runner) carryReview(ctx context.Context, epic string, act Action, at time.Time) error {
 	var err error
 	switch act.Kind {
 	case ActGapRound:
 		err = r.store.StartGapRound(ctx, epic, act.Runs[0], act.Triggers, act.GapTurns, at)
-	case ActHold:
-		err = r.store.HoldReviewStep(ctx, epic, act.IDs[0], act.Reason, at)
+	case ActStopTry:
+		err = r.store.TellReviewStop(ctx, epic, act.IDs[0], act.Reason, at)
 	case ActReview:
 		err = r.store.EndReview(ctx, epic, act.Path, act.Attempt, act.Output, act.Verdicts, act.Ledger, at)
+	case ActGapReview:
+		err = r.store.EndGapReview(ctx, epic, act.Path, act.Attempt, act.Output, act.Verdicts, act.Ledger, at)
 	case ActRerun:
 		err = r.store.EndReviewRerun(
 			ctx, epic, store.NodeEnd{Path: act.Path, Outcome: outcomePassed, Output: act.Output}, act.Verdicts[0],

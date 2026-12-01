@@ -22,7 +22,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 - design_answer answers a question. Its maker says where the answer came from, and the maker carries the evidence its kind needs:
   - owner_serve: the owner answered through serve. The caller resolves to no session, and the answer is all it needs.
   - owner_conversation: the owner answered in the conversation. The caller resolves to a session, and the maker quotes the owner's words.
-  - conversation: the conversation decides for the owner. The caller resolves to a session, and the maker gives its reason and the delegation it rests on.
+  - conversation: the conversation decides for the owner. The caller resolves to a session, and the maker gives its reason and the delegation it rests on when there is one.
 - accept: true answers with the question's recommendation and takes no answer text. Otherwise the answer's words are required. A question already answered is refused.
 - The owner may say something in an open question's thread that is not an answer. The thread line reaches the conversation, and the question stays open.
 - design_reply replies in that thread, with words, as the conversation. The reply does not settle the question, and a settled question is refused.
@@ -39,7 +39,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 
 - design_approach stores an approach the design weighs: its name, its shape, its cost, what it wins and what it loses, what would make you reconsider it, the research steps it rests on, and whether you recommend it, with your reason. It returns the approach with its seq.
 - design_choose stores the approach the owner chose, by that seq, with the owner's words and a maker, as design_answer's makers are.
-- design_delegate stores the owner's delegation of kinds of decision on the design to the conversation, with the owner's message whole. A later decision with maker conversation gives the delegation it rests on.
+- design_delegate stores the owner's delegation of kinds of decision on the design to the conversation, with the owner's message whole. A later decision with maker conversation gives the delegation it rests on when there is one.
 
 ## Rows
 
@@ -62,15 +62,16 @@ The owner can continue a design's stage in a new session, from serve. Continue s
 
 ## The steelman
 
-design_steelman runs one steelman pass on a design. Its budget is one counted discovery pass and at most one counted closure pass, and a closure may be recorded skipped in its place.
+design_steelman runs one steelman pass on a design. Passes have no budget: each call runs a pass, and a design may run as many as its work needs.
 
-- With no counted discovery, the pass is the discovery pass on the design's packet: each contract at its newest version and each draft, with their open decisions.
-- With a counted discovery and no closure, the pass is the closure pass on the packet, the frozen ledger and a delta. The delta is required: what the revision changed since discovery.
-- With skipClosure, the closure is recorded skipped, with its reason and its maker. It needs a counted discovery and no closure step.
+- With no counted discovery, or with fresh, the pass is the discovery pass on the design's packet: each contract at its newest version and each draft, with their open decisions. Its findings join the ledger open, beside the findings of any earlier discovery.
+- Otherwise the pass is the closure pass on the packet, the frozen ledger and a delta. The delta is required: what the revision changed since the last pass.
 
-A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count, so it does not spend the budget. Run the pass again. A skip is refused once a closure step exists.
+A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again.
 
-No pass starts while a discovery or closure step is still running. Once the budget is spent, by a counted closure or a skipped closure, the design is refused another pass. The work goes on without one: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
+A closure freezes the items that joined before it. An item that a later discovery adds stays open until a later closure judges it.
+
+No pass starts while another pass of the design is still running; design_stage shows it. The work can also go on without another pass: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
 
 The packet names every repository the design's contracts and drafts are based in, with the checkout of it the pass reads, so a design that spans repositories is steelmanned with the code of each.
 
@@ -85,7 +86,7 @@ Before the freeze, design_dispose takes:
 - deferred, with a boundary the item is deferred to;
 - open.
 
-The ledger freezes at closure: once a closure step exists or a closure is skipped. After the freeze, design_dispose takes only:
+The ledger freezes at closure: once a closure step exists. After the freeze, design_dispose takes only:
 
 - revised_after_closure, with a reason, for an item that is open;
 - accepted_as_risk, with a reason, for an item that is open.
@@ -101,10 +102,13 @@ contract_accept accepts a stored contract by id, with the owner's words, which a
 - no contract holds the id;
 - the contract is not proposed;
 - a decision has no answer, and the refusal names the open decision ids;
-- the design has no counted discovery: its steelman discovery has not returned, or returned BLOCKED. design_steelman runs the discovery pass;
-- a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
-- a question that names the contract, or names no contract, is unanswered. design_answer answers it;
-- origin's default branch cannot be fetched, so the base cannot be stored.
+- origin's default branch cannot be fetched, so the base cannot be stored;
+- something is open for the contract and accepting does not name exactly what is open. The refusal lists everything open together, each with the tool that settles it:
+  - the design has no counted discovery: its steelman discovery has not returned, or returned BLOCKED. design_steelman runs the discovery pass;
+  - a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
+  - a question that names the contract, or names no contract, is unanswered. design_answer answers it.
+
+The owner accepts past what is open by naming the ids in accepting: each open ledger item id, each unanswered question as Q<n>, and discovery when the design has no counted discovery. Only the owner names them, as owner_conversation with the owner's quote, or as the owner through serve or the CLI. A conversation that gives accepting is refused, and so is a caller that names no maker and gives accepting; the refusal says the owner names them, or that design_dispose and design_answer settle each first. An owner accept goes through when accepting names exactly what is open, and an id that is not open for the contract is refused, naming it. Each named item is recorded accepted_as_risk, each named question closed by the accept, and an absent discovery recorded on the contract's state, each with the owner's words and maker. design_stage and the contract's record show what was accepted open. A refused accept, for any reason, records nothing: every item stays open and every question unanswered.
 
 Items and questions that name another contract of the design do not refuse this one. A contract that the contract stage did not propose is checked by none of the steelman, ledger and question rules.
 

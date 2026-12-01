@@ -106,7 +106,7 @@ function dispositionChoice(disposition: string): string {
 }
 
 // decidedRowOf reads one decision against the record: a question it settled, by its text and contract; a finding it
-// decided, by its impact; an added row it kept or struck; a contract it accepted; an approach it chose; closure it skipped.
+// decided, by its impact; an added row it kept or struck; a contract it accepted; an approach it chose.
 function decidedRowOf(decision: DesignDecision, record: DesignsGetResponse): DecidedRow {
   const why = decision.reason;
   switch (decision.kind) {
@@ -155,15 +155,6 @@ function decidedRowOf(decision: DesignDecision, record: DesignsGetResponse): Dec
       const approach = record.approaches.find((candidate) => String(candidate.seq) === decision.ref);
       return { id: "", what: approach?.name ?? decision.ref, of: "", choice: "Chosen", why, go: { anchor: "approach" } };
     }
-    case "closure_skip":
-      return {
-        id: "",
-        what: "the steelman’s closure",
-        of: "",
-        choice: "Skipped",
-        why: why === "" ? decision.text : why,
-        go: { anchor: "steelman" },
-      };
     default:
       return { id: decision.ref, what: decision.text, of: "", choice: decision.kind, why, go: null };
   }
@@ -178,7 +169,7 @@ export interface DecidedForYouProps {
 
 // DecidedForYou draws every decision the Director made for the owner under his delegations (round 8, delegated-read-after):
 // a section headed in the engine's hue that counts them, then one table per kind (questions it settled, findings it
-// decided, added rows it kept or struck, contracts it accepted, and an approach it chose or closure it skipped), each row
+// decided, added rows it kept or struck, contracts it accepted, and an approach it chose), each row
 // its id chip, what it touched, what it chose in the engine's colour and why, and the way to the row it touched. It draws
 // nothing when no decision was made for him.
 export function DecidedForYou({ record, onOpenContract, onGo }: DecidedForYouProps): JSX.Element | null {

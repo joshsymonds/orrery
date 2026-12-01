@@ -36,14 +36,14 @@ const (
 type tries struct {
 	start   string         // the id of the try to start
 	wait    bool           // a try is still running
-	hold    string         // the id of a stopped step whose stop has not paused the epic yet
+	hold    string         // the id of a stopped step that is not held yet
 	verdict *store.StepRow // the step whose end gave a verdict
 	gap     string         // the reason the part is a gap
 	last    string         // the id of the last try that has a step ("" when none)
 }
 
 // walkTries walks the tries of part of run over rows.Steps; isVerdict reports whether an ended step gave a verdict.
-// A restart is free and a stop is free once the epic is held for it. Any other end without a verdict is costly, and
+// A restart is free and a stop is free once its step is held. Any other end without a verdict is costly, and
 // the next try starts after it, unless it ends as an earlier costly try of the part did (StepSignature): then nothing
 // changed between them, and the part is a gap, with a reason that names both ends (repeatGap). Every earlier costly
 // try is compared, so ends that alternate settle too. A free end is passed over in the comparison. A restart is free
@@ -285,8 +285,9 @@ func (Review) Decide(node Node, rows Rows) Action {
 	return pass.decide()
 }
 
-// decide holds the epic for the first stopped step the walk asks to hold for, starts the work the chains ask for, waits
-// while a chain runs, or ends passed with the verdicts and the ledger the chains settled.
+// decide holds the first stopped step the walk asks to hold for, which tells the owner and starts no work, starts
+// the work the chains ask for, waits while a chain runs, or ends passed with the verdicts and the ledger the chains
+// settled.
 func (p *reviewPass) decide() Action {
 	switch {
 	case p.hold != nil:
@@ -384,8 +385,9 @@ func (p *reviewPass) settleFinding(
 	p.findings = append(p.findings, finding)
 }
 
-// pending records what a chain with neither a verdict nor a gap asks for: a start, which Decide gathers into one start, a
-// wait, or a hold. The first hold is the action the pass returns.
+// pending records what a chain with neither a verdict nor a gap asks for: a start, which Decide gathers into one start,
+// a wait, or a stop to hold. The first stop is the action the pass returns. Its output is the owner's tell: the part
+// tries again on the next pass, and epic_pause is how the owner stops it trying.
 func (p *reviewPass) pending(chain tries, unit Unit) {
 	switch {
 	case chain.start != "":
@@ -395,8 +397,12 @@ func (p *reviewPass) pending(chain tries, unit Unit) {
 		p.waiting = true
 	case chain.hold != "" && p.hold == nil:
 		p.hold = &Action{
-			Kind: ActHold, IDs: []string{chain.hold},
-			Output: unit.Part + " stopped: " + reviewStepReason(p.rows.Steps, chain.hold),
+			Kind: ActStopTry, IDs: []string{chain.hold},
+			Output: fmt.Sprintf(
+				"%s step %s stopped: %s; the part tries again on the next pass. "+
+					"To stop it trying, pause the epic with epic_pause.",
+				unit.Part, chain.hold, reviewStepReason(p.rows.Steps, chain.hold),
+			),
 		}
 	}
 }

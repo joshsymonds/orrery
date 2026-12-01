@@ -540,37 +540,37 @@ Arguments: none. The schema is an object with no properties, and any key is refu
 
 #### Contract tools
 
-The seven contract tools call the `orrery.engine.v1.Contracts` service on `sessions.sock` (`proto/orrery/engine/v1/contract.proto: Contracts`), each making one RPC, which its section names. Their input schemas are inferred from the argument structs `contractProposeArgs`, `contractReviseArgs`, `contractAcceptArgs`, `contractSetAsideArgs`, `contractReopenArgs`, `contractGetArgs` and `contractListArgs` (`stepmcp.contractTools`; `stepmcp.argumentSchema`). `contract_propose` and `contract_revise` decode their arguments as those structs, and the other five decode theirs as protobuf JSON of the request message, so each refuses an unknown key (`stepmcp.decodeArguments`, `stepmcp.decodeProto`). A decode error is a tool error (see [Protocol](#protocol)). Each result is the response message in protobuf JSON, with unpopulated fields emitted (`stepmcp.protoResult`). A refusal is a tool error whose text is the Connect error's code and message (`stepmcp.toolFailure`). A version is written by the caller's session, so `contract_propose` and `contract_revise` are refused for a call whose headers name no session. A state change is recorded by that session, or by the owner when the headers name none (see [Epics](contract.md#epics)).
+The seven contract tools call the `orrery.engine.v1.Contracts` service on `sessions.sock` (`proto/orrery/engine/v1/contract.proto: Contracts`), each making one RPC, which its section names. Their input schemas are inferred from the argument structs `contractProposeArgs`, `contractReviseArgs`, `contractAcceptArgs`, `contractSetAsideArgs`, `contractReopenArgs`, `contractGetArgs` and `contractListArgs` (`stepmcp.contractTools`; `stepmcp.argumentSchema`). `contract_propose` and `contract_revise` decode their arguments as those structs, and the other five decode theirs as protobuf JSON of the request message, so each refuses an unknown key (`stepmcp.decodeArguments`, `stepmcp.decodeProto`). A decode error is a tool error (see [Protocol](#protocol)). `contract_get` and `contract_list` answer the response message in protobuf JSON, with unpopulated fields emitted (`stepmcp.protoResult`). The five writes, and `contract_propose_working`, answer a text acknowledgement, not the stored contract, in one text block of at most 1000 bytes, as `epic_create` does (see [epic_create](#epic_create)). Line 1 is `contract <id>: state <state>, version <n>, <k> open decisions`, with the stored contract's id, state, newest version and the count of that version's decisions with no answer; the id is the request's when the response carries no contract. Line 2 names what changed, and each length warning the write's checks gave (`ProposeContractResponse.warnings`, `ReviseContractResponse.warnings`, `ProposeWorkingResponse.warnings`) follows on a line of its own as `warning: <text>`. The caps are those of `epic_create`'s acknowledgement (`stepmcp.contractAck`, `stepmcp.ackText`). The stored contract, with its versions and states, is read with `contract_get`. A refusal is a tool error whose text is the Connect error's code and message (`stepmcp.toolFailure`). A version is written by the caller's session, so `contract_propose` and `contract_revise` are refused for a call whose headers name no session. A state change is recorded by that session, or by the owner when the headers name none (see [Epics](contract.md#epics)).
 
 #### contract_propose
 
 Arguments (`stepmcp.contractProposeArgs`): `id`, `path` and `words`, all listed as required. `path` names the contract file. Before the call, `stepmcp.readContractFile` reads the file: one JSON object holding the `EpicContract` in protobuf JSON field names, and under `decisions` an optional array of `ContractDecision` in protobuf JSON field names. The `decisions` key is taken out, and the rest of the object decodes as the contract, so any other unknown key is refused (`stepmcp.decodeContractDecisions`). A file that does not read, is not a JSON object, or does not decode is a tool error whose text names `path`, such as `read contract file <path>: ...`, and no call is made (`stepmcp.readContractFile`, `stepmcp.contractProposeHandler`). Otherwise the call is `ProposeContract` with `id`, the contract, the decisions and `words`, and its refusals are those of `ProposeContract` in [Epics](contract.md#epics).
 
-Result: `{"contract": ...}`, the stored contract as `ProposeContractResponse` gives it, with its one version and its one state change (`stepmcp.contractProposeHandler`; `proto/orrery/engine/v1/contract.proto: ProposeContractResponse`).
+Result: the acknowledgement above, with line 2 `proposed as version <n>` (`stepmcp.contractProposeHandler`, `stepmcp.proposedChange`; `proto/orrery/engine/v1/contract.proto: ProposeContractResponse`).
 
 #### contract_revise
 
 Arguments (`stepmcp.contractReviseArgs`): `id`, `path` and `words`, all listed as required. The file at `path` is read as `contract_propose` reads it, and a file that does not read is a tool error before any call. The call is `ReviseContract`, which appends the file's contract and decisions as the next version of the stored contract `id` names. Its refusals are those of `ReviseContract` in [Epics](contract.md#epics).
 
-Result: `{"contract": ...}`, the stored contract with all its versions and states (`stepmcp.contractReviseHandler`).
+Result: the acknowledgement above, with line 2 `stored version <n>` (`stepmcp.contractReviseHandler`).
 
 #### contract_accept
 
 Arguments (`stepmcp.contractAcceptArgs`): `id`, required, and `words`, optional, the words the owner accepts with (`proto/orrery/engine/v1/contract.proto: AcceptContractRequest`). The call is `AcceptContract`, which moves the contract to `accepted` at its newest version when each of its decisions has an answer, and refuses otherwise (see [Epics](contract.md#epics)).
 
-Result: `{"contract": ...}`, the stored contract with its versions and states (`stepmcp.contractAcceptHandler`).
+Result: the acknowledgement above, with line 2 `accepted version <n>` (`stepmcp.contractAcceptHandler`).
 
 #### contract_set_aside
 
 Arguments (`stepmcp.contractSetAsideArgs`): `id` and `words`, both required. The call is `SetAsideContract`, which refuses empty `words` as `words: empty` (see [Epics](contract.md#epics)).
 
-Result: `{"contract": ...}`, the stored contract with its versions and states (`stepmcp.contractSetAsideHandler`).
+Result: the acknowledgement above, with line 2 `set aside at version <n>` (`stepmcp.contractSetAsideHandler`).
 
 #### contract_reopen
 
 Arguments (`stepmcp.contractReopenArgs`): `id`, required, and `words`, optional. The call is `ReopenContract`, which moves a set-aside contract back to `proposed` (see [Epics](contract.md#epics)).
 
-Result: `{"contract": ...}`, the stored contract with its versions and states (`stepmcp.contractReopenHandler`).
+Result: the acknowledgement above, with line 2 `reopened at version <n>` (`stepmcp.contractReopenHandler`).
 
 #### contract_get
 

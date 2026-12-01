@@ -9,13 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// testOrrery is the orrery binary the kind tests give their runner, which the argv of each check names.
-const testOrrery = "/opt/orrery-test/bin/orrery"
 
 // pushMainStep is a release step that names the push-main kind, as orrery's own project file names its first step.
 func pushMainStep() store.EpicReleaseStep {
@@ -33,25 +31,11 @@ func tagKindStep() store.EpicReleaseStep {
 	}
 }
 
-// updateKindStep is a release step that names the update kind, as orrery's own project file names its fourth step.
-func updateKindStep() store.EpicReleaseStep {
-	return store.EpicReleaseStep{
-		Step:   "switch the controller to the pinned build",
-		Target: "the controller's services",
-		Undo:   "unpin and update",
-		Kind:   releasestep.KindUpdate,
-		Params: releasestep.Params{
-			Branch: "main", Flake: "~/nix-config", Run: []string{"update"}, Units: []string{"orreryd"},
-		},
-	}
-}
-
-// newKindWorld returns a release world whose runner runs testOrrery, with origin set up and the epic's branch one
-// commit on main, and with the test epic stored clean with steps as its release steps.
+// newKindWorld returns a release world with origin set up and the epic's branch one commit on main, and with the test
+// epic stored clean with steps as its release steps.
 func newKindWorld(t *testing.T, ending Ending, steps ...store.EpicReleaseStep) *releaseWorld {
 	t.Helper()
 	w := newReleaseWorld(t, ending)
-	w.runner.orrery = testOrrery
 	mergeRemote(t, w.repo)
 	nodeEpicBranch(t, w.repo, "epic.txt")
 	w.createEpic(runEpic, store.PhaseClean, steps...)
@@ -70,7 +54,9 @@ func (w *releaseWorld) endCheck(id string, exit int, stdout, stderr string) {
 
 // TestReleaseKindStepStartsAsCheck: a release step that names a kind starts as a check of the release run under the
 // step's id, at the candidate, running `orrery release-step` with the step's kind and parameters within the kind's
-// limit. No agent step starts for it and no release worktree is made for it.
+// limit. The argv's program is hostexec.Orrery, which the host the check runs on resolves to its own orrery binary, so
+// no path of the controller's binary is sent to a host that may run another build. No agent step starts for it and no
+// release worktree is made for it.
 func TestReleaseKindStepStartsAsCheck(t *testing.T) {
 	t.Parallel()
 	w := newKindWorld(t, &recordingEnding{}, pushMainStep(), tagKindStep())
@@ -82,14 +68,10 @@ func TestReleaseKindStepStartsAsCheck(t *testing.T) {
 		Epic:     runEpic,
 		Path:     releaseNodePath,
 		Revision: candidate,
-		Argv: releasestep.Argv(
-			testOrrery,
-			releasestep.KindPushMain,
-			pushMainStep().Params,
-			candidate,
-			"Release the epic",
-		),
-		Limit: int64(releasestep.Limit(releasestep.KindPushMain).Seconds()),
+		Argv: []string{
+			hostexec.Orrery, releasestep.Command, releasestep.KindPushMain, "-candidate", candidate, "-branch", "main",
+		},
+		Limit: int64(releasestep.Limit(releasestep.KindPushMain, pushMainStep().Params).Seconds()),
 	}
 	if !reflect.DeepEqual(w.fakes.checks.calls, []store.NodeCheck{want}) {
 		t.Errorf("check starts = %+v, want the one check %+v", w.fakes.checks.calls, want)
@@ -102,17 +84,30 @@ func TestReleaseKindStepStartsAsCheck(t *testing.T) {
 	}
 }
 
-// TestReleaseUpdateStepStartsOnTheController: a release step of a kind that does the controller's work starts as a check
-// that runs on the controller's own host, where a push-main step's check runs on the epic's host.
-func TestReleaseUpdateStepStartsOnTheController(t *testing.T) {
+// TestReleaseControllerStepStartsOnTheController: a command step on the controller starts as a check that runs on the
+// controller's own host, with the argv its parameters name at the candidate and the kind's limit. It names
+// hostexec.Orrery as its program too, which the controller resolves to its own orrery when it runs the check.
+func TestReleaseControllerStepStartsOnTheController(t *testing.T) {
 	t.Parallel()
-	w := newKindWorld(t, &recordingEnding{}, updateKindStep())
+	step := lanternStep(releasestep.OnControllerValue, 0)
+	w := newKindWorld(t, &recordingEnding{}, step)
 	w.pass()
-	if len(w.fakes.checks.calls) != 1 {
-		t.Fatalf("check starts = %+v, want the one check of the update step", w.fakes.checks.calls)
+
+	candidate := runAt(t, w.s, releaseNodePath).Revision
+	want := store.NodeCheck{
+		ID:           w.stepID(1),
+		Epic:         runEpic,
+		Path:         releaseNodePath,
+		Revision:     candidate,
+		OnController: true,
+		Argv:         releasestep.Argv(releasestep.KindCommand, step.Params, candidate, "Release the epic"),
+		Limit:        int64(releasestep.Limit(releasestep.KindCommand, step.Params).Seconds()),
 	}
-	if got := w.fakes.checks.calls[0]; !got.OnController {
-		t.Errorf("the update step's check = %+v, want it to run on the controller", got)
+	if !reflect.DeepEqual(w.fakes.checks.calls, []store.NodeCheck{want}) {
+		t.Errorf("check starts = %+v, want the one check %+v", w.fakes.checks.calls, want)
+	}
+	if got := w.fakes.checks.calls; len(got) == 1 && got[0].Argv[0] != hostexec.Orrery {
+		t.Errorf("the controller step's check = %+v, want it to run %s on the controller", got[0], hostexec.Orrery)
 	}
 }
 
@@ -147,7 +142,7 @@ func TestReleaseKindStepPassesOnExitZero(t *testing.T) {
 		t.Fatalf("check starts = %+v, want the second step's check started", w.fakes.checks.calls)
 	}
 	second := w.fakes.checks.calls[1]
-	wantArgv := releasestep.Argv(testOrrery, releasestep.KindTag, tagKindStep().Params, candidate, "Release the epic")
+	wantArgv := releasestep.Argv(releasestep.KindTag, tagKindStep().Params, candidate, "Release the epic")
 	if second.ID != w.stepID(2) || second.Revision != candidate || !reflect.DeepEqual(second.Argv, wantArgv) {
 		t.Errorf("second check = %+v, want %s at %s running %v", second, w.stepID(2), candidate, wantArgv)
 	}
@@ -312,7 +307,6 @@ func TestReleaseOfMixedStepsJudgesTheAgentSteps(t *testing.T) {
 func TestReleaseKindFirstStepAfterOriginMovedPreparesAgain(t *testing.T) {
 	t.Parallel()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.runner.orrery = testOrrery
 	origin := mergeRemote(t, w.repo)
 	nodeEpicBranch(t, w.repo, "epic.txt")
 	w.createEpic(runEpic, store.PhaseClean, pushMainStep(), tagKindStep())
@@ -346,22 +340,5 @@ func TestReleaseStepPromptNeverMovesATargetBack(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt = %q, want it to hold %q", prompt, want)
 		}
-	}
-}
-
-// TestReleaseKindStepWithNoOrreryFails: a runner given no orrery binary starts no check for a step that names a kind,
-// and records the step failed with the reason it did not start.
-func TestReleaseKindStepWithNoOrreryFails(t *testing.T) {
-	t.Parallel()
-	w := newKindWorld(t, &recordingEnding{}, pushMainStep(), tagKindStep())
-	w.runner.orrery = ""
-	w.pass()
-
-	if len(w.fakes.checks.calls) != 0 {
-		t.Errorf("check starts = %+v, want none with no orrery binary", w.fakes.checks.calls)
-	}
-	runs := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartStep)
-	if len(runs) != 1 || runs[0].Passed || runs[0].Reason != "the step did not start: "+errNoOrrery.Error() {
-		t.Errorf("step runs = %+v, want the first step failed for want of the orrery binary", runs)
 	}
 }
