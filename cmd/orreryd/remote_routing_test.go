@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -51,14 +52,22 @@ const (
 )
 
 // Agents and roles the epics' steps run under. Their files are written under the claude config directory, which each
-// agent admits.
+// agent admits. The warden and the evidence gatherer have agents of their own: each falls back to the planner's agent
+// when its role names none, and agent b answers the planner's turn on each launch of the planner's agent.
 const (
 	routingImplementer = "orrery-implementer"
 	routingReviewer    = "orrery-reviewer"
 	routingJudge       = "orrery-judge"
 	routingReleaser    = "orrery-releaser"
 	routingPlanner     = "orrery-planner"
+	routingWarden      = "orrery-warden"
+	routingGatherer    = "orrery-evidence"
 )
+
+// routingReleaseGuard bounds the wait for the release of the epic on b. A passing run releases it in seconds, so the guard
+// never elapses in one; it is under go test's -timeout, so a flow that stops fails the test with the epic's state, not
+// the timeout's panic.
+const routingReleaseGuard = 10 * time.Minute
 
 // routingStepTrigger is the keyword the fake claude answers as the implementer. It is the unused $0 of the gate's argv,
 // which the implementer's brief names as the gate it runs, and which the reviewer's prompt does not carry, so the
@@ -388,10 +397,13 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		routingHostB, listenB.Addr().String(),
 	))
 	writeRoutingFile(t, filepath.Join(env.config, "orrery", "roles.toml"), fmt.Sprintf(
-		"planner = %q\nimplementer = %q\nreviewer = %q\njudge = %q\nrelease = %q\n",
+		"planner = %q\nimplementer = %q\nreviewer = %q\njudge = %q\nrelease = %q\nwarden = %q\nevidence = %q\n",
 		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser,
+		routingWarden, routingGatherer,
 	))
-	for _, agent := range []string{routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser} {
+	for _, agent := range []string{
+		routingPlanner, routingImplementer, routingReviewer, routingJudge, routingReleaser, routingWarden, routingGatherer,
+	} {
 		writeRoutingFile(t, filepath.Join(env.claudeDir, "agents", agent+".md"),
 			"---\nname: "+agent+"\ndescription: A synthetic agent\n---\n")
 	}
@@ -667,7 +679,9 @@ func routingPlan(reqs []string, complete bool) store.EpicPlan {
 }
 
 // answerPlanner completes the running turn of the epic on host b with a plan that plans no task, as the planner's own
-// return would. The turn ends at the time it started, so the test reads no clock.
+// return would. The turn ends at the time it started, so the test reads no clock. A turn that ended between the read and
+// the completion was answered already, so its ErrTurnNotRunning is not an error: failing the launch over it would leave
+// a started session that the engine reads as never launched.
 func (f *routingFixture) answerPlanner(ctx context.Context) error {
 	epic, err := f.store.Epic(ctx, routingEpic)
 	if err != nil {
@@ -678,9 +692,76 @@ func (f *routingFixture) answerPlanner(ctx context.Context) error {
 			continue
 		}
 		plan := store.EpicPlan{Outline: "nothing more to plan", Outcome: "complete"}
-		return f.store.CompleteTurn(ctx, routingEpic, turn.Seq, plan, turn.Started)
+		err = f.store.CompleteTurn(ctx, routingEpic, turn.Seq, plan, turn.Started)
+		if errors.Is(err, store.ErrTurnNotRunning) {
+			return nil
+		}
+		return err
 	}
 	return nil
+}
+
+// awaitRelease waits until the epic on host b is released. A flow loop that ends first, and a release that has not come
+// by routingReleaseGuard, fail the test with the epic's state, so a flow that stops names what it stopped on.
+func (f *routingFixture) awaitRelease(t *testing.T) {
+	t.Helper()
+	guard := time.NewTimer(routingReleaseGuard)
+	defer guard.Stop()
+	select {
+	case <-f.ended:
+	case <-f.host.flowDone:
+		t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
+	case <-guard.C:
+		t.Fatalf("epic %s was not released within %s\n%s", routingEpic, routingReleaseGuard, f.flowState(t))
+	}
+}
+
+// flowState returns what the flow reads of the epic on host b, one fact a line: its phase, pause, park, open questions,
+// pending triggers and actions and standing wait; each turn; each node run and node check; each step a decision reads;
+// each step and evidence run under way, with each step's agent, task, end and doing; and the sessions launched on b.
+func (f *routingFixture) flowState(t *testing.T) string {
+	t.Helper()
+	ctx := context.WithoutCancel(t.Context())
+	flow, err := f.store.EpicFlow(ctx, routingEpic)
+	if err != nil {
+		return fmt.Sprintf("the flow of %s could not be read: %v", routingEpic, err)
+	}
+	var b strings.Builder
+	epic := flow.Epic
+	fmt.Fprintf(&b, "phase %s, paused %t, parked %q, open questions %d, pending triggers %d, pending actions %d, "+
+		"waiting %t", epic.Phase, epic.Paused, epic.Parked, epic.OpenQuestions, flow.Pending, flow.Actions, flow.Waiting)
+	for _, turn := range epic.Turns {
+		fmt.Fprintf(&b, "\nturn %d: %s, step %q, outcome %q", turn.Seq, turn.State, turn.Step, turn.Outcome)
+	}
+	for _, run := range flow.Runs {
+		fmt.Fprintf(&b, "\nnode %s (%s): %s %s", run.Path, run.Kind, run.State, run.Outcome)
+	}
+	for _, check := range flow.Checks {
+		fmt.Fprintf(&b, "\ncheck %s of %s: %s", check.ID, check.Path, check.State)
+	}
+	for _, step := range flow.Steps {
+		fmt.Fprintf(&b, "\nstep %s: %s", step.ID, routingStepState(step))
+	}
+	for _, id := range flow.Underway.Steps {
+		step, stepErr := f.store.Step(ctx, id)
+		if stepErr != nil {
+			fmt.Fprintf(&b, "\nunder way step %s: unread: %v", id, stepErr)
+			continue
+		}
+		fmt.Fprintf(&b, "\nunder way step %s: %s", id, routingStepState(step))
+	}
+	fmt.Fprintf(&b, "\nunder way evidence %v, unserved evidence %v", flow.Underway.Evidence, flow.Underway.Unserved)
+	for _, e := range f.log.snapshot() {
+		if e.kind == "launch" && e.host == routingHostB {
+			fmt.Fprintf(&b, "\nlaunched on b: %s as %s", e.session, e.agent)
+		}
+	}
+	return b.String()
+}
+
+// routingStepState returns a step's agent, task, end and doing.
+func routingStepState(step store.StepRow) string {
+	return fmt.Sprintf("agent %s, task %q, end %q, doing %q", step.Agent, step.Task, step.End, step.Doing)
 }
 
 // routingRows returns the host and kind of every session row of the store, by id, as the store holds them now.
@@ -825,11 +906,7 @@ func routingNewLocalLines(t *testing.T) (file []string, text []string) {
 func TestRemoteRouting(t *testing.T) {
 	f := newRoutingFixture(t)
 	t.Run("epic on b runs its work through b", func(t *testing.T) {
-		select {
-		case <-f.ended:
-		case <-f.host.flowDone:
-			t.Fatalf("the flow loop ended before epic %s was released", routingEpic)
-		}
+		f.awaitRelease(t)
 		// The work of the epic reaches b through the host that startSessions maps b's name to, which is b's agent.
 		if _, ok := f.routed[routingHostB].(*node.RemoteHost); !ok {
 			t.Errorf("startSessions maps host b to %T, want its agent's *node.RemoteHost", f.routed[routingHostB])
