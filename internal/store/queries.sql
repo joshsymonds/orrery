@@ -1151,8 +1151,8 @@ VALUES (
 
 -- name: InsertEpicReviewer :exec
 INSERT INTO epic_reviewers (epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort,
-                            limit_seconds, verify)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            limit_seconds, verify, gate_output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicReviewers :many
 SELECT * FROM epic_reviewers WHERE epic = ? ORDER BY position;
