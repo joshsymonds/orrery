@@ -57,7 +57,7 @@ func GapRerunParts(rows Rows, plan store.NodeRun, round int64) []GapRerun {
 func gapRerunPart(key string, ledger []store.LedgerFinding) (GapRerun, bool) {
 	kind, rest, _ := strings.Cut(key, ":")
 	switch kind {
-	case "review":
+	case GapRerunReview: // the key of the review gap is the part's name too
 		return GapRerun{Part: GapRerunReview}, true
 	case "reviewer":
 		return GapRerun{Part: GapRerunReviewer, Reviewer: rest}, true
