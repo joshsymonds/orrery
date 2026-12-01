@@ -391,6 +391,7 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		{"epic_questions", "choice", "TEXT", "''"},
 		{"epic_questions", "offers_other", "INTEGER", "1"},
 		{"epic_tells", "question", "INTEGER", "0"},
+		{"epic_reviewers", "gate_output", "INTEGER", "0"},
 	}
 	for _, c := range added {
 		var typ, dflt string
