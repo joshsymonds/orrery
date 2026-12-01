@@ -217,15 +217,23 @@ type EpicAlternative struct {
 	Reconsider  string
 }
 
+// The sources a release step is read from: a project file, or the contract that names the step itself.
+const (
+	ReleaseSourceProject  = "project"
+	ReleaseSourceContract = "contract"
+)
+
 // EpicReleaseStep is one thing that leaves the machine, and how to undo it. Kind names the built-in mechanics orreryd
 // carries out and checks for the step, and Params the parameters of that kind (see releasestep). A step with no kind is
-// an agent step, and sets no parameters.
+// an agent step, and sets no parameters. Source is where the step was read from (ReleaseSourceProject or
+// ReleaseSourceContract), and "" for a step stored before sources were kept.
 type EpicReleaseStep struct {
 	Step   string
 	Target string
 	Undo   string
 	Kind   string
 	Params releasestep.Params
+	Source string
 }
 
 // EpicDecision is one recorded answer on an epic. Seq counts from 1 in recording order, and ID is the caller's id
@@ -384,17 +392,8 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 	}); err != nil {
 		return fmt.Errorf("alternatives: %w", err)
 	}
-	if err := insertInOrder(row.ReleaseSteps, func(position int64, step EpicReleaseStep) error {
-		params, err := json.Marshal(step.Params)
-		if err != nil {
-			return fmt.Errorf("encode params of release step %d: %w", position, err)
-		}
-		return queries.InsertEpicReleaseStep(ctx, sqlcgen.InsertEpicReleaseStepParams{
-			Epic: row.ID, Position: position, Step: step.Step, Target: step.Target, Undo: step.Undo, Kind: step.Kind,
-			Params: string(params),
-		})
-	}); err != nil {
-		return fmt.Errorf("release steps: %w", err)
+	if err := insertReleaseSteps(ctx, queries, row.ID, row.ReleaseSteps); err != nil {
+		return err
 	}
 	if err := insertInOrder(row.Decisions, func(position int64, d EpicDecision) error {
 		return queries.InsertEpicDecision(ctx, sqlcgen.InsertEpicDecisionParams{
@@ -484,7 +483,7 @@ func insertReviewer(
 	if err = queries.InsertEpicReviewer(ctx, sqlcgen.InsertEpicReviewerParams{
 		Epic: epic, Position: position, Name: rev.Name, Enabled: boolInt(rev.Enabled), Stage: stage, Must: must,
 		MustNot: mustNot, Prompt: rev.Prompt, Agent: rev.Agent, Model: rev.Model, Tools: tools, Effort: rev.Effort,
-		LimitSeconds: rev.Limit, Verify: boolInt(rev.Verify),
+		LimitSeconds: rev.Limit, Verify: boolInt(rev.Verify), GateOutput: boolInt(rev.GateOutput),
 	}); err != nil {
 		return fmt.Errorf("insert reviewer %s: %w", rev.Name, err)
 	}
@@ -1511,7 +1510,7 @@ func reviewerOf(stored sqlcgen.EpicReviewer) (reviewers.Reviewer, error) {
 	return reviewers.Reviewer{
 		Name: stored.Name, Enabled: stored.Enabled != 0, Stage: stage, Must: must, MustNot: mustNot,
 		Prompt: stored.Prompt, Agent: stored.Agent, Model: stored.Model, Tools: tools, Effort: stored.Effort,
-		Limit: stored.LimitSeconds, Verify: stored.Verify != 0,
+		Limit: stored.LimitSeconds, Verify: stored.Verify != 0, GateOutput: stored.GateOutput != 0,
 	}, nil
 }
 

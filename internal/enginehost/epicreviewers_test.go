@@ -42,7 +42,7 @@ func epicReviewerTestNamed(t *testing.T, rs []reviewers.Reviewer, name string) r
 }
 
 // TestEpicReviewersDefaultsAlone asserts a repository with no project file and a contract with no reviewers runs
-// orrery's six defaults, with the contract's exclusion generated into conformance.
+// orrery's five defaults, with the contract's exclusion generated into conformance.
 func TestEpicReviewersDefaultsAlone(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)
@@ -51,7 +51,7 @@ func TestEpicReviewersDefaultsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("epicReviewers refused the defaults: %v", err)
 	}
-	want := []string{"floor", "conformance", "integration", "security", "test_parsimony", "release"}
+	want := []string{"floor", "conformance", "integration", "security", "release"}
 	if got := epicReviewerTestNames(rs); !slices.Equal(got, want) {
 		t.Fatalf("reviewers = %v, want %v", got, want)
 	}

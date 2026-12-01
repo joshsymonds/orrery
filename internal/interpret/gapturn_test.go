@@ -10,9 +10,11 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// testParsimony is the name of the reviewer these tests give a gap verdict.
+const testParsimony = "test_parsimony"
 
 // gapTurnFailure is the reason each costly end of the test reviewer's tries gives, so its gap verdict reads
 // "reviewer 1 ended as an earlier try did, with no change: failed: lint gate crashed (step <id>, then step <id>)".
@@ -105,7 +107,7 @@ func gapTurnRerunPlan() store.EpicPlan {
 	return store.EpicPlan{
 		Decisions: []string{}, Outline: "the gap's cause is fixed", Outcome: "complete",
 		Actions: []store.EpicActionInput{{
-			Kind: store.ActionRerunReview, Reviewer: reviewers.TestParsimony, Reason: "the gap's cause is fixed",
+			Kind: store.ActionRerunReview, Reviewer: testParsimony, Reason: "the gap's cause is fixed",
 		}},
 	}
 }
@@ -154,7 +156,7 @@ func TestGapTriggerHoldsReasonAndLedgerGapTurn(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
-	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: testParsimony})
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
 
 	pending := gapTurnPending(t, s)
@@ -168,7 +170,7 @@ func TestGapTriggerHoldsReasonAndLedgerGapTurn(t *testing.T) {
 	if len(review.Verdicts) != 1 || review.Verdicts[0].Verdict != "gap" {
 		t.Fatalf("verdicts = %+v, want the one gap verdict of test_parsimony", review.Verdicts)
 	}
-	prefix := "gap reviewer:" + reviewers.TestParsimony + ": reviewer " + reviewers.TestParsimony + ": " +
+	prefix := "gap reviewer:" + testParsimony + ": reviewer " + testParsimony + ": " +
 		review.Verdicts[0].Reason
 	if !strings.HasPrefix(pending[0].Cause, prefix) {
 		t.Errorf("gap trigger cause = %q, want it to start %q", pending[0].Cause, prefix)
@@ -188,9 +190,9 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
 	steps := &reviewLoopSteps{store: s}
-	runner := gapTurnRunner(t, s, steps, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, steps, kinds.Reviewer{Name: testParsimony})
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 
 	turn, _ := gapTurnClaim(t, s, gapTurnRerunPlan())
 	gapTurnCarryOut(t, s)
@@ -208,7 +210,7 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	}
 	stepID := workID(t, s, path, "reviewer 1")
 	if !slices.ContainsFunc(steps.calls, func(call enginehost.StepStart) bool {
-		return call.ID == stepID && call.Task == path && call.Agent == "reviewer-"+reviewers.TestParsimony
+		return call.ID == stepID && call.Task == path && call.Agent == "reviewer-"+testParsimony
 	}) {
 		t.Fatalf("steps started = %+v, want the reviewer step of test_parsimony under %s", steps.calls, path)
 	}
@@ -222,7 +224,7 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EpicReview: %v", err)
 	}
-	holds := []store.ReviewVerdict{{Position: 1, Reviewer: reviewers.TestParsimony, Step: stepID, Verdict: "holds"}}
+	holds := []store.ReviewVerdict{{Position: 1, Reviewer: testParsimony, Step: stepID, Verdict: "holds"}}
 	if !reflect.DeepEqual(review.Verdicts, holds) {
 		t.Errorf("verdicts = %+v, want %+v", review.Verdicts, holds)
 	}
@@ -240,9 +242,9 @@ func TestConcludeWaitsOnPendingActionGapTurn(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
-	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: testParsimony})
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 	gapTurnClaim(t, s, gapTurnRerunPlan())
 
 	runner.Pass(ctx)
@@ -285,8 +287,9 @@ func TestTaskAndClosureGapsGetTurnsGapTurn(t *testing.T) {
 			_, causes := gapTurnClaim(t, s, store.EpicPlan{
 				Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("gapped", "internal/interpret/runner.go")},
 				Outline: "one task", Outcome: "complete",
+				Actions: []store.EpicActionInput{{Kind: store.ActionFailTask, Task: 1, Reason: gapTurnFailure}},
 			})
-			gapTurnClimbToGap(t, s)
+			gapTurnFailTask(t, s)
 			return causes
 		}
 		reviewLoopDrive(t, s, runner, reviewLoopHoldsScript(), turn)
@@ -307,16 +310,19 @@ func TestTaskAndClosureGapsGetTurnsGapTurn(t *testing.T) {
 	})
 }
 
-// gapTurnClimbToGap climbs the test epic's one task to the gap, as its ladder does when it ends as a gap, on the failure
-// gapTurnFailure.
-func gapTurnClimbToGap(t *testing.T, s *store.Store) {
+// gapTurnFailTask ends the test epic's one task as a gap, as the planner's fail_task does: it carries out the pending
+// actions the turn left, which hold that fail_task on gapTurnFailure.
+func gapTurnFailTask(t *testing.T, s *store.Store) {
 	t.Helper()
-	task := epicOf(t, s).Tasks[0]
-	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: gapTurnFailure, To: store.GapRung}
-	to := store.ClimbedBuild(task.Build, store.GapRung, gapTurnFailure)
-	err := s.ClimbTask(context.Background(), runEpic, task.Seq, task.Build, to, move, nil, nil, runClock())
+	ctx := context.Background()
+	actions, err := s.PendingActions(ctx)
 	if err != nil {
-		t.Fatalf("ClimbTask of T%d: %v", task.Seq, err)
+		t.Fatalf("PendingActions: %v", err)
+	}
+	for _, action := range actions {
+		if _, err := s.CarryOutAction(ctx, action, runClock()); err != nil {
+			t.Fatalf("CarryOutAction %s: %v", action.Kind, err)
+		}
 	}
 	if status := epicOf(t, s).Tasks[0].Status; status != store.TaskGap {
 		t.Fatalf("task status = %q, want %q", status, store.TaskGap)

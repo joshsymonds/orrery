@@ -24,8 +24,9 @@ func TestOrchestratorActionCheckRefusesAnActionWithoutItsNode(t *testing.T) {
 	checkLines(t, checkPlan(ret, nil), `actions[0] "retry_node" node: empty`)
 }
 
-// TestOrchestratorActionIsCarriedOutByTheNextPass checks that a turn's return stores its action, and that the next pass
-// carries the action out: the open task fails, and the action is recorded as a decision that holds the planner's reason.
+// TestOrchestratorActionIsCarriedOutByTheNextPass checks that a turn's return stores its action, and that the next
+// pass carries the action out: the open task ends as a gap, and the action is recorded as a decision that holds the
+// planner's reason.
 func TestOrchestratorActionIsCarriedOutByTheNextPass(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -55,12 +56,12 @@ func TestOrchestratorActionIsCarriedOutByTheNextPass(t *testing.T) {
 
 	epic := epicOf(t, s)
 	task := epic.Tasks[0]
-	if task.Status != "open" || task.Build.Attempt != store.RungOf(before)+1 {
-		t.Errorf("task 1 after the pass = status %q attempt %d, want open at attempt %d",
-			task.Status, task.Build.Attempt, store.RungOf(before)+1)
+	if task.Status != store.TaskGap || task.Build.Attempt != store.RungOf(before) {
+		t.Errorf("task 1 after the pass = status %q attempt %d, want gap at attempt %d",
+			task.Status, task.Build.Attempt, store.RungOf(before))
 	}
-	if n := len(task.Rungs); n == 0 || task.Rungs[n-1].MovedBy != store.MovedByFailTask {
-		t.Errorf("rungs of task 1 after the pass = %+v, want a rung moved by fail_task", task.Rungs)
+	if n := len(task.Rungs); n == 0 || task.Rungs[n-1].Outcome != store.RungGapped {
+		t.Errorf("rungs of task 1 after the pass = %+v, want the try it was on ended as a gap", task.Rungs)
 	}
 	want := []store.EpicDecision{{
 		Seq: 1, ID: "action-1-1", Text: "planner fail task 1: the build cannot reach the store", Time: claimedAt(),

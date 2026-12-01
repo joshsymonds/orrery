@@ -278,8 +278,8 @@ function researchPills(stage: DesignStage, created: bigint, now: number): HeldPi
 }
 
 // stagePills are the pills of a design that has no contracts yet, read from its record: what it is doing, then what it
-// asks. What it is doing is its closure pass once it has one, else a closure the conversation skipped, else its discovery
-// pass, else the drafting once an approach is chosen, else the approaches it compared, else its research. What it asks is
+// asks. What it is doing is its closure pass once it has one, else its discovery pass, else the drafting once an approach
+// is chosen, else the approaches it compared, else its research. What it asks is
 // its one open question by id, or how many are open.
 function stagePills(design: Design, get: DesignsGetResponse, now: number): HeldPill[] {
   const stage = get.stage;
@@ -291,8 +291,6 @@ function stagePills(design: Design, get: DesignsGetResponse, now: number): HeldP
   let doing: HeldPill[];
   if (closure.kind !== "none") {
     doing = passPills("closure", closure, stage, now);
-  } else if (stage.closureSkipped) {
-    doing = [{ text: "closure: skipped", tone: "quiet" }];
   } else if (discovery.kind !== "none") {
     doing = passPills("discovery", discovery, stage, now);
   } else if (get.choice !== undefined) {

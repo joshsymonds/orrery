@@ -215,7 +215,7 @@ func TestDesignItemNamesQuestions(t *testing.T) {
 }
 
 // designClosedID is the design whose stage holds a counted closure step, where designAnswerDesign holds a research step,
-// a counted discovery step and a recorded closure skip.
+// a counted discovery step and a closure skipped line in its log.
 const designClosedID = "design-closed"
 
 // The ids of the steps the stage tests seed, and the returns they keep.
@@ -284,7 +284,7 @@ func seedDesignStep(t *testing.T, st *store.Store, step store.DesignStep, result
 }
 
 // seedStageDesign gives designAnswerDesign a second question answered through serve's stages, a research step, a
-// counted discovery step whose first finding the owner adopts through serve, and a closure skip.
+// counted discovery step whose first finding the owner adopts through serve, and a closure skipped line in its log.
 func seedStageDesign(t *testing.T, st *store.Store, stages enginev1connect.StageClient) {
 	t.Helper()
 	seedDesignQuestion(t, st)
@@ -303,11 +303,11 @@ func seedStageDesign(t *testing.T, st *store.Store, stages enginev1connect.Stage
 	})); err != nil {
 		t.Fatalf("Dispose: %v", err)
 	}
-	if err := st.RecordClosureSkip(t.Context(), store.ClosureSkip{
-		Design: designAnswerDesign, Reason: "The design is settled.",
-		Maker: store.StageMaker{Kind: store.StageMakerOwnerServe}, At: time.Unix(designAnswerTime, 0),
+	if err := st.AppendDesignLog(t.Context(), store.DesignLogLine{
+		Design: designAnswerDesign, At: designAnswerTime, Maker: store.LogMakerOwner, What: "closure skipped",
+		IDs: []string{}, Words: "The design is settled.",
 	}); err != nil {
-		t.Fatalf("RecordClosureSkip: %v", err)
+		t.Fatalf("AppendDesignLog closure skipped: %v", err)
 	}
 }
 
@@ -339,7 +339,7 @@ func engineStage(t *testing.T, stages enginev1connect.StageClient, id string) *e
 // wantStageMessage converts stage, the stage of GetStage's reply, to the DesignStage Get answers, field for field.
 func wantStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 	want := &orreryv1.DesignStage{
-		Frozen: stage.GetFrozen(), ClosureSkipped: stage.GetClosureSkipped(),
+		Frozen:           stage.GetFrozen(),
 		DiscoveryCounted: stage.GetDiscoveryCounted(), ClosureCounted: stage.GetClosureCounted(),
 	}
 	for _, step := range stage.GetSteps() {
@@ -502,7 +502,7 @@ func TestDesignsGetStageMatchesEngineGetStage(t *testing.T) {
 	answer := engineStage(t, stages, designAnswerDesign)
 	closed := engineStage(t, stages, designClosedID)
 	if len(answer.GetSteps()) != 2 || len(answer.GetQuestions()) != 2 || len(answer.GetLedger()) != 2 ||
-		!answer.GetClosureSkipped() || !answer.GetDiscoveryCounted() || !closed.GetClosureCounted() ||
+		!answer.GetDiscoveryCounted() || !closed.GetClosureCounted() ||
 		!closed.GetFrozen() {
 		t.Fatalf("engine stages = %v and %v, want the seeded steps, questions, ledger and flags", answer, closed)
 	}

@@ -32,10 +32,10 @@ type implementerReturn struct {
 // Decide returns the next action for an open task from its view. A stopped or parked build waits until the owner
 // releases it, a waiting build until the tasks it waits for are integrated (decideWait), and an asked build until its
 // question is answered (decideAsked). A parked build's release clears its no verdicts and the orchestrator decisions
-// carried out, since the planner's retry is new input for its unit. A task on ApproachRung waits for its change of approach before its first unit
-// (approachAwaited), and a task whose change of approach is checking moves to red before its implementer (approachDue).
-// A unit an infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build
-// is decided by its stage (decideStage).
+// carried out, since the planner's retry is new input for its unit. A task whose try waits for its change of approach
+// before its first unit (approachAwaited), and a task whose change of approach is checking moves
+// to red before its implementer (approachDue). A unit an infrastructure failure reran waits out its rerun's wait before
+// it begins (faultWaiting). Every other build is decided by its stage (decideStage).
 func Decide(view View) Action {
 	build := view.Task.Build
 	switch build.Held {
@@ -132,8 +132,8 @@ func releaseHold(build store.TaskBuild) Action {
 }
 
 // decideFresh returns the action for a task with no stage: it starts at red, once the epic is running and the branch
-// exists. A closure-kind task runs no red and no green, so it starts at implement, as attempt 1, or on the rung a
-// fail_task climbed it to before it started. Its base is the epic's
+// exists. A closure-kind task runs no red and no green, so it starts at implement, as attempt 1, or on the try a
+// fail_task ended it on before it started. Its base is the epic's
 // candidate when the epic has one (a red batch's fixes start from it), and otherwise the branch tip.
 func decideFresh(view View) Action {
 	if view.Paused || view.Parked || view.Branch == "" {
@@ -239,8 +239,8 @@ func settleVersion(view View, version store.TaskVersion, redRun string) Action {
 // counted: it is compared with each earlier no verdict of the implementer since the build moved onto it or onto new
 // input for it (noVerdictRerun), by a key of engine facts alone, the attempt and spec version, the step's end and status
 // and the HEAD of its worktree (implementerNoVerdictKey). A no verdict whose key is none of theirs reruns the unit, since
-// something changed: a new commit, another end or status, another rung or another spec. One whose key is one of theirs,
-// the same end and status at the same commit, spends the attempt, with that fact in its failure.
+// something changed: a new commit, another end or status, another try or another spec. One whose key is one of theirs,
+// the same end and status at the same commit, ends the try, with that fact in its failure.
 func silentSpend(view View, reason string) Action {
 	action, earlier, again := noVerdictRerun(view, view.Step.ID, implementerNoVerdictKey(view))
 	if again {
@@ -266,7 +266,7 @@ func implementerNoVerdictKey(view View) string {
 // decideImplement returns the action for the implement unit. Without a step, the refs are snapshotted and then the
 // implementer starts. An ended step first checks the ref moves it made, and then its end: a finished return guards its
 // commit before the build moves to green there, or to review for a closure-kind task, which runs no green. A step the
-// engine ended failed for a fault it names reruns free (stepFault). Any other end spends the attempt, pauses or reruns
+// engine ended failed for a fault it names reruns free (stepFault). Any other end ends the try, pauses or reruns
 // the unit. A returned end that ruleGrant cannot grant, and a checks_failed end whose only failed check is owned, are
 // requests: the orchestrator decides them (request).
 func decideImplement(view View) Action {

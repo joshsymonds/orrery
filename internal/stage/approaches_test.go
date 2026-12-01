@@ -232,7 +232,7 @@ func TestRecordsApproachesGetStageReadsApproachesRecommendationAndChoice(t *test
 
 // TestRecordsApproachesRefusesChoiceWithoutEvidence checks that a choice is refused as an invalid argument when the
 // maker lacks the evidence its kind takes: an owner_conversation choice without its quote, and a conversation choice
-// without its delegation. A refused choice stores nothing and logs nothing.
+// without its reason. A refused choice stores nothing and logs nothing.
 func TestRecordsApproachesRefusesChoiceWithoutEvidence(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -241,8 +241,8 @@ func TestRecordsApproachesRefusesChoiceWithoutEvidence(t *testing.T) {
 	}{
 		{name: "owner_conversation without its quote", req: ownerConversationChoice(1, approachKeep, "")},
 		{
-			name: "conversation without its delegation",
-			req:  conversationChoice(1, approachKeep, "The owner delegated the pick.", ""),
+			name: "conversation without its reason",
+			req:  conversationChoice(1, approachKeep, "", "The owner delegated the pick."),
 		},
 	}
 	for _, tc := range cases {

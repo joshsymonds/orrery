@@ -244,43 +244,23 @@ func TestStageQuestionsAnswerAsConversationStoresReasonAndDelegation(t *testing.
 	}
 }
 
-func TestStageQuestionsAnswerAsConversationRefusedWithoutReasonOrDelegation(t *testing.T) {
+func TestStageQuestionsAnswerAsConversationRefusedWithoutReason(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name  string
-		maker *v1.StageMaker
-		field string
-	}{
-		{
-			name:  "no reason",
-			maker: &v1.StageMaker{Kind: store.StageMakerConversation, Delegation: "Decide it."},
-			field: "reason",
-		},
-		{
-			name:  "no delegation",
-			maker: &v1.StageMaker{Kind: store.StageMakerConversation, Reason: "The owner left it."},
-			field: "delegation",
-		},
+	fx := newStageResearchFixture(t)
+	seedQuestionSession(t, fx)
+	askQuestion(t, fx)
+	_, err := answer(t, fx, questionSession, &v1.StageAnswerRequest{
+		Question: 1, Answer: questionRecommendation,
+		Maker: &v1.StageMaker{Kind: store.StageMakerConversation, Delegation: "Decide it."},
+	})
+	if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
+		t.Fatalf("Answer code = %v, want %v (err %v)", code, connect.CodeInvalidArgument, err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newStageResearchFixture(t)
-			seedQuestionSession(t, fx)
-			askQuestion(t, fx)
-			_, err := answer(t, fx, questionSession, &v1.StageAnswerRequest{
-				Question: 1, Answer: questionRecommendation, Maker: tc.maker,
-			})
-			if code := connect.CodeOf(err); code != connect.CodeInvalidArgument {
-				t.Fatalf("Answer code = %v, want %v (err %v)", code, connect.CodeInvalidArgument, err)
-			}
-			if !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("Answer error = %v, want it to name %s", err, tc.field)
-			}
-			if stored := storedQuestions(t, fx); len(stored) != 1 || !stored[0].Answered.IsZero() {
-				t.Fatalf("stored questions = %+v, want the question still open", stored)
-			}
-		})
+	if !strings.Contains(err.Error(), "reason") {
+		t.Fatalf("Answer error = %v, want it to name the reason", err)
+	}
+	if stored := storedQuestions(t, fx); len(stored) != 1 || !stored[0].Answered.IsZero() {
+		t.Fatalf("stored questions = %+v, want the question still open", stored)
 	}
 }
 

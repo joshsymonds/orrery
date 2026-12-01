@@ -8,7 +8,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -34,6 +33,33 @@ func (r *Runner) prepareReview(ctx context.Context, epic store.EpicRow, act Acti
 		return fmt.Errorf("freeze review of epic %s: %w", epic.ID, err)
 	}
 	return nil
+}
+
+// prepareGapReview freezes the review of epic at its stored base for the gap round's review run at act's path, through
+// the store's FreezeGapReview, which sets the run's revision and leaves the epic's phase as it is.
+func (r *Runner) prepareGapReview(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	base, err := storedBaseOf(epic)
+	if err != nil {
+		return err
+	}
+	if err = r.store.FreezeGapReview(ctx, epic.ID, act.Path, act.Run.Attempt, base, at); err != nil {
+		return fmt.Errorf("freeze gap review of epic %s: %w", epic.ID, err)
+	}
+	return nil
+}
+
+// gapReviewWork carries out the work of a gap round's review run at act's path: its prepare freezes the review at the
+// stored base (prepareGapReview), and its start starts the units its review asks for, as a review run's start does.
+func (r *Runner) gapReviewWork(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	switch act.Work {
+	case kinds.ActPrepare:
+		return r.prepareGapReview(ctx, epic, act, at)
+	case kinds.ActStart:
+		act.NodeKind = reviewNodeKind
+		return r.start(ctx, epic, act)
+	default:
+		return fmt.Errorf("work %s is not one a gap round's review carries out", act.Work)
+	}
 }
 
 // prepareClosure records the stored base of epic as the revision of the closure run, or of the rerun run, at act's path.
@@ -93,15 +119,15 @@ func (r *Runner) reviewUnitStart(
 ) (enginehost.StepStart, error) {
 	switch {
 	case strings.HasPrefix(unit.Part, reviewerPart):
-		var doneGates, baseCost []store.NodeCheck
-		if unit.Reviewer == reviewers.TestParsimony {
+		var doneGates, baseRun []store.NodeCheck
+		if setsGateOutput(epic, unit.Reviewer) {
 			var err error
-			if doneGates, baseCost, err = r.doneGateChecks(ctx, epic.ID, act.Run.Revision); err != nil {
+			if doneGates, baseRun, err = r.doneGateChecks(ctx, epic.ID, act.Run.Revision); err != nil {
 				return enginehost.StepStart{}, err
 			}
 		}
 		start, err := r.reviewers.Start(
-			ctx, epic, unit.Reviewer, epic.Base, act.Run.Revision, doneGates, baseCost)
+			ctx, epic, unit.Reviewer, epic.Base, act.Run.Revision, doneGates, baseRun)
 		if err != nil {
 			return enginehost.StepStart{}, fmt.Errorf("reviewer %s: %w", unit.Reviewer, err)
 		}
@@ -131,14 +157,20 @@ func (r *Runner) reviewUnitStart(
 	}
 }
 
+// setsGateOutput reports whether the reviewer named name among epic's reviewers sets gate_output. A name epic does not
+// have sets nothing, so a unit of it reads no checks; Start refuses such a reviewer.
+func setsGateOutput(epic store.EpicRow, name string) bool {
+	rev, ok := namedReviewer(epic.Reviewers, name)
+	return ok && rev.GateOutput
+}
+
 // doneGateChecks returns the checks of the Done gates that ran at revision of epic: the checks that the newest started
 // run at that revision with any ran there and that ended with a result, in the order they were created. That run is the
 // integrate run that made revision the epic's stored base. A check lost at a restart, and one that exited
 // store.EnvironmentExit, whose gate said its environment failed it, measured nothing, so they are left out. A Done gate
-// that run's verification choice skipped has no check, so it is not among them: the Test cost reads what ran, never a
-// skipped gate as one that passed. It returns none when no run ran a check at revision. It also returns the base
-// measurement of test cost: the cost checks of the same read (store.CostChecks), so both describe the same state of the
-// epic's checks.
+// that run's verification choice skipped has no check, so it is not among them: the gate output reads what ran, never a
+// skipped gate as one that passed. It returns none when no run ran a check at revision. It also returns the base run:
+// the cost checks of the same read (store.CostChecks), so both describe the same state of the epic's checks.
 func (r *Runner) doneGateChecks(
 	ctx context.Context, epic, revision string,
 ) ([]store.NodeCheck, []store.NodeCheck, error) {

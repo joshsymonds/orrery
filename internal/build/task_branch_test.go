@@ -129,6 +129,8 @@ func TestTaskBranchCarryCutsNextBranchAtNewBase(t *testing.T) {
 	onto := commitOff(t, f.repo, f.base, "theirs.go", "package theirs\n")
 	ladderCarryCandidate(f, onto)
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"})
+	ladderNextTry(f, writerImplementer)
+	ladderNextTry(f, writerImplementer)
 	if task := f.task(); task.Build.Attempt != 2 || task.Build.Base != onto {
 		t.Fatalf("build attempt %d base %s, want rung 2 on %s", task.Build.Attempt, task.Build.Base, onto)
 	}
@@ -179,6 +181,7 @@ func TestTaskBranchNeverRebasedOrReset(t *testing.T) {
 	c3 := buildHead(t, reopened)
 	ladderCarryCandidate(f, commitOff(t, f.repo, f.base, "other.go", "package other\n"))
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"})
+	ladderNextTry(f, writerImplementer)
 	const fourth = "refs/heads/orrery/epic/T1.4"
 	if got := buildRun(t, reopened, "rev-parse", "--symbolic-full-name", "HEAD"); got != fourth {
 		t.Fatalf("reopened worktree HEAD is attached to %s after the carry, want %s", got, fourth)
@@ -218,8 +221,8 @@ func TestTaskBranchNeverRebasedOrReset(t *testing.T) {
 		if !strings.Contains(task.Build.Failure, reason) {
 			t.Errorf("build failure %q, want it to start with %q", task.Build.Failure, reason)
 		}
-		if task.Build.Attempt != 2 {
-			t.Errorf("build attempt %d, want the climb to rung 2", task.Build.Attempt)
+		if task.Build.Attempt != 1 || task.Build.Stage != StageOrchestrate {
+			t.Errorf("build attempt %d stage %q, want try 1 ended at orchestrate", task.Build.Attempt, task.Build.Stage)
 		}
 	})
 }

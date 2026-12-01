@@ -107,7 +107,7 @@ func TestSilentImplementerPassReruns(t *testing.T) {
 	f.setStep(passStep(StageImplement, 1, 3), endDone, "still not json")
 	before := ladderClimbBefore(f, 1)
 	f.pass()
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
+	ladderClimbEndedAt(f, store.RungOf(before))
 	want := "T1 implement gave no verdict, ending as " + passStep(StageImplement, 1, 2) +
 		" did, with the same status and no change to its worktree's tree since, at tree " + tree + ": done: "
 	if failure := f.task().Build.Failure; !strings.HasPrefix(failure, want) {

@@ -263,6 +263,8 @@ func TestTaskLadderFailurePathsOnlyConfirmedFindings(t *testing.T) {
 			t.Fatalf("move = %+v, want moved by %q at gate lint for F2 claim two", move, store.MovedByFinding)
 		}
 		ladderClimbExecute(f, action)
+		ladderClimbEndedAt(f, 1)
+		ladderNextTry(f, writerImplementer)
 		ladderClimbCheck(f, 1, store.MovedByFinding)
 	})
 }

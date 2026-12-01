@@ -3,7 +3,7 @@
 // step, holder, help and tmux-conf itself, and the tmux commands open, debug, shell and tree, which act on the tmux
 // server the global flags name. hook runs internal/hook, and events, notices, session, list, seen and send run their
 // handlers in internal/cli. routes imports a routes file through orreryd. release-step is orreryd's, not the owner's:
-// it runs internal/releasestep, which carries out a built-in release step under a holder.
+// it runs internal/releasestep, which carries out a release step of a kind under a holder.
 package main
 
 import (
@@ -149,7 +149,8 @@ subcommands:
   contract get ID                               print a stored contract with its versions and state changes
   contract propose ID FILE WORDS                store the contract in FILE as version 1, proposed, with WORDS
   contract revise ID FILE WORDS                 append the contract in FILE as a new version, with WORDS
-  contract accept ID [WORDS]                    accept a proposed contract, with WORDS
+  contract accept ID [WORDS [ACCEPTING...]]     accept a proposed contract, with WORDS; each ACCEPTING is an id the
+                                                owner accepts open: a ledger item, Q<n>, or discovery
   contract set-aside ID WORDS                   set a contract aside, with WORDS
   contract reopen ID [WORDS]                    reopen a set-aside contract, with WORDS
   routes import FILE                            store the routes file FILE as the route registry, replacing
@@ -194,9 +195,9 @@ subcommands:
                                                 serve node.v1 on the tailnet ADDR to the controller NAME, for the
                                                 calls that carry the fleet secret in PATH, until SIGINT or SIGTERM
   release-step KIND -candidate SHA [FLAGS] [-- RUN...]
-                                                orreryd's: carry out the built-in release step KIND (push-main,
-                                                tag, pin-flake or update) at SHA in this worktree; exits 0 only
-                                                when its postcondition holds, with the facts that show it on stdout
+                                                orreryd's: carry out the release step KIND (push-main, tag or
+                                                command) at SHA in this worktree; exits 0 only when its
+                                                postcondition holds, with the facts that show it on stdout
 `
 
 // usageError is a command line refused before any work. It exits 2 and prints the usage text.

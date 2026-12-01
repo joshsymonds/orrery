@@ -83,22 +83,22 @@ func runnerEnds(act kinds.Action) runnerKindFunc {
 	return func(kinds.Node, kinds.Rows) kinds.Action { return act }
 }
 
-// runnerHold is one HoldReviewStep call a runner made: the step and the reason.
+// runnerHold is one TellReviewStop call a runner made: the step and the reason.
 type runnerHold struct {
 	step, reason string
 }
 
-// runnerHoldCounter is the store a test wraps to record the review steps the runner holds.
+// runnerHoldCounter is the store a test wraps to record the review steps the runner stops.
 type runnerHoldCounter struct {
 	Store
 	holds []runnerHold
 }
 
-// HoldReviewStep records the hold, then writes it.
-func (c *runnerHoldCounter) HoldReviewStep(ctx context.Context, epic, step, reason string, at time.Time) error {
+// TellReviewStop records the stop, then writes it.
+func (c *runnerHoldCounter) TellReviewStop(ctx context.Context, epic, step, reason string, at time.Time) error {
 	c.holds = append(c.holds, runnerHold{step: step, reason: reason})
-	if err := c.Store.HoldReviewStep(ctx, epic, step, reason, at); err != nil {
-		return fmt.Errorf("hold review step: %w", err)
+	if err := c.Store.TellReviewStop(ctx, epic, step, reason, at); err != nil {
+		return fmt.Errorf("tell review stop: %w", err)
 	}
 	return nil
 }
@@ -409,9 +409,9 @@ func TestRunnerConcludeKilledAfterItsEndingThenReleasedEndsEpicOnce(t *testing.T
 	}
 }
 
-// TestRunnerHoldPausesEpicOnce: a review that holds a stopped step pauses its epic once, with the step recorded as held.
-// The kind sees the hold in the rows of the next pass and holds nothing again.
-func TestRunnerHoldPausesEpicOnce(t *testing.T) {
+// TestRunnerStopHoldsStepOnce: a review that carries a stopped step's stop holds that step once, with the step recorded
+// as held. The kind sees the hold in the rows of the next pass and stops nothing again.
+func TestRunnerStopHoldsStepOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
@@ -422,7 +422,7 @@ func TestRunnerHoldPausesEpicOnce(t *testing.T) {
 		if rows.Review.Frozen == "" || slices.Contains(rows.Review.Holds, runnerHeldStep) {
 			return kinds.Action{Kind: kinds.ActNone}
 		}
-		return kinds.Action{Kind: kinds.ActHold, IDs: []string{runnerHeldStep}, Output: runnerHoldReason}
+		return kinds.Action{Kind: kinds.ActStopTry, IDs: []string{runnerHeldStep}, Output: runnerHoldReason}
 	})
 	flow := runnerFlow(reviewNodeKind)
 	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, flow)
@@ -439,8 +439,5 @@ func TestRunnerHoldPausesEpicOnce(t *testing.T) {
 	}
 	if !slices.Equal(review.Holds, []string{runnerHeldStep}) {
 		t.Errorf("review holds = %v, want [%s]", review.Holds, runnerHeldStep)
-	}
-	if !epicOf(t, s).Paused {
-		t.Error("epic is not paused, want paused by the held step")
 	}
 }

@@ -160,12 +160,16 @@ func TestReviewHolds(t *testing.T) {
 	security := []Reviewer{{Name: "security", Verify: true}}
 	both := []Reviewer{{Name: "security"}, {Name: "perf"}}
 	stopped := store.StepRow{ID: workID("reviewer 1"), End: "stopped", Reason: "owner stopped it"}
+	stop := Action{
+		Kind: ActStopTry, IDs: []string{workID("reviewer 1")},
+		Output: stopOutput("reviewer 1", workID("reviewer 1")),
+	}
 	checkDecisions(t, Review{}, []decideCase{
 		{
-			"stopped reviewer step holds the epic once",
+			"stopped reviewer step stops its try once",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{stopped}},
-			Action{Kind: ActHold, IDs: []string{workID("reviewer 1")}, Output: "reviewer 1 stopped: owner stopped it"},
+			stop,
 		},
 		{
 			"a stop already held starts the next try",
@@ -180,25 +184,28 @@ func TestReviewHolds(t *testing.T) {
 			},
 		},
 		{
-			"a hold comes before the starts",
+			"a stop comes before the starts",
 			node,
 			Rows{Reviewers: both, Steps: []store.StepRow{stopped}},
-			Action{Kind: ActHold, IDs: []string{workID("reviewer 1")}, Output: "reviewer 1 stopped: owner stopped it"},
+			stop,
 		},
 		{
-			"a hold is kept on a paused epic",
+			"a stop is kept on a paused epic",
 			node,
 			Rows{Epic: store.EpicRow{Paused: true}, Reviewers: security, Steps: []store.StepRow{stopped}},
-			Action{Kind: ActHold, IDs: []string{workID("reviewer 1")}, Output: "reviewer 1 stopped: owner stopped it"},
+			stop,
 		},
 		{
-			"stopped verifier holds the epic with its part",
+			"stopped verifier stops its try with its part",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "gate_failed", Result: reviewOneFindingReturn},
 				{ID: workID("verify 1 1"), End: "stopped", Reason: "owner stopped it"},
 			}},
-			Action{Kind: ActHold, IDs: []string{workID("verify 1 1")}, Output: "verify 1 1 stopped: owner stopped it"},
+			Action{
+				Kind: ActStopTry, IDs: []string{workID("verify 1 1")},
+				Output: stopOutput("verify 1 1", workID("verify 1 1")),
+			},
 		},
 	})
 }

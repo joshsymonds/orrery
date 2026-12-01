@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# go test -exec program: runs a test binary with -test.timeout set to the seconds left until $ORRERY_TEST_DEADLINE
-# (Unix seconds), at least 1. A binary still running at the deadline panics with "test timed out", listing the tests
-# it was running, which go test prints under the package's FAIL line; killed by an outer timeout it would end without
-# a word. The flag goes last, so it wins over the -test.timeout go test passes. Without a deadline the binary runs
-# with the arguments as given.
+# go test -exec program: runs a test binary with the arguments go test gives it. No test run has a wall-clock deadline;
+# the hang guard is go test's own -timeout, which the recipes set.
 #
 # With $ORRERY_TEST_CPU_FILE set, it also appends one line to that file once the binary ends: the package, as the
 # binary's directory relative to the top of this checkout (go test runs each binary in its package's directory), and
@@ -11,16 +8,10 @@
 # scripts/test-budget.sh compares those lines with the baseline. The time is this shell's children's time, so nothing
 # before the binary starts a process.
 #
-# Usage: go test -exec "$PWD/scripts/test-deadline.sh" ...   (with ORRERY_TEST_DEADLINE and ORRERY_TEST_CPU_FILE set,
-#        or either alone)
+# Usage: go test -exec "$PWD/scripts/test-deadline.sh" ...   (with or without ORRERY_TEST_CPU_FILE set)
 set -u
 bin="$1"
 shift
-if [ -n "${ORRERY_TEST_DEADLINE:-}" ]; then
-    left=$((ORRERY_TEST_DEADLINE - EPOCHSECONDS))
-    [ "$left" -ge 1 ] || left=1
-    set -- "$@" -test.timeout="${left}s"
-fi
 if [ -z "${ORRERY_TEST_CPU_FILE:-}" ]; then
     exec "$bin" "$@"
 fi

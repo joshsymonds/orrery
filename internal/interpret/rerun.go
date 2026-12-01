@@ -9,15 +9,19 @@ import (
 )
 
 // concluding decides a running conclusion run before its kind does, in this order: its gap round's plan, while that plan
-// has not ended (gapRounding); no action while a planner action of the epic is pending, since a rerun_review the gap turn
-// returned is carried out before the conclusion decides again; and the reruns of its review the planner asked for
-// (reruns). It reports false when none of them decides the run, and the conclusion's kind then decides it.
+// has not ended (gapRounding); no action while a planner action of the epic is pending, since a rerun_review the gap
+// turn returned is carried out before the conclusion decides again; the review parts its latest gap round reruns
+// (gapReruns); and the reruns of its review the planner asked for (reruns). It reports false when none of them decides
+// the run, and the conclusion's kind then decides it.
 func (p pass) concluding(run store.NodeRun) ([]Action, bool) {
 	if acts, handled := p.gapRounding(run); handled {
 		return acts, true
 	}
 	if p.rows.Actions > 0 {
 		return nil, true
+	}
+	if acts, handled := p.gapReruns(run); handled {
+		return acts, true
 	}
 	return p.reruns(run)
 }
@@ -33,7 +37,7 @@ func (p pass) reruns(run store.NodeRun) ([]Action, bool) {
 			return []Action{p.startRerun(run, path)}, true
 		}
 		if rerun.State != store.NodeEnded {
-			return p.rerunning(rerun, request), true
+			return p.rerunning(rerun, request.Reviewer), true
 		}
 	}
 	return nil, false
@@ -54,18 +58,18 @@ func (p pass) startRerun(run store.NodeRun, path string) Action {
 	}}}
 }
 
-// rerunning decides the rerun run that request asked for, while it has not ended. The review kind's rerun decision
-// (kinds.RerunReview) gives the run's prepare and starts as work, a hold as a review's hold does, and its end: a passed
+// rerunning decides the rerun run of reviewer, while it has not ended. The review kind's rerun decision
+// (kinds.RerunReview) gives the run's prepare and starts as work, a stop as a review's stop does, and its end: a passed
 // end ends the rerun run with its verdict and findings, and a failed one ends the run failed. It gives no action when
 // its reviewer's steps are still running.
-func (p pass) rerunning(rerun store.NodeRun, request store.ReviewRerun) []Action {
+func (p pass) rerunning(rerun store.NodeRun, reviewer string) []Action {
 	def := workflow.Node{ID: kindRerun, Kind: kindRerun}
-	act := kinds.RerunReview(rerun, request.Reviewer, p.rows)
+	act := kinds.RerunReview(rerun, reviewer, p.rows)
 	switch act.Kind {
 	case kinds.ActPrepare, kinds.ActStart:
 		return []Action{p.work(def, rerun, act)}
-	case kinds.ActHold:
-		return []Action{{Kind: ActHold, Path: rerun.Path, IDs: act.IDs, Reason: act.Output}}
+	case kinds.ActStopTry:
+		return []Action{{Kind: ActStopTry, Path: rerun.Path, IDs: act.IDs, Reason: act.Output}}
 	case kinds.ActEnd:
 		if act.Outcome == outcomePassed {
 			return []Action{{

@@ -36,8 +36,9 @@ type Keeper interface {
 	Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error
 	// Take streams the work queued for host to send, one Work to each call, until ctx ends or send fails.
 	Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error
-	// QueueUpdate queues an UpdateOrrery that installs target on host by running argv, and returns the item's id.
-	QueueUpdate(ctx context.Context, host, target string, argv []string) (id string, queued bool, err error)
+	// QueueUpdate queues an UpdateOrrery that installs target on host by running argv, and returns the item's id. It also
+	// settles each of supersedes that names an unsettled UpdateOrrery of host.
+	QueueUpdate(ctx context.Context, host, target string, argv, supersedes []string) (id string, queued bool, err error)
 	// Hosts returns the record of each host the hosts file lists, heard or not, and of each other host with a stored
 	// report or an unsettled item, with the state it last reported and its unsettled items.
 	Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error)
@@ -207,7 +208,9 @@ func (s *hostsService) QueueUpdate(
 		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Msg.GetHost()
-	id, queued, err := s.fleet.Keeper.QueueUpdate(ctx, host, req.Msg.GetTargetBuild(), req.Msg.GetArgv())
+	id, queued, err := s.fleet.Keeper.QueueUpdate(
+		ctx, host, req.Msg.GetTargetBuild(), req.Msg.GetArgv(), req.Msg.GetSupersedes(),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("queue update on %s: %w", host, err)
 	}

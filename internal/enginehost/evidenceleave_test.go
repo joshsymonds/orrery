@@ -202,7 +202,10 @@ func TestBriefLeftByJudgement(t *testing.T) {
 	history := make([]string, 0, 1+len(steps))
 	history = append(history, "  earlier gatherers that held it, oldest first:")
 	for n, step := range steps {
-		history = append(history, fmt.Sprintf("    %s ended: attempt %d could not start", step, n+1))
+		history = append(
+			history,
+			fmt.Sprintf("    %s ended: done; its note says: attempt %d could not start", step, n+1),
+		)
 	}
 	if !strings.Contains(prompt, strings.Join(history, "\n")+"\n") {
 		t.Fatalf("sixth gatherer's block lacks the five gatherers, each with how it ended:\n%s", prompt)

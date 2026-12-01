@@ -87,7 +87,7 @@ func TestClimbTaskKeepsTheLongerFailureAndRecordsTheDecision(t *testing.T) {
 	cause := store.ClimbCause(failure, true)
 	move := store.RungMove{MovedBy: store.MovedByFailDecision, Cause: cause, NeedsFiles: []string{"b.go"}}
 	decision := requestDecision()
-	err := s.ClimbTask(ctx, buildEpic, 1, from, store.ClimbedBuild(from, store.RungOf(from)+1, cause), move,
+	err := climbOnce(ctx, s, buildEpic, 1, from, store.ClimbedBuild(from, store.RungOf(from)+1, cause), move,
 		nil, &decision, writtenAt())
 	if err != nil {
 		t.Fatalf("ClimbTask: %v", err)

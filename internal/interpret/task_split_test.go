@@ -224,19 +224,37 @@ func (w *taskSplitWorld) runner() *Runner {
 	return New(Config{Store: w.s, Planner: &fakePlanner{}, Builder: builder, Now: runClock})
 }
 
-// climb moves task seq of the world's epic to rung, from the rung it is on, as the build's failure of that rung does:
-// the rung it is on ends failed and the new rung is written, with the failure as its cause.
+// climb moves task seq of the world's epic to try rung, from the try it is on, as the build's failure of that try does:
+// the try it is on ends failed, and the try after it starts with the failure as its cause. A rung 4 is the try a task
+// reaches when its orchestrator decides cannot_meet: the try ends, and the epic parks for the planner, which wakes it.
 func (w *taskSplitWorld) climb(seq, rung int64) {
 	w.t.Helper()
+	ctx := context.Background()
 	task := taskSplitTask(w.t, w.s, seq)
 	const cause = "rung failed"
-	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: cause, To: rung}
-	to := store.ClimbedBuild(task.Build, rung, cause)
-	err := w.s.ClimbTask(context.Background(), runEpic, seq, task.Build, to, move, nil, nil, runClock())
-	if err != nil {
-		w.t.Fatalf("ClimbTask of T%d to rung %d: %v", seq, rung, err)
+	ended := task.Build
+	ended.Stage = "orchestrate"
+	ended.Failure = cause
+	if rung == cannotMeetTry {
+		move := store.RungMove{MovedBy: store.MovedByCannotMeet, Cause: cause}
+		if err := w.s.EndTry(ctx, runEpic, seq, task.Build, ended, move, cause, nil, runClock()); err != nil {
+			w.t.Fatalf("EndTry of T%d's try %d with a park: %v", seq, store.RungOf(task.Build), err)
+		}
+		return
+	}
+	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: cause}
+	if err := w.s.EndTry(ctx, runEpic, seq, task.Build, ended, move, "", nil, runClock()); err != nil {
+		w.t.Fatalf("EndTry of T%d's try %d: %v", seq, store.RungOf(task.Build), err)
+	}
+	if err := w.s.StartTry(ctx, runEpic, seq, ended, store.ClimbedBuild(ended, rung, cause), store.RungAttempt, nil,
+		nil, runClock()); err != nil {
+		w.t.Fatalf("StartTry of T%d's try %d: %v", seq, rung, err)
 	}
 }
+
+// cannotMeetTry is the try a cannot_meet decision parks the task on: the fourth, as the change of approach it used to
+// climb to was.
+const cannotMeetTry = 4
 
 // claimTurn claims the planner turn of the world's epic, and returns its seq.
 func (w *taskSplitWorld) claimTurn() int64 {
@@ -248,11 +266,11 @@ func (w *taskSplitWorld) claimTurn() int64 {
 	return turn.Seq
 }
 
-// completeTurn completes the turn seq with one action, and no task or question.
-func (w *taskSplitWorld) completeTurn(seq int64, action store.EpicActionInput) {
+// completeTurn completes the turn seq with actions, and no task or question.
+func (w *taskSplitWorld) completeTurn(seq int64, actions ...store.EpicActionInput) {
 	w.t.Helper()
 	plan := store.EpicPlan{
-		Decisions: []string{}, Outline: "split the task", Outcome: "work", Actions: []store.EpicActionInput{action},
+		Decisions: []string{}, Outline: "split the task", Outcome: "work", Actions: actions,
 	}
 	if err := w.s.CompleteTurn(context.Background(), runEpic, seq, plan, runClock()); err != nil {
 		w.t.Fatalf("CompleteTurn of turn %d: %v", seq, err)
@@ -319,9 +337,11 @@ func runTaskSplit(t *testing.T) (*taskSplitWorld, taskSplitStages) {
 	stages.atRungFour = len(w.steps.starts)
 	stages.parentClaims = taskSplitTask(t, w.s, 1).Requirements
 	turn := w.claimTurn()
+	// The cannot_meet park holds the epic for the planner: the split is the planner's answer, and its retry_epic
+	// releases the epic so the descendants run.
 	w.completeTurn(turn, store.EpicActionInput{
 		Kind: store.ActionSplit, Task: 1, Split: taskSplitParts(), Reason: "the change is too wide for one task",
-	})
+	}, store.EpicActionInput{Kind: store.ActionRetryEpic, Reason: "the split replaces the parked task"})
 	w.carryOut()
 	w.runner().Pass(ctx)
 	stages.afterSplit = len(w.steps.starts)
@@ -468,10 +488,11 @@ func TestTaskSplitDescendantsOwnTheParentsFilesAndClaims(t *testing.T) {
 	}
 }
 
-// TestTaskSplitDescendantMayNotSplit checks that a descendant of a split whose approach wakes the planner may not split
-// again: the engine refuses the split, which leaves T2 open, and it wakes the planner with a trigger that names the
-// refusal, so the planner is told why.
-func TestTaskSplitDescendantMayNotSplit(t *testing.T) {
+// TestTaskSplitDescendantIsJudgedByItsFiles checks that a descendant of a split whose approach wakes the planner may split
+// like any task: its split is judged on its files and claims, not on its place in a split. T2 owns one file, which no split
+// can give two descendants, so the engine refuses this split for its files, which leaves T2 open, and it wakes the planner
+// with a trigger that names that refusal and no descendant rule.
+func TestTaskSplitDescendantIsJudgedByItsFiles(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w, _ := runTaskSplit(t)
@@ -504,9 +525,10 @@ func TestTaskSplitDescendantMayNotSplit(t *testing.T) {
 		t.Fatalf("TurnTriggers: %v", err)
 	}
 	refusal := slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
-		return strings.Contains(trigger.Cause, "refused") && strings.Contains(trigger.Cause, "descendant of a split")
+		return strings.Contains(trigger.Cause, "refused") && strings.Contains(trigger.Cause, "not exactly its files") &&
+			!strings.Contains(trigger.Cause, "descendant of a split")
 	})
 	if !refusal {
-		t.Errorf("pending triggers = %+v, want a refusal trigger naming the descendant of a split", triggers)
+		t.Errorf("pending triggers = %+v, want a refusal trigger naming the files of the split of task 2", triggers)
 	}
 }

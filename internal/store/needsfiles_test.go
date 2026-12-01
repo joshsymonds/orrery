@@ -5,15 +5,39 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// climbOnce writes what a fail and the decision that reruns it write in the store, from outside the package: it ends the
+// try of task seq of epic that from is as move fails it, with decision, and starts the try after it as to, with version.
+// Each write refuses as its own call does.
+func climbOnce(
+	ctx context.Context,
+	s *store.Store,
+	epic string,
+	seq int64,
+	from, to store.TaskBuild,
+	move store.RungMove,
+	version *store.TaskVersionInput,
+	decision *store.TaskDecision,
+	at time.Time,
+) error {
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = move.Cause
+	if err := s.EndTry(ctx, epic, seq, from, ended, move, "", decision, at); err != nil {
+		return err
+	}
+	return s.StartTry(ctx, epic, seq, ended, to, store.RungAttempt, version, nil, at)
+}
 
 // needsFilesClimb climbs task 1 of buildEpic off from one rung with cause, storing paths as the task's needs files.
 func needsFilesClimb(ctx context.Context, s *store.Store, from store.TaskBuild, cause string, paths []string) error {
 	to := store.ClimbedBuild(from, store.RungOf(from)+1, cause)
 	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: cause, NeedsFiles: paths}
-	return s.ClimbTask(ctx, buildEpic, 1, from, to, move, nil, nil, writtenAt())
+	return climbOnce(ctx, s, buildEpic, 1, from, to, move, nil, nil, writtenAt())
 }
 
 func TestNeedsFilesClimbStoresThePathsWithTheCause(t *testing.T) {

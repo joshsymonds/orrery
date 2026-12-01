@@ -467,9 +467,8 @@ message EpicReleaseStep {
   // How the step is undone.
   string undo = 3;
 
-  // The built-in mechanics the step runs as: push-main, tag, pin-flake or update. orreryd carries out a step that names
-  // a kind as code and checks its postcondition in code. Empty runs the step as an agent step, which the release judge
-  // rules on.
+  // The built-in mechanics the step runs as: push-main, tag or command. orreryd carries out a step that names a kind as
+  // code and checks its postcondition in code. Empty runs the step as an agent step, which the release judge rules on.
   string kind = 4;
 
   // The parameters of the step's kind. A step with no kind sets none.
@@ -478,34 +477,28 @@ message EpicReleaseStep {
 
 // EpicReleaseParams are the parameters of a release step's kind. Each kind sets the ones it reads and no others.
 message EpicReleaseParams {
-  // The branch of origin a push-main step fast-forwards, and the branch of the flake repository's origin a pin-flake
-  // step pins on and an update step builds from.
+  // The branch of origin a push-main step fast-forwards.
   string branch = 1;
 
-  // What every version tag starts with, before MAJOR.MINOR.PATCH: the tags a tag step names and a pin-flake step pins.
+  // What every version tag starts with, before MAJOR.MINOR.PATCH: the tags a tag step names.
   string prefix = 2;
 
-  // The flake repository a pin-flake step pins in and an update step builds: an absolute path, or one that starts with
-  // ~/.
-  string flake = 3;
+  // Fields 3 to 5 and 7 to 9 were flake, input, url, units, package and nix, which the engine no longer carries out.
+  reserved 3, 4, 5, 7, 8, 9;
+  reserved "flake", "input", "url", "units", "package", "nix";
 
-  // The flake input a pin-flake step pins.
-  string input = 4;
-
-  // The url a pin-flake step sets the input to, with {tag} where the tag goes.
-  string url = 5;
-
-  // The argv an update step runs in the flake repository to switch the machine to it.
+  // The argv a command step runs when its check does not hold, with {candidate} where the candidate commit goes.
   repeated string run = 6;
 
-  // The systemd user units an update step checks run a build that holds the candidate.
-  repeated string units = 7;
+  // The argv a command step runs whose exit 0 means the step's postcondition holds, with {candidate} where the
+  // candidate commit goes.
+  repeated string check = 10;
 
-  // The package a hosts step installs on each host.
-  string package = 8;
+  // Where a command step runs: "controller" for the controller's own host, or empty for the epic's host.
+  string on = 11;
 
-  // The nix argv a hosts step runs to build the package on each host.
-  repeated string nix = 9;
+  // How many seconds a command step may run before its holder stops it, or the default when 0.
+  int64 limit = 12;
 }
 
 // EpicDecisionInput is a decision the owner made before the contract was created.

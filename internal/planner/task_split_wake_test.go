@@ -40,18 +40,37 @@ func wakeSplitReturn(t *testing.T) string {
 	return string(encoded)
 }
 
-// wakeClimb climbs task T1 of the runner epic to rung, as the build's failure of the rung below it does.
+// wakeClimb moves task T1 of the runner epic to try rung, as the build's failure of the try below it does: that try
+// ends failed, and the try after it starts with the failure as its cause. A rung 4 is the try a task reaches when its
+// orchestrator decides cannot_meet: the try ends, and the epic parks for the planner, which wakes it.
 func wakeClimb(t *testing.T, s *store.Store, rung int64) {
 	t.Helper()
+	ctx := context.Background()
 	build := epicOf(t, s).Tasks[0].Build
 	const cause = "rung failed"
-	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: cause, To: rung}
-	to := store.ClimbedBuild(build, rung, cause)
-	err := s.ClimbTask(context.Background(), runnerEpicID, 1, build, to, move, nil, nil, claimedAt())
-	if err != nil {
-		t.Fatalf("ClimbTask of T1 to rung %d: %v", rung, err)
+	ended := build
+	ended.Stage = "orchestrate"
+	ended.Failure = cause
+	if rung == cannotMeetTry {
+		move := store.RungMove{MovedBy: store.MovedByCannotMeet, Cause: cause}
+		if err := s.EndTry(ctx, runnerEpicID, 1, build, ended, move, cause, nil, claimedAt()); err != nil {
+			t.Fatalf("EndTry of T1's try %d with a park: %v", store.RungOf(build), err)
+		}
+		return
+	}
+	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: cause}
+	if err := s.EndTry(ctx, runnerEpicID, 1, build, ended, move, "", nil, claimedAt()); err != nil {
+		t.Fatalf("EndTry of T1's try %d: %v", store.RungOf(build), err)
+	}
+	if err := s.StartTry(ctx, runnerEpicID, 1, ended, store.ClimbedBuild(ended, rung, cause), store.RungAttempt, nil,
+		nil, claimedAt()); err != nil {
+		t.Fatalf("StartTry of T1's try %d: %v", rung, err)
 	}
 }
+
+// cannotMeetTry is the try a cannot_meet decision parks the task on: the fourth, as the change of approach it used to
+// climb to was.
+const cannotMeetTry = 4
 
 // wakeTurnOne starts the runner epic's first turn, which plans wakeTwoFilePlan, and returns the store, the fake steps
 // and the runner once turn 1 has succeeded. Its task T1 is open and holds R1.
@@ -141,8 +160,8 @@ func TestTaskSplitNoPlannerTurnBelowRungFour(t *testing.T) {
 	}
 
 	wakeClimb(t, s, 4)
-	if pending := wakePending(t, s); len(pending) != 1 || pending[0].ID != "T1-approach" {
-		t.Errorf("pending triggers after the climb onto rung 4 = %+v, want the one T1-approach trigger", pending)
+	if pending := wakePending(t, s); len(pending) != 1 || !strings.HasPrefix(pending[0].ID, "park:") {
+		t.Errorf("pending triggers after the cannot_meet park on rung 4 = %+v, want the one park trigger", pending)
 	}
 }
 
@@ -162,8 +181,8 @@ func TestTaskSplitApproachWakeAcceptsSplitAndCarriesItOut(t *testing.T) {
 	waitFor(t, &steps.changeNotice, "the approach wake's planner step to start", func() bool {
 		return len(steps.started()) == 2
 	})
-	if prompt := steps.started()[1].Prompt; !strings.Contains(prompt, "T1-approach") {
-		t.Errorf("approach turn prompt does not name the T1-approach trigger:\n%s", prompt)
+	if prompt := steps.started()[1].Prompt; !strings.Contains(prompt, "rung failed") {
+		t.Errorf("approach turn prompt does not name the park that woke it:\n%s", prompt)
 	}
 
 	steps.end("step-2", store.StepRow{End: "done", Result: wakeSplitReturn(t)})
@@ -179,8 +198,8 @@ func TestTaskSplitApproachWakeAcceptsSplitAndCarriesItOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TurnTriggers of turn 2: %v", err)
 	}
-	if len(triggers) != 1 || triggers[0].ID != "T1-approach" || triggers[0].State != "consumed" {
-		t.Errorf("triggers of turn 2 = %+v, want the T1-approach trigger consumed", triggers)
+	if len(triggers) != 1 || !strings.HasPrefix(triggers[0].ID, "park:") || triggers[0].State != "consumed" {
+		t.Errorf("triggers of turn 2 = %+v, want the park trigger consumed", triggers)
 	}
 	if status := epic.Tasks[0].Status; status != "split" {
 		t.Errorf("T1 status = %q, want split", status)

@@ -129,20 +129,14 @@ test("DecidedForYou: a row goes to the row it touched, a contract opens, and an 
   });
 });
 
-test("DecidedForYou: an approach it chose and closure it skipped have tables of their own, and no decision draws nothing", async () => {
+test("DecidedForYou: an approach it chose has a table of its own, and no decision draws nothing", async () => {
   const more = create(DesignDelegationSchema, {
     ...delegation,
-    decisions: [
-      create(DesignDecisionSchema, { kind: "choice", ref: "1", text: "the sender", reason: "It replays a missed change." }),
-      create(DesignDecisionSchema, { kind: "closure_skip", text: "nothing was left open", reason: "" }),
-    ],
+    decisions: [create(DesignDecisionSchema, { kind: "choice", ref: "1", text: "the sender", reason: "It replays a missed change." })],
   });
   await drawn(<DecidedForYou record={record([more])} onOpenContract={() => undefined} onGo={() => undefined} />, (container) => {
-    assert.deepEqual([...container.querySelectorAll(".decided-kind")].map((kind) => kind.getAttribute("aria-label")), [
-      "Approaches it chose",
-      "Passes it skipped",
-    ]);
-    assert.equal(textOf(container.querySelectorAll(".tr.decidedrow")[1]?.querySelector(".why")), "nothing was left open");
+    assert.deepEqual([...container.querySelectorAll(".decided-kind")].map((kind) => kind.getAttribute("aria-label")), ["Approaches it chose"]);
+    assert.equal(textOf(container.querySelector(".tr.decidedrow")?.querySelector(".why")), "It replays a missed change.");
   });
   await drawn(<DecidedForYou record={record([])} onOpenContract={() => undefined} onGo={() => undefined} />, (container) => {
     assertNone(container.querySelector("section"), "Decided for you is drawn with no decision");

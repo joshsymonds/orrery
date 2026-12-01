@@ -75,9 +75,8 @@ private fun fieldsOf(input: String): List<Field> = fieldPattern.findAll(input).m
 private fun unescapeJson(text: String): String =
     jsonEscape.replace(text) { if (it.groupValues[1] == "n") " " else it.groupValues[1] }
 
-// passOf is a steelman call's pass in words: closure skipped, closure when it names what changed, else discovery.
+// passOf is a steelman call's pass in words: closure when it names what changed, else discovery.
 private fun passOf(fields: List<Field>): String = when {
-    fields.any { it.key == "skipClosure" && it.value == "true" } -> "closure skipped"
     fields.any { it.key == "delta" } -> "closure"
     else -> "discovery"
 }
@@ -109,7 +108,7 @@ internal fun compactToolOf(tool: String, input: String): CompactTool? {
     if (!compactTools.containsMatchIn(name)) return null
     val fields = fieldsOf(input)
     if (fields.isEmpty()) return CompactTool(name, input)
-    val shown = fields.filter { it.key !in leftOut && it.key != "skipClosure" }
+    val shown = fields.filter { it.key !in leftOut }
     val values = shown.filter { it.key != "design" }.map(::valueWords).filter { it.isNotEmpty() }
     val lead = if (name == "design_steelman") listOf(passOf(fields)) else emptyList()
     val parts = lead + values

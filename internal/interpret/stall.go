@@ -186,7 +186,9 @@ func (r *Runner) parkStall(
 // (amending) is under way. It holds no standing wait (flow.Waiting), which is work it waits on. The steps read are every
 // step labeled with the epic, whatever its task label, so the step of a task integrator, a build, an evidence judge, a
 // planner turn or a conversation's start for the epic counts, and the evidence runs read are every run of the epic,
-// current or not (store.Underway). It has no pending planner action and no open question, and it has no pending trigger
+// current or not, that something works on (store.Underway). A run that nothing works on, a brief held by a gatherer
+// that has ended with no capture in flight for it (store.UnservedRun), is not under way, so it leaves the epic idle and
+// the stall's cause names it. It has no pending planner action and no open question, and it has no pending trigger
 // while a plan run is running. A step at stage limited has not ended, so it is running; a step that ended keeps its
 // stage, so the stage is not read.
 func stallIdle(flow store.EpicFlow, amending bool) bool {
@@ -201,7 +203,7 @@ func stallIdle(flow store.EpicFlow, amending bool) bool {
 		return false
 	}
 	if slices.ContainsFunc(flow.Steps, stepRunning) || slices.ContainsFunc(flow.Checks, checkRunning) ||
-		slices.ContainsFunc(flow.Evidence, evidenceRunning) {
+		slices.ContainsFunc(flow.Evidence, func(run store.EvidenceRun) bool { return evidenceServed(flow, run) }) {
 		return false
 	}
 	if epic.Parked != "" {
@@ -233,6 +235,13 @@ func evidenceRunning(run store.EvidenceRun) bool {
 	return run.State != evidenceEnded
 }
 
+// evidenceServed reports whether run, an evidence run of the epic whose rows are flow, is under way: it has not ended,
+// and it is not among the runs that nothing works on (store.Underway.Unserved).
+func evidenceServed(flow store.EpicFlow, run store.EvidenceRun) bool {
+	return evidenceRunning(run) &&
+		!slices.ContainsFunc(flow.Underway.Unserved, func(idle store.UnservedRun) bool { return idle.ID == run.ID })
+}
+
 // turnIsRunning reports whether turn has not ended.
 func turnIsRunning(turn store.EpicTurn) bool {
 	return turn.State == turnRunning
@@ -246,8 +255,9 @@ func hasRunningPlan(runs []store.NodeRun) bool {
 }
 
 // stallCause returns the cause of a stall of the epic whose rows are flow: a line with its phase, its running node runs
-// and why, when why is not empty, then one line for each open task that says why it is idle (idleTask). An epic with no
-// open task says so. A task's last step is read from the store, and a read that fails is returned.
+// and why, when why is not empty, then a line for each evidence run that nothing works on (unservedLines), then one
+// line for each open task that says why it is idle (idleTask). An epic with no open task says so. A task's last step is
+// read from the store, and a read that fails is returned.
 func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string) (string, error) {
 	runs := make([]string, 0, len(flow.Runs))
 	for _, run := range flow.Runs {
@@ -272,6 +282,9 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 		}
 		cause.WriteString("\n" + start)
 	}
+	for _, line := range unservedLines(flow.Underway.Unserved) {
+		cause.WriteString("\n" + line)
+	}
 	var tasks []string
 	for _, task := range flow.Epic.Tasks {
 		if task.Status != taskOpen {
@@ -292,6 +305,29 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 		cause.WriteString("\n- " + line)
 	}
 	return cause.String(), nil
+}
+
+// unservedLines returns the lines of a stall cause that name the evidence runs nothing works on: a heading, then one
+// line for each run with its item, phase and commit, the gatherer that held it and how that gatherer ended, cut to its
+// first line. None gives no lines.
+func unservedLines(runs []store.UnservedRun) []string {
+	if len(runs) == 0 {
+		return nil
+	}
+	lines := []string{"evidence runs nothing works on: each is held by a gatherer that has ended, and no capture is " +
+		"running for it or waiting to be settled, so no judge starts for it:"}
+	for _, run := range runs {
+		end := "no gatherer is recorded under that step"
+		switch {
+		case run.Recorded && run.GathererEnd != "":
+			end = "it ended " + firstLine(run.GathererEnd)
+		case run.Recorded:
+			end = "it ended with no reason recorded"
+		}
+		lines = append(lines, fmt.Sprintf("- %s (%s, %s, at %s): held by gatherer %s; %s",
+			run.ID, run.Item, run.Phase, run.Revision, run.Gatherer, end))
+	}
+	return lines
 }
 
 // planStartText says, for the epic whose rows are flow and which has no running plan run, what starts one: a plan run
@@ -336,9 +372,7 @@ func (r *Runner) planStartText(ctx context.Context, flow store.EpicFlow) (string
 }
 
 // idleTask returns the line of a stall cause for task, an open task of the epic whose rows are flow: T<seq> with its
-// title, its build stage and rung, its hold and what the hold waits on (holdText), its last end (lastEnd), and, when it
-// is on the change-of-approach rung with no change of approach standing, that it awaits the planner's change_approach
-// or split.
+// title, its build stage and rung, its hold and what the hold waits on (holdText), and its last end (lastEnd).
 func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.EpicTask) (string, error) {
 	stage := task.Build.Stage
 	if stage == "" {
@@ -348,13 +382,8 @@ func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.E
 	if err != nil {
 		return "", err
 	}
-	line := fmt.Sprintf("T%d %q: stage %s on rung %d; %s; last end: %s", task.Seq, task.Title, stage,
-		store.RungOf(task.Build), holdText(flow.Epic, task), end)
-	if store.RungOf(task.Build) == store.ApproachRung && !store.ApproachStands(task.Versions) {
-		line += fmt.Sprintf("; awaits its change of approach: change_approach or split answers T%d-approach",
-			task.Seq)
-	}
-	return line, nil
+	return fmt.Sprintf("T%d %q: stage %s on rung %d; %s; last end: %s", task.Seq, task.Title, stage,
+		store.RungOf(task.Build), holdText(flow.Epic, task), end), nil
 }
 
 // holdText says what holds task's build in epic: no hold, a wait for the tasks its build waits on, each with its status

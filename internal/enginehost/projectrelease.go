@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/proto"
@@ -12,6 +13,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/releasestep"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // projectReleaseKey is the top-level key of a project file's release table.
@@ -20,12 +22,14 @@ const projectReleaseKey = "release"
 // projectFileRel is the path of the project file in a repository, relative to its root.
 const projectFileRel = ".orrery/project.toml"
 
-// reasonNotString, reasonNotStrings, reasonNotTable and reasonUnknownKey are the reasons a project file refuses a value
-// that is not a string where one is due, one that is not an array of strings where one is due, a key that is not a
-// table where one is due, and a key the format does not define.
+// reasonNotString, reasonNotStrings, reasonNotInteger, reasonNotTable and reasonUnknownKey are the reasons a project file
+// refuses a value that is not a string where one is due, one that is not an array of strings where one is due, one
+// that is not an integer where one is due, a key that is not a table where one is due, and a key the format does not
+// define.
 const (
 	reasonNotString  = "not a string"
 	reasonNotStrings = "not an array of strings"
+	reasonNotInteger = "not an integer"
 	reasonNotTable   = "not a table"
 	reasonUnknownKey = "unknown key"
 )
@@ -96,23 +100,26 @@ func releaseStepTables(value any) ([]map[string]any, error) {
 }
 
 // parseReleaseStep reads the table of the step at index i. It holds step, target and undo, each a string, and
-// optionally the step's kind and the parameters of that kind: branch, prefix, flake, input, url and package, each a
-// string, and run, units and nix, each an array of strings (see releasestep.Params). The step and the undo must not be
-// blank after trimming, and a missing one counts as blank. The keys are checked in name order. The kind and its
-// parameters must fit together as releasestep.Problem says, and a parameter is named by its key, as
-// release.steps[0].branch.
+// optionally the step's kind and the parameters of that kind: branch, prefix and on, each a string, run and check, each
+// an array of strings, and limit, an integer (see releasestep.Params). The step
+// and the undo must not be blank after trimming, and a missing one counts as blank. A table that holds any key the step
+// does not define is refused before any value is read, with every such key named in name order, as
+// release.steps[0].when, and release.steps[0].alpha, release.steps[0].zeta when there are two. The other keys are read
+// in name order. The kind and its parameters must fit together as releasestep.Problem says, and a parameter is named by
+// its key, as release.steps[0].branch.
 func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) {
 	step := &v1.EpicReleaseStep{Params: &v1.EpicReleaseParams{}}
 	path := fmt.Sprintf("%s.steps[%d]", projectReleaseKey, i)
 	texts := map[string]*string{
 		"step": &step.Step, "target": &step.Target, "undo": &step.Undo, "kind": &step.Kind,
 		releasestep.ParamBranch: &step.Params.Branch, releasestep.ParamPrefix: &step.Params.Prefix,
-		releasestep.ParamFlake: &step.Params.Flake, releasestep.ParamInput: &step.Params.Input,
-		releasestep.ParamURL: &step.Params.Url, releasestep.ParamPackage: &step.Params.Package,
+		releasestep.ParamOn: &step.Params.On,
 	}
 	lists := map[string]*[]string{
-		releasestep.ParamRun: &step.Params.Run, releasestep.ParamUnits: &step.Params.Units,
-		releasestep.ParamNix: &step.Params.Nix,
+		releasestep.ParamRun: &step.Params.Run, releasestep.ParamCheck: &step.Params.Check,
+	}
+	if unknown := unknownStepKeys(path, table, texts, lists); len(unknown) > 0 {
+		return nil, &epicFieldError{field: strings.Join(unknown, ", "), reason: reasonUnknownKey}
 	}
 	for _, key := range slices.Sorted(maps.Keys(table)) {
 		field := path + "." + key
@@ -124,15 +131,19 @@ func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) 
 			*dst = text
 			continue
 		}
-		dst, isList := lists[key]
-		if !isList {
-			return nil, &epicFieldError{field: field, reason: reasonUnknownKey}
+		if key == releasestep.ParamLimit {
+			limit, err := stepLimit(field, table[key])
+			if err != nil {
+				return nil, err
+			}
+			step.Params.Limit = limit
+			continue
 		}
 		list, err := stringList(field, table[key])
 		if err != nil {
 			return nil, err
 		}
-		*dst = list
+		*lists[key] = list
 	}
 	if isBlank(step.Step) {
 		return nil, &epicFieldError{field: path + ".step", reason: epicReasonEmpty}
@@ -147,6 +158,32 @@ func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) 
 		step.Params = nil
 	}
 	return step, nil
+}
+
+// unknownStepKeys returns each key of a step's table that the step does not define, as path.key, in name order. A key the
+// step defines is one of texts or lists, or limit.
+func unknownStepKeys(
+	path string, table map[string]any, texts map[string]*string, lists map[string]*[]string,
+) []string {
+	var unknown []string
+	for _, key := range slices.Sorted(maps.Keys(table)) {
+		_, isText := texts[key]
+		_, isList := lists[key]
+		if !isText && !isList && key != releasestep.ParamLimit {
+			unknown = append(unknown, path+"."+key)
+		}
+	}
+	return unknown
+}
+
+// stepLimit returns value, the value of field, as a command step's limit in seconds. It must be a TOML integer, and is
+// refused naming the field otherwise.
+func stepLimit(field string, value any) (int64, error) {
+	limit, isInteger := value.(int64)
+	if !isInteger {
+		return 0, &epicFieldError{field: field, reason: reasonNotInteger}
+	}
+	return limit, nil
 }
 
 // stringList returns value, the value of field, as a list of strings. It must be an array whose every element is a
@@ -167,38 +204,82 @@ func stringList(field string, value any) ([]string, error) {
 	return list, nil
 }
 
+// ProjectReleaseSteps reads .orrery/project.toml at commit, never the working tree, and returns its release steps in
+// file order with Source project, and its then. commit is resolved to a commit, and the file is read as
+// applyProjectRelease reads the base. found is false, with a nil error, for a commit with no project file or a file with
+// no release table. A file that is not TOML, or whose release is malformed, is refused with its parse error, and one
+// that names a removed kind with that kind's refusal.
+func ProjectReleaseSteps(
+	ctx context.Context, host hostexec.Host, repository, commit string,
+) ([]store.EpicReleaseStep, string, bool, error) {
+	resolved, err := stepGitResolve(ctx, host, repository, commit)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("resolve commit: %w", err)
+	}
+	data, found, err := baseReader(ctx, host, repository, resolved)(projectFileRel)
+	if err != nil || !found {
+		return nil, "", false, err
+	}
+	parsed, then, hasRelease, err := parseProjectRelease(data)
+	if err != nil || !hasRelease {
+		return nil, "", false, err
+	}
+	stepsErr := checkEpicReleaseSteps(parsed)
+	if stepsErr != nil {
+		return nil, "", false, stepsErr
+	}
+	steps := epicMap(parsed, func(step *v1.EpicReleaseStep) store.EpicReleaseStep {
+		stored := storeReleaseStep(step)
+		stored.Source = store.ReleaseSourceProject
+		return stored
+	})
+	return steps, then, true, nil
+}
+
 // applyProjectRelease gives a contract that names no release step the project's release at the contract's base. It
 // reads the project file at the commit the base names, never the working tree. A base that holds no project file, or a
 // file with no release table, leaves the contract unchanged. Otherwise the release is parsed, and a malformed one is
 // returned as its parse error, even when the contract names its own steps. A contract that names one or more steps
 // keeps its steps and its then as written. A contract that names none takes the file's steps in file order and the
-// file's then, so its steps and its then come from one source. The base is read through host.
-func applyProjectRelease(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) error {
+// file's then, so its steps and its then come from one source. The base is read through host. It reports whether it
+// took the file's steps: false when the contract was left unchanged, whether or not it names steps of its own.
+func applyProjectRelease(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) (bool, error) {
 	base, err := stepGitResolve(ctx, host, contract.GetRepository(), contract.GetBase())
 	if err != nil {
-		return fmt.Errorf("resolve base: %w", err)
+		return false, fmt.Errorf("resolve base: %w", err)
 	}
 	data, found, err := baseReader(ctx, host, contract.GetRepository(), base)(projectFileRel)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !found {
-		return nil
+		return false, nil
 	}
 	steps, then, hasRelease, err := parseProjectRelease(data)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !hasRelease || len(contract.GetReleaseSteps()) > 0 {
-		return nil
+		return false, nil
 	}
 	stepsErr := checkEpicReleaseSteps(steps)
 	if stepsErr != nil {
-		return stepsErr
+		return false, stepsErr
 	}
 	contract.ReleaseSteps = steps
 	contract.ReleaseThen = then
-	return nil
+	return true, nil
+}
+
+// markProjectReleaseSteps sets the source of row's release steps to the project file when applied is true, because
+// applyProjectRelease took them from that file. Otherwise the steps keep the contract source epicRowOf gave them.
+func markProjectReleaseSteps(row *store.EpicRow, applied bool) {
+	if !applied {
+		return
+	}
+	for i := range row.ReleaseSteps {
+		row.ReleaseSteps[i].Source = store.ReleaseSourceProject
+	}
 }
 
 // ReadProjectReleaseStep returns the parameters of the release step of kind in the project file at commit of repo,

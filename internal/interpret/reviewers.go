@@ -39,13 +39,14 @@ func (EpicReviewers) Epic(epic store.EpicRow) []kinds.Reviewer {
 
 // Start returns the read-only step of the enabled reviewer name, run at revision of epic's repository over the change from
 // base. An epic-stage reviewer's step carries the reviewer's agent gate and its inline agents, and its prompt is the epic
-// review prompt, headed by the reviewer's own prompt when it is an agent reviewer that sets one. The test_parsimony
-// reviewer's prompt ends with the Test cost section of doneGates, the checks of the Done gates that ran at revision,
-// compared with baseCost, the epic's cost checks at its base. A release-stage reviewer's step is the same, with the
+// review prompt, headed by the reviewer's own prompt when it is an agent reviewer that sets one. A reviewer that sets
+// gate_output has its prompt end with the gate output section (reviewers.GateOutputSection): doneGates, the checks of
+// the Done gates that ran at revision, as the candidate runs, and baseRun, the epic's cost checks at its base, as the base
+// runs. A reviewer that does not set gate_output gets no section. A release-stage reviewer's step is the same, with the
 // release review prompt, which names the promise and the steps of the release. A reviewer enabled at both stages is
 // started as an epic-stage reviewer. A name that is not an enabled reviewer of either stage is an error.
 func (EpicReviewers) Start(
-	_ context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseCost []store.NodeCheck,
+	_ context.Context, epic store.EpicRow, name, base, revision string, doneGates, baseRun []store.NodeCheck,
 ) (enginehost.StepStart, error) {
 	var (
 		rev    reviewers.Reviewer
@@ -66,9 +67,8 @@ func (EpicReviewers) Start(
 		return enginehost.StepStart{}, fmt.Errorf("review %s: %w", name, err)
 	}
 	gate := rev.Gate()
-	if name == reviewers.TestParsimony {
-		costs := reviewers.Costs(checkOutputs(baseCost)...)
-		prompt += "\n" + strings.Join(reviewers.TestCost(costs, checkOutputs(doneGates)...), "\n")
+	if rev.GateOutput {
+		prompt += "\n" + strings.Join(reviewers.GateOutputSection(gateRuns(doneGates), gateRuns(baseRun)), "\n")
 	}
 	if rev.Agent != "" && rev.Prompt != "" {
 		prompt = rev.Prompt + "\n\n" + prompt
@@ -83,6 +83,20 @@ func (EpicReviewers) Start(
 		Epic:      epic.ID,
 		Purpose:   fmt.Sprintf("Review %s as %s.", build.Slug(epic.ID), name),
 	}, nil
+}
+
+// gateRuns returns each check as a run of the gate output section: labeled with its argv joined by spaces when it has one,
+// and with its id when it has none, and carrying its kept stdout and stderr.
+func gateRuns(checks []store.NodeCheck) []reviewers.GateRun {
+	runs := make([]reviewers.GateRun, 0, len(checks))
+	for _, check := range checks {
+		label := check.ID
+		if len(check.Argv) > 0 {
+			label = strings.Join(check.Argv, " ")
+		}
+		runs = append(runs, reviewers.GateRun{Label: label, Stdout: check.Stdout, Stderr: check.Stderr})
+	}
+	return runs
 }
 
 // namedReviewer returns the reviewer named name among rs, and whether there is one.
@@ -161,15 +175,6 @@ func epicStageReviewPrompt(epic store.EpicRow, base, revision string) string {
 		epicStageBullets(build.EpicGateChangeItems(epic.Tasks)),
 		[]string{reviewedChange(base, revision)},
 	), "\n")
-}
-
-// checkOutputs returns the kept stdout and then stderr of each of checks, in order.
-func checkOutputs(checks []store.NodeCheck) []string {
-	outputs := make([]string, 0, 2*len(checks))
-	for _, check := range checks {
-		outputs = append(outputs, check.Stdout, check.Stderr)
-	}
-	return outputs
 }
 
 // amendmentBullets returns one line per amendment of a Requirement's evidence item, so a reviewer reads how the evidence

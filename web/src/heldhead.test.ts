@@ -271,7 +271,7 @@ test("HeldHead designPills: compared approaches wait on him, a chosen one is bei
 });
 
 test("HeldHead designPills: the steelman's newest pass says its clock while it runs, its verdict once it returns, and running again after a failed or blocked pass", () => {
-  const pills = (steps: ReturnType<typeof step>[], ledger: string[] = [], init: MessageInitShape<typeof DesignStageSchema> = {}) =>
+  const pills = (steps: ReturnType<typeof step>[], ledger: string[] = []) =>
     texts(
       designPills(
         designOf(),
@@ -279,7 +279,6 @@ test("HeldHead designPills: the steelman's newest pass says its clock while it r
           stage: create(DesignStageSchema, {
             steps,
             ledger: ledger.map((disposition) => create(DesignLedgerItemSchema, { disposition })),
-            ...init,
           }),
         }),
         now,
@@ -309,7 +308,6 @@ test("HeldHead designPills: the steelman's newest pass says its clock while it r
   assert.deepEqual(pills([step("discovery", 900, "done", "REVISE"), step("closure", 300, "done", "CHANGE_INDUCED_CONCERN")]), [
     ["closure: a change raised a concern", "quiet"],
   ]);
-  assert.deepEqual(pills([step("discovery", 900, "done", "REVISE")], [], { closureSkipped: true }), [["closure: skipped", "quiet"]]);
 });
 
 test("HeldHead designPills: decisions delegated to the conversation lead, in the engine's tone, until it has accepted anything for him", () => {

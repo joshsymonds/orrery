@@ -171,18 +171,6 @@ class DesignSteelmanTest {
         composeRule.onNodeWithText("Nothing was examined, so the pass is still left. The Director has started it again.").assertExists()
     }
 
-    // Re-specified for round 8 S2: a skipped closure is locked and says the reason the skip was logged with.
-    @Test
-    fun aSkippedClosureIsNotUsedWithTheSkipsReason() {
-        val log = listOf(DesignLogRow(seq = 4L, time = BASE + 60L, maker = RecordMakerRow(kind = "conversation"), what = "closure skipped", words = "only words changed"))
-
-        draw(DesignStageRow(steps = listOf(step("d", "discovery", verdict = "READY", counted = true)), frozen = true, closureSkipped = true), log)
-
-        assertCell("closure", "not used", "Closure · at most 1", "not used: only words changed")
-        composeRule.onNodeWithTag(DESIGN_STEELMAN_END_TAG)
-            .assertTextEquals("Closure was skipped by the Director: “only words changed”. No pass read the revisions.")
-    }
-
     @Test
     fun aReadyDiscoveryWithNoFindingsSaysThereIsNothingToChange() {
         draw(DesignStageRow(steps = listOf(step("d", "discovery", verdict = "READY", counted = true))))

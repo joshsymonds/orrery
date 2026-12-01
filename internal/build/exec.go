@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -15,8 +16,6 @@ import (
 // and arms the wake of the epic for when its wait ends (wakeAfter).
 func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	switch action.Kind {
-	case ActNone:
-		return false
 	case ActBackoff:
 		r.wakeAfter(epic.ID, view.Task.Seq, action.Wait)
 		return false
@@ -34,6 +33,8 @@ func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, act
 		return r.reproduce(ctx, epic, view, action)
 	case ActFail:
 		return r.fail(ctx, epic, view, action)
+	case ActTry:
+		return r.nextTry(ctx, epic, view, action)
 	case ActGrant:
 		return r.grant(ctx, epic, view, action)
 	case ActDecide:
@@ -175,31 +176,23 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 	}
 }
 
-// fail climbs the task one rung off action's failure, in one write (store.Store.ClimbTask): the rung it climbs to is
-// action's Move.To, or the rung after the task's own. The failure is the cause the climb records, the files action
-// names are the task's needs files, and a fail an orchestrator decided records its decision in the same write, with a
-// longer cause, and counts it on the climbed build, as every other decision is counted, so the task's next decision
-// takes the next id. A climb below the gap rung carries the task's kept work onto the base it lands on (carry) before the
-// climb is written, so no rung starts from a base without the work. The climb to the gap rung carries nothing, and
-// removes the task's worktrees. Any other climb keeps them, so the next rung's implementer continues in the same
-// worktree.
+// fail ends the try the task's unit failed in, with action's failure, in one write (store.Store.EndTry). The try's outcome
+// records the cause, the gate, the assertion, the step, the tree the failure came from and its signature (sign), and the
+// build moves to the orchestrate unit with the cause as its failure, so the orchestrator decides the next try. A failure
+// that repeats an earlier try of the task at the same tree, with the same signature, hands the task to the planner
+// instead: the build holds parked and the epic parks with a reason that names those tries. An action with a Park hands
+// the task to the planner in the same write too. A decision's record is written in the same write, and counts one more
+// decision on the build, as every decision does.
 func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
-	target := action.Move.To
-	if target == 0 {
-		target = store.RungOf(from) + 1
-	}
 	cause := store.ClimbCause(action.Reason, action.Decision != nil)
-	next := store.ClimbedBuild(from, min(target, store.GapRung), cause)
+	to := from
+	to.Stage = StageOrchestrate
+	to.Failure = cause
+	to.NoVerdicts = ""
+	to.Held = ""
 	if action.Decision != nil {
-		next.Decisions++
-	}
-	var version *store.TaskVersionInput
-	if next.Attempt < store.GapRung {
-		var carried bool
-		if next, version, carried = r.carry(ctx, epic, view, next); !carried {
-			return false
-		}
+		to.Decisions++
 	}
 	move := action.Move
 	if move.MovedBy == "" {
@@ -207,61 +200,186 @@ func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action
 	}
 	move.Cause = cause
 	move.Step = from.Step
+	move.Tree = tryTree(view, from)
 	move.NeedsFiles = action.NeedsFiles
-	err := r.store.ClimbTask(ctx, epic.ID, seq, from, next, move, version, action.Decision, r.now())
-	if !r.written(ctx, epic.ID, seq, "climb task", err) {
+	move, repeat, err := r.sign(ctx, epic, view, action, move)
+	if err != nil {
+		r.failed(ctx, epic.ID, seq, "sign failure", err)
 		return false
 	}
-	if next.Attempt == store.GapRung {
-		r.removeWorktrees(ctx, epic, seq)
+	park := action.Park
+	if repeat != "" {
+		park = repeat
 	}
-	return true
+	err = r.store.EndTry(ctx, epic.ID, seq, from, to, move, park, action.Decision, r.now())
+	return r.written(ctx, epic.ID, seq, "end try", err)
 }
 
-// carry carries the kept work of the task of view onto the base the climb to next lands on: the epic's candidate, or
-// its stored base when it has none, as readRequest reads a waiting build's base. A base that is empty or is the task's
-// own base carries nothing. When git merges the implement worktree's work onto that base and cuts the task's next
-// branch there (MoveTaskWorktree), next's base is that base. When git refuses the merge, the work is kept on CarryRef,
-// and the climb keeps its base with a carry version whose deliverable and reason name the ref. The version is returned
-// with next and true. A keep that fails is reported, and carry returns false, so nothing is written and the next pass
+// sign signs the unit failure action ends view's try with, move being the try's move: the signature of the facts
+// unitFailureKind names, and the park reason of the earlier tries of the task it repeats at the same tree (repeatPark),
+// "" when it repeats none. A failure with no kind of facts is unsigned, so no try repeats it.
+func (r *Runner) sign(
+	ctx context.Context, epic store.EpicRow, view View, action Action, move store.RungMove,
+) (store.RungMove, string, error) {
+	facts, signed, err := r.unitFacts(ctx, view, action)
+	if err != nil || !signed {
+		return move, "", err
+	}
+	move.Signature = signatureOf(facts)
+	repeat, err := r.repeatPark(ctx, epic, view, move)
+	return move, repeat, err
+}
+
+// unitFacts returns the facts of the unit failure action ends view's try with, as unitFailureKind names its kind, and
+// whether it has any. A green run's facts include its capture's log, so a log that cannot be read is an error, and the
+// try is not ended until the log can be read.
+func (r *Runner) unitFacts(ctx context.Context, view View, action Action) (failureFacts, bool, error) {
+	switch unitFailureKind(view, action) {
+	case failureCheck:
+		return checkFacts(*view.Step), true, nil
+	case failureGreen:
+		log, err := r.runLog(ctx, *view.Run)
+		if err != nil {
+			return failureFacts{}, false, err
+		}
+		return greenFacts(*view.Run, log), true, nil
+	case failureFinding:
+		return findingFacts(action.Move.Gate), true, nil
+	}
+	return failureFacts{}, false, nil
+}
+
+// runLog returns the log run left on its stdout, read when the run kept one, and "" when it kept none.
+func (r *Runner) runLog(ctx context.Context, run store.EvidenceRun) (string, error) {
+	if run.LogHash == "" {
+		return "", nil
+	}
+	data, _, err := r.evidence.Artifact(ctx, run.ID, "")
+	if err != nil {
+		return "", fmt.Errorf("read log of run %s: %w", run.ID, err)
+	}
+	return string(data), nil
+}
+
+// repeatPark returns the park reason of the failure move ends when an earlier try of view's task, in its current
+// generation, failed with the same signature at the same tree, and "" when none did. The reason names each such try by
+// its number, its step and its cause, and says the failure repeats them at that tree, so the planner decides.
+func (r *Runner) repeatPark(ctx context.Context, epic store.EpicRow, view View, move store.RungMove) (string, error) {
+	seq, rung := view.Task.Seq, store.RungOf(view.Task.Build)
+	var earlier []store.TaskRung
+	for _, try := range view.Task.Rungs {
+		if try.Rung < rung {
+			earlier = append(earlier, try)
+		}
+	}
+	repeats := repeatedTries(earlier, move.Tree, move.Signature)
+	if len(repeats) == 0 {
+		return "", nil
+	}
+	named := make([]string, 0, len(repeats))
+	for _, try := range repeats {
+		failure, err := r.store.TryFailureOf(ctx, epic.ID, seq, try.Rung)
+		if err != nil {
+			return "", fmt.Errorf("read the failure of try %d of task %d of epic %s: %w", try.Rung, seq, epic.ID, err)
+		}
+		step := ""
+		if failure.Step != "" {
+			step = "step " + failure.Step + ": "
+		}
+		named = append(named, fmt.Sprintf("try %d (%s%s)", try.Rung, step, try.Reason))
+	}
+	return fmt.Sprintf(
+		"%s try %d: the failure repeats %s at the same tree %s, so the planner decides",
+		taskLabel(seq), rung, strings.Join(named, "; "), move.Tree,
+	), nil
+}
+
+// tryTree returns the tree a failure of the build from ran against: the HEAD tree the view read of the implementer step
+// the failure came from, or the build's revision when the view reads no step's tree.
+func tryTree(view View, from store.TaskBuild) string {
+	if view.Tree != "" {
+		return view.Tree
+	}
+	return from.Revision
+}
+
+// nextTry starts the task's next try, action's Next, in one write (store.Store.StartTry). The kind of the try is an
+// attempt when the implementer writes it, and an orchestrator's try when the orchestrator does, as action's Writer names.
+// The kept work moves onto the base the try lands on first (carry), and when git keeps the work rather than moving it,
+// the try's version names the ref it is kept on (withCarryNote). A carry that fails writes nothing, and the next pass
 // tries again.
+func (r *Runner) nextTry(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+	seq, from := view.Task.Seq, view.Task.Build
+	next, note, carried := r.carry(ctx, epic, view, action.Next)
+	if !carried {
+		return false
+	}
+	version := action.Version
+	if note != "" {
+		version = withCarryNote(version, view.Task.Deliverable, note)
+	}
+	kind := store.RungAttempt
+	if action.Writer == writerOrchestrator {
+		kind = store.RungOrchestrator
+	}
+	err := r.store.StartTry(ctx, epic.ID, seq, from, next, kind, &version, action.Decision, r.now())
+	return r.written(ctx, epic.ID, seq, "start next try", err)
+}
+
+// withCarryNote returns version with note added to the deliverable it stores: the deliverable version gives, or
+// deliverable, the task's own when version gives none, then a blank line and note. The task's spec names the ref the
+// kept work is on this way, as the reviewers and every later try read it.
+func withCarryNote(version store.TaskVersionInput, deliverable, note string) store.TaskVersionInput {
+	text := deliverable
+	if version.Deliverable != nil {
+		text = *version.Deliverable
+	}
+	text += "\n\n" + note
+	version.Deliverable = &text
+	return version
+}
+
+// carry carries the kept work of the task of view onto the base the try next starts on: the epic's candidate, or its
+// stored base when it has none, as readRequest reads a waiting build's base. A base that is empty or is the task's own
+// base carries nothing. When git merges the implement worktree's work onto that base and cuts the task's next branch
+// there (MoveTaskWorktree), next's base is that base. When git refuses the merge, the work is kept on CarryRef, and next
+// keeps its base, with the note that names the ref returned for the try's version (withCarryNote). It returns next, the
+// note, and true. A keep that fails is reported, and carry returns false, so nothing is written and the next pass tries
+// again.
 func (r *Runner) carry(
 	ctx context.Context, epic store.EpicRow, view View, next store.TaskBuild,
-) (store.TaskBuild, *store.TaskVersionInput, bool) {
+) (store.TaskBuild, string, bool) {
 	seq, from := view.Task.Seq, view.Task.Build
 	newBase := epic.Candidate
 	if newBase == "" {
 		newBase = epic.StoredBase
 	}
 	if newBase == "" || newBase == from.Base {
-		return next, nil, true
+		return next, "", true
 	}
 	host, err := r.hostOf(epic)
 	if err != nil {
 		r.failed(ctx, epic.ID, seq, "carry work", err)
-		return next, nil, false
+		return next, "", false
 	}
 	path, wip := ImplementWorktree(r.stateDir, epic.ID, view.Task), WipRef(epic.ID, seq)
 	moveErr := r.git.MoveTaskWorktree(ctx, host, path, wip, epic.ID, seq, newBase)
 	if moveErr == nil {
 		next.Base = newBase
-		return next, nil, true
+		return next, "", true
 	}
 	ref := CarryRef(epic.ID, seq, next.Attempt)
 	commit, keepErr := r.git.KeepWork(ctx, host, path, wip, ref)
 	if keepErr != nil {
 		r.failed(ctx, epic.ID, seq, "keep work", keepErr)
-		return next, nil, false
+		return next, "", false
 	}
 	note := fmt.Sprintf(
-		"orreryd could not carry %s's work onto the epic's branch at %s: %v. The work of the earlier rungs stays in "+
+		"orreryd could not carry %s's work onto the epic's branch at %s: %v. The work of the earlier tries stays in "+
 			"this task's worktree on its base %s, and is kept at %s (commit %s).",
 		taskLabel(seq), newBase, moveErr, from.Base, ref, commit,
 	)
-	deliverable := view.Task.Deliverable + "\n\n" + note
-	return next, &store.TaskVersionInput{
-		Source: store.SourceCarry, Step: from.Step, Reason: note, Deliverable: &deliverable,
-	}, true
+	return next, note, true
 }
 
 // grant gives the task the files action names and stores action's build, which runs its implementer again in the same
@@ -288,7 +406,7 @@ func (r *Runner) decide(ctx context.Context, epic store.EpicRow, view View, acti
 // ask opens the owner question an orchestrator's ask names, with the tell that carries it, holds the build on it and
 // records the decision, in one write (store.Store.AskTask). A question the store refuses decides nothing: the
 // orchestrator runs again, or the task parks for the planner when the refusal repeats, with the refusal as what it
-// was refused for (orchestratorRerun), and no rung is spent.
+// was refused for (orchestratorRerun), and no try is ended.
 func (r *Runner) ask(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	err := r.store.AskTask(
@@ -308,8 +426,8 @@ const askRefusedClass = "ask: the store refused the question"
 
 // resume moves a waiting build's implement worktree onto action's revision, keeping its work, as a new task branch
 // that holds the work merged into the revision (MoveTaskWorktree, WipRef), then stores action's build. A merge git
-// refuses climbs the task through fail, with `T<seq> could not move onto the new base <base>: <error>` as its failure.
-// fail then tries the carry onto that base, and when git refuses it again, keeps the work with a carry version.
+// refuses ends the try through fail, with `T<seq> could not move onto the new base <base>: <error>` as its failure, and
+// the orchestrator decides the next try, which carries the work onto its base (nextTry).
 func (r *Runner) resume(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	path := ImplementWorktree(r.stateDir, epic.ID, view.Task)

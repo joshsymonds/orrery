@@ -324,9 +324,9 @@ func requireAskOvertaken(t *testing.T, s *Store, epic string, seq int64, how str
 	}
 }
 
-// TestFailTaskOvertakesTheOpenAskOfItsTask checks that a fail_task of a task held asked climbs it off the build that
-// waits on its question and overtakes the question in the same write, so no question is left open with no asker. The
-// planner's own question of turn 1 stays open.
+// TestFailTaskOvertakesTheOpenAskOfItsTask checks that a fail_task of a task held asked ends it as a gap off the build
+// that waits on its question and overtakes the question in the same write, so no question is left open with no asker.
+// The planner's own question of turn 1 stays open.
 func TestFailTaskOvertakesTheOpenAskOfItsTask(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -339,7 +339,7 @@ func TestFailTaskOvertakesTheOpenAskOfItsTask(t *testing.T) {
 
 	sendBackFail(t, s, 1, "the capture cannot pass on this base")
 
-	requireAskOvertaken(t, s, sendBackEpic, asked, "it climbed to rung 2")
+	requireAskOvertaken(t, s, sendBackEpic, asked, "it ended as a gap")
 	if got := questionOfEpic(t, s, sendBackEpic, 1).State; got != QuestionOpen {
 		t.Errorf("the planner's Q1 after the fail = %q, want open", got)
 	}

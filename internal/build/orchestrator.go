@@ -30,9 +30,10 @@ const (
 	rolePlanner      = "planner"
 )
 
-// The decisions an orchestrator's return makes. A cannot_meet decision confirms that the task's spec cannot be met as
-// written, and climbs the task straight to the recarve, as carry gives it; a fail climbs the task off its failure. A
-// re_brief decision reruns the task's rung with a version that may add and remove files, and spends no attempt.
+// The decisions an orchestrator's return makes. A rerun, grant or re_brief decision reruns the implementer on a request,
+// which keeps its try, and starts the next try on a failed one, which the writer names; a re_brief may add and remove
+// files. A fail or cannot_meet decision ends the try and hands the task to the planner: cannot_meet confirms that the
+// task's spec cannot be met as written, and fail that the attempt cannot finish it. An ask puts a question to the owner.
 const (
 	decisionRerun      = "rerun"
 	decisionGrant      = "grant"
@@ -40,6 +41,13 @@ const (
 	decisionCannotMeet = "cannot_meet"
 	decisionFail       = "fail"
 	decisionAsk        = "ask"
+)
+
+// The writers a rerun, grant or re_brief on a failed try names: the implementer writes the next try, or the orchestrator
+// does, with the attempt agent under its version. A request's decision keeps its try, so its writer is the implementer.
+const (
+	writerImplementer  = "implementer"
+	writerOrchestrator = "orchestrator"
 )
 
 // The end of an implementer step whose return failed a check a fourth time, and the check that fails a commit changing a
@@ -79,14 +87,14 @@ const (
 // OrchestratorSchema is the schema an orchestrator step's return must match: one flat object, every field required and
 // left empty when its decision does not use it. A rerun, grant or re_brief decision returns version, the task's new spec
 // version, which every agent on the task reads as standing spec: a version may change any field of the task's spec but
-// never the contract.
+// never the contract. It returns writer too, who writes the next try of a failed task.
 const OrchestratorSchema = `{
   "title": "Implementer request decision",
-  "description": "A rerun, grant or re_brief decision returns version, the task's new spec version, which every agent on the task reads, written as standing spec. A version may change any field of the task's spec (deliverable, files, test_changes, gate, evidence; an evidence change is red-checked at the task's base) but never the contract. files adds the files it names to the task and remove drops the files it names from the task.",
+  "description": "A rerun, grant or re_brief decision returns version, the task's new spec version, which every agent on the task reads, written as standing spec. A version may change any field of the task's spec (deliverable, files, test_changes, gate, evidence; an evidence change is red-checked at the task's base) but never the contract. files adds the files it names to the task and remove drops the files it names from the task. writer names who writes the next try of a failed task.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "evidence", "decision", "version", "after_tasks", "failure", "needs_files", "question",
-    "reason"],
+  "required": ["status", "evidence", "decision", "version", "writer", "after_tasks", "failure", "needs_files",
+    "question", "reason"],
   "properties": {
     "status": {"type": "string", "enum": ["done", "blocked"]},
     "evidence": {"type": "string",
@@ -121,6 +129,8 @@ const OrchestratorSchema = `{
         }
       }
     },
+    "writer": {"type": "string", "enum": ["", "implementer", "orchestrator"],
+      "description": "Who writes the next try, on rerun, grant and re_brief: implementer, the implementer's agent, or orchestrator, the attempt agent under this version. Empty on every other decision."},
     "after_tasks": {"type": "array", "items": {"type": "integer"}},
     "failure": {"type": "string",
       "description": "The task's failure as the planner reads it, for fail and cannot_meet; cause in the first sentence."},
@@ -203,6 +213,7 @@ type orchestratorReturn struct {
 	Evidence   string               `json:"evidence"`
 	Decision   string               `json:"decision"`
 	Version    orchestratorVersion  `json:"version"`
+	Writer     string               `json:"writer"`
 	AfterTasks []int64              `json:"-"`
 	Failure    string               `json:"failure"`
 	NeedsFiles []string             `json:"-"`
@@ -500,16 +511,16 @@ func unitOf(task store.EpicTask) string {
 	return unit
 }
 
-// OrchestratorCheck returns the return check of an orchestrator step deciding a request of task, with peers the epic's
-// tasks when the step started: the shape of the return, then, for a rerun or a grant, the state it names. A value that
-// does not decode is refused with its decode error.
+// OrchestratorCheck returns the return check of an orchestrator step deciding a request or a failed try of task, with
+// peers the epic's tasks when the step started: the shape of the return, then, for a rerun or a grant, the state it
+// names. A value that does not decode is refused with its decode error.
 func OrchestratorCheck(task store.EpicTask, peers []Peer) func(json.RawMessage) []string {
 	return func(value json.RawMessage) []string {
 		ret, err := decodeOrchestratorReturn(value)
 		if err != nil {
 			return []string{err.Error()}
 		}
-		refusals := shapeRefusals(ret)
+		refusals := shapeRefusals(ret, endedTry(task))
 		if len(refusals) > 0 {
 			return refusals
 		}
@@ -517,12 +528,12 @@ func OrchestratorCheck(task store.EpicTask, peers []Peer) func(json.RawMessage) 
 	}
 }
 
-// shapeRefusals returns one `field: reason` line for each rule of its decision's shape that ret breaks. A blocked
-// return names no decision and gives evidence. A done return names a decision and gives a reason. A rerun, grant or
-// re_brief gives a version under versionShape and leaves failure, needs_files and question empty. A fail or a
-// cannot_meet gives a failure and leaves version, after_tasks and question empty, with needs_files allowed. An ask gives
-// every question field and leaves the rest empty.
-func shapeRefusals(ret orchestratorReturn) []string {
+// shapeRefusals returns one `field: reason` line for each rule of its decision's shape that ret breaks, given whether the
+// try it decides ended (failed). A blocked return names no decision and gives evidence. A done return names a decision
+// and gives a reason. A rerun, grant or re_brief gives a version under versionShape and a writer (writerShape), and
+// leaves failure, needs_files and question empty. A fail or a cannot_meet gives a failure and leaves version, writer,
+// after_tasks and question empty, with needs_files allowed. An ask gives every question field and leaves the rest empty.
+func shapeRefusals(ret orchestratorReturn, failed bool) []string {
 	if ret.Status == statusBlocked {
 		var refusals []string
 		if ret.Decision != "" {
@@ -539,23 +550,38 @@ func shapeRefusals(ret orchestratorReturn) []string {
 	}
 	switch ret.Decision {
 	case decisionRerun, decisionGrant, decisionReBrief:
+		refusals = append(refusals, writerShape(ret.Decision, ret.Writer, failed)...)
 		refusals = append(refusals, rerunShape(ret)...)
 	case decisionFail, decisionCannotMeet:
 		refusals = append(refusals, nonEmpty("failure", ret.Failure)...)
 		refusals = append(refusals, emptyFields(ret.Decision,
-			field{keyVersion, !ret.Version.empty()}, field{keyAfterTasks, len(ret.AfterTasks) > 0},
-			field{"question", !ret.Question.empty()},
+			field{keyVersion, !ret.Version.empty()}, field{"writer", ret.Writer != ""},
+			field{keyAfterTasks, len(ret.AfterTasks) > 0}, field{"question", !ret.Question.empty()},
 		)...)
 	case decisionAsk:
 		refusals = append(refusals, askShape(ret.Question)...)
 		refusals = append(refusals, emptyFields(ret.Decision,
-			field{keyVersion, !ret.Version.empty()}, field{keyAfterTasks, len(ret.AfterTasks) > 0},
-			field{"failure", ret.Failure != ""}, field{keyNeedsFiles, len(ret.NeedsFiles) > 0},
+			field{keyVersion, !ret.Version.empty()}, field{"writer", ret.Writer != ""},
+			field{keyAfterTasks, len(ret.AfterTasks) > 0}, field{"failure", ret.Failure != ""},
+			field{keyNeedsFiles, len(ret.NeedsFiles) > 0},
 		)...)
 	default:
 		refusals = append(refusals, "decision: empty on a done return")
 	}
 	return refusals
+}
+
+// writerShape returns the refusals of the writer a rerun, grant or re_brief names: the implementer or the orchestrator,
+// and the orchestrator only on a failed try. A request's decision keeps its try, which the implementer runs on.
+func writerShape(decision, writer string, failed bool) []string {
+	switch {
+	case writer != writerImplementer && writer != writerOrchestrator:
+		return []string{"writer: " + decision + " names implementer or orchestrator"}
+	case writer == writerOrchestrator && !failed:
+		return []string{"writer: orchestrator writes only the next try of a failed task; a request's " + decision +
+			" keeps its try for the implementer, so name implementer"}
+	}
+	return nil
 }
 
 // rerunShape returns the shape refusals of a rerun, grant or re_brief: its version (versionShape), and no failure,
@@ -771,7 +797,7 @@ func grantRefusal(file string, task store.EpicTask, before []string) string {
 
 // request returns the action for an implementer step that ended in a request orreryd cannot settle by rule: the build
 // moves to orchestrate, keeping the implementer's step as its step so the orchestrator decides that step's end, however
-// many decisions the task has had.
+// many decisions the task has had. The try the request is in stays open.
 func request(view View) Action {
 	build := view.Task.Build
 	build.Stage = StageOrchestrate
@@ -805,10 +831,10 @@ func onlyOwnedFailed(step *store.StepRow) bool {
 	return len(failed) == 1 && failed[0] == checkOwned
 }
 
-// requestFallback returns the failure the implementer step an orchestrate unit decides carries: a returned end climbs
-// the task as returnedFail gives, and a checks_failed end spends the attempt. A decision's record, its refused files and
-// an orchestrator park name the request by it (requestText, requestRefusals). It is carried out only for a step that is
-// not read, which climbs the task, since no orchestrator can decide a request it cannot read.
+// requestFallback returns the failure the implementer step an orchestrate unit decides carries: a returned end fails
+// the try as returnedFail gives, and a checks_failed end fails it as spend gives. A decision's record, its refused files
+// and an orchestrator park name the request by it (requestText, requestRefusals). It is carried out only for a step
+// that is not read, which ends the try, since no orchestrator can decide a request it cannot read.
 func requestFallback(view View) Action {
 	step := view.Returned
 	if step == nil {
@@ -824,12 +850,35 @@ func requestFallback(view View) Action {
 	return returnedFail(step, ret)
 }
 
+// endedTry reports whether the orchestrate unit of task decides a failed try rather than a request: the try the build is
+// on has its outcome stored, a failure that ended it (EndTry), and the build's Failure is that failure. A request's try is
+// still open, since its implementer's stop ends nothing.
+func endedTry(task store.EpicTask) bool {
+	rung := store.RungOf(task.Build)
+	for _, stored := range task.Rungs {
+		if stored.Rung == rung {
+			return stored.Outcome == store.RungFailed
+		}
+	}
+	return false
+}
+
+// fallbackOf returns the failure a decision on view answers: the request's failure (requestFallback) for a request, and
+// the failed try's failure, the build's Failure, for a failed try.
+func fallbackOf(view View) Action {
+	if endedTry(view.Task) {
+		return Action{Kind: ActFail, Reason: view.Task.Build.Failure}
+	}
+	return requestFallback(view)
+}
+
 // decideOrchestrate returns the action for the orchestrate unit. Without a step, its orchestrator starts under the
 // derived id of the unit, which counts the decisions made, once the epic is running. A stopped step holds the build, a
 // step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names reruns free
-// (stepFault). A done return with status done is carried out (carry), and a blocked return hands the request to the
-// planner (blockedPark). Any other end, a return that does not decode among them, decided nothing, which spends no
-// rung: the orchestrator runs again, or the task parks for the planner when the end repeats (orchestratorRerun). A
+// (stepFault). A done return with status done is carried out (carry), and a blocked return hands the decision to the
+// planner (blockedPark). Any other end, a return that does not decode among them, decided nothing, which ends no try:
+// the orchestrator runs again, or the task parks for the planner when the end repeats (orchestratorRerun). A build that
+// names an implementer step decides that request, and a try that ended in a failure is decided as a failed try (endedTry). A
 // request whose implementer step is not stored is settled by requestFallback.
 func decideOrchestrate(view View) Action {
 	build := view.Task.Build
@@ -854,14 +903,14 @@ func decideOrchestrate(view View) Action {
 	if action, settled := commonEnd(view, step); settled {
 		return action
 	}
-	if view.Returned == nil {
+	if !endedTry(view.Task) && view.Returned == nil {
 		return requestFallback(view)
 	}
 	if step.End == endDone || step.End == endReturned {
 		ret, ok := parseOrchestratorReturn(step.Result)
 		switch {
 		case ok && ret.Status == statusDone && step.End == endDone:
-			return carry(view, ret, requestFallback(view))
+			return carry(view, ret, fallbackOf(view))
 		case ok && ret.Status == statusBlocked:
 			return blockedPark(view, ret)
 		}
@@ -875,9 +924,9 @@ const orchestratorRefused = "refused"
 
 // orchestratorRerun returns the action for the orchestrator step of view, which decided nothing orreryd can carry out:
 // it ended end with no decision to act on, or its decision was refused when it was carried out, with refusals: the
-// state changed while it ran, or the store refused its question. The request stays undecided and no rung is spent: the
-// orchestrator runs again under the unit's next rerun, with the state as it is then in its prompt (noVerdictRerun). One
-// that ends as an orchestrator of the same request did before it, on the same state, by its key
+// state changed while it ran, or the store refused its question. The request or failed try stays undecided and no try
+// is ended: the orchestrator runs again under the unit's next rerun, with the state as it is then in its prompt
+// (noVerdictRerun). One that ends as an orchestrator of the same request did before it, on the same state, by its key
 // (orchestratorNoDecisionKey), is no progress: the task parks for the planner with that fact (noDecisionPark). classes
 // are what the key holds of the refusals: the refusals themselves when orreryd wrote them from the state, and the
 // refusal's class when its text may quote the orchestrator, as a refused question's does.
@@ -890,8 +939,8 @@ func orchestratorRerun(view View, end string, refusals, classes []string) Action
 }
 
 // orchestratorNoDecisionKey returns the key of an orchestrator end of view that decided nothing (noVerdictKey): what
-// the orchestrator decided on, the request (requestOf) and the tree the HEAD of the implementer's worktree holds, with the
-// classes of a refused decision's refusals (see orchestratorRerun), and how it ended, the step's end or
+// the orchestrator decided on, the request or failed try (requestOf) and the tree it ran against (decisionTree), with
+// the classes of a refused decision's refusals (see orchestratorRerun), and how it ended, the step's end or
 // orchestratorRefused. The step's reason is left out: for a watchdog's end, as for a model's return, it is wording that
 // differs on every try.
 func orchestratorNoDecisionKey(view View, end string, refusals []string) string {
@@ -902,12 +951,12 @@ func orchestratorNoDecisionKey(view View, end string, refusals []string) string 
 		Request  requestFacts `json:"request"`
 		Tree     string       `json:"tree"`
 		Refusals []string     `json:"refusals"`
-	}{Request: requestOf(view), Tree: view.Tree, Refusals: refusals}, end)
+	}{Request: requestOf(view), Tree: decisionTree(view), Refusals: refusals}, end)
 }
 
 // noDecisionPark returns the action for the orchestrator step of view that decided nothing, ending end or with its
-// decision refused for refusals, as earlier, an orchestrator step of the same request, did on the same state: the build
-// holds parked and the epic parks for the planner, with that fact and the request. No rung is spent. The park's release
+// decision refused for refusals, as earlier, an orchestrator step of the same request did on the same state: the build
+// holds parked and the epic parks for the planner, with that fact and the request. No try is ended. The park's release
 // clears the unit's no verdicts, so the planner's retry_epic runs the orchestrator again.
 func noDecisionPark(view View, earlier, end string, refusals []string) Action {
 	next := view.Task.Build
@@ -921,56 +970,88 @@ func noDecisionPark(view View, earlier, end string, refusals []string) Action {
 	}
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s orchestrator %s %s, as %s did on the same request and state, so the request is undecided, orreryd does "+
-			"not run the orchestrator again until the park is retried, and no rung was spent; retry_epic runs the "+
-			"orchestrator again, and fail_task climbs the task. The request: %s",
+			"not run the orchestrator again until the park is retried, and no try was ended; retry_epic runs the "+
+			"orchestrator again, and fail_task ends the task as a gap. The request: %s",
 		taskLabel(view.Task.Seq), view.Step.ID, what, earlier, requestText(view),
 	)}
 }
 
 // blockedPark returns the action for an orchestrator's blocked return, ret, which reached no decision because its prompt
 // lacks something a decision needs: the build holds parked and the epic parks for the planner, with what the
-// orchestrator lacks and the request it could not decide. No rung is spent. The planner answers in its decisions, which
+// orchestrator lacks and the request it could not decide. No try is ended. The planner answers in its decisions, which
 // the orchestrator's next prompt holds: its retry_epic ends the hold and the orchestrator runs again, and its fail_task
-// climbs the task. The park's release clears the decisions carried out, so the planner's answer counts as a change.
+// ends the task as a gap. The park's release clears the decisions carried out, so the planner's answer counts as a change.
 func blockedPark(view View, ret orchestratorReturn) Action {
 	next := view.Task.Build
 	next.Held = HeldParked
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
-		"%s orchestrator %s returned blocked, so the implementer's request is undecided and no rung was spent; "+
-			"retry_epic runs the orchestrator again with this turn's decisions in its prompt, and fail_task climbs "+
-			"the task. It lacks: %s. The request: %s",
+		"%s orchestrator %s returned blocked, so the implementer's request is undecided and no try was ended; "+
+			"retry_epic runs the orchestrator again with this turn's decisions in its prompt, and fail_task ends "+
+			"the task as a gap. It lacks: %s. The request: %s",
 		taskLabel(view.Task.Seq), view.Step.ID, strings.TrimSpace(ret.Evidence), requestText(view),
 	)}
 }
 
 // repeatPark returns the action for a rerun, grant or re-brief, ret, whose key is the key of earlier, a decision orreryd
-// carried out on the task since the build last parked, asked or climbed (decisionKey, TaskBuild.Decided): carried out,
-// it would send the implementer back under the same spec at the same commit, after the same request, as that decision
-// did. It is not carried out: the build holds parked and the epic parks for the planner, with that fact. No rung is
-// spent and no decision is counted. The park's release clears the decisions carried out, so once the planner's
-// retry_epic runs the orchestrator again, its decision is carried out even when it repeats.
+// carried out on the task since the build last parked or asked (decisionKey, TaskBuild.Decided): carried out, it would
+// send the implementer back under the same spec at the same tree, after the same request, as that decision did. It is
+// not carried out: the build holds parked and the epic parks for the planner, with that fact. No try is ended and no
+// decision is counted. The park's release clears the decisions carried out, so once the planner's retry_epic runs the
+// orchestrator again, its decision is carried out even when it repeats.
 func repeatPark(view View, ret orchestratorReturn, earlier string) Action {
 	next := view.Task.Build
 	next.Held = HeldParked
-	commit := "the same tree " + view.Tree
+	commit := "the same tree " + decisionTree(view)
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s orchestrator %s returned %s on the same state as %s, the %s orreryd carried out since the task last "+
 			"parked, so it was not carried out: the implementer would run again under the same spec, at %s, after "+
 			"the same request. retry_epic runs the orchestrator again with this turn's decisions in its prompt and "+
-			"carries out its decision even when it repeats, and fail_task climbs the task. The request: %s",
+			"carries out its decision even when it repeats, and fail_task ends the task as a gap. The request: %s",
 		taskLabel(view.Task.Seq), view.Step.ID, ret.Decision, earlier, ret.Decision, commit, requestText(view),
 	)}
 }
 
-// requestText returns the request an orchestrate unit decides, as its fallback gives it as a failure.
+// requestText returns the request an orchestrate unit decides, or the failure of its failed try, as its fallback gives it.
 func requestText(view View) string {
-	return fallbackText(requestFallback(view))
+	return fallbackText(fallbackOf(view))
+}
+
+// handOffText returns the reason a fail or cannot_meet decision of view hands the task to the planner with: the
+// decision, the failure it names, and what the planner can do next. The epic parks with it, and the build holds parked.
+func handOffText(view View, ret orchestratorReturn) string {
+	return fmt.Sprintf(
+		"%s orchestrator %s decided %s, which ends the task's try and hands the task to the planner: retry_epic runs "+
+			"the orchestrator again with this decision in its prompt, and fail_task ends the task as a gap. The failure: %s",
+		taskLabel(view.Task.Seq), view.Step.ID, ret.Decision, ret.Failure,
+	)
+}
+
+// decisionTree returns the tree a decision on view is judged at: the tree the HEAD of the implementer's worktree holds
+// for a request, and the tree its failed try ran against for a failed try (triedTree).
+func decisionTree(view View) string {
+	if endedTry(view.Task) {
+		return triedTree(view.Task)
+	}
+	return view.Tree
+}
+
+// triedTree returns the tree the current try of task ran against, as its outcome stores it, or the build's revision when
+// the outcome stores none.
+func triedTree(task store.EpicTask) string {
+	rung := store.RungOf(task.Build)
+	for _, stored := range task.Rungs {
+		if stored.Rung == rung && stored.Tree != "" {
+			return stored.Tree
+		}
+	}
+	return task.Build.Revision
 }
 
 // decisionKey returns the key of a rerun, grant or re-brief, ret, carried out on the task of view: the sha256, in hex, of
 // the decision, the spec the implementer runs under once ret's version is applied (its deliverable, files, test changes,
-// gate and evidence item), the tasks it waits for, the build's attempt, the tree the implementer's worktree's HEAD holds, and
-// the request it answers (requestOf). Two decisions with one key send the implementer back exactly alike.
+// gate and evidence item), the tasks it waits for, the tree it is judged at (decisionTree), and the request or failed try
+// it answers (requestOf). The try's number is left out, so a decision that repeats at the same tree on a later try is the
+// same decision. Two decisions with one key send the implementer back exactly alike.
 func decisionKey(view View, ret orchestratorReturn) string {
 	task, version := view.Task, ret.Version
 	spec := struct {
@@ -981,13 +1062,12 @@ func decisionKey(view View, ret orchestratorReturn) string {
 		Gate        string        `json:"gate"`
 		Evidence    evidence.Item `json:"evidence"`
 		After       []int64       `json:"after"`
-		Attempt     int64         `json:"attempt"`
 		Tree        string        `json:"tree"`
 		Request     requestFacts  `json:"request"`
 	}{
 		Decision: ret.Decision, Deliverable: task.Deliverable, Files: slices.Concat(filesLeft(task, version.Remove),
 			version.Files), TestChanges: task.TestChanges, Gate: task.Gate, Evidence: task.Evidence,
-		After: ret.AfterTasks, Attempt: task.Build.Attempt, Tree: view.Tree, Request: requestOf(view),
+		After: ret.AfterTasks, Tree: decisionTree(view), Request: requestOf(view),
 	}
 	if slices.Contains(version.Changed, "deliverable") {
 		spec.Deliverable = version.Deliverable
@@ -1005,7 +1085,8 @@ func decisionKey(view View, ret orchestratorReturn) string {
 }
 
 // requestFacts is what a key holds of the request an orchestrate unit decides: the implementer step's end and status,
-// the files its return asks for, and the name of each check that failed in its last round. A check's detail is left
+// the files its return asks for, and the name of each check that failed in its last round. A failed try is named by the
+// facts of its failure that a key holds (triedFacts), which are how it moved the task, its gate and its assertion. A check's detail is left
 // out: a gate's names the pool members it held and a schema or return check's quotes values the model chose, and the
 // tree in the key already says whether the work changed. The step's reason is left out: for a checks_failed end it numbers the rounds, which differ between two runs
 // that end alike, and the return's summary is the implementer's wording.
@@ -1014,12 +1095,16 @@ type requestFacts struct {
 	Status string   `json:"status"`
 	Asked  []string `json:"asked"`
 	Failed []string `json:"failed"`
+	Try    string   `json:"try,omitempty"`
 }
 
 // requestOf returns the facts of the request of view's orchestrate unit, none when its implementer step is not read.
 func requestOf(view View) requestFacts {
 	step := view.Returned
 	if step == nil {
+		if endedTry(view.Task) {
+			return requestFacts{Try: triedFacts(view.Task)}
+		}
 		return requestFacts{}
 	}
 	implementer, _ := parseImplementerReturn(step.Result)
@@ -1036,6 +1121,18 @@ func requestOf(view View) requestFacts {
 	return requestFacts{End: step.End, Status: step.Status, Asked: implementer.NeedsFiles, Failed: failed}
 }
 
+// triedFacts returns the facts of the failed try of task that a key holds: how its failure moved the task, and the gate
+// and assertion it named, but not its cause, whose wording differs on every try.
+func triedFacts(task store.EpicTask) string {
+	rung := store.RungOf(task.Build)
+	for _, stored := range task.Rungs {
+		if stored.Rung == rung {
+			return strings.Join([]string{stored.MovedBy, stored.Gate, stored.Assertion}, "; ")
+		}
+	}
+	return ""
+}
+
 // keyOf returns the sha256, in hex, of value encoded as JSON. A value that does not encode keys as its Go syntax.
 func keyOf(value any) string {
 	data, err := json.Marshal(value)
@@ -1050,18 +1147,20 @@ func keyOf(value any) string {
 // rerun, grant or re_brief names is checked again against the peers now, and a refusal decides nothing: the
 // orchestrator runs again on the state as it is, or the task parks when the refusal repeats (orchestratorRerun). A
 // rerun, grant or re_brief whose key is the key of any decision orreryd carried out on the task since the build last
-// parked, asked or climbed (TaskBuild.Decided) is not carried out: it would send the implementer back as that one did,
-// so the request goes to the planner (repeatPark), whichever earlier decision it repeats. Every decision carried out counts one more decision on the
-// build and records an epic decision (decisionText). A rerun, grant or re_brief moves the build to implement at its next
-// rerun, with no step, its key added to the decisions carried out and the failure fallbackText gives, which on a needs_context request
-// also says what the version granted (grantedText), held waiting when it names tasks to wait for, and stores the
-// version it returns (versionInput). A rerun, grant or fail of a needs_context request refuses the files it named that
-// the task does not own and the version does not add (requestRefusals), and the decision records them. A rerun that
-// changes the evidence moves the build to red at that rerun instead, so the new evidence is judged at the base before
-// the implementer runs again, and keeps its attempt. A fail climbs the task off its failure and needs_files, moved by a
-// fail decision. A cannot_meet climbs it the same way, moved by a cannot_meet decision, to the recarve when the task is
-// below it and one rung up otherwise. An ask holds the build until the owner answers its question, with the decisions
-// carried out cleared, since the answer is a change. A re_brief spends no attempt, as a rerun does.
+// parked or asked (TaskBuild.Decided) is not carried out: it would send the implementer back as that one did, so the
+// request goes to the planner (repeatPark), whichever earlier decision it repeats. Every decision carried out counts one
+// more decision on the build and records an epic decision (decisionText). On a request, a rerun, grant or re_brief moves
+// the build to implement at its next rerun, with no step, keeping its try, its key added to the decisions carried out,
+// and the failure fallbackText gives, which on a needs_context request also says what the version granted (grantedText),
+// held waiting when it names tasks to wait for, and stores the version it returns (versionInput) (ActDecide). On a failed
+// try, the same decision starts the try after it (ActTry): the try's kind is the writer's, and the build is the one
+// ClimbedBuild gives, with the decisions and the keys kept. A rerun, grant or re_brief of a needs_context request refuses
+// the files it named that the task does not own and the version does not add (requestRefusals), and the decision records
+// them. A rerun that changes the evidence moves the build to red at that rerun, or at the try it starts, so the new
+// evidence is judged at the base before the implementer runs again. A fail or a cannot_meet ends the try and hands the
+// task to the planner (ActFail with a Park): the decision is recorded, the build holds parked, and the epic parks. An ask
+// holds the build until the owner answers its question, with the decisions carried out cleared, since the answer is a
+// change.
 func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	if refusals := stateRefusals(ret, view.Task, view.Peers, true); len(refusals) > 0 {
 		return orchestratorRerun(view, view.Step.End, refusals, refusals)
@@ -1084,16 +1183,12 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		decision.Refused = requestRefusals(view, fallback, nil)
 		return Action{
 			Kind: ActFail, Reason: ret.Failure, NeedsFiles: ret.NeedsFiles, Decision: decision,
-			Move: store.RungMove{MovedBy: store.MovedByFailDecision},
+			Move: store.RungMove{MovedBy: store.MovedByFailDecision}, Park: handOffText(view, ret),
 		}
 	case decisionCannotMeet:
-		var to int64
-		if store.RungOf(view.Task.Build) < store.ApproachRung {
-			to = store.ApproachRung
-		}
 		return Action{
 			Kind: ActFail, Reason: ret.Failure, NeedsFiles: ret.NeedsFiles, Decision: decision,
-			Move: store.RungMove{MovedBy: store.MovedByCannotMeet, To: to},
+			Move: store.RungMove{MovedBy: store.MovedByCannotMeet}, Park: handOffText(view, ret),
 		}
 	case decisionAsk:
 		next.Held = HeldAsked
@@ -1125,11 +1220,19 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		next.Held = HeldWaiting
 		next.After = afterText(ret.AfterTasks)
 	}
+	if endedTry(view.Task) {
+		tried := store.ClimbedBuild(view.Task.Build, store.RungOf(view.Task.Build)+1, next.Failure)
+		tried.Stage, tried.Held, tried.After = next.Stage, next.Held, next.After
+		tried.Decisions, tried.Decided = next.Decisions, next.Decided
+		return Action{
+			Kind: ActTry, Next: tried, Decision: decision, Version: versionInput(view, ret), Writer: ret.Writer,
+		}
+	}
 	return Action{Kind: ActDecide, Next: next, Decision: decision, Version: versionInput(view, ret)}
 }
 
 // fallbackText returns the failure orreryd gives the implementer's step a decision answers: the failure fallback moves
-// the build to when it moves it, and the reason it climbs the task with otherwise.
+// the build to when it moves it, and the reason it ends the try with otherwise.
 func fallbackText(fallback Action) string {
 	if fallback.Kind == ActMove {
 		return fallback.Next.Failure

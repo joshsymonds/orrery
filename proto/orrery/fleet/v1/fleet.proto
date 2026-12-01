@@ -352,6 +352,10 @@ message HostsQueueUpdateRequest {
 
   // The install argv the host runs on itself, as UpdateOrrery.argv gives it.
   repeated string argv = 3;
+
+  // The decimal inbox ids of the host's unsettled UpdateOrrery items the queued item supersedes. Each one that names an
+  // unsettled UpdateOrrery of the host is settled when the item is queued.
+  repeated string supersedes = 4;
 }
 
 // HostsQueueUpdateResponse is the reply to a QueueUpdate.

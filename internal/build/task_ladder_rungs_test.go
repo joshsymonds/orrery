@@ -42,39 +42,41 @@ func ladderRungTurn(t *testing.T, f *passFixture, plan store.EpicPlan) {
 	}
 }
 
-// ladderRungToRecarve climbs task 1 of f from its first attempt through its second and the orchestrator's own attempt
-// on rung 3, and fails that attempt onto rung 4, the change of approach. The orchestrator's attempt runs the
-// implementer's agent, as the role file names no attempt. Rung 4 starts no step until the planner's change of approach
-// is stored.
+// ladderRungToRecarve runs task 1 of f through three failed tries: its first attempt, its second, which the orchestrator's
+// rerun starts, and its third, which the orchestrator's own attempt writes, so the implementer's agent runs it as the
+// role file names no attempt. The orchestrator decides cannot_meet on the third try, which parks the task for the planner:
+// the planner's recarve starts try 4 on approach (ladderRungRecarve).
 func ladderRungToRecarve(t *testing.T, f *passFixture) {
 	t.Helper()
 	redRun := passRunID(StageRed, 1)
 	f.addRun(redRun, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base, RedRun: redRun})
-	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: first cause"})
-	ladderClimbCheck(f, 1, store.MovedByUnit)
-	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: second cause"})
-	ladderClimbCheck(f, 2, store.MovedByUnit)
+	const first, second, third = "returned blocked: first cause", "returned blocked: second cause", "returned blocked: third cause"
+	ladderClimbExecute(f, Action{Kind: ActFail, Reason: first})
+	ladderClimbCheckEnded(f, 1, first)
+	ladderNextTry(f, writerImplementer)
+	ladderClimbExecute(f, Action{Kind: ActFail, Reason: second})
+	ladderClimbCheckEnded(f, 2, second)
 
-	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
-	f.pass()
+	ladderNextTry(f, writerOrchestrator)
 	// The fixture's role file names the implementer as claude-impl, and no attempt key.
 	const implementerAgent = "claude-impl"
-	wantID := passStep(StageImplement, store.OrchestratorRung, 0)
+	wantID := passStep(StageImplement, 3, 0)
 	if got := f.lastStart(); got.ID != wantID || got.Agent != implementerAgent {
-		t.Fatalf("last start %s under %q, want the orchestrator's own attempt on rung %d under the implementer's %q",
-			got.ID, got.Agent, store.OrchestratorRung, implementerAgent)
+		t.Fatalf("last start %s under %q, want the orchestrator's own attempt on try %d under the implementer's %q",
+			got.ID, got.Agent, 3, implementerAgent)
 	}
-	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: third cause"})
-	ladderClimbCheck(f, store.OrchestratorRung, store.MovedByUnit)
-
-	started := len(f.steps.starts)
+	ladderClimbExecute(f, Action{Kind: ActFail, Reason: third})
+	ladderClimbEndedAt(f, 3)
 	f.pass()
-	if got := len(f.steps.starts); got != started {
-		t.Fatalf("steps started = %d while awaiting the change of approach, want none", got-started)
-	}
-	if build := f.task().Build; build.Attempt != store.ApproachRung || build.Step != "" {
-		t.Fatalf("build %+v, want rung %d with no step, awaiting the planner", build, store.ApproachRung)
+	build := f.task().Build
+	id := StepID(passEpic, 1, StageOrchestrate, build.Attempt, build.Rerun, build.Decisions, 0)
+	f.endOrchestrator(id, orchReturn(t, map[string]any{
+		"decision": "cannot_meet", "failure": "the spec asks for two fields that cannot both hold",
+	}))
+	f.pass()
+	if build := f.task().Build; build.Held != HeldParked {
+		t.Fatalf("build = %+v, want held parked for the planner after cannot_meet", build)
 	}
 }
 
@@ -87,25 +89,26 @@ func ladderRungApproach(files, remove []string) store.EpicActionInput {
 	}
 }
 
-// ladderRungCarryApproach carries out the pending change_approach action of f's epic, as the engine does after the
-// planner's turn that returned it.
+// ladderRungCarryApproach carries out the pending actions of f's epic, in order, as the engine does after the planner's
+// turn that returned them: the change_approach and, where the turn names one, the retry_epic that releases the park.
 func ladderRungCarryApproach(t *testing.T, f *passFixture) {
 	t.Helper()
 	pending, err := f.store.PendingActions(f.ctx)
 	if err != nil {
 		t.Fatalf("PendingActions: %v", err)
 	}
-	var action *store.PlannerAction
-	for i := range pending {
-		if pending[i].Epic == passEpic && pending[i].Kind == store.ActionChangeApproach {
-			action = &pending[i]
+	var carried int
+	for _, action := range pending {
+		if action.Epic != passEpic {
+			continue
 		}
+		if _, err = f.store.CarryOutAction(f.ctx, action, passClock()); err != nil {
+			t.Fatalf("CarryOutAction %s: %v", action.Kind, err)
+		}
+		carried++
 	}
-	if action == nil {
-		t.Fatal("no pending change_approach action after the planner's turn")
-	}
-	if _, err = f.store.CarryOutAction(f.ctx, *action, passClock()); err != nil {
-		t.Fatalf("CarryOutAction: %v", err)
+	if carried == 0 {
+		t.Fatal("no pending action after the planner's turn")
 	}
 }
 
@@ -115,7 +118,9 @@ func ladderRungRecarve(t *testing.T, f *passFixture, files, remove []string) {
 	t.Helper()
 	ladderRungTurn(t, f, store.EpicPlan{
 		Outline: "The change of approach", Outcome: "work",
-		Actions: []store.EpicActionInput{ladderRungApproach(files, remove)},
+		Actions: []store.EpicActionInput{
+			ladderRungApproach(files, remove), {Kind: store.ActionRetryEpic, Reason: ladderRungReason},
+		},
 	})
 	ladderRungCarryApproach(t, f)
 }
@@ -130,45 +135,40 @@ func ladderRungReBrief(t *testing.T, file string) string {
 	})
 }
 
-// TestLadderRungClimbsThroughRecarveToGap: a task fails its two attempts, its orchestrator's own attempt on rung 3, then
-// waits for the planner's recarve on rung 4. The recarve adds a file and removes one, and the task runs two attempts under
-// it, on rungs 4 and 5, before a failure on rung 5 ends it as a gap.
-func TestLadderRungClimbsThroughRecarveToGap(t *testing.T) {
+// TestLadderRungTriesRunUnderTheRecarve: a task fails its three tries, then waits for the planner's recarve, which starts
+// try 4 under its version. The orchestrator's rerun starts try 5 once try 4 fails, and try 5's failure waits for the
+// orchestrator: the task stays open, with no gap.
+func TestLadderRungTriesRunUnderTheRecarve(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	ladderRungToRecarve(t, f)
 	ladderRungRecarve(t, f, []string{ladderRungFile}, []string{ladderRungRemoved})
 
 	f.pass()
-	if got := f.lastStart().ID; got != passStep(StageImplement, store.ApproachRung, 0) {
-		t.Fatalf("last start %s, want the implementer on rung %d under the recarve", got, store.ApproachRung)
+	if got := f.lastStart().ID; got != passStep(StageImplement, 4, 0) {
+		t.Fatalf("last start %s, want the implementer on try %d under the recarve", got, 4)
 	}
 	if files := f.task().Files; !slices.Equal(files, []string{ladderRungFile}) {
 		t.Errorf("task files = %q, want the recarve's file alone", files)
 	}
 
-	f.setStep(passStep(StageImplement, store.ApproachRung, 0), endChecksFailed, "")
+	f.setStep(passStep(StageImplement, 4, 0), endChecksFailed, "")
 	f.pass()
-	ladderClimbCheck(f, store.ApproachRung, store.MovedByUnit)
-	f.pass()
-	if got := f.lastStart().ID; got != passStep(StageImplement, store.LastRung, 0) {
-		t.Fatalf("last start %s, want the second attempt of the recarve on rung %d", got, store.LastRung)
+	ladderClimbEndedAt(f, 4)
+	ladderNextTry(f, writerImplementer)
+	if got := f.lastStart().ID; got != passStep(StageImplement, 5, 0) {
+		t.Fatalf("last start %s, want try %d under the recarve", got, 5)
 	}
 
-	f.setStep(passStep(StageImplement, store.LastRung, 0), endChecksFailed, "")
+	f.setStep(passStep(StageImplement, 5, 0), endChecksFailed, "")
 	f.pass()
-	if status := f.task().Status; status != store.TaskGap {
-		t.Fatalf("task status = %q, want %q", status, store.TaskGap)
-	}
+	ladderClimbEndedAt(f, 5)
 	byRung := map[int64]store.TaskRung{}
 	for _, rung := range f.task().Rungs {
 		byRung[rung.Rung] = rung
 	}
-	if rung := byRung[store.GapRung]; rung.Kind != store.RungGap || rung.Outcome != store.RungGapped {
-		t.Errorf("rung %d = %+v, want a gap rung that ended gapped", store.GapRung, rung)
-	}
-	if rung := byRung[store.ApproachRung]; rung.Kind != store.RungApproach || rung.MovedBy != store.MovedByUnit {
-		t.Errorf("rung %d = %+v, want the recarve rung moved by the unit", store.ApproachRung, rung)
+	if rung := byRung[4]; rung.Kind != store.RungApproach || rung.Outcome != store.RungFailed {
+		t.Errorf("rung %d = %+v, want the recarve's try ended failed", 4, rung)
 	}
 }
 
@@ -210,29 +210,6 @@ func TestLadderRungReBriefOnAFailureAnEarlierReBriefAnsweredIsCarriedOut(t *test
 	}
 }
 
-// TestLadderRungCannotMeetGoesToRecarve: an orchestrator's cannot_meet on rung 1 climbs the task straight to rung 4, the
-// recarve, moved by cannot_meet, and starts no step there until the planner's change of approach is stored.
-func TestLadderRungCannotMeetGoesToRecarve(t *testing.T) {
-	t.Parallel()
-	f := newRequestFixture(t)
-	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
-		"decision": "cannot_meet", "failure": "the spec asks for two fields that cannot both hold",
-	}))
-	f.pass()
-	build := f.task().Build
-	if build.Attempt != store.ApproachRung || build.Stage != StageImplement || build.Step != "" {
-		t.Fatalf("build = %+v, want rung %d at implement with no step, awaiting the recarve", build, store.ApproachRung)
-	}
-	var moved bool
-	for _, rung := range f.task().Rungs {
-		moved = moved || rung.Rung == store.ApproachRung && rung.Kind == store.RungApproach &&
-			rung.MovedBy == store.MovedByCannotMeet
-	}
-	if !moved {
-		t.Errorf("rungs = %+v, want rung %d an approach rung moved by cannot_meet", f.task().Rungs, store.ApproachRung)
-	}
-}
-
 // TestLadderRungRecarveGrantsAHeldFile: a recarve that adds a file an open task owns, or an accepted task has not
 // integrated, is granted: the file joins the task's files, no refusal is recorded, and the task stays on its rung. The
 // planner's turn plans the holder and the recarve together, so the holder exists when the recarve is carried out.
@@ -268,8 +245,8 @@ func TestLadderRungRecarveGrantsAHeldFile(t *testing.T) {
 					t.Errorf("decision %+v, want no refusal of the change of approach", decision)
 				}
 			}
-			if build := f.task().Build; build.Attempt != store.ApproachRung {
-				t.Errorf("build attempt = %d, want the task still on rung %d", build.Attempt, store.ApproachRung)
+			if build := f.task().Build; build.Attempt != 4 {
+				t.Errorf("build attempt = %d, want the task still on rung %d", build.Attempt, 4)
 			}
 		})
 	}

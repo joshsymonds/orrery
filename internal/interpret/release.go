@@ -238,7 +238,9 @@ func (r *Runner) endEpic(ctx context.Context, epic store.EpicRow, act Action, at
 // integrator committed when the action names that revision. Its Commits name the candidate when the prepare recorded
 // origin's commit, since then the candidate is the commit the release integrator made: the merge of a tip behind the
 // target, or the renumber of a tip with a migration collision. The run's release integrator worktree,
-// when it has one, is removed first: the merge it holds is pinned.
+// when it has one, is removed first: the merge it holds is pinned. An epic that takes the project file's steps reads
+// them at the candidate first, so the release runs the steps its candidate holds (takeProjectSteps). A candidate whose
+// file refuses is not recorded, and stops the release.
 func (r *Runner) recordCandidate(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	result, err := kinds.ParseReleaseResult(act.Run.Result)
 	if err != nil {
@@ -246,6 +248,10 @@ func (r *Runner) recordCandidate(ctx context.Context, epic store.EpicRow, act Ac
 	}
 	if removeErr := r.removeIntegrator(ctx, epic, act.Run); removeErr != nil {
 		return removeErr
+	}
+	epic, current, err := r.takeProjectSteps(ctx, epic, act, act.Run.Revision, at)
+	if err != nil || !current {
+		return err
 	}
 	run := store.ReleaseRun{
 		Part: store.ReleasePartCandidate, Attempt: act.Run.Attempt, Start: result.Tip, Head: act.Run.Revision,

@@ -11,10 +11,10 @@ import (
 )
 
 // TestSendBackHistoryPromptShowsOnlyTheCurrentLadder checks that the planner's prompt reads only the current generation
-// of a task sent back. Task 1 fails once, climbing from rung 1 to rung 2, is sent back, and fails again on its reopened
-// ladder. The earlier rungs stay in the store under the earlier generation; the prompt's task lines give the reopened
-// ladder alone: rung 1 moved by send_back and failed by the second failure, then the rung 2 it climbed to. The first
-// failure's rungs are not among its rung lines.
+// of a task sent back. Task 1 fails once and ends its try as a gap, is sent back, and fails again on its reopened
+// ladder, climbing from rung 1 to rung 2. The earlier rungs stay in the store under the earlier generation; the
+// prompt's task lines give the reopened ladder alone: rung 1 moved by send_back and failed by the second failure, then
+// the rung 2 it climbed to. The first failure's rungs are not among its rung lines.
 func TestSendBackHistoryPromptShowsOnlyTheCurrentLadder(t *testing.T) {
 	t.Parallel()
 	const first, reopen, second = "the first build failed", "the commit breaks the order", "the reopened build failed"
@@ -33,7 +33,6 @@ func TestSendBackHistoryPromptShowsOnlyTheCurrentLadder(t *testing.T) {
 		Actions: []store.EpicActionInput{
 			{Kind: store.ActionFailTask, Task: 1, Reason: first},
 			{Kind: store.ActionSendBack, Task: 1, Reason: reopen},
-			{Kind: store.ActionFailTask, Task: 1, Reason: second},
 		},
 		Outline: "One task",
 		Outcome: "work",
@@ -48,13 +47,25 @@ func TestSendBackHistoryPromptShowsOnlyTheCurrentLadder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PendingActions: %v", err)
 	}
-	if len(actions) != 3 {
-		t.Fatalf("pending actions = %+v, want the three of turn 1", actions)
+	if len(actions) != 2 {
+		t.Fatalf("pending actions = %+v, want the two of turn 1", actions)
 	}
 	for _, action := range actions {
 		if _, err = s.CarryOutAction(ctx, action, claimedAt()); err != nil {
 			t.Fatalf("CarryOutAction %s: %v", action.Kind, err)
 		}
+	}
+	reopened := epicOf(t, s).Tasks[0].Build
+	ended := reopened
+	ended.Stage = "orchestrate"
+	ended.Failure = second
+	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: second, Step: reopened.Step}
+	if err = s.EndTry(ctx, runnerEpicID, 1, reopened, ended, move, "", nil, claimedAt()); err != nil {
+		t.Fatalf("EndTry of the reopened task: %v", err)
+	}
+	climbed := store.ClimbedBuild(ended, store.RungOf(ended)+1, second)
+	if err = s.StartTry(ctx, runnerEpicID, 1, ended, climbed, store.RungAttempt, nil, nil, claimedAt()); err != nil {
+		t.Fatalf("StartTry of the reopened task: %v", err)
 	}
 
 	prompt, err := Prompt(epicOf(t, s), 2, nil, nil, nil, Held{}, store.ParkHistory{})
@@ -69,7 +80,7 @@ func TestSendBackHistoryPromptShowsOnlyTheCurrentLadder(t *testing.T) {
 	}
 	want := []string{
 		"  rung 1 attempt moved by send_back: " + reopen + " -> failed: " + second,
-		"  rung 2 attempt moved by fail_task: " + second,
+		"  rung 2 attempt moved by unit: " + second,
 	}
 	if !slices.Equal(ladder, want) {
 		t.Errorf("rung lines of the prompt:\n got %q\nwant %q", ladder, want)
