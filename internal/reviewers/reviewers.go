@@ -19,40 +19,45 @@ const (
 )
 
 // Reviewer is one reviewer after the layers merge. Limit is in seconds. An agent reviewer names Agent; a model
-// reviewer names Model with the Tools and Effort it runs under.
+// reviewer names Model with the Tools and Effort it runs under. GateOutput gives the reviewer the gate output its stage
+// keeps.
 type Reviewer struct {
-	Name    string
-	Enabled bool
-	Stage   []string
-	Must    []string
-	MustNot []string
-	Prompt  string
-	Agent   string
-	Model   string
-	Tools   []string
-	Effort  string
-	Limit   int64
-	Verify  bool
+	Name       string
+	Enabled    bool
+	Stage      []string
+	Must       []string
+	MustNot    []string
+	Prompt     string
+	Agent      string
+	Model      string
+	Tools      []string
+	Effort     string
+	Limit      int64
+	Verify     bool
+	GateOutput bool
 }
 
 // Entry is one reviewer as one layer declares it. Source names the layer's file, or the layer itself ("epic_create",
 // "orrery defaults"); Index is the entry's position in its layer. A nil pointer or nil slice is an unset key; a
-// non-nil slice, empty included, is set.
+// non-nil slice, empty included, is set. PromptFile is a file, relative to the project directory, that Project reads
+// into Prompt; Merge never reads it.
 type Entry struct {
-	Source  string
-	Index   int
-	Name    string
-	Enabled *bool
-	Stage   []string
-	Must    []string
-	MustNot []string
-	Prompt  *string
-	Agent   *string
-	Model   *string
-	Tools   []string
-	Effort  *string
-	Limit   *int64
-	Verify  *bool
+	Source     string
+	Index      int
+	Name       string
+	Enabled    *bool
+	Stage      []string
+	Must       []string
+	MustNot    []string
+	Prompt     *string
+	PromptFile *string
+	Agent      *string
+	Model      *string
+	Tools      []string
+	Effort     *string
+	Limit      *int64
+	Verify     *bool
+	GateOutput *bool
 }
 
 // Error refuses one entry, or the reviewer the layers leave incomplete. Source and Index name the entry that last set
@@ -147,6 +152,9 @@ func (pend *pending) apply(entry Entry) {
 	}
 	if entry.Verify != nil {
 		rev.Verify = *entry.Verify
+	}
+	if entry.GateOutput != nil {
+		rev.GateOutput = *entry.GateOutput
 	}
 	// Agent clears the model, tools and effort, and each of those clears the agent. checkKeys keeps one entry from
 	// setting agent beside them, so the order of these blocks within an entry does not matter.

@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
 )
 
 // projectText is a project file with a gates table, a pools table and two reviewers. The first sets the required
@@ -271,6 +273,173 @@ func TestProjectRelease_ParseProjectReadsEntryBesideRelease(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ParseProject =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// noPromptEntry is one reviewer entry that sets a model and no prompt, with the given line appended after it. Its
+// prompt comes from a prompt_file or nowhere.
+func noPromptEntry(extra string) string {
+	return `[[reviewers]]
+name = "alpha"
+stage = ["task"]
+must = ["the diff holds"]
+model = "m-1"
+` + extra
+}
+
+func TestReviewersHaveNoRepository_KeyGateOutputIsParsed(t *testing.T) {
+	t.Parallel()
+	got, err := ParseProject(project, []byte(validEntry("gate_output = true\n")))
+	if err != nil {
+		t.Fatalf("ParseProject: %v", err)
+	}
+	want := []Entry{{
+		Source: project, Index: 0, Name: "alpha", Stage: []string{StageTask}, Must: []string{"the diff holds"},
+		Agent: str("code-reviewer"), GateOutput: on(true),
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ParseProject =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestReviewersHaveNoRepository_KeyPromptFileIsParsedAndNotRead(t *testing.T) {
+	t.Parallel()
+	// ParseProject sets prompt_file and leaves the prompt empty: the file is read by Project, not here.
+	got, err := ParseProject(project, []byte(noPromptEntry(`prompt_file = "prompts/alpha.md"`+"\n")))
+	if err != nil {
+		t.Fatalf("ParseProject: %v", err)
+	}
+	want := []Entry{{
+		Source: project, Index: 0, Name: "alpha", Stage: []string{StageTask}, Must: []string{"the diff holds"},
+		Model: str("m-1"), PromptFile: str("prompts/alpha.md"),
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ParseProject =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestReviewersHaveNoRepository_KeyWrongTypeIsRefused(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		line string
+	}{
+		{name: "gate_output", line: "gate_output = \"yes\"\n"},
+		{name: "prompt_file", line: "prompt_file = 3\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ParseProject(project, []byte(validEntry(tc.line)))
+			want := project + ": reviewers[0] alpha: " + tc.name + ": has the wrong type"
+			if err == nil || err.Error() != want {
+				t.Fatalf("ParseProject error = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestReviewersHaveNoRepository_KeyPromptFileTextBecomesPrompt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".orrery", "project.toml"), noPromptEntry(`prompt_file = "prompts/alpha.md"`+"\n"))
+	const text = "Review the diff against the contract.\nName every finding.\n"
+	read := filepath.Join(dir, "prompts", "alpha.md")
+	writeFile(t, read, text)
+	rec := hostexectest.NewRecorder(hostexec.NewLocal())
+
+	got, err := Project(context.Background(), rec, dir, noMachineFile(t))
+	if err != nil {
+		t.Fatalf("Project(%s): %v", dir, err)
+	}
+	if len(got) != 1 || got[0].Prompt == nil || *got[0].Prompt != text {
+		t.Fatalf("Project = %+v, want the prompt file's text as the prompt", got)
+	}
+	if !slices.ContainsFunc(rec.Calls(), func(c hostexectest.Call) bool {
+		return c.Op == "ReadFile" && c.Path == read
+	}) {
+		t.Fatalf("Project did not read %s through the host: calls %+v", read, rec.Calls())
+	}
+}
+
+func TestReviewersHaveNoRepository_KeyPromptFileRefusals(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		// want is the reason the refusal starts with; a read error follows the path it names.
+		want string
+	}{
+		{
+			name: "beside prompt",
+			text: noPromptEntry(`prompt = "review it"` + "\n" + `prompt_file = "prompts/alpha.md"` + "\n"),
+			want: "cannot sit beside prompt",
+		},
+		{
+			name: "empty",
+			text: noPromptEntry(`prompt_file = ""` + "\n"),
+			want: "is empty",
+		},
+		{
+			name: "absolute path",
+			text: noPromptEntry(`prompt_file = "/invented/alpha.md"` + "\n"),
+			want: `"/invented/alpha.md" must be a path inside the project`,
+		},
+		{
+			name: "outside the project",
+			text: noPromptEntry(`prompt_file = "../outside.md"` + "\n"),
+			want: `"../outside.md" must be a path inside the project`,
+		},
+		{
+			name: "unreadable",
+			text: noPromptEntry(`prompt_file = "prompts/missing.md"` + "\n"),
+			want: `"prompts/missing.md" cannot be read: `,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// The project sits in a directory of its own, so ../outside.md names a file that exists outside it.
+			base := t.TempDir()
+			dir := filepath.Join(base, "project")
+			file := filepath.Join(dir, ".orrery", "project.toml")
+			writeFile(t, filepath.Join(base, "outside.md"), "Outside the project.\n")
+			writeFile(t, file, tc.text)
+			writeFile(t, filepath.Join(dir, "prompts", "alpha.md"), "Review it.\n")
+
+			_, err := Project(context.Background(), hostexec.NewLocal(), dir, noMachineFile(t))
+			var refusal *Error
+			if !errors.As(err, &refusal) {
+				t.Fatalf("Project error = %v, want an *Error", err)
+			}
+			if refusal.Source != file || refusal.Index != 0 || refusal.Name != "alpha" || refusal.Key != "prompt_file" {
+				t.Fatalf("Project error = %+v, want the prompt_file of alpha in %s", refusal, file)
+			}
+			if !strings.HasPrefix(refusal.Reason, tc.want) {
+				t.Fatalf("Project reason = %q, want it to start with %q", refusal.Reason, tc.want)
+			}
+			if !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "prompt_file") {
+				t.Errorf("error %q does not name %s and prompt_file", err, file)
+			}
+		})
+	}
+}
+
+func TestReviewersHaveNoRepository_KeyPromptFileEmptyTextIsEmptyPrompt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, ".orrery", "project.toml")
+	writeFile(t, file, noPromptEntry(`prompt_file = "prompts/alpha.md"`+"\n"))
+	writeFile(t, filepath.Join(dir, "prompts", "alpha.md"), "")
+
+	entries, err := Project(context.Background(), hostexec.NewLocal(), dir, noMachineFile(t))
+	if err != nil {
+		t.Fatalf("Project(%s): %v", dir, err)
+	}
+	_, err = Merge(entries)
+	want := file + ": reviewers[0] alpha: prompt: is empty"
+	if err == nil || err.Error() != want {
+		t.Fatalf("Merge error = %v, want %q", err, want)
 	}
 }
 
