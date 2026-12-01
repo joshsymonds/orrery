@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// ladderRungOneRed is the build of an open task in red at its base before its first attempt, which is on rung 1.
+// ladderRungOneRed is the build of an open task in red at its base before its first attempt, at rung 1.
 func ladderRungOneRed() TaskBuild {
 	return TaskBuild{Stage: "red", Base: "base-rev"}
 }

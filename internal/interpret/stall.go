@@ -336,9 +336,7 @@ func (r *Runner) planStartText(ctx context.Context, flow store.EpicFlow) (string
 }
 
 // idleTask returns the line of a stall cause for task, an open task of the epic whose rows are flow: T<seq> with its
-// title, its build stage and rung, its hold and what the hold waits on (holdText), its last end (lastEnd), and, when it
-// is on the change-of-approach rung with no change of approach standing, that it awaits the planner's change_approach
-// or split.
+// title, its build stage and rung, its hold and what the hold waits on (holdText), and its last end (lastEnd).
 func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.EpicTask) (string, error) {
 	stage := task.Build.Stage
 	if stage == "" {
@@ -348,13 +346,8 @@ func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.E
 	if err != nil {
 		return "", err
 	}
-	line := fmt.Sprintf("T%d %q: stage %s on rung %d; %s; last end: %s", task.Seq, task.Title, stage,
-		store.RungOf(task.Build), holdText(flow.Epic, task), end)
-	if store.RungOf(task.Build) == store.ApproachRung && !store.ApproachStands(task.Versions) {
-		line += fmt.Sprintf("; awaits its change of approach: change_approach or split answers T%d-approach",
-			task.Seq)
-	}
-	return line, nil
+	return fmt.Sprintf("T%d %q: stage %s on rung %d; %s; last end: %s", task.Seq, task.Title, stage,
+		store.RungOf(task.Build), holdText(flow.Epic, task), end), nil
 }
 
 // holdText says what holds task's build in epic: no hold, a wait for the tasks its build waits on, each with its status
