@@ -78,7 +78,8 @@ internal fun ProjectPageScreen(
     }
 
     val loaded = data
-    val projects = remember(loaded, state.view) {
+    val at = now()
+    val projects = remember(loaded, state.view, at) {
         loaded?.let {
             inboxTree(
                 it.panes,
@@ -92,6 +93,7 @@ internal fun ProjectPageScreen(
                 it.hosts,
                 it.records,
                 it.lefts,
+                nowSeconds = at,
             )
         }.orEmpty()
     }
@@ -103,7 +105,7 @@ internal fun ProjectPageScreen(
     Column(modifier = modifier.fillMaxSize().testTag("project-page")) {
         TitleRow(crumbs = project?.let { listOf(Crumb(it.name)) }.orEmpty(), onBack = onBack)
         when {
-            project != null -> ProjectBody(project, state, now(), onOpen, onNewHere)
+            project != null -> ProjectBody(project, state, at, onOpen, onNewHere)
             loaded == null -> Text(
                 if (failed) "The server did not answer." else "loading…",
                 modifier = Modifier.padding(OrreryTokens.Space.sixteen),
@@ -315,17 +317,18 @@ private fun ConvoBlock(
 }
 
 // A conversation's line, as its inbox row says it: its glyph (waiting while its design asks through it), its title, the
-// stored summary on two lines, or one line for a row that waits, failed, runs a tool, is unbound or unreachable, then its
-// bare context meter when its row has a figure (round 8 pc-row, audit 3 K3), its age and a chevron. A tap opens it.
+// stored summary on two lines, or one line for a row that waits, failed, runs a tool, is unbound or its host is offline,
+// then its bare context meter when its row has a figure (round 8 pc-row, audit 3 K3), its age and a chevron. A tap opens it.
 @Composable
 private fun ConvoLine(convo: Convo, listed: Pane, now: Long, onOpen: (String) -> Unit) {
     val pane = drawnPaneOf(convo, listed)
-    PageLine(convo.key, glyphOfRow(pane), inboxTitleOf(pane), pane.changed, now, onOpen, pane.context) {
-        if (keepsOneLine(pane)) {
+    val offline = convo.presence?.offline == true
+    PageLine(convo.key, glyphOfRow(pane, offline), inboxTitleOf(pane), pane.changed, now, onOpen, pane.context) {
+        if (keepsOneLine(pane, offline)) {
             Text(
                 convoLineText(convo.copy(pane = pane), now),
                 style = OrreryTokens.Type.small,
-                color = if (pane.state == STATE_WAITING && !pane.unreachable) OrreryTokens.Role.attention else OrreryTokens.Ink.three,
+                color = if (pane.state == STATE_WAITING && !offline) OrreryTokens.Role.attention else OrreryTokens.Ink.three,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

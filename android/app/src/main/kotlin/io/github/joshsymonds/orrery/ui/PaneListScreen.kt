@@ -674,7 +674,7 @@ private fun InboxBody(
     onNew: () -> Unit,
     onLongPress: (SheetRow) -> Unit,
 ) {
-    val projects = remember(data, state.view, state.heldKey) {
+    val projects = remember(data, state.view, state.heldKey, now) {
         val drawn = if (state.view == TreeView.INBOX) data.holding(state.heldKey) else data
         inboxTree(
             drawn.panes,
@@ -688,6 +688,7 @@ private fun InboxBody(
             drawn.hosts,
             drawn.records,
             drawn.lefts,
+            nowSeconds = now,
         )
     }
     // The rows and ended lines drawn with a mark: a move lands in a place drawn here, or behind a shut ended line.
@@ -754,6 +755,7 @@ private fun InboxBody(
                         modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.four),
                         onOpenProject = onOpenProject,
                         endedMoving = project.key in markedLines,
+                        nowSeconds = now,
                     )
                 }
             }

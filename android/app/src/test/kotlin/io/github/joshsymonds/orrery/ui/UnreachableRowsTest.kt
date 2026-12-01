@@ -45,8 +45,9 @@ class UnreachableRowsTest {
         const val SERVING_STEP_ROW = "step:serving-step"
         const val REMOTE_CARD = "card-host:$REMOTE|$DIR"
         const val SERVING_CARD = "card-host:$SERVING|$DIR"
-        const val UNREACHABLE = "unreachable"
-        const val HOST_UNREACHABLE = "host-unreachable"
+        const val OFFLINE = "offline"
+        const val OFFLINE_WORDS = "offline · never heard"
+        const val HOST_OFFLINE = "host-offline"
     }
 
     @get:Rule
@@ -190,22 +191,22 @@ class UnreachableRowsTest {
     fun anUnreachablePaneRowDrawsTheGreyDashedRingNeverStoppedAndSaysUnreachableOnItsLine() {
         setInbox()
 
-        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_PANE_ROW, UNREACHABLE))
+        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_PANE_ROW, OFFLINE))
         under(REMOTE_PANE_ROW, hasContentDescription("stopped")).assertCountEquals(0)
-        under(REMOTE_PANE_ROW, hasText(UNREACHABLE)).assertCountEquals(1)
+        under(REMOTE_PANE_ROW, hasText(OFFLINE_WORDS)).assertCountEquals(1)
     }
 
     @Test
     fun aHeadlessSessionOnAnUnreachableHostDrawsTheSameAndAReachableOneDoesNot() {
         setInbox()
 
-        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_SESSION_ROW, UNREACHABLE))
+        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_SESSION_ROW, OFFLINE))
         under(REMOTE_SESSION_ROW, hasContentDescription("stopped")).assertCountEquals(0)
-        under(REMOTE_SESSION_ROW, hasText(UNREACHABLE)).assertCountEquals(1)
+        under(REMOTE_SESSION_ROW, hasText(OFFLINE_WORDS)).assertCountEquals(1)
 
-        // The control: a session on the serving host keeps its own state, and says nothing of an unreachable host.
+        // The control: a session on the serving host keeps its own state, and says nothing of an offline host.
         assertEquals(listOf(OrreryTokens.State.working), glyphColours(SERVING_SESSION_ROW, "working"))
-        under(SERVING_SESSION_ROW, hasText(UNREACHABLE)).assertCountEquals(0)
+        under(SERVING_SESSION_ROW, hasText(OFFLINE, substring = true)).assertCountEquals(0)
     }
 
     @Test
@@ -213,7 +214,7 @@ class UnreachableRowsTest {
         setInbox()
 
         assertEquals(listOf(OrreryTokens.Ink.three), ringColours(EPIC_ROW))
-        under(EPIC_ROW, hasTestTag(HOST_UNREACHABLE)).assertCountEquals(1)
+        under(EPIC_ROW, hasTestTag(HOST_OFFLINE)).assertCountEquals(1)
         under(EPIC_ROW, hasText(REMOTE)).assertCountEquals(1)
     }
 
@@ -221,7 +222,7 @@ class UnreachableRowsTest {
     fun aStepOnAnUnreachableHostDrawsTheGreyRingNeverStoppedAndNamesItsHostUnreachable() {
         setInbox()
 
-        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_STEP_ROW, UNREACHABLE))
+        assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(REMOTE_STEP_ROW, OFFLINE))
         under(REMOTE_STEP_ROW, hasContentDescription("stopped")).assertCountEquals(0)
         assertEquals(listOf(OrreryTokens.Ink.three), ringColours(REMOTE_STEP_ROW))
 
@@ -235,10 +236,10 @@ class UnreachableRowsTest {
         setInbox()
 
         assertEquals(listOf(OrreryTokens.Ink.three), ringColours(REMOTE_CARD))
-        under(REMOTE_CARD, hasText(UNREACHABLE)).assertCountEquals(1)
+        under(REMOTE_CARD, hasText(OFFLINE_WORDS)).assertCountEquals(1)
 
         // The control: the serving host's card heading is drawn, and names its host with no mark.
         composeRule.onAllNodes(hasTestTag(SERVING_CARD), useUnmergedTree = true).assertCountEquals(1)
-        under(SERVING_CARD, hasTestTag(HOST_UNREACHABLE)).assertCountEquals(0)
+        under(SERVING_CARD, hasTestTag(HOST_OFFLINE)).assertCountEquals(0)
     }
 }

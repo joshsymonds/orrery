@@ -250,14 +250,14 @@ class HostsDroidHostsViewTest {
             composeRule.tapInboxAction("open-hosts")
 
             composeRule.awaitUntil("the hosts view lists $SILENT") { countNodes(hasTestTag("host-row:$SILENT")) == 1 }
-            // A reachable host shows its load and memory percents, rounded, and no unreachable mark.
+            // A reachable host shows its load and memory percents, rounded, and no offline words.
             assertEquals(1, countNodes(inRow(SERVING, hasText("37%"))))
             assertEquals(1, countNodes(inRow(SERVING, hasText("59%"))))
-            assertEquals(0, countNodes(inRow(SERVING, hasText("unreachable", substring = true))))
+            assertEquals(0, countNodes(inRow(SERVING, hasText("offline", substring = true))))
             assertEquals(1, countNodes(inRow(ANSWERING, hasText("85%"))))
             assertEquals(1, countNodes(inRow(ANSWERING, hasText("3%"))))
-            // A host that does not answer shows the word unreachable and no numbers, whatever it reports.
-            assertEquals(1, countNodes(inRow(SILENT, hasText("unreachable"))))
+            // A host that does not answer shows its offline words and no numbers, whatever it reports.
+            assertEquals(1, countNodes(inRow(SILENT, hasText("offline · never heard"))))
             assertEquals(0, countNodes(inRow(SILENT, hasText("%", substring = true))))
             assertEquals(0, countNodes(inRow(SILENT, hasTestTag(HOST_METERS))))
             // The meter matcher the head tests use finds the meters of the reachable hosts, so its zero counts mean something.

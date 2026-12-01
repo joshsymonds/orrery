@@ -49,14 +49,20 @@ private suspend fun fetchHosts(client: OrreryClient): List<HostEntry>? =
 
 /**
  * The hosts view, opened from the inbox head's Hosts action under the title "Hosts". It lists each host in the server's
- * order: its name, its load percent and its memory percent, or the word unreachable beside its name with no numbers
- * when the host does not answer. It reads Host.Status when it opens and every [HOSTS_POLL_MILLIS] while it is started,
- * and [onBack] returns to the inbox.
+ * order: its name, with what its presence says at [now] (the words offline or last heard, and its inbox while it waits),
+ * then its load percent and its memory percent, which an offline host does not show, so it shows no numbers. It reads
+ * Host.Status when it opens and every [HOSTS_POLL_MILLIS] while it is started, and [onBack] returns to the inbox.
  */
 @Composable
-fun HostsView(client: OrreryClient, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun HostsView(
+    client: OrreryClient,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    now: () -> Long = { System.currentTimeMillis() / 1000 },
+) {
     var hosts by remember(client) { mutableStateOf<List<HostEntry>>(emptyList()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val at = now()
 
     LaunchedEffect(client, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -77,23 +83,23 @@ fun HostsView(client: OrreryClient, onBack: () -> Unit, modifier: Modifier = Mod
                 .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
             verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen),
         ) {
-            hosts.forEach { HostRow(it) }
+            hosts.forEach { HostRow(it, presenceOf(hosts, it.name, at), at) }
         }
     }
 }
 
 /**
- * One host's row, tagged "host-row:<name>": its label, then its load and memory meters when it answers. A host that
- * does not answer shows its label with the unreachable mark and no meters, so it shows no numbers.
+ * One host's row, tagged "host-row:<name>": its label with its [presence] at [nowSeconds], then its load and memory meters
+ * unless it is offline. An offline host shows its label's words and no meters, so it shows no numbers.
  */
 @Composable
-private fun HostRow(host: HostEntry) {
+private fun HostRow(host: HostEntry, presence: HostPresence, nowSeconds: Long) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("host-row:${host.name}"),
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
     ) {
-        HostLabel(host.name, unreachable = !host.reachable)
-        if (host.reachable) {
+        HostLabel(host.name, presence = presence, nowSeconds = nowSeconds)
+        if (!presence.offline) {
             HostMeters(
                 listOf(
                     HostStat("load", percentOf(host.loadPercent), host.loadPercent, HOST_METER_LEVEL),
