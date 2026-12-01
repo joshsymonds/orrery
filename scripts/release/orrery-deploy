@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs Orrery's deploy commands, cmd/orrery-deploy, from the repository root under the devenv shell. Its arguments are
+# the program's, for example:
+#
+#   scripts/release/orrery-deploy pin check -candidate SHA -branch main -prefix v -flake ~/nix-config -input orrery \
+#     -url 'github:joshsymonds/orrery/{tag}'
+#
+# The root is the one this script is in, whatever the caller's directory is, because scripts/in-devenv reads its
+# snapshot from there.
+
+set -eu
+
+cd "$(dirname "$0")/../.."
+exec scripts/in-devenv -c 'exec go run ./cmd/orrery-deploy "$@"' orrery-deploy "$@"
