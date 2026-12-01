@@ -2,7 +2,6 @@ package enginehost
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -205,16 +204,36 @@ func stringList(field string, value any) ([]string, error) {
 	return list, nil
 }
 
-// errProjectReleaseStepsNotImplemented is what ProjectReleaseSteps returns until it is built.
-var errProjectReleaseStepsNotImplemented = errors.New(
-	"enginehost: reading project release steps is not implemented yet")
-
-// ProjectReleaseSteps reads .orrery/project.toml at commit, never the working tree, and returns its release steps with
-// Source project, and its then. found reports whether the file has a release table.
+// ProjectReleaseSteps reads .orrery/project.toml at commit, never the working tree, and returns its release steps in
+// file order with Source project, and its then. commit is resolved to a commit, and the file is read as
+// applyProjectRelease reads the base. found is false, with a nil error, for a commit with no project file or a file with
+// no release table. A file that is not TOML, or whose release is malformed, is refused with its parse error, and one
+// that names a removed kind with that kind's refusal.
 func ProjectReleaseSteps(
-	_ context.Context, _ hostexec.Host, _, _ string,
-) (steps []store.EpicReleaseStep, then string, found bool, err error) {
-	return nil, "", false, errProjectReleaseStepsNotImplemented
+	ctx context.Context, host hostexec.Host, repository, commit string,
+) ([]store.EpicReleaseStep, string, bool, error) {
+	resolved, err := stepGitResolve(ctx, host, repository, commit)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("resolve commit: %w", err)
+	}
+	data, found, err := baseReader(ctx, host, repository, resolved)(projectFileRel)
+	if err != nil || !found {
+		return nil, "", false, err
+	}
+	parsed, then, hasRelease, err := parseProjectRelease(data)
+	if err != nil || !hasRelease {
+		return nil, "", false, err
+	}
+	stepsErr := checkEpicReleaseSteps(parsed)
+	if stepsErr != nil {
+		return nil, "", false, stepsErr
+	}
+	steps := epicMap(parsed, func(step *v1.EpicReleaseStep) store.EpicReleaseStep {
+		stored := storeReleaseStep(step)
+		stored.Source = store.ReleaseSourceProject
+		return stored
+	})
+	return steps, then, true, nil
 }
 
 // applyProjectRelease gives a contract that names no release step the project's release at the contract's base. It
@@ -222,31 +241,43 @@ func ProjectReleaseSteps(
 // file with no release table, leaves the contract unchanged. Otherwise the release is parsed, and a malformed one is
 // returned as its parse error, even when the contract names its own steps. A contract that names one or more steps
 // keeps its steps and its then as written. A contract that names none takes the file's steps in file order and the
-// file's then, so its steps and its then come from one source. The base is read through host.
-func applyProjectRelease(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) error {
+// file's then, so its steps and its then come from one source. The base is read through host. It reports whether it
+// took the file's steps: false when the contract was left unchanged, whether or not it names steps of its own.
+func applyProjectRelease(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) (bool, error) {
 	base, err := stepGitResolve(ctx, host, contract.GetRepository(), contract.GetBase())
 	if err != nil {
-		return fmt.Errorf("resolve base: %w", err)
+		return false, fmt.Errorf("resolve base: %w", err)
 	}
 	data, found, err := baseReader(ctx, host, contract.GetRepository(), base)(projectFileRel)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !found {
-		return nil
+		return false, nil
 	}
 	steps, then, hasRelease, err := parseProjectRelease(data)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !hasRelease || len(contract.GetReleaseSteps()) > 0 {
-		return nil
+		return false, nil
 	}
 	stepsErr := checkEpicReleaseSteps(steps)
 	if stepsErr != nil {
-		return stepsErr
+		return false, stepsErr
 	}
 	contract.ReleaseSteps = steps
 	contract.ReleaseThen = then
-	return nil
+	return true, nil
+}
+
+// markProjectReleaseSteps sets the source of row's release steps to the project file when applied is true, because
+// applyProjectRelease took them from that file. Otherwise the steps keep the contract source epicRowOf gave them.
+func markProjectReleaseSteps(row *store.EpicRow, applied bool) {
+	if !applied {
+		return
+	}
+	for i := range row.ReleaseSteps {
+		row.ReleaseSteps[i].Source = store.ReleaseSourceProject
+	}
 }

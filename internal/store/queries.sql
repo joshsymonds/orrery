@@ -1021,6 +1021,9 @@ UPDATE epics SET steerer = ? WHERE id = ?;
 -- name: SetEpicReleaseTag :exec
 UPDATE epics SET release_tag = ? WHERE id = ?;
 
+-- name: SetEpicReleaseThen :exec
+UPDATE epics SET release_then = ? WHERE id = ?;
+
 -- name: ListEpicPlanStates :many
 SELECT epics.id, epics.paused, epics.parked, epics.park_class,
     CAST(EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id AND epic_turns.state = 'running') AS INTEGER) AS running,

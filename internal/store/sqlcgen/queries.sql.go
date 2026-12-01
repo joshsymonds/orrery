@@ -17073,6 +17073,20 @@ func (q *Queries) SetEpicReleaseTag(ctx context.Context, arg SetEpicReleaseTagPa
 	return err
 }
 
+const setEpicReleaseThen = `-- name: SetEpicReleaseThen :exec
+UPDATE epics SET release_then = ? WHERE id = ?
+`
+
+type SetEpicReleaseThenParams struct {
+	ReleaseThen string
+	ID          string
+}
+
+func (q *Queries) SetEpicReleaseThen(ctx context.Context, arg SetEpicReleaseThenParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicReleaseThen, arg.ReleaseThen, arg.ID)
+	return err
+}
+
 const setEpicReport = `-- name: SetEpicReport :exec
 UPDATE epics
 SET report_phase = ?1, report_shipped = ?2,
