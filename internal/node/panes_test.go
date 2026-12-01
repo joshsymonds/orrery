@@ -34,6 +34,13 @@ type fakePanes struct {
 	orreryv1connect.UnimplementedPanesHandler
 }
 
+// List lists fakePane alone.
+func (fakePanes) List(
+	context.Context, *connect.Request[orreryv1.PanesListRequest],
+) (*connect.Response[orreryv1.PanesListResponse], error) {
+	return connect.NewResponse(&orreryv1.PanesListResponse{Panes: []*orreryv1.Pane{{Id: fakePane}}}), nil
+}
+
 // Screen answers with the screen of fakePane, and fails any other pane with CodeNotFound.
 func (fakePanes) Screen(
 	_ context.Context, req *connect.Request[orreryv1.ScreenRequest],
@@ -279,6 +286,20 @@ func TestNodePanesLoad(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("load = %+v, want %+v", got, want)
+	}
+}
+
+// TestNodePanesListPanes lists the panes of an agent through ListPanes, over the OpPanes transport. The agent lists the
+// one pane the fake lists, and ListPanes returns it.
+func TestNodePanesListPanes(t *testing.T) {
+	client := newTestClient(startPanesAgent(t, &fakeHostPanes{}))
+
+	listed, err := client.ListPanes(t.Context())
+	if err != nil {
+		t.Fatalf("list panes: %v", err)
+	}
+	if len(listed) != 1 || listed[0].GetId() != fakePane {
+		t.Fatalf("listed panes = %v, want only %s", listed, fakePane)
 	}
 }
 
