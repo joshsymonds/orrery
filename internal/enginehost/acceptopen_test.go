@@ -38,9 +38,9 @@ const (
 const acceptingOwnerOnlyMessage = "accepting: the owner names open items in accepting, or design_dispose and " +
 	"design_answer settle each first"
 
-// openAcceptCheck is the AcceptCheck of the accept-open tests. It returns the AcceptedOpen that fix sets, or refusal when
-// refusal is set, and keeps the accepting of each call. The server calls it, so open and asked are read and written
-// under mu.
+// openAcceptCheck is the AcceptCheck of the accept-open tests. It returns the AcceptedOpen that fix sets, or refusal
+// when refusal is set, and keeps the accepting of each call. The server calls it, so open and asked are read and
+// written under mu.
 type openAcceptCheck struct {
 	refusal error
 
@@ -195,9 +195,9 @@ func requireAcceptOpenWrites(
 	}
 }
 
-// TestAcceptContractAcceptNamesWhatIsOpen checks that an accept naming open things in accepting is made only by the owner,
-// that it stores each named item, question and absent discovery with the accepted state, and that each refusal stores
-// nothing.
+// TestAcceptContractAcceptNamesWhatIsOpen checks that an accept naming open things in accepting is made only by the
+// owner, that it stores each named item, question and absent discovery with the accepted state, and that each refusal
+// stores nothing.
 func TestAcceptContractAcceptNamesWhatIsOpen(t *testing.T) {
 	t.Parallel()
 
@@ -214,7 +214,9 @@ func TestAcceptContractAcceptNamesWhatIsOpen(t *testing.T) {
 		accepting := []string{acceptOpenItemOne, acceptOpenItemTwo, acceptOpenQuestionName(seq), acceptOpenDiscovery}
 		maker := &v1.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: acceptOpenQuote}
 
-		err := acceptNamingOpen(t.Context(), server.contracts, headlessCaller, contractTestAcceptWords, maker, accepting)
+		err := acceptNamingOpen(
+			t.Context(), server.contracts, headlessCaller, contractTestAcceptWords, maker, accepting,
+		)
 		if err != nil {
 			t.Fatalf("AcceptContract naming what is open: %v", err)
 		}
@@ -309,7 +311,9 @@ func TestAcceptContractAcceptNamesWhatIsOpen(t *testing.T) {
 		server := startAcceptOpen(t, check, origin)
 		proposeUndecided(t, server)
 		seq := askAcceptOpenQuestion(t, server.st)
-		check.fix(store.AcceptedOpen{Design: acceptOpenDesign, Items: []string{acceptOpenItemOne}, Questions: []int64{seq}})
+		check.fix(store.AcceptedOpen{
+			Design: acceptOpenDesign, Items: []string{acceptOpenItemOne}, Questions: []int64{seq},
+		})
 		before := readAcceptOpenStored(t, server.st)
 
 		err := acceptNamingOpen(t.Context(), server.contracts, ownerCaller, contractTestAcceptWords, nil,
@@ -325,7 +329,9 @@ func TestAcceptContractAcceptNamesWhatIsOpen(t *testing.T) {
 		server := startAcceptOpen(t, check, nil)
 		seedProposed(t, server)
 		seq := askAcceptOpenQuestion(t, server.st)
-		check.fix(store.AcceptedOpen{Design: acceptOpenDesign, Items: []string{acceptOpenItemOne}, Questions: []int64{seq}})
+		check.fix(store.AcceptedOpen{
+			Design: acceptOpenDesign, Items: []string{acceptOpenItemOne}, Questions: []int64{seq},
+		})
 		before := readAcceptOpenStored(t, server.st)
 
 		err := acceptNamingOpen(t.Context(), server.contracts, ownerCaller, contractTestAcceptWords, nil,

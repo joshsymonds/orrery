@@ -168,7 +168,7 @@ func (s *contractService) AcceptContract(
 	}
 	accepting := req.Msg.GetAccepting()
 	if len(accepting) > 0 {
-		if err = acceptingRefusal(session, maker, req.Msg.GetWords()); err != nil {
+		if err := acceptingRefusal(session, maker, req.Msg.GetWords()); err != nil {
 			return nil, err
 		}
 	}
