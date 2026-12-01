@@ -175,10 +175,11 @@ func TestClosureHolds(t *testing.T) {
 	both := store.Review{Ledger: []store.LedgerFinding{first, closureFinding(2, "confirmed")}}
 	stopped := store.StepRow{ID: workID("close security-1"), End: "stopped", Reason: "owner stopped it"}
 	hold := Action{
-		Kind: ActHold, IDs: []string{workID("close security-1")}, Output: "close security-1 stopped: owner stopped it",
+		Kind: ActStopTry, IDs: []string{workID("close security-1")},
+		Output: stopOutput("close security-1", workID("close security-1"), "owner stopped it"),
 	}
 	checkDecisions(t, Closure{}, []decideCase{
-		{"stopped close step holds the epic once", node, closureRows(one, stopped), hold},
+		{"stopped close step stops its try once", node, closureRows(one, stopped), hold},
 		{
 			"a stop already held starts the next try",
 			node,
