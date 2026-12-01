@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * RouteContext chooses the seats a request goes through, by the model it names and by the account it sends.
+ * RouteContext chooses the seats a request goes through, by the model it names.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.RouteContext}
@@ -21,7 +21,6 @@ public  final class RouteContext extends
   private RouteContext() {
     id_ = "";
     defaultSeat_ = "";
-    account_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -342,73 +341,6 @@ java.lang.String defaultValue) {
     bitField0_ = (bitField0_ & ~0x00000001);
   }
 
-  public static final int ACCOUNT_FIELD_NUMBER = 5;
-  private java.lang.String account_;
-  /**
-   * <pre>
-   * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-   * </pre>
-   *
-   * <code>string account = 5 [json_name = "account"];</code>
-   * @return The account.
-   */
-  @java.lang.Override
-  public java.lang.String getAccount() {
-    return account_;
-  }
-  /**
-   * <pre>
-   * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-   * </pre>
-   *
-   * <code>string account = 5 [json_name = "account"];</code>
-   * @return The bytes for account.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getAccountBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(account_);
-  }
-  /**
-   * <pre>
-   * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-   * </pre>
-   *
-   * <code>string account = 5 [json_name = "account"];</code>
-   * @param value The account to set.
-   */
-  private void setAccount(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    account_ = value;
-  }
-  /**
-   * <pre>
-   * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-   * </pre>
-   *
-   * <code>string account = 5 [json_name = "account"];</code>
-   */
-  private void clearAccount() {
-
-    account_ = getDefaultInstance().getAccount();
-  }
-  /**
-   * <pre>
-   * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-   * </pre>
-   *
-   * <code>string account = 5 [json_name = "account"];</code>
-   * @param value The bytes for account to set.
-   */
-  private void setAccountBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    account_ = value.toStringUtf8();
-
-  }
-
   public static io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -494,7 +426,7 @@ java.lang.String defaultValue) {
 
   /**
    * <pre>
-   * RouteContext chooses the seats a request goes through, by the model it names and by the account it sends.
+   * RouteContext chooses the seats a request goes through, by the model it names.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.RouteContext}
@@ -847,75 +779,6 @@ java.lang.String defaultValue) {
       return this;
     }
 
-    /**
-     * <pre>
-     * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-     * </pre>
-     *
-     * <code>string account = 5 [json_name = "account"];</code>
-     * @return The account.
-     */
-    @java.lang.Override
-    public java.lang.String getAccount() {
-      return instance.getAccount();
-    }
-    /**
-     * <pre>
-     * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-     * </pre>
-     *
-     * <code>string account = 5 [json_name = "account"];</code>
-     * @return The bytes for account.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getAccountBytes() {
-      return instance.getAccountBytes();
-    }
-    /**
-     * <pre>
-     * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-     * </pre>
-     *
-     * <code>string account = 5 [json_name = "account"];</code>
-     * @param value The account to set.
-     * @return This builder for chaining.
-     */
-    public Builder setAccount(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setAccount(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-     * </pre>
-     *
-     * <code>string account = 5 [json_name = "account"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearAccount() {
-      copyOnWrite();
-      instance.clearAccount();
-      return this;
-    }
-    /**
-     * <pre>
-     * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-     * </pre>
-     *
-     * <code>string account = 5 [json_name = "account"];</code>
-     * @param value The bytes for account to set.
-     * @return This builder for chaining.
-     */
-    public Builder setAccountBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setAccountBytes(value);
-      return this;
-    }
-
     // @@protoc_insertion_point(builder_scope:orrery.v1.RouteContext)
   }
   @java.lang.Override
@@ -938,11 +801,10 @@ java.lang.String defaultValue) {
             "models_",
             ModelsDefaultEntryHolder.defaultEntry,
             "subagents_",
-            "account_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0001\u0001\u0005\u0005\u0001\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u00032\u0004\u1009\u0000\u0005\u0208";
+              "\u0000\u0004\u0000\u0001\u0001\u0004\u0004\u0001\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u00032\u0004\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

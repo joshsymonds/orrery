@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/grants"
 )
 
 // Name returns the host's name, as hosts.toml gives it.
@@ -60,6 +61,20 @@ func (c *Client) Load(parent context.Context) (Load, error) {
 		return Load{}, c.opErr(req, errors.New("the response carries no load"))
 	}
 	return *resp.Load, nil
+}
+
+// HostState returns the host's state from its agent, within Bound. An agent with no HostState, and an older agent that
+// does not know the host-state op, answer with an error, which the caller reads as the host unread.
+func (c *Client) HostState(parent context.Context) (grants.HostState, error) {
+	req := Request{Version: Version, Op: OpHostState}
+	resp, err := c.call(parent, req)
+	if err != nil {
+		return grants.HostState{}, err
+	}
+	if resp.HostState == nil {
+		return grants.HostState{}, c.opErr(req, errors.New("the response carries no host state"))
+	}
+	return *resp.HostState, nil
 }
 
 // open dials the agent and sends it req, and returns the connection once the agent's Response carries no Code. The dial

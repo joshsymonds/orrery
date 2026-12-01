@@ -318,6 +318,14 @@
         "choice": {
           "type": "string",
           "description": "the choice the answer gives the question: a declared choice's id, or other; omit for a note"
+        },
+        "check": {
+          "type": "string",
+          "description": "how long the choice waits before it is carried out, as a Go duration such as 30m or 8h; applies only to a choice that waits; omit for the choice's check, else the default 30m"
+        },
+        "max": {
+          "type": "string",
+          "description": "the longest the choice waits, as a Go duration such as 30m or 8h; applies only to a choice that waits; omit for the choice's max, else the default 8h"
         }
       },
       "required": [
@@ -1572,6 +1580,10 @@
         },
         "row": {
           "description": "the F, R or P row the write concerns",
+          "type": "string"
+        },
+        "step": {
+          "description": "the research or reproduce step the row came from, if any",
           "type": "string"
         },
         "value": {

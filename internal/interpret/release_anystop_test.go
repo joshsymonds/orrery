@@ -171,7 +171,6 @@ func anyStopCases() []anyStopCase {
 func newStopWorld(t *testing.T, setup anyStopSetup) replanWorld {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.runner.orrery = testOrrery
 	plans := &fakePlanner{known: []string{runEpic}}
 	w.runner.planner = plans
 	if setup.reviewed {

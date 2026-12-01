@@ -120,7 +120,7 @@ class EpicScreenTest {
     }
 
     private fun question(id: String, text: String, asked: Long, choices: List<EpicQuestionChoice> = emptyList()): EpicQuestion =
-        EpicQuestion.newBuilder().setId(id).setText(text).setTurn(1L).setAsked(asked).addAllChoices(choices).build()
+        EpicQuestion.newBuilder().setId(id).setText(text).setTurn(1L).setAsked(asked).addAllChoices(choices).setOffersOther(true).build()
 
     private fun historyEntry(time: Long, cursor: String, step: EpicStep): EpicHistoryEntry =
         EpicHistoryEntry.newBuilder()

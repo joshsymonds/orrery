@@ -151,6 +151,42 @@ message PoolsStatusResponse {
 
   // Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
   repeated PoolHold holds = 2;
+
+  // The last sample of each host's state.
+  repeated HostSample hosts = 3;
+}
+
+// HostSample is one host's state as the broker last sampled it.
+message HostSample {
+  // The host the sample is of.
+  string host = 1;
+
+  // The unix seconds the sample was taken.
+  int64 sampled_at = 2;
+
+  // Whether the host's state was read.
+  bool read = 3;
+
+  // Why the host's state was not read, when read is false.
+  string unread = 4;
+
+  // The host's memory pressure: the some average over 10 seconds, from /proc/pressure/memory.
+  double pressure_some_avg10 = 5;
+
+  // The host's available memory in bytes.
+  int64 mem_available_bytes = 6;
+
+  // The host's total memory in bytes.
+  int64 mem_total_bytes = 7;
+
+  // The host's CPU count.
+  int32 cpus = 8;
+
+  // The gate slice's share of the host's CPU, as a percent.
+  double gate_slice_cpu_percent = 9;
+
+  // The gate slice's memory in bytes.
+  int64 gate_slice_memory_bytes = 10;
 }
 
 // PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
@@ -224,6 +260,18 @@ message PoolWaiter {
 
   // The unix seconds the request began waiting.
   int64 since = 5;
+
+  // Why the request waits: memory, memory stall, cap, settling, members, or host unread.
+  string reason = 6;
+
+  // The peak memory in bytes the request's command is expected to use.
+  int64 expected_peak_bytes = 7;
+
+  // The CPU time in microseconds the request's command is expected to use.
+  int64 expected_cpu_usec = 8;
+
+  // Whether the expectation was measured rather than estimated.
+  bool expected_measured = 9;
 }
 
 // PoolHold is one owner hold: a member of a host that no grant may take.

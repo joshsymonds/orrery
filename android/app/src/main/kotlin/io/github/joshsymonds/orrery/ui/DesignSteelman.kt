@@ -12,14 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -31,10 +34,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import io.github.joshsymonds.orrery.api.DesignDispositionRow
 import io.github.joshsymonds.orrery.api.DesignLedgerItemRow
 import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.DesignStepReadRow
+import io.github.joshsymonds.orrery.api.DesignSteelmanReturnRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
@@ -63,6 +68,49 @@ internal const val DESIGN_FINDING_HEAD_TAG_PREFIX = "design-finding-head:"
 /** The tag prefix of a finding's "Talk about this finding", followed by the finding's id. */
 internal const val DESIGN_FINDING_TALK_TAG_PREFIX = "design-finding-talk:"
 
+/** The tag prefix of a finding's "Waits on Q‹n›", followed by the finding's id. */
+internal const val DESIGN_FINDING_WAITS_TAG_PREFIX = "design-finding-waits:"
+
+/** The tag prefix of a finding's Affects, followed by the finding's id. */
+internal const val DESIGN_FINDING_AFFECTS_TAG_PREFIX = "design-finding-affects:"
+
+/** The tag prefix of a settled finding's revision note, followed by the finding's id. */
+internal const val DESIGN_FINDING_REVISED_TAG_PREFIX = "design-finding-revised:"
+
+/** The tag prefix of a disposition a finding had before its newest, followed by the finding's id, a colon and its index. */
+internal const val DESIGN_FINDING_EARLIER_TAG_PREFIX = "design-finding-earlier:"
+
+/** The tag prefix of a finding's After closure row, followed by the finding's id. */
+internal const val DESIGN_FINDING_AFTER_TAG_PREFIX = "design-finding-after:"
+
+/** The tag prefix of a finding's "Decide it here" or "Decide it differently", followed by the finding's id. */
+internal const val DESIGN_FINDING_DECIDE_TAG_PREFIX = "design-finding-decide:"
+
+/**
+ * The tag prefix of one choice a finding offers, in its menu before the freeze or beside its talk after it, followed by the
+ * finding's id, a colon and the disposition it gives: adopted, rejected, deferred, accepted_as_risk or
+ * revised_after_closure.
+ */
+internal const val DESIGN_FINDING_CHOICE_TAG_PREFIX = "design-finding-choice:"
+
+/** The tag prefix of the menu a finding's "Decide it here" opens, followed by the finding's id. */
+internal const val DESIGN_FINDING_MENU_TAG_PREFIX = "design-finding-menu:"
+
+/** The tag prefix of a finding's form for a choice's words, followed by the finding's id. */
+internal const val DESIGN_FINDING_FORM_TAG_PREFIX = "design-finding-form:"
+
+/** The tag prefix of the words box of a finding's form, followed by the finding's id. */
+internal const val DESIGN_FINDING_BOX_TAG_PREFIX = "design-finding-box:"
+
+/** The tag prefix of the primary button of a finding's form, "Reject S1", followed by the finding's id. */
+internal const val DESIGN_FINDING_SEND_TAG_PREFIX = "design-finding-send:"
+
+/** The tag prefix of a finding's form's Cancel, followed by the finding's id. */
+internal const val DESIGN_FINDING_CANCEL_TAG_PREFIX = "design-finding-cancel:"
+
+/** The tag prefix of the refusal a decision of a finding met, drawn under the finding, followed by the finding's id. */
+internal const val DESIGN_FINDING_REFUSAL_TAG_PREFIX = "design-finding-refusal:"
+
 /** The tag of the steelman's closure part, under its own sub-head. */
 internal const val DESIGN_CLOSURE_TAG = "design-closure"
 
@@ -83,12 +131,28 @@ private fun readsOf(pass: Pass): String = when (pass) {
 }
 
 /**
+ * The owner's decision of a design's findings on its page, as Designs.Dispose takes it: [sendOf] is what the last
+ * disposition of a finding, by its id, is doing; [dispose] gives a finding, by its id, a disposition with its reason, or its
+ * boundary when it is deferred (DisposeFinding in web/src/designsteelman.tsx).
+ */
+internal class FindingDecide(
+    val sendOf: (String) -> ThreadSend,
+    val dispose: (item: String, disposition: String, reason: String, boundary: String) -> Unit,
+)
+
+/** The findings of [design] decided through the design stages: each disposition sent and followed there. */
+internal fun DesignStages.decideOf(design: String): FindingDecide =
+    FindingDecide(sendOf = { item -> disposeOf(design, item) }) { item, disposition, reason, boundary -> dispose(design, item, disposition, reason, boundary) }
+
+/**
  * A design's Steelman section (round 8, the steelman; designsteelman.tsx). Nothing on it starts a pass: the Director runs
  * discovery and closure (C4). Its head counts the passes used and what waits on the owner, in attention while a finding
  * does. Under it the budget's two cells; discovery's pass line, its strongest case and alternative, the ledger and its
  * evidence and coverage; then closure under its own sub-head, with what it was told changed, the concerns the changes
- * raised, and its coverage; then the steelman's last line. A pass that came back blocked or failed says so, and that the
- * pass is still left. A stage with no steelman step, no finding and no skip draws nothing. [design] names a finding in the composer's About, with [onAbout], absent when none can be made.
+ * raised, what it asks for, and its coverage; then the steelman's last line. Each pass is drawn from its kept typed return.
+ * A pass that came back blocked or failed says so, and that the pass is still left. A stage with no steelman step, no
+ * finding and no skip draws nothing. [design] names a finding in the composer's About, with [onAbout], absent when none can
+ * be made; [decide] decides a finding on the page, absent when the page offers no decision.
  */
 @Composable
 internal fun DesignSteelman(
@@ -98,6 +162,7 @@ internal fun DesignSteelman(
     anchors: PageAnchors,
     design: String,
     onAbout: ((RowAbout) -> Unit)?,
+    decide: FindingDecide? = null,
 ) {
     if (passStepsOf(stage, Pass.DISCOVERY).isEmpty() && passStepsOf(stage, Pass.CLOSURE).isEmpty() && stage.ledger.isEmpty() && !stage.closureSkipped) {
         return
@@ -105,8 +170,8 @@ internal fun DesignSteelman(
     val head = steelmanNoteOf(stage)
     val discovery = passStandOf(stage, Pass.DISCOVERY)
     val closure = passStandOf(stage, Pass.CLOSURE)
-    val found = (discovery as? PassStand.Used)?.let { steelmanReturnOf(it.step.report) }
-    val closed = (closure as? PassStand.Used)?.let { steelmanReturnOf(it.step.report) }
+    val found = (discovery as? PassStand.Used)?.step?.steelman
+    val closed = (closure as? PassStand.Used)?.step?.steelman
     val findings = discoveryItemsOf(stage)
     val talk: ((DesignLedgerItemRow) -> Unit)? = onAbout?.let { about -> { item -> about(RowAbout("${contractSlug(design)} ${item.id}", item.impact)) } }
     DesignSection(
@@ -130,13 +195,13 @@ internal fun DesignSteelman(
         if (found != null) {
             QuoteBlock("case:discovery", "Strongest case for this design", found.strongestCase)
             QuoteBlock("alternative:discovery", "Strongest alternative, and when it wins", found.strongestAlternative)
-            if (found.verdict == "READY" && findings.isEmpty()) {
-                InlineNote("No findings. Nothing to change, and closure has nothing to check.", NoteTone.Ok, icon = true)
-            }
         }
-        Ledger(stage, findings, log, anchors, talk)
-        if (found != null) Coverage("coverage:discovery", found.evidenceAndCoverage)
-        if (closure != PassStand.None) ClosurePart(stage, log, now, anchors, closure, closed)
+        if (discovery is PassStand.Used && discovery.verdict == "READY" && findings.isEmpty()) {
+            InlineNote("No findings. Nothing to change, and closure has nothing to check.", NoteTone.Ok, icon = true)
+        }
+        Ledger(stage, findings, log, anchors, talk, decide)
+        if (found != null) Coverage("coverage:discovery", found)
+        if (closure != PassStand.None) ClosurePart(stage, log, now, anchors, closure, closed, decide)
         EndLine(stage, log)
     }
 }
@@ -296,19 +361,25 @@ private fun QuoteBlock(key: String, label: String, text: String) {
     }
 }
 
-// Coverage draws what a pass inspected and did not, as its return's evidence and coverage says it.
+// Coverage draws what a pass inspected and did not: its return's evidence and coverage, then, when the return names one,
+// what it did not inspect.
 @Composable
-private fun Coverage(key: String, text: String) {
-    if (text.isEmpty()) return
+private fun Coverage(key: String, pass: DesignSteelmanReturnRow) {
+    if (pass.evidenceAndCoverage.isEmpty() && pass.notInspected.isEmpty()) return
     Column(modifier = Modifier.testTag(DESIGN_RETURN_TAG_PREFIX + key).semantics(mergeDescendants = true) {}) {
-        Text("Evidence and coverage".inLabelCase(), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.label)
-        Text(codeSpans(text), color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+        if (pass.evidenceAndCoverage.isNotEmpty()) {
+            Text("Evidence and coverage".inLabelCase(), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.label)
+            Text(codeSpans(pass.evidenceAndCoverage), color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+        }
+        if (pass.notInspected.isNotEmpty()) {
+            Text("Not inspected".inLabelCase(), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.label)
+            Text(codeSpans(pass.notInspected), color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+        }
     }
 }
 
 // NotUsed draws a pass whose step examined nothing, in red: that it came back blocked, and what blocked it, which the
-// steelman names in its return's evidence and coverage until a field of its own is served (round8-steelman-records R1);
-// or that its step failed, when it ended, and why, or that it ended with no return. Then that the pass is still left and,
+// steelman's return names as blocked on; or that its step failed, when it ended, and why, or that it ended with no return. Then that the pass is still left and,
 // once a later step of it runs, that the Director started it again. It draws the newest step's end, or the end of the
 // step before the one running again.
 @Composable
@@ -320,7 +391,7 @@ private fun NotUsed(stage: DesignStageRow, pass: Pass, stand: PassStand) {
         else -> null
     } ?: return
     val blocked = before.verdict == BLOCKED_VERDICT || stepEndOf(before) == ResearchEnd.BLOCKED
-    val blockedOn = if (blocked) steelmanReturnOf(before.report)?.evidenceAndCoverage.orEmpty() else ""
+    val blockedOn = if (blocked) before.steelman?.blockedOn.orEmpty() else ""
     val what = when {
         !blocked -> "The ${pass.kind} step failed${endedAtWords(before)}: ${before.reason.ifEmpty { "it ended with no return." }}"
         blockedOn.isEmpty() -> "${pass.title} came back blocked: it examined nothing."
@@ -338,19 +409,24 @@ private fun NotUsed(stage: DesignStageRow, pass: Pass, stand: PassStand) {
 
 // ---------- the ledger ----------
 
-/** A disposition's chip: its word, tone and icon (DISP in design.js). */
-private data class DispositionLook(val word: String, val tone: ChipTone, val glyph: Glyph)
+/** A disposition's chip and by-line: its word, the verb its by-line takes, its tone and icon (DISP in design.js). */
+private data class DispositionLook(val word: String, val verb: String, val tone: ChipTone, val glyph: Glyph)
+
+/** The dispositions an item takes once closure has run: revised with no pass reading the revision, or accepted as a risk. */
+private val AFTER_CLOSURE = listOf("revised_after_closure", "accepted_as_risk")
 
 private fun dispositionLookOf(disposition: String): DispositionLook = when (disposition) {
-    "open" -> DispositionLook("open", ChipTone.Attention, Glyph.QUESTION)
-    "adopted" -> DispositionLook("adopted", ChipTone.Neutral, Glyph.CHECK)
-    "rejected" -> DispositionLook("rejected", ChipTone.Neutral, Glyph.CROSS)
-    "deferred" -> DispositionLook("deferred", ChipTone.Neutral, Glyph.CLOCK)
-    else -> DispositionLook(disposition, ChipTone.Neutral, Glyph.CHECK)
+    "open" -> DispositionLook("open", "Open", ChipTone.Attention, Glyph.QUESTION)
+    "adopted" -> DispositionLook("adopted", "Adopted", ChipTone.Neutral, Glyph.CHECK)
+    "rejected" -> DispositionLook("rejected", "Rejected", ChipTone.Neutral, Glyph.CROSS)
+    "deferred" -> DispositionLook("deferred", "Deferred", ChipTone.Neutral, Glyph.CLOCK)
+    "revised_after_closure" -> DispositionLook("revised; no pass read it", "Revised", ChipTone.Neutral, Glyph.STEEL)
+    "accepted_as_risk" -> DispositionLook("accepted as a risk", "Accepted", ChipTone.Neutral, Glyph.WARN)
+    else -> DispositionLook(disposition, capital(disposition), ChipTone.Neutral, Glyph.CHECK)
 }
 
 // whyOf says why a finding was settled: a rejection's reason, a deferral's boundary, then the Director's reason, or his
-// words when he settled it in the conversation.
+// words when he settled it in the conversation. After closure the Director's reason is the after-closure row's instead.
 private fun whyOf(item: DesignLedgerItemRow): List<String> {
     val who = whoOf(item.maker)
     val own = when {
@@ -359,8 +435,16 @@ private fun whyOf(item: DesignLedgerItemRow): List<String> {
         else -> ""
     }
     val quote = item.maker?.quote.orEmpty()
-    val maker = if (who == WHO_DIRECTOR) item.maker?.reason.orEmpty() else if (quote.isEmpty()) "" else "“$quote”"
+    val makerReason = if (item.disposition in AFTER_CLOSURE) "" else item.maker?.reason.orEmpty()
+    val maker = if (who == WHO_DIRECTOR) makerReason else if (quote.isEmpty()) "" else "“$quote”"
     return listOf(own, maker).filter { it.isNotEmpty() }
+}
+
+// withConcern gives a closure concern the evidence, the smallest change and, when the item names none, the rows its
+// closure pass returned for it: the ledger holds only the concern's text. An item no return names is drawn as it is.
+private fun withConcern(item: DesignLedgerItemRow, closed: DesignSteelmanReturnRow?): DesignLedgerItemRow {
+    val concern = closed?.concerns?.firstOrNull { it.id == item.id } ?: return item
+    return item.copy(evidence = concern.evidence, change = concern.change, affects = item.affects.ifEmpty { concern.affects })
 }
 
 // frozenWhy says when the ledger froze and why: when closure started, or when closure was skipped and by whom.
@@ -386,6 +470,7 @@ private fun Ledger(
     log: List<DesignLogRow>,
     anchors: PageAnchors,
     talk: ((DesignLedgerItemRow) -> Unit)?,
+    decide: FindingDecide?,
 ) {
     if (items.isEmpty()) return
     val counts = ledgerCountsOf(items)
@@ -416,32 +501,105 @@ private fun Ledger(
             attention = waiting > 0,
             rest = frozenWhy(stage, log).takeIf { it.isNotEmpty() }?.let { why -> { Text(why, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small) } },
         )
-        items.forEach { item -> Finding(item, log, stage.frozen, anchors, unfolded = false, talk = talk) }
+        items.forEach { item -> Finding(item, stage.frozen, anchors, unfolded = false, talk = talk, decide = decide) }
     }
+}
+
+/**
+ * A choice on a finding that opens a form for its words (formChoices in web/src/designsteelman.tsx): the [disposition] it
+ * gives, whether its words are the [boundary] or the reason, the [label] over its box, and its [primary] button's words,
+ * which name the finding.
+ */
+private enum class FormChoice(val disposition: String, val boundary: Boolean, val label: String, val primary: (String) -> String) {
+    REJECT("rejected", false, "Why it is rejected", { "Reject $it" }),
+    DEFER("deferred", true, "Deferred until: the boundary that reopens it", { "Defer $it" }),
+    RISK("accepted_as_risk", false, "Why it is accepted as a risk", { "Accept $it as a risk" }),
+    REVISED("revised_after_closure", false, "What was revised, and why", { "Mark $it revised" }),
+}
+
+/** One of the two choices an open finding offers once the ledger has frozen, in the order they are offered. */
+private class AfterChoice(val choice: FormChoice, val label: String, val glyph: Glyph)
+
+private val AFTER_CHOICES = listOf(
+    AfterChoice(FormChoice.RISK, "Accept as a risk, with a reason…", Glyph.WARN),
+    AfterChoice(FormChoice.REVISED, "Revised after closure, with a reason…", Glyph.EDIT),
+)
+
+/** What a finding's decision controls have open: nothing, the menu of its choices before the freeze, or one choice's form. */
+private sealed interface Decide {
+    data object None : Decide
+    data object Menu : Decide
+    data class Form(val choice: FormChoice) : Decide
 }
 
 /**
  * One of the steelman's findings (O.finding) on the well's ground: on the attention rail while open, on the engine's when
  * the Director decided it; its id chip, its impact, a lock while the ledger is frozen, and its disposition as a toned chip
- * with its icon; who settled it, when and why; then what it affects, its evidence in mono, its smallest change, and
- * closure's word and note. A settled finding folds to its head and by-line, and its head opens and shuts the rest. An open
- * finding offers "Talk about this finding" while the ledger is not frozen and [talk] is given. A concern closure raised is
- * drawn open ([unfolded]). The finding is the place its id brings into view.
+ * with its icon. Once settled, who settled it and when, why, the revision note with the edit icon, and the dispositions it
+ * had before, oldest first; while it waits on a question, that it does. Then what it affects, its evidence in mono, its
+ * smallest change, closure's word and note, and, once closure has run, the after-closure row. A settled finding folds to
+ * its head and by-line, and its head opens and shuts the rest. An open finding offers "Talk about this finding" while the
+ * ledger is not frozen and [talk] is given. A concern closure raised is drawn open ([unfolded]). The finding is the place
+ * its id brings into view.
+ *
+ * With [decide], the finding's decision sits beside its talk: before the freeze, "Decide it here" (or "Decide it
+ * differently", once settled) opens a menu of Adopt, Reject with a reason and Defer with a boundary; after it, an open
+ * finding offers Accept as a risk and Revised after closure, each with its reason, and a settled one offers nothing. A form
+ * sends only with words, and Cancel shuts it. A decision that lands shuts its form; a refused one keeps the form and its
+ * words and shows the refusal under the finding.
  */
 @Composable
 private fun Finding(
     item: DesignLedgerItemRow,
-    log: List<DesignLogRow>,
     frozen: Boolean,
     anchors: PageAnchors,
     unfolded: Boolean,
     talk: ((DesignLedgerItemRow) -> Unit)?,
+    decide: FindingDecide?,
 ) {
     val settled = item.disposition != "open"
     var open by remember(item.id) { mutableStateOf(!settled || unfolded) }
     val look = dispositionLookOf(item.disposition)
     val who = whoOf(item.maker)
-    val disposed = lineOfWhat(log, "disposed", item.id)
+    val send = decide?.sendOf?.invoke(item.id) ?: ThreadSend.Idle
+    val sending = send == ThreadSend.Sending
+    var chosen by remember(item.id) { mutableStateOf<Decide>(Decide.None) }
+    var draft by remember(item.id) { mutableStateOf("") }
+    var refusal by remember(item.id) { mutableStateOf("") }
+    // Whether a decision of this finding is out: once its send ends, a landed one shuts the form and a refused one shows why.
+    var asked by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(send) {
+        if (!asked || send == ThreadSend.Sending) return@LaunchedEffect
+        if (send is ThreadSend.Failed) {
+            refusal = send.reason
+        } else {
+            chosen = Decide.None
+            draft = ""
+        }
+        asked = false
+    }
+    // offered is whether the decision controls are drawn: before the freeze on any finding, after it on an open one only.
+    // current is the choice whose menu or form is open, unless the freeze has overtaken it: before the freeze an
+    // after-closure form has no place, and after it neither the menu nor a form for the choices before it.
+    val offered = open && decide != null && (!frozen || !settled)
+    val current = when (val held = chosen) {
+        Decide.None -> Decide.None
+        Decide.Menu -> if (frozen) Decide.None else Decide.Menu
+        is Decide.Form -> if (AFTER_CHOICES.any { it.choice == held.choice } == frozen) held else Decide.None
+    }
+    val choose = { next: Decide ->
+        chosen = next
+        draft = ""
+        refusal = ""
+    }
+    val decideWith = { disposition: String, reason: String, boundary: String ->
+        if (decide != null && !sending) {
+            refusal = ""
+            asked = true
+            decide.dispose(item.id, disposition, reason, boundary)
+        }
+    }
+    val talkOffered = !settled && !frozen && talk != null
     val rail = when {
         !settled -> Rail.ATTENTION
         who == WHO_DIRECTOR -> Rail.ENGINE
@@ -473,39 +631,199 @@ private fun Finding(
             if (frozen) GlyphIcon(Glyph.LOCK, OrreryTokens.Ink.three, Modifier.semantics { contentDescription = "frozen" })
             Chip(look.word, look.tone, glyph = look.glyph)
         }
-        if (settled) {
-            ByMark(who = who, verb = capital(look.word), at = disposed?.let { contractClock(it.time) }.orEmpty())
-            whyOf(item).forEach { Text(it, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small) }
-        }
-        if (open) FindingBody(item)
-        if (!settled && !frozen && talk != null) {
-            Row(
-                modifier = Modifier
-                    .testTag(DESIGN_FINDING_TALK_TAG_PREFIX + item.id)
-                    .clickable(role = Role.Button) { talk(item) }
-                    .semantics(mergeDescendants = true) {}
-                    .heightIn(min = OrreryTokens.Size.controlTouch),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
-            ) {
-                GlyphIcon(Glyph.CHAT, OrreryTokens.Ink.two)
-                Text("Talk about this finding", color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+        if (settled) ByLines(item, who, look)
+        if (!settled && item.question > 0L) WaitsOn(item)
+        if (open) FindingBody(item, who, look)
+        if (open && (talkOffered || offered)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (talkOffered) FindingControl(DESIGN_FINDING_TALK_TAG_PREFIX + item.id, Glyph.CHAT, "Talk about this finding") { talk(item) }
+                if (offered && !frozen) {
+                    FindingControl(DESIGN_FINDING_DECIDE_TAG_PREFIX + item.id, Glyph.EDIT, if (settled) "Decide it differently" else "Decide it here") {
+                        choose(if (current == Decide.Menu) Decide.None else Decide.Menu)
+                    }
+                }
+                if (offered && frozen) {
+                    AFTER_CHOICES.forEach { after ->
+                        FindingControl(choiceTagOf(item, after.choice.disposition), after.glyph, after.label) { choose(Decide.Form(after.choice)) }
+                    }
+                }
             }
+        }
+        if (offered && current == Decide.Menu) {
+            DecideMenu(
+                item,
+                onAdopt = { decideWith("adopted", "", "") },
+                onForm = { choice -> choose(Decide.Form(choice)) },
+            )
+        }
+        if (offered && current is Decide.Form) {
+            val choice = current.choice
+            FindingForm(item, choice, draft, { draft = it }, sending, onCancel = { choose(Decide.None) }) {
+                val words = draft.trim()
+                decideWith(choice.disposition, if (choice.boundary) "" else words, if (choice.boundary) words else "")
+            }
+        }
+        if (refusal.isNotEmpty()) InlineNote(refusal, NoteTone.Error, Modifier.testTag(DESIGN_FINDING_REFUSAL_TAG_PREFIX + item.id), icon = true)
+    }
+}
+
+// choiceTagOf is the tag of the choice of [item] that gives [disposition].
+private fun choiceTagOf(item: DesignLedgerItemRow, disposition: String): String = "$DESIGN_FINDING_CHOICE_TAG_PREFIX${item.id}:$disposition"
+
+// ByLines is a settled finding's by-line: who settled it and when, from when its newest disposition was given; why; the
+// revision note with the edit icon; and each disposition it had before its newest, oldest first, with its verb, who and when.
+@Composable
+private fun ByLines(item: DesignLedgerItemRow, who: String, look: DispositionLook) {
+    ByMark(who = who, verb = look.verb, at = contractClock(item.disposed))
+    whyOf(item).forEach { Text(it, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small) }
+    if (item.revised.isNotEmpty()) {
+        Row(
+            modifier = Modifier.testTag(DESIGN_FINDING_REVISED_TAG_PREFIX + item.id).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        ) {
+            GlyphIcon(Glyph.EDIT, OrreryTokens.Ink.two)
+            Text(codeSpans(item.revised), color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+        }
+    }
+    item.dispositions.dropLast(1).forEachIndexed { index, earlier: DesignDispositionRow ->
+        ByMark(
+            who = whoOf(earlier.maker),
+            verb = dispositionLookOf(earlier.disposition).verb,
+            at = contractClock(earlier.time),
+            modifier = Modifier.testTag("$DESIGN_FINDING_EARLIER_TAG_PREFIX${item.id}:$index"),
+        )
+    }
+}
+
+// WaitsOn says an open finding waits on the question raised for it, which has its own box, and that the Director
+// recommends an answer.
+@Composable
+private fun WaitsOn(item: DesignLedgerItemRow) {
+    FlowRow(
+        modifier = Modifier.testTag(DESIGN_FINDING_WAITS_TAG_PREFIX + item.id).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlyphIcon(Glyph.QUESTION, OrreryTokens.Ink.two)
+        Text("Waits on", color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+        IdChip("Q${item.question}")
+        Text(
+            ", which has its own box under Questions and in the conversation. The Director recommends an answer.",
+            color = OrreryTokens.Ink.two,
+            style = OrreryTokens.Type.small,
+        )
+    }
+}
+
+// FindingControl is one quiet control of a finding, its glyph and its words, a touch control high.
+@Composable
+private fun FindingControl(tag: String, glyph: Glyph, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .testTag(tag)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = OrreryTokens.Size.controlTouch),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+    ) {
+        GlyphIcon(glyph, OrreryTokens.Ink.two)
+        Text(label, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+    }
+}
+
+// DecideMenu is the menu a finding's "Decide it here" opens before the freeze: Adopt, which decides it at once; and Reject,
+// with a reason, and Defer, with a boundary, each of which opens its form.
+@Composable
+private fun DecideMenu(item: DesignLedgerItemRow, onAdopt: () -> Unit, onForm: (FormChoice) -> Unit) {
+    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+    Column(
+        modifier = Modifier
+            .testTag(DESIGN_FINDING_MENU_TAG_PREFIX + item.id)
+            .clip(shape)
+            .background(OrreryTokens.Surface.raised)
+            .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, shape),
+    ) {
+        MenuRow(choiceTagOf(item, "adopted"), Glyph.CHECK, "Adopt", onAdopt)
+        MenuRow(choiceTagOf(item, FormChoice.REJECT.disposition), Glyph.CROSS, "Reject, with a reason…") { onForm(FormChoice.REJECT) }
+        MenuRow(choiceTagOf(item, FormChoice.DEFER.disposition), Glyph.CLOCK, "Defer, with a boundary…") { onForm(FormChoice.DEFER) }
+    }
+}
+
+@Composable
+private fun MenuRow(tag: String, glyph: Glyph, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = OrreryTokens.Size.controlTouch)
+            .padding(horizontal = OrreryTokens.Space.twelve),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        GlyphIcon(glyph, OrreryTokens.Ink.two)
+        Text(label, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
+    }
+}
+
+// FindingForm is the form of a choice that takes words: its label over its box, its primary button named for the finding,
+// which sends only with words and while nothing is out, and Cancel.
+@Composable
+private fun FindingForm(
+    item: DesignLedgerItemRow,
+    choice: FormChoice,
+    draft: String,
+    onType: (String) -> Unit,
+    sending: Boolean,
+    onCancel: () -> Unit,
+    onSend: () -> Unit,
+) {
+    Column(modifier = Modifier.testTag(DESIGN_FINDING_FORM_TAG_PREFIX + item.id), verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+        Text(choice.label.inLabelCase(), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.label)
+        OutlinedTextField(
+            value = draft,
+            onValueChange = onType,
+            enabled = !sending,
+            modifier = Modifier.fillMaxWidth().testTag(DESIGN_FINDING_BOX_TAG_PREFIX + item.id),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+            Btn(
+                label = choice.primary(item.id),
+                onClick = onSend,
+                variant = BtnVariant.PRIMARY,
+                enabled = !sending && draft.isNotBlank(),
+                modifier = Modifier.testTag(DESIGN_FINDING_SEND_TAG_PREFIX + item.id),
+            )
+            Btn(label = "Cancel", onClick = onCancel, variant = BtnVariant.QUIET, modifier = Modifier.testTag(DESIGN_FINDING_CANCEL_TAG_PREFIX + item.id))
         }
     }
 }
 
-// FindingBody is a finding's labelled list: Affects, the contract as a chip with the doc icon or a row by its id; Evidence
-// in mono; Smallest change; and Closure as a chip, satisfied or still open, with its note.
+// FindingBody is a finding's labelled list: Affects, each contract its rows are in as a chip with the doc icon and the
+// rows' id chips after it, or, naming no row, its contract as a chip or a row by its id; Evidence in mono; Smallest
+// change; Closure as a chip, satisfied or still open, with its note; and, once closure has run, After closure: how the
+// item was left, by whom and why.
 @Composable
-private fun FindingBody(item: DesignLedgerItemRow) {
+private fun FindingBody(item: DesignLedgerItemRow, who: String, look: DispositionLook) {
     Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
-        if (item.contract.isNotEmpty()) {
-            FindingField("Affects") {
-                when {
-                    '/' in item.contract -> Chip(contractSlug(item.contract), ChipTone.Neutral, glyph = Glyph.DOC)
-                    ROW_ID.matches(item.contract) -> IdChip(item.contract)
-                    else -> Text(item.contract, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
+        if (item.affects.isNotEmpty() || item.contract.isNotEmpty()) {
+            FindingField("Affects", Modifier.testTag(DESIGN_FINDING_AFFECTS_TAG_PREFIX + item.id).semantics(mergeDescendants = true) {}) {
+                if (item.affects.isNotEmpty()) {
+                    affectsGroupsOf(item.affects).forEach { group ->
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four), itemVerticalAlignment = Alignment.CenterVertically) {
+                            Chip(contractSlug(group.contract), ChipTone.Neutral, glyph = Glyph.DOC)
+                            group.rows.forEach { IdChip(it) }
+                        }
+                    }
+                } else {
+                    when {
+                        '/' in item.contract -> Chip(contractSlug(item.contract), ChipTone.Neutral, glyph = Glyph.DOC)
+                        ROW_ID.matches(item.contract) -> IdChip(item.contract)
+                        else -> Text(item.contract, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
+                    }
                 }
             }
         }
@@ -527,6 +845,16 @@ private fun FindingBody(item: DesignLedgerItemRow) {
                 }
             }
         }
+        if (item.disposition in AFTER_CLOSURE) {
+            FindingField("After closure", Modifier.testTag(DESIGN_FINDING_AFTER_TAG_PREFIX + item.id).semantics(mergeDescendants = true) {}) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Chip(look.word, look.tone, glyph = look.glyph)
+                    GlyphIcon(whoGlyphOf(who), whoInkOf(who))
+                    Text("by ${whoNameOf(who)}", color = whoInkOf(who), style = OrreryTokens.Type.small)
+                    if (item.reason.isNotEmpty()) Text(item.reason, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                }
+            }
+        }
     }
 }
 
@@ -534,8 +862,8 @@ private fun FindingBody(item: DesignLedgerItemRow) {
 private val ROW_ID = Regex("^[A-Z]\\d+$")
 
 @Composable
-private fun FindingField(label: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
+private fun FindingField(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
         Text(label.inLabelCase(), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.label)
         content()
     }
@@ -544,8 +872,9 @@ private fun FindingField(label: String, content: @Composable () -> Unit) {
 // ---------- closure ----------
 
 // ClosurePart draws closure under its own sub-head: its pass line, or that it examined nothing; what it was told changed
-// (the words of the log line that started it); the concerns the changes raised, drawn open; with READY that every adopted
-// finding is satisfied; and its coverage.
+// (the words of the log line that started it); the concerns the changes raised, drawn open, each with the evidence and
+// smallest change its return gave it; what it asks for; with READY that every adopted finding is satisfied; and its
+// coverage.
 @Composable
 private fun ClosurePart(
     stage: DesignStageRow,
@@ -553,7 +882,8 @@ private fun ClosurePart(
     now: Long,
     anchors: PageAnchors,
     closure: PassStand,
-    closed: SteelmanReturn?,
+    closed: DesignSteelmanReturnRow?,
+    decide: FindingDecide?,
 ) {
     val steps = passStepsOf(stage, Pass.CLOSURE)
     val delta = steps.firstOrNull()?.let { lineOfWhat(log, "steelman started", it.step) }?.words.orEmpty()
@@ -570,12 +900,18 @@ private fun ClosurePart(
         }
         if (concerns.isNotEmpty()) {
             PageSectionHead("Concerns the changes raised", Glyph.WARN, SectionHue.PLAIN, note = AnnotatedString(concerns.size.toString()))
-            concerns.forEach { Finding(it, log, frozen = true, anchors = anchors, unfolded = true, talk = null) }
+            concerns.forEach { Finding(withConcern(it, closed), frozen = true, anchors = anchors, unfolded = true, talk = null, decide = decide) }
         }
-        if (closed?.verdict == "READY") {
+        if (closed != null && closed.asksFor.isNotEmpty()) {
+            Column(modifier = Modifier.testTag(DESIGN_RETURN_TAG_PREFIX + "asks:closure").semantics(mergeDescendants = true) {}) {
+                Text("What it asks for".inLabelCase(), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.label)
+                Text(codeSpans(closed.asksFor), color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
+            }
+        }
+        if (closure is PassStand.Used && closure.verdict == "READY") {
             InlineNote("Every adopted finding is satisfied, nothing is left open, and the changes raised no concern.", NoteTone.Ok, icon = true)
         }
-        if (closed != null) Coverage("coverage:closure", closed.evidenceAndCoverage)
+        if (closed != null) Coverage("coverage:closure", closed)
     }
 }
 

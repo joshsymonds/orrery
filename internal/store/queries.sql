@@ -17,7 +17,7 @@ INSERT INTO sessions (id, server, pane, host, started) VALUES (?, ?, ?, ?, ?);
 UPDATE sessions
 SET state = ?, changed = ?, seen = ?, question = ?, summary = ?,
     label = ?, context = ?, tool = ?, claude_session = ?, transcript = ?,
-    conversation_summary = ?
+    conversation_summary = ?, dir = ?
 WHERE id = ?;
 
 -- name: SetSessionStarted :exec
@@ -180,6 +180,24 @@ SELECT known.dir FROM (
 WHERE known.dir <> ''
 GROUP BY known.dir
 ORDER BY MAX(known.at) DESC, known.dir;
+
+-- name: ListClaudeSessionDirectories :many
+SELECT sessions.claude_session, CAST(COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') AS TEXT) AS dir
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session <> ''
+  AND COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') <> ''
+ORDER BY sessions.id;
+
+-- name: GetClaudeSessionDirectory :one
+SELECT CAST(COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') AS TEXT) AS dir
+FROM sessions LEFT JOIN steps ON steps.id = sessions.id
+WHERE sessions.claude_session = ?
+  AND COALESCE(CASE WHEN sessions.kind = 'step' THEN steps.workspace ELSE sessions.dir END, '') <> ''
+ORDER BY sessions.id
+LIMIT 1;
+
+-- name: ListStepWorkspaces :many
+SELECT worktree, workspace FROM steps WHERE worktree <> '' ORDER BY id;
 
 -- name: ListHeadlessSessions :many
 SELECT
@@ -567,29 +585,52 @@ DELETE FROM pushed_alert_notices WHERE alert = ?;
 -- name: ListPushedAlertNotices :many
 SELECT * FROM pushed_alert_notices ORDER BY alert;
 
+-- name: UpsertPushedAccountNotice :exec
+INSERT INTO pushed_account_notices (account_key, time) VALUES (?, ?)
+ON CONFLICT (account_key) DO UPDATE SET time = excluded.time;
+
+-- name: DeletePushedAccountNotice :exec
+DELETE FROM pushed_account_notices WHERE account_key = ?;
+
+-- name: ListPushedAccountNotices :many
+SELECT * FROM pushed_account_notices ORDER BY account_key;
+
+-- name: UpsertPushedDesignNotice :exec
+INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time;
+
+-- name: DeletePushedDesignNotice :exec
+DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
+    AND design_question = ? AND design_step = ?;
+
+-- name: ListPushedDesignNotices :many
+SELECT * FROM pushed_design_notices
+ORDER BY design, design_epic, design_contract, design_question, design_step;
+
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
     WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ?
-        AND newest.alert = ? AND newest.design = ? AND newest.design_epic = ? AND newest.design_contract = ?
-        AND newest.design_question = ? AND newest.design_step = ?
+        AND newest.alert = ? AND newest.account = ? AND newest.design = ? AND newest.design_epic = ?
+        AND newest.design_contract = ? AND newest.design_question = ? AND newest.design_step = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0;
 
 -- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO notice_history (host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ?
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND account = ?
     AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
     AND time <= ?;
 
 -- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ?
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND account = ?
     AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
     AND read = 0;
 
@@ -603,9 +644,25 @@ UPDATE notice_history SET read = 1;
 SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 
 -- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step
+SELECT DISTINCT host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question,
+    design_step
 FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step;
+WHERE read = 0
+ORDER BY host, pane, session, epic, alert, account, design, design_epic, design_contract, design_question, design_step;
+
+-- name: UpsertAccountLimitAnswer :exec
+INSERT INTO account_limit_answers (account, reset, claim, choice, answered) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (account, reset) DO UPDATE SET claim = excluded.claim, choice = excluded.choice,
+    answered = excluded.answered;
+
+-- name: GetAccountLimitAnswer :one
+SELECT * FROM account_limit_answers WHERE account = ? AND reset = ?;
+
+-- name: ListAccountLimitAnswers :many
+SELECT * FROM account_limit_answers ORDER BY account, reset;
+
+-- name: DeleteAccountLimitAnswer :exec
+DELETE FROM account_limit_answers WHERE account = ? AND reset = ?;
 
 -- name: InsertEpic :exec
 INSERT INTO epics (id, repository, base, stored_base, title, approved, intent, care, approach, release_then, checks,
@@ -1128,8 +1185,8 @@ WHERE epic_task_findings.epic = sqlc.arg(epic) AND epic_task_findings.task = sql
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_questions WHERE epic = ?;
 
 -- name: InsertEpicQuestion :exec
-INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces)
-VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, offers_other)
+VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ConsumeEpicTriggers :exec
 UPDATE epic_triggers SET state = 'consumed' WHERE epic = ? AND turn = ? AND state = 'claimed';
@@ -1474,7 +1531,7 @@ UPDATE evidence_captures SET grant_id = ?, holder = ?, started = ? WHERE id = ?;
 
 -- name: RecordEvidenceCaptureEnd :exec
 UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash = ?, log_bytes = ?, stderr_hash = ?,
-    stderr_bytes = ?, state = 'ended', ended = ?
+    stderr_bytes = ?, cpu_usec = ?, peak_bytes = ?, state = 'ended', ended = ?
 WHERE id = ?;
 
 -- name: MarkEvidenceCaptureDelivered :exec
@@ -1658,7 +1715,7 @@ UPDATE epic_node_checks SET grant_id = ?, holder = ? WHERE id = ? AND state = 'r
 
 -- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
-    ended = ?
+    cpu_usec = ?, peak_bytes = ?, ended = ?
 WHERE id = ? AND state = 'running';
 
 -- name: InsertEpicReview :exec
@@ -1760,6 +1817,15 @@ WHERE steps.epic = sqlc.arg(epic) AND steps.caller <> ''
   AND NOT EXISTS (SELECT 1 FROM steps AS own WHERE own.id = steps.caller AND own.epic = sqlc.arg(epic))
 ORDER BY steps.caller;
 
+-- name: ListStepEpicsOfClaudeSessions :many
+SELECT DISTINCT sessions.claude_session, steps.epic
+FROM steps JOIN sessions ON sessions.id = steps.id
+WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
+ORDER BY sessions.claude_session, steps.epic;
+
+-- name: ListBilledAccountSeats :many
+SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id;
+
 -- name: InsertCallerEvent :exec
 INSERT INTO caller_events (event, session, at)
 SELECT sqlc.arg(event), sqlc.arg(session), sqlc.arg(at)
@@ -1801,8 +1867,19 @@ INSERT INTO planner_actions (
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?);
 
+-- name: InsertPlannerActionWait :exec
+INSERT INTO planner_action_waits (epic, turn, position, words, until, check_every, max_wait)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
 -- name: ListPendingPlannerActions :many
 SELECT * FROM planner_actions WHERE state = 'pending' ORDER BY epic, turn, position;
+
+-- name: ListPendingPlannerActionWaits :many
+SELECT planner_action_waits.* FROM planner_action_waits
+JOIN planner_actions ON planner_actions.epic = planner_action_waits.epic
+    AND planner_actions.turn = planner_action_waits.turn AND planner_actions.position = planner_action_waits.position
+WHERE planner_actions.state = 'pending'
+ORDER BY planner_action_waits.epic, planner_action_waits.turn, planner_action_waits.position;
 
 -- name: CountPendingEpicPlannerActions :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM planner_actions WHERE state = 'pending' AND epic = ?;
@@ -1815,8 +1892,11 @@ WHERE epic = sqlc.arg(epic) AND turn = sqlc.arg(turn) AND position = sqlc.arg(po
 SELECT CAST(COALESCE(MAX(park), 0) AS INTEGER) FROM planner_actions WHERE epic = ? AND turn = ?;
 
 -- name: InsertEpicPark :exec
-INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, stored_base, candidate)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, state, stored_base, candidate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: SetEpicParkState :exec
+UPDATE epic_parks SET state = sqlc.arg(state) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
 -- ListEpicParksBefore lists the park rows of an epic stored before the park seq, the latest first.
 -- name: ListEpicParksBefore :many
@@ -2134,10 +2214,14 @@ ORDER BY planner_unresolvable.position;
 SELECT * FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn;
 
 -- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, base, signature, created) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, base, signature, created, tasks, runs, actions)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicGapTurns :many
 SELECT * FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn;
+
+-- name: ListEpicPlannerActions :many
+SELECT * FROM planner_actions WHERE epic = ? ORDER BY turn, position;
 
 -- name: InsertEpicReviewRerun :exec
 INSERT INTO epic_review_reruns (epic, reviewer, turn, position, created) VALUES (?, ?, ?, ?, ?);
@@ -2443,16 +2527,13 @@ ON CONFLICT (epic, check_id) DO NOTHING;
 SELECT * FROM gate_triages WHERE epic = ? ORDER BY created, check_id;
 
 -- name: InsertLLMAccount :exec
-INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created, kind, seat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetLLMAccount :one
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts WHERE id = ?;
+SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM llm_accounts WHERE id = ?;
 
 -- name: ListLLMAccounts :many
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts ORDER BY created, id;
-
--- name: ListLLMAccountIDs :many
-SELECT id FROM llm_accounts ORDER BY id;
+SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM llm_accounts ORDER BY created, id;
 
 -- name: CountLLMAccount :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM llm_accounts WHERE id = ?;
@@ -2463,8 +2544,64 @@ UPDATE llm_accounts SET name = ? WHERE id = ?;
 -- name: DeleteLLMAccount :exec
 DELETE FROM llm_accounts WHERE id = ?;
 
--- name: ListRouteContextsOfAccount :many
-SELECT id FROM route_contexts WHERE account = ? AND account <> '' ORDER BY id;
+-- name: SetLLMAccountGroup :execrows
+UPDATE llm_accounts SET group_id = ? WHERE id = ?;
+
+-- name: ClearLLMAccountGroup :exec
+UPDATE llm_accounts SET group_id = '' WHERE group_id = ?;
+
+-- name: InsertAccountGroup :exec
+INSERT INTO account_groups (id, name, colour, position) VALUES (?, ?, ?, ?);
+
+-- name: GetAccountGroup :one
+SELECT id, name, colour FROM account_groups WHERE id = ?;
+
+-- name: ListAccountGroups :many
+SELECT id, name, colour FROM account_groups ORDER BY position, id;
+
+-- name: NextAccountGroupPosition :one
+SELECT CAST(COALESCE(MAX(position) + 1, 0) AS INTEGER) FROM account_groups;
+
+-- name: RenameAccountGroup :exec
+UPDATE account_groups SET name = ? WHERE id = ?;
+
+-- name: RecolourAccountGroup :exec
+UPDATE account_groups SET colour = ? WHERE id = ?;
+
+-- name: SetAccountGroupPosition :exec
+UPDATE account_groups SET position = ? WHERE id = ?;
+
+-- name: DeleteAccountGroup :exec
+DELETE FROM account_groups WHERE id = ?;
+
+-- name: GetAccountDefault :one
+SELECT account FROM account_default WHERE id = 1;
+
+-- name: UpsertAccountDefault :exec
+INSERT INTO account_default (id, account) VALUES (1, ?)
+ON CONFLICT (id) DO UPDATE SET account = excluded.account;
+
+-- name: ListAccountPins :many
+SELECT dir, account, created FROM account_pins ORDER BY dir;
+
+-- name: GetAccountPin :one
+SELECT dir, account, created FROM account_pins WHERE dir = ?;
+
+-- name: GetAccountPinNaming :one
+SELECT dir, account, created FROM account_pins WHERE account = ? ORDER BY dir LIMIT 1;
+
+-- name: UpsertAccountPin :exec
+INSERT INTO account_pins (dir, account, created) VALUES (?, ?, ?)
+ON CONFLICT (dir) DO UPDATE SET account = excluded.account, created = excluded.created;
+
+-- name: DeleteAccountPin :execrows
+DELETE FROM account_pins WHERE dir = ?;
+
+-- name: ListConversationDirs :many
+SELECT dir FROM sessions WHERE host = ? AND kind IN ('', 'engine') AND dir <> '' ORDER BY id;
+
+-- name: ListHostStepWorkspaces :many
+SELECT workspace FROM steps WHERE host = ? AND workspace <> '' ORDER BY id;
 
 -- name: DeleteRouteBindings :exec
 DELETE FROM route_bindings;
@@ -2494,25 +2631,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 SELECT * FROM route_seats ORDER BY id;
 
 -- name: InsertRouteContext :exec
-INSERT INTO route_contexts (id, default_seat, account, has_subagents, subagent_default_seat) VALUES (?, ?, ?, ?, ?);
+INSERT INTO route_contexts (id, default_seat, has_subagents, subagent_default_seat) VALUES (?, ?, ?, ?);
 
 -- name: ListRouteContexts :many
 SELECT * FROM route_contexts ORDER BY id;
-
--- name: CountRouteContext :one
-SELECT CAST(COUNT(*) AS INTEGER) FROM route_contexts WHERE id = ?;
-
--- name: SetRouteContextAccount :exec
-UPDATE route_contexts SET account = ? WHERE id = ?;
 
 -- name: InsertRouteBinding :exec
 INSERT INTO route_bindings (context, scope, selector, seat) VALUES (?, ?, ?, ?);
 
 -- name: ListRouteBindings :many
 SELECT * FROM route_bindings ORDER BY context, scope, selector;
-
--- name: ListRouteAccountTokens :many
-SELECT id, token FROM llm_accounts WHERE id IN (SELECT account FROM route_contexts WHERE account <> '') ORDER BY id;
 
 -- name: ListLLMAccountTokens :many
 SELECT id, token FROM llm_accounts ORDER BY id;
@@ -2542,6 +2670,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetDesignStep :one
 SELECT * FROM design_steps WHERE step = ?;
+
+-- name: SetDesignStepDoing :exec
+UPDATE design_steps SET doing = ? WHERE step = ?;
 
 -- name: ListDesignSteps :many
 SELECT * FROM design_steps WHERE design = ? ORDER BY created, step;
@@ -2657,8 +2788,8 @@ DELETE FROM contract_working WHERE contract = ?;
 
 -- name: InsertContractRowWrite :exec
 INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                 delegation, session, at, step, value, rated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListContractRowWrites :many
 SELECT * FROM contract_row_writes WHERE contract = ? ORDER BY seq;
@@ -2680,6 +2811,40 @@ UPDATE contract_states SET maker = sqlc.arg(maker), quote = sqlc.arg(quote), mak
     delegation = sqlc.arg(delegation)
 WHERE contract = sqlc.arg(contract) AND seq = sqlc.arg(seq);
 
+-- name: GetStandingEpicWait :one
+SELECT * FROM epic_waits WHERE epic = ? AND state = 'standing';
+
+-- name: ListStandingEpicWaits :many
+SELECT * FROM epic_waits WHERE state = 'standing' ORDER BY epic;
+
+-- name: MaxEpicWaitSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_waits WHERE epic = ?;
+
+-- name: InsertEpicWait :exec
+INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'standing');
+
+-- name: EndStandingEpicWait :exec
+UPDATE epic_waits SET state = 'ended', ended = sqlc.arg(ended), ended_by = sqlc.arg(ended_by)
+WHERE epic = sqlc.arg(epic) AND state = 'standing';
+
+-- name: SetEpicWaitWake :exec
+UPDATE epic_waits SET seen = sqlc.arg(seen), wakes = sqlc.arg(wakes)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
+-- name: CheckEpicWait :exec
+UPDATE epic_waits SET checks = sqlc.arg(checks), next_check = sqlc.arg(next_check)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
+-- name: SetEpicWaitDeadlineQuestion :exec
+UPDATE epic_waits SET deadline_question = sqlc.arg(question)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
+-- name: RestartEpicWait :exec
+UPDATE epic_waits SET start = sqlc.arg(start), next_check = sqlc.arg(next_check), deadline = sqlc.arg(deadline),
+    deadline_question = 0
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
 -- name: SessionEventsOfKind :many
 SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
 WHERE session_id = sqlc.arg(session) AND kind = sqlc.arg(kind)
@@ -2692,6 +2857,15 @@ ORDER BY design, epic, contract, question, step;
 -- name: InsertDesignNoticeTold :exec
 INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
+
+-- name: InsertGateCost :exec
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ExpectedGateCost :one
+SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
+WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+ORDER BY argv = ?2 DESC, ended DESC, id DESC
+LIMIT 1;
 
 -- name: UpsertHostReport :exec
 INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)

@@ -18,7 +18,7 @@ func gapCallTrigger(id, key string) store.EpicTrigger {
 // woke.
 func gapCallRefusals(raw string, triggers []store.EpicTrigger) []string {
 	check := returnCheck(
-		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, givenGaps(triggers),
+		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, false, givenGaps(triggers),
 	)
 	return check(json.RawMessage(raw))
 }
@@ -97,5 +97,33 @@ func TestGivenGapsReadsEachGapTriggerOnce(t *testing.T) {
 	want := []string{"closure:F1:2", "reviewer:floor"}
 	if got := givenGaps(triggers); !reflect.DeepEqual(got, want) {
 		t.Errorf("givenGaps() = %q, want %q", got, want)
+	}
+}
+
+// TestAnyGapTurnMayRerunReviewer: a turn woken by test_parsimony's gap trigger gives its rerun_review no refusal while a
+// standing wait holds the epic, which keeps its park, so the check of a gap turn reads no count of its turns.
+func TestAnyGapTurnMayRerunReviewer(t *testing.T) {
+	t.Parallel()
+	triggers := []store.EpicTrigger{gapCallTrigger("gap:x", "reviewer:test_parsimony")}
+	check := returnCheck(
+		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, true, givenGaps(triggers),
+	)
+	checkLines(t, check(json.RawMessage(rerunOfTestParsimonyRaw)))
+}
+
+// TestPriorGapTurnsDropsOnlyTheCheckedGapsLastTurn: the turn woken by test_parsimony's gap trigger drops that gap's
+// highest turn, turn 2, and keeps the first turn of its gap and every turn of another gap, in order.
+func TestPriorGapTurnsDropsOnlyTheCheckedGapsLastTurn(t *testing.T) {
+	t.Parallel()
+	turns := []store.GapTurn{
+		{Gap: "reviewer:test_parsimony", Turn: 1, Reason: "the first turn"},
+		{Gap: "reviewer:floor", Turn: 1, Reason: "floor's turn"},
+		{Gap: "reviewer:test_parsimony", Turn: 2, Reason: "the second turn"},
+		{Gap: "task:T2", Turn: 1, Reason: "a task's turn"},
+	}
+	triggers := []store.EpicTrigger{gapCallTrigger("gap:x", "reviewer:test_parsimony")}
+	want := []store.GapTurn{turns[0], turns[1], turns[3]}
+	if got := priorGapTurns(turns, triggers); !reflect.DeepEqual(got, want) {
+		t.Errorf("priorGapTurns() = %+v, want %+v", got, want)
 	}
 }

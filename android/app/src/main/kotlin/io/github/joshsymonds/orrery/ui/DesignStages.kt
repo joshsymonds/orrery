@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.DesignAnswerResult
+import io.github.joshsymonds.orrery.api.DesignDisposeResult
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignSayResult
@@ -19,6 +20,9 @@ import java.io.IOException
 
 /** A refused answer's words when its call fails without a message: the box keeps its words, so it can be sent again. */
 private const val ANSWER_NOT_LANDED = "Not answered. Your answer is kept."
+
+/** A refused decision's words when its call fails without a message (decideFailedLine in web/src/designsteelman.tsx). */
+private const val DECIDE_NOT_LANDED = "Not decided. Nothing changed."
 
 /** A refused continue's words when its call fails without a message (round 8, design-convo-ended). */
 private const val CONTINUE_NOT_LANDED = "The design was not continued. Nothing changed."
@@ -46,7 +50,8 @@ internal data class ThreadReveal(val design: String, val question: String)
  * the [client] that serves them and the [scope] their calls run in. [start] reads a design off the main thread, then each
  * of its contracts' Contracts.Get; [loadOf] is what the design's read has found and [getsOf] the contracts read so far.
  * [say] says the owner's words in a question's thread and [accept] answers it with its recommendation, and [sendOf] is what
- * the last of those sends is doing; [continueDesign] continues a
+ * the last of those sends is doing; [dispose] gives the owner's disposition of a finding and [disposeOf] is what that call
+ * is doing; [continueDesign] continues a
  * design whose conversation ended and [continueOf] is what that call is doing. [revealInDesign] and [revealed] carry a
  * question the conversation asked to show on the design's page. All of it is Compose-observable, so a page drawn from
  * them follows each read and send as it lands.
@@ -56,6 +61,7 @@ internal class DesignStages(private val client: OrreryClient, private val scope:
     private val sends = mutableStateMapOf<String, ThreadSend>()
     private val gets = mutableStateMapOf<String, Map<String, ContractRecordRow>>()
     private val continues = mutableStateMapOf<String, ThreadSend>()
+    private val disposals = mutableStateMapOf<String, ThreadSend>()
 
     /** The designs whose read is on its way, so a design read again while it is read is not read twice at once. */
     private val reading = HashSet<String>()
@@ -68,6 +74,9 @@ internal class DesignStages(private val client: OrreryClient, private val scope:
 
     /** What the last send of [question] of [design] is doing: [ThreadSend.Idle] while none has been made. */
     fun sendOf(design: String, question: DesignQuestionRow): ThreadSend = sends[keyOf(design, question)] ?: ThreadSend.Idle
+
+    /** What the last disposition of the finding [item] of [design] is doing: [ThreadSend.Idle] while none is out or once one landed. */
+    fun disposeOf(design: String, item: String): ThreadSend = disposals["$design/$item"] ?: ThreadSend.Idle
 
     /** What the last continue of [design] is doing: [ThreadSend.Idle] while none has been made or once one landed. */
     fun continueOf(design: String): ThreadSend = continues[design] ?: ThreadSend.Idle
@@ -146,6 +155,34 @@ internal class DesignStages(private val client: OrreryClient, private val scope:
             }
             readInto(design)
             sends.remove(key)
+        }
+    }
+
+    /**
+     * Gives the owner's [disposition] of the finding [item] of [design] from the page, with its [reason] or, deferred, its
+     * [boundary], through Designs.Dispose; the engine applies the freeze rules and tells the working conversation. Nothing
+     * is sent while a disposition of the finding is on its way. A refusal or a failure is [disposeOf]'s [ThreadSend.Failed]
+     * with its reason; a landed one reads the design again, so the finding draws its disposition, and returns to
+     * [ThreadSend.Idle].
+     */
+    fun dispose(design: String, item: String, disposition: String, reason: String, boundary: String) {
+        val key = "$design/$item"
+        if (disposals[key] == ThreadSend.Sending) return
+        disposals[key] = ThreadSend.Sending
+        scope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) { client.disposeDesignFinding(design, item, disposition, reason, boundary) }
+            } catch (error: IOException) {
+                disposals[key] = ThreadSend.Failed(reasonOf(error.message, DECIDE_NOT_LANDED))
+                return@launch
+            }
+            when (result) {
+                is DesignDisposeResult.Refused -> disposals[key] = ThreadSend.Failed(reasonOf(result.reason, DECIDE_NOT_LANDED))
+                is DesignDisposeResult.Done -> {
+                    readInto(design)
+                    disposals.remove(key)
+                }
+            }
         }
     }
 

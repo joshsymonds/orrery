@@ -32,10 +32,17 @@ type Account struct {
 	Provider string `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
 	// The plan the account is on; empty when none was given.
 	Plan string `protobuf:"bytes,4,opt,name=plan,proto3" json:"plan,omitempty"`
-	// The fingerprint of the account's token, which tells the token apart without showing it.
+	// The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+	// without showing it, and is empty for a billed account until its seat's key has been read.
 	Fingerprint string `protobuf:"bytes,5,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
 	// When the account was added, in unix seconds.
-	Created       int64 `protobuf:"varint,6,opt,name=created,proto3" json:"created,omitempty"`
+	Created int64 `protobuf:"varint,6,opt,name=created,proto3" json:"created,omitempty"`
+	// The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+	Kind string `protobuf:"bytes,7,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The seat a billed account names; empty on a subscription account.
+	Seat string `protobuf:"bytes,8,opt,name=seat,proto3" json:"seat,omitempty"`
+	// The id of the group the account is in; empty when it is in none.
+	Group         string `protobuf:"bytes,9,opt,name=group,proto3" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -112,7 +119,92 @@ func (x *Account) GetCreated() int64 {
 	return 0
 }
 
-// AccountsAddRequest names the account to add and carries its token.
+func (x *Account) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Account) GetSeat() string {
+	if x != nil {
+		return x.Seat
+	}
+	return ""
+}
+
+func (x *Account) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+// AccountGroup is one group accounts sit in: a set its owner named, with a colour. The groups are listed in their order.
+type AccountGroup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group's id, which the group operations name it by.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The group's name, as its owner gave it.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The group's colour: blue, teal, green, lavender, maroon or rosewater.
+	Colour        string `protobuf:"bytes,3,opt,name=colour,proto3" json:"colour,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountGroup) Reset() {
+	*x = AccountGroup{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountGroup) ProtoMessage() {}
+
+func (x *AccountGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountGroup.ProtoReflect.Descriptor instead.
+func (*AccountGroup) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *AccountGroup) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AccountGroup) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AccountGroup) GetColour() string {
+	if x != nil {
+		return x.Colour
+	}
+	return ""
+}
+
+// AccountsAddRequest names the account to add and carries its token, or the seat a billed account names.
 type AccountsAddRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The account's name.
@@ -121,15 +213,17 @@ type AccountsAddRequest struct {
 	Provider string `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
 	// The plan the account is on; may be empty.
 	Plan string `protobuf:"bytes,3,opt,name=plan,proto3" json:"plan,omitempty"`
-	// The account's token, stored in plain text and never returned.
-	Token         string `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	// The account's token, stored in plain text and never returned; empty for a billed account.
+	Token string `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	// The seat a billed account names, instead of a token; empty for a subscription account.
+	Seat          string `protobuf:"bytes,5,opt,name=seat,proto3" json:"seat,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AccountsAddRequest) Reset() {
 	*x = AccountsAddRequest{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[1]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -141,7 +235,7 @@ func (x *AccountsAddRequest) String() string {
 func (*AccountsAddRequest) ProtoMessage() {}
 
 func (x *AccountsAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[1]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -154,7 +248,7 @@ func (x *AccountsAddRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsAddRequest.ProtoReflect.Descriptor instead.
 func (*AccountsAddRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{1}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *AccountsAddRequest) GetName() string {
@@ -185,6 +279,13 @@ func (x *AccountsAddRequest) GetToken() string {
 	return ""
 }
 
+func (x *AccountsAddRequest) GetSeat() string {
+	if x != nil {
+		return x.Seat
+	}
+	return ""
+}
+
 // AccountsAddResponse carries the account as it was stored.
 type AccountsAddResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -196,7 +297,7 @@ type AccountsAddResponse struct {
 
 func (x *AccountsAddResponse) Reset() {
 	*x = AccountsAddResponse{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[2]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -208,7 +309,7 @@ func (x *AccountsAddResponse) String() string {
 func (*AccountsAddResponse) ProtoMessage() {}
 
 func (x *AccountsAddResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[2]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -221,7 +322,7 @@ func (x *AccountsAddResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsAddResponse.ProtoReflect.Descriptor instead.
 func (*AccountsAddResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{2}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AccountsAddResponse) GetAccount() *Account {
@@ -240,7 +341,7 @@ type AccountsListRequest struct {
 
 func (x *AccountsListRequest) Reset() {
 	*x = AccountsListRequest{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[3]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -252,7 +353,7 @@ func (x *AccountsListRequest) String() string {
 func (*AccountsListRequest) ProtoMessage() {}
 
 func (x *AccountsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[3]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -265,21 +366,25 @@ func (x *AccountsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsListRequest.ProtoReflect.Descriptor instead.
 func (*AccountsListRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{3}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{4}
 }
 
-// AccountsListResponse carries every stored account.
+// AccountsListResponse carries every stored account, the groups and the default account.
 type AccountsListResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The accounts, created ascending, then by id.
-	Accounts      []*Account `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Accounts []*Account `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	// The groups, in their order.
+	Groups []*AccountGroup `protobuf:"bytes,2,rep,name=groups,proto3" json:"groups,omitempty"`
+	// The id of the default account; empty means the caller's own login.
+	DefaultAccount string `protobuf:"bytes,3,opt,name=default_account,json=defaultAccount,proto3" json:"default_account,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AccountsListResponse) Reset() {
 	*x = AccountsListResponse{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[4]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -291,7 +396,7 @@ func (x *AccountsListResponse) String() string {
 func (*AccountsListResponse) ProtoMessage() {}
 
 func (x *AccountsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[4]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -304,7 +409,7 @@ func (x *AccountsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsListResponse.ProtoReflect.Descriptor instead.
 func (*AccountsListResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{4}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AccountsListResponse) GetAccounts() []*Account {
@@ -312,6 +417,20 @@ func (x *AccountsListResponse) GetAccounts() []*Account {
 		return x.Accounts
 	}
 	return nil
+}
+
+func (x *AccountsListResponse) GetGroups() []*AccountGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *AccountsListResponse) GetDefaultAccount() string {
+	if x != nil {
+		return x.DefaultAccount
+	}
+	return ""
 }
 
 // AccountsRenameRequest names the account to rename and its new name.
@@ -327,7 +446,7 @@ type AccountsRenameRequest struct {
 
 func (x *AccountsRenameRequest) Reset() {
 	*x = AccountsRenameRequest{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[5]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -339,7 +458,7 @@ func (x *AccountsRenameRequest) String() string {
 func (*AccountsRenameRequest) ProtoMessage() {}
 
 func (x *AccountsRenameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[5]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -352,7 +471,7 @@ func (x *AccountsRenameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsRenameRequest.ProtoReflect.Descriptor instead.
 func (*AccountsRenameRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{5}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AccountsRenameRequest) GetId() string {
@@ -380,7 +499,7 @@ type AccountsRenameResponse struct {
 
 func (x *AccountsRenameResponse) Reset() {
 	*x = AccountsRenameResponse{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[6]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -392,7 +511,7 @@ func (x *AccountsRenameResponse) String() string {
 func (*AccountsRenameResponse) ProtoMessage() {}
 
 func (x *AccountsRenameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[6]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -405,7 +524,7 @@ func (x *AccountsRenameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsRenameResponse.ProtoReflect.Descriptor instead.
 func (*AccountsRenameResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{6}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AccountsRenameResponse) GetAccount() *Account {
@@ -426,7 +545,7 @@ type AccountsRemoveRequest struct {
 
 func (x *AccountsRemoveRequest) Reset() {
 	*x = AccountsRemoveRequest{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[7]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -438,7 +557,7 @@ func (x *AccountsRemoveRequest) String() string {
 func (*AccountsRemoveRequest) ProtoMessage() {}
 
 func (x *AccountsRemoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[7]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -451,7 +570,7 @@ func (x *AccountsRemoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsRemoveRequest.ProtoReflect.Descriptor instead.
 func (*AccountsRemoveRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{7}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AccountsRemoveRequest) GetId() string {
@@ -470,7 +589,7 @@ type AccountsRemoveResponse struct {
 
 func (x *AccountsRemoveResponse) Reset() {
 	*x = AccountsRemoveResponse{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[8]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +601,7 @@ func (x *AccountsRemoveResponse) String() string {
 func (*AccountsRemoveResponse) ProtoMessage() {}
 
 func (x *AccountsRemoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[8]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +614,999 @@ func (x *AccountsRemoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountsRemoveResponse.ProtoReflect.Descriptor instead.
 func (*AccountsRemoveResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{8}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{9}
+}
+
+// AccountsAddGroupRequest names the group to add and its colour.
+type AccountsAddGroupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group's name.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The group's colour: blue, teal, green, lavender, maroon or rosewater.
+	Colour        string `protobuf:"bytes,2,opt,name=colour,proto3" json:"colour,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsAddGroupRequest) Reset() {
+	*x = AccountsAddGroupRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsAddGroupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsAddGroupRequest) ProtoMessage() {}
+
+func (x *AccountsAddGroupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsAddGroupRequest.ProtoReflect.Descriptor instead.
+func (*AccountsAddGroupRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *AccountsAddGroupRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AccountsAddGroupRequest) GetColour() string {
+	if x != nil {
+		return x.Colour
+	}
+	return ""
+}
+
+// AccountsAddGroupResponse carries the group as it was stored.
+type AccountsAddGroupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group.
+	Group         *AccountGroup `protobuf:"bytes,1,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsAddGroupResponse) Reset() {
+	*x = AccountsAddGroupResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsAddGroupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsAddGroupResponse) ProtoMessage() {}
+
+func (x *AccountsAddGroupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsAddGroupResponse.ProtoReflect.Descriptor instead.
+func (*AccountsAddGroupResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AccountsAddGroupResponse) GetGroup() *AccountGroup {
+	if x != nil {
+		return x.Group
+	}
+	return nil
+}
+
+// AccountsRenameGroupRequest names the group to rename and its new name.
+type AccountsRenameGroupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group's id, as List gave it.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The group's new name.
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsRenameGroupRequest) Reset() {
+	*x = AccountsRenameGroupRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsRenameGroupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsRenameGroupRequest) ProtoMessage() {}
+
+func (x *AccountsRenameGroupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsRenameGroupRequest.ProtoReflect.Descriptor instead.
+func (*AccountsRenameGroupRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *AccountsRenameGroupRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AccountsRenameGroupRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// AccountsRenameGroupResponse carries the group as it stands after the rename.
+type AccountsRenameGroupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group.
+	Group         *AccountGroup `protobuf:"bytes,1,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsRenameGroupResponse) Reset() {
+	*x = AccountsRenameGroupResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsRenameGroupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsRenameGroupResponse) ProtoMessage() {}
+
+func (x *AccountsRenameGroupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsRenameGroupResponse.ProtoReflect.Descriptor instead.
+func (*AccountsRenameGroupResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *AccountsRenameGroupResponse) GetGroup() *AccountGroup {
+	if x != nil {
+		return x.Group
+	}
+	return nil
+}
+
+// AccountsRecolourGroupRequest names the group to recolour and its new colour.
+type AccountsRecolourGroupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group's id, as List gave it.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The group's new colour: blue, teal, green, lavender, maroon or rosewater.
+	Colour        string `protobuf:"bytes,2,opt,name=colour,proto3" json:"colour,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsRecolourGroupRequest) Reset() {
+	*x = AccountsRecolourGroupRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsRecolourGroupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsRecolourGroupRequest) ProtoMessage() {}
+
+func (x *AccountsRecolourGroupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsRecolourGroupRequest.ProtoReflect.Descriptor instead.
+func (*AccountsRecolourGroupRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *AccountsRecolourGroupRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AccountsRecolourGroupRequest) GetColour() string {
+	if x != nil {
+		return x.Colour
+	}
+	return ""
+}
+
+// AccountsRecolourGroupResponse carries the group as it stands after the recolour.
+type AccountsRecolourGroupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group.
+	Group         *AccountGroup `protobuf:"bytes,1,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsRecolourGroupResponse) Reset() {
+	*x = AccountsRecolourGroupResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsRecolourGroupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsRecolourGroupResponse) ProtoMessage() {}
+
+func (x *AccountsRecolourGroupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsRecolourGroupResponse.ProtoReflect.Descriptor instead.
+func (*AccountsRecolourGroupResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *AccountsRecolourGroupResponse) GetGroup() *AccountGroup {
+	if x != nil {
+		return x.Group
+	}
+	return nil
+}
+
+// AccountsOrderGroupsRequest names every group in the order wanted.
+type AccountsOrderGroupsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The ids of every group, in the order wanted.
+	Ids           []string `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsOrderGroupsRequest) Reset() {
+	*x = AccountsOrderGroupsRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsOrderGroupsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsOrderGroupsRequest) ProtoMessage() {}
+
+func (x *AccountsOrderGroupsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsOrderGroupsRequest.ProtoReflect.Descriptor instead.
+func (*AccountsOrderGroupsRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *AccountsOrderGroupsRequest) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+// AccountsOrderGroupsResponse carries the groups in the order they now hold.
+type AccountsOrderGroupsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The groups, in their order.
+	Groups        []*AccountGroup `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsOrderGroupsResponse) Reset() {
+	*x = AccountsOrderGroupsResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsOrderGroupsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsOrderGroupsResponse) ProtoMessage() {}
+
+func (x *AccountsOrderGroupsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsOrderGroupsResponse.ProtoReflect.Descriptor instead.
+func (*AccountsOrderGroupsResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *AccountsOrderGroupsResponse) GetGroups() []*AccountGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+// AccountsRemoveGroupRequest names the group to remove.
+type AccountsRemoveGroupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The group's id, as List gave it.
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsRemoveGroupRequest) Reset() {
+	*x = AccountsRemoveGroupRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsRemoveGroupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsRemoveGroupRequest) ProtoMessage() {}
+
+func (x *AccountsRemoveGroupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsRemoveGroupRequest.ProtoReflect.Descriptor instead.
+func (*AccountsRemoveGroupRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *AccountsRemoveGroupRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// AccountsRemoveGroupResponse acknowledges a removal. It has no fields.
+type AccountsRemoveGroupResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsRemoveGroupResponse) Reset() {
+	*x = AccountsRemoveGroupResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsRemoveGroupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsRemoveGroupResponse) ProtoMessage() {}
+
+func (x *AccountsRemoveGroupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsRemoveGroupResponse.ProtoReflect.Descriptor instead.
+func (*AccountsRemoveGroupResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{19}
+}
+
+// AccountsSetGroupRequest names the account and the group it goes in.
+type AccountsSetGroupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The account's id, as List gave it.
+	Account string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	// The group's id, as List gave it; empty takes the account out of its group.
+	Group         string `protobuf:"bytes,2,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsSetGroupRequest) Reset() {
+	*x = AccountsSetGroupRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsSetGroupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsSetGroupRequest) ProtoMessage() {}
+
+func (x *AccountsSetGroupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsSetGroupRequest.ProtoReflect.Descriptor instead.
+func (*AccountsSetGroupRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *AccountsSetGroupRequest) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *AccountsSetGroupRequest) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+// AccountsSetGroupResponse carries the account as it stands after the move.
+type AccountsSetGroupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The account.
+	Account       *Account `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsSetGroupResponse) Reset() {
+	*x = AccountsSetGroupResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsSetGroupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsSetGroupResponse) ProtoMessage() {}
+
+func (x *AccountsSetGroupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsSetGroupResponse.ProtoReflect.Descriptor instead.
+func (*AccountsSetGroupResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *AccountsSetGroupResponse) GetAccount() *Account {
+	if x != nil {
+		return x.Account
+	}
+	return nil
+}
+
+// AccountsSetDefaultRequest names the account to make the default account.
+type AccountsSetDefaultRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The account's id, as List gave it; empty unsets the default, which makes the caller's own login the default.
+	Account       string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsSetDefaultRequest) Reset() {
+	*x = AccountsSetDefaultRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsSetDefaultRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsSetDefaultRequest) ProtoMessage() {}
+
+func (x *AccountsSetDefaultRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsSetDefaultRequest.ProtoReflect.Descriptor instead.
+func (*AccountsSetDefaultRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *AccountsSetDefaultRequest) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+// AccountsSetDefaultResponse acknowledges the change. It has no fields.
+type AccountsSetDefaultResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsSetDefaultResponse) Reset() {
+	*x = AccountsSetDefaultResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsSetDefaultResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsSetDefaultResponse) ProtoMessage() {}
+
+func (x *AccountsSetDefaultResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsSetDefaultResponse.ProtoReflect.Descriptor instead.
+func (*AccountsSetDefaultResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{23}
+}
+
+// AccountsLimitQuestionsRequest asks for the open limit questions. It has no fields.
+type AccountsLimitQuestionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsLimitQuestionsRequest) Reset() {
+	*x = AccountsLimitQuestionsRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsLimitQuestionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsLimitQuestionsRequest) ProtoMessage() {}
+
+func (x *AccountsLimitQuestionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsLimitQuestionsRequest.ProtoReflect.Descriptor instead.
+func (*AccountsLimitQuestionsRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{24}
+}
+
+// AccountsLimitQuestionsResponse carries the open limit questions.
+type AccountsLimitQuestionsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The questions, in the order they were raised.
+	Questions     []*LimitQuestion `protobuf:"bytes,1,rep,name=questions,proto3" json:"questions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsLimitQuestionsResponse) Reset() {
+	*x = AccountsLimitQuestionsResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsLimitQuestionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsLimitQuestionsResponse) ProtoMessage() {}
+
+func (x *AccountsLimitQuestionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsLimitQuestionsResponse.ProtoReflect.Descriptor instead.
+func (*AccountsLimitQuestionsResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *AccountsLimitQuestionsResponse) GetQuestions() []*LimitQuestion {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+// AccountsAnswerLimitRequest names the limit question answered and the answer.
+type AccountsAnswerLimitRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the limited account the question is about.
+	Account string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	// The limit's reset, in unix seconds; 0 when the limit names no reset.
+	Reset_ int64 `protobuf:"varint,2,opt,name=reset,proto3" json:"reset,omitempty"`
+	// The id of the account the limited account's requests run on while the limit holds; empty to wait.
+	Choice        string `protobuf:"bytes,3,opt,name=choice,proto3" json:"choice,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsAnswerLimitRequest) Reset() {
+	*x = AccountsAnswerLimitRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsAnswerLimitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsAnswerLimitRequest) ProtoMessage() {}
+
+func (x *AccountsAnswerLimitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsAnswerLimitRequest.ProtoReflect.Descriptor instead.
+func (*AccountsAnswerLimitRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *AccountsAnswerLimitRequest) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *AccountsAnswerLimitRequest) GetReset_() int64 {
+	if x != nil {
+		return x.Reset_
+	}
+	return 0
+}
+
+func (x *AccountsAnswerLimitRequest) GetChoice() string {
+	if x != nil {
+		return x.Choice
+	}
+	return ""
+}
+
+// AccountsAnswerLimitResponse acknowledges the answer. It has no fields.
+type AccountsAnswerLimitResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountsAnswerLimitResponse) Reset() {
+	*x = AccountsAnswerLimitResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountsAnswerLimitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountsAnswerLimitResponse) ProtoMessage() {}
+
+func (x *AccountsAnswerLimitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountsAnswerLimitResponse.ProtoReflect.Descriptor instead.
+func (*AccountsAnswerLimitResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{27}
+}
+
+// LimitQuestion is the owner's question about a limited account that has no failover target.
+type LimitQuestion struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the limited account.
+	Account string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	// The claim the account is limited on.
+	Claim string `protobuf:"bytes,2,opt,name=claim,proto3" json:"claim,omitempty"`
+	// The limit's reset, in unix seconds; 0 when the limit names no reset.
+	Reset_ int64 `protobuf:"varint,3,opt,name=reset,proto3" json:"reset,omitempty"`
+	// The choices the question offers.
+	Choices       []*LimitChoice `protobuf:"bytes,4,rep,name=choices,proto3" json:"choices,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LimitQuestion) Reset() {
+	*x = LimitQuestion{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LimitQuestion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LimitQuestion) ProtoMessage() {}
+
+func (x *LimitQuestion) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LimitQuestion.ProtoReflect.Descriptor instead.
+func (*LimitQuestion) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *LimitQuestion) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *LimitQuestion) GetClaim() string {
+	if x != nil {
+		return x.Claim
+	}
+	return ""
+}
+
+func (x *LimitQuestion) GetReset_() int64 {
+	if x != nil {
+		return x.Reset_
+	}
+	return 0
+}
+
+func (x *LimitQuestion) GetChoices() []*LimitChoice {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+// LimitChoice is one answer a limit question offers.
+type LimitChoice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the account the choice sends the requests to, which AnswerLimit takes as its choice; empty for waiting.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The name of the account the choice sends the requests to; empty for waiting.
+	Account string `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	// Whether the account is billed, which the choices mark.
+	Billed bool `protobuf:"varint,3,opt,name=billed,proto3" json:"billed,omitempty"`
+	// Whether the choice is to wait until the limit's reset.
+	Wait          bool `protobuf:"varint,4,opt,name=wait,proto3" json:"wait,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LimitChoice) Reset() {
+	*x = LimitChoice{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LimitChoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LimitChoice) ProtoMessage() {}
+
+func (x *LimitChoice) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LimitChoice.ProtoReflect.Descriptor instead.
+func (*LimitChoice) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *LimitChoice) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *LimitChoice) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *LimitChoice) GetBilled() bool {
+	if x != nil {
+		return x.Billed
+	}
+	return false
+}
+
+func (x *LimitChoice) GetWait() bool {
+	if x != nil {
+		return x.Wait
+	}
+	return false
 }
 
 // RouteSeat is one seat a request may be sent through: the upstream it reaches, how it authenticates there, and the
@@ -541,7 +1652,7 @@ type RouteSeat struct {
 
 func (x *RouteSeat) Reset() {
 	*x = RouteSeat{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[9]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -553,7 +1664,7 @@ func (x *RouteSeat) String() string {
 func (*RouteSeat) ProtoMessage() {}
 
 func (x *RouteSeat) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[9]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -566,7 +1677,7 @@ func (x *RouteSeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteSeat.ProtoReflect.Descriptor instead.
 func (*RouteSeat) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{9}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RouteSeat) GetId() string {
@@ -696,7 +1807,7 @@ type RouteSubagents struct {
 
 func (x *RouteSubagents) Reset() {
 	*x = RouteSubagents{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[10]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +1819,7 @@ func (x *RouteSubagents) String() string {
 func (*RouteSubagents) ProtoMessage() {}
 
 func (x *RouteSubagents) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[10]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +1832,7 @@ func (x *RouteSubagents) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteSubagents.ProtoReflect.Descriptor instead.
 func (*RouteSubagents) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{10}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RouteSubagents) GetDefaultSeat() string {
@@ -745,7 +1856,7 @@ func (x *RouteSubagents) GetModels() map[string]string {
 	return nil
 }
 
-// RouteContext chooses the seats a request goes through, by the model it names and by the account it sends.
+// RouteContext chooses the seats a request goes through, by the model it names.
 type RouteContext struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The context's id.
@@ -755,16 +1866,14 @@ type RouteContext struct {
 	// The seat id by model name.
 	Models map[string]string `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// How the context's subagents are sent, or unset when they follow the context's own choices.
-	Subagents *RouteSubagents `protobuf:"bytes,4,opt,name=subagents,proto3" json:"subagents,omitempty"`
-	// The id of the account whose token the context's forward seats send; empty means the caller's own login.
-	Account       string `protobuf:"bytes,5,opt,name=account,proto3" json:"account,omitempty"`
+	Subagents     *RouteSubagents `protobuf:"bytes,4,opt,name=subagents,proto3" json:"subagents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RouteContext) Reset() {
 	*x = RouteContext{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[11]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -776,7 +1885,7 @@ func (x *RouteContext) String() string {
 func (*RouteContext) ProtoMessage() {}
 
 func (x *RouteContext) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[11]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -789,7 +1898,7 @@ func (x *RouteContext) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteContext.ProtoReflect.Descriptor instead.
 func (*RouteContext) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{11}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RouteContext) GetId() string {
@@ -820,13 +1929,6 @@ func (x *RouteContext) GetSubagents() *RouteSubagents {
 	return nil
 }
 
-func (x *RouteContext) GetAccount() string {
-	if x != nil {
-		return x.Account
-	}
-	return ""
-}
-
 // RouteRegistry is the whole route registry: the seats and the contexts that choose among them.
 type RouteRegistry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -842,7 +1944,7 @@ type RouteRegistry struct {
 
 func (x *RouteRegistry) Reset() {
 	*x = RouteRegistry{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[12]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -854,7 +1956,7 @@ func (x *RouteRegistry) String() string {
 func (*RouteRegistry) ProtoMessage() {}
 
 func (x *RouteRegistry) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[12]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -867,7 +1969,7 @@ func (x *RouteRegistry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteRegistry.ProtoReflect.Descriptor instead.
 func (*RouteRegistry) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{12}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RouteRegistry) GetDefaultContext() string {
@@ -900,7 +2002,7 @@ type RoutesGetRequest struct {
 
 func (x *RoutesGetRequest) Reset() {
 	*x = RoutesGetRequest{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[13]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -912,7 +2014,7 @@ func (x *RoutesGetRequest) String() string {
 func (*RoutesGetRequest) ProtoMessage() {}
 
 func (x *RoutesGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[13]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -925,7 +2027,7 @@ func (x *RoutesGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutesGetRequest.ProtoReflect.Descriptor instead.
 func (*RoutesGetRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{13}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{34}
 }
 
 // RoutesGetResponse carries the route registry as it stands.
@@ -939,7 +2041,7 @@ type RoutesGetResponse struct {
 
 func (x *RoutesGetResponse) Reset() {
 	*x = RoutesGetResponse{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[14]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -951,7 +2053,7 @@ func (x *RoutesGetResponse) String() string {
 func (*RoutesGetResponse) ProtoMessage() {}
 
 func (x *RoutesGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[14]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -964,7 +2066,7 @@ func (x *RoutesGetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutesGetResponse.ProtoReflect.Descriptor instead.
 func (*RoutesGetResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{14}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RoutesGetResponse) GetRegistry() *RouteRegistry {
@@ -985,7 +2087,7 @@ type RoutesReplaceRequest struct {
 
 func (x *RoutesReplaceRequest) Reset() {
 	*x = RoutesReplaceRequest{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[15]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -997,7 +2099,7 @@ func (x *RoutesReplaceRequest) String() string {
 func (*RoutesReplaceRequest) ProtoMessage() {}
 
 func (x *RoutesReplaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[15]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1010,7 +2112,7 @@ func (x *RoutesReplaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutesReplaceRequest.ProtoReflect.Descriptor instead.
 func (*RoutesReplaceRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{15}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RoutesReplaceRequest) GetRegistry() *RouteRegistry {
@@ -1031,7 +2133,7 @@ type RoutesReplaceResponse struct {
 
 func (x *RoutesReplaceResponse) Reset() {
 	*x = RoutesReplaceResponse{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[16]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1043,7 +2145,7 @@ func (x *RoutesReplaceResponse) String() string {
 func (*RoutesReplaceResponse) ProtoMessage() {}
 
 func (x *RoutesReplaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[16]
+	mi := &file_orrery_v1_accounts_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1056,7 +2158,7 @@ func (x *RoutesReplaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoutesReplaceResponse.ProtoReflect.Descriptor instead.
 func (*RoutesReplaceResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{16}
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RoutesReplaceResponse) GetRegistry() *RouteRegistry {
@@ -1066,32 +2168,37 @@ func (x *RoutesReplaceResponse) GetRegistry() *RouteRegistry {
 	return nil
 }
 
-// RoutesSetContextAccountRequest names the context and the account its forward seats send.
-type RoutesSetContextAccountRequest struct {
+// Pin is a directory and the account its requests send to. It holds the directory and every directory under it.
+type Pin struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The context's id.
-	Context string `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
-	// The id of the account whose token the context's forward seats send; empty means the caller's own login.
-	Account       string `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	// The directory the pin is on: an absolute, clean path.
+	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
+	// The id of the account the pin sends its requests to.
+	Account string `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	// When the pin was put, in unix seconds.
+	Created int64 `protobuf:"varint,3,opt,name=created,proto3" json:"created,omitempty"`
+	// The number of conversations on the serving host the pin holds: those whose directory it holds and that no longer
+	// pin holds.
+	Conversations int64 `protobuf:"varint,4,opt,name=conversations,proto3" json:"conversations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RoutesSetContextAccountRequest) Reset() {
-	*x = RoutesSetContextAccountRequest{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[17]
+func (x *Pin) Reset() {
+	*x = Pin{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RoutesSetContextAccountRequest) String() string {
+func (x *Pin) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RoutesSetContextAccountRequest) ProtoMessage() {}
+func (*Pin) ProtoMessage() {}
 
-func (x *RoutesSetContextAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[17]
+func (x *Pin) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1102,49 +2209,61 @@ func (x *RoutesSetContextAccountRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RoutesSetContextAccountRequest.ProtoReflect.Descriptor instead.
-func (*RoutesSetContextAccountRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{17}
+// Deprecated: Use Pin.ProtoReflect.Descriptor instead.
+func (*Pin) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{38}
 }
 
-func (x *RoutesSetContextAccountRequest) GetContext() string {
+func (x *Pin) GetDir() string {
 	if x != nil {
-		return x.Context
+		return x.Dir
 	}
 	return ""
 }
 
-func (x *RoutesSetContextAccountRequest) GetAccount() string {
+func (x *Pin) GetAccount() string {
 	if x != nil {
 		return x.Account
 	}
 	return ""
 }
 
-// RoutesSetContextAccountResponse carries the route registry as it stands after the account was set.
-type RoutesSetContextAccountResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The route registry.
-	Registry      *RouteRegistry `protobuf:"bytes,1,opt,name=registry,proto3" json:"registry,omitempty"`
+func (x *Pin) GetCreated() int64 {
+	if x != nil {
+		return x.Created
+	}
+	return 0
+}
+
+func (x *Pin) GetConversations() int64 {
+	if x != nil {
+		return x.Conversations
+	}
+	return 0
+}
+
+// PinsListRequest asks for every pin. It has no fields.
+type PinsListRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RoutesSetContextAccountResponse) Reset() {
-	*x = RoutesSetContextAccountResponse{}
-	mi := &file_orrery_v1_accounts_proto_msgTypes[18]
+func (x *PinsListRequest) Reset() {
+	*x = PinsListRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RoutesSetContextAccountResponse) String() string {
+func (x *PinsListRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RoutesSetContextAccountResponse) ProtoMessage() {}
+func (*PinsListRequest) ProtoMessage() {}
 
-func (x *RoutesSetContextAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_accounts_proto_msgTypes[18]
+func (x *PinsListRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1155,40 +2274,515 @@ func (x *RoutesSetContextAccountResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RoutesSetContextAccountResponse.ProtoReflect.Descriptor instead.
-func (*RoutesSetContextAccountResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{18}
+// Deprecated: Use PinsListRequest.ProtoReflect.Descriptor instead.
+func (*PinsListRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{39}
 }
 
-func (x *RoutesSetContextAccountResponse) GetRegistry() *RouteRegistry {
+// PinsListResponse carries every pin and the conversations the default account holds.
+type PinsListResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The pins, ordered by directory.
+	Pins []*Pin `protobuf:"bytes,1,rep,name=pins,proto3" json:"pins,omitempty"`
+	// The number of conversations on the serving host that no pin holds, so the default account holds them.
+	DefaultConversations int64 `protobuf:"varint,2,opt,name=default_conversations,json=defaultConversations,proto3" json:"default_conversations,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *PinsListResponse) Reset() {
+	*x = PinsListResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsListResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsListResponse) ProtoMessage() {}
+
+func (x *PinsListResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[40]
 	if x != nil {
-		return x.Registry
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsListResponse.ProtoReflect.Descriptor instead.
+func (*PinsListResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *PinsListResponse) GetPins() []*Pin {
+	if x != nil {
+		return x.Pins
 	}
 	return nil
+}
+
+func (x *PinsListResponse) GetDefaultConversations() int64 {
+	if x != nil {
+		return x.DefaultConversations
+	}
+	return 0
+}
+
+// PinsPutRequest names the directory to pin, the account to pin it to and the account it is pinned to now.
+type PinsPutRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The directory to pin: an absolute, clean path.
+	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
+	// The id of the account to pin the directory to.
+	Account string `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	// The id of the account the directory's pin names now; empty when the directory has no pin of its own.
+	From          string `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinsPutRequest) Reset() {
+	*x = PinsPutRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsPutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsPutRequest) ProtoMessage() {}
+
+func (x *PinsPutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsPutRequest.ProtoReflect.Descriptor instead.
+func (*PinsPutRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *PinsPutRequest) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *PinsPutRequest) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *PinsPutRequest) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+// PinsPutResponse carries the pin as it was stored.
+type PinsPutResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The pin.
+	Pin           *Pin `protobuf:"bytes,1,opt,name=pin,proto3" json:"pin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinsPutResponse) Reset() {
+	*x = PinsPutResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsPutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsPutResponse) ProtoMessage() {}
+
+func (x *PinsPutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsPutResponse.ProtoReflect.Descriptor instead.
+func (*PinsPutResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *PinsPutResponse) GetPin() *Pin {
+	if x != nil {
+		return x.Pin
+	}
+	return nil
+}
+
+// PinsRemoveRequest names the directory whose pin is removed.
+type PinsRemoveRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The directory whose pin is removed: an absolute, clean path.
+	Dir           string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinsRemoveRequest) Reset() {
+	*x = PinsRemoveRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsRemoveRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsRemoveRequest) ProtoMessage() {}
+
+func (x *PinsRemoveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsRemoveRequest.ProtoReflect.Descriptor instead.
+func (*PinsRemoveRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *PinsRemoveRequest) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+// PinsRemoveResponse acknowledges a removal. It has no fields.
+type PinsRemoveResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinsRemoveResponse) Reset() {
+	*x = PinsRemoveResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsRemoveResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsRemoveResponse) ProtoMessage() {}
+
+func (x *PinsRemoveResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsRemoveResponse.ProtoReflect.Descriptor instead.
+func (*PinsRemoveResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{44}
+}
+
+// PinsResolveRequest names the directory to resolve, and whether to resolve the directories around it too.
+type PinsResolveRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The directory a conversation runs in, which is resolved first: an absolute, clean path.
+	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
+	// Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+	// outside the home directory has no parents.
+	Parents bool `protobuf:"varint,2,opt,name=parents,proto3" json:"parents,omitempty"`
+	// Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+	// directories, and the directories of the pins.
+	Known         bool `protobuf:"varint,3,opt,name=known,proto3" json:"known,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinsResolveRequest) Reset() {
+	*x = PinsResolveRequest{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsResolveRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsResolveRequest) ProtoMessage() {}
+
+func (x *PinsResolveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsResolveRequest.ProtoReflect.Descriptor instead.
+func (*PinsResolveRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *PinsResolveRequest) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *PinsResolveRequest) GetParents() bool {
+	if x != nil {
+		return x.Parents
+	}
+	return false
+}
+
+func (x *PinsResolveRequest) GetKnown() bool {
+	if x != nil {
+		return x.Known
+	}
+	return false
+}
+
+// PinsResolveResponse carries one entry for each directory the request named.
+type PinsResolveResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The entries, in the order the directories were named: dir, then parents, then known.
+	Entries       []*PinsResolveEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinsResolveResponse) Reset() {
+	*x = PinsResolveResponse{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsResolveResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsResolveResponse) ProtoMessage() {}
+
+func (x *PinsResolveResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsResolveResponse.ProtoReflect.Descriptor instead.
+func (*PinsResolveResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *PinsResolveResponse) GetEntries() []*PinsResolveEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+// PinsResolveEntry is how one directory resolves: the account its requests use, the pin that chose it, and what a
+// limit on that account would send them to.
+type PinsResolveEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The directory the entry answers.
+	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
+	// The id of the account the directory's requests use; empty for the caller's own login.
+	Account string `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	// The directory of the pin that holds the directory; empty when the default account holds it.
+	Pin string `protobuf:"bytes,3,opt,name=pin,proto3" json:"pin,omitempty"`
+	// Whether the directory has a pin of its own.
+	Pinned bool `protobuf:"varint,4,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	// The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+	// them now; 0 when the directory has a pin of its own.
+	Moves int64 `protobuf:"varint,5,opt,name=moves,proto3" json:"moves,omitempty"`
+	// The failover account the directory's requests would take while its account is limited, empty when none has
+	// headroom on the claim or when the account is not limited.
+	FallbackAccount string `protobuf:"bytes,6,opt,name=fallback_account,json=fallbackAccount,proto3" json:"fallback_account,omitempty"`
+	// The claim the directory's account is limited on, empty when it is not limited.
+	FallbackClaim string `protobuf:"bytes,7,opt,name=fallback_claim,json=fallbackClaim,proto3" json:"fallback_claim,omitempty"`
+	// The limit's reset, in unix seconds; 0 when the limit names no reset or when the account is not limited.
+	FallbackUntil int64 `protobuf:"varint,8,opt,name=fallback_until,json=fallbackUntil,proto3" json:"fallback_until,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PinsResolveEntry) Reset() {
+	*x = PinsResolveEntry{}
+	mi := &file_orrery_v1_accounts_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PinsResolveEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PinsResolveEntry) ProtoMessage() {}
+
+func (x *PinsResolveEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_accounts_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PinsResolveEntry.ProtoReflect.Descriptor instead.
+func (*PinsResolveEntry) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_accounts_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *PinsResolveEntry) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *PinsResolveEntry) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *PinsResolveEntry) GetPin() string {
+	if x != nil {
+		return x.Pin
+	}
+	return ""
+}
+
+func (x *PinsResolveEntry) GetPinned() bool {
+	if x != nil {
+		return x.Pinned
+	}
+	return false
+}
+
+func (x *PinsResolveEntry) GetMoves() int64 {
+	if x != nil {
+		return x.Moves
+	}
+	return 0
+}
+
+func (x *PinsResolveEntry) GetFallbackAccount() string {
+	if x != nil {
+		return x.FallbackAccount
+	}
+	return ""
+}
+
+func (x *PinsResolveEntry) GetFallbackClaim() string {
+	if x != nil {
+		return x.FallbackClaim
+	}
+	return ""
+}
+
+func (x *PinsResolveEntry) GetFallbackUntil() int64 {
+	if x != nil {
+		return x.FallbackUntil
+	}
+	return 0
 }
 
 var File_orrery_v1_accounts_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\n" +
-	"\x18orrery/v1/accounts.proto\x12\torrery.v1\"\x99\x01\n" +
+	"\x18orrery/v1/accounts.proto\x12\torrery.v1\"\xd7\x01\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
 	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x12\n" +
 	"\x04plan\x18\x04 \x01(\tR\x04plan\x12 \n" +
 	"\vfingerprint\x18\x05 \x01(\tR\vfingerprint\x12\x18\n" +
-	"\acreated\x18\x06 \x01(\x03R\acreated\"n\n" +
+	"\acreated\x18\x06 \x01(\x03R\acreated\x12\x12\n" +
+	"\x04kind\x18\a \x01(\tR\x04kind\x12\x12\n" +
+	"\x04seat\x18\b \x01(\tR\x04seat\x12\x14\n" +
+	"\x05group\x18\t \x01(\tR\x05group\"J\n" +
+	"\fAccountGroup\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06colour\x18\x03 \x01(\tR\x06colour\"\x82\x01\n" +
 	"\x12AccountsAddRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x12\n" +
 	"\x04plan\x18\x03 \x01(\tR\x04plan\x12\x14\n" +
-	"\x05token\x18\x04 \x01(\tR\x05token\"C\n" +
+	"\x05token\x18\x04 \x01(\tR\x05token\x12\x12\n" +
+	"\x04seat\x18\x05 \x01(\tR\x04seat\"C\n" +
 	"\x13AccountsAddResponse\x12,\n" +
 	"\aaccount\x18\x01 \x01(\v2\x12.orrery.v1.AccountR\aaccount\"\x15\n" +
-	"\x13AccountsListRequest\"F\n" +
+	"\x13AccountsListRequest\"\xa0\x01\n" +
 	"\x14AccountsListResponse\x12.\n" +
-	"\baccounts\x18\x01 \x03(\v2\x12.orrery.v1.AccountR\baccounts\";\n" +
+	"\baccounts\x18\x01 \x03(\v2\x12.orrery.v1.AccountR\baccounts\x12/\n" +
+	"\x06groups\x18\x02 \x03(\v2\x17.orrery.v1.AccountGroupR\x06groups\x12'\n" +
+	"\x0fdefault_account\x18\x03 \x01(\tR\x0edefaultAccount\";\n" +
 	"\x15AccountsRenameRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"F\n" +
@@ -1196,7 +2790,55 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\aaccount\x18\x01 \x01(\v2\x12.orrery.v1.AccountR\aaccount\"'\n" +
 	"\x15AccountsRemoveRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x18\n" +
-	"\x16AccountsRemoveResponse\"\x9e\x04\n" +
+	"\x16AccountsRemoveResponse\"E\n" +
+	"\x17AccountsAddGroupRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06colour\x18\x02 \x01(\tR\x06colour\"I\n" +
+	"\x18AccountsAddGroupResponse\x12-\n" +
+	"\x05group\x18\x01 \x01(\v2\x17.orrery.v1.AccountGroupR\x05group\"@\n" +
+	"\x1aAccountsRenameGroupRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"L\n" +
+	"\x1bAccountsRenameGroupResponse\x12-\n" +
+	"\x05group\x18\x01 \x01(\v2\x17.orrery.v1.AccountGroupR\x05group\"F\n" +
+	"\x1cAccountsRecolourGroupRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06colour\x18\x02 \x01(\tR\x06colour\"N\n" +
+	"\x1dAccountsRecolourGroupResponse\x12-\n" +
+	"\x05group\x18\x01 \x01(\v2\x17.orrery.v1.AccountGroupR\x05group\".\n" +
+	"\x1aAccountsOrderGroupsRequest\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"N\n" +
+	"\x1bAccountsOrderGroupsResponse\x12/\n" +
+	"\x06groups\x18\x01 \x03(\v2\x17.orrery.v1.AccountGroupR\x06groups\",\n" +
+	"\x1aAccountsRemoveGroupRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x1d\n" +
+	"\x1bAccountsRemoveGroupResponse\"I\n" +
+	"\x17AccountsSetGroupRequest\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x14\n" +
+	"\x05group\x18\x02 \x01(\tR\x05group\"H\n" +
+	"\x18AccountsSetGroupResponse\x12,\n" +
+	"\aaccount\x18\x01 \x01(\v2\x12.orrery.v1.AccountR\aaccount\"5\n" +
+	"\x19AccountsSetDefaultRequest\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\"\x1c\n" +
+	"\x1aAccountsSetDefaultResponse\"\x1f\n" +
+	"\x1dAccountsLimitQuestionsRequest\"X\n" +
+	"\x1eAccountsLimitQuestionsResponse\x126\n" +
+	"\tquestions\x18\x01 \x03(\v2\x18.orrery.v1.LimitQuestionR\tquestions\"d\n" +
+	"\x1aAccountsAnswerLimitRequest\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x14\n" +
+	"\x05reset\x18\x02 \x01(\x03R\x05reset\x12\x16\n" +
+	"\x06choice\x18\x03 \x01(\tR\x06choice\"\x1d\n" +
+	"\x1bAccountsAnswerLimitResponse\"\x87\x01\n" +
+	"\rLimitQuestion\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x14\n" +
+	"\x05claim\x18\x02 \x01(\tR\x05claim\x12\x14\n" +
+	"\x05reset\x18\x03 \x01(\x03R\x05reset\x120\n" +
+	"\achoices\x18\x04 \x03(\v2\x16.orrery.v1.LimitChoiceR\achoices\"c\n" +
+	"\vLimitChoice\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x16\n" +
+	"\x06billed\x18\x03 \x01(\bR\x06billed\x12\x12\n" +
+	"\x04wait\x18\x04 \x01(\bR\x04wait\"\x9e\x04\n" +
 	"\tRouteSeat\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tauth_mode\x18\x02 \x01(\tR\bauthMode\x12\x1a\n" +
@@ -1228,16 +2870,15 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8c\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x81\x02\n" +
 	"\fRouteContext\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdefault_seat\x18\x02 \x01(\tR\vdefaultSeat\x12;\n" +
 	"\x06models\x18\x03 \x03(\v2#.orrery.v1.RouteContext.ModelsEntryR\x06models\x127\n" +
-	"\tsubagents\x18\x04 \x01(\v2\x19.orrery.v1.RouteSubagentsR\tsubagents\x12\x18\n" +
-	"\aaccount\x18\x05 \x01(\tR\aaccount\x1a9\n" +
+	"\tsubagents\x18\x04 \x01(\v2\x19.orrery.v1.RouteSubagentsR\tsubagents\x1a9\n" +
 	"\vModelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x99\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x05\x10\x06R\aaccount\"\x99\x01\n" +
 	"\rRouteRegistry\x12'\n" +
 	"\x0fdefault_context\x18\x01 \x01(\tR\x0edefaultContext\x12*\n" +
 	"\x05seats\x18\x02 \x03(\v2\x14.orrery.v1.RouteSeatR\x05seats\x123\n" +
@@ -1248,21 +2889,63 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\x14RoutesReplaceRequest\x124\n" +
 	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry\"M\n" +
 	"\x15RoutesReplaceResponse\x124\n" +
-	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry\"T\n" +
-	"\x1eRoutesSetContextAccountRequest\x12\x18\n" +
-	"\acontext\x18\x01 \x01(\tR\acontext\x12\x18\n" +
-	"\aaccount\x18\x02 \x01(\tR\aaccount\"W\n" +
-	"\x1fRoutesSetContextAccountResponse\x124\n" +
-	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry2\xb7\x02\n" +
+	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry\"q\n" +
+	"\x03Pin\x12\x10\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x18\n" +
+	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x18\n" +
+	"\acreated\x18\x03 \x01(\x03R\acreated\x12$\n" +
+	"\rconversations\x18\x04 \x01(\x03R\rconversations\"\x11\n" +
+	"\x0fPinsListRequest\"k\n" +
+	"\x10PinsListResponse\x12\"\n" +
+	"\x04pins\x18\x01 \x03(\v2\x0e.orrery.v1.PinR\x04pins\x123\n" +
+	"\x15default_conversations\x18\x02 \x01(\x03R\x14defaultConversations\"P\n" +
+	"\x0ePinsPutRequest\x12\x10\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x18\n" +
+	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x12\n" +
+	"\x04from\x18\x03 \x01(\tR\x04from\"3\n" +
+	"\x0fPinsPutResponse\x12 \n" +
+	"\x03pin\x18\x01 \x01(\v2\x0e.orrery.v1.PinR\x03pin\"%\n" +
+	"\x11PinsRemoveRequest\x12\x10\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\"\x14\n" +
+	"\x12PinsRemoveResponse\"V\n" +
+	"\x12PinsResolveRequest\x12\x10\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x18\n" +
+	"\aparents\x18\x02 \x01(\bR\aparents\x12\x14\n" +
+	"\x05known\x18\x03 \x01(\bR\x05known\"L\n" +
+	"\x13PinsResolveResponse\x125\n" +
+	"\aentries\x18\x01 \x03(\v2\x1b.orrery.v1.PinsResolveEntryR\aentries\"\xf7\x01\n" +
+	"\x10PinsResolveEntry\x12\x10\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x18\n" +
+	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x10\n" +
+	"\x03pin\x18\x03 \x01(\tR\x03pin\x12\x16\n" +
+	"\x06pinned\x18\x04 \x01(\bR\x06pinned\x12\x14\n" +
+	"\x05moves\x18\x05 \x01(\x03R\x05moves\x12)\n" +
+	"\x10fallback_account\x18\x06 \x01(\tR\x0ffallbackAccount\x12%\n" +
+	"\x0efallback_claim\x18\a \x01(\tR\rfallbackClaim\x12%\n" +
+	"\x0efallback_until\x18\b \x01(\x03R\rfallbackUntil2\xff\b\n" +
 	"\bAccounts\x12D\n" +
 	"\x03Add\x12\x1d.orrery.v1.AccountsAddRequest\x1a\x1e.orrery.v1.AccountsAddResponse\x12G\n" +
 	"\x04List\x12\x1e.orrery.v1.AccountsListRequest\x1a\x1f.orrery.v1.AccountsListResponse\x12M\n" +
 	"\x06Rename\x12 .orrery.v1.AccountsRenameRequest\x1a!.orrery.v1.AccountsRenameResponse\x12M\n" +
-	"\x06Remove\x12 .orrery.v1.AccountsRemoveRequest\x1a!.orrery.v1.AccountsRemoveResponse2\x84\x02\n" +
+	"\x06Remove\x12 .orrery.v1.AccountsRemoveRequest\x1a!.orrery.v1.AccountsRemoveResponse\x12S\n" +
+	"\bAddGroup\x12\".orrery.v1.AccountsAddGroupRequest\x1a#.orrery.v1.AccountsAddGroupResponse\x12\\\n" +
+	"\vRenameGroup\x12%.orrery.v1.AccountsRenameGroupRequest\x1a&.orrery.v1.AccountsRenameGroupResponse\x12b\n" +
+	"\rRecolourGroup\x12'.orrery.v1.AccountsRecolourGroupRequest\x1a(.orrery.v1.AccountsRecolourGroupResponse\x12\\\n" +
+	"\vOrderGroups\x12%.orrery.v1.AccountsOrderGroupsRequest\x1a&.orrery.v1.AccountsOrderGroupsResponse\x12\\\n" +
+	"\vRemoveGroup\x12%.orrery.v1.AccountsRemoveGroupRequest\x1a&.orrery.v1.AccountsRemoveGroupResponse\x12S\n" +
+	"\bSetGroup\x12\".orrery.v1.AccountsSetGroupRequest\x1a#.orrery.v1.AccountsSetGroupResponse\x12Y\n" +
+	"\n" +
+	"SetDefault\x12$.orrery.v1.AccountsSetDefaultRequest\x1a%.orrery.v1.AccountsSetDefaultResponse\x12e\n" +
+	"\x0eLimitQuestions\x12(.orrery.v1.AccountsLimitQuestionsRequest\x1a).orrery.v1.AccountsLimitQuestionsResponse\x12\\\n" +
+	"\vAnswerLimit\x12%.orrery.v1.AccountsAnswerLimitRequest\x1a&.orrery.v1.AccountsAnswerLimitResponse2\x98\x01\n" +
 	"\x06Routes\x12@\n" +
 	"\x03Get\x12\x1b.orrery.v1.RoutesGetRequest\x1a\x1c.orrery.v1.RoutesGetResponse\x12L\n" +
-	"\aReplace\x12\x1f.orrery.v1.RoutesReplaceRequest\x1a .orrery.v1.RoutesReplaceResponse\x12j\n" +
-	"\x11SetContextAccount\x12).orrery.v1.RoutesSetContextAccountRequest\x1a*.orrery.v1.RoutesSetContextAccountResponseB\xa2\x01\n" +
+	"\aReplace\x12\x1f.orrery.v1.RoutesReplaceRequest\x1a .orrery.v1.RoutesReplaceResponse2\x96\x02\n" +
+	"\x04Pins\x12?\n" +
+	"\x04List\x12\x1a.orrery.v1.PinsListRequest\x1a\x1b.orrery.v1.PinsListResponse\x12<\n" +
+	"\x03Put\x12\x19.orrery.v1.PinsPutRequest\x1a\x1a.orrery.v1.PinsPutResponse\x12E\n" +
+	"\x06Remove\x12\x1c.orrery.v1.PinsRemoveRequest\x1a\x1d.orrery.v1.PinsRemoveResponse\x12H\n" +
+	"\aResolve\x12\x1d.orrery.v1.PinsResolveRequest\x1a\x1e.orrery.v1.PinsResolveResponseB\xa2\x01\n" +
 	"\rcom.orrery.v1B\rAccountsProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
@@ -1278,64 +2961,127 @@ func file_orrery_v1_accounts_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_accounts_proto_rawDescData
 }
 
-var file_orrery_v1_accounts_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_orrery_v1_accounts_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
 var file_orrery_v1_accounts_proto_goTypes = []any{
-	(*Account)(nil),                         // 0: orrery.v1.Account
-	(*AccountsAddRequest)(nil),              // 1: orrery.v1.AccountsAddRequest
-	(*AccountsAddResponse)(nil),             // 2: orrery.v1.AccountsAddResponse
-	(*AccountsListRequest)(nil),             // 3: orrery.v1.AccountsListRequest
-	(*AccountsListResponse)(nil),            // 4: orrery.v1.AccountsListResponse
-	(*AccountsRenameRequest)(nil),           // 5: orrery.v1.AccountsRenameRequest
-	(*AccountsRenameResponse)(nil),          // 6: orrery.v1.AccountsRenameResponse
-	(*AccountsRemoveRequest)(nil),           // 7: orrery.v1.AccountsRemoveRequest
-	(*AccountsRemoveResponse)(nil),          // 8: orrery.v1.AccountsRemoveResponse
-	(*RouteSeat)(nil),                       // 9: orrery.v1.RouteSeat
-	(*RouteSubagents)(nil),                  // 10: orrery.v1.RouteSubagents
-	(*RouteContext)(nil),                    // 11: orrery.v1.RouteContext
-	(*RouteRegistry)(nil),                   // 12: orrery.v1.RouteRegistry
-	(*RoutesGetRequest)(nil),                // 13: orrery.v1.RoutesGetRequest
-	(*RoutesGetResponse)(nil),               // 14: orrery.v1.RoutesGetResponse
-	(*RoutesReplaceRequest)(nil),            // 15: orrery.v1.RoutesReplaceRequest
-	(*RoutesReplaceResponse)(nil),           // 16: orrery.v1.RoutesReplaceResponse
-	(*RoutesSetContextAccountRequest)(nil),  // 17: orrery.v1.RoutesSetContextAccountRequest
-	(*RoutesSetContextAccountResponse)(nil), // 18: orrery.v1.RoutesSetContextAccountResponse
-	nil,                                     // 19: orrery.v1.RouteSubagents.AgentTypesEntry
-	nil,                                     // 20: orrery.v1.RouteSubagents.ModelsEntry
-	nil,                                     // 21: orrery.v1.RouteContext.ModelsEntry
+	(*Account)(nil),                        // 0: orrery.v1.Account
+	(*AccountGroup)(nil),                   // 1: orrery.v1.AccountGroup
+	(*AccountsAddRequest)(nil),             // 2: orrery.v1.AccountsAddRequest
+	(*AccountsAddResponse)(nil),            // 3: orrery.v1.AccountsAddResponse
+	(*AccountsListRequest)(nil),            // 4: orrery.v1.AccountsListRequest
+	(*AccountsListResponse)(nil),           // 5: orrery.v1.AccountsListResponse
+	(*AccountsRenameRequest)(nil),          // 6: orrery.v1.AccountsRenameRequest
+	(*AccountsRenameResponse)(nil),         // 7: orrery.v1.AccountsRenameResponse
+	(*AccountsRemoveRequest)(nil),          // 8: orrery.v1.AccountsRemoveRequest
+	(*AccountsRemoveResponse)(nil),         // 9: orrery.v1.AccountsRemoveResponse
+	(*AccountsAddGroupRequest)(nil),        // 10: orrery.v1.AccountsAddGroupRequest
+	(*AccountsAddGroupResponse)(nil),       // 11: orrery.v1.AccountsAddGroupResponse
+	(*AccountsRenameGroupRequest)(nil),     // 12: orrery.v1.AccountsRenameGroupRequest
+	(*AccountsRenameGroupResponse)(nil),    // 13: orrery.v1.AccountsRenameGroupResponse
+	(*AccountsRecolourGroupRequest)(nil),   // 14: orrery.v1.AccountsRecolourGroupRequest
+	(*AccountsRecolourGroupResponse)(nil),  // 15: orrery.v1.AccountsRecolourGroupResponse
+	(*AccountsOrderGroupsRequest)(nil),     // 16: orrery.v1.AccountsOrderGroupsRequest
+	(*AccountsOrderGroupsResponse)(nil),    // 17: orrery.v1.AccountsOrderGroupsResponse
+	(*AccountsRemoveGroupRequest)(nil),     // 18: orrery.v1.AccountsRemoveGroupRequest
+	(*AccountsRemoveGroupResponse)(nil),    // 19: orrery.v1.AccountsRemoveGroupResponse
+	(*AccountsSetGroupRequest)(nil),        // 20: orrery.v1.AccountsSetGroupRequest
+	(*AccountsSetGroupResponse)(nil),       // 21: orrery.v1.AccountsSetGroupResponse
+	(*AccountsSetDefaultRequest)(nil),      // 22: orrery.v1.AccountsSetDefaultRequest
+	(*AccountsSetDefaultResponse)(nil),     // 23: orrery.v1.AccountsSetDefaultResponse
+	(*AccountsLimitQuestionsRequest)(nil),  // 24: orrery.v1.AccountsLimitQuestionsRequest
+	(*AccountsLimitQuestionsResponse)(nil), // 25: orrery.v1.AccountsLimitQuestionsResponse
+	(*AccountsAnswerLimitRequest)(nil),     // 26: orrery.v1.AccountsAnswerLimitRequest
+	(*AccountsAnswerLimitResponse)(nil),    // 27: orrery.v1.AccountsAnswerLimitResponse
+	(*LimitQuestion)(nil),                  // 28: orrery.v1.LimitQuestion
+	(*LimitChoice)(nil),                    // 29: orrery.v1.LimitChoice
+	(*RouteSeat)(nil),                      // 30: orrery.v1.RouteSeat
+	(*RouteSubagents)(nil),                 // 31: orrery.v1.RouteSubagents
+	(*RouteContext)(nil),                   // 32: orrery.v1.RouteContext
+	(*RouteRegistry)(nil),                  // 33: orrery.v1.RouteRegistry
+	(*RoutesGetRequest)(nil),               // 34: orrery.v1.RoutesGetRequest
+	(*RoutesGetResponse)(nil),              // 35: orrery.v1.RoutesGetResponse
+	(*RoutesReplaceRequest)(nil),           // 36: orrery.v1.RoutesReplaceRequest
+	(*RoutesReplaceResponse)(nil),          // 37: orrery.v1.RoutesReplaceResponse
+	(*Pin)(nil),                            // 38: orrery.v1.Pin
+	(*PinsListRequest)(nil),                // 39: orrery.v1.PinsListRequest
+	(*PinsListResponse)(nil),               // 40: orrery.v1.PinsListResponse
+	(*PinsPutRequest)(nil),                 // 41: orrery.v1.PinsPutRequest
+	(*PinsPutResponse)(nil),                // 42: orrery.v1.PinsPutResponse
+	(*PinsRemoveRequest)(nil),              // 43: orrery.v1.PinsRemoveRequest
+	(*PinsRemoveResponse)(nil),             // 44: orrery.v1.PinsRemoveResponse
+	(*PinsResolveRequest)(nil),             // 45: orrery.v1.PinsResolveRequest
+	(*PinsResolveResponse)(nil),            // 46: orrery.v1.PinsResolveResponse
+	(*PinsResolveEntry)(nil),               // 47: orrery.v1.PinsResolveEntry
+	nil,                                    // 48: orrery.v1.RouteSubagents.AgentTypesEntry
+	nil,                                    // 49: orrery.v1.RouteSubagents.ModelsEntry
+	nil,                                    // 50: orrery.v1.RouteContext.ModelsEntry
 }
 var file_orrery_v1_accounts_proto_depIdxs = []int32{
 	0,  // 0: orrery.v1.AccountsAddResponse.account:type_name -> orrery.v1.Account
 	0,  // 1: orrery.v1.AccountsListResponse.accounts:type_name -> orrery.v1.Account
-	0,  // 2: orrery.v1.AccountsRenameResponse.account:type_name -> orrery.v1.Account
-	19, // 3: orrery.v1.RouteSubagents.agent_types:type_name -> orrery.v1.RouteSubagents.AgentTypesEntry
-	20, // 4: orrery.v1.RouteSubagents.models:type_name -> orrery.v1.RouteSubagents.ModelsEntry
-	21, // 5: orrery.v1.RouteContext.models:type_name -> orrery.v1.RouteContext.ModelsEntry
-	10, // 6: orrery.v1.RouteContext.subagents:type_name -> orrery.v1.RouteSubagents
-	9,  // 7: orrery.v1.RouteRegistry.seats:type_name -> orrery.v1.RouteSeat
-	11, // 8: orrery.v1.RouteRegistry.contexts:type_name -> orrery.v1.RouteContext
-	12, // 9: orrery.v1.RoutesGetResponse.registry:type_name -> orrery.v1.RouteRegistry
-	12, // 10: orrery.v1.RoutesReplaceRequest.registry:type_name -> orrery.v1.RouteRegistry
-	12, // 11: orrery.v1.RoutesReplaceResponse.registry:type_name -> orrery.v1.RouteRegistry
-	12, // 12: orrery.v1.RoutesSetContextAccountResponse.registry:type_name -> orrery.v1.RouteRegistry
-	1,  // 13: orrery.v1.Accounts.Add:input_type -> orrery.v1.AccountsAddRequest
-	3,  // 14: orrery.v1.Accounts.List:input_type -> orrery.v1.AccountsListRequest
-	5,  // 15: orrery.v1.Accounts.Rename:input_type -> orrery.v1.AccountsRenameRequest
-	7,  // 16: orrery.v1.Accounts.Remove:input_type -> orrery.v1.AccountsRemoveRequest
-	13, // 17: orrery.v1.Routes.Get:input_type -> orrery.v1.RoutesGetRequest
-	15, // 18: orrery.v1.Routes.Replace:input_type -> orrery.v1.RoutesReplaceRequest
-	17, // 19: orrery.v1.Routes.SetContextAccount:input_type -> orrery.v1.RoutesSetContextAccountRequest
-	2,  // 20: orrery.v1.Accounts.Add:output_type -> orrery.v1.AccountsAddResponse
-	4,  // 21: orrery.v1.Accounts.List:output_type -> orrery.v1.AccountsListResponse
-	6,  // 22: orrery.v1.Accounts.Rename:output_type -> orrery.v1.AccountsRenameResponse
-	8,  // 23: orrery.v1.Accounts.Remove:output_type -> orrery.v1.AccountsRemoveResponse
-	14, // 24: orrery.v1.Routes.Get:output_type -> orrery.v1.RoutesGetResponse
-	16, // 25: orrery.v1.Routes.Replace:output_type -> orrery.v1.RoutesReplaceResponse
-	18, // 26: orrery.v1.Routes.SetContextAccount:output_type -> orrery.v1.RoutesSetContextAccountResponse
-	20, // [20:27] is the sub-list for method output_type
-	13, // [13:20] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	1,  // 2: orrery.v1.AccountsListResponse.groups:type_name -> orrery.v1.AccountGroup
+	0,  // 3: orrery.v1.AccountsRenameResponse.account:type_name -> orrery.v1.Account
+	1,  // 4: orrery.v1.AccountsAddGroupResponse.group:type_name -> orrery.v1.AccountGroup
+	1,  // 5: orrery.v1.AccountsRenameGroupResponse.group:type_name -> orrery.v1.AccountGroup
+	1,  // 6: orrery.v1.AccountsRecolourGroupResponse.group:type_name -> orrery.v1.AccountGroup
+	1,  // 7: orrery.v1.AccountsOrderGroupsResponse.groups:type_name -> orrery.v1.AccountGroup
+	0,  // 8: orrery.v1.AccountsSetGroupResponse.account:type_name -> orrery.v1.Account
+	28, // 9: orrery.v1.AccountsLimitQuestionsResponse.questions:type_name -> orrery.v1.LimitQuestion
+	29, // 10: orrery.v1.LimitQuestion.choices:type_name -> orrery.v1.LimitChoice
+	48, // 11: orrery.v1.RouteSubagents.agent_types:type_name -> orrery.v1.RouteSubagents.AgentTypesEntry
+	49, // 12: orrery.v1.RouteSubagents.models:type_name -> orrery.v1.RouteSubagents.ModelsEntry
+	50, // 13: orrery.v1.RouteContext.models:type_name -> orrery.v1.RouteContext.ModelsEntry
+	31, // 14: orrery.v1.RouteContext.subagents:type_name -> orrery.v1.RouteSubagents
+	30, // 15: orrery.v1.RouteRegistry.seats:type_name -> orrery.v1.RouteSeat
+	32, // 16: orrery.v1.RouteRegistry.contexts:type_name -> orrery.v1.RouteContext
+	33, // 17: orrery.v1.RoutesGetResponse.registry:type_name -> orrery.v1.RouteRegistry
+	33, // 18: orrery.v1.RoutesReplaceRequest.registry:type_name -> orrery.v1.RouteRegistry
+	33, // 19: orrery.v1.RoutesReplaceResponse.registry:type_name -> orrery.v1.RouteRegistry
+	38, // 20: orrery.v1.PinsListResponse.pins:type_name -> orrery.v1.Pin
+	38, // 21: orrery.v1.PinsPutResponse.pin:type_name -> orrery.v1.Pin
+	47, // 22: orrery.v1.PinsResolveResponse.entries:type_name -> orrery.v1.PinsResolveEntry
+	2,  // 23: orrery.v1.Accounts.Add:input_type -> orrery.v1.AccountsAddRequest
+	4,  // 24: orrery.v1.Accounts.List:input_type -> orrery.v1.AccountsListRequest
+	6,  // 25: orrery.v1.Accounts.Rename:input_type -> orrery.v1.AccountsRenameRequest
+	8,  // 26: orrery.v1.Accounts.Remove:input_type -> orrery.v1.AccountsRemoveRequest
+	10, // 27: orrery.v1.Accounts.AddGroup:input_type -> orrery.v1.AccountsAddGroupRequest
+	12, // 28: orrery.v1.Accounts.RenameGroup:input_type -> orrery.v1.AccountsRenameGroupRequest
+	14, // 29: orrery.v1.Accounts.RecolourGroup:input_type -> orrery.v1.AccountsRecolourGroupRequest
+	16, // 30: orrery.v1.Accounts.OrderGroups:input_type -> orrery.v1.AccountsOrderGroupsRequest
+	18, // 31: orrery.v1.Accounts.RemoveGroup:input_type -> orrery.v1.AccountsRemoveGroupRequest
+	20, // 32: orrery.v1.Accounts.SetGroup:input_type -> orrery.v1.AccountsSetGroupRequest
+	22, // 33: orrery.v1.Accounts.SetDefault:input_type -> orrery.v1.AccountsSetDefaultRequest
+	24, // 34: orrery.v1.Accounts.LimitQuestions:input_type -> orrery.v1.AccountsLimitQuestionsRequest
+	26, // 35: orrery.v1.Accounts.AnswerLimit:input_type -> orrery.v1.AccountsAnswerLimitRequest
+	34, // 36: orrery.v1.Routes.Get:input_type -> orrery.v1.RoutesGetRequest
+	36, // 37: orrery.v1.Routes.Replace:input_type -> orrery.v1.RoutesReplaceRequest
+	39, // 38: orrery.v1.Pins.List:input_type -> orrery.v1.PinsListRequest
+	41, // 39: orrery.v1.Pins.Put:input_type -> orrery.v1.PinsPutRequest
+	43, // 40: orrery.v1.Pins.Remove:input_type -> orrery.v1.PinsRemoveRequest
+	45, // 41: orrery.v1.Pins.Resolve:input_type -> orrery.v1.PinsResolveRequest
+	3,  // 42: orrery.v1.Accounts.Add:output_type -> orrery.v1.AccountsAddResponse
+	5,  // 43: orrery.v1.Accounts.List:output_type -> orrery.v1.AccountsListResponse
+	7,  // 44: orrery.v1.Accounts.Rename:output_type -> orrery.v1.AccountsRenameResponse
+	9,  // 45: orrery.v1.Accounts.Remove:output_type -> orrery.v1.AccountsRemoveResponse
+	11, // 46: orrery.v1.Accounts.AddGroup:output_type -> orrery.v1.AccountsAddGroupResponse
+	13, // 47: orrery.v1.Accounts.RenameGroup:output_type -> orrery.v1.AccountsRenameGroupResponse
+	15, // 48: orrery.v1.Accounts.RecolourGroup:output_type -> orrery.v1.AccountsRecolourGroupResponse
+	17, // 49: orrery.v1.Accounts.OrderGroups:output_type -> orrery.v1.AccountsOrderGroupsResponse
+	19, // 50: orrery.v1.Accounts.RemoveGroup:output_type -> orrery.v1.AccountsRemoveGroupResponse
+	21, // 51: orrery.v1.Accounts.SetGroup:output_type -> orrery.v1.AccountsSetGroupResponse
+	23, // 52: orrery.v1.Accounts.SetDefault:output_type -> orrery.v1.AccountsSetDefaultResponse
+	25, // 53: orrery.v1.Accounts.LimitQuestions:output_type -> orrery.v1.AccountsLimitQuestionsResponse
+	27, // 54: orrery.v1.Accounts.AnswerLimit:output_type -> orrery.v1.AccountsAnswerLimitResponse
+	35, // 55: orrery.v1.Routes.Get:output_type -> orrery.v1.RoutesGetResponse
+	37, // 56: orrery.v1.Routes.Replace:output_type -> orrery.v1.RoutesReplaceResponse
+	40, // 57: orrery.v1.Pins.List:output_type -> orrery.v1.PinsListResponse
+	42, // 58: orrery.v1.Pins.Put:output_type -> orrery.v1.PinsPutResponse
+	44, // 59: orrery.v1.Pins.Remove:output_type -> orrery.v1.PinsRemoveResponse
+	46, // 60: orrery.v1.Pins.Resolve:output_type -> orrery.v1.PinsResolveResponse
+	42, // [42:61] is the sub-list for method output_type
+	23, // [23:42] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_accounts_proto_init() }
@@ -1349,9 +3095,9 @@ func file_orrery_v1_accounts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_accounts_proto_rawDesc), len(file_orrery_v1_accounts_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   51,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_orrery_v1_accounts_proto_goTypes,
 		DependencyIndexes: file_orrery_v1_accounts_proto_depIdxs,

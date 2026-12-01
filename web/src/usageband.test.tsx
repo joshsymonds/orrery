@@ -39,15 +39,8 @@ const accounts: Account[] = [
   account("tide-3", "Claude Pro"),
 ];
 
-// registry is the invented route registry: ember-1 is named by a context, tide-3 by another, and work names no account.
-const registry: RouteRegistry = create(RouteRegistrySchema, {
-  defaultContext: "ember-ctx",
-  contexts: [
-    { id: "ember-ctx", defaultSeat: "anthropic", account: "ember-1" },
-    { id: "tide-ctx", defaultSeat: "anthropic", account: "tide-3" },
-    { id: "work-ctx", defaultSeat: "anthropic", account: "" },
-  ],
-});
+// registry is the invented route registry the page is given: it holds no context the band draws from.
+const registry: RouteRegistry = create(RouteRegistrySchema, {});
 
 // reading is one invented limit reading of account for claim, at the share of its limit utilization, resetting at reset.
 function reading(account: string, claim: string, utilization: number, reset: number): UsageReading {
@@ -76,7 +69,7 @@ const readings: UsageReading[] = [
 ];
 
 // usage is the usage the page holds once every read has answered.
-const usage: UsageData = { ...noUsage, accounts, registry, readings, answered: true };
+const usage: UsageData = { ...noUsage, accounts, defaultAccount: "ember-1", registry, readings, answered: true };
 
 // stillClock is a seen clock whose timers never fire, so no row is marked seen.
 const stillClock: SeenClock = {
@@ -219,12 +212,12 @@ test("UsageBand: drawing values at warn from 60 and crit from 80", (t) =>
     ]);
   }));
 
-test("UsageBand: drawing the dot on each account a context names", (t) =>
+test("UsageBand: no row is drawn in use, the default account's included", (t) =>
   withApp(t, usage, async ({ container }) => {
-    const filled = rowsOf(container)
+    const inUse = rowsOf(container)
       .filter((row) => row.classList.contains("inuse"))
       .map(nameOf);
-    assert.deepEqual(filled, ["ember-1", "tide-3"]);
+    assert.deepEqual(inUse, [], "a row is drawn in use");
   }));
 
 test("UsageBand: drawing the time to the 7d reset in the last column", (t) =>

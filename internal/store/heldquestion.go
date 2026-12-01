@@ -103,6 +103,10 @@ func isHeldQuestionLabel(question sqlcgen.EpicQuestion) bool {
 // insertHeldQuestion opens the held question of epic with text in the caller's write, as question seq of epic at turn
 // 0. It offers ChoiceStart and ChoiceClose, each with what it does, and recommends nothing.
 func insertHeldQuestion(ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64, text string) error {
+	offers, err := offersOther(ctx, queries, epic, kindHeld)
+	if err != nil {
+		return err
+	}
 	choices, err := json.Marshal([]EpicChoice{
 		{ID: ChoiceStart, Does: heldStartDoes},
 		{ID: ChoiceClose, Does: heldCloseDoes},
@@ -112,6 +116,7 @@ func insertHeldQuestion(ctx context.Context, queries *sqlcgen.Queries, epic stri
 	}
 	if err = queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 		Epic: epic, Seq: seq, Turn: 0, Text: text, Label: HeldLabel, Choices: string(choices),
+		OffersOther: boolInt(offers),
 	}); err != nil {
 		return fmt.Errorf("insert held question of epic %s: %w", epic, err)
 	}

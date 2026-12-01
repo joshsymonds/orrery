@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/stage"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -349,6 +350,7 @@ func (p *Pass) raise(ctx context.Context, item candidate, now time.Time) {
 		State:  stateOf(content.Kind),
 		Source: route.Source{Kind: SourceKind, Data: data},
 		Desk:   deskOf(content),
+		Push:   pushOf(content),
 	})
 	p.markTold(ctx, item.told, now)
 }
@@ -390,7 +392,19 @@ func RestoreNotice(_ context.Context, data []byte, _ int64) (route.Notice, error
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return route.Notice{}, fmt.Errorf("%s notice: %w", SourceKind, err)
 	}
-	return route.Notice{State: stateOf(stored.Kind), Desk: deskOf(stored)}, nil
+	return route.Notice{State: stateOf(stored.Kind), Desk: deskOf(stored), Push: pushOf(stored)}, nil
+}
+
+// pushOf returns the push of content: its title and body, the block it opens on and its state, as an epic notice's push
+// gives them. A released notice's push is silent. The notice layer sets the design fields from the notice's key when it
+// sends the push, as it does for an epic's, so the push names the design and its part.
+func pushOf(content designNotice) func(context.Context) (push.Notification, error) {
+	return func(context.Context) (push.Notification, error) {
+		return push.Notification{
+			Project: content.Title, State: protocol.State(stateOf(content.Kind)), Summary: content.Body,
+			Block: content.Block, BlockRef: content.BlockRef, Silent: content.Kind == kindReleased,
+		}, nil
+	}
 }
 
 // deskOf returns the desk notice of content, which is what the desk shows and the Router builds when it routes.

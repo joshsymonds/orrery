@@ -851,6 +851,9 @@ message EpicQuestion {
 
   // The session that escalated the question when a conversation did. Empty otherwise.
   string escalation_session = 14;
+
+  // Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+  bool offers_other = 15;
 }
 
 // EpicQuestionChoice is one choice a planner question declares.
@@ -1459,6 +1462,14 @@ message AnswerEpicRequest {
 
   // The choice the answer gives to the question: a declared choice's id, or other. Empty for a note.
   string choice = 5;
+
+  // How long the choice waits before it is carried out, as a Go duration such as 30m or 8h. Applies only to a choice
+  // that waits; empty for none.
+  string check = 6;
+
+  // The longest the choice waits, as a Go duration such as 30m or 8h. Applies only to a choice that waits; empty for
+  // none.
+  string max = 7;
 }
 
 // AnswerEpicResponse carries the recorded decision.

@@ -266,6 +266,8 @@ func TestContractRecordReviseAppendsVersion(t *testing.T) {
 		{Kind: store.LeftAddition, Ref: "A2", Text: "addition neither kept nor struck"},
 		{Kind: store.LeftAddition, Ref: "A3", Text: "addition neither kept nor struck"},
 	}
+	// The revision keeps both failures as version 1 held them, so version 1 still rates them.
+	want.Rated = firstHeldRated(want.GetVersions()[0], "F1", "F2")
 	got, err := server.contracts.GetContract(t.Context(), connect.NewRequest(&v1.GetContractRequest{Id: epicServiceID}))
 	if err != nil {
 		t.Fatalf("GetContract: %v", err)
@@ -362,6 +364,8 @@ func TestContractRecordStateChangesReadBackInOrder(t *testing.T) {
 			wantStateChange("proposed", 2, "session", contractTestPane, contractTestReopenWords, 6),
 			wantStateChange("accepted", 2, "session", contractTestPane, contractTestAcceptWords, 7),
 		},
+		// Neither revision nor the owner's accept changes a failure, so version 1, which first held both, rates them.
+		Rated: firstHeldRated(proposed.GetVersions()[0], "F1", "F2"),
 	}
 	got, err := server.contracts.GetContract(ctx, connect.NewRequest(&v1.GetContractRequest{Id: epicServiceID}))
 	if err != nil {

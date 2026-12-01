@@ -22,7 +22,11 @@ data class RecordMakerRow(
  * step looks into. [created] is when it started, in unix seconds. [status] and [report] are empty until it returns, [verdict]
  * is set only for a steelman pass, and [counted] is whether it counts toward the design's budget of passes. [ended] is when
  * the step ended, in unix seconds, 0 while it runs; [reason] is why it failed or ended without a return, empty while it runs
- * and when it returned; [reads] are the contracts its stage read it over, empty while it runs.
+ * and when it returned; [reads] are the contracts its stage read it over, empty while it runs. [steelman] is the typed
+ * return a discovery or closure step kept, null for other kinds and while no return is kept. [became] are the contract rows
+ * a research or reproduce step's report was written into, oldest first, empty for other kinds and while none came from it;
+ * [doing] is the running step's current tool call in a few words ("Read push/send.go"), empty before its first call and
+ * once it has ended.
  */
 data class DesignStepRow(
     val step: String = "",
@@ -36,7 +40,64 @@ data class DesignStepRow(
     val ended: Long = 0L,
     val reason: String = "",
     val reads: List<DesignStepReadRow> = emptyList(),
+    val steelman: DesignSteelmanReturnRow? = null,
+    val became: List<DesignStepBecameRow> = emptyList(),
+    val doing: String = "",
 )
+
+/** A contract row a research or reproduce step became: the [contract] it belongs to, the F, R or P [row], and its current [text]. */
+data class DesignStepBecameRow(val contract: String = "", val row: String = "", val text: String = "")
+
+/**
+ * The typed return one steelman pass kept (O.steelman in design.js): its [status], done or blocked; the [pass], discovery
+ * or closure; its [verdict]; the [strongestCase] it makes for the contracts and the [strongestAlternative] it sets
+ * against them; the [evidenceAndCoverage] it rests on and what it did [notInspected]; what closure [asksFor]; and what a
+ * blocked pass was [blockedOn]. A discovery pass raises [findings]; a closure pass gives its word on each ledger item it
+ * checked ([ledger]) and raises [concerns]. Each text is empty when the return names none.
+ */
+data class DesignSteelmanReturnRow(
+    val status: String = "",
+    val pass: String = "",
+    val verdict: String = "",
+    val strongestCase: String = "",
+    val strongestAlternative: String = "",
+    val evidenceAndCoverage: String = "",
+    val notInspected: String = "",
+    val asksFor: String = "",
+    val blockedOn: String = "",
+    val findings: List<DesignSteelmanFindingRow> = emptyList(),
+    val ledger: List<DesignSteelmanWordRow> = emptyList(),
+    val concerns: List<DesignSteelmanConcernRow> = emptyList(),
+)
+
+/**
+ * One finding a discovery pass returned: its [id], the [contract] element it concerns, its [impact], the [evidence] it rests
+ * on, the smallest [change] that resolves it, and the contract rows it [affects].
+ */
+data class DesignSteelmanFindingRow(
+    val id: String = "",
+    val contract: String = "",
+    val impact: String = "",
+    val evidence: String = "",
+    val change: String = "",
+    val affects: List<DesignRowRefRow> = emptyList(),
+)
+
+/**
+ * One concern a closure pass returned: its [id], the [contract] element it concerns, its [text], the [evidence] it rests on,
+ * the smallest [change] that resolves it, and the contract rows it [affects].
+ */
+data class DesignSteelmanConcernRow(
+    val id: String = "",
+    val contract: String = "",
+    val text: String = "",
+    val evidence: String = "",
+    val change: String = "",
+    val affects: List<DesignRowRefRow> = emptyList(),
+)
+
+/** A closure pass's [word] on the ledger item [id], satisfied or not_satisfied, with its [note]. */
+data class DesignSteelmanWordRow(val id: String = "", val word: String = "", val note: String = "")
 
 /** A contract a design step was read over: its [contract] id and the [version] of it the step read, 0 for a draft. */
 data class DesignStepReadRow(
@@ -86,8 +147,11 @@ data class DesignQuestionRow(
  * (O.ledger and O.finding in design.js). [id] is the item's id within its design and [contract] the contract it concerns.
  * [origin] is discovery or closure, the pass that raised it. [impact] is what it would change if it held, [evidence] what it
  * rests on and [change] the change it proposes. [disposition] is open, adopted, rejected or deferred; [reason] says why it
- * was rejected or deferred and [boundary] what it was deferred to. [maker] is who gave the disposition, null while it is
- * open. [closureWord] and [closureNote] are closure's word and note on the item, empty until closure gives them.
+ * was rejected or deferred and [boundary] what it was deferred to; after closure it is revised_after_closure or
+ * accepted_as_risk. [maker] is who gave the disposition, null while it is open. [closureWord] and [closureNote] are
+ * closure's word and note on the item, empty until closure gives them. [affects] are the contract rows it concerns; [question]
+ * is the question raised for it, 0 for none; [dispositions] are every disposition it was given, oldest first; [revised] is
+ * the newest one's revision note; and [disposed] is when the newest was given, in unix seconds, 0 while it is open.
  */
 data class DesignLedgerItemRow(
     val id: String = "",
@@ -102,6 +166,25 @@ data class DesignLedgerItemRow(
     val maker: RecordMakerRow? = null,
     val closureWord: String = "",
     val closureNote: String = "",
+    val affects: List<DesignRowRefRow> = emptyList(),
+    val question: Long = 0L,
+    val dispositions: List<DesignDispositionRow> = emptyList(),
+    val revised: String = "",
+    val disposed: Long = 0L,
+)
+
+/**
+ * One disposition a ledger item was given (a finding's by-line, O.finding in design.js): the [disposition], why it was
+ * rejected or deferred ([reason]), the [boundary] it was deferred to, the contract's [revised] note, the [maker] who gave
+ * it, and [time] when, in unix seconds.
+ */
+data class DesignDispositionRow(
+    val disposition: String = "",
+    val reason: String = "",
+    val boundary: String = "",
+    val revised: String = "",
+    val maker: RecordMakerRow? = null,
+    val time: Long = 0L,
 )
 
 /**
@@ -320,8 +403,9 @@ data class ContractLengthRow(
 
 /**
  * A contract's stage as its page reads it: the [working] copy being written (null when there is none), its [refusals],
- * [writes] and [left] to settle, its [work] once it is accepted, the rows it [shown] the owner, and its [length] (null when
- * it is not measured). The contract page draws all of it (ContractPage, and O.contractPage in contract.js).
+ * [writes] and [left] to settle, its [work] once it is accepted, the rows it [shown] the owner, its [length] (null when it
+ * is not measured), and who [rated] each failure, oldest first. The contract page draws all of it (ContractPage, and
+ * O.contractPage in contract.js).
  */
 data class ContractStageRow(
     val working: ContractWorkingRow? = null,
@@ -331,6 +415,22 @@ data class ContractStageRow(
     val work: List<ContractRequirementWorkRow> = emptyList(),
     val shown: List<ContractShownRow> = emptyList(),
     val length: ContractLengthRow? = null,
+    val rated: List<ContractFailureRatedRow> = emptyList(),
+)
+
+/**
+ * What set a failure row's rating (its rating, verb and response): the F [row]; the [seq] of the row write that set it, 0
+ * when a whole version did; the [version] it was made on; its [maker], null when a whole version set it; the session that
+ * stored it ([writer]); the [words] it was made with; and when, in unix seconds ([time]).
+ */
+data class ContractFailureRatedRow(
+    val row: String = "",
+    val seq: Long = 0L,
+    val version: Long = 0L,
+    val maker: RecordMakerRow? = null,
+    val writer: String = "",
+    val words: String = "",
+    val time: Long = 0L,
 )
 
 /** The answer to an owner's answer to a design's question: the question as the stage holds it now, or the server's refusal. */
@@ -349,4 +449,13 @@ sealed interface DesignSayResult {
 
     /** The server refused the words, for the [reason] it gave. */
     data class Refused(val reason: String) : DesignSayResult
+}
+
+/** The answer to the owner's disposition of a design's finding: the item as the stage holds it now, or the server's refusal. */
+sealed interface DesignDisposeResult {
+    /** The disposition landed: [item] is the ledger item with it. */
+    data class Done(val item: DesignLedgerItemRow) : DesignDisposeResult
+
+    /** The server refused the disposition, for the [reason] it gave, such as a freeze rule. */
+    data class Refused(val reason: String) : DesignDisposeResult
 }

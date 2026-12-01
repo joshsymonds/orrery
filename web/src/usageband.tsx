@@ -44,8 +44,7 @@ function lastText(last: LastCell, now: number): string {
   }
 }
 
-// marker draws a row's mark in its name: the limited glyph in a limited account's place, and otherwise the dot, filled
-// when a context names the account.
+// marker draws a row's mark in its name: the limited glyph in a limited account's place, and otherwise the dot.
 function marker(row: BandRow): JSX.Element {
   if (row.limited) {
     return (
@@ -76,10 +75,9 @@ function windowCell(draw: WindowDraw | null, hue: (typeof windowHues)[number]): 
 }
 
 // UsageBand draws the usage band under the inbox head: a table with a row for each account, in the order of rows, and
-// the columns 5h, 7d and Fable, then the last column. An account a context names has its dot filled. A limited account
-// has the limited glyph in its dot's place, and its last column is the time until its limit lifts. A stale account
-// that is not limited has its age in the last column, and an account with no drawn reading reads no reading yet. Under
-// the table, a line totals the seven days' spend: what the seats billed, and what they list at. The line is not drawn
+// the columns 5h, 7d and Fable, then the last column. A limited account has the limited glyph in its dot's place, and its
+// last column is the time until its limit lifts. A stale account that is not limited has its age in the last column, and
+// an account with no drawn reading reads no reading yet. Under the table, a line totals the seven days' spend: what the seats billed, and what they list at. The line is not drawn
 // while spend is null, which it is until a Spend read lands. A press on the band is onOpen; the gear opens the accounts
 // and routes page through onAccounts. popover, when given, is the usage popover, which lies beside the band at its top
 // right, or under 760px is a sheet over the page.
@@ -122,7 +120,7 @@ export function UsageBand({
         <span class="hd cf">Fable</span>
         <span class="hd">resets</span>
         {rows.map((row) => {
-          const classes = ["urow", row.inUse ? "inuse" : "", row.none ? "span" : ""].filter((name) => name !== "");
+          const classes = ["urow", row.none ? "span" : ""].filter((name) => name !== "");
           return (
             <div
               key={row.account.id}

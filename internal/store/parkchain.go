@@ -119,7 +119,7 @@ func parkPlanner(
 	}
 	if err = queries.InsertEpicPark(ctx, sqlcgen.InsertEpicParkParams{
 		Epic: epic, Seq: seq, Class: string(class), Subject: subject, Chain: chain, Reason: park, Created: at.Unix(),
-		StoredBase: head.StoredBase, Candidate: head.Candidate,
+		State: parkStatePlanner, StoredBase: head.StoredBase, Candidate: head.Candidate,
 	}); err != nil {
 		return fmt.Errorf("insert park %d of epic %s: %w", seq, epic, err)
 	}
@@ -143,4 +143,19 @@ func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return 0, fmt.Errorf("read the park of turn %d of epic %s: %w", action.Turn, action.Epic, err)
 	}
 	return park, nil
+}
+
+// heldPlannerPark returns the row of the planner park epic holds, whatever state the row is in, and whether epic holds
+// one. head is the epic's head row.
+func heldPlannerPark(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, head sqlcgen.Epic,
+) (sqlcgen.EpicPark, bool, error) {
+	if !plannerParked(head.Parked, head.ParkClass) {
+		return sqlcgen.EpicPark{}, false, nil
+	}
+	held, found, err := latestEpicPark(ctx, queries, epic)
+	if err != nil || !found {
+		return sqlcgen.EpicPark{}, false, err
+	}
+	return held, true, nil
 }

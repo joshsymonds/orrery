@@ -77,7 +77,7 @@ func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
 // second it ended, zero while it runs. Exit, TimedOut, NotRun, Stdout, Stderr and KeyLines are how it ended, and NotRun
 // is the reason it did not run. Stdout and Stderr are the newest NodeOutputMax bytes of each stream, and KeyLines the
 // key lines of the whole output, as keylines.Cap holds them. OnController runs the check on the controller's own host,
-// and false runs it on the host its epic lives on.
+// and false runs it on the host its epic lives on. Cost is what the check's run measured, nil when it was not measured.
 type NodeCheck struct {
 	ID, Epic, Step, Path   string
 	Revision               string
@@ -91,11 +91,12 @@ type NodeCheck struct {
 	KeyLines               []string
 	Created, Ended         time.Time
 	OnController           bool
+	Cost                   *GateCost
 }
 
 // NodeCheckEnd is how a running check ended: its exit, whether it timed out, the reason it did not run, its stdout and
-// stderr, and the key lines of its whole output, which keep the lines about where it ran and how it failed that its
-// tails may have cut off.
+// stderr, the key lines of its whole output, which keep the lines about where it ran and how it failed that its tails
+// may have cut off, and what its run measured, nil when it was not measured.
 type NodeCheckEnd struct {
 	Exit     int
 	TimedOut bool
@@ -103,12 +104,13 @@ type NodeCheckEnd struct {
 	Stdout   string
 	Stderr   string
 	KeyLines []string
+	Cost     *GateCost
 }
 
 // AddNodeCheck stores check as a running check created at at, or, when check.NotRun is set, as a check ended at at for
-// that reason. Argv and Needs are stored as JSON. Grant, holder and end are set by SetNodeCheckGrant and EndNodeCheck,
-// so check's values for them are not stored. A check whose id is stored already is left as it is, so a repeat changes
-// nothing.
+// that reason. Argv and Needs are stored as JSON. Grant, holder, end and cost are set by SetNodeCheckGrant and
+// EndNodeCheck, so check's values for them are not stored. A check whose id is stored already is left as it is, so a
+// repeat changes nothing.
 func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time) error {
 	argv, err := encodeList(check.Argv)
 	if err != nil {
@@ -148,18 +150,19 @@ func (s *Store) SetNodeCheckGrant(ctx context.Context, id, grant, holder string)
 }
 
 // EndNodeCheck ends the running check with id at the second at, with end, in one write. Stdout and stderr are cut to
-// their newest NodeOutputMax bytes, and the key lines are held to the caps keylines.Cap gives and stored as JSON. A
-// check that is not running is left as it is, so a repeat changes nothing.
+// their newest NodeOutputMax bytes, and the key lines are held to the caps keylines.Cap gives and stored as JSON. Cost
+// is stored with them, NULL when nil. A check that is not running is left as it is, so a repeat changes nothing.
 func (s *Store) EndNodeCheck(ctx context.Context, id string, end NodeCheckEnd, at time.Time) error {
 	lines, err := encodeList(keylines.Cap(end.KeyLines))
 	if err != nil {
 		return fmt.Errorf("key lines of node check %s: %w", id, err)
 	}
+	cpuUsec, peakBytes := costColumns(end.Cost)
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if endErr := queries.EndEpicNodeCheck(ctx, sqlcgen.EndEpicNodeCheckParams{
 			Exit: int64(end.Exit), TimedOut: boolInt(end.TimedOut), NotRun: end.NotRun,
 			Stdout: tailBytes(end.Stdout, NodeOutputMax), Stderr: tailBytes(end.Stderr, NodeOutputMax),
-			KeyLines: lines, Ended: at.Unix(), ID: id,
+			KeyLines: lines, CpuUsec: cpuUsec, PeakBytes: peakBytes, Ended: at.Unix(), ID: id,
 		}); endErr != nil {
 			return fmt.Errorf("end node check %s: %w", id, endErr)
 		}
@@ -232,7 +235,7 @@ func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 		Limit: stored.LimitSeconds, Needs: needs, State: stored.State, Grant: stored.GrantID, Holder: stored.Holder,
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotRun: stored.NotRun, Stdout: stored.Stdout,
 		Stderr: stored.Stderr, KeyLines: lines, Created: time.Unix(stored.Created, 0),
-		OnController: stored.OnController != 0,
+		OnController: stored.OnController != 0, Cost: costOf(stored.CpuUsec, stored.PeakBytes),
 	}
 	if stored.Ended != 0 {
 		check.Ended = time.Unix(stored.Ended, 0)

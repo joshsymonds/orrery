@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,17 +78,24 @@ func judgeStampTransition(cwd, frameURL string) daemon.Transition {
 	return transition
 }
 
+// judgeStampNamed returns base with dir named in its path the way an orrery call names its conversation's directory:
+// the /dir/<escaped dir> segment leads the path, before the /ctx/<name> the base URL carries.
+func judgeStampNamed(base, dir string) string {
+	return strings.Replace(base, "/ctx/", "/dir/"+url.PathEscape(dir)+"/ctx/", 1)
+}
+
 // TestJudgeDoneResolvesFromStampedFolder checks that the done judge asks through the URL, the model and the whole env of
-// the context stamp in effect for the frame's cwd, not through the frame's own base URL.
+// the context stamp in effect for the frame's cwd, not through the frame's own base URL, with the frame's cwd named in
+// that URL and in the env's ANTHROPIC_BASE_URL.
 func TestJudgeDoneResolvesFromStampedFolder(t *testing.T) {
 	home := t.TempDir()
 	stamped := judgeStampFolder(t, home, "work/attain",
 		`{"env":{"ANTHROPIC_BASE_URL":"`+judgeStampURL+`","CTX_EXAMPLE":"example"}}`)
+	cwd := judgeStampCwd(t, stamped)
 	caller := &judgeStampCaller{}
 	r := &relay{home: home, judge: donejudge.New(caller, judgeStampModels())}
 
-	if _, err := r.judgeDone(judgeStampTransition(judgeStampCwd(t, stamped), judgeStampFrame))(
-		t.Context()); err != nil {
+	if _, err := r.judgeDone(judgeStampTransition(cwd, judgeStampFrame))(t.Context()); err != nil {
 		t.Fatalf("judgeDone: %v", err)
 	}
 
@@ -95,20 +103,21 @@ func TestJudgeDoneResolvesFromStampedFolder(t *testing.T) {
 		t.Fatalf("CallVia calls = %d, want 1", len(caller.calls))
 	}
 	got := caller.calls[0]
-	if got.baseURL != judgeStampURL {
-		t.Errorf("baseURL = %q, want the stamp's %q", got.baseURL, judgeStampURL)
+	named := judgeStampNamed(judgeStampURL, cwd)
+	if got.baseURL != named {
+		t.Errorf("baseURL = %q, want the stamp's %q named with the cwd", got.baseURL, named)
 	}
 	if got.model != judgeStampModel {
 		t.Errorf("model = %q, want %q", got.model, judgeStampModel)
 	}
-	wantEnv := map[string]string{"ANTHROPIC_BASE_URL": judgeStampURL, "CTX_EXAMPLE": "example"}
+	wantEnv := map[string]string{"ANTHROPIC_BASE_URL": named, "CTX_EXAMPLE": "example"}
 	if !maps.Equal(got.env, wantEnv) {
 		t.Errorf("env = %v, want the stamp's whole env %v", got.env, wantEnv)
 	}
 }
 
 // TestJudgeDoneWithoutStampUsesFrameURL checks that a cwd with no stamp in effect is judged through the frame's base
-// URL, with that URL as the whole env and the model the URL maps to.
+// URL with the cwd named in it, with that URL as the whole env and the model the URL maps to.
 func TestJudgeDoneWithoutStampUsesFrameURL(t *testing.T) {
 	home := t.TempDir()
 	cwd := filepath.Join(home, "work", "plain")
@@ -126,13 +135,14 @@ func TestJudgeDoneWithoutStampUsesFrameURL(t *testing.T) {
 		t.Fatalf("CallVia calls = %d, want 1", len(caller.calls))
 	}
 	got := caller.calls[0]
-	if got.baseURL != judgeStampFrame {
-		t.Errorf("baseURL = %q, want the frame's %q", got.baseURL, judgeStampFrame)
+	named := judgeStampNamed(judgeStampFrame, cwd)
+	if got.baseURL != named {
+		t.Errorf("baseURL = %q, want the frame's %q named with the cwd", got.baseURL, named)
 	}
 	if got.model != judgeStampOther {
 		t.Errorf("model = %q, want %q", got.model, judgeStampOther)
 	}
-	if wantEnv := map[string]string{"ANTHROPIC_BASE_URL": judgeStampFrame}; !maps.Equal(got.env, wantEnv) {
+	if wantEnv := map[string]string{"ANTHROPIC_BASE_URL": named}; !maps.Equal(got.env, wantEnv) {
 		t.Errorf("env = %v, want %v", got.env, wantEnv)
 	}
 }

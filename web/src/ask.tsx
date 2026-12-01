@@ -44,10 +44,14 @@ function isTextBox(element: Element | null): boolean {
   return element instanceof HTMLElement && (element.tagName === "TEXTAREA" || element.tagName === "INPUT");
 }
 
-// initialPick is the option an epic's Ask starts with: the pick it was given, else the recommended option, else none.
+// initialPick is the option an epic's Ask starts with: the pick it was given, else the recommended option, else none. A
+// given pick of other is none when the question does not offer other, since Something else is not drawn then.
 function initialPick(model: AskModel, given: AskProps["pick"]): number | null {
   if (given !== undefined) {
-    const index = given.choice === "other" ? model.options.length : model.options.findIndex((option) => option.name === given.choice);
+    if (given.choice === "other") {
+      return model.offersOther === true ? model.options.length : null;
+    }
+    const index = model.options.findIndex((option) => option.name === given.choice);
     return index < 0 ? null : index;
   }
   const recommended = model.options.findIndex((option) => option.recommended);
@@ -62,9 +66,9 @@ export function Ask(props: AskProps): JSX.Element {
   const { model, now, keyCaps, narrow, numberKeys, onAnswer, onNotNow, onBringBack, onDecline, onArchive, onConfirm } =
     props;
   const epic = model.epic !== null;
-  // The question's Something else is the option after the last one; a park has none.
+  // The question's Something else is the option after the last one, drawn only when the question offers other.
   const otherIndex = model.options.length;
-  const hasOther = model.kind === "epic";
+  const hasOther = model.offersOther === true;
   const pickCount = otherIndex + (hasOther ? 1 : 0);
   const caps = keyCaps && !narrow;
 
@@ -275,7 +279,7 @@ export function Ask(props: AskProps): JSX.Element {
             </button>
           )}
           {sending && <span class="inote">sending…</span>}
-          {hasOther && picked !== null && recordText !== "" && (
+          {model.kind === "epic" && picked !== null && recordText !== "" && (
             <div class="record grow">
               <span class="t-label">Will be recorded</span>
               <code>{`owner: ${recordText}`}</code>

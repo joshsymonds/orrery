@@ -1,6 +1,8 @@
 package stage
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"testing"
@@ -35,6 +37,20 @@ func reviseSteelmanContract(t *testing.T, fx stageResearchFixture) {
 // failureValue returns the F1 row's value, a failure rated rating.
 func failureValue(rating string) string {
 	return fmt.Sprintf(`{"text":"The page drew a stand-in","rating":%q,"response":"prevent"}`, rating)
+}
+
+// compactRowValue returns value with the insignificant whitespace protojson adds taken out, so that a stored value
+// compares by its content. An empty value, the value of a removal, stays empty.
+func compactRowValue(t *testing.T, value string) string {
+	t.Helper()
+	if value == "" {
+		return ""
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(value)); err != nil {
+		t.Fatalf("compact row value %q: %v", value, err)
+	}
+	return compact.String()
 }
 
 func TestRecordsProvenanceDiscoveryReadsVersionOne(t *testing.T) {
@@ -149,16 +165,22 @@ func TestRecordsProvenanceFailureRatingKeepsItsMaker(t *testing.T) {
 		{
 			Contract: steelmanIDA, Seq: 1, Version: 1, Row: "F1", Action: store.RowActionWrite, Words: "Rated serious",
 			Maker: store.StageMakerConversation, MakerReason: "The owner decided", Delegation: "Decide the rows",
-			Session: rowsSession, At: at,
+			Value:   `{"id":"F1","text":"The page drew a stand-in","rating":"serious","response":"prevent"}`,
+			Session: rowsSession, At: at, Rated: true,
 		},
 		{
 			Contract: steelmanIDA, Seq: 2, Version: 1, Row: "F1", Action: store.RowActionWrite, Words: "Rated minor",
-			Maker: store.StageMakerOwnerConversation, Quote: "Minor is fine.", Session: rowsSession, At: at,
+			Maker: store.StageMakerOwnerConversation, Quote: "Minor is fine.",
+			Value:   `{"id":"F1","text":"The page drew a stand-in","rating":"minor","response":"prevent"}`,
+			Session: rowsSession, At: at, Rated: true,
 		},
 	}
 	got, err := fx.store.ContractRowWrites(t.Context(), steelmanIDA)
 	if err != nil {
 		t.Fatalf("ContractRowWrites: %v", err)
+	}
+	for i := range got {
+		got[i].Value = compactRowValue(t, got[i].Value)
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("row writes = %+v, want %+v", got, want)

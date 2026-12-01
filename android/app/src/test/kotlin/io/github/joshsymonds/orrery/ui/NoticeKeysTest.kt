@@ -31,6 +31,18 @@ class NoticeKeysTest {
         assertEquals(noticeKeys(listOf(older)).single(), noticeKeys(listOf(newer, older))[1])
     }
 
+    @Test
+    fun `two notices that differ only by account are two notices`() {
+        val first = row(account = "acct-a@100", time = 100)
+        val second = row(account = "acct-b@100", time = 100)
+
+        val keys = noticeKeys(listOf(second, first))
+
+        assertEquals(2, keys.toSet().size)
+        // The first keeps its key alone: its account, not the order of the rows, is what tells it from the second.
+        assertEquals(noticeKeys(listOf(first)).single(), keys[1])
+    }
+
     // Two notices of one design about different parts are different notices, so each keeps a key of its own whatever
     // else arrives (round 8, audit 1 N5).
     @Test
@@ -46,6 +58,7 @@ class NoticeKeysTest {
         pane: String = "",
         epic: String = "",
         host: String = "",
+        account: String = "",
         time: Long,
         design: String = "",
         designQuestion: String = "",
@@ -63,6 +76,7 @@ class NoticeKeysTest {
         time = time,
         read = false,
         host = host,
+        account = account,
         design = design,
         designQuestion = designQuestion,
         designContract = designContract,

@@ -15,9 +15,12 @@ type Claim struct {
 	Status      string
 }
 
-// Start is a request as it starts, before its tokens and cost are known.
+// Start is a request as it starts, before its tokens and cost are known. Directory is the directory the request was
+// routed from, PinnedBy the pin that chose its account, ResolvedAccount the account routing resolved to and Reason why;
+// each is empty when none applies.
 type Start struct {
 	Account, CallerAccount, Seat, Context, RequestedModel, ClaudeSession, AgentID, AgentType string
+	Directory, PinnedBy, ResolvedAccount, Reason                                             string
 	StartedAt                                                                                int64
 }
 
@@ -42,8 +45,9 @@ type Finish struct {
 // insertRequestSQL stores a request as it starts. Its completion, tokens and costs keep the column defaults until
 // Finish sets them.
 const insertRequestSQL = `INSERT INTO requests
-	(started_at, account, seat, context, requested_model, claude_session, agent_id, agent_type)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	(started_at, account, seat, context, requested_model, claude_session, agent_id, agent_type,
+	directory, pinned_by, resolved_account, reason)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // finishRequestSQL sets a request's completion, tokens and costs. It matches only a request not yet finalized, so an
 // id with no row and an id already finalized both match nothing.
@@ -66,7 +70,7 @@ func (l *Ledger) Start(ctx context.Context, start Start) (int64, error) {
 	}
 	result, err := l.db.ExecContext(ctx, insertRequestSQL,
 		start.StartedAt, account, start.Seat, start.Context, start.RequestedModel, start.ClaudeSession,
-		start.AgentID, start.AgentType)
+		start.AgentID, start.AgentType, start.Directory, start.PinnedBy, start.ResolvedAccount, start.Reason)
 	if err != nil {
 		return 0, fmt.Errorf("insert request: %w", err)
 	}

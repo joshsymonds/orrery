@@ -107,8 +107,9 @@ internal fun rememberNoticeRows(client: OrreryClient): NoticeRowsState {
 /**
  * The notice history by day: the head with Back, the title and Mark all read while any row is unread; then each day's
  * head and its rows, newest first, each led and worded as its notice says. A tap sends Seen for the row and hands it to
- * [onOpen], except an alert, which opens nothing, and a design's notice, whose landing ([designLandingOf], read against
- * the tree the leads come from) goes to [onOpenDesign]. A read follows each Seen and ReadAll. [now] is in unix seconds.
+ * [onOpen], except an alert or an account's limit question, which opens nothing, and a design's notice, whose landing
+ * ([designLandingOf], read against the tree the leads come from) goes to [onOpenDesign]. A read follows each Seen and
+ * ReadAll. [now] is in unix seconds.
  */
 @Composable
 internal fun NoticesScreen(
@@ -212,8 +213,8 @@ internal fun NoticesScreen(
                                     scope.launch {
                                         answered { client.noticeRowSeen(row) }
                                         when {
-                                            row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row, tree))
-                                            row.alert.isEmpty() -> onOpen(row)
+                                            row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row.designKey, row.state, tree))
+                                            row.alert.isEmpty() && row.account.isEmpty() -> onOpen(row)
                                         }
                                         notices.relist()
                                     }
@@ -345,14 +346,14 @@ internal fun NoticeLeadMark(lead: NoticeLead, epicId: String, iconColour: Color 
 }
 
 /**
- * One list key per notice row, in order: what the notice is about, its host and its time. The history keeps several rows
- * for one key, and two can land in the same second, so a key that repeats gets an occurrence suffix; the list would
- * otherwise throw on the repeated key and close the app.
+ * One list key per notice row, in order: what the notice is about, its host, its account and its time. The history keeps
+ * several rows for one key, and two can land in the same second, so a key that repeats gets an occurrence suffix; the list
+ * would otherwise throw on the repeated key and close the app.
  */
 internal fun noticeKeys(rows: List<NoticeRow>): List<String> {
     val seen = HashMap<String, Int>()
     return rows.map { row ->
-        val parts = listOf(row.host, row.pane, row.session, row.epic, row.alert) +
+        val parts = listOf(row.host, row.pane, row.session, row.epic, row.alert, row.account) +
             listOf(row.design, row.designEpic, row.designContract, row.designQuestion, row.designStep)
         val base = parts.joinToString("|") + "@${row.time}"
         val occurrence = seen.getOrDefault(base, 0)

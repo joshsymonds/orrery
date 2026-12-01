@@ -143,7 +143,6 @@ export function AccountsPage({ clients, narrow, onBack }: AccountsPageProps): VN
             registry={read.held.registry}
             clients={clients}
             changeAccounts={changeAccounts}
-            changeRegistry={changeRegistry}
             reread={reread}
             adding={adding}
             addNote={addNote}
@@ -159,7 +158,6 @@ export function AccountsPage({ clients, narrow, onBack }: AccountsPageProps): VN
               </div>
               <AccountsTable
                 accounts={read.held.accounts}
-                registry={read.held.registry}
                 clients={clients}
                 changeAccounts={changeAccounts}
                 reread={reread}
@@ -172,7 +170,6 @@ export function AccountsPage({ clients, narrow, onBack }: AccountsPageProps): VN
               ) : null}
             </section>
             <RouteContexts
-              accounts={read.held.accounts}
               registry={read.held.registry}
               clients={clients}
               changeRegistry={changeRegistry}

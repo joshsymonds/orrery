@@ -72,7 +72,7 @@ public interface AccountsAddRequestOrBuilder extends
 
   /**
    * <pre>
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    * </pre>
    *
    * <code>string token = 4 [json_name = "token"];</code>
@@ -81,7 +81,7 @@ public interface AccountsAddRequestOrBuilder extends
   java.lang.String getToken();
   /**
    * <pre>
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    * </pre>
    *
    * <code>string token = 4 [json_name = "token"];</code>
@@ -89,4 +89,24 @@ public interface AccountsAddRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getTokenBytes();
+
+  /**
+   * <pre>
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 5 [json_name = "seat"];</code>
+   * @return The seat.
+   */
+  java.lang.String getSeat();
+  /**
+   * <pre>
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 5 [json_name = "seat"];</code>
+   * @return The bytes for seat.
+   */
+  com.google.protobuf.ByteString
+      getSeatBytes();
 }

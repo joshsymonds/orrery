@@ -1,0 +1,166 @@
+package enginehost
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/node"
+)
+
+// Byte sizes wardenBytesText writes in.
+const (
+	wardenMiB = 1 << 20
+	wardenGiB = 1 << 30
+)
+
+// WardenPromptInput is what WardenPrompt writes a warden step's prompt from. Board is the host's board as the step reads
+// it, and Load is the host's load, with LoadErr saying why the load could not be read. Wake is the wake that started the
+// step, and Last is what the warden's previous step decided, when it has one.
+type WardenPromptInput struct {
+	Board   grants.Board
+	Load    node.Load
+	LoadErr string
+	Wake    grants.WardenWake
+	Last    string
+}
+
+// wardenRole opens a warden prompt. Its one %s is the host.
+const wardenRole = `You are the warden of host %s. You keep this host's heavy work draining: captures, node checks
+and step gates queue for memory and CPU, and when they stop moving you judge what to do. Judge the board below. Act when
+a choice fixes what you see; look again with nextCheckSeconds when the board will change on its own, such as memory
+still settling. You are read-only: you change nothing except through the choice you return, and the engine carries it
+out. Each wake is a new step with no memory of earlier ones, so judge from this prompt alone.
+`
+
+// wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.
+const wardenChoices = `
+Return one choice as JSON, for example {"choice":"wait","reason":"memory is settling","nextCheckSeconds":60}. The
+fields are choice, the arguments of that choice, reason, which says why you decided as you did, and nextCheckSeconds,
+which asks for a check of this host after that many seconds (0 asks for none). Any choice may carry nextCheckSeconds.
+
+- reorder: requests, the ids of waiting requests in the order they should run. The engine moves those requests to the
+  front of the queue in that order.
+- cancel: capture, the ref of a queued or running capture, and reason, the reason the capture records. The engine ends
+  that capture as cancelled by the warden and gives its briefs back to waiting, which wakes its epic's gatherer.
+- ask: epic, briefs, the ids of the briefs the question concerns, and ask, the question. The engine messages that
+  epic's gatherer, or the next one.
+- wait: keep the queue as it is.
+- tell: words, one notice for the owner, for what is the owner's call. The engine sends the owner the words and this
+  board.
+`
+
+// WardenPrompt returns the prompt of one warden step, written from in. It holds the warden's role, the board of the
+// host, why the step woke, what the previous step decided when there is one, and the choices. It holds no epic's
+// history: a step judges from the board alone.
+func WardenPrompt(in WardenPromptInput) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, wardenRole, in.Board.Host)
+	out.WriteString(wardenBoardText(in))
+	out.WriteString(wardenWakeText(in.Wake))
+	if in.Last != "" {
+		fmt.Fprintf(&out, "\nYour last step decided: %s\n", in.Last)
+	}
+	out.WriteString(wardenChoices)
+	return out.String()
+}
+
+// wardenBoardText returns the board of the host of in: its running and waiting requests, then the host's state and
+// load.
+func wardenBoardText(in WardenPromptInput) string {
+	board := in.Board
+	var out strings.Builder
+	fmt.Fprintf(&out, "\nBoard of host %s, read at %s.\n", board.Host, board.At.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&out, "Running (%d):\n", len(board.Running))
+	if len(board.Running) == 0 {
+		out.WriteString("- none\n")
+	}
+	for _, run := range board.Running {
+		memory := "memory now unread"
+		if run.CurrentSeen {
+			memory = "memory now " + wardenBytesText(float64(run.Current))
+		}
+		fmt.Fprintf(&out, "- ref %s, grant %s, epic %s, kind %s, argv %s. Expected %s; %s; running %s.\n",
+			run.Ref, run.Grant, run.Epic, run.Kind, argvText(run.Command), wardenExpectedText(run.Expected),
+			memory, wardenAgeText(board.At, run.Since))
+	}
+	fmt.Fprintf(&out, "Waiting (%d), in queue order:\n", len(board.Waiting))
+	if len(board.Waiting) == 0 {
+		out.WriteString("- none\n")
+	}
+	for _, wait := range board.Waiting {
+		fmt.Fprintf(&out, "- request %s, ref %s, epic %s, kind %s, argv %s. Expected %s; waited %s; reason %s.\n",
+			wait.Request, wait.Ref, wait.Epic, wait.Kind, argvText(wait.Command), wardenExpectedText(wait.Expected),
+			wardenAgeText(board.At, wait.Since), wait.Reason)
+	}
+	sample := board.Sample
+	if sample.Read {
+		state := sample.State
+		pressure := "pressure not read"
+		if state.PressureRead {
+			pressure = fmt.Sprintf("pressure some avg10 %.2f", state.PressureSomeAvg10)
+		}
+		fmt.Fprintf(&out, "Host: %s, memory %s available of %s.\n", pressure,
+			wardenBytesText(float64(state.MemAvailable)), wardenBytesText(float64(state.MemTotal)))
+		gateCPUs := float64(state.CPUs) * sample.GateSliceCPUPercent / 100
+		fmt.Fprintf(&out, "Gate slice: %s of %s memory, %.1f%% of %d CPUs (%.1f CPUs).\n",
+			wardenBytesText(float64(state.GateSliceMemory)), wardenBytesText(float64(state.MemTotal)),
+			sample.GateSliceCPUPercent, state.CPUs, gateCPUs)
+	} else {
+		fmt.Fprintf(&out, "Host state not read: %s.\n", sample.Unread)
+	}
+	if in.LoadErr != "" {
+		fmt.Fprintf(&out, "Load: not read: %s.\n", in.LoadErr)
+	} else {
+		fmt.Fprintf(&out, "Load: %.0f%% of CPUs over one minute; memory %.0f%% in use.\n",
+			in.Load.LoadPercent, in.Load.MemoryPercent)
+	}
+	return out.String()
+}
+
+// wardenWakeText returns why the step woke: the reasons that fired and one line per fact that fired.
+func wardenWakeText(wake grants.WardenWake) string {
+	reasons := make([]string, len(wake.Reasons))
+	for i, reason := range wake.Reasons {
+		reasons[i] = string(reason)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "\nWoken at %s by %s.\n", wake.At.UTC().Format(time.RFC3339), strings.Join(reasons, ", "))
+	for _, why := range wake.Why {
+		fmt.Fprintf(&out, "- %s\n", why)
+	}
+	return out.String()
+}
+
+// wardenExpectedText returns what a request is expected to cost: its peak memory, its CPU time and its run time when
+// they were measured, and unmeasured when they were not.
+func wardenExpectedText(expected grants.Expectation) string {
+	if !expected.Measured {
+		return "unmeasured"
+	}
+	run := "run unmeasured"
+	if expected.RunUsec > 0 {
+		run = "run " + wardenDuration(time.Duration(expected.RunUsec)*time.Microsecond)
+	}
+	cpu := (time.Duration(expected.CPUUsec) * time.Microsecond).Seconds()
+	return fmt.Sprintf("peak %s, %.1f CPU-s, %s", wardenBytesText(float64(expected.PeakBytes)), cpu, run)
+}
+
+// wardenAgeText returns how long before now since was, to the second. A since after now reads as 0s.
+func wardenAgeText(now, since time.Time) string {
+	return wardenDuration(now.Sub(since))
+}
+
+// wardenDuration returns d to the second, as a duration reads, such as 1m30s. A negative d reads as 0s.
+func wardenDuration(d time.Duration) string {
+	return max(d, 0).Round(time.Second).String()
+}
+
+// wardenBytesText returns a byte count in GiB from one GiB up, and in MiB below it.
+func wardenBytesText(bytes float64) string {
+	if bytes >= wardenGiB {
+		return fmt.Sprintf("%.1f GiB", bytes/wardenGiB)
+	}
+	return fmt.Sprintf("%.0f MiB", bytes/wardenMiB)
+}

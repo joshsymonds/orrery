@@ -100,6 +100,7 @@ function epicAsk(): AskModel {
     archive: null,
     target: null,
     epic: { id: "rota-export", questionId: "Q7" },
+    offersOther: true,
   };
 }
 

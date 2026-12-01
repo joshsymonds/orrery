@@ -8,6 +8,32 @@ import (
 	"database/sql"
 )
 
+type AccountDefault struct {
+	ID      int64
+	Account string
+}
+
+type AccountGroup struct {
+	ID       string
+	Name     string
+	Colour   string
+	Position int64
+}
+
+type AccountLimitAnswer struct {
+	Account  string
+	Reset    int64
+	Claim    string
+	Choice   string
+	Answered int64
+}
+
+type AccountPin struct {
+	Dir     string
+	Account string
+	Created int64
+}
+
 type ArchivedMetAtBase struct {
 	Epic         string
 	Question     int64
@@ -147,6 +173,9 @@ type ContractRowWrite struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Step        string
+	Value       string
+	Rated       int64
 }
 
 type ContractShown struct {
@@ -362,6 +391,7 @@ type DesignStep struct {
 	Revision   string
 	Delta      string
 	Created    int64
+	Doing      string
 }
 
 type DesignStepRead struct {
@@ -544,6 +574,9 @@ type EpicGapTurn struct {
 	Created   int64
 	Base      string
 	Signature string
+	Tasks     int64
+	Runs      int64
+	Actions   int64
 }
 
 type EpicGate struct {
@@ -605,6 +638,8 @@ type EpicNodeCheck struct {
 	KeyLines     string
 	OnController int64
 	Step         string
+	CpuUsec      sql.NullInt64
+	PeakBytes    sql.NullInt64
 }
 
 type EpicNodeRun struct {
@@ -640,6 +675,7 @@ type EpicPark struct {
 	Created    int64
 	StoredBase string
 	Candidate  string
+	State      string
 }
 
 type EpicParkQuestionRun struct {
@@ -676,6 +712,7 @@ type EpicQuestion struct {
 	EscalationMaker   string
 	EscalationSession string
 	EscalationTold    int64
+	OffersOther       int64
 }
 
 type EpicQuestionCall struct {
@@ -1001,6 +1038,26 @@ type EpicTurnDecision struct {
 	Text     string
 }
 
+type EpicWait struct {
+	Epic             string
+	Seq              int64
+	Words            string
+	Until            string
+	Decision         string
+	Start            int64
+	CheckEvery       int64
+	MaxWait          int64
+	NextCheck        int64
+	Deadline         int64
+	Checks           int64
+	Wakes            int64
+	Seen             string
+	State            string
+	Ended            int64
+	EndedBy          string
+	DeadlineQuestion int64
+}
+
 type EpicWorkflowNode struct {
 	Epic     string
 	Position int64
@@ -1059,6 +1116,8 @@ type EvidenceCapture struct {
 	Created      int64
 	Ended        int64
 	Started      int64
+	CpuUsec      sql.NullInt64
+	PeakBytes    sql.NullInt64
 }
 
 type EvidenceCaptureBrief struct {
@@ -1114,6 +1173,18 @@ type EvidenceRun struct {
 	Capture     string
 	Gatherer    string
 	Retried     int64
+}
+
+type GateCost struct {
+	ID        int64
+	Project   string
+	Kind      string
+	Argv      string
+	CpuUsec   int64
+	PeakBytes int64
+	Killed    int64
+	Ended     int64
+	RunUsec   int64
 }
 
 type GateTriage struct {
@@ -1195,6 +1266,9 @@ type LlmAccount struct {
 	Token       string
 	Fingerprint string
 	Created     int64
+	Kind        string
+	Seat        string
+	GroupID     string
 }
 
 type NoticeHistory struct {
@@ -1217,6 +1291,7 @@ type NoticeHistory struct {
 	DesignQuestion string
 	DesignStep     string
 	Message        int64
+	Account        string
 }
 
 type PaneSend struct {
@@ -1276,6 +1351,16 @@ type PlannerAction struct {
 	SplitTasks  string
 }
 
+type PlannerActionWait struct {
+	Epic       string
+	Turn       int64
+	Position   int64
+	Words      string
+	Until      string
+	CheckEvery int64
+	MaxWait    int64
+}
+
 type PlannerUnresolvable struct {
 	Epic        string
 	Turn        int64
@@ -1292,9 +1377,23 @@ type PromptState struct {
 	State     string
 }
 
+type PushedAccountNotice struct {
+	AccountKey string
+	Time       int64
+}
+
 type PushedAlertNotice struct {
 	Alert string
 	Time  int64
+}
+
+type PushedDesignNotice struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Time           int64
 }
 
 type PushedEpicNotice struct {
@@ -1338,7 +1437,6 @@ type RouteBinding struct {
 type RouteContext struct {
 	ID                  string
 	DefaultSeat         string
-	Account             string
 	HasSubagents        int64
 	SubagentDefaultSeat string
 }

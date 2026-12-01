@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon
 import android.os.Bundle
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.R
+import io.github.joshsymonds.orrery.api.DesignKey
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
@@ -40,10 +41,12 @@ data class PushEvent(
     val session: String = "",
     val epic: String = "",
     val alert: String = "",
+    val account: String = "",
     val block: String = "",
     val blockRef: String = "",
     val time: Long = 0L,
     val silent: Boolean = false,
+    val design: DesignKey? = null,
 )
 
 // expanded, when set, is the notification's expanded text, shown when it is opened.
@@ -64,7 +67,7 @@ class PushNotifier(private val context: Context) {
     fun show(event: PushEvent) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannels()
-        val tag = tagOf(event.epic, event.session, event.pane, event.alert)
+        val tag = tagOf(event.epic, event.session, event.pane, event.alert, event.account, event.design)
         val id = notificationId(event.host, tag)
         val replacedChannelId = manager.activeNotifications.firstOrNull { it.id == id }?.notification?.channelId
         val notice = noticeOf(event)
@@ -105,8 +108,10 @@ class PushNotifier(private val context: Context) {
         seen: Long,
         epic: String = "",
         alert: String = "",
+        account: String = "",
+        design: DesignKey? = null,
     ) {
-        val id = notificationId(host, tagOf(epic, session, pane, alert))
+        val id = notificationId(host, tagOf(epic, session, pane, alert, account, design))
         val notice = manager.activeNotifications.firstOrNull { it.id == id } ?: return
         if (notice.notification.extras.getLong(EXTRA_TIME) <= seen) manager.cancel(id)
     }
@@ -120,8 +125,12 @@ class PushNotifier(private val context: Context) {
         )
     }
 
+    // A design's notice is titled as the server titles it and reads its body; a question's body is the question, so it
+    // expands to it in full. Whether it sounds is the push's own: a release is silent, every other design notice sounds.
     private fun noticeOf(event: PushEvent): PushNotice = when {
+        event.design != null -> PushNotice(event.project, event.summary, CHANNEL_ID, expanded = event.summary)
         event.epic.isNotEmpty() -> epicNotice(event)
+        event.account.isNotEmpty() -> PushNotice(event.project, event.summary, SILENT_CHANNEL_ID)
         event.alert.isNotEmpty() -> PushNotice(event.project, event.summary, CHANNEL_ID)
         else -> paneNotice(event)
     }
@@ -204,17 +213,26 @@ class PushNotifier(private val context: Context) {
 
     private fun stringOf(json: JSONObject, key: String): String = json.opt(key) as? String ?: ""
 
-    private fun tagOf(epic: String, session: String, pane: String, alert: String): String = when {
+    private fun tagOf(epic: String, session: String, pane: String, alert: String, account: String, design: DesignKey?): String = when {
+        design != null -> DESIGN_TAG_PREFIX + listOf(design.design, design.epic, design.contract, design.question, design.step).joinToString("|")
         epic.isNotEmpty() -> epic
         session.isNotEmpty() -> session
         pane.isNotEmpty() -> pane
+        account.isNotEmpty() -> "$ACCOUNT_TAG_PREFIX$account"
         alert.isNotEmpty() -> "$ALERT_TAG_PREFIX$alert"
         else -> ""
     }
 
+    // A design's notice offers no answer on the notification: its proposed contracts are read, a release is only told, and
+    // anything else is opened where it is asked (round 8, android-design-notifications).
     private fun actionsOf(event: PushEvent, tag: String, id: Int): List<Notification.Action> = when {
+        event.design != null -> when {
+            event.state == RELEASED_STATE -> emptyList()
+            event.design.contract.isNotEmpty() -> listOf(openAction(event, tag, id, READ_WORDS))
+            else -> listOf(openAction(event, tag, id))
+        }
         event.epic.isNotEmpty() -> listOf(openAction(event, tag, id))
-        event.alert.isNotEmpty() -> emptyList()
+        event.alert.isNotEmpty() || event.account.isNotEmpty() -> emptyList()
         event.session.isEmpty() && event.pane.isEmpty() -> emptyList()
         else -> paneOrSessionActions(event, tag, id)
     }
@@ -251,6 +269,13 @@ class PushNotifier(private val context: Context) {
             .putExtra(EXTRA_NOTIFICATION_ID, id)
             .putExtra(EXTRA_DIR, event.project)
         when {
+            event.design != null -> intent
+                .putExtra(EXTRA_DESIGN, event.design.design)
+                .putExtra(EXTRA_DESIGN_EPIC, event.design.epic)
+                .putExtra(EXTRA_DESIGN_CONTRACT, event.design.contract)
+                .putExtra(EXTRA_DESIGN_QUESTION, event.design.question)
+                .putExtra(EXTRA_DESIGN_STEP, event.design.step)
+                .putExtra(EXTRA_STATE, event.state)
             event.epic.isNotEmpty() -> {
                 intent.putExtra(EXTRA_EPIC, event.epic)
                 if (event.block.isNotEmpty()) intent.putExtra(EXTRA_BLOCK, event.block)
@@ -267,9 +292,10 @@ class PushNotifier(private val context: Context) {
         )
     }
 
-    // Open has its own slot, apart from the notification's content intent, so each action's request code stays distinct.
-    private fun openAction(event: PushEvent, tag: String, id: Int): Notification.Action =
-        Notification.Action.Builder(Icon.createWithResource(context, SMALL_ICON), "Open", contentIntent(event, tag, id, "open"))
+    // Open has its own slot, apart from the notification's content intent, so each action's request code stays distinct. It
+    // is titled [title], Open unless the notice is to be read.
+    private fun openAction(event: PushEvent, tag: String, id: Int, title: String = "Open"): Notification.Action =
+        Notification.Action.Builder(Icon.createWithResource(context, SMALL_ICON), title, contentIntent(event, tag, id, "open"))
             .build()
 
     // A pane's key n answers its question with key n, guarded by the question's hash.
@@ -355,8 +381,18 @@ class PushNotifier(private val context: Context) {
         const val EXTRA_HOST = "io.github.joshsymonds.orrery.extra.HOST"
         const val EXTRA_REQUEST = "io.github.joshsymonds.orrery.extra.REQUEST"
         const val EXTRA_ANSWER = "io.github.joshsymonds.orrery.extra.ANSWER"
+        const val EXTRA_DESIGN = "io.github.joshsymonds.orrery.extra.DESIGN"
+        const val EXTRA_DESIGN_EPIC = "io.github.joshsymonds.orrery.extra.DESIGN_EPIC"
+        const val EXTRA_DESIGN_CONTRACT = "io.github.joshsymonds.orrery.extra.DESIGN_CONTRACT"
+        const val EXTRA_DESIGN_QUESTION = "io.github.joshsymonds.orrery.extra.DESIGN_QUESTION"
+        const val EXTRA_DESIGN_STEP = "io.github.joshsymonds.orrery.extra.DESIGN_STEP"
+        const val EXTRA_STATE = "io.github.joshsymonds.orrery.extra.STATE"
         const val REMOTE_INPUT_KEY = "reply"
         private const val ALERT_TAG_PREFIX = "alert:"
+        private const val ACCOUNT_TAG_PREFIX = "account:"
+        private const val DESIGN_TAG_PREFIX = "design:"
+        private const val RELEASED_STATE = "done"
+        private const val READ_WORDS = "Read"
         private val PERMISSION_ANSWERS = listOf("Yes", "Don't ask again", "No")
         private const val MAX_ANSWER_ACTIONS = 3
         private val ALERTING_STATES = setOf("waiting", "failed")

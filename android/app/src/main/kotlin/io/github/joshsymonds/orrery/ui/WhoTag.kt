@@ -24,7 +24,7 @@ internal fun whoNameOf(who: String): String = when (who) {
 }
 
 // whoGlyphOf is a maker's icon: you as a person, the Director as the agent's star, orreryd as the gear.
-private fun whoGlyphOf(who: String): Glyph = when (who) {
+internal fun whoGlyphOf(who: String): Glyph = when (who) {
     WHO_YOU -> Glyph.PERSON
     WHO_DIRECTOR -> Glyph.AGENT
     else -> Glyph.GEAR
@@ -32,7 +32,7 @@ private fun whoGlyphOf(who: String): Glyph = when (who) {
 
 // whoInkOf is a maker's ink: the Director's in the engine's colour, yours and orreryd's in the second ink, so the names
 // form a straight edge and differ by icon.
-private fun whoInkOf(who: String): Color = if (who == WHO_DIRECTOR) OrreryTokens.Role.engine else OrreryTokens.Ink.two
+internal fun whoInkOf(who: String): Color = if (who == WHO_DIRECTOR) OrreryTokens.Role.engine else OrreryTokens.Ink.two
 
 /**
  * Round 8's WhoTag (O.who in design.js; DECISIONS.md F4): one of the three makers as a tag of one shape, its icon and its

@@ -24,12 +24,11 @@ func patchTagStep() store.EpicReleaseStep {
 
 // newReplanStepsWorld returns a replan world whose epic runs replanFlow with its plan ended, stored clean with steps as its
 // release steps and reviewerList as its merged reviewers, as an epic that ended clean leaves it. Origin's main has not
-// moved past the epic's base, so the release's candidate is the epic's branch tip. The runner runs testOrrery, so a step
-// that names a kind starts as a check.
+// moved past the epic's base, so the release's candidate is the epic's branch tip. A step that
+// names a kind starts as a check.
 func newReplanStepsWorld(t *testing.T, reviewerList []reviewers.Reviewer, steps ...store.EpicReleaseStep) replanWorld {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
-	w.runner.orrery = testOrrery
 	w.runner.reviewers = &releaseReviewers{}
 	w.reviewerList = reviewerList
 	plans := &fakePlanner{known: []string{runEpic}}
@@ -271,7 +270,7 @@ func TestReplanRerunsStepsJudgeReadsOnlySinceReplan(t *testing.T) {
 
 // TestReplanRerunsStepsFivePlannerReplans: each of five stops in a row, answered by a planner's retry_epic, replans the
 // release, which proceeds to correcting and resumes at its next attempt. Each stop is the planner's release_step park,
-// with no park question.
+// with no park question, and none is handed to the owner as handed_over.
 func TestReplanRerunsStepsFivePlannerReplans(t *testing.T) {
 	t.Parallel()
 	w := newReplanStepsWorld(t, nil, pushMainStep(), tagKindStep())

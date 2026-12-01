@@ -30,10 +30,10 @@ const mirrorBusyWait = time.Second
 // single-line option value.
 const mirrorSeparator = "\x1f"
 
-// mirrorFieldCount is the number of fields mirrorFormat prints: @orrery_id and the eleven mirrored options.
-const mirrorFieldCount = 12
+// mirrorFieldCount is the number of fields mirrorFormat prints: @orrery_id and the twelve mirrored options.
+const mirrorFieldCount = 13
 
-// mirrorFormat is the display-message format that prints @orrery_id, then the eleven mirrored options in the
+// mirrorFormat is the display-message format that prints @orrery_id, then the twelve mirrored options in the
 // order of store.Fields, separated by mirrorSeparator.
 const mirrorFormat = "#{" + protocol.OptionID + "}" + mirrorSeparator +
 	"#{" + protocol.OptionState + "}" + mirrorSeparator +
@@ -46,7 +46,8 @@ const mirrorFormat = "#{" + protocol.OptionID + "}" + mirrorSeparator +
 	"#{" + protocol.OptionTool + "}" + mirrorSeparator +
 	"#{" + protocol.OptionClaudeSession + "}" + mirrorSeparator +
 	"#{" + protocol.OptionTranscript + "}" + mirrorSeparator +
-	"#{" + protocol.OptionConversationSummary + "}"
+	"#{" + protocol.OptionConversationSummary + "}" + mirrorSeparator +
+	"#{" + protocol.OptionCwd + "}"
 
 // tidyFieldCount is the number of fields tidyFormat prints: the pane id, then mirrorFormat's fields.
 const tidyFieldCount = mirrorFieldCount + 1
@@ -469,7 +470,7 @@ func MintID() (string, error) {
 	return hex.EncodeToString(raw[:]), nil
 }
 
-// fieldsOf maps the eleven mirrored option values, in mirrorFormat order after @orrery_id, to store.Fields.
+// fieldsOf maps the twelve mirrored option values, in mirrorFormat order after @orrery_id, to store.Fields.
 func fieldsOf(values []string) store.Fields {
 	return store.Fields{
 		State:               values[0],
@@ -483,6 +484,7 @@ func fieldsOf(values []string) store.Fields {
 		ClaudeSession:       values[8],
 		Transcript:          values[9],
 		ConversationSummary: values[10],
+		Dir:                 values[11],
 	}
 }
 

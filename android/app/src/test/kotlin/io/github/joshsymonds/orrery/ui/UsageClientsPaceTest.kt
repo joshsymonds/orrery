@@ -161,7 +161,7 @@ class UsageClientsPaceTest {
 
     /** Answers every procedure a read makes with the invented data the tests assert on. */
     private fun serveAll(server: FakeOrreryServer) {
-        server.respond(ACCOUNTS_LIST, AccountsListResponse.newBuilder().addAccounts(ACCOUNT).build())
+        server.respond(ACCOUNTS_LIST, AccountsListResponse.newBuilder().addAccounts(ACCOUNT).setDefaultAccount(DEFAULT_ACCOUNT).build())
         server.respond(ROUTES_GET, RoutesGetResponse.newBuilder().setRegistry(REGISTRY).build())
         server.respond(USAGE_READINGS, UsageReadingsResponse.newBuilder().addReadings(FIVE_HOUR_READING).build())
         server.respond(USAGE_SPEND, UsageSpendResponse.newBuilder().addSeats(SEAT_SPEND).build())
@@ -179,6 +179,8 @@ class UsageClientsPaceTest {
         const val ONE_MINUTE_MILLIS = 60_000L
         const val THREE_MINUTES_MILLIS = 180_000L
 
+        const val DEFAULT_ACCOUNT = "acct-example-1"
+
         val ACCOUNT: AccountProto = AccountProto.newBuilder()
             .setId("acct-example-1")
             .setName("Example Work")
@@ -193,8 +195,7 @@ class UsageClientsPaceTest {
             .addContexts(
                 RouteContext.newBuilder()
                     .setId("ctx-main")
-                    .setDefaultSeat("seat-forward")
-                    .setAccount("acct-example-1"),
+                    .setDefaultSeat("seat-forward"),
             )
             .build()
 
@@ -226,11 +227,12 @@ class UsageClientsPaceTest {
                     created = 1_700_000_000L,
                 ),
             ),
+            defaultAccount = DEFAULT_ACCOUNT,
             routes = LlmRoutes(
                 defaultContext = "ctx-main",
                 seats = emptyList(),
                 contexts = listOf(
-                    LlmContext(id = "ctx-main", defaultSeat = "seat-forward", models = emptyMap(), account = "acct-example-1"),
+                    LlmContext(id = "ctx-main", defaultSeat = "seat-forward", models = emptyMap()),
                 ),
             ),
         )

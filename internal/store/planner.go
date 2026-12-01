@@ -124,8 +124,9 @@ type EpicTask struct {
 // Choices, Recommended, Why, Confidence and Replaces are the question's shape as the turn stored it. ReplacedBy is the
 // seq of the question that replaced it, and Choice is the choice that answered it: ChoiceOther for words, "" while it
 // is open or replaced. Escalated is when the question was escalated, zero while it is not; EscalationReason and
-// EscalationMaker are what that escalation names, and EscalationTold is set once the owner has been told of it. Calls
-// are the calls planner turns stored on the question, in turn order, nil for none.
+// EscalationMaker are what that escalation names, and EscalationTold is set once the owner has been told of it. OffersOther
+// is set when the question offers other. Calls are the calls planner turns stored on the question, in turn order, nil for
+// none.
 type EpicQuestion struct {
 	Seq              int64
 	Turn             int64
@@ -143,6 +144,7 @@ type EpicQuestion struct {
 	EscalationReason string
 	EscalationMaker  Maker
 	EscalationTold   bool
+	OffersOther      bool
 	Calls            []QuestionCall
 }
 
@@ -532,6 +534,7 @@ func questionOf(question sqlcgen.EpicQuestion) (EpicQuestion, error) {
 		Escalated: escalated, EscalationReason: question.EscalationReason,
 		EscalationMaker: Maker{By: question.EscalationMaker, Session: question.EscalationSession},
 		EscalationTold:  question.EscalationTold != 0,
+		OffersOther:     question.OffersOther != 0,
 	}, nil
 }
 
@@ -942,7 +945,8 @@ func decodeSeqs(encoded string) ([]int64, error) {
 }
 
 // insertQuestions stores questions as the next question seqs of epic after its highest, each open, with its label,
-// choices, recommendation and replacement, and closes each question a question replaces.
+// choices, recommendation and replacement, and closes each question a question replaces. A planner's question and an
+// orchestrator's ask are both stored here, and both offer other.
 func insertQuestions(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -954,7 +958,12 @@ func insertQuestions(
 	if err != nil {
 		return fmt.Errorf("read question count of epic %s: %w", epic, err)
 	}
+	offers, err := offersOther(ctx, queries, epic, kindPlanner)
+	if err != nil {
+		return err
+	}
 	return insertInOrder(questions, func(position int64, question EpicQuestionInput) error {
+		question.OffersOther = offers
 		seq := highest + position
 		choices, encodeErr := json.Marshal(question.Choices)
 		if encodeErr != nil {
@@ -972,6 +981,7 @@ func insertQuestions(
 		return queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 			Epic: epic, Seq: seq, Turn: turn, Text: question.Text, Label: question.Label, Choices: string(choices),
 			Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence, Replaces: replaces,
+			OffersOther: boolInt(question.OffersOther),
 		})
 	})
 }
@@ -1217,10 +1227,24 @@ func setParked(
 func openPark(
 	ctx context.Context, queries *sqlcgen.Queries, epic, park string, class ParkClass, question EpicQuestionInput,
 ) (int64, error) {
-	if err := setPark(ctx, queries, epic, park, class); err != nil {
+	question, err := setParkOffering(ctx, queries, epic, park, class, question)
+	if err != nil {
 		return 0, err
 	}
 	return insertParkQuestion(ctx, queries, epic, question)
+}
+
+// setParkOffering returns question with OffersOther set as the kind of park class opens says, and parks epic as park of
+// class in the caller's write. The offer is read before the park is set, since the rule reads the park epic holds.
+func setParkOffering(
+	ctx context.Context, queries *sqlcgen.Queries, epic, park string, class ParkClass, question EpicQuestionInput,
+) (EpicQuestionInput, error) {
+	offers, err := offersOther(ctx, queries, epic, kindPark)
+	if err != nil {
+		return question, err
+	}
+	question.OffersOther = offers
+	return question, setPark(ctx, queries, epic, park, class)
 }
 
 // setPark stores park and class as the park reason and park class of epic, in the caller's write.

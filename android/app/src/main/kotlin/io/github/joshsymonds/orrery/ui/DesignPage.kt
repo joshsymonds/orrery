@@ -54,6 +54,7 @@ import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
+import io.github.joshsymonds.orrery.api.DesignStepBecameRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
@@ -116,6 +117,15 @@ internal const val DESIGN_RESEARCH_TAG_PREFIX = "design-research:"
 /** The tag prefix of an open research row's report, followed by the step's id (O.report in design.js). */
 internal const val DESIGN_REPORT_TAG_PREFIX = "design-report:"
 
+/**
+ * The tag prefix of a contract row a research or reproduce step became, under its report, followed by the contract's id, a
+ * colon and the row's id (the Became field of O.report in design.js).
+ */
+internal const val DESIGN_BECAME_TAG_PREFIX = "design-became:"
+
+/** The tag prefix of a running research or reproduce step's second line, what it is doing, followed by the step's id. */
+internal const val DESIGN_DOING_TAG_PREFIX = "design-doing:"
+
 /** The tag prefix of a log line, followed by the line's seq (O.dlog in design.js). */
 internal const val DESIGN_LOG_TAG_PREFIX = "design-log:"
 
@@ -164,9 +174,12 @@ internal class DesignCardFacts(
  * Now, with its sentence and what waits on the owner; what the Director decided for him; the contracts in start order,
  * then the drafts being drafted; the steelman; the approach; the questions; the research; the log. A part the record does not hold is not drawn. [record]
  * is the design and what it holds, read at [now] in unix seconds. [thread] draws a question's thread, [onOpenContract]
- * opens a contract by its id, [card] is what the contracts' rows draw beside it, [door] the conversation that works it,
+ * opens a contract by its id, [onOpenRow] opens a contract at one of its rows, by the contract's id and the row's, which a
+ * research report's Became links do (they are drawn as plain rows when it is absent), [card] is what the contracts' rows
+ * draw beside it, [door] the conversation that works it,
  * [continuation] the way on once that conversation has ended (null while it runs or when the design is not open), and
- * [onAbout] makes an open finding the composer's About, absent when the conversation cannot take one. [reveal] is an
+ * [onAbout] makes an open finding the composer's About, absent when the conversation cannot take one, and [decide] decides
+ * a finding on the page, absent when the page offers no decision. [reveal] is an
  * anchor of the page to bring into view once drawn, a question's key or a section, and [onRevealed] hears it done. The
  * root node carries [DESIGN_PAGE_TAG].
  */
@@ -178,10 +191,12 @@ internal fun DesignPage(
     thread: @Composable (DesignQuestionRow) -> Unit,
     onOpenContract: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenRow: ((String, String) -> Unit)? = null,
     card: DesignCardFacts = DesignCardFacts(),
     door: DesignDoor? = null,
     continuation: DesignContinuation? = null,
     onAbout: ((RowAbout) -> Unit)? = null,
+    decide: FindingDecide? = null,
     reveal: String? = null,
     onRevealed: () -> Unit = {},
 ) {
@@ -235,10 +250,10 @@ internal fun DesignPage(
             }
             DecidedForYou(record, anchors, onOpenContract = onOpenContract, onGo = goTo)
             DesignContracts(record.design, card, now, anchors, onOpenContract)
-            if (stage != null) DesignSteelman(stage, record.log, now, anchors, record.design.id, onAbout)
+            if (stage != null) DesignSteelman(stage, record.log, now, anchors, record.design.id, onAbout, decide)
             DesignApproaches(record.approaches, record.choice, shownStage.steps, anchors)
             if (stage != null) DesignQuestions(stage.questions, anchors, thread)
-            if (stage != null) DesignResearch(stage, now, anchors)
+            if (stage != null) DesignResearch(stage, now, anchors, onOpenRow)
             DesignLog(record, reached == REACHED_DONE, anchors)
         }
         if (wayOn && continuation != null) {
@@ -890,22 +905,30 @@ private fun endClockOf(step: DesignStepRow): String = contractClock(if (step.end
 
 // DesignResearch draws the research as the phone's table (O.researchList): one row per research or reproduce step, oldest
 // first, each a press with its state glyph, the question in bold (a reproduction's command in code) and its second line,
-// its end chips, its running clock or the time it ended, and a chevron. One row opens at a time, lit, to its report.
+// its end chips, its running clock or the time it ended, and a chevron. One row opens at a time, lit, to its report, whose
+// Became rows open their rows on their contracts through onOpenRow.
 @Composable
-private fun DesignResearch(stage: DesignStageRow, now: Long, anchors: PageAnchors) {
+private fun DesignResearch(stage: DesignStageRow, now: Long, anchors: PageAnchors, onOpenRow: ((String, String) -> Unit)?) {
     val steps = researchStepsOf(stage)
     if (steps.isEmpty()) return
     var open by remember { mutableStateOf<String?>(null) }
     DesignSection("research", Glyph.SEARCH, SectionHue.ONE, "Research", anchors, note = AnnotatedString(researchNoteOf(stage))) {
         steps.forEach { step ->
             val lit = open == step.step
-            ResearchRow(step, steps, now, lit) { open = if (lit) null else step.step }
+            ResearchRow(step, steps, now, lit, onOpenRow) { open = if (lit) null else step.step }
         }
     }
 }
 
 @Composable
-private fun ResearchRow(step: DesignStepRow, steps: List<DesignStepRow>, now: Long, lit: Boolean, onPress: () -> Unit) {
+private fun ResearchRow(
+    step: DesignStepRow,
+    steps: List<DesignStepRow>,
+    now: Long,
+    lit: Boolean,
+    onOpenRow: ((String, String) -> Unit)?,
+    onPress: () -> Unit,
+) {
     val end = stepEndOf(step)
     val report = scoutReportOf(step.report)
     val found = notFoundsOf(if (end == ResearchEnd.RETURNED) report else null)
@@ -947,19 +970,23 @@ private fun ResearchRow(step: DesignStepRow, steps: List<DesignStepRow>, now: Lo
                 GlyphIcon(if (lit) Glyph.CHEVRON_DOWN else Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.three)
             }
         }
-        if (lit) ResearchReport(step, end, report)
+        if (lit) ResearchReport(step, end, report, onOpenRow)
     }
 }
 
-// ResearchLine is a research step's second line: what it is doing while it runs (live), that it is blocked and why
-// (attention), that it failed or ended with no return and why (bad), NOT FOUND (attention) and what was not found, or its
-// answer in a line.
+// ResearchLine is a research step's second line: what it is doing while it runs (live), its current tool call as the
+// step reports it ("Read push/send.go"), else that it is reading or running; that it is blocked and why (attention), that
+// it failed or ended with no return and why (bad), NOT FOUND (attention) and what was not found, or its answer in a line.
 @Composable
 private fun ResearchLine(step: DesignStepRow, end: ResearchEnd, report: ScoutReport?) {
     val style = OrreryTokens.Type.small
     when {
-        end == ResearchEnd.RUNNING ->
-            Text(if (step.kind == "reproduce") "running" else "reading", color = OrreryTokens.Role.live, style = OrreryTokens.Type.code)
+        end == ResearchEnd.RUNNING -> Text(
+            step.doing.ifEmpty { if (step.kind == "reproduce") "running" else "reading" },
+            modifier = Modifier.testTag(DESIGN_DOING_TAG_PREFIX + step.step),
+            color = OrreryTokens.Role.live,
+            style = OrreryTokens.Type.code,
+        )
         end == ResearchEnd.BLOCKED ->
             Text("Blocked: ${report?.answer?.ifEmpty { null } ?: BLOCKED_WORDS}", color = OrreryTokens.Role.attention, style = style)
         end == ResearchEnd.FAILED ->
@@ -996,10 +1023,11 @@ private fun ReportText(label: String, text: String, color: Color = OrreryTokens.
 
 // ResearchReport draws a step's report when its row is opened (O.report; ResearchReport in web/src/designpage.tsx), as
 // its fields, never its JSON: the answer, NOT FOUND in attention; each evidence line; what was not inspected; the
-// reproduction and the root cause, each a field of its own (D22); that it was blocked (attention) or failed (bad). A
-// reproduce step's report is its command, its exit and its output; a report that is not the scout's return is its text.
+// reproduction and the root cause, each a field of its own (D22); that it was blocked (attention) or failed (bad); and the
+// contract rows it became. A reproduce step's report is its command, its exit and its output; a report that is not the
+// scout's return is its text.
 @Composable
-private fun ResearchReport(step: DesignStepRow, end: ResearchEnd, report: ScoutReport?) {
+private fun ResearchReport(step: DesignStepRow, end: ResearchEnd, report: ScoutReport?, onOpenRow: ((String, String) -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1030,6 +1058,36 @@ private fun ResearchReport(step: DesignStepRow, end: ResearchEnd, report: ScoutR
             else -> ScoutFields(report, end)
         }
         if (end == ResearchEnd.FAILED) ReportText("Failed", "The step ended with no report.", OrreryTokens.Role.bad)
+        BecameField(step.became, onOpenRow)
+    }
+}
+
+// BecameField lists the contract rows a step became, under its report (the Became field of O.report; BecameField in
+// web/src/designpage.tsx): each row's contract by its short name, the row's id chip and its current text, in the order the
+// rows were written, each a link that opens the row on its contract when [onOpenRow] is given. A step that became no row
+// draws nothing.
+@Composable
+private fun BecameField(became: List<DesignStepBecameRow>, onOpenRow: ((String, String) -> Unit)?) {
+    if (became.isEmpty()) return
+    ReportField("Became") {
+        became.forEach { row ->
+            FlowRow(
+                modifier = Modifier
+                    .then(if (onOpenRow != null) Modifier.clickable(role = Role.Button) { onOpenRow(row.contract, row.row) } else Modifier)
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("$DESIGN_BECAME_TAG_PREFIX${row.contract}:${row.row}"),
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    contractSlug(row.contract),
+                    color = if (onOpenRow != null) OrreryTokens.Role.ref else OrreryTokens.Ink.three,
+                    style = OrreryTokens.Type.small,
+                )
+                IdChip(row.row)
+                Text(codeSpans(row.text), color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
+            }
+        }
     }
 }
 

@@ -35,7 +35,11 @@ func (u usageServer) EpicTotals(
 	for _, session := range sessions {
 		claudeSessions = append(claudeSessions, session.ClaudeSession)
 	}
-	totals, err := u.ledger.EpicTotals(ctx, claudeSessions)
+	owners, err := usageOwners(ctx, u.sessions)
+	if err != nil {
+		return nil, err
+	}
+	totals, err := u.ledger.WithAccounts(owners).EpicTotals(ctx, claudeSessions)
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read epic totals")
 	}

@@ -2,13 +2,16 @@ syntax = "proto3";
 
 package orrery.v1;
 
-// Accounts keeps the LLM accounts orrery stores. An account's token is given once, when it is added, and is never
-// returned: every answer carries the account without it.
+// Accounts keeps the LLM accounts orrery stores, the groups they sit in, the default account and the limit questions
+// about them. An account's token is given once, when it is added, and is never returned: every answer carries the
+// account without it.
 service Accounts {
-  // Add stores a new account from the name, provider, plan and token given, and returns it.
+  // Add stores a new account from the name, provider, plan and token given, or from the name, provider, plan and seat
+  // given for a billed account, and returns it.
   rpc Add(AccountsAddRequest) returns (AccountsAddResponse);
 
-  // List returns every stored account, created ascending, then by id.
+  // List returns every stored account, created ascending, then by id, with the groups in their order and the default
+  // account.
   rpc List(AccountsListRequest) returns (AccountsListResponse);
 
   // Rename gives the account named by id a new name and returns it.
@@ -16,6 +19,35 @@ service Accounts {
 
   // Remove deletes the account named by id.
   rpc Remove(AccountsRemoveRequest) returns (AccountsRemoveResponse);
+
+  // AddGroup stores a new group from the name and colour given, placed last in the order, and returns it.
+  rpc AddGroup(AccountsAddGroupRequest) returns (AccountsAddGroupResponse);
+
+  // RenameGroup gives the group named by id a new name and returns it.
+  rpc RenameGroup(AccountsRenameGroupRequest) returns (AccountsRenameGroupResponse);
+
+  // RecolourGroup gives the group named by id a new colour and returns it.
+  rpc RecolourGroup(AccountsRecolourGroupRequest) returns (AccountsRecolourGroupResponse);
+
+  // OrderGroups puts the groups in the order of the ids given, and returns them in that order.
+  rpc OrderGroups(AccountsOrderGroupsRequest) returns (AccountsOrderGroupsResponse);
+
+  // RemoveGroup deletes the group named by id.
+  rpc RemoveGroup(AccountsRemoveGroupRequest) returns (AccountsRemoveGroupResponse);
+
+  // SetGroup puts the account named in the group named, or in no group when the group is empty, and returns the account.
+  rpc SetGroup(AccountsSetGroupRequest) returns (AccountsSetGroupResponse);
+
+  // SetDefault makes the account named the default account, or unsets the default when the account is empty.
+  rpc SetDefault(AccountsSetDefaultRequest) returns (AccountsSetDefaultResponse);
+
+  // LimitQuestions returns the open questions about limited accounts, one for each limit that has no failover target
+  // and no answer yet.
+  rpc LimitQuestions(AccountsLimitQuestionsRequest) returns (AccountsLimitQuestionsResponse);
+
+  // AnswerLimit answers the question about the account's limit at reset: its requests run on the choice account while
+  // the limit holds, or wait when the choice is empty.
+  rpc AnswerLimit(AccountsAnswerLimitRequest) returns (AccountsAnswerLimitResponse);
 }
 
 // Routes keeps the route registry the gateway serves: the seats a request may go through and the contexts that choose
@@ -26,9 +58,23 @@ service Routes {
 
   // Replace stores the route registry given in place of the one stored and returns it as stored.
   rpc Replace(RoutesReplaceRequest) returns (RoutesReplaceResponse);
+}
 
-  // SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-  rpc SetContextAccount(RoutesSetContextAccountRequest) returns (RoutesSetContextAccountResponse);
+// Pins keeps the directory pins: the account each directory sends its requests to, and the answers that resolve a
+// directory to its pin's account or to the default.
+service Pins {
+  // List returns every pin, ordered by directory, and the number of conversations the default account holds.
+  rpc List(PinsListRequest) returns (PinsListResponse);
+
+  // Put pins the directory given to the account given, and returns the pin. It applies only while the directory's pin
+  // still names the account given as from, and is refused otherwise.
+  rpc Put(PinsPutRequest) returns (PinsPutResponse);
+
+  // Remove deletes the pin of the directory given, so the directory falls back to the next holding pin or the default.
+  rpc Remove(PinsRemoveRequest) returns (PinsRemoveResponse);
+
+  // Resolve answers, for each directory given, the account its requests use and why.
+  rpc Resolve(PinsResolveRequest) returns (PinsResolveResponse);
 }
 
 // Account is one stored LLM account. Its token is never part of an account.
@@ -45,14 +91,36 @@ message Account {
   // The plan the account is on; empty when none was given.
   string plan = 4;
 
-  // The fingerprint of the account's token, which tells the token apart without showing it.
+  // The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+  // without showing it, and is empty for a billed account until its seat's key has been read.
   string fingerprint = 5;
 
   // When the account was added, in unix seconds.
   int64 created = 6;
+
+  // The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+  string kind = 7;
+
+  // The seat a billed account names; empty on a subscription account.
+  string seat = 8;
+
+  // The id of the group the account is in; empty when it is in none.
+  string group = 9;
 }
 
-// AccountsAddRequest names the account to add and carries its token.
+// AccountGroup is one group accounts sit in: a set its owner named, with a colour. The groups are listed in their order.
+message AccountGroup {
+  // The group's id, which the group operations name it by.
+  string id = 1;
+
+  // The group's name, as its owner gave it.
+  string name = 2;
+
+  // The group's colour: blue, teal, green, lavender, maroon or rosewater.
+  string colour = 3;
+}
+
+// AccountsAddRequest names the account to add and carries its token, or the seat a billed account names.
 message AccountsAddRequest {
   // The account's name.
   string name = 1;
@@ -63,8 +131,11 @@ message AccountsAddRequest {
   // The plan the account is on; may be empty.
   string plan = 3;
 
-  // The account's token, stored in plain text and never returned.
+  // The account's token, stored in plain text and never returned; empty for a billed account.
   string token = 4;
+
+  // The seat a billed account names, instead of a token; empty for a subscription account.
+  string seat = 5;
 }
 
 // AccountsAddResponse carries the account as it was stored.
@@ -76,10 +147,16 @@ message AccountsAddResponse {
 // AccountsListRequest asks for every stored account.
 message AccountsListRequest {}
 
-// AccountsListResponse carries every stored account.
+// AccountsListResponse carries every stored account, the groups and the default account.
 message AccountsListResponse {
   // The accounts, created ascending, then by id.
   repeated Account accounts = 1;
+
+  // The groups, in their order.
+  repeated AccountGroup groups = 2;
+
+  // The id of the default account; empty means the caller's own login.
+  string default_account = 3;
 }
 
 // AccountsRenameRequest names the account to rename and its new name.
@@ -105,6 +182,150 @@ message AccountsRemoveRequest {
 
 // AccountsRemoveResponse acknowledges a removal. It has no fields.
 message AccountsRemoveResponse {}
+
+// AccountsAddGroupRequest names the group to add and its colour.
+message AccountsAddGroupRequest {
+  // The group's name.
+  string name = 1;
+
+  // The group's colour: blue, teal, green, lavender, maroon or rosewater.
+  string colour = 2;
+}
+
+// AccountsAddGroupResponse carries the group as it was stored.
+message AccountsAddGroupResponse {
+  // The group.
+  AccountGroup group = 1;
+}
+
+// AccountsRenameGroupRequest names the group to rename and its new name.
+message AccountsRenameGroupRequest {
+  // The group's id, as List gave it.
+  string id = 1;
+
+  // The group's new name.
+  string name = 2;
+}
+
+// AccountsRenameGroupResponse carries the group as it stands after the rename.
+message AccountsRenameGroupResponse {
+  // The group.
+  AccountGroup group = 1;
+}
+
+// AccountsRecolourGroupRequest names the group to recolour and its new colour.
+message AccountsRecolourGroupRequest {
+  // The group's id, as List gave it.
+  string id = 1;
+
+  // The group's new colour: blue, teal, green, lavender, maroon or rosewater.
+  string colour = 2;
+}
+
+// AccountsRecolourGroupResponse carries the group as it stands after the recolour.
+message AccountsRecolourGroupResponse {
+  // The group.
+  AccountGroup group = 1;
+}
+
+// AccountsOrderGroupsRequest names every group in the order wanted.
+message AccountsOrderGroupsRequest {
+  // The ids of every group, in the order wanted.
+  repeated string ids = 1;
+}
+
+// AccountsOrderGroupsResponse carries the groups in the order they now hold.
+message AccountsOrderGroupsResponse {
+  // The groups, in their order.
+  repeated AccountGroup groups = 1;
+}
+
+// AccountsRemoveGroupRequest names the group to remove.
+message AccountsRemoveGroupRequest {
+  // The group's id, as List gave it.
+  string id = 1;
+}
+
+// AccountsRemoveGroupResponse acknowledges a removal. It has no fields.
+message AccountsRemoveGroupResponse {}
+
+// AccountsSetGroupRequest names the account and the group it goes in.
+message AccountsSetGroupRequest {
+  // The account's id, as List gave it.
+  string account = 1;
+
+  // The group's id, as List gave it; empty takes the account out of its group.
+  string group = 2;
+}
+
+// AccountsSetGroupResponse carries the account as it stands after the move.
+message AccountsSetGroupResponse {
+  // The account.
+  Account account = 1;
+}
+
+// AccountsSetDefaultRequest names the account to make the default account.
+message AccountsSetDefaultRequest {
+  // The account's id, as List gave it; empty unsets the default, which makes the caller's own login the default.
+  string account = 1;
+}
+
+// AccountsSetDefaultResponse acknowledges the change. It has no fields.
+message AccountsSetDefaultResponse {}
+
+// AccountsLimitQuestionsRequest asks for the open limit questions. It has no fields.
+message AccountsLimitQuestionsRequest {}
+
+// AccountsLimitQuestionsResponse carries the open limit questions.
+message AccountsLimitQuestionsResponse {
+  // The questions, in the order they were raised.
+  repeated LimitQuestion questions = 1;
+}
+
+// AccountsAnswerLimitRequest names the limit question answered and the answer.
+message AccountsAnswerLimitRequest {
+  // The id of the limited account the question is about.
+  string account = 1;
+
+  // The limit's reset, in unix seconds; 0 when the limit names no reset.
+  int64 reset = 2;
+
+  // The id of the account the limited account's requests run on while the limit holds; empty to wait.
+  string choice = 3;
+}
+
+// AccountsAnswerLimitResponse acknowledges the answer. It has no fields.
+message AccountsAnswerLimitResponse {}
+
+// LimitQuestion is the owner's question about a limited account that has no failover target.
+message LimitQuestion {
+  // The id of the limited account.
+  string account = 1;
+
+  // The claim the account is limited on.
+  string claim = 2;
+
+  // The limit's reset, in unix seconds; 0 when the limit names no reset.
+  int64 reset = 3;
+
+  // The choices the question offers.
+  repeated LimitChoice choices = 4;
+}
+
+// LimitChoice is one answer a limit question offers.
+message LimitChoice {
+  // The id of the account the choice sends the requests to, which AnswerLimit takes as its choice; empty for waiting.
+  string id = 1;
+
+  // The name of the account the choice sends the requests to; empty for waiting.
+  string account = 2;
+
+  // Whether the account is billed, which the choices mark.
+  bool billed = 3;
+
+  // Whether the choice is to wait until the limit's reset.
+  bool wait = 4;
+}
 
 // RouteSeat is one seat a request may be sent through: the upstream it reaches, how it authenticates there, and the
 // options that shape its requests.
@@ -171,8 +392,11 @@ message RouteSubagents {
   map<string, string> models = 3;
 }
 
-// RouteContext chooses the seats a request goes through, by the model it names and by the account it sends.
+// RouteContext chooses the seats a request goes through, by the model it names.
 message RouteContext {
+  reserved 5;
+  reserved "account";
+
   // The context's id.
   string id = 1;
 
@@ -184,9 +408,6 @@ message RouteContext {
 
   // How the context's subagents are sent, or unset when they follow the context's own choices.
   RouteSubagents subagents = 4;
-
-  // The id of the account whose token the context's forward seats send; empty means the caller's own login.
-  string account = 5;
 }
 
 // RouteRegistry is the whole route registry: the seats and the contexts that choose among them.
@@ -222,17 +443,107 @@ message RoutesReplaceResponse {
   RouteRegistry registry = 1;
 }
 
-// RoutesSetContextAccountRequest names the context and the account its forward seats send.
-message RoutesSetContextAccountRequest {
-  // The context's id.
-  string context = 1;
+// Pin is a directory and the account its requests send to. It holds the directory and every directory under it.
+message Pin {
+  // The directory the pin is on: an absolute, clean path.
+  string dir = 1;
 
-  // The id of the account whose token the context's forward seats send; empty means the caller's own login.
+  // The id of the account the pin sends its requests to.
   string account = 2;
+
+  // When the pin was put, in unix seconds.
+  int64 created = 3;
+
+  // The number of conversations on the serving host the pin holds: those whose directory it holds and that no longer
+  // pin holds.
+  int64 conversations = 4;
 }
 
-// RoutesSetContextAccountResponse carries the route registry as it stands after the account was set.
-message RoutesSetContextAccountResponse {
-  // The route registry.
-  RouteRegistry registry = 1;
+// PinsListRequest asks for every pin. It has no fields.
+message PinsListRequest {}
+
+// PinsListResponse carries every pin and the conversations the default account holds.
+message PinsListResponse {
+  // The pins, ordered by directory.
+  repeated Pin pins = 1;
+
+  // The number of conversations on the serving host that no pin holds, so the default account holds them.
+  int64 default_conversations = 2;
+}
+
+// PinsPutRequest names the directory to pin, the account to pin it to and the account it is pinned to now.
+message PinsPutRequest {
+  // The directory to pin: an absolute, clean path.
+  string dir = 1;
+
+  // The id of the account to pin the directory to.
+  string account = 2;
+
+  // The id of the account the directory's pin names now; empty when the directory has no pin of its own.
+  string from = 3;
+}
+
+// PinsPutResponse carries the pin as it was stored.
+message PinsPutResponse {
+  // The pin.
+  Pin pin = 1;
+}
+
+// PinsRemoveRequest names the directory whose pin is removed.
+message PinsRemoveRequest {
+  // The directory whose pin is removed: an absolute, clean path.
+  string dir = 1;
+}
+
+// PinsRemoveResponse acknowledges a removal. It has no fields.
+message PinsRemoveResponse {}
+
+// PinsResolveRequest names the directory to resolve, and whether to resolve the directories around it too.
+message PinsResolveRequest {
+  // The directory a conversation runs in, which is resolved first: an absolute, clean path.
+  string dir = 1;
+
+  // Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+  // outside the home directory has no parents.
+  bool parents = 2;
+
+  // Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+  // directories, and the directories of the pins.
+  bool known = 3;
+}
+
+// PinsResolveResponse carries one entry for each directory the request named.
+message PinsResolveResponse {
+  // The entries, in the order the directories were named: dir, then parents, then known.
+  repeated PinsResolveEntry entries = 1;
+}
+
+// PinsResolveEntry is how one directory resolves: the account its requests use, the pin that chose it, and what a
+// limit on that account would send them to.
+message PinsResolveEntry {
+  // The directory the entry answers.
+  string dir = 1;
+
+  // The id of the account the directory's requests use; empty for the caller's own login.
+  string account = 2;
+
+  // The directory of the pin that holds the directory; empty when the default account holds it.
+  string pin = 3;
+
+  // Whether the directory has a pin of its own.
+  bool pinned = 4;
+
+  // The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+  // them now; 0 when the directory has a pin of its own.
+  int64 moves = 5;
+
+  // The failover account the directory's requests would take while its account is limited, empty when none has
+  // headroom on the claim or when the account is not limited.
+  string fallback_account = 6;
+
+  // The claim the directory's account is limited on, empty when it is not limited.
+  string fallback_claim = 7;
+
+  // The limit's reset, in unix seconds; 0 when the limit names no reset or when the account is not limited.
+  int64 fallback_until = 8;
 }

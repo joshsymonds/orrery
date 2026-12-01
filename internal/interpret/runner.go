@@ -121,6 +121,10 @@ type Store interface {
 	LatestStall(ctx context.Context, epic string) (store.EpicStall, bool, error)
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error
 	ParkStall(ctx context.Context, epic, reason string, mark store.StallMark, at time.Time) error
+	StandingWaits(ctx context.Context) ([]store.Wait, error)
+	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
+	WakeWait(ctx context.Context, epic string, seq int64, condition int, sight string, wake bool, at time.Time) error
+	PassedReleaseRuns(ctx context.Context) (int64, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	StallsOfPark(ctx context.Context, epic string, park int64) ([]store.EpicStall, error)
 	HaltStall(ctx context.Context, epic, tell string, mark store.StallMark, at time.Time) error
@@ -191,12 +195,12 @@ type Config struct {
 	Reviewers Reviewers
 	Ending    Ending
 	StateDir  string
-	// Orrery is the absolute path of the orrery binary a release step that names a kind runs as `orrery release-step`
-	// (releasestep.Argv). A Runner with none cannot start such a step, and records it failed.
-	Orrery string
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
+	// WaitRefs reads the ref conditions of the standing waits from origin (see waitrefs.go). A nil WaitRefs refuses every
+	// read, so a wait that holds a ref condition wakes the planner with that refusal.
+	WaitRefs WaitRefs
 	// OriginHead returns the commit origin's default branch names in repository, fetched on host, the host the held
 	// epic lives on. A nil OriginHead is enginehost.FetchOriginHeadOn. A held epic starts from the commit it returns.
 	OriginHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
@@ -228,7 +232,6 @@ type Runner struct {
 	reviewers  Reviewers
 	ending     Ending
 	stateDir   string
-	orrery     string
 	hosts      hostexec.Hosts
 	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	heldRetry  time.Duration
@@ -239,6 +242,16 @@ type Runner struct {
 	logger     *slog.Logger
 	passed     func()
 	kinds      map[string]kinds.Kind
+	waitRefs   WaitRefs
+
+	// The ref reads of the standing waits (see passRefs and readRef). passWaits alone reads these fields, on Run's goroutine:
+	// refChecks is the check count each wait was last read at, refPhases, refReleased and refJudged what the last pass
+	// that judged the waits saw (refMoment), and refLocks the lock of each checkout a read reads.
+	refChecks   map[refKey]int64
+	refPhases   map[string]string
+	refReleased int64
+	refJudged   bool
+	refLocks    refLocks
 
 	mu     sync.Mutex
 	signal chan struct{}
@@ -265,7 +278,7 @@ const builtinEpic = "epic"
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
-		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir, orrery: cfg.Orrery,
+		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir,
 		hosts:      cfg.Hosts,
 		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
@@ -277,6 +290,8 @@ func New(cfg Config) *Runner {
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),
 		heldPending: make(map[string]struct{}),
+		waitRefs:    cfg.WaitRefs,
+		refChecks:   make(map[refKey]int64),
 		heldFailed:  make(map[string]heldFailure),
 	}
 	if cfg.Reviewers != nil && cfg.Ending != nil {
@@ -292,6 +307,9 @@ func New(cfg Config) *Runner {
 	}
 	if runner.hosts == nil {
 		runner.hosts = hostexec.LocalHosts()
+	}
+	if runner.waitRefs == nil {
+		runner.waitRefs = noWaitRefs{}
 	}
 	if runner.originHead == nil {
 		runner.originHead = enginehost.FetchOriginHeadOn
@@ -414,13 +432,16 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 	return open
 }
 
-// passEpics runs one pass over epics: the held pass first (see passHeld), then their amendments, their flows, and the
-// planner for those given a plan turn or planner-parked. Pass passes every listed epic, and a wake passes the open epics
-// it names. A closed epic and a held epic are passed over: neither has a flow decision or a planner pass, and an epic the
-// held pass starts is passed as the store holds it then. Once the planner has been passed, each epic that started
-// nothing and may stall is checked for a stall (see passStalls), with the rows its walk last decided on.
+// passEpics runs one pass over epics: the held pass first (see passHeld), then the standing waits of every epic (see
+// passWaits), then their amendments, their flows, and the planner for those given a plan turn or planner-parked. Pass
+// passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
+// pass names, so a wake that names only another epic, or only a closed one, still judges them. A closed epic and a held
+// epic are passed over: neither has a flow decision or a planner pass, and an epic the held pass starts is passed as
+// the store holds it then. Once the planner has been passed, each epic that started nothing and may stall is checked
+// for a stall (see passStalls), with the rows its walk last decided on.
 func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	epics = r.passHeld(ctx, epics)
+	r.passWaits(ctx)
 	r.passAmendments(ctx, epics)
 	states, statesErr := r.store.OpenNodeRunStates(ctx)
 	if statesErr != nil {
@@ -521,15 +542,20 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 	return flowWalk{started: true}
 }
 
-// decide reads the rows of epic in one read. It returns the rows as read, whose epic the actions are carried out for,
-// and the actions flow asks for on the rows. The stranded tasks of the epic are read only when one of its tasks waits on
-// dependencies, since only a build that waits on a dependency reads them (awaitsDependencies).
+// decide reads the rows of epic in one read, and then the epic's stall mark, which conclude compares with each gap's last
+// turn. It returns the rows as read, whose epic the actions are carried out for, and the actions flow asks for on the
+// rows. The stranded tasks of the epic are read only when one of its tasks waits on dependencies, since only a build
+// that waits on a dependency reads them (awaitsDependencies).
 func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow) (store.EpicFlow, []Action, error) {
 	read, err := r.store.EpicFlow(ctx, epic)
 	if err != nil {
 		return store.EpicFlow{}, nil, fmt.Errorf("read epic %s: %w", epic, err)
 	}
 	rows := flowRows(read)
+	rows.Mark, err = r.store.StallMark(ctx, epic)
+	if err != nil {
+		return store.EpicFlow{}, nil, fmt.Errorf("read stall mark of epic %s: %w", epic, err)
+	}
 	labeled, err := r.checkRunSteps(ctx, epic, read.Runs)
 	if err != nil {
 		return store.EpicFlow{}, nil, err
