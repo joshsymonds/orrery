@@ -1,0 +1,151 @@
+package enginehost
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// stepDoingBytes is the longest doing line a design step keeps.
+const stepDoingBytes = 100
+
+// stepDoingArgs names, for each tool a doing line shows, the input that holds its main argument: the file it reads,
+// edits or writes, the pattern it searches for, or the command it runs. A tool not named here shows its name alone.
+var stepDoingArgs = map[string]string{
+	"Read":  "file_path",
+	"Edit":  "file_path",
+	"Write": "file_path",
+	"Grep":  "pattern",
+	"Glob":  "pattern",
+	"Bash":  "command",
+}
+
+// stepDoingWords returns the doing line of a top-level tool call block a step runs: the tool's name and its main
+// argument, as in "Read push/send.go". A file is shown relative to dir, the step's worktree, when it lies under it, and
+// a command shows its first line. The line is kept to stepDoingBytes at a rune boundary. A tool with no main argument
+// in its input shows its name alone.
+func stepDoingWords(block session.Block, dir string) string {
+	key, named := stepDoingArgs[block.Name]
+	if !named {
+		return stepDoingCut(block.Name)
+	}
+	var input map[string]json.RawMessage
+	if err := json.Unmarshal(block.Input, &input); err != nil {
+		return stepDoingCut(block.Name)
+	}
+	var arg string
+	if err := json.Unmarshal(input[key], &arg); err != nil {
+		return stepDoingCut(block.Name)
+	}
+	arg = strings.TrimSpace(arg)
+	if key == "file_path" {
+		arg = stepDoingRelative(arg, dir)
+	}
+	arg, _, _ = strings.Cut(arg, "\n")
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return stepDoingCut(block.Name)
+	}
+	return stepDoingCut(block.Name + " " + arg)
+}
+
+// stepDoingRelative returns path relative to dir when path is absolute and lies under dir, and path as it is otherwise.
+func stepDoingRelative(path, dir string) string {
+	if dir == "" || !filepath.IsAbs(path) {
+		return path
+	}
+	rel, err := filepath.Rel(dir, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+	return rel
+}
+
+// stepDoingCut returns the first stepDoingBytes bytes of line, backed off to a rune boundary.
+func stepDoingCut(line string) string {
+	if len(line) <= stepDoingBytes {
+		return line
+	}
+	n := stepDoingBytes
+	for n > 0 && !utf8.RuneStart(line[n]) {
+		n--
+	}
+	return line[:n]
+}
+
+// designStepReader reads a design step row by its step id. A step run reads it through its store when the store
+// satisfies it, as *store.Store does, so only a design step's tool calls are written.
+type designStepReader interface {
+	DesignStepOf(ctx context.Context, step string) (store.DesignStep, bool, error)
+}
+
+// noteDoing records doing as the doing line of the step's latest top-level tool call and signals the loop to write it.
+// It never blocks: a line not yet written is replaced by the next one.
+func (r *stepRun) noteDoing(doing string) {
+	r.doingMu.Lock()
+	r.doing, r.doingPending = doing, true
+	r.doingMu.Unlock()
+	select {
+	case r.doingWake <- struct{}{}:
+	default:
+	}
+}
+
+// writeDoing stores the doing line noteDoing recorded as the step's design_steps.doing, when a design step row holds
+// the step. A step with no design step row stores nothing, and neither does a step that is ending, since its end clears
+// the doing line (see finishEnd). It runs on the loop, so the store read it makes may wait.
+func (r *stepRun) writeDoing(ctx context.Context) {
+	r.doingMu.Lock()
+	doing, pending := r.doing, r.doingPending
+	r.doingPending = false
+	r.doingMu.Unlock()
+	if !pending {
+		return
+	}
+	design, err := r.isDesignStep(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read design step", "step", r.id, "err", err)
+		return
+	}
+	if !design {
+		return
+	}
+	r.doingWriteMu.Lock()
+	defer r.doingWriteMu.Unlock()
+	if r.doingClosed {
+		return
+	}
+	if err = r.writer.Put(ctx, r.id, store.DesignStepDoing{Step: r.id, Doing: doing}); err != nil {
+		r.logger.ErrorContext(ctx, "write design step doing", "step", r.id, "err", err)
+		return
+	}
+	r.doingStored = true
+}
+
+// isDesignStep reports whether a design step row holds the step. A store that does not read design step rows holds
+// none.
+func (r *stepRun) isDesignStep(ctx context.Context) (bool, error) {
+	reader, ok := r.store.(designStepReader)
+	if !ok {
+		return false, nil
+	}
+	_, found, err := reader.DesignStepOf(ctx, r.id)
+	return found, err
+}
+
+// endDoing closes the doing line as the step's end is decided, so no later write stores one, and returns the op that
+// clears the line ahead of the end when a design step's doing line was stored. It returns no op for any other step.
+func (r *stepRun) endDoing() []store.EngineOp {
+	r.doingWriteMu.Lock()
+	defer r.doingWriteMu.Unlock()
+	r.doingClosed = true
+	if !r.doingStored {
+		return nil
+	}
+	return []store.EngineOp{store.DesignStepDoing{Step: r.id, Doing: ""}}
+}
