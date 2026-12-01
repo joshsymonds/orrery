@@ -233,16 +233,14 @@ private fun researchPills(stage: DesignStageRow, created: Long, now: Long, zone:
 }
 
 // The pills of a design that has no contracts yet, read from its record: what it is doing, then what it asks. What it is
-// doing is its closure pass once it has one, else a closure the conversation skipped, else its discovery pass, else the
-// drafting once an approach is chosen, else the approaches it compared, else its research. What it asks is its one open
-// question by id, or how many are open.
+// doing is its closure pass once it has one, else its discovery pass, else the drafting once an approach is chosen, else
+// the approaches it compared, else its research. What it asks is its one open question by id, or how many are open.
 private fun stagePills(design: DesignRow, record: DesignRecordRow, now: Long, zone: ZoneId): List<HeldPill> {
     val stage = record.stage ?: return emptyList()
     val closure = passStandOf(stage, Pass.CLOSURE)
     val discovery = passStandOf(stage, Pass.DISCOVERY)
     val doing = when {
         closure != PassStand.None -> passPills(Pass.CLOSURE, closure, stage, now)
-        stage.closureSkipped -> listOf(HeldPill("closure: skipped", WordTone.QUIET))
         discovery != PassStand.None -> passPills(Pass.DISCOVERY, discovery, stage, now)
         record.choice != null -> listOf(HeldPill("drafting", WordTone.LIVE))
         record.approaches.isNotEmpty() ->

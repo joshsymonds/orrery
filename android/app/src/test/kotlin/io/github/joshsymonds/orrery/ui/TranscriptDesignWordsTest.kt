@@ -214,10 +214,6 @@ class TranscriptDesignWordsTest {
             compactToolOf("mcp__orrery__design_steelman", """{"design":"$DESIGN"}"""),
         )
         assertEquals(
-            CompactTool("design_steelman", "closure skipped"),
-            compactToolOf("mcp__orrery__design_steelman", """{"design":"$DESIGN","skipClosure":true}"""),
-        )
-        assertEquals(
             CompactTool("design_guide", "tide-alerts"),
             compactToolOf("mcp__orrery__design_guide", """{"design":"$DESIGN"}"""),
         )

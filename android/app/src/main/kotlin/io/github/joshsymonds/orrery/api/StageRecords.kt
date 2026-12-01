@@ -261,17 +261,15 @@ data class DesignDelegationRow(
 
 /**
  * A design's stage: its [steps], [questions], and [ledger] in the order they were made, and the flags that say where the
- * stage stands. [frozen] is whether the ledger is frozen, closure having started or been recorded as skipped, and
- * [closureSkipped] whether closure was recorded as skipped. [discoveryCounted] and [closureCounted] are whether each pass
- * counts toward the design's budget. The stage strip, the Steelman section and the Ledger draw it (O.dtrack, O.steelman
- * and O.ledger in design.js).
+ * stage stands. [frozen] is whether the ledger is frozen, closure having started, and [discoveryCounted] and
+ * [closureCounted] are whether each pass counts toward the design's budget. The stage strip, the Steelman section and the
+ * Ledger draw it (O.dtrack, O.steelman and O.ledger in design.js).
  */
 data class DesignStageRow(
     val steps: List<DesignStepRow> = emptyList(),
     val questions: List<DesignQuestionRow> = emptyList(),
     val ledger: List<DesignLedgerItemRow> = emptyList(),
     val frozen: Boolean = false,
-    val closureSkipped: Boolean = false,
     val discoveryCounted: Boolean = false,
     val closureCounted: Boolean = false,
 )

@@ -426,7 +426,6 @@ class OrreryClientStageTest {
                 ),
             ),
             frozen = true,
-            closureSkipped = false,
             discoveryCounted = true,
             closureCounted = false,
         ),
