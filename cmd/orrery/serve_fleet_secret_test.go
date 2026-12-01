@@ -22,7 +22,7 @@ import (
 )
 
 // Synthetic values only. fleetSecretText is the fleet secret the --fleet-secret file of these tests holds, and
-// fleetSecretAgentName is the hosts.toml agent that serve calls, whose fake listener answers in its place.
+// fleetSecretAgentName is the hosts.toml agent that serve lists, whose fake listener stands in for it.
 const (
 	fleetSecretText      = "synthetic-fleet-secret"
 	fleetSecretAgentName = "fleet-agent"
@@ -83,22 +83,6 @@ func (a fleetSecretAgent) answer(conn net.Conn, done <-chan struct{}) {
 	}
 }
 
-// receive returns the first Request that the fake agent read. It fails the test when that read failed, or when the test
-// ends before serve sends one.
-func (a fleetSecretAgent) receive(t *testing.T) node.Request {
-	t.Helper()
-	select {
-	case got := <-a.requests:
-		if got.err != nil {
-			t.Fatalf("the fake agent read its request: %v", got.err)
-		}
-		return got.req
-	case <-t.Context().Done():
-	}
-	t.Fatal("serve sent no request to the fake agent")
-	return node.Request{}
-}
-
 // fleetSecretEnv returns the getenv of a serve test whose XDG_CONFIG_HOME holds a hosts file that lists the fake agent at
 // addr, and whose XDG_STATE_HOME is a directory of the test's own.
 func fleetSecretEnv(t *testing.T, addr string) func(string) string {
@@ -136,11 +120,12 @@ func fleetSecretStatus(t *testing.T) string {
 	return path
 }
 
-// TestFleetSecretServe runs serve through runServe, with a hosts file that lists the fake agent, and shows that the
-// node.v1 Request the agent receives carries the secret of the --fleet-secret file. It also shows that serve with a host
-// listed and no usable fleet secret fails, and names --fleet-secret, before any request reaches the agent.
+// TestFleetSecretServe runs serve through runServe, with a hosts file that lists the fake agent. It shows that serve
+// with a host listed and a usable --fleet-secret starts, and that a Panes.WatchConversation of the listed host fails
+// with no request reaching the agent: serve dials no agent, and the watch runs through orreryd. It also shows that serve
+// with a host listed and no usable fleet secret fails, and names --fleet-secret, before any request reaches the agent.
 func TestFleetSecretServe(t *testing.T) {
-	t.Run("the agent's request carries the flag's secret", func(t *testing.T) {
+	t.Run("a host listed with a usable --fleet-secret starts, and its watch reaches no agent", func(t *testing.T) {
 		agent := startFleetSecretAgent(t)
 		getenv := fleetSecretEnv(t, agent.addr)
 		opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}}
@@ -151,9 +136,9 @@ func TestFleetSecretServe(t *testing.T) {
 			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText),
 			"--host-status-cmd", fleetSecretStatus(t))
 
-		// Panes.WatchConversation of a pane that the listed agent serves is forwarded to that agent, which is the call
-		// that still reaches it: the other pane calls of a host are work items of its inbox, and Host.Status answers
-		// from stored reports. The fake agent answers with a failure, so the stream fails.
+		// Panes.WatchConversation of the listed host is one Hosts.Watch through orreryd's session socket. No orreryd runs
+		// in this test, so the watch fails at once, and serve never dials the agent. The stream's call or its stream.Err
+		// carries the failure.
 		panesClient := orreryv1connect.NewPanesClient(
 			&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
 		stream, err := panesClient.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{
@@ -161,21 +146,18 @@ func TestFleetSecretServe(t *testing.T) {
 		}))
 		if err == nil {
 			if stream.Receive() {
-				t.Fatal("Panes.WatchConversation of the agent streamed, want the fake agent's failure")
+				t.Fatal("Panes.WatchConversation of the listed host streamed, want an error")
 			}
 			err = stream.Err()
 		}
 		if err == nil {
-			t.Fatal("Panes.WatchConversation of the agent answered, want the fake agent's failure")
+			t.Fatal("Panes.WatchConversation of the listed host answered, want an error")
 		}
 
-		req := agent.receive(t)
-		if req.Version != node.Version || req.Op != node.OpPanes {
-			t.Errorf("the agent's request = version %q op %q, want version %q op %q",
-				req.Version, req.Op, node.Version, node.OpPanes)
-		}
-		if req.Secret != fleetSecretText {
-			t.Errorf("the agent's request carries secret %q, want the flag's file's %q", req.Secret, fleetSecretText)
+		select {
+		case got := <-agent.requests:
+			t.Errorf("the agent received a request %+v, want none: serve dials no agent", got.req)
+		default:
 		}
 		cancel()
 		if err := <-done; err != nil {
