@@ -142,7 +142,10 @@ func ladderInfoRunTries(t *testing.T) {
 		ladderClimbEndedAt(f, int64(i))
 		prompt := ladderInfoTurn(f)
 		state, pending := f.task(), f.pendingTriggers()
-		check := func(t *testing.T) { ladderInfoCheckFailure(t, i, prompt, state, pending) }
+		check := func(t *testing.T) {
+			t.Helper()
+			ladderInfoCheckFailure(t, i, prompt, state, pending)
+		}
 		if slices.Contains([]int{6, 8, 10}, i) {
 			t.Run(fmt.Sprintf("after %d failures", i), check)
 		} else {
@@ -158,16 +161,16 @@ func ladderInfoRunTries(t *testing.T) {
 }
 
 // TestLadderIsInformationSixEightAndTenFailures: ten failures with different causes each end their try, and each is
-// followed by an orchestrator turn whose Tries section lists the earlier tries in order, with their causes, gates, steps
-// and trees, while the task stays open and unheld. The checkpoints at six, eight and ten are named subtests.
+// followed by an orchestrator turn whose Tries section lists the earlier tries in order, with their causes, gates,
+// steps and trees, while the task stays open and unheld. The checkpoints at six, eight and ten are named subtests. The
+// test is not parallel: its subtests share one fixture and run in turn.
 func TestLadderIsInformationSixEightAndTenFailures(t *testing.T) {
-	t.Parallel()
 	ladderInfoRunTries(t)
 }
 
-// TestLadderIsInformationFailAndCannotMeetParkForThePlanner: a fail or a cannot_meet decision ends the try with its cause,
-// holds the task parked for the planner with that cause as the reason, and starts no try after it. A cannot_meet also
-// records its decision, with the reason it gives.
+// TestLadderIsInformationFailAndCannotMeetParkForThePlanner: a fail or a cannot_meet decision ends the try with its
+// cause, holds the task parked for the planner with that cause as the reason, and starts no try after it. A cannot_meet
+// also records its decision, with the reason it gives.
 func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 	t.Parallel()
 	for _, decision := range []string{"fail", "cannot_meet"} {
@@ -183,8 +186,8 @@ func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 			task := f.task()
 			if task.Status != taskOpen || task.Build.Attempt != 1 || task.Build.Stage != StageOrchestrate ||
 				task.Build.Held != HeldParked || task.Build.Failure != cause {
-				t.Errorf("task status %q build = %+v, want open, try 1 ended at orchestrate and held parked with the cause",
-					task.Status, task.Build)
+				t.Errorf("task status %q build = %+v, want open, try 1 ended at orchestrate and held parked "+
+					"with the cause", task.Status, task.Build)
 			}
 			if epic := f.epic(); epic.ParkClass != store.ParkClassTask || !strings.Contains(epic.Parked, cause) {
 				t.Errorf("epic park = %q class %q, want a task park with the cause", epic.Parked, epic.ParkClass)
@@ -194,8 +197,8 @@ func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 			}
 			if rung := task.Rungs[0]; rung.Kind != store.RungAttempt || rung.Outcome != store.RungFailed ||
 				rung.Reason != cause || rung.Tree == "" || !rung.Ended.Equal(passClock()) {
-				t.Errorf("rung = %+v, want try 1 as an attempt, ended failed with the cause as its reason on a tree, ended",
-					rung)
+				t.Errorf("rung = %+v, want try 1 as an attempt, ended failed with the cause as its reason "+
+					"on a tree, ended", rung)
 			}
 			if decision != "cannot_meet" {
 				return
