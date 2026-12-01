@@ -195,7 +195,7 @@ func TestStageAcceptRefusesWhileQuestionNamingContractIsUnanswered(t *testing.T)
 	seq := askAcceptQuestion(t, fx, acceptContract)
 
 	requireAcceptRefusal(t, fx, acceptContract,
-		fmt.Sprintf("question %d is unanswered and names contract %s; design_answer answers it", seq, acceptContract))
+		fmt.Sprintf("Q%d is unanswered and names contract %s; design_answer answers it", seq, acceptContract))
 	// The question names the contract, so the other contract's accept is not refused by it.
 	requireAccepted(t, fx, acceptOther)
 	answerAcceptQuestion(t, fx, seq)
@@ -208,8 +208,8 @@ func TestStageAcceptRefusesWhileQuestionNamingNoContractIsUnanswered(t *testing.
 	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t))
 	seq := askAcceptQuestion(t, fx, "")
 
-	requireAcceptRefusal(t, fx, acceptContract, fmt.Sprintf("question %d is unanswered and names no contract", seq))
-	requireAcceptRefusal(t, fx, acceptOther, fmt.Sprintf("question %d is unanswered and names no contract", seq))
+	requireAcceptRefusal(t, fx, acceptContract, fmt.Sprintf("Q%d is unanswered and names no contract", seq))
+	requireAcceptRefusal(t, fx, acceptOther, fmt.Sprintf("Q%d is unanswered and names no contract", seq))
 	answerAcceptQuestion(t, fx, seq)
 	requireAccepted(t, fx, acceptContract)
 	requireAccepted(t, fx, acceptOther)
@@ -253,8 +253,9 @@ func TestStageAcceptRefusesUnknownContractAsNotFound(t *testing.T) {
 func TestStageAcceptRefusesAcceptingOpenUntilItIsTaken(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
+	// The design has no counted discovery to accept open, and no question Q1, so Q1 is named as not open.
 	open, err := fx.service.AcceptCheck(t.Context(), acceptContract, []string{"Q1", "discovery"})
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "accepting is not yet taken")
+	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "not open for contract "+acceptContract+": Q1")
 	if !open.IsZero() {
 		t.Fatalf("AcceptCheck with accepting = %+v, want the zero AcceptedOpen", open)
 	}
