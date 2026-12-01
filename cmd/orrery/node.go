@@ -186,6 +186,8 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	if err != nil {
 		return errors.Join(err, local.close())
 	}
+	// The agent answers the host-work Works that the controller queues for this host.
+	reports.HostWork = agent
 	ln, err := listenNode(ctx, cfg)
 	if err != nil {
 		return errors.Join(err, local.close())

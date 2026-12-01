@@ -34,14 +34,15 @@ const doneDir = "fleet/done"
 // done file holds a Result is answered with that Result, and nothing is carried out. Any other Work is carried out. A
 // Result it yields is stored in its done file before it is sent, and the Result is sent through Report, which settles
 // the Work on the controller. Only an UpdateOrrery and a send keep a done file: a read, a watch or a folder check is
-// carried out again when it is delivered again. A watch runs on its own goroutine, so the stream goes on past it. A
-// started install that yields no Result yet is checked on its unit every unitWatch while its stream stays open, and is
-// answered as soon as its unit has ended, with no new delivery. An install that would start waits, unanswered and with
-// no done file, while the unit of any started install is active or activating. Waiting installs start one at a time, in
-// id order, on the unitWatch tick once no such unit is active or activating. A stream that breaks, and an attempt that
-// fails to answer a Work, is followed by a new stream after reconnectWait on cfg.Clock, with no count of tries, so a
-// Work the controller sends again is answered again. Take returns nil when ctx ends. It returns an error at once when
-// cfg has no state directory, since the done files would then be kept in the working directory.
+// carried out again when it is delivered again. A watch runs on its own goroutine, so the stream goes on past it, and so
+// does each host-work kind, which keeps no done file. A started install that yields no Result yet is checked on its
+// unit every unitWatch while its stream stays open, and is answered as soon as its unit has ended, with no new delivery.
+// An install that would start waits, unanswered and with no done file, while the unit of any started install is active
+// or activating. Waiting installs start one at a time, in id order, on the unitWatch tick once no such unit is active or
+// activating. A stream that breaks, and an attempt that fails to answer a Work, is followed by a new stream after
+// reconnectWait on cfg.Clock, with no count of tries, so a Work the controller sends again is answered again. Take
+// returns nil when ctx ends. It returns an error at once when cfg has no state directory, since the done files would
+// then be kept in the working directory.
 func Take(ctx context.Context, cfg Config) error {
 	if cfg.StateDir == "" {
 		return errors.New("fleetagent: take: no state directory keeps the work the host has done")
@@ -156,13 +157,19 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, recv *streamReceiv
 	}
 }
 
-// answerDelivered answers work, which the stream delivered. A watch starts on its own goroutine, which answers it when
-// it ends, so answerDelivered returns at once. An install that work starts when it is carried out waits in waiting, for
-// startNext. Any other Work is answered by takeWork, and it is recorded in started when its install has started and
-// yields no Result yet, and removed from started otherwise. Only a Work that keeps a done file has its file read.
+// answerDelivered answers work, which the stream delivered. A host-work kind is answered on its own goroutine by
+// answerHostWork, and keeps no done file. A watch starts on its own goroutine, which answers it when it ends. Either way
+// answerDelivered returns at once. An install that work starts when it is carried out waits in waiting, for startNext.
+// Any other Work is answered by takeWork, and it is recorded in started when its install has started and yields no
+// Result yet, and removed from started otherwise. Only a Work that keeps a done file has its file read.
 func answerDelivered(
 	ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started, waiting map[string]*fleetv1.Work,
 ) error {
+	// A host-work id is an h followed by decimal, so this check comes before donePath, which needs a decimal id.
+	if isHostWork(work) {
+		go answerHostWork(ctx, cfg, work)
+		return nil
+	}
 	id := work.GetId()
 	path, err := donePath(cfg.StateDir, id)
 	if err != nil {
