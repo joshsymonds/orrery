@@ -146,13 +146,11 @@ private fun stage(
     questions: List<DesignQuestionRow> = emptyList(),
     ledger: List<DesignLedgerItemRow> = emptyList(),
     frozen: Boolean = false,
-    closureSkipped: Boolean = false,
 ) = DesignStageRow(
     steps = steps,
     questions = questions,
     ledger = ledger,
     frozen = frozen,
-    closureSkipped = closureSkipped,
 )
 
 private fun approach(
@@ -301,17 +299,6 @@ class DesignPageTest {
 
         assertStrip("done", "done", "done", "done", "now", "ahead")
         composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Closure").assertTextEquals("Closure", "ready")
-    }
-
-    // Re-specified for round 8 D6: a skipped closure says who skipped it.
-    @Test
-    fun aSkippedClosureAlsoPutsTheDesignAtClosureAndSaysWhoSkippedIt() {
-        val steps = listOf(step("example-discovery", "discovery", verdict = "READY", counted = true))
-
-        draw(record(stage = stage(steps = steps, closureSkipped = true)))
-
-        assertStrip("done", "done", "done", "done", "now", "ahead")
-        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Closure").assertTextEquals("Closure", "skipped by the Director")
     }
 
     // Re-specified for round 8 D5: a set-aside contract also puts the design at Proposed.
@@ -604,7 +591,6 @@ class DesignPageTest {
             time = BASE,
             decisions = listOf(
                 DesignDecisionRow(kind = "answer", ref = "Q2", text = "use the table", reason = "it is the recommendation", time = BASE),
-                DesignDecisionRow(kind = "closure_skip", ref = "", text = "only words changed", time = BASE),
             ),
         )
 
@@ -614,14 +600,12 @@ class DesignPageTest {
         composeRule.onNodeWithTag(DESIGN_DELEGATION_TAG_PREFIX + "1")
             .assert(SemanticsMatcher.expectValue(MakerKey, "you"))
             .assertTextEquals("Delegated by you · 22:13", "“Decide the rest for me”")
-        composeRule.onNodeWithTag(DESIGN_DELEGATED_DID_TAG).assertTextEquals("Under it the Director settled one question and skipped closure.")
-        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "decided").assertTextEquals("DECIDED FOR YOU", "2")
+        composeRule.onNodeWithTag(DESIGN_DELEGATED_DID_TAG).assertTextEquals("Under it the Director settled one question.")
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "decided").assertTextEquals("DECIDED FOR YOU", "1")
         composeRule.onNodeWithTag(DESIGN_DECISION_TAG_PREFIX + "1:0")
             .assert(SemanticsMatcher.expectValue(MakerKey, "director"))
             .assertTextEquals("Q2", "Which store?", "use the table it is the recommendation")
-        composeRule.onNodeWithTag(DESIGN_DECISION_TAG_PREFIX + "1:1").assertTextEquals("the steelman’s closure", "Skipped only words changed")
         composeRule.onNodeWithText("QUESTIONS IT SETTLED", substring = true).assertExists()
-        composeRule.onNodeWithText("PASSES IT SKIPPED", substring = true).assertExists()
     }
 
     @Test

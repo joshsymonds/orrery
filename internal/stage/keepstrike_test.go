@@ -435,7 +435,7 @@ func TestRecordsKeepStrikeRefusesMissingFields(t *testing.T) {
 	requireRefusal(t, "Keep with no addition", err, connect.CodeInvalidArgument, "addition")
 	_, err = strikeFrom(t, fx, &v1.StrikeRequest{
 		Contract: rowsContract, Addition: "A1", Words: "Strike the first",
-		Maker: &v1.StageMaker{Kind: store.StageMakerConversation, Reason: "The owner left it"},
+		Maker: &v1.StageMaker{Kind: store.StageMakerConversation, Delegation: "Decide the additions"},
 	})
-	requireRefusal(t, "Strike without a delegation", err, connect.CodeInvalidArgument, "delegation")
+	requireRefusal(t, "Strike without a reason", err, connect.CodeInvalidArgument, "reason")
 }

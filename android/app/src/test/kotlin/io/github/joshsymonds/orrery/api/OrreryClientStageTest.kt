@@ -246,7 +246,6 @@ class OrreryClientStageTest {
         .addLedger(answeredLedgerProto)
         .addLedger(openLedgerProto)
         .setFrozen(true)
-        .setClosureSkipped(false)
         .setDiscoveryCounted(true)
         .setClosureCounted(false)
         .build()
@@ -427,7 +426,6 @@ class OrreryClientStageTest {
                 ),
             ),
             frozen = true,
-            closureSkipped = false,
             discoveryCounted = true,
             closureCounted = false,
         ),

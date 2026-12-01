@@ -52,11 +52,8 @@ function unescapeJson(text: string): string {
   return text.replace(/\\(["\\n])/g, (_, escaped: string) => (escaped === "n" ? " " : escaped));
 }
 
-// passOf is a steelman call's pass in words: closure skipped, closure when it names what changed, else discovery.
+// passOf is a steelman call's pass in words: closure when it names what changed, else discovery.
 function passOf(fields: readonly Field[]): string {
-  if (fields.some((field) => field.key === "skipClosure" && field.value === "true")) {
-    return "closure skipped";
-  }
   return fields.some((field) => field.key === "delta") ? "closure" : "discovery";
 }
 
@@ -100,7 +97,7 @@ export function designToolLine(tool: string, input: string): { name: string; wor
   if (fields.length === 0) {
     return { name, words: input };
   }
-  const shown = fields.filter((field) => !leftOut.has(field.key) && field.key !== "skipClosure");
+  const shown = fields.filter((field) => !leftOut.has(field.key));
   const values = shown
     .filter((field) => field.key !== "design")
     .map(valueWords)

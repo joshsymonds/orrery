@@ -1541,7 +1541,8 @@ func epicSteering(
 // contractsOf returns the contracts st serves, stamped with the process clock. Their origin is fetched on the
 // controller's host, which hosts resolves hostName to. An accept first asks acceptCheck of the contract.
 func contractsOf(
-	st *store.Store, hosts hostexec.Hosts, hostName string, acceptCheck func(context.Context, string) error,
+	st *store.Store, hosts hostexec.Hosts, hostName string,
+	acceptCheck func(context.Context, string, []string) (store.AcceptedOpen, error),
 ) *enginehost.Contracts {
 	return &enginehost.Contracts{Store: st, Now: time.Now, Hosts: hosts, Host: hostName, AcceptCheck: acceptCheck}
 }
@@ -2103,7 +2104,7 @@ func (r *wardenWakeRelay) set(ctx context.Context, warden *enginehost.Warden) {
 func (h *sessionHost) wireStage(
 	st *store.Store, steps *enginehost.Steps, sessions stage.SessionStarter, getenv func(string) string,
 	hosts hostexec.Hosts, controller string, clients map[string]*node.Client,
-) func(context.Context, string) error {
+) func(context.Context, string, []string) (store.AcceptedOpen, error) {
 	service := stage.NewService(stage.Config{
 		Store: st, Steps: steps, Sessions: sessions, Now: time.Now, Getenv: getenv,
 		Hosts: hosts, Controller: controller, Roots: rootListers(clients),

@@ -20,7 +20,7 @@ import (
 //   - owner_conversation is the owner in the conversation, so the caller must resolve to a session and the maker must
 //     quote the owner's words.
 //   - conversation is the conversation deciding for the owner, so the caller must resolve to a session and the maker
-//     must give the reason and the delegation it rests on.
+//     must give the reason. The delegation it rests on is optional: a given one is kept, and none is kept as none.
 //
 // A caller of the wrong kind is refused as permission denied. A kind that is none of the three, or evidence it lacks,
 // is refused as an invalid argument that names the missing field. The returned maker holds only the evidence its kind
@@ -64,13 +64,11 @@ func quotedMaker(maker *v1.StageMaker, session string) (store.StageMaker, string
 	return store.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: maker.GetQuote()}, session, nil
 }
 
-// reasonedMaker returns the conversation maker that gives its reason and the delegation it rests on, made by session. A
-// blank reason or delegation is an invalid argument that names the field.
+// reasonedMaker returns the conversation maker that gives its reason, and the delegation it rests on when one is given,
+// made by session. A blank reason is an invalid argument that names the reason. A delegation that is not given is
+// stored as none.
 func reasonedMaker(maker *v1.StageMaker, session string) (store.StageMaker, string, error) {
 	if err := requireField("reason", maker.GetReason()); err != nil {
-		return store.StageMaker{}, "", err
-	}
-	if err := requireField("delegation", maker.GetDelegation()); err != nil {
 		return store.StageMaker{}, "", err
 	}
 	return store.StageMaker{

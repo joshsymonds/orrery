@@ -19,19 +19,20 @@ const (
 	closureOpening   = "Pass: closure\n\n"
 )
 
-// passes is what a design's steps and closure skip show of its steelman passes: whether a discovery or a closure step
-// is still running, whether a discovery or a closure pass counts, whether a closure step exists, and whether the
-// closure was recorded as skipped.
+// passes is what a design's steps show of its steelman passes: whether a discovery or a closure step is still running,
+// and whether a discovery pass counts.
 type passes struct {
-	running, discoveryCounted, closureCounted, closureStep, skipped bool
+	running, discoveryCounted bool
 }
 
-// Steelman starts a steelman pass on the design, or records its closure as skipped, and answers with the step it
-// started and whether the pass counted. The design's budget is one counted discovery pass and at most one counted
-// closure pass, and a closure may be recorded skipped in its place. No pass starts while a discovery or closure step
-// runs, and once the budget is spent the design is refused, with what is possible without a pass (budgetSpentRefusal). With no counted discovery, the pass is a discovery pass on
-// the design's packet. With a counted discovery and no closure, the pass is a closure pass on the packet, the frozen
-// ledger and the delta, which is required, unless skip_closure records the closure skipped with its reason.
+// runningRefusal is the message a steelman pass is refused with while another pass of the design runs. It names
+// design_stage, which shows the step that runs.
+const runningRefusal = "steelman: another pass of the design is still running; design_stage shows it"
+
+// Steelman starts a steelman pass on the design and answers with the step it started and whether the pass counted. A
+// pass is refused only while another discovery or closure step of the design runs. Otherwise it is a discovery pass
+// when the design has no counted discovery or the request sets fresh, and a closure pass on the design's packet, the
+// frozen ledger and the delta, which is required, in every other case. Passes have no budget: each call starts one.
 func (s *Service) Steelman(
 	ctx context.Context,
 	req *connect.Request[v1.SteelmanRequest],
@@ -46,27 +47,16 @@ func (s *Service) Steelman(
 		return nil, internalError(err)
 	}
 	if state.running {
-		return nil, refuse(connect.CodeFailedPrecondition, "steelman: a discovery or closure step is still running")
+		return nil, refuse(connect.CodeFailedPrecondition, runningRefusal)
 	}
-	switch {
-	case state.closureCounted || state.skipped:
-		return nil, refuse(connect.CodeFailedPrecondition, budgetSpentRefusal)
-	case req.Msg.GetSkipClosure():
-		return s.skipClosure(ctx, req, state)
-	case !state.discoveryCounted:
+	if !state.discoveryCounted || req.Msg.GetFresh() {
 		return s.startDiscovery(ctx, req, record)
 	}
 	return s.startClosure(ctx, req, record)
 }
 
-// budgetSpentRefusal is the message a steelman pass is refused with once the design's budget is spent. It says what is
-// possible without a further pass.
-const budgetSpentRefusal = "steelman: budget spent: the design had its discovery and its closure, or a skipped " +
-	"closure, and runs no further pass; design_stage shows the ledger, design_dispose settles an open item as " +
-	"revised_after_closure or accepted_as_risk, and the contracts are revised and accepted without another pass"
-
-// passesOf returns what the steps and the closure skip of the design show of its steelman passes. A kept return that
-// does not decode is an error.
+// passesOf returns what the steps of the design show of its steelman passes. A kept return that does not decode is an
+// error.
 func (s *Service) passesOf(ctx context.Context, design string) (passes, error) {
 	rows, err := s.cfg.Store.DesignSteps(ctx, design)
 	if err != nil {
@@ -90,22 +80,14 @@ func (s *Service) passesOf(ctx context.Context, design string) (passes, error) {
 		}
 		if row.Kind == store.StepDiscovery {
 			state.discoveryCounted = state.discoveryCounted || counted
-			continue
 		}
-		state.closureStep = true
-		state.closureCounted = state.closureCounted || counted
 	}
-	skipped, err := s.closureSkipped(ctx, design)
-	if err != nil {
-		return passes{}, err
-	}
-	state.skipped = skipped
 	return state, nil
 }
 
 // passOf returns the verdict of a steelman step from the return it kept, "" while it keeps none, and whether its pass
-// counts. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, as countedSteelman counts
-// it. A kept return that does not decode is an error.
+// counts. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, as countedSteelmanPasses
+// counts it. A kept return that does not decode is an error.
 func passOf(step store.StepRow) (string, bool, error) {
 	if step.Result == "" {
 		return "", false, nil
@@ -115,18 +97,6 @@ func passOf(step store.StepRow) (string, bool, error) {
 		return "", false, err
 	}
 	return ret.Verdict, step.End != "" && ret.Verdict != blockedVerdict, nil
-}
-
-// closureSkipped reports whether the design's closure was recorded as skipped.
-func (s *Service) closureSkipped(ctx context.Context, design string) (bool, error) {
-	_, err := s.cfg.Store.ClosureSkip(ctx, design)
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, store.ErrNoClosureSkip):
-		return false, nil
-	}
-	return false, fmt.Errorf("read closure skip of design %s: %w", design, err)
 }
 
 // startDiscovery starts the discovery pass on the design's packet, under the steelman role's agent, in the repository
@@ -169,7 +139,7 @@ func (s *Service) startClosure(
 	if err != nil {
 		return nil, err
 	}
-	ledger, _, err := s.ledgerOf(ctx, record.ID)
+	ledger, err := s.ledgerOf(ctx, record.ID)
 	if err != nil {
 		return nil, internalError(err)
 	}
@@ -223,40 +193,6 @@ func (s *Service) packetCheckouts(ctx context.Context, host string, read packet)
 		return "", "", "", first
 	}
 	return workspace, runsIn, repositoriesText(read.repositories, places), nil
-}
-
-// skipClosure records the design's closure as skipped, with its reason and the maker it came from. It needs a counted
-// discovery and no closure step. It answers with no step, since no pass starts.
-func (s *Service) skipClosure(
-	ctx context.Context, req *connect.Request[v1.SteelmanRequest], state passes,
-) (*connect.Response[v1.SteelmanResponse], error) {
-	design := req.Msg.GetDesign()
-	if !state.discoveryCounted {
-		return nil, refuse(connect.CodeFailedPrecondition,
-			"steelman: closure is skipped only after a counted discovery")
-	}
-	if state.closureStep {
-		return nil, refuse(connect.CodeFailedPrecondition, "steelman: closure is skipped only before a closure pass")
-	}
-	if err := requireField("reason", req.Msg.GetReason()); err != nil {
-		return nil, err
-	}
-	maker, session, err := s.checkMaker(ctx, req.Header(), req.Msg.GetMaker())
-	if err != nil {
-		return nil, err
-	}
-	if err = s.cfg.Store.RecordClosureSkip(ctx, store.ClosureSkip{
-		Design: design, Reason: req.Msg.GetReason(), Maker: maker, Session: session, At: s.cfg.Now(),
-	}); err != nil {
-		return nil, internalError(fmt.Errorf("record closure skip of design %s: %w", design, err))
-	}
-	err = s.logCall(ctx, design, loggedCall{
-		Maker: maker, Session: session, What: "closure skipped", Words: req.Msg.GetReason(),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.SteelmanResponse{}), nil
 }
 
 // answerPass starts the pass start describes, stores its step on the design as row, records the reads the pass makes

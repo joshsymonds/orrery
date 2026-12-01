@@ -38,13 +38,15 @@ type contractReviseArgs struct {
 
 // contractAcceptArgs is the arguments of contract_accept, described for its input schema. Maker, Quote, Reason and
 // Delegation name who accepts the contract, and are forwarded as the request's maker only when Maker is given.
+// Accepting names the open ids the owner accepts the contract with.
 type contractAcceptArgs struct {
-	ID         string `json:"id"                   jsonschema:"the id of the stored contract to accept"`
-	Words      string `json:"words,omitempty"      jsonschema:"the words the owner accepts the contract with"`
-	Maker      string `json:"maker,omitempty"      jsonschema:"owner_serve, owner_conversation or conversation"`
-	Quote      string `json:"quote,omitempty"      jsonschema:"the owner's words, for owner_conversation"`
-	Reason     string `json:"reason,omitempty"     jsonschema:"why the conversation decides, for conversation"`
-	Delegation string `json:"delegation,omitempty" jsonschema:"the owner's words it decides on, for conversation"`
+	ID         string   `json:"id"                   jsonschema:"the id of the stored contract to accept"`
+	Words      string   `json:"words,omitempty"      jsonschema:"the words the owner accepts the contract with"`
+	Accepting  []string `json:"accepting,omitempty"  jsonschema:"the ids the owner accepts open: ledger item ids, question ids as Q<n>, and discovery for a design with no counted discovery"`
+	Maker      string   `json:"maker,omitempty"      jsonschema:"owner_serve, owner_conversation or conversation"`
+	Quote      string   `json:"quote,omitempty"      jsonschema:"the owner's words, for owner_conversation"`
+	Reason     string   `json:"reason,omitempty"     jsonschema:"why the conversation decides, for conversation"`
+	Delegation string   `json:"delegation,omitempty" jsonschema:"the owner's words it decides on, for conversation"`
 }
 
 // contractSetAsideArgs is the arguments of contract_set_aside, described for its input schema.
@@ -253,7 +255,7 @@ func contractAcceptHandler(contracts enginev1connect.ContractsClient) ToolHandle
 		if err := decodeArguments(call.Arguments, &args); err != nil {
 			return ToolResult{}, err
 		}
-		req := &v1.AcceptContractRequest{Id: args.ID, Words: args.Words}
+		req := &v1.AcceptContractRequest{Id: args.ID, Words: args.Words, Accepting: args.Accepting}
 		if args.Maker != "" {
 			req.Maker = &v1.StageMaker{
 				Kind: args.Maker, Quote: args.Quote, Reason: args.Reason, Delegation: args.Delegation,

@@ -107,6 +107,37 @@ func (s *Store) AnswerDesignQuestion(ctx context.Context, answer DesignQuestion)
 	return stored, nil
 }
 
+// closeQuestionByAccept closes question seq of design by the accept change makes: its answer is the accept's words, it
+// is closed_by accept, and its maker, answerer and answered time are the accept's. A design with no question seq is
+// ErrNoQuestion, and a question already answered is ErrQuestionAnswered. Either refusal stores nothing. It runs with
+// queries, so the accept that calls it stores the question with its other writes or none of them.
+func closeQuestionByAccept(
+	ctx context.Context, queries *sqlcgen.Queries, design string, seq int64, change ContractChange,
+) error {
+	row, err := queries.GetDesignQuestion(ctx, sqlcgen.GetDesignQuestionParams{Design: design, Seq: seq})
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("question %d of design %s: %w", seq, design, ErrNoQuestion)
+	}
+	if err != nil {
+		return fmt.Errorf("read question %d of design %s: %w", seq, design, err)
+	}
+	if row.Answered != 0 {
+		return fmt.Errorf("question %d of design %s: %w", seq, design, ErrQuestionAnswered)
+	}
+	changed, err := queries.CloseDesignQuestionByAccept(ctx, sqlcgen.CloseDesignQuestionByAcceptParams{
+		Answer: change.Words, Maker: change.Maker.Kind, Quote: change.Maker.Quote,
+		MakerReason: change.Maker.Reason, Delegation: change.Maker.Delegation, Answerer: change.Session,
+		Answered: change.At, Design: design, Seq: seq,
+	})
+	if err != nil {
+		return fmt.Errorf("close question %d of design %s by accept: %w", seq, design, err)
+	}
+	if changed != 1 {
+		return fmt.Errorf("close question %d of design %s by accept: %d rows changed", seq, design, changed)
+	}
+	return nil
+}
+
 // DesignQuestion returns the question numbered seq within design as the store holds it. It returns an error that
 // matches ErrNoQuestion when the design has no question seq.
 func (s *Store) DesignQuestion(ctx context.Context, design string, seq int64) (DesignQuestion, error) {
@@ -156,7 +187,7 @@ func designQuestionOf(row sqlcgen.DesignQuestion) (DesignQuestion, error) {
 	question := DesignQuestion{
 		Design: row.Design, Seq: row.Seq, Contract: row.Contract, Text: row.Text, Options: options,
 		Choices: choices, Recommendation: row.Recommendation, Reason: row.Reason, Asker: row.Asker,
-		Asked: time.Unix(row.Asked, 0), Concerns: concerns, Finding: row.Finding,
+		Asked: time.Unix(row.Asked, 0), Concerns: concerns, Finding: row.Finding, ClosedBy: row.ClosedBy,
 	}
 	if row.Answered == 0 {
 		return question, nil

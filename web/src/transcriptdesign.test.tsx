@@ -153,10 +153,6 @@ test("Transcript: a design's and a contract's tool calls read compactly, by thei
     name: "design_steelman",
     words: "closure · D1 to D4 adopted",
   });
-  assert.deepEqual(line("design_steelman", `{"design":"${design}","skipClosure":true,"reason":"nothing left open","maker":"conversation"}`), {
-    name: "design_steelman",
-    words: "closure skipped · nothing left open",
-  });
   assert.deepEqual(line("design_research", `{"design":"${design}","repository":"/home/owner/tidepool","question":"How is a table published?"}`), {
     name: "design_research",
     words: "How is a table published?",

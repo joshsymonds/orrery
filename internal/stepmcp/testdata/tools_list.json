@@ -704,6 +704,13 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "accepting": {
+          "description": "the ids the owner accepts open: ledger item ids, question ids as Q<n>, and discovery for a design with no counted discovery",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "delegation": {
           "description": "the owner's words it decides on, for conversation",
           "type": "string"
@@ -1351,40 +1358,20 @@
   },
   {
     "name": "design_steelman",
-    "description": "Run one steelman pass on design. With no counted discovery it is the discovery pass; with one it is the closure pass on delta against the frozen ledger, or with skipClosure and reason the closure is recorded skipped. Returns the step; its verdict is in design_stage once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count.",
+    "description": "Run one steelman pass on design. With no counted discovery, or with fresh, it is a discovery pass whose findings join the ledger open; otherwise it is the closure pass on delta against the frozen ledger, and delta is required. Passes have no budget: each call runs one, and a design may run as many as its work needs. Returns the step; its verdict is in design_stage once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another pass of the design is still running.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "delegation": {
-          "description": "the owner's words it decides on, for conversation",
-          "type": "string"
-        },
         "delta": {
-          "description": "what the revision changed since discovery, for the closure pass",
+          "description": "what the revision changed since the last pass, for the closure pass",
           "type": "string"
         },
         "design": {
           "description": "the design or contract the pass checks",
           "type": "string"
         },
-        "maker": {
-          "description": "owner_serve, owner_conversation or conversation, for skipClosure",
-          "type": "string"
-        },
-        "makerReason": {
-          "description": "why the conversation decides, for conversation",
-          "type": "string"
-        },
-        "quote": {
-          "description": "the owner's words, for owner_conversation",
-          "type": "string"
-        },
-        "reason": {
-          "description": "why the closure is skipped, for skipClosure",
-          "type": "string"
-        },
-        "skipClosure": {
-          "description": "true to record the closure as skipped rather than run it",
+        "fresh": {
+          "description": "true to run a new discovery pass whose findings join the ledger open",
           "type": "boolean"
         }
       },

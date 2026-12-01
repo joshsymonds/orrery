@@ -116,7 +116,7 @@ func TestRecordsProvenanceClosureReadsNewestVersion(t *testing.T) {
 	}
 }
 
-func TestRecordsProvenanceSkippedClosureStoresNoRead(t *testing.T) {
+func TestRecordsProvenanceFreshDiscoveryReadsNewestVersion(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
@@ -125,20 +125,19 @@ func TestRecordsProvenanceSkippedClosureStoresNoRead(t *testing.T) {
 		t.Fatalf("Steelman discovery: %v", err)
 	}
 	returnSteelmanStep(t, fx, discovery.GetStep().GetStep(), ledgerDiscoveryReturn(t))
+	reviseSteelmanContract(t, fx)
 
-	reply, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{
-		SkipClosure: true, Reason: "a rename", Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe},
-	})
+	fresh, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Fresh: true})
 	if err != nil {
-		t.Fatalf("Steelman skip: %v", err)
+		t.Fatalf("Steelman fresh discovery: %v", err)
 	}
-	if reply.GetStep() != nil || len(fx.starter.starts) != 1 {
-		t.Fatalf("skip reply = %v with %d starts, want no step and only the discovery's start", reply,
-			len(fx.starter.starts))
+	// The fresh discovery reads the newest version, 2; the first discovery keeps the version 1 it read.
+	want := []store.StepRead{
+		{Step: discovery.GetStep().GetStep(), Contract: steelmanIDA, Version: 1},
+		{Step: fresh.GetStep().GetStep(), Contract: steelmanIDA, Version: 2},
 	}
-	want := []store.StepRead{{Step: discovery.GetStep().GetStep(), Contract: steelmanIDA, Version: 1}}
 	if got := provenanceReads(t, fx, steelmanIDA); !reflect.DeepEqual(got, want) {
-		t.Fatalf("reads of %s after the skip = %+v, want only the discovery's, %+v", steelmanIDA, got, want)
+		t.Fatalf("reads of %s = %+v, want %+v", steelmanIDA, got, want)
 	}
 }
 

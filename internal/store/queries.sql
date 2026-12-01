@@ -2271,7 +2271,8 @@ INSERT INTO contract_versions (contract, version, repository, title, care, body,
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertContractState :exec
-INSERT INTO contract_states (contract, seq, state, version, session, words, at, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, accepted_open)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListContractListings :many
 SELECT contracts.id, contracts.created,
@@ -2704,6 +2705,12 @@ UPDATE design_questions SET answer = sqlc.arg(answer), accepted = sqlc.arg(accep
     answerer = sqlc.arg(answerer), answered = sqlc.arg(answered), place = sqlc.arg(place)
 WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
 
+-- name: CloseDesignQuestionByAccept :execrows
+UPDATE design_questions SET answer = sqlc.arg(answer), closed_by = 'accept', maker = sqlc.arg(maker),
+    quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason), delegation = sqlc.arg(delegation),
+    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered)
+WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
+
 -- name: GetDesignQuestion :one
 SELECT * FROM design_questions WHERE design = ? AND seq = ?;
 
@@ -2720,13 +2727,6 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_dispositions WHERE
 
 -- name: ListDesignDispositions :many
 SELECT * FROM design_dispositions WHERE design = ? ORDER BY seq;
-
--- name: InsertDesignClosureSkip :exec
-INSERT INTO design_closure_skips (design, reason, maker, quote, maker_reason, delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: GetDesignClosureSkip :one
-SELECT * FROM design_closure_skips WHERE design = ?;
 
 -- name: InsertDesignApproach :exec
 INSERT INTO design_approaches (design, seq, name, shape, cost, wins, loses, reconsider, research, recommended, reason,

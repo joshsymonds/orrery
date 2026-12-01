@@ -297,13 +297,6 @@ internal fun waitingFindingsOf(stage: DesignStageRow): List<DesignLedgerItemRow>
 internal fun lineOfWhat(log: List<DesignLogRow>, what: String, id: String = ""): DesignLogRow? =
     log.lastOrNull { it.what == what && (id.isEmpty() || id in it.ids) }
 
-/** The log line that recorded the closure skip: its time, its maker and its reason. */
-internal fun skipLineOf(log: List<DesignLogRow>): DesignLogRow? = lineOfWhat(log, "closure skipped")
-
-/** Who skipped closure, from its log line: you, or the Director. */
-internal fun whoSkipped(log: List<DesignLogRow>): String =
-    if (skipLineOf(log)?.let { whoOf(it.maker) } == WHO_YOU) "you" else "the Director"
-
 // ---------- the contracts of a design ----------
 
 /** How a contract of a design stands, before and after acceptance, by its epic once it has one. */
@@ -495,14 +488,14 @@ internal const val REACHED_DONE = "done"
 
 /**
  * The stage a design is at, by the first rule that holds: done when every contract is accepted; Proposed when any is
- * proposed or set aside; Closure when closure was skipped or a closure step exists; Steelman when a discovery step exists;
+ * proposed or set aside; Closure when a closure step exists; Steelman when a discovery step exists;
  * Design when an approach or a contract exists; Questions when a question exists, unless a scout still runs, when Research
  * stays current with its questions out (round 8, design-questions); else Research.
  */
 internal fun reachedOf(stage: DesignStageRow, approaches: List<DesignApproachRow>, contracts: List<DesignContractRow>): String = when {
     allAccepted(contracts) -> REACHED_DONE
     contracts.any { it.state == "proposed" || it.state == "set_aside" } -> "Proposed"
-    stage.closureSkipped || stage.steps.any { it.kind == "closure" } -> "Closure"
+    stage.steps.any { it.kind == "closure" } -> "Closure"
     stage.steps.any { it.kind == "discovery" } -> "Steelman"
     approaches.isNotEmpty() || contracts.isNotEmpty() -> "Design"
     stage.questions.isNotEmpty() && researchStepsOf(stage).none { stepEndOf(it) == ResearchEnd.RUNNING } -> "Questions"
@@ -615,8 +608,7 @@ private fun steelmanStageWords(stage: DesignStageRow, current: Boolean, now: Lon
     }
 }
 
-private fun closureStageWords(stage: DesignStageRow, log: List<DesignLogRow>, now: Long): String {
-    if (stage.closureSkipped) return "skipped by ${whoSkipped(log)}"
+private fun closureStageWords(stage: DesignStageRow, now: Long): String {
     return when (val stand = passStandOf(stage, Pass.CLOSURE)) {
         PassStand.None -> ""
         is PassStand.Running -> if (stand.again == PassStand.Again.NONE) "running · ${clockOf(stand.step, now)}" else againWords(stand.again)
@@ -666,7 +658,7 @@ internal fun stageWordsOf(facts: DesignFacts, reached: String): Map<String, Stri
         if (at >= index("Questions") || stage.questions.isNotEmpty()) say("Questions", questionsWords(stage, facts.record.log))
         if (at >= index("Design")) say("Design", designStageWords(facts.record, at == index("Design")))
         if (at >= index("Steelman")) say("Steelman", steelmanStageWords(stage, at == index("Steelman"), facts.now))
-        if (at >= index("Closure")) say("Closure", closureStageWords(stage, facts.record.log, facts.now))
+        if (at >= index("Closure")) say("Closure", closureStageWords(stage, facts.now))
         if (at >= index("Proposed")) say("Proposed", proposedStageWords(facts))
     }
 }
@@ -703,7 +695,6 @@ internal fun steelmanNoteOf(stage: DesignStageRow): SteelmanNote {
         discovery is PassStand.Running -> "discovery running"
         discovery is PassStand.Blocked -> "discovery came back blocked"
         discovery is PassStand.Failed -> "the discovery step failed"
-        stage.closureSkipped -> "closure skipped"
         closure is PassStand.Running -> "closure running"
         closure is PassStand.Blocked -> "closure came back blocked"
         closure is PassStand.Failed -> "the closure step failed"
@@ -875,12 +866,7 @@ private fun steelmanSentence(stage: DesignStageRow): String {
     return listOf(returned, directorPart, rest).filter { it.isNotEmpty() }.joinToString(" ")
 }
 
-private fun closureSentence(stage: DesignStageRow, log: List<DesignLogRow>): String {
-    if (stage.closureSkipped) {
-        val reason = skipLineOf(log)?.words.orEmpty()
-        val who = if (whoSkipped(log) == "you") "You" else "The Director"
-        return if (reason.isEmpty()) "$who skipped closure." else "$who skipped closure: $reason"
-    }
+private fun closureSentence(stage: DesignStageRow): String {
     return when (val stand = passStandOf(stage, Pass.CLOSURE)) {
         PassStand.None -> ""
         is PassStand.Running -> "The steelman’s closure is checking the revisions against the ledger."
@@ -966,7 +952,7 @@ internal fun nowSentenceOf(facts: DesignFacts, reached: String, endedAt: Long?):
             }
         }
         "Steelman" -> steelmanSentence(facts.stage)
-        "Closure" -> closureSentence(facts.stage, record.log)
+        "Closure" -> closureSentence(facts.stage)
         "Proposed" -> proposedSentence(facts)
         else -> doneSentence(facts)
     }
@@ -1108,8 +1094,8 @@ internal fun logShownOf(lines: Int, done: Boolean): Int = if (done) minOf(lines,
 internal data class DecidedKind(val name: String, val kinds: List<String>)
 
 /**
- * The tables of Decided for you, in round 8's order, then the two kinds round 8's scenarios did not draw, which D22's last
- * bullet adds: an approach it chose and closure it skipped. No decision made for him is left out.
+ * The tables of Decided for you, in round 8's order, then the kind round 8's scenarios did not draw, which D22's last
+ * bullet adds: an approach it chose. No decision made for him is left out.
  */
 internal val DECIDED_KINDS = listOf(
     DecidedKind("Questions it settled", listOf("answer")),
@@ -1117,7 +1103,6 @@ internal val DECIDED_KINDS = listOf(
     DecidedKind("Added rows it kept or struck", listOf("keep", "strike")),
     DecidedKind("Contracts it accepted or set aside", listOf("accept", "set_aside")),
     DecidedKind("Approaches it chose", listOf("choice")),
-    DecidedKind("Passes it skipped", listOf("closure_skip")),
 )
 
 /** What the Director did under the owner's delegations, or that nothing is decided under them yet. */
@@ -1132,7 +1117,6 @@ internal fun delegatedDidOf(record: DesignRecordRow): String {
         if (count("keep", "strike") == 0) "" else "kept or struck ${counted(count("keep", "strike"), "added row", "added rows")}",
         if (count("accept") == 0) "" else "accepted ${counted(count("accept"), "contract", "contracts")}",
         if (count("choice") == 0) "" else "chose the approach",
-        if (count("closure_skip") == 0) "" else "skipped closure",
     ).filter { it.isNotEmpty() }
     return "Under it the Director ${listWords(parts)}."
 }

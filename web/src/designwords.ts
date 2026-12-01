@@ -392,16 +392,6 @@ export function lineOfWhat(log: readonly DesignLogLine[], what: string, id = "")
   return [...log].reverse().find((line) => line.what === what && (id === "" || line.ids.includes(id)));
 }
 
-// skipLineOf is the log line that recorded the closure skip: its time, its maker and its reason.
-export function skipLineOf(log: readonly DesignLogLine[]): DesignLogLine | undefined {
-  return lineOfWhat(log, "closure skipped");
-}
-
-// whoSkipped names who skipped closure from its log line: the Director, or you.
-function whoSkipped(log: readonly DesignLogLine[]): string {
-  return whoOf(skipLineOf(log)?.maker?.kind ?? "conversation") === "you" ? "you" : "the Director";
-}
-
 // ---------- the contracts of a design ----------
 
 // StandKey is how a contract of a design stands: before acceptance proposed, proposed with nothing left (ready), being
@@ -698,7 +688,7 @@ export type StageName = (typeof stageNames)[number];
 export type Reached = StageName | "done";
 
 // reachedOf is the stage a design is at, by the first of these rules that holds: done when every contract is accepted;
-// Proposed when any contract is proposed or set aside; Closure when closure was skipped or a closure step exists; Steelman
+// Proposed when any contract is proposed or set aside; Closure when a closure step exists; Steelman
 // when a discovery step exists; Design when an approach or a contract exists; Questions when a question exists, unless a
 // scout still runs, when Research stays current with its questions out (round 8, design-questions); else Research.
 export function reachedOf(stage: DesignStage, approaches: readonly DesignApproach[], contracts: readonly DesignContract[]): Reached {
@@ -708,7 +698,7 @@ export function reachedOf(stage: DesignStage, approaches: readonly DesignApproac
   if (contracts.some((contract) => contract.state === "proposed" || contract.state === "set_aside")) {
     return "Proposed";
   }
-  if (stage.closureSkipped || stage.steps.some((step) => step.kind === "closure")) {
+  if (stage.steps.some((step) => step.kind === "closure")) {
     return "Closure";
   }
   if (stage.steps.some((step) => step.kind === "discovery")) {
@@ -874,12 +864,9 @@ function steelmanWords(stage: DesignStage, current: boolean, now: number): strin
   return `${findings} · all decided`;
 }
 
-// closureWords are the Closure stage's words: skipped and by whom, running with its clock, blocked or failed with the pass
-// still left, and once it returned its verdict: ready, the findings still open by id, or the concerns it raised.
-function closureWords(stage: DesignStage, log: readonly DesignLogLine[], now: number): string {
-  if (stage.closureSkipped) {
-    return `skipped by ${whoSkipped(log)}`;
-  }
+// closureWords are the Closure stage's words: running with its clock, blocked or failed with the pass still left, and once
+// it returned its verdict: ready, the findings still open by id, or the concerns it raised.
+function closureWords(stage: DesignStage, now: number): string {
   const stand = passStandOf(stage, "closure");
   switch (stand.kind) {
     case "none":
@@ -942,7 +929,7 @@ export function stageWordsOf(facts: DesignFacts, reached: Reached): Partial<Reco
   if (at >= index("Questions") || stage.questions.length > 0) say("Questions", questionsWords(stage, record.log));
   if (at >= index("Design")) say("Design", designWords(record, design.contracts, at === index("Design")));
   if (at >= index("Steelman")) say("Steelman", steelmanWords(stage, at === index("Steelman"), now));
-  if (at >= index("Closure")) say("Closure", closureWords(stage, record.log, now));
+  if (at >= index("Closure")) say("Closure", closureWords(stage, now));
   if (at >= index("Proposed")) say("Proposed", proposedWords(facts));
   return words;
 }
@@ -986,8 +973,6 @@ export function steelmanNoteOf(stage: DesignStage): { note: string; attention: b
     rest = "discovery came back blocked";
   } else if (discovery.kind === "failed") {
     rest = "the discovery step failed";
-  } else if (stage.closureSkipped) {
-    rest = "closure skipped";
   } else if (closure.kind === "running") {
     rest = "closure running";
   } else if (closure.kind === "blocked") {
@@ -1212,13 +1197,8 @@ function steelmanSentence(stage: DesignStage): string {
   return [returned, directorPart, rest].filter((part) => part !== "").join(" ");
 }
 
-// closureSentence says how closure stands: skipped with its reason, checking, blocked or failed, or what it came back with.
-function closureSentence(stage: DesignStage, log: readonly DesignLogLine[]): string {
-  if (stage.closureSkipped) {
-    const reason = skipLineOf(log)?.words ?? "";
-    const who = whoSkipped(log) === "you" ? "You" : "The Director";
-    return reason === "" ? `${who} skipped closure.` : `${who} skipped closure: ${reason}`;
-  }
+// closureSentence says how closure stands: checking, blocked or failed, or what it came back with.
+function closureSentence(stage: DesignStage): string {
   const stand = passStandOf(stage, "closure");
   switch (stand.kind) {
     case "none":
@@ -1317,7 +1297,7 @@ export function nowSentenceOf(facts: DesignFacts, reached: Reached, endedAt: num
       sentence = steelmanSentence(stage);
       break;
     case "Closure":
-      sentence = closureSentence(stage, record.log);
+      sentence = closureSentence(stage);
       break;
     case "Proposed":
       sentence = proposedSentence(facts);
@@ -1522,15 +1502,14 @@ export interface DecidedKind {
   kinds: readonly string[];
 }
 
-// decidedKinds are the tables of "Decided for you", in round 8's order, then the two kinds of decision round 8's scenarios
-// did not draw: an approach it chose, and closure it skipped. No decision made for him is left out.
+// decidedKinds are the tables of "Decided for you", in round 8's order, then the kind of decision round 8's scenarios did
+// not draw: an approach it chose. No decision made for him is left out.
 export const decidedKinds: readonly DecidedKind[] = [
   { name: "Questions it settled", kinds: ["answer"] },
   { name: "Findings it decided", kinds: ["disposition"] },
   { name: "Added rows it kept or struck", kinds: ["keep", "strike"] },
   { name: "Contracts it accepted or set aside", kinds: ["accept", "set_aside"] },
   { name: "Approaches it chose", kinds: ["choice"] },
-  { name: "Passes it skipped", kinds: ["closure_skip"] },
 ];
 
 // delegatedDidOf says what the Director did under the owner's delegations: how many questions it settled, findings it
@@ -1549,7 +1528,6 @@ export function delegatedDidOf(record: DesignsGetResponse): string {
       : `kept or struck ${countWord(count("keep", "strike"))} added ${count("keep", "strike") === 1 ? "row" : "rows"}`,
     count("accept") === 0 ? "" : `accepted ${countWord(count("accept"))} ${count("accept") === 1 ? "contract" : "contracts"}`,
     count("choice") === 0 ? "" : "chose the approach",
-    count("closure_skip") === 0 ? "" : "skipped closure",
   ].filter((part) => part !== "");
   return `Under it the Director ${listWords(parts)}.`;
 }

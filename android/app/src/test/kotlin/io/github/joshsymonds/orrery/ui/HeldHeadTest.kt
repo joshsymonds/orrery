@@ -292,8 +292,6 @@ class HeldHeadTest {
             ledger = listOf(DesignLedgerItemRow(id = "F1", disposition = "open")),
         )
         assertEquals(listOf(HeldPill("steelman: needs your decision", WordTone.ATTENTION)), designPills(bare, record(bare, needs), NOW, false))
-        val skipped = DesignStageRow(closureSkipped = true)
-        assertEquals(listOf(HeldPill("closure: skipped", WordTone.QUIET)), designPills(bare, record(bare, skipped), NOW, false))
         val ready = DesignStageRow(steps = listOf(step("closure", "done", NOW - 600, verdict = "READY", counted = true)))
         assertEquals(listOf(HeldPill("steelman: ready", WordTone.OK)), designPills(bare, record(bare, ready), NOW, false))
     }

@@ -630,7 +630,7 @@ CREATE TABLE contract_states (
     version INTEGER NOT NULL,
     session TEXT NOT NULL,         -- '' for the owner; no reference to sessions
     words TEXT NOT NULL,
-    at INTEGER NOT NULL, base TEXT NOT NULL DEFAULT '', maker TEXT NOT NULL DEFAULT '' CHECK (maker IN ('', 'owner_serve', 'owner_conversation', 'conversation')), quote TEXT NOT NULL DEFAULT '', maker_reason TEXT NOT NULL DEFAULT '', delegation TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL, base TEXT NOT NULL DEFAULT '', maker TEXT NOT NULL DEFAULT '' CHECK (maker IN ('', 'owner_serve', 'owner_conversation', 'conversation')), quote TEXT NOT NULL DEFAULT '', maker_reason TEXT NOT NULL DEFAULT '', delegation TEXT NOT NULL DEFAULT '', accepted_open TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (contract, seq)
 );
 CREATE TABLE epic_amendments (
@@ -886,7 +886,7 @@ CREATE TABLE design_questions (
     maker_reason TEXT NOT NULL DEFAULT '',
     delegation TEXT NOT NULL DEFAULT '',
     answerer TEXT NOT NULL DEFAULT '',
-    answered INTEGER NOT NULL DEFAULT 0, choices TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL DEFAULT '', concerns TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')), finding TEXT NOT NULL DEFAULT '',
+    answered INTEGER NOT NULL DEFAULT 0, choices TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL DEFAULT '', concerns TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')), finding TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '' CHECK (closed_by IN ('', 'accept')),
     PRIMARY KEY (design, seq)
 );
 CREATE TABLE design_dispositions (
@@ -904,16 +904,6 @@ CREATE TABLE design_dispositions (
     session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
     at INTEGER NOT NULL, revised TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (design, seq)
-);
-CREATE TABLE design_closure_skips (
-    design TEXT PRIMARY KEY,
-    reason TEXT NOT NULL,
-    maker TEXT NOT NULL CHECK (maker IN ('owner_serve', 'owner_conversation', 'conversation')),
-    quote TEXT NOT NULL,
-    maker_reason TEXT NOT NULL,
-    delegation TEXT NOT NULL,
-    session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
-    at INTEGER NOT NULL
 );
 CREATE TABLE design_approaches (
     design TEXT NOT NULL,
@@ -1469,6 +1459,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (162,17
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (163,175,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (164,176,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (165,177,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (166,178,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (167,179,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
