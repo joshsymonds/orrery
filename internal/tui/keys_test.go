@@ -583,7 +583,7 @@ func (a *actionTree) paneCommand(p actionPane) string {
 	// its directory, so a directory whose name holds a format cannot be its start directory. The
 	// pane appends to the changes file after the cd, so a wait on its directory sees the cd.
 	changes := filepath.Join(a.src.dir, "changes")
-	return "cd " + shellQuote(dir) + " && printf . >> " + shellQuote(changes) + " && exec sleep 300"
+	return "cd " + shellQuote(dir) + " && printf . >> " + shellQuote(changes) + " && exec sleep infinity"
 }
 
 // setOptions sets the @orrery options of pane id from p and records p's label.
@@ -613,7 +613,8 @@ func shellQuote(value string) string {
 }
 
 // attach starts a client of cols by rows on session through script, with its stdin held open
-// until cleanup, and returns its tty once tmux lists it.
+// until cleanup, and returns its tty once tmux lists it. A client that exits before tmux lists it
+// fails the test: no hook would fire for it, so the wait would never end.
 func (a *actionTree) attach(session string, cols, rows int) string {
 	a.t.Helper()
 	socket, err := a.client.Run(a.t.Context(), "display-message", "-p", "#{socket_path}")
@@ -633,13 +634,26 @@ func (a *actionTree) attach(session string, cols, rows int) string {
 	if err := cmd.Start(); err != nil {
 		a.t.Fatalf("start client on %s: %v", session, err)
 	}
+	// exited closes once the client has exited, with its Wait error in waitErr, and the exit wakes the wait below.
+	exited := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(exited)
+		signal(a.src.changed)
+	}()
 	a.t.Cleanup(func() {
 		_ = stdin.Close()
-		_ = cmd.Wait()
+		<-exited
 	})
 
 	var tty string
 	waitFor(a.t, a.src, "client on "+session, func() error {
+		select {
+		case <-exited:
+			a.t.Fatalf("client on %s exited before tmux listed it: %v", session, waitErr)
+		default:
+		}
 		clients, err := a.clients()
 		if err != nil {
 			return err
@@ -820,13 +834,46 @@ func (a *actionTree) shellPopupErr(dir string) error {
 	return nil
 }
 
-// treeRun is one Run of the tree, driven through its Input.
+// treeRun is one Run of the tree, driven through its Input. ended closes once Run has returned, with what it returned in
+// outcome, and Run's return signals src, so a wait sees it.
 type treeRun struct {
-	t     *testing.T
-	src   *waitSource
-	out   *syncBuffer
-	input *io.PipeWriter
-	done  chan runOutcome
+	t       *testing.T
+	src     *waitSource
+	out     *syncBuffer
+	input   *io.PipeWriter
+	ended   chan struct{}
+	outcome runOutcome
+}
+
+// returned reports whether Run has returned.
+func (r *treeRun) returned() bool {
+	select {
+	case <-r.ended:
+		return true
+	default:
+		return false
+	}
+}
+
+// failIfReturned fails the test when Run has returned, naming what the test was waiting for: a wait on the tree's
+// output can then never end.
+func (r *treeRun) failIfReturned(what string) {
+	r.t.Helper()
+	if r.returned() {
+		r.t.Fatalf("tree returned (action %q, err %v) while waiting for %s",
+			r.outcome.result.Action, r.outcome.err, what)
+	}
+}
+
+// lastErrorLine returns the last error status line the tree rendered, or the empty string when it rendered none.
+func (r *treeRun) lastErrorLine() string {
+	out := r.out.String()
+	i := strings.LastIndex(out, "error: ")
+	if i < 0 {
+		return ""
+	}
+	line, _, _ := strings.Cut(out[i:], "\n")
+	return strings.TrimRight(line, "\r")
 }
 
 // start runs the tree for the client on tty and returns once every pane label is rendered.
@@ -840,7 +887,7 @@ func (a *actionTree) start(tty string) *treeRun {
 		src:   a.src,
 		out:   &syncBuffer{wrote: a.src.changed},
 		input: pw,
-		done:  make(chan runOutcome, 1),
+		ended: make(chan struct{}),
 	}
 	a.t.Cleanup(func() { _ = pw.Close() })
 	go func() {
@@ -853,9 +900,12 @@ func (a *actionTree) start(tty string) *treeRun {
 			Input:       pr,
 			Output:      run.out,
 		})
-		run.done <- runOutcome{result: res, err: err}
+		run.outcome = runOutcome{result: res, err: err}
+		close(run.ended)
+		signal(a.src.changed)
 	}()
 	waitFor(a.t, a.src, "pane labels rendered", func() error {
+		run.failIfReturned("its pane labels")
 		for _, label := range a.labels {
 			if !strings.Contains(run.out.String(), label) {
 				return fmt.Errorf("label %s not rendered", label)
@@ -901,6 +951,7 @@ func (r *treeRun) sendRendered(key string) {
 	mark := r.out.Len()
 	r.send(key)
 	waitFor(r.t, r.src, "tree renders after "+strconv.Quote(key), func() error {
+		r.failIfReturned("output after " + strconv.Quote(key))
 		if r.out.Len() <= mark {
 			return errors.New("no output since the key")
 		}
@@ -912,6 +963,7 @@ func (r *treeRun) sendRendered(key string) {
 func (r *treeRun) waitForOutput(text string) {
 	r.t.Helper()
 	waitFor(r.t, r.src, "tree renders "+strconv.Quote(text), func() error {
+		r.failIfReturned(strconv.Quote(text))
 		if !strings.Contains(r.out.String(), text) {
 			return fmt.Errorf("%q not rendered", text)
 		}
@@ -922,21 +974,28 @@ func (r *treeRun) waitForOutput(text string) {
 // assertOpen fails if Run has returned.
 func (r *treeRun) assertOpen() {
 	r.t.Helper()
-	select {
-	case got := <-r.done:
-		r.t.Fatalf("tree closed (action %q, err %v), want it open", got.result.Action, got.err)
-	default:
+	if r.returned() {
+		r.t.Fatalf("tree closed (action %q, err %v), want it open", r.outcome.result.Action, r.outcome.err)
 	}
 }
 
-// closed waits for Run to return and returns its result.
+// closed waits for Run to return and returns its result. While the tree stays open, the wait's reason names the last
+// error line it rendered, so an action that failed and left the tree open names its error.
 func (r *treeRun) closed() Result {
 	r.t.Helper()
-	got := <-r.done
-	if got.err != nil {
-		r.t.Fatalf("Run: %v", got.err)
+	waitFor(r.t, r.src, "tree closed", func() error {
+		if r.returned() {
+			return nil
+		}
+		if line := r.lastErrorLine(); line != "" {
+			return fmt.Errorf("tree still open; it last rendered %q", line)
+		}
+		return errors.New("tree still open")
+	})
+	if r.outcome.err != nil {
+		r.t.Fatalf("Run: %v", r.outcome.err)
 	}
-	return got.result
+	return r.outcome.result
 }
 
 // waitSource is what a test's waits read. changed is a buffered-1 channel that gets a non-blocking send for each
@@ -1075,7 +1134,7 @@ func TestClaudeAddsWindowInCursorSessionAndDirectory(t *testing.T) {
 	bin := t.TempDir()
 	// The marker is in the wait directory, so the wait sees the fake claude write it.
 	marker := filepath.Join(src.dir, "ran")
-	script := "#!/bin/sh\npwd > '" + marker + "'\nexec sleep 300\n"
+	script := "#!/bin/sh\npwd > '" + marker + "'\nexec sleep infinity\n"
 	exectest.WriteFile(t, filepath.Join(bin, "claude"), []byte(script), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
@@ -1124,7 +1183,7 @@ func TestClaudeWindowStartsInDirectoryWithFormatsAndSemicolon(t *testing.T) {
 			// The fake claude appends to the wait directory's changes file once it runs, which is after the
 			// window's directory is set, so the wait reads the directory of a running claude.
 			changes := filepath.Join(src.dir, "changes")
-			script := "#!/bin/sh\nprintf . >> '" + changes + "'\nexec sleep 300\n"
+			script := "#!/bin/sh\nprintf . >> '" + changes + "'\nexec sleep infinity\n"
 			exectest.WriteFile(t, filepath.Join(bin, "claude"), []byte(script), 0o755)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
@@ -1505,7 +1564,7 @@ func (a *actionTree) setSessionDir(session, dir string) {
 func (a *actionTree) addShellSession(dir string) {
 	a.t.Helper()
 	if _, err := a.client.Run(a.t.Context(), "new-session", "-d", "-s", shell.Name(dir),
-		"-c", shell.TmuxDirArg(dir), "exec sleep 300"); err != nil {
+		"-c", shell.TmuxDirArg(dir), "exec sleep infinity"); err != nil {
 		a.t.Fatalf("new-session for %s: %v", dir, err)
 	}
 	a.setSessionDir(shell.Name(dir), dir)
