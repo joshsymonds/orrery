@@ -119,6 +119,8 @@ if [ -e "$FAKE_ROOT/drop-run" ] && [[ $cmd == *orrery-gate-stream* ]]; then
     exit 255
 fi
 unset $(git rev-parse --local-env-vars)
+# Only what gate-remote.sh passes on reaches the box, so an ORRERY_GATE_BASE the test itself exports does not.
+unset ORRERY_GATE_BASE
 # ssh closes every descriptor above stderr when it starts, so the box never inherits one of the caller's.
 for fd in /proc/$$/fd/*; do
     fd="${fd##*/}"
@@ -463,6 +465,36 @@ expect_status 6 "a cached run returns the command's status"
 expect_line "$root/out" '^cached-ran$' "a cached run's output comes back"
 expect_line "$root/box-cache.calls" "^run $root/fleet\$" "a box with a cache root runs the command under box-cache.sh run"
 rm "$work/scripts/box-cache.sh"
+
+# ORRERY_GATE_BASE: when it is set here, the command on the box sees the same value; when it is unset here, the command
+# sees none. expect_base <value>: the command's stdout is that value, as one line and nothing else.
+expect_base() {
+    printf '%s\n' "$1" >"$root/base.want"
+    cmp -s "$root/base.want" "$root/out"
+}
+base_print="$(cat <<'EOF'
+printf '%s\n' "${ORRERY_GATE_BASE-unset}"
+EOF
+)"
+export ORRERY_GATE_BASE="$head"
+gate "$root/out" "$root/err" bash -c "$base_print"
+unset ORRERY_GATE_BASE
+expect_status 0 "a run with a commit-like ORRERY_GATE_BASE"
+expect "a commit-like ORRERY_GATE_BASE reaches the command on the box unchanged" expect_base "$head"
+gate "$root/out" "$root/err" bash -c "$base_print"
+expect_status 0 "a run with an unset ORRERY_GATE_BASE"
+expect "an unset ORRERY_GATE_BASE reaches the command on the box as none" expect_base unset
+# A value of spaces, quotes, a $(...) substitution and a glob reaches the box as one exact word: the substitution's
+# marker file is never made, here or on the box.
+subst="$root/subst-ran"
+base_value="two  words \"q\" 'r' \$(touch $subst) *"
+export ORRERY_GATE_BASE="$base_value"
+gate "$root/out" "$root/err" bash -c "$base_print"
+unset ORRERY_GATE_BASE
+expect_status 0 "a run with an ORRERY_GATE_BASE of spaces, quotes, a substitution and a glob"
+expect "an ORRERY_GATE_BASE with spaces, quotes, a substitution and a glob arrives on the box as one exact word" \
+    expect_base "$base_value"
+expect "an ORRERY_GATE_BASE substitution never runs" test ! -e "$subst"
 
 # gone <pid>: true once the process has ended; the scope's stop signals it, so wait for its exit with waitpid, which
 # watches the process itself, bounded only by the guard.
