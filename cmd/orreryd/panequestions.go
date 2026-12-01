@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -23,7 +24,7 @@ type paneQuestions struct {
 }
 
 // paneAgent is what hostPaneQuestions asks of another host's agent: its ListPanes, which lists the host's panes with
-// their questions, and the decline of one pane's question. *node.Client satisfies it.
+// their questions, and the decline of one pane's question. *fleethost.Host satisfies it.
 type paneAgent interface {
 	ListPanes(ctx context.Context) ([]*v1.Pane, error)
 	DeclinePane(ctx context.Context, pane, questionHash string) error
@@ -55,16 +56,16 @@ func newPaneQuestions(server tmuxctl.Server) *paneQuestions {
 }
 
 // controllerPaneQuestions returns the PaneQuestions the manager reads and declines panes through: the controller's own
-// panes, named opts.orrery, on the server questionServer names, and each host of clients through its agent. Each pane
-// seen is reported to router.
+// panes, named opts.orrery, on the server questionServer names, and each remote host of hosts through its Host. Each
+// pane seen is reported to router.
 func controllerPaneQuestions(
 	opts options,
 	router enginehost.Router,
-	clients map[string]*node.Client,
+	hosts map[string]*fleethost.Host,
 ) *hostPaneQuestions {
-	agents := make(map[string]paneAgent, len(clients))
-	for name, client := range clients {
-		agents[name] = client
+	agents := make(map[string]paneAgent, len(hosts))
+	for name, host := range hosts {
+		agents[name] = host
 	}
 	return &hostPaneQuestions{
 		controller: opts.orrery,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,9 +26,16 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleetagent"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/holdertest"
@@ -46,7 +55,7 @@ import (
 const (
 	remoteGrantHostName = "a"
 	remoteGrantAgent    = "b"
-	remoteGrantNode     = "synthetic-controller"
+	remoteGrantAgentIP  = "127.0.0.3"
 	remoteGrantLogin    = "synthetic-owner"
 	remoteGrantSecret   = "fleet-secret-for-remote-grants-test"
 	remoteGrantPool     = "p"
@@ -75,22 +84,257 @@ func remoteGrantTime() time.Time {
 	return time.Unix(1_800_000_000, 0)
 }
 
-// remoteGrantWhoIs names each peer of the agent of b: the controller's node for every address but the agent's own, which
-// names b. Every peer is signed in as remoteGrantLogin, the login the agent admits.
-type remoteGrantWhoIs struct {
-	own string
-}
+// inboxWhoIs is the WhoIs of the controller's relay and of each agent in these tests. It names a peer by the IP of its
+// address, which is the node that hosts.toml gives an agent at that IP, and signs every node in as relayOwnerLogin, the
+// login the relay admits. A caller dials from its own loopback address (see dialFrom), so its IP names it.
+type inboxWhoIs struct{}
 
 // WhoIs implements node.WhoIs.
-func (w remoteGrantWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
-	name := remoteGrantNode
-	if addr == w.own {
-		name = remoteGrantAgent
+func (inboxWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("split %s: %w", addr, err)
 	}
 	return &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{ComputedName: name},
-		UserProfile: &tailcfg.UserProfile{LoginName: remoteGrantLogin},
+		Node:        &tailcfg.Node{ComputedName: host},
+		UserProfile: &tailcfg.UserProfile{LoginName: relayOwnerLogin},
 	}, nil
+}
+
+// dialFrom returns a dial that connects from the loopback address local, so the relay's WhoIs names the caller by it.
+func dialFrom(local string) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(local)}}
+		return dialer.DialContext(ctx, network, addr)
+	}
+}
+
+// dialRelayLink dials the holder link of the Work id on the relay at addr, from the loopback address local, as an agent's
+// link does. It returns the raw connection once the relay answers 101 Switching Protocols, and the error otherwise.
+func dialRelayLink(ctx context.Context, local, addr, id string) (net.Conn, error) {
+	conn, err := dialFrom(local)(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("dial the relay for link %s: %w", id, err)
+	}
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodGet, "http://"+addr+protocol.LinkPath+url.PathEscape(id), nil,
+	)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("link %s request: %w", id, err), conn.Close())
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", protocol.LinkUpgrade)
+	req.Header.Set(protocol.HeaderSecret, relaySecret)
+	// The connection closes if ctx ends while the relay is answering, so the upgrade cannot wait on it forever.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	reader := bufio.NewReader(conn)
+	err = req.Write(conn)
+	var resp *http.Response
+	if err == nil {
+		resp, err = http.ReadResponse(reader, req)
+	}
+	if !stop() {
+		return nil, fmt.Errorf("link %s: %w", id, ctx.Err())
+	}
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("link %s: %w", id, err), conn.Close())
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		return nil, errors.Join(
+			fmt.Errorf("link %s answered %s, not 101 Switching Protocols", id, resp.Status),
+			resp.Body.Close(), conn.Close(),
+		)
+	}
+	if reader.Buffered() > 0 {
+		return nil, errors.Join(fmt.Errorf("link %s carried bytes before the host answered", id), conn.Close())
+	}
+	return conn, nil
+}
+
+// inboxClock is the clock of each agent's Take and Report in these tests. A timer an agent sets is held until the test
+// fires it, so no wait of an agent runs on the real clock. armed receives a value at each timer set.
+type inboxClock struct {
+	mu      sync.Mutex
+	pending []chan time.Time
+	armed   chan struct{}
+}
+
+// newInboxClock returns an inboxClock with no timers set.
+func newInboxClock() *inboxClock {
+	return &inboxClock{armed: make(chan struct{}, 1)}
+}
+
+// After sets a timer, and returns the channel it fires on at the next fire.
+func (c *inboxClock) After(time.Duration) <-chan time.Time {
+	ch := make(chan time.Time, 1)
+	c.mu.Lock()
+	c.pending = append(c.pending, ch)
+	c.mu.Unlock()
+	select {
+	case c.armed <- struct{}{}:
+	default:
+	}
+	return ch
+}
+
+// fire fires each timer set since the last fire. Each channel has room for its one value, so the fire never blocks.
+func (c *inboxClock) fire() {
+	c.mu.Lock()
+	pending := c.pending
+	c.pending = nil
+	c.mu.Unlock()
+	for _, ch := range pending {
+		ch <- time.Time{}
+	}
+}
+
+// newInboxKeeper returns the controller's Keeper over st for the hosts named in hosts. It reads now as its clock, and its
+// timers never fire, so a call waits only for its host's answer, and a host reads reachable while now is within
+// fleetctl.OfflineAfter of the host's last report.
+func newInboxKeeper(st *store.Store, names []string, now func() time.Time) *fleetctl.Keeper {
+	return fleetctl.New(fleetctl.Config{
+		Store:       st,
+		Hosts:       names,
+		Now:         now,
+		Transitions: func(string, node.PaneEvent) {},
+		After:       func(time.Duration) <-chan time.Time { return make(chan time.Time) },
+		Logger:      slog.New(slog.DiscardHandler),
+	})
+}
+
+// emptyPanes is the Panes service of an agent with no panes: its List answers none, which is all a heartbeat reads of it.
+type emptyPanes struct {
+	orreryv1connect.UnimplementedPanesHandler
+}
+
+// List answers that the host has no panes.
+func (emptyPanes) List(
+	context.Context, *connect.Request[orreryv1.PanesListRequest],
+) (*connect.Response[orreryv1.PanesListResponse], error) {
+	return connect.NewResponse(&orreryv1.PanesListResponse{}), nil
+}
+
+// inboxPanes is the HostPanes of an agent in these tests: no panes, no load, and a watch that runs until its context ends.
+type inboxPanes struct{}
+
+// Handler serves the agent's Panes service, which lists no panes.
+func (inboxPanes) Handler() http.Handler {
+	_, handler := orreryv1connect.NewPanesHandler(emptyPanes{})
+	return handler
+}
+
+// Watch runs until ctx ends, since the agent has no pane to report.
+func (inboxPanes) Watch(ctx context.Context, _ func(node.PaneEvent) error) error {
+	<-ctx.Done()
+	return nil
+}
+
+// Load reports no load.
+func (inboxPanes) Load(context.Context) (node.Load, error) {
+	return node.Load{}, nil
+}
+
+// DeclinePane refuses: the agent has no pane whose question it could decline.
+func (inboxPanes) DeclinePane(context.Context, string, string) error {
+	return errors.New("the test agent has no panes")
+}
+
+// startInboxAgent starts the agent named name in these tests. Its node.Agent answers the Works that the relay queues for it,
+// with holders and the other settings acfg gives. Its Take carries out those Works and its Report sends the host's reports,
+// both through relay, the controller's relay address, from the loopback address local. The agent holds no listener. Its
+// timers are on clock, which the test fires. It returns the stop that ends Take and Report and waits for both to return: the
+// caller runs it, once, when the agent is to leave.
+func startInboxAgent(t *testing.T, name, local, relay string, acfg node.AgentConfig, clock *inboxClock) func() error {
+	t.Helper()
+	acfg.Controller = inboxController
+	acfg.WhoIs = inboxWhoIs{}
+	acfg.Secret = relaySecret
+	agent, err := node.NewAgent(acfg)
+	if err != nil {
+		t.Fatalf("new agent %s: %v", name, err)
+	}
+	client := &http.Client{Transport: secretTransport{base: &http.Transport{DialContext: dialFrom(local)}}}
+	t.Cleanup(client.CloseIdleConnections)
+	cfg := fleetagent.Config{
+		Host:     name,
+		Fleet:    fleetv1connect.NewFleetClient(client, "http://"+relay),
+		Panes:    inboxPanes{},
+		Folders:  func() ([]string, []string) { return node.FoldersUnder(acfg.Roots), acfg.Roots },
+		StateDir: acfg.StateDir,
+		Clock:    clock,
+		Logger:   slog.New(slog.DiscardHandler),
+		HostWork: agent,
+		LinkDial: func(ctx context.Context, id string) (net.Conn, error) {
+			return dialRelayLink(ctx, local, relay, id)
+		},
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	done := make(chan error, 2)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	go func() { done <- fleetagent.Report(ctx, cfg) }()
+	return sync.OnceValue(func() error {
+		cancel()
+		return errors.Join(<-done, <-done)
+	})
+}
+
+// secretTransport is the transport of an agent's calls in these tests. It sends the fleet secret with each request, so a
+// streaming call such as Take carries it as a unary call does, which an interceptor of the unary calls alone would miss.
+type secretTransport struct {
+	base http.RoundTripper
+}
+
+// RoundTrip sends req with the fleet secret set, on a copy of req.
+func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set(protocol.HeaderSecret, relaySecret)
+	return t.base.RoundTrip(req)
+}
+
+// inboxController is the controller's node name, which each agent of these tests names as its controller.
+const inboxController = "synthetic-controller"
+
+// awaitTake waits until host's Take is open at keeper, so a call of the host is answered rather than refused as unreachable.
+// Each probe that is refused fires the agent's timers and waits for the agent to set its next one, so the agent's Report
+// and Take run on as the test drives them.
+func awaitTake(t *testing.T, keeper *fleetctl.Keeper, clock *inboxClock, host string) {
+	t.Helper()
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
+	for {
+		_, err := keeper.CallHost(t.Context(), host, probe)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, holderhost.ErrUnreachable) {
+			t.Fatalf("probe host %s: %v", host, err)
+		}
+		clock.fire()
+		select {
+		case <-clock.armed:
+		case <-t.Context().Done():
+			t.Fatalf("host %s never took its work", host)
+		}
+	}
+}
+
+// awaitReach waits until keeper reads host reachable, or unreachable when want is false. Each read that is not yet the
+// one wanted fires the agent's timers, so the agent reports as the test drives it, and then waits for the change that the
+// read names or for the agent's next timer.
+func awaitReach(t *testing.T, keeper *fleetctl.Keeper, clock *inboxClock, host string, want bool) {
+	t.Helper()
+	for {
+		reach, changed := keeper.Reach(host)
+		if reach == want {
+			return
+		}
+		clock.fire()
+		select {
+		case <-changed:
+		case <-clock.armed:
+		case <-t.Context().Done():
+			t.Fatalf("host %s never read reachable=%t", host, want)
+		}
+	}
 }
 
 // remoteGrantRelayWhoIs names every peer of the relay b, signed in as remoteGrantLogin, so the relay admits each connection of the
@@ -196,19 +440,19 @@ func (t *fakeTimer) stop() bool {
 	return true
 }
 
-// remoteGrantRig is the controller's view of host b: an agent of b served in this process over a real listener, the node
-// client that dials it, and the directories b's agent and its gates live under.
+// remoteGrantRig is the controller's view of host b: the fleethost.Host of b, which works through the Keeper of a relay of the
+// controller that b's agent takes its work from, and the directories b's agent and its gates live under. The agent runs in
+// this process, with no listener of its own.
 type remoteGrantRig struct {
 	sh     string
 	root   string
 	stateB string
-	host   hostexec.Host
-	client *node.Client
+	host   *fleethost.Host
 	clock  *fakeClock
 }
 
-// newRemoteGrantRig serves the agent of b until the test's cleanup, and returns the rig. The agent admits the rig's root,
-// where b's state and files live, and the controller's node client sends the fleet secret.
+// newRemoteGrantRig starts b's agent until the test's cleanup, and returns the rig. The agent admits the rig's root, where
+// b's state and files live, and takes its work and sends its reports through the rig's relay.
 func newRemoteGrantRig(t *testing.T) remoteGrantRig {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
@@ -232,52 +476,62 @@ func newRemoteGrantRig(t *testing.T) remoteGrantRig {
 	if err := os.Mkdir(stateB, 0o700); err != nil {
 		t.Fatalf("make state directory of b: %v", err)
 	}
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen for the agent of b: %v", err)
-	}
+	keeper := newInboxKeeper(remoteGrantStore(t), []string{remoteGrantAgent}, remoteGrantNow)
+	relay := startInboxRelay(t, keeper)
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root}
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: remoteGrantNode,
-		WhoIs:      remoteGrantWhoIs{own: ln.Addr().String()},
+	agentClock := newInboxClock()
+	stop := startInboxAgent(t, remoteGrantAgent, remoteGrantAgentIP, relay, node.AgentConfig{
 		Holders: holderhost.NewLocal(holderhost.LocalConfig{
 			Shell: sh, Claude: sh, Environ: environ, StateDir: stateB,
 		}),
 		StateDir: stateB,
 		Roots:    []string{root},
-		Secret:   remoteGrantSecret,
+	}, agentClock)
+	t.Cleanup(func() {
+		if err := stop(); err != nil {
+			t.Errorf("agent %s: %v", remoteGrantAgent, err)
+		}
 	})
-	if err != nil {
-		t.Fatalf("new agent of b: %v", err)
-	}
-	serveRemoteGrantAgent(t, agent, ln)
+	awaitTake(t, keeper, agentClock, remoteGrantAgent)
 	clock := newFakeClock()
-	client := node.NewClient(node.ClientConfig{
-		Name:    remoteGrantAgent,
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   clock,
-		Secret:  remoteGrantSecret,
-		Logger:  slog.New(slog.DiscardHandler),
-	})
 	return remoteGrantRig{
-		sh: sh, root: root, stateB: stateB, host: node.NewRemoteHost(client), client: client, clock: clock,
+		sh: sh, root: root, stateB: stateB,
+		host: fleethost.New(fleethost.Config{
+			Name: remoteGrantAgent, Keeper: keeper, Clock: clock, Logger: slog.New(slog.DiscardHandler),
+		}),
+		clock: clock,
 	}
 }
 
-// serveRemoteGrantAgent serves agent on ln until the test's cleanup, and waits for Serve to return then. The context is
-// detached from the test's, which ends before the cleanups run, so the agent serves until the broker that uses it closes.
-func serveRemoteGrantAgent(t *testing.T, agent *node.Agent, ln net.Listener) {
+// startInboxRelay serves the Fleet service of keeper on a relay of the controller until the test's cleanup. The relay admits
+// b's agent, whose calls come from remoteGrantAgentIP, and returns its address.
+func startInboxRelay(t *testing.T, keeper *fleetctl.Keeper) string {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	addr := relayFreeAddr(t)
+	relay, err := hostrelay.Listen(ctx, hostrelay.Config{
+		Address: addr,
+		Hosts:   []hosts.Host{{Name: remoteGrantAgent, Address: remoteGrantAgentIP + ":0"}},
+		WhoIs:   inboxWhoIs{},
+		Handler: enginehost.NewRelayHandler(enginehost.ServeConfig{
+			Fleet: &enginehost.Fleet{Keeper: keeper, Work: keeper},
+		}),
+		Secret: relaySecret,
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		cancel()
+		t.Fatalf("listen for the relay: %v", err)
+	}
 	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
+	go func() { served <- relay.Serve(ctx) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-served; err != nil {
-			t.Errorf("serve agent of b: %v", err)
+			t.Errorf("serve relay: %v", err)
 		}
 	})
+	return addr
 }
 
 // remoteGrantBootSkew is how many clock ticks later than the controller's the start times of b's processes read, as they
@@ -331,7 +585,7 @@ func remoteGrantBroker(t *testing.T, rig remoteGrantRig, st *store.Store, follow
 	t.Helper()
 	var named map[string]grants.HostProcesses
 	if follow {
-		named = map[string]grants.HostProcesses{remoteGrantAgent: otherMachine{rig.client}}
+		named = map[string]grants.HostProcesses{remoteGrantAgent: otherMachine{rig.host}}
 	}
 	b := grants.NewBroker(grants.Config{
 		Host:        remoteGrantHostName,
@@ -691,7 +945,7 @@ func newGateStepFixture(t *testing.T, script string) gateStepFixture {
 		}
 		return ""
 	}
-	project, defs, err := pools.Load(t.Context(), rig.host, linked, getenv)
+	project, defs, err := pools.Load(t.Context(), rig.host.Exec(), linked, getenv)
 	if err != nil {
 		t.Fatalf("load pools of b: %v", err)
 	}
@@ -723,7 +977,7 @@ func newGateStepFixture(t *testing.T, script string) gateStepFixture {
 		Host:         remoteGrantHostName,
 		Hosts: hostexec.Map{
 			remoteGrantHostName: hostexec.NewLocal(),
-			remoteGrantAgent:    launchSignal{Host: rig.host, launched: launched},
+			remoteGrantAgent:    launchSignal{Host: rig.host.Exec(), launched: launched},
 		},
 	})
 	t.Cleanup(steps.Close)
@@ -881,7 +1135,7 @@ func TestRemoteGrants(t *testing.T) {
 			}
 			return ""
 		}
-		project, defs, err := pools.Load(t.Context(), rig.host, workspace, getenv)
+		project, defs, err := pools.Load(t.Context(), rig.host.Exec(), workspace, getenv)
 		if err != nil {
 			t.Fatalf("load pools of b: %v", err)
 		}
@@ -917,7 +1171,7 @@ func TestRemoteGrants(t *testing.T) {
 			grant := fireUntil(t, f.rig.clock, f.signal.granted, f.stepEnded)
 			row := remoteGrantRowOf(t, f.store, grant.ID)
 			t.Cleanup(func() {
-				if err := f.rig.host.Clear(context.WithoutCancel(t.Context()), row.Holder); err != nil {
+				if err := f.rig.host.Clear(context.WithoutCancel(t.Context()), filepath.Base(row.Holder)); err != nil {
 					t.Errorf("clear gate on b: %v", err)
 				}
 			})
@@ -937,7 +1191,7 @@ func TestRemoteGrants(t *testing.T) {
 				t.Fatal("gate grant freed by a poll that found its holder live")
 			}
 
-			if err := f.rig.host.Stop(t.Context(), row.Holder); err != nil {
+			if err := f.rig.host.Stop(t.Context(), filepath.Base(row.Holder)); err != nil {
 				t.Fatalf("stop gate on b: %v", err)
 			}
 			probe := startAcquire(t, second, f.probe())
