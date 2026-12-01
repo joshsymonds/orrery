@@ -23,9 +23,9 @@ func epicHostClient(
 	t *testing.T, st *store.Store, fleet *fleettest.Fleet, placement HostPlacer,
 ) enginev1connect.EpicsClient {
 	t.Helper()
-	roots := make(map[string]hostrepo.RootLister, len(fleet.Clients))
-	for name, client := range fleet.Clients {
-		roots[name] = client
+	roots := make(map[string]hostrepo.RootLister, len(fleet.Holders))
+	for name, holder := range fleet.Holders {
+		roots[name] = holder
 	}
 	srv := httptest.NewServer(NewHandler(ServeConfig{
 		Epics: st, Steering: fixedSteering{}, Hosts: fleet.Hosts, Host: fleet.Controller,
@@ -36,11 +36,11 @@ func epicHostClient(
 }
 
 // epicHostPlacement returns the Placement of fleet's controller over the agents named names, which it places by their
-// clients. A def that is empty names no default host.
+// reach in the fleet's Keeper. A def that is empty names no default host.
 func epicHostPlacement(fleet *fleettest.Fleet, def string, names ...string) *Placement {
 	reachers := make(map[string]Reacher, len(names))
 	for _, name := range names {
-		reachers[name] = fleet.Clients[name]
+		reachers[name] = fleetReacher{fleet.Keeper, name}
 	}
 	return NewPlacement(PlacementConfig{Controller: fleet.Controller, Default: def, Hosts: reachers})
 }

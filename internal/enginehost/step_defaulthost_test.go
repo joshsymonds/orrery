@@ -38,7 +38,7 @@ func newDefaultHostRig(t *testing.T, defaultHost string) defaultHostRig {
 	placement := NewPlacement(PlacementConfig{
 		Controller: fleet.Controller,
 		Default:    defaultHost,
-		Hosts:      map[string]Reacher{"a": fleet.Clients["a"], "b": fleet.Clients["b"]},
+		Hosts:      map[string]Reacher{"a": fleetReacher{fleet.Keeper, "a"}, "b": fleetReacher{fleet.Keeper, "b"}},
 	})
 	steps := NewSteps(StepsConfig{
 		Sessions: &stepStartSessions{writer: writer}, Store: st, Writer: writer, Worktrees: t.TempDir(),

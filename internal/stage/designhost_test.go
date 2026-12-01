@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -51,6 +52,17 @@ func (f *hostStarter) Start(ctx context.Context, start enginehost.StepStart) (st
 	return id, nil
 }
 
+// fleetReacher is the Reacher of the host named host in a fleet: its reach as the fleet's Keeper reads it.
+type fleetReacher struct {
+	keeper *fleetctl.Keeper
+	host   string
+}
+
+// Reach reports whether the host is reachable now, and returns the channel that closes at its next change.
+func (r fleetReacher) Reach() (bool, <-chan struct{}) {
+	return r.keeper.Reach(r.host)
+}
+
 // designHostFixture is a Stage service over a store, with the fleet's hosts, roots and controller, and a controller
 // repository that is a clone of the fleet's origin.
 type designHostFixture struct {
@@ -70,7 +82,7 @@ func newDesignHostFixture(t *testing.T, agents ...string) designHostFixture {
 	repo := cloneControllerRepo(t, fleet.Origin)
 	roots := make(map[string]hostrepo.RootLister, len(agents))
 	for _, name := range agents {
-		roots[name] = fleet.Clients[name]
+		roots[name] = fleet.Holders[name]
 	}
 	starter := &hostStarter{store: s}
 	service := NewService(Config{
@@ -125,7 +137,7 @@ func (fx designHostFixture) createDefaultDesign(t *testing.T) {
 	}
 	placement := enginehost.NewPlacement(enginehost.PlacementConfig{
 		Controller: fx.fleet.Controller, Default: "b",
-		Hosts: map[string]enginehost.Reacher{"b": fx.fleet.Clients["b"]},
+		Hosts: map[string]enginehost.Reacher{"b": fleetReacher{fx.fleet.Keeper, "b"}},
 	})
 	server := httptest.NewServer(enginehost.NewHandler(enginehost.ServeConfig{
 		Designs: &enginehost.Designs{Store: fx.store, Now: stageResearchNow, Placement: placement},

@@ -7,10 +7,22 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// fleetReacher is the Reacher of the host named host in a fleet: its reach as the fleet's Keeper reads it.
+type fleetReacher struct {
+	keeper *fleetctl.Keeper
+	host   string
+}
+
+// Reach reports whether the host is reachable now, and returns the channel that closes at its next change.
+func (r fleetReacher) Reach() (bool, <-chan struct{}) {
+	return r.keeper.Reach(r.host)
+}
 
 // Synthetic names only. designHostController is the controller's host name, designHostAgent the listed host whose agent
 // the fleet runs, and designHostUnlisted a name no host the controller runs work on answers to.
@@ -26,7 +38,7 @@ func designHostPlacement(fleet *fleettest.Fleet, defaultHost string) *Placement 
 	return NewPlacement(PlacementConfig{
 		Controller: designHostController,
 		Default:    defaultHost,
-		Hosts:      map[string]Reacher{designHostAgent: fleet.Clients[designHostAgent]},
+		Hosts:      map[string]Reacher{designHostAgent: fleetReacher{fleet.Keeper, designHostAgent}},
 	})
 }
 

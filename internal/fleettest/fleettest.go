@@ -1,12 +1,17 @@
-// Package fleettest starts a fleet of node agents over real loopback listeners, with a controller and a bare origin git
-// repository, for the tests of several packages that run work across machines. It is imported only by tests.
+// Package fleettest starts a fleet of host agents, a controller and a bare origin git repository, for the tests of
+// several packages that run work across machines. No agent opens a listener: each agent runs the fleetagent Take and
+// Report loops and reaches the controller's Keeper through a relay that admits it as its own host. It is imported only
+// by tests.
 package fleettest
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,68 +20,110 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
+	"github.com/joshsymonds/orrery/internal/fleetagent"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 const (
 	// controllerName is the controller's node name, which every agent admits.
 	controllerName = "controller"
-	// fleetSecret is the fleet secret that every agent and client of the fleet shares.
+	// fleetSecret is the fleet secret that every agent and relay of the fleet shares.
 	fleetSecret = "fleet-secret"
 	// fleetLogin is the login that every node of the fleet is signed in as.
 	fleetLogin = "owner@fleet.test"
-	// clientBound is the Bound of each client. The clients run on the fleet's clock, so it sets no wall-clock wait.
-	clientBound = 3 * time.Second
-	// maxClockRounds bounds how many times WaitReach fires a stopped agent's clock. A stopped agent's client reads
-	// unreachable within a round or two, so a client that has not changed after this many rounds has failed.
-	maxClockRounds = 100
+	// fleetBuild is the build that every agent runs. It is the target of the update that marks an agent ready, which an
+	// agent answers without an install since the target is its own build.
+	fleetBuild = "fleettest-build"
 )
+
+// fleetEpoch is the time the fleet's clocks start at. The clocks only move when a test moves them, so no wait of a test
+// runs on the wall clock.
+var fleetEpoch = time.Unix(1700000000, 0)
 
 // Fleet is a controller and the agents that a test runs its work over.
 type Fleet struct {
 	// Controller is the controller's node name, "controller".
 	Controller string
-	// Hosts resolves "controller" to this machine's hostexec.Local, and each agent's name to a node.RemoteHost of the
-	// agent's client.
+	// Hosts resolves "controller" to this machine's hostexec.Local, and each agent's name to the Exec of its fleethost
+	// Host.
 	Hosts hostexec.Map
-	// Clients holds the client of each agent, by the agent's name.
-	Clients map[string]*node.Client
+	// Holders maps each agent's name to its fleethost Host, which holds the agent's roots and heartbeat.
+	Holders map[string]*fleethost.Host
+	// Keeper is the controller's record of its hosts, which every agent reports to and takes its work from.
+	Keeper *fleetctl.Keeper
 	// Roots holds the root of each agent, by the agent's name. An agent's git and file ops act under its own root.
 	Roots map[string]string
 	// Origin is a bare git repository whose main holds one commit at the start. PushCommit adds commits to it.
 	Origin string
+	// clock is the clock of the Keeper and of the fleethost Holders. Only WaitReach moves it.
+	clock *fakeClock
+	// handler serves the Fleet service and the link route that each relay admits calls to.
+	handler http.Handler
+	// acks records each heartbeat and Result that the Keeper stores, so a test can wait for one.
+	acks *acks
 	// agents holds each started agent, by the agent's name.
 	agents map[string]*agentRig
 }
 
-// agentRig is one started agent: its listener, the cancel and the end of its Serve, its client and the clock of that
-// client, and whether it has been stopped.
+// agentRig is one started agent: the relay that admits it, the cancel and the end of its Take and Report loops, the
+// clock of its loops, and whether it has been stopped.
 type agentRig struct {
-	listener net.Listener
-	cancel   context.CancelFunc
-	served   chan error
-	client   *node.Client
-	clock    *fleetClock
-	stopped  atomic.Bool
-	stop     sync.Once
+	relay       *hostrelay.Relay
+	relayCancel context.CancelFunc
+	relayServed chan error
+	cancel      context.CancelFunc
+	takeDone    chan error
+	reportDone  chan error
+	clock       *fakeClock
+	stopped     atomic.Bool
+	stop        sync.Once
 }
 
-// Start starts one node.Agent per name in agents, each on its own 127.0.0.1:0 listener. It returns the Fleet of them,
-// with a bare Origin that holds one commit on main. Each agent is stopped when tb ends.
+// Start starts one agent per name in agents, each with its own relay on 127.0.0.1:0, and returns the Fleet of them,
+// with a bare Origin that holds one commit on main. Each agent is stopped when tb ends. Start returns once each agent
+// has sent its first heartbeat and its Take is open, so each agent is reachable and can take work.
 func Start(tb testing.TB, agents ...string) *Fleet {
 	tb.Helper()
 	base := tb.TempDir()
+	clock := newFakeClock(fleetEpoch)
+	st, err := store.Open(tb.Context(), filepath.Join(base, "orrery.db"), storetest.NoSync())
+	if err != nil {
+		tb.Fatalf("open the controller's store: %v", err)
+	}
+	tb.Cleanup(func() {
+		if closeErr := st.Close(); closeErr != nil {
+			tb.Errorf("close the controller's store: %v", closeErr)
+		}
+	})
+	acks := newAcks()
+	keeper := fleetctl.New(fleetctl.Config{Store: st, Hosts: agents, Now: clock.Now, After: clock.After})
 	fleet := &Fleet{
 		Controller: controllerName,
 		Hosts:      hostexec.Map{controllerName: hostexec.NewLocal()},
-		Clients:    make(map[string]*node.Client, len(agents)),
+		Holders:    make(map[string]*fleethost.Host, len(agents)),
+		Keeper:     keeper,
 		Roots:      make(map[string]string, len(agents)),
 		Origin:     filepath.Join(base, "origin.git"),
+		clock:      clock,
+		handler:    newHandler(keeper, acks),
+		acks:       acks,
 		agents:     make(map[string]*agentRig, len(agents)),
 	}
 	runGit(tb, base, "init", "-q", "--bare", "--initial-branch=main", "origin.git")
@@ -84,22 +131,74 @@ func Start(tb testing.TB, agents ...string) *Fleet {
 	for _, name := range agents {
 		fleet.startAgent(tb, name)
 	}
+	for _, name := range agents {
+		fleet.beat(tb, name)
+		fleet.markReady(tb, name)
+	}
 	return fleet
 }
 
-// startAgent starts the agent named name over its own listener, and registers its client, root and host in f.
+// newHandler returns the handler that each relay admits calls to: the Fleet service over keeper, and the link route of
+// keeper.
+func newHandler(keeper *fleetctl.Keeper, acks *acks) http.Handler {
+	mux := http.NewServeMux()
+	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{keeper: keeper, acks: acks})
+	mux.Handle(fleetPath, fleetHandler)
+	mux.Handle(protocol.LinkPath, keeper.LinkHandler())
+	return mux
+}
+
+// fleetService is the Fleet service of the test controller. Take and Report answer from the Keeper, as the controller's
+// Fleet service does, and each Report the Keeper stores is recorded in acks. ReportSeen and WatchDesk are not served.
+type fleetService struct {
+	fleetv1connect.UnimplementedFleetHandler
+	keeper *fleetctl.Keeper
+	acks   *acks
+}
+
+// Take streams the work the Keeper queues for the caller's host until the caller goes.
+func (s *fleetService) Take(
+	ctx context.Context, req *connect.Request[fleetv1.TakeRequest], stream *connect.ServerStream[fleetv1.TakeResponse],
+) error {
+	return s.keeper.Take(ctx, req.Header().Get(protocol.HeaderHost), stream.Send)
+}
+
+// Report stores one report of the caller's host with the Keeper, and records it once stored.
+func (s *fleetService) Report(
+	ctx context.Context, req *connect.Request[fleetv1.ReportRequest],
+) (*connect.Response[fleetv1.ReportResponse], error) {
+	host := req.Header().Get(protocol.HeaderHost)
+	if err := s.keeper.Report(ctx, host, req.Msg); err != nil {
+		return nil, err
+	}
+	s.acks.record(host, req.Msg)
+	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
+}
+
+// startAgent starts the agent named name: its relay, its node.Agent, which serves no connection, and the Take and
+// Report loops that carry its work. It registers the agent's root, Holders and Hosts in f.
 func (f *Fleet) startAgent(tb testing.TB, name string) {
 	tb.Helper()
-	listener, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")
+	relay, err := hostrelay.Listen(tb.Context(), hostrelay.Config{
+		Address: "127.0.0.1:0",
+		Hosts:   []hosts.Host{{Name: name, Address: net.JoinHostPort(name, "0")}},
+		WhoIs:   fleetWhoIs{name: name},
+		Handler: f.handler,
+		Secret:  fleetSecret,
+	})
 	if err != nil {
-		tb.Fatalf("listen for agent %s: %v", name, err)
+		tb.Fatalf("listen the relay of agent %s: %v", name, err)
 	}
-	addr := listener.Addr().String()
+	relayCtx, relayCancel := context.WithCancel(tb.Context())
+	relayServed := make(chan error, 1)
+	go func() { relayServed <- relay.Serve(relayCtx) }()
+
+	relayAddr := relay.Addr().String()
 	root := tb.TempDir()
 	stateDir := shortDir(tb)
 	agent, err := node.NewAgent(node.AgentConfig{
 		Controller: controllerName,
-		WhoIs:      fleetWhoIs{own: addr, name: name},
+		WhoIs:      fleetWhoIs{name: name},
 		Holders:    holderhost.NewLocal(holderhost.LocalConfig{StateDir: stateDir}),
 		StateDir:   stateDir,
 		Roots:      []string{root},
@@ -109,73 +208,123 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 	if err != nil {
 		tb.Fatalf("new agent %s: %v", name, err)
 	}
-	clock := newFleetClock()
-	client := node.NewClient(node.ClientConfig{
-		Name:    name,
-		Address: addr,
-		Dial:    (&net.Dialer{}).DialContext,
-		Bound:   clientBound,
-		Clock:   clock,
-		Secret:  fleetSecret,
-	})
+	transport := &http.Transport{DialContext: (&net.Dialer{}).DialContext}
+	tb.Cleanup(transport.CloseIdleConnections)
+	client := fleetv1connect.NewFleetClient(
+		&http.Client{Transport: secretTransport{base: transport}}, "http://"+relayAddr,
+	)
+	clock := newFakeClock(fleetEpoch)
 	ctx, cancel := context.WithCancel(tb.Context())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, listener) }()
-	f.agents[name] = &agentRig{listener: listener, cancel: cancel, served: served, client: client, clock: clock}
-	f.Clients[name] = client
+	rig := &agentRig{
+		relay:       relay,
+		relayCancel: relayCancel,
+		relayServed: relayServed,
+		cancel:      cancel,
+		takeDone:    make(chan error, 1),
+		reportDone:  make(chan error, 1),
+		clock:       clock,
+	}
+	cfg := fleetagent.Config{
+		Host:      name,
+		Fleet:     client,
+		Panes:     fakePanes{},
+		Folders:   func() ([]string, []string) { return node.FoldersUnder([]string{root}), []string{root} },
+		Build:     fleetBuild,
+		StateDir:  stateDir,
+		RunUnit:   runUnitUnsupported,
+		UnitState: unitStateUnsupported,
+		Clock:     clock,
+		HostWork:  agent,
+		LinkDial:  func(ctx context.Context, id string) (net.Conn, error) { return dialLink(ctx, relayAddr, id) },
+	}
+	go func() { rig.takeDone <- fleetagent.Take(ctx, cfg) }()
+	go func() { rig.reportDone <- fleetagent.Report(ctx, cfg) }()
+
+	f.agents[name] = rig
 	f.Roots[name] = root
-	f.Hosts[name] = node.NewRemoteHost(client)
+	f.Holders[name] = fleethost.New(fleethost.Config{Name: name, Keeper: f.Keeper, Clock: f.clock})
+	f.Hosts[name] = f.Holders[name].Exec()
 	tb.Cleanup(func() { f.StopAgent(tb, name) })
 }
 
-// StopAgent stops the agent named name. It closes the agent's listener and connections, and returns once its Serve has
-// returned. A stopped agent stays stopped, so a second call does nothing.
+// StopAgent stops the agent named name. It ends the agent's Take and Report loops, and then closes its relay, so the
+// relay accepts no connection, and returns once both are done. A stopped agent stays stopped, so a second call does
+// nothing.
 func (f *Fleet) StopAgent(tb testing.TB, name string) {
 	tb.Helper()
 	rig := f.rig(tb, name)
 	rig.stop.Do(func() {
 		rig.cancel()
-		if err := <-rig.served; err != nil {
-			tb.Errorf("agent %s: serve: %v", name, err)
+		if err := <-rig.takeDone; err != nil {
+			tb.Errorf("agent %s: take: %v", name, err)
 		}
-		if err := rig.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			tb.Errorf("agent %s: close the listener: %v", name, err)
+		if err := <-rig.reportDone; err != nil {
+			tb.Errorf("agent %s: report: %v", name, err)
 		}
 		rig.stopped.Store(true)
+		rig.relayCancel()
+		if err := <-rig.relayServed; err != nil {
+			tb.Errorf("agent %s: relay: %v", name, err)
+		}
 	})
 }
 
-// WaitReach waits until the client of the agent named name reads want. It waits on the client's Reach change channel.
-// The client's clock passes time only while WaitReach waits on a stopped agent: then the client's pings fail, and its
-// expiry comes due. A running agent answers its pings, so its client does not go unreachable by waiting. WaitReach
-// fails the test for a want that a running agent cannot reach, and for a want that a stopped agent does not reach within
-// maxClockRounds firings of its clock.
+// WaitReach waits until the Keeper reads want for the agent named name. Only a stopped agent's reach changes by
+// waiting: the fleet's clock moves past the moment the agent's last heartbeat expires, and each running agent sends its
+// next heartbeat then, so it stays reachable. WaitReach fails the test for a want that a running agent does not read,
+// and for a stopped agent that is asked to become reachable.
 func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 	tb.Helper()
 	rig := f.rig(tb, name)
-	for rounds := 0; ; rounds++ {
-		reach, changed := rig.client.Reach()
-		if reach == want {
-			return
-		}
-		if !rig.stopped.Load() {
-			tb.Fatalf("WaitReach(%q, %t): the agent runs and its client reads %t; "+
-				"WaitReach passes time only on a stopped agent", name, want, reach)
-		}
-		if rounds == maxClockRounds {
-			tb.Fatalf("WaitReach(%q, %t): the client still reads %t after %d firings of its clock",
-				name, want, reach, rounds)
-		}
-		rig.clock.fire()
-		select {
-		case <-changed:
-		case <-rig.clock.armed:
+	reach, changed := f.Keeper.Reach(name)
+	if reach == want {
+		return
+	}
+	if !rig.stopped.Load() {
+		tb.Fatalf("WaitReach(%q, %t): the agent runs and reads %t; WaitReach passes time only on a stopped agent",
+			name, want, reach)
+	}
+	if want {
+		tb.Fatalf("WaitReach(%q, true): the agent is stopped, so it cannot become reachable", name)
+	}
+	// A host heard exactly OfflineAfter ago is still reachable, so the clock moves one nanosecond past that moment.
+	f.clock.advanceTo(f.Keeper.Heard(name).Add(fleetctl.OfflineAfter + time.Nanosecond))
+	for other, running := range f.agents {
+		if !running.stopped.Load() {
+			f.beat(tb, other)
 		}
 	}
+	<-changed
 }
 
-// PushCommit commits an empty commit with message onto Origin's main, through a scratch clone of Origin, and returns the
-// id of the commit.
+// beat has the running agent named name send its next heartbeat. It waits until the agent's report loop is waiting on
+// its heartbeat timer, fires that timer, and waits until the Keeper has stored the heartbeat.
+func (f *Fleet) beat(tb testing.TB, name string) {
+	tb.Helper()
+	rig := f.rig(tb, name)
+	before := f.acks.beatsOf(name)
+	rig.clock.awaitTimer()
+	rig.clock.fire()
+	f.acks.awaitBeats(name, before+1)
+}
+
+// markReady queues an update for the agent named name whose target is the build the agent runs, so the agent answers it
+// without an install. The Keeper sends a stored item once the agent's Take is open, so the answer shows that the Take
+// is open and that the agent's reports reach the Keeper.
+func (f *Fleet) markReady(tb testing.TB, name string) {
+	tb.Helper()
+	id, queued, err := f.Keeper.QueueUpdate(tb.Context(), name, fleetBuild, nil, nil)
+	if err != nil {
+		tb.Fatalf("queue the update that marks agent %s ready: %v", name, err)
+	}
+	if !queued {
+		tb.Fatalf("the update that marks agent %s ready was not queued", name)
+	}
+	f.acks.awaitResult(id)
+}
+
+// PushCommit commits an empty commit with message onto Origin's main, through a scratch clone of Origin, and returns
+// the id of the commit.
 func (f *Fleet) PushCommit(tb testing.TB, message string) string {
 	tb.Helper()
 	root := tb.TempDir()
@@ -196,8 +345,8 @@ func (f *Fleet) rig(tb testing.TB, name string) *agentRig {
 	return rig
 }
 
-// shortDir returns a state directory that is removed when tb ends. It is made by makeShortDir, not by tb.TempDir, since a
-// holder's socket path must fit the socket address limit, which a TempDir path can exceed.
+// shortDir returns a state directory that is removed when tb ends. It is made by makeShortDir, not by tb.TempDir, since
+// a holder's socket path must fit the socket address limit, which a TempDir path can exceed.
 func shortDir(tb testing.TB) string {
 	tb.Helper()
 	dir, err := makeShortDir()
@@ -238,57 +387,269 @@ func runGit(tb testing.TB, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// fleetWhoIs names an agent's own address as the agent's own node, and every other address as the controller. Every node
-// is signed in as fleetLogin.
+// fleetWhoIs names every address as the agent named name, signed in as fleetLogin. Each relay admits one agent, so its
+// WhoIs names both the relay's own address and each peer as that agent.
 type fleetWhoIs struct {
-	own  string
 	name string
 }
 
-// WhoIs names the node that addr belongs to, as the fleet's topology gives it.
-func (w fleetWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
-	profile := &tailcfg.UserProfile{LoginName: fleetLogin}
-	if addr == w.own {
-		return &apitype.WhoIsResponse{Node: &tailcfg.Node{ComputedName: w.name}, UserProfile: profile}, nil
-	}
-	return &apitype.WhoIsResponse{Node: &tailcfg.Node{ComputedName: controllerName}, UserProfile: profile}, nil
+// WhoIs names the node that addr belongs to: the agent, signed in as fleetLogin.
+func (w fleetWhoIs) WhoIs(_ context.Context, _ string) (*apitype.WhoIsResponse, error) {
+	return &apitype.WhoIsResponse{
+		Node:        &tailcfg.Node{ComputedName: w.name},
+		UserProfile: &tailcfg.UserProfile{LoginName: fleetLogin},
+	}, nil
 }
 
-// fleetClock is the holder.Clock of a fleet's client. A timer fires only when fire fires the timers that are set, so no
-// wait of a client runs on the wall clock.
-type fleetClock struct {
-	mu sync.Mutex
-	// pending holds the timers that are set and not yet fired.
-	pending []chan time.Time
-	// armed receives a signal at each After, so a WaitReach that waits on the clock looks again.
+// secretTransport sends each request with the fleet secret, as the controller's forwarder does for an agent's calls.
+type secretTransport struct {
+	base http.RoundTripper
+}
+
+// RoundTrip sends a copy of req with the fleet secret set as protocol.HeaderSecret.
+func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set(protocol.HeaderSecret, fleetSecret)
+	return t.base.RoundTrip(req)
+}
+
+// dialLink dials the holder link of the Work whose id is id through the relay at relayAddr. It sends the upgrade of
+// protocol.LinkPath with the id, and returns the raw connection once the controller answers 101 Switching Protocols.
+// Any other answer fails the dial, and so does a ctx that ends before the answer.
+func dialLink(ctx context.Context, relayAddr, id string) (net.Conn, error) {
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "tcp", relayAddr)
+	if err != nil {
+		return nil, fmt.Errorf("fleettest: dial the relay: %w", err)
+	}
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodGet, "http://"+relayAddr+protocol.LinkPath+url.PathEscape(id), nil,
+	)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("fleettest: holder link request: %w", err), conn.Close())
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", protocol.LinkUpgrade)
+	req.Header.Set(protocol.HeaderSecret, fleetSecret)
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	reader := bufio.NewReader(conn)
+	err = req.Write(conn)
+	var resp *http.Response
+	if err == nil {
+		resp, err = http.ReadResponse(reader, req)
+	}
+	if !stop() {
+		return nil, fmt.Errorf("fleettest: holder link %s: %w", id, ctx.Err())
+	}
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("fleettest: holder link %s: %w", id, err), conn.Close())
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		return nil, errors.Join(
+			fmt.Errorf("fleettest: holder link %s answered %s, not 101 Switching Protocols", id, resp.Status),
+			conn.Close(),
+		)
+	}
+	// The controller speaks the holder wire only once the host has answered, so the reader holds no bytes of the link.
+	if buffered := reader.Buffered(); buffered > 0 {
+		return nil, errors.Join(
+			fmt.Errorf("fleettest: holder link %s carried %d bytes before the host answered", id, buffered),
+			conn.Close(),
+		)
+	}
+	return conn, nil
+}
+
+// runUnitUnsupported is the RunUnit of each agent. The fleet's agents run no install, so it fails any run.
+func runUnitUnsupported(context.Context, string, []string) error {
+	return errors.New("fleettest: the fleet's agents run no units")
+}
+
+// unitStateUnsupported is the UnitState of each agent. The fleet's agents run no install, so it fails any read.
+func unitStateUnsupported(context.Context, string) (string, error) {
+	return "", errors.New("fleettest: the fleet's agents run no units")
+}
+
+// fakePanes is the HostPanes of each agent. Its Handler lists no panes, and its Watch sends the empty listing and then
+// waits for ctx to end.
+type fakePanes struct{}
+
+// emptyPanes answers Panes.List with no panes. The other Panes calls are not served.
+type emptyPanes struct {
+	orreryv1connect.UnimplementedPanesHandler
+}
+
+// List answers with no panes.
+func (emptyPanes) List(
+	context.Context, *connect.Request[orreryv1.PanesListRequest],
+) (*connect.Response[orreryv1.PanesListResponse], error) {
+	return connect.NewResponse(&orreryv1.PanesListResponse{}), nil
+}
+
+// Handler serves Panes.List with no panes.
+func (fakePanes) Handler() http.Handler {
+	path, handler := orreryv1connect.NewPanesHandler(emptyPanes{})
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	return mux
+}
+
+// Watch sends the empty listing, then waits until ctx ends.
+func (fakePanes) Watch(ctx context.Context, send func(node.PaneEvent) error) error {
+	if err := send(node.PaneEvent{Full: true}); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Load reports no load.
+func (fakePanes) Load(context.Context) (node.Load, error) {
+	return node.Load{}, nil
+}
+
+// DeclinePane declines nothing, since the fleet's agents list no panes.
+func (fakePanes) DeclinePane(context.Context, string, string) error {
+	return errors.New("fleettest: the fleet's agents list no panes")
+}
+
+// acks records the heartbeats and Results that the Keeper stores, so a test waits for one it expects. changed closes,
+// and is replaced, at each record.
+type acks struct {
+	mu      sync.Mutex
+	changed chan struct{}
+	beats   map[string]int
+	results map[string]bool
+}
+
+// newAcks returns an acks that has recorded nothing.
+func newAcks() *acks {
+	return &acks{changed: make(chan struct{}), beats: make(map[string]int), results: make(map[string]bool)}
+}
+
+// record notes one report of host that the Keeper stored, and wakes each waiter.
+func (a *acks) record(host string, req *fleetv1.ReportRequest) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch body := req.GetBody().(type) {
+	case *fleetv1.ReportRequest_Heartbeat:
+		a.beats[host]++
+	case *fleetv1.ReportRequest_Result:
+		a.results[body.Result.GetId()] = true
+	}
+	close(a.changed)
+	a.changed = make(chan struct{})
+}
+
+// beatsOf returns how many heartbeats of host the Keeper has stored.
+func (a *acks) beatsOf(host string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.beats[host]
+}
+
+// awaitBeats waits until the Keeper has stored n heartbeats of host.
+func (a *acks) awaitBeats(host string, n int) {
+	a.await(func() bool { return a.beats[host] >= n })
+}
+
+// awaitResult waits until the Keeper has stored the Result of the Work whose id is id.
+func (a *acks) awaitResult(id string) {
+	a.await(func() bool { return a.results[id] })
+}
+
+// await returns once done reports true, which it checks under the lock each time a record wakes it.
+func (a *acks) await(done func() bool) {
+	for {
+		a.mu.Lock()
+		if done() {
+			a.mu.Unlock()
+			return
+		}
+		changed := a.changed
+		a.mu.Unlock()
+		<-changed
+	}
+}
+
+// fakeClock is a holder.Clock whose time moves only when a test moves it. A timer is set by After and fires once:
+// either when advanceTo passes its deadline, or when fire is called, which fires each timer that is set.
+type fakeClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	timers []fakeTimer
+	// armed receives a signal, without blocking, at each After, so awaitTimer looks again.
 	armed chan struct{}
 }
 
-// newFleetClock returns a fleetClock with no timers set.
-func newFleetClock() *fleetClock {
-	return &fleetClock{armed: make(chan struct{}, 1)}
+// fakeTimer is a timer that is set and not yet fired: the time it fires at, and the channel it fires on.
+type fakeTimer struct {
+	at    time.Time
+	fired chan time.Time
 }
 
-// After sets a timer and returns the channel it fires on. The timer fires at the next fire, whatever d is.
-func (c *fleetClock) After(time.Duration) <-chan time.Time {
-	ch := make(chan time.Time, 1)
+// newFakeClock returns a fakeClock at now with no timers set.
+func newFakeClock(now time.Time) *fakeClock {
+	return &fakeClock{now: now, armed: make(chan struct{}, 1)}
+}
+
+// Now returns the clock's time.
+func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
-	c.pending = append(c.pending, ch)
+	defer c.mu.Unlock()
+	return c.now
+}
+
+// After sets a timer that fires d after the clock's time, and returns the channel it fires on.
+func (c *fakeClock) After(d time.Duration) <-chan time.Time {
+	fired := make(chan time.Time, 1)
+	c.mu.Lock()
+	c.timers = append(c.timers, fakeTimer{at: c.now.Add(d), fired: fired})
 	c.mu.Unlock()
 	select {
 	case c.armed <- struct{}{}:
 	default:
 	}
-	return ch
+	return fired
 }
 
-// fire fires every timer that is set, each once.
-func (c *fleetClock) fire() {
+// advanceTo moves the clock to at, when at is later, and fires each timer whose deadline has passed.
+func (c *fakeClock) advanceTo(at time.Time) {
 	c.mu.Lock()
-	pending := c.pending
-	c.pending = nil
-	c.mu.Unlock()
-	for _, ch := range pending {
-		ch <- time.Time{}
+	defer c.mu.Unlock()
+	if at.After(c.now) {
+		c.now = at
+	}
+	kept := c.timers[:0]
+	for _, timer := range c.timers {
+		if timer.at.After(c.now) {
+			kept = append(kept, timer)
+			continue
+		}
+		timer.fired <- c.now
+	}
+	c.timers = kept
+}
+
+// fire fires each timer that is set, whatever its deadline.
+func (c *fakeClock) fire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, timer := range c.timers {
+		timer.fired <- c.now
+	}
+	c.timers = nil
+}
+
+// awaitTimer waits until at least one timer is set.
+func (c *fakeClock) awaitTimer() {
+	for {
+		c.mu.Lock()
+		set := len(c.timers) > 0
+		c.mu.Unlock()
+		if set {
+			return
+		}
+		<-c.armed
 	}
 }
