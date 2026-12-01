@@ -77,7 +77,8 @@ func TestReviewersHaveNoRepository_EpicStageRunnerGivesOnlyGateOutputReviewersTh
 	gated := fake.calls[0]
 	if gated.name != "budget_watch" || len(gated.doneGates) != 1 || gated.doneGates[0].ID != lintID ||
 		gated.doneGates[0].Stdout != lintOut {
-		t.Errorf("budget_watch Done gate checks = %+v, want the check %s with stdout %q", gated.doneGates, lintID, lintOut)
+		t.Errorf("budget_watch Done gate checks = %+v, want the check %s with stdout %q",
+			gated.doneGates, lintID, lintOut)
 	}
 	if len(gated.baseRun) != 1 || gated.baseRun[0].ID != costID || gated.baseRun[0].Stdout != costOut {
 		t.Errorf("budget_watch base run = %+v, want the check %s with stdout %q", gated.baseRun, costID, costOut)

@@ -325,22 +325,24 @@ func rvBaseRun() []store.NodeCheck {
 }
 
 // rvGateOutput is the gate output section of rvDoneGates and rvBaseRun, line by line as a review prompt holds it.
-var rvGateOutput = []string{
-	"Gate output: the kept tails of each stream of the gates the change passed, and of the same gates run at the " +
-		"epic's base, verbatim.",
-	"candidate run: make lint",
-	"stdout:",
-	"lint: 3 files",
-	"lint: clean",
-	"stderr: (empty)",
-	"candidate run: done-wire",
-	"stdout: (empty)",
-	"stderr:",
-	"wire: 2 warnings",
-	"base run: just cost",
-	"stdout:",
-	"cost: 4 units",
-	"stderr: (empty)",
+func rvGateOutput() []string {
+	return []string{
+		"Gate output: the kept tails of each stream of the gates the change passed, and of the same gates run at the " +
+			"epic's base, verbatim.",
+		"candidate run: make lint",
+		"stdout:",
+		"lint: 3 files",
+		"lint: clean",
+		"stderr: (empty)",
+		"candidate run: done-wire",
+		"stdout: (empty)",
+		"stderr:",
+		"wire: 2 warnings",
+		"base run: just cost",
+		"stdout:",
+		"cost: 4 units",
+		"stderr: (empty)",
+	}
 }
 
 // TestReviewersHaveNoRepository_EpicStageGateOutputEndsAnyGateOutputReviewersPrompt: a reviewer that sets gate_output gets
@@ -365,7 +367,7 @@ func TestReviewersHaveNoRepository_EpicStageGateOutputEndsAnyGateOutputReviewers
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
-			want := "\n" + strings.Join(rvGateOutput, "\n")
+			want := "\n" + strings.Join(rvGateOutput(), "\n")
 			if !strings.HasSuffix(got.Prompt, want) {
 				t.Errorf("Prompt\n got:\n%s\nwant it to end:\n%s", got.Prompt, want)
 			}
