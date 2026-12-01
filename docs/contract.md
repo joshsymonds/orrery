@@ -2107,6 +2107,44 @@ Admission. A request with a kind (see [Pools](#pools)) that step 3 would grant i
 - Reasons. Each request with a kind that waits gets one reason in each decision: `cap` when step 1 holds it, `members` when its members are not all admitted, and `memory`, `memory stall`, `settling` or `host unread` as above. A request with a kind that the decision grants has none. The latest decision's reason is kept on the request for Status (`grants.Plan`, `grants.Broker.recordReasonsLocked`).
 - The pool cap of step 1 still applies to every request, with or without a kind, and admission adds no bound on CPU. The gate slice's CPU share is sampled for Status only, and no request waits on it (`grants.HostSample`).
 
+#### Queue warden
+
+A host's heavy work is captures, node checks and step gates. They queue for memory and CPU under [Pool members](#pool-members), and captures are the [Evidence](#evidence) runs the gatherers ask for. When that work stops moving, the broker wakes the queue warden for the host. A short-lived model reads the host's board and returns one choice, and the engine carries that choice out. The broker decides when the warden wakes, and the warden decides what to do. The warden is `enginehost.Warden`.
+
+**Wakes.** The broker wakes the warden for a host on one of three facts, and each wake names the facts that fired, with one line for each, naming the requests it concerns (`grants.WardenWake`):
+
+- `nothing runs`: a request with a kind waits for the host, and no granted run with a kind is on it.
+- `behind forecast`: a request with a kind has waited longer than the forecast. The forecast is the longest measured run time among the runs with a kind granted on the host, and it is zero when none is measured. The broker arms a timer for the instant the longest-waiting such request passes its forecast, so the wake does not wait for a tick (`grants.Broker.forecastLocked`).
+- `check`: the check the warden named with its last `nextCheckSeconds`, once that delay has passed. It wakes the warden whatever progress came since (`grants.Broker.WardenCheck`).
+
+Each fact wakes the warden once per progress. Progress on a host is a run admitted or ended on it, which changes the set of granted runs there. A fact that fired does not wake the warden again until progress comes, so with no progress, nothing repeats the wake. The named check is the one wake that ignores progress. Each wake carries why it fired, with the reasons that fired and one line for each fact. Wakes that arrive while a step for the host runs are merged, each reason once and every line kept, and they start the next step when the running one ends (`enginehost.Warden.Wake`). There is no fixed interval and no count of wakes. A wake starts no step when no waiting request has an epic, since a step runs in an epic's repository (`enginehost.Warden.start`).
+
+**The warden step.** Each step is new. No session carries over from one wake to the next. A step is read-only and has no judge step. It runs under the agent of the role `warden`, or of `planner` when the role file names no agent for it. Its Task label is `warden:<host>`. It runs in the repository of the epic of the host's longest-waiting request that has an epic, at that epic's stored base, on the host that epic is stored on. At most one step runs per host at a time. `enginehost.WardenPrompt` writes its prompt from the board that `grants.Broker.Board` reads for the host, from the wake, from the host's load, and from the outcome of the host's last choice. The prompt holds no epic's history, so a step judges from the prompt alone. In order, it holds:
+
+- **Role.** That the step is the warden of the host and keeps its heavy work draining, that it is read-only, and that each wake is a new step with no memory of earlier ones.
+- **Board.** Each running request, with its ref, grant, epic, kind, argv, expected cost, its memory now or unread, and how long it has run. Each waiting request, in queue order, with its request id, ref, epic, kind, argv, expected cost, how long it has waited, and its reason: `cap`, `members`, `memory`, `memory stall`, `settling` or `host unread`. An expected cost is its peak memory, its CPU time and its run time, or `unmeasured`.
+- **Host.** The host's pressure, its memory available of its total, and the gate slice's memory against the host's total memory, and the gate slice's CPU percent against the host's CPUs. When the host's state was not read, the prompt says why.
+- **Load.** The host's load over one minute as a percent of its CPUs, and its memory in use as a percent, or why the load could not be read.
+- **Why it woke.** The time of the wake, the reasons that fired, and one line for each fact.
+- **Last choice.** The outcome of the host's last step, when there is one.
+- **Choices.** The five choices below, and what the engine does with each.
+
+**The choices.** The step returns one choice as JSON, with the arguments of that choice, a `reason` and `nextCheckSeconds`. The engine carries each choice out as follows.
+
+- **reorder** names `requests`, the ids of waiting requests in the order they should run. `grants.Broker.Reorder` moves those still waiting on the host to the front of its queue in that order, keeps the rest of the queue in order, and settles so that Plan judges the new order. A named request that no longer waits is left out. When none still waits, nothing moves.
+- **cancel** names `capture`, the ref of a queued or running capture on the host, and a `reason`. `enginehost.Captures.Cancel` ends the capture, whether it waits for its turn, waits for its grant or runs its gate, and stops its gate. The capture ends not captured, with `store.NotCapturedWardenCancel` followed by the reason. Its end then settles its briefs with `store.Store.SettleCaptureBriefs`. Each brief it answers goes back to waiting with no gatherer, even one a running gatherer holds, unless another running capture answers it. The gatherer of each epic with a brief that went back to waiting is woken. A capture that this runner does not hold is refused, and the refusal is what the host's next step is told.
+- **ask** names `epic`, the ids of the `briefs` the question concerns, and `ask`, a question that narrows or combines them. `enginehost.Gatherers.Ask` keeps the question for the epic. A running gatherer is delivered it as an event, retried while the gatherer is busy or gating. A gatherer that starts for the epic has it in its prompt. A gatherer that ends before the question lands leaves it kept for the next one.
+- **wait** keeps the queue as it is. The step names a `nextCheckSeconds` to look again later.
+- **tell** names `words`, one notice for the owner. The engine sends one notice that carries the words and the board read at that time, keyed `queue warden on <host>`. It offers the owner no choice, and the engine never watches or judges it.
+
+Any choice may carry `nextCheckSeconds`. A value above zero replaces the check armed for the host with one after that many seconds, which wakes the warden as above (`grants.Broker.WardenCheck`). Zero names no check, and a check already armed stays.
+
+**The return check.** The engine checks a return against the board it was read from before it carries the choice out (`enginehost.wardenReturnCheck`). A reorder that names no request, or a request not waiting on the host, fails. A cancel that names no capture, a capture not queued or running on the host, or no reason, fails. An ask that names no epic with a request on the host, no briefs, or no question, fails. A tell with no words fails. A `nextCheckSeconds` that is negative, or past the longest check, fails. Each fault is a line of the check, and the step is sent back to return again with those lines.
+
+**No choice.** A step that ends without the status `done`, or whose return does not read, gives no choice. The engine sends the owner one notice, `the warden gave no choice`, with why and the board read at that time, and keeps that as the host's last outcome. Every choice's outcome is kept the same way, whether it was carried out, refused or gave no choice. The host's next step is told it under "Your last step decided". A step that a restart found open is taken up by `enginehost.Warden.Resume`, and its return is carried out.
+
+A choice that names a request, a capture or an epic names one on the host the warden woke for, so no choice moves work to another host.
+
 #### Owner holds
 
 An owner hold keeps a member of a host out of every grant until it is freed. A hold names a member and the host whose pools it belongs to. It applies to that member in whichever pool of that host defines it, it leaves the member of its name on another host alone, and it can name a member of no pool in use.
