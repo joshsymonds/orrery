@@ -60,7 +60,6 @@ const seenTimeout = 10 * time.Second
 type nodeConfig struct {
 	server      tmuxctl.Server
 	controller  string
-	listen      string
 	relay       string
 	secretFile  string
 	holderScope string
@@ -79,8 +78,6 @@ type nodeConfig struct {
 type nodeSeams struct {
 	// whoIs names each peer. Nil takes node.Tailnet().
 	whoIs node.WhoIs
-	// listen binds addr for the agent. Nil takes a TCP listener.
-	listen func(addr string) (net.Listener, error)
 	// stateDir is the state directory that holds the holders. Empty takes the directory of the store file.
 	stateDir string
 	// claude is the claude binary the holders run. Empty takes nodeClaude.
@@ -116,7 +113,6 @@ func parseNode(args []string) (nodeConfig, error) {
 	flags.SetOutput(io.Discard)
 	controller := flags.String("controller", "", "node name of the controller whose calls the agent serves")
 	relay := flags.String("relay", "", "HOST:PORT of the controller's relay")
-	listen := flags.String("listen", "", "HOST:PORT the agent serves node.v1 on, on the tailnet")
 	secretFile := flags.String("secret-file", "", "file that holds the fleet secret each call must carry")
 	holderScope := flags.String("holder-scope", "",
 		"absolute path of systemd-run, which runs each holder in its own user scope")
@@ -133,8 +129,6 @@ func parseNode(args []string) (nodeConfig, error) {
 		return nodeConfig{}, usagef("node: --controller is required")
 	case *relay == "":
 		return nodeConfig{}, usagef("node: --relay is required")
-	case *listen == "":
-		return nodeConfig{}, usagef("node: --listen is required")
 	case *secretFile == "":
 		return nodeConfig{}, usagef("node: --secret-file is required")
 	case *holderScope != "" && !filepath.IsAbs(*holderScope):
@@ -147,7 +141,6 @@ func parseNode(args []string) (nodeConfig, error) {
 	}
 	return nodeConfig{
 		controller:  *controller,
-		listen:      *listen,
 		relay:       *relay,
 		secretFile:  *secretFile,
 		holderScope: *holderScope,
@@ -155,10 +148,10 @@ func parseNode(args []string) (nodeConfig, error) {
 	}, nil
 }
 
-// serveNode serves node.v1 as cfg describes. It reads the fleet secret first, so a secret file that is refused starts
-// nothing. It builds the agent, binds the local sockets when cfg serves them, listens on cfg's address, and serves
-// until SIGINT or SIGTERM. The local sockets are bound before the address is listened on, so a listener that reports
-// its address has them beside it. Its panes run alongside the agent, and a failure of any of them ends all.
+// serveNode runs the node as cfg describes. It reads the fleet secret first, so a secret file that is refused starts
+// nothing. It builds the agent, binds the local sockets when cfg serves them, and runs until SIGINT or SIGTERM. Its
+// reports and Take run with the agent as their HostWork, and its panes run alongside them, and a failure of any of them
+// ends all.
 func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv func(string) string) error {
 	secret, err := node.ReadSecret(cfg.secretFile)
 	if err != nil {
@@ -192,17 +185,13 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	// The agent answers the host-work Works that the controller queues for this host.
 	reports.HostWork = agent
 	reports.LinkDial = local.link
-	ln, err := listenNode(ctx, cfg)
-	if err != nil {
-		return errors.Join(err, local.close())
-	}
 	fwd := hostrelay.ForwardConfig{
 		Address: cfg.relay,
 		Dial:    (&net.Dialer{}).DialContext,
 		Secret:  secret,
 		Logger:  logger,
 	}
-	return serveAgent(ctx, agent, host, ln, local, fwd, reports)
+	return serveAgent(ctx, host, local, fwd, reports)
 }
 
 // nodeReports returns the Config that the host's reports and its Take run with. Its panes are the host's own panes, its
@@ -379,24 +368,6 @@ func (l localSockets) close() error {
 	return errors.Join(errs...)
 }
 
-// listenNode binds cfg's listen address, through the listen seam when a test sets one. A failure names the address.
-func listenNode(ctx context.Context, cfg nodeConfig) (net.Listener, error) {
-	var (
-		ln  net.Listener
-		err error
-	)
-	if cfg.seams.listen != nil {
-		ln, err = cfg.seams.listen(cfg.listen)
-	} else {
-		var lc net.ListenConfig
-		ln, err = lc.Listen(ctx, "tcp", cfg.listen)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("node: listen on %s: %w", cfg.listen, err)
-	}
-	return ln, nil
-}
-
 // nodeStateDirOf returns the state directory the agent keeps its state in: the one a test sets, or else the directory
 // that nodeStateDir returns.
 func nodeStateDirOf(cfg nodeConfig, getenv func(string) string) (string, error) {
@@ -503,13 +474,12 @@ func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(s
 	return host, nil
 }
 
-// serveAgent runs host's panes, forwards sessions to the relay as fwd describes, serves the local sockets, runs the
-// host's reports and holds its Take stream as reports describes, and serves agent on ln until ctx ends. A failure of any
-// of them ends the others too, and the error of each is returned. The listener is closed on return, unless the agent has
-// already closed it. Forward closes sessions, and the local sockets close once ctx ends.
+// serveAgent runs host's panes, forwards sessions to the relay as fwd describes, serves the local sockets, and runs the
+// host's reports and holds its Take stream as reports describes, until ctx ends. A failure of any of them ends the others
+// too, and the error of each is returned. Forward closes sessions, and the local sockets close once ctx ends.
 func serveAgent(
-	ctx context.Context, agent *node.Agent, host *panehost.Host, ln net.Listener, local localSockets,
-	fwd hostrelay.ForwardConfig, reports fleetagent.Config,
+	ctx context.Context, host *panehost.Host, local localSockets, fwd hostrelay.ForwardConfig,
+	reports fleetagent.Config,
 ) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -519,12 +489,8 @@ func serveAgent(
 	noticesErr := goServe(cancel, func() error { return local.serveDeskStream(ctx) })
 	reportErr := goServe(cancel, func() error { return reportHost(ctx, reports) })
 	takeErr := goServe(cancel, func() error { return takeHost(ctx, reports) })
-	serveErr := agent.Serve(ctx, ln)
-	cancel()
-	if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		serveErr = errors.Join(serveErr, fmt.Errorf("node: close the listener: %w", err))
-	}
-	return errors.Join(serveErr, <-panesErr, <-forwardErr, <-daemonErr, <-noticesErr, <-reportErr, <-takeErr)
+	<-ctx.Done()
+	return errors.Join(<-panesErr, <-forwardErr, <-daemonErr, <-noticesErr, <-reportErr, <-takeErr)
 }
 
 // reportHost runs the host's reports until ctx ends, and fails when the host's pane watch ends with an error. A node that

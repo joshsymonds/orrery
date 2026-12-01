@@ -52,8 +52,7 @@ let
         type = lib.types.str;
         example = "laptop";
         description = ''
-          Orrery name of this host. Its address is taken from `addresses`, and the agent listens there. It must not be
-          `controller`.
+          Orrery name of this host. Its address is taken from `addresses`. It must not be `controller`.
         '';
       };
 
@@ -80,7 +79,8 @@ let
         type = lib.types.port;
         example = 7001;
         description = ''
-          Port the agent serves on, at this host's address.
+          Port in this host's address in hosts.toml, which the controller's relay matches by its host part. The node
+          serves no listener on it.
         '';
       };
 
@@ -149,8 +149,6 @@ let
                 node.controller
                 "--relay"
                 "${node.addresses.${node.controller}}:${toString node.relayPort}"
-                "--listen"
-                "${node.addresses.${node.host}}:${toString node.agentPort}"
               ]
               ++ lib.concatMap (root: [
                 "--root"

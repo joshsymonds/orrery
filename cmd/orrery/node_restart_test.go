@@ -1,27 +1,19 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"io"
-	"net"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
 // nodeRestartSession is the session that the restart tests launch.
 const nodeRestartSession = "restart-turns"
-
-// nodeRestartKeptRecord is the part of the log record that an agent writes once a keeper has attached to a holder. A
-// test waits on that record to know the restarted agent has found the holder.
-const nodeRestartKeptRecord = `msg="node: keeping holder"`
 
 // nodeRestartFakeClaude stands in for claude. It echoes each stdin line that begins with turn, so that each turn the
 // test writes is one stdout line, and it ignores the other lines the session sends it.
@@ -32,103 +24,6 @@ while IFS= read -r line; do
   esac
 done
 `
-
-// nodeRestartLog is the stderr of an agent in these tests. It sends on kept each record that reports a keeper's attach,
-// so that a test waits on the attach and never sleeps.
-type nodeRestartLog struct {
-	kept chan<- string
-}
-
-// Write sends each record that reports a keeper's attach on kept. A record is dropped only when kept has no room, which
-// a test never leaves full.
-func (l nodeRestartLog) Write(record []byte) (int, error) {
-	if bytes.Contains(record, []byte(nodeRestartKeptRecord)) {
-		select {
-		case l.kept <- string(record):
-		default:
-		}
-	}
-	return len(record), nil
-}
-
-// nodeRestartRun is an orrery node that a restart test started over a state directory. Its listener is at addr, and
-// kept receives a record for each keeper that attaches. stop ends it, and waits for orrery node to return.
-type nodeRestartRun struct {
-	addr    string
-	kept    <-chan string
-	cancel  context.CancelFunc
-	done    chan error
-	stopped bool
-}
-
-// nodeRestartServe runs orrery node in this process over stateDir, with the fake claude at claude, as startNodeAgent
-// runs it. Its listener is on a loopback port of its own, so each run has an address of its own. The run is stopped at
-// the end of the test unless the test stops it first.
-func nodeRestartServe(t *testing.T, stateDir, claude string) *nodeRestartRun {
-	t.Helper()
-	args := []string{
-		"--controller", nodeAgentController, "--relay", nodeAgentRelay, "--listen", "127.0.0.1:0",
-		"--secret-file", nodeAgentSecretFile(t, nodeAgentSecret),
-	}
-	cfg, err := parseNode(args)
-	if err != nil {
-		t.Fatalf("parseNode: %v", err)
-	}
-	cfg.server = tmuxctl.Server{}
-	tailnet := &nodeAgentTailnet{}
-	listening := make(chan string, 1)
-	cfg.seams = nodeSeams{
-		whoIs: tailnet,
-		listen: func(addr string) (net.Listener, error) {
-			ln, listenErr := net.Listen("tcp", addr)
-			if listenErr != nil {
-				return nil, listenErr
-			}
-			tailnet.own = ln.Addr().String()
-			listening <- tailnet.own
-			return ln, nil
-		},
-		stateDir: stateDir,
-		claude:   claude,
-	}
-	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": nodeAgentLookPath(t, "sh")})
-	kept := make(chan string, 16)
-	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	run := &nodeRestartRun{kept: kept, cancel: cancel, done: make(chan error, 1)}
-	go func() { run.done <- serveNode(ctx, cfg, nodeRestartLog{kept: kept}, getenv) }()
-	select {
-	case run.addr = <-listening:
-	case serveErr := <-run.done:
-		t.Fatalf("orrery node returned before it listened: %v", serveErr)
-	}
-	t.Cleanup(func() {
-		if err := run.stop(); err != nil {
-			t.Errorf("orrery node: %v", err)
-		}
-	})
-	return run
-}
-
-// stop ends the run, and returns the error that orrery node returned with. A second stop returns nil.
-func (r *nodeRestartRun) stop() error {
-	if r.stopped {
-		return nil
-	}
-	r.stopped = true
-	r.cancel()
-	return <-r.done
-}
-
-// client returns the node.Client that the controller uses to reach the run, holding nodeAgentSecret.
-func (r *nodeRestartRun) client() *node.Client {
-	return node.NewClient(node.ClientConfig{
-		Name:    nodeAgentName,
-		Address: r.addr,
-		Dial:    nodeAgentDial(""),
-		Clock:   nodeAgentNeverClock{},
-		Secret:  nodeAgentSecret,
-	})
-}
 
 // nodeRestartStdout reads a session's stdout one byte at a time, so that offset is exactly the stdout the reader has
 // read to, which is the offset a reattach resumes at.
@@ -168,7 +63,7 @@ func nodeRestartClaude(t *testing.T) string {
 // nodeRestartStart launches the session through a first agent over a state directory of its own, and attaches to it at
 // offset 0. It returns the state directory, the first agent, the session's process and the reader of its stdout. The
 // session's holder is ended when the test ends.
-func nodeRestartStart(t *testing.T) (string, *nodeRestartRun, *holder.Process, *nodeRestartStdout) {
+func nodeRestartStart(t *testing.T) (string, nodeAgentRun, *holder.Process, *nodeRestartStdout) {
 	t.Helper()
 	stateDir := shortStateDir(t)
 	dir := sessionDirOf(t, stateDir, nodeRestartSession)
@@ -177,17 +72,15 @@ func nodeRestartStart(t *testing.T) (string, *nodeRestartRun, *holder.Process, *
 			t.Errorf("kill the holder of %s: %v", nodeRestartSession, err)
 		}
 	})
-	claude := nodeRestartClaude(t)
-	first := nodeRestartServe(t, stateDir, claude)
-	client := first.client()
-	sess, err := client.Launch(t.Context(), holderhost.Spec{Session: nodeRestartSession, Dir: t.TempDir()})
+	first := startNodeAgentOn(t, startNodeAgentController(t), tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	sess, err := first.host.Launch(t.Context(), holderhost.Spec{Session: nodeRestartSession, Dir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("launch: %v", err)
 	}
 	if err = sess.Detach(); err != nil {
 		t.Fatalf("detach the launched session: %v", err)
 	}
-	process, _, err := client.Reattach(t.Context(), nodeRestartSession, 0, holder.WireVersion)
+	process, _, err := first.host.Reattach(t.Context(), nodeRestartSession, 0, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -215,18 +108,8 @@ func nodeRestartRequireLive(t *testing.T, stateDir string) {
 	}
 }
 
-// nodeRestartAwaitKept waits until the restarted agent's keeper reports that it attached to the session, so the
-// controller reattaches only once the agent has found the holder.
-func nodeRestartAwaitKept(t *testing.T, kept <-chan string) {
-	t.Helper()
-	record := <-kept
-	if !strings.Contains(record, "session="+nodeRestartSession) {
-		t.Fatalf("keeper attached in %q, want session %s", record, nodeRestartSession)
-	}
-}
-
 // TestNodeRestartKeepsADetachedSession launches a session through an agent and reads its first turn, then detaches and
-// stops the agent. The holder stays live. A restarted agent over the same state directory keeps the holder, and the
+// stops the agent. The holder stays live. A restarted agent over the same state directory finds the holder, and the
 // controller reattaches through it at the offset it had read to, so the next turns continue stdout, each seen once.
 func TestNodeRestartKeepsADetachedSession(t *testing.T) {
 	stateDir, first, process, stdout := nodeRestartStart(t)
@@ -239,9 +122,8 @@ func TestNodeRestartKeepsADetachedSession(t *testing.T) {
 	}
 	nodeRestartRequireLive(t, stateDir)
 
-	second := nodeRestartServe(t, stateDir, nodeRestartClaude(t))
-	nodeRestartAwaitKept(t, second.kept)
-	process, _, err := second.client().Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
+	second := startNodeAgentOn(t, first.ctl, tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	process, _, err := second.host.Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("reattach through the restarted agent: %v", err)
 	}
@@ -271,9 +153,8 @@ func TestNodeRestartResumesAnAttachedSession(t *testing.T) {
 		t.Fatalf("detach the controller of the first agent: %v", err)
 	}
 
-	second := nodeRestartServe(t, stateDir, nodeRestartClaude(t))
-	nodeRestartAwaitKept(t, second.kept)
-	process, _, err := second.client().Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
+	second := startNodeAgentOn(t, first.ctl, tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	process, _, err := second.host.Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("reattach through the restarted agent: %v", err)
 	}
