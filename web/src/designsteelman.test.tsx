@@ -152,24 +152,6 @@ test("Steelman: a blocked or failed pass's cell is red and says the pass is stil
   });
 });
 
-test("Steelman: closure skipped locks its cell with the reason the skip was recorded with, and the end says so", () =>
-  withSteelman(
-    { stage: stage({ steps: [discoveryStep("REVISE")], closureSkipped: true, frozen: true, ledger: ledgerOf(directorOnly) }), log: [logLines.skipped] },
-    (container) => {
-      const cell = cellOf(container, "closure");
-      assert.equal(textOf(cell.querySelector(".ds")), "not used: nothing was left open");
-      assert.ok(cell.querySelector("svg.icon") !== null, "the skipped cell has no lock");
-      assert.equal(
-        textOf([...container.querySelectorAll(".inote")].at(-1)),
-        "Closure was skipped by the Director: “nothing was left open”. No pass read the revisions.",
-      );
-      assert.equal(
-        textOf(container.querySelector(".ledger .sec .rest")),
-        `frozen ${noticeClock(logLines.skipped.time)}, when the Director skipped closure`,
-      );
-    },
-  ));
-
 test("Steelman: discovery's return draws its verdict as a toned chip, the strongest case and alternative, and its evidence and coverage", () =>
   withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }) }, (container) => {
     const chip = container.querySelector('.passline[data-pass="discovery"] .chip');

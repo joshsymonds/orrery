@@ -1989,10 +1989,8 @@ type DesignStage struct {
 	Questions []*DesignQuestion `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
 	// The ledger of the design's findings, oldest first.
 	Ledger []*DesignLedgerItem `protobuf:"bytes,3,rep,name=ledger,proto3" json:"ledger,omitempty"`
-	// True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+	// True only while every ledger item is frozen: closure has started, and no disposition changes after.
 	Frozen bool `protobuf:"varint,4,opt,name=frozen,proto3" json:"frozen,omitempty"`
-	// True when the design's closure pass was recorded as skipped.
-	ClosureSkipped bool `protobuf:"varint,5,opt,name=closure_skipped,json=closureSkipped,proto3" json:"closure_skipped,omitempty"`
 	// True when the design's discovery pass has counted toward its budget.
 	DiscoveryCounted bool `protobuf:"varint,6,opt,name=discovery_counted,json=discoveryCounted,proto3" json:"discovery_counted,omitempty"`
 	// True when the design's closure pass has counted toward its budget.
@@ -2055,13 +2053,6 @@ func (x *DesignStage) GetLedger() []*DesignLedgerItem {
 func (x *DesignStage) GetFrozen() bool {
 	if x != nil {
 		return x.Frozen
-	}
-	return false
-}
-
-func (x *DesignStage) GetClosureSkipped() bool {
-	if x != nil {
-		return x.ClosureSkipped
 	}
 	return false
 }
@@ -3164,15 +3155,14 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x12DesignSteelmanWord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04word\x18\x02 \x01(\tR\x04word\x12\x12\n" +
-	"\x04note\x18\x03 \x01(\tR\x04note\"\xbf\x02\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\"\xad\x02\n" +
 	"\vDesignStage\x12+\n" +
 	"\x05steps\x18\x01 \x03(\v2\x15.orrery.v1.DesignStepR\x05steps\x127\n" +
 	"\tquestions\x18\x02 \x03(\v2\x19.orrery.v1.DesignQuestionR\tquestions\x123\n" +
 	"\x06ledger\x18\x03 \x03(\v2\x1b.orrery.v1.DesignLedgerItemR\x06ledger\x12\x16\n" +
-	"\x06frozen\x18\x04 \x01(\bR\x06frozen\x12'\n" +
-	"\x0fclosure_skipped\x18\x05 \x01(\bR\x0eclosureSkipped\x12+\n" +
+	"\x06frozen\x18\x04 \x01(\bR\x06frozen\x12+\n" +
 	"\x11discovery_counted\x18\x06 \x01(\bR\x10discoveryCounted\x12'\n" +
-	"\x0fclosure_counted\x18\a \x01(\bR\x0eclosureCounted\"\xf9\x02\n" +
+	"\x0fclosure_counted\x18\a \x01(\bR\x0eclosureCountedJ\x04\b\x05\x10\x06R\x0fclosure_skipped\"\xf9\x02\n" +
 	"\x06Design\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\"\n" +

@@ -1942,10 +1942,8 @@ type DesignStage struct {
 	Questions []*StageQuestion `protobuf:"bytes,3,rep,name=questions,proto3" json:"questions,omitempty"`
 	// The ledger of the design's findings, oldest first.
 	Ledger []*StageLedgerItem `protobuf:"bytes,4,rep,name=ledger,proto3" json:"ledger,omitempty"`
-	// True when the ledger is frozen: closure has started or was recorded skipped, and no disposition changes after.
+	// True only while every ledger item is frozen: closure has started, and no disposition changes after.
 	Frozen bool `protobuf:"varint,5,opt,name=frozen,proto3" json:"frozen,omitempty"`
-	// True when the design's closure pass was recorded as skipped.
-	ClosureSkipped bool `protobuf:"varint,6,opt,name=closure_skipped,json=closureSkipped,proto3" json:"closure_skipped,omitempty"`
 	// True when the design has a counted discovery pass.
 	DiscoveryCounted bool `protobuf:"varint,7,opt,name=discovery_counted,json=discoveryCounted,proto3" json:"discovery_counted,omitempty"`
 	// True when the design has a counted closure pass.
@@ -2023,13 +2021,6 @@ func (x *DesignStage) GetLedger() []*StageLedgerItem {
 func (x *DesignStage) GetFrozen() bool {
 	if x != nil {
 		return x.Frozen
-	}
-	return false
-}
-
-func (x *DesignStage) GetClosureSkipped() bool {
-	if x != nil {
-		return x.ClosureSkipped
 	}
 	return false
 }
@@ -4534,14 +4525,13 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\x05words\x18\x06 \x01(\tR\x05words\x122\n" +
 	"\x05maker\x18\a \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\x12\x18\n" +
 	"\asession\x18\b \x01(\tR\asession\x12\x0e\n" +
-	"\x02at\x18\t \x01(\x03R\x02at\"\xd8\x04\n" +
+	"\x02at\x18\t \x01(\x03R\x02at\"\xc6\x04\n" +
 	"\vDesignStage\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x121\n" +
 	"\x05steps\x18\x02 \x03(\v2\x1b.orrery.engine.v1.StageStepR\x05steps\x12=\n" +
 	"\tquestions\x18\x03 \x03(\v2\x1f.orrery.engine.v1.StageQuestionR\tquestions\x129\n" +
 	"\x06ledger\x18\x04 \x03(\v2!.orrery.engine.v1.StageLedgerItemR\x06ledger\x12\x16\n" +
-	"\x06frozen\x18\x05 \x01(\bR\x06frozen\x12'\n" +
-	"\x0fclosure_skipped\x18\x06 \x01(\bR\x0eclosureSkipped\x12+\n" +
+	"\x06frozen\x18\x05 \x01(\bR\x06frozen\x12+\n" +
 	"\x11discovery_counted\x18\a \x01(\bR\x10discoveryCounted\x12'\n" +
 	"\x0fclosure_counted\x18\b \x01(\bR\x0eclosureCounted\x12?\n" +
 	"\n" +
@@ -4550,7 +4540,7 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\x06choice\x18\n" +
 	" \x01(\v2\x1d.orrery.engine.v1.StageChoiceR\x06choice\x120\n" +
 	"\x03log\x18\v \x03(\v2\x1e.orrery.engine.v1.StageLogLineR\x03log\x12C\n" +
-	"\vdelegations\x18\f \x03(\v2!.orrery.engine.v1.StageDelegationR\vdelegations\"\x81\x01\n" +
+	"\vdelegations\x18\f \x03(\v2!.orrery.engine.v1.StageDelegationR\vdelegationsJ\x04\b\x06\x10\aR\x0fclosure_skipped\"\x81\x01\n" +
 	"\x0fResearchRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1e\n" +
 	"\n" +

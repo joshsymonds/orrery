@@ -339,7 +339,7 @@ func engineStage(t *testing.T, stages enginev1connect.StageClient, id string) *e
 // wantStageMessage converts stage, the stage of GetStage's reply, to the DesignStage Get answers, field for field.
 func wantStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 	want := &orreryv1.DesignStage{
-		Frozen: stage.GetFrozen(), ClosureSkipped: stage.GetClosureSkipped(),
+		Frozen:           stage.GetFrozen(),
 		DiscoveryCounted: stage.GetDiscoveryCounted(), ClosureCounted: stage.GetClosureCounted(),
 	}
 	for _, step := range stage.GetSteps() {
@@ -502,7 +502,7 @@ func TestDesignsGetStageMatchesEngineGetStage(t *testing.T) {
 	answer := engineStage(t, stages, designAnswerDesign)
 	closed := engineStage(t, stages, designClosedID)
 	if len(answer.GetSteps()) != 2 || len(answer.GetQuestions()) != 2 || len(answer.GetLedger()) != 2 ||
-		!answer.GetClosureSkipped() || !answer.GetDiscoveryCounted() || !closed.GetClosureCounted() ||
+		!answer.GetDiscoveryCounted() || !closed.GetClosureCounted() ||
 		!closed.GetFrozen() {
 		t.Fatalf("engine stages = %v and %v, want the seeded steps, questions, ledger and flags", answer, closed)
 	}

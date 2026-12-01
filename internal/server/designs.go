@@ -276,7 +276,6 @@ func designStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 		Questions:        designQuestionMessages(stage.GetQuestions()),
 		Ledger:           designLedgerMessages(stage.GetLedger()),
 		Frozen:           stage.GetFrozen(),
-		ClosureSkipped:   stage.GetClosureSkipped(),
 		DiscoveryCounted: stage.GetDiscoveryCounted(),
 		ClosureCounted:   stage.GetClosureCounted(),
 	}

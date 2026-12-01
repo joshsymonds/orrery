@@ -241,7 +241,7 @@ func TestStageSteelmanReturnedDiscoveryCounts(t *testing.T) {
 	if len(steps) != 1 || steps[0].GetVerdict() != "REVISE" || !steps[0].GetCounted() {
 		t.Fatalf("steps = %v, want one discovery step with verdict REVISE that counts", steps)
 	}
-	if !stage.GetDiscoveryCounted() || stage.GetClosureCounted() || stage.GetClosureSkipped() {
+	if !stage.GetDiscoveryCounted() || stage.GetClosureCounted() {
 		t.Fatalf("stage = %v, want only the discovery counted", stage)
 	}
 }
