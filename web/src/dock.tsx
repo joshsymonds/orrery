@@ -1,3 +1,6 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+
+import type { SendOutcome } from "./actions";
 import { aboutMessage } from "./contracts";
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -14,7 +17,14 @@ import {
   waitsLine,
 } from "./dockwords";
 import { useFlash } from "./flash";
-import type { ConversationItem, PendingEvent, QueuedMessage, WaitingMessage } from "./gen/orrery/v1/orrery_pb";
+import type {
+  ConversationItem,
+  HostEntry,
+  PendingEvent,
+  QueuedMessage,
+  WaitingMessage,
+} from "./gen/orrery/v1/orrery_pb";
+import { heardAgo, hostOffline } from "./hostreach";
 import { outcomeOf } from "./refusal";
 import { sendNow } from "./sendnow";
 import { type Sending, type SentText, promptHeld, sameText, withoutTexts } from "./sending";
@@ -96,8 +106,9 @@ export interface DockHandle {
 
 // Dock is the box under the reader and its state line. The line and the box's placeholder read the row's facts, and the
 // box carries the line's tone as data-state. Enter and the send button send the text once; Shift+Enter or Alt+Enter puts
-// a line break at the cursor instead. A refused send shows its line under the box and keeps the draft; a send whose
-// outcome is unknown keeps the draft and shows its note. Up in an empty box pulls the newest queued text back. In an
+// a line break at the cursor instead. A refused send shows its line under the box and keeps the draft; a Say refused by
+// a headless session on an offline host names the host and when it was last heard. A send whose outcome is unknown
+// keeps the draft and shows its note, and a send the host has queued shows its queued note. Up in an empty box pulls the newest queued text back. In an
 // empty box with no modifier held, Page Up and Page Down go to onPage, and / goes to onFind.
 //
 // With stepCalls the dock is a step's box: its send nudges the step, its Interrupt holds it, and More opens the
@@ -116,7 +127,9 @@ export interface DockHandle {
 export function Dock(props: {
   facts: DockFacts; // the row's facts, which the state line and the placeholder read
   now: number; // unix seconds, for the state line's ages and clocks
-  send: (text: string, promptId: string) => Promise<void>;
+  send: (text: string, promptId: string) => Promise<SendOutcome | void>; // a step's nudge resolves nothing
+  host?: string; // the row's host, named by a queued send's note and a refused Say's line; none for a step
+  hostEntry?: HostEntry; // the row's host as the page holds it, judged offline at now or not
   pull: (() => Promise<string>) | null; // null: no pull for this row (sessions)
   newPromptId: () => string;
   inputRef?: Ref<HTMLTextAreaElement>; // the page focuses it on `i`
@@ -142,6 +155,8 @@ export function Dock(props: {
     facts,
     now,
     send,
+    host,
+    hostEntry,
     pull,
     newPromptId,
     inputRef,
@@ -244,6 +259,22 @@ export function Dock(props: {
     }
   }
 
+  // sendFailedLine shows what a failed send of the draft came to. A Say to a headless session whose host the page
+  // judges offline at now is refused by the server before anything is sent, and answers unavailable, so that refusal
+  // names the host and when it was last heard. Any other failure shows unsentLine's line.
+  function sendFailedLine(failure: unknown): void {
+    const refused = outcomeOf(failure).outcome === "refused" || ConnectError.from(failure).code === Code.Unavailable;
+    const offline = host !== undefined && hostEntry !== undefined && hostOffline(hostEntry, now);
+    if (facts.kind === "session" && offline && refused) {
+      const heard = Number(hostEntry.heard);
+      setError(
+        heard > 0 ? dockLines.sendRefusedOffline(host, heardAgo(heard, now)) : dockLines.sendRefusedNeverHeard(host),
+      );
+      return;
+    }
+    unsentLine(failure);
+  }
+
   // clearLines drops the outcome lines a new call draws over.
   function clearLines(): void {
     setError("");
@@ -325,14 +356,17 @@ export function Dock(props: {
       setLocal((current) => [...current, { promptId, text: message, after: items.at(-1), wasQueued: false }]);
     }
     try {
-      await send(message, promptId);
+      const outcome = await send(message, promptId);
       failed.current = null;
       setWaitsCleared(pendingKey(pending));
       // Text typed while the send was in flight stays in the box.
       setText((current) => (current === sent ? "" : current));
+      if (outcome !== undefined && outcome.queued && host !== undefined) {
+        setNote(dockLines.sendQueued(host));
+      }
     } catch (failure) {
       failed.current = { text: sent, promptId };
-      unsentLine(failure);
+      sendFailedLine(failure);
       onUnsent?.(promptId);
       setLocal((current) => current.filter((entry) => entry.promptId !== promptId));
     } finally {
@@ -367,7 +401,11 @@ export function Dock(props: {
     setError("");
     setNote("");
     try {
-      const { held } = await sendNow(interruptTurn, send, newPromptId);
+      // A session's Say is never queued, so the outcome each re-say resolves is not read.
+      const say = async (text: string, promptId: string): Promise<void> => {
+        await send(text, promptId);
+      };
+      const { held } = await sendNow(interruptTurn, say, newPromptId);
       if (held.length > 0) {
         append(held);
         setNote(dockLines.sendNowHeld(held.length));

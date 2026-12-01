@@ -3820,6 +3820,7 @@ export function App({
       bare={sheeted}
       clients={clients}
       now={now}
+      sight={sight}
       row={readerRow}
       conversation={cursorConversation}
       refused={refusals.get(readerKey) ?? ""}
@@ -4064,6 +4065,7 @@ export function App({
             column="pinned"
             clients={clients}
             now={now}
+            sight={sight}
             row={pinned}
             conversation={pinnedConversation}
             refused={pinned === null ? "" : (refusals.get(pinned.key) ?? "")}

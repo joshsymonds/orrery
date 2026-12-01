@@ -258,6 +258,11 @@ export function waitsLine(pending: readonly { waits: string }[], putOff: boolean
 
 export const dockLines = {
   sendRefused: "Not sent. Your draft is kept; send again.",
+  sendQueued: (host: string): string => `Queued: it lands when ${host} takes it.`,
+  sendRefusedOffline: (host: string, ago: string): string =>
+    `Not sent: ${host} is offline, last heard ${ago}. Your draft is kept; send again.`,
+  sendRefusedNeverHeard: (host: string): string =>
+    `Not sent: ${host} is offline and has never been heard. Your draft is kept; send again.`,
   sendUnknown: "No answer from the server. It may have been sent: check the conversation before sending again.",
   alreadyTook: "Claude already took it in.",
   takeBackFailed: "Could not take it back.",
