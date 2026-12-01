@@ -34,8 +34,8 @@ func packageFileSet(repo, pkg string, nix []string) (map[string]bool, error) {
 		visited:    map[string]bool{},
 		files:      map[string]bool{},
 	}
-	if err = graph.read(dir, pkg); err != nil {
-		return nil, err
+	if readErr := graph.read(dir, pkg); readErr != nil {
+		return nil, readErr
 	}
 	// The module's requirements and checksums sit at the repository's root, beside every build's own files.
 	for _, name := range slices.Concat([]string{goModFile, "go.sum"}, nix) {
@@ -46,6 +46,9 @@ func packageFileSet(repo, pkg string, nix []string) (map[string]bool, error) {
 
 // goModFile is the name of the module file at a repository's root.
 const goModFile = "go.mod"
+
+// moduleDirectiveFields is the number of fields of a go.mod module directive: the keyword and its path.
+const moduleDirectiveFields = 2
 
 // buildContext returns the build context packages are read with: go/build's default for this machine, with cgo enabled,
 // so that a file importing "C" is a cgo file of its package, as it is in a build on a machine with a C toolchain.
@@ -104,8 +107,8 @@ func (g *importGraph) read(dir, pkg string) error {
 		if dirErr != nil {
 			return fmt.Errorf("read package %s: %w", pkg, dirErr)
 		}
-		if err = g.read(depDir, imp); err != nil {
-			return err
+		if readErr := g.read(depDir, imp); readErr != nil {
+			return readErr
 		}
 	}
 	return nil
@@ -126,7 +129,7 @@ func modulePathOf(repo string) (string, error) {
 		if len(fields) == 0 || fields[0] != "module" {
 			continue
 		}
-		if len(fields) != 2 {
+		if len(fields) != moduleDirectiveFields {
 			return "", errors.New("go.mod: the module directive names no single path")
 		}
 		path := fields[1]
@@ -197,42 +200,68 @@ func embedFiles(dir, pattern string) ([]string, error) {
 	}
 	files := make([]string, 0, len(matches))
 	for _, match := range matches {
-		root := filepath.Join(dir, filepath.FromSlash(match))
-		info, statErr := os.Lstat(root)
-		if statErr != nil {
-			return nil, fmt.Errorf("embed pattern %s: %w", pattern, statErr)
+		found, matchErr := embedMatch(dir, match, all)
+		if matchErr != nil {
+			return nil, fmt.Errorf("embed pattern %s: %w", pattern, matchErr)
 		}
-		switch {
-		case info.Mode().IsRegular():
-			files = append(files, root)
-		case info.IsDir():
-			walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return err
-				}
-				if path != root {
-					name := d.Name()
-					if !all && (name[0] == '.' || name[0] == '_') {
-						if d.IsDir() {
-							return fs.SkipDir
-						}
-						return nil
-					}
-					if _, goModErr := os.Stat(filepath.Join(path, goModFile)); d.IsDir() && goModErr == nil {
-						return fs.SkipDir
-					}
-				}
-				if d.Type().IsRegular() {
-					files = append(files, path)
-				}
-				return nil
-			})
-			if walkErr != nil {
-				return nil, fmt.Errorf("embed pattern %s: %w", pattern, walkErr)
-			}
-		default:
-			return nil, fmt.Errorf("embed pattern %s: %s is neither a regular file nor a directory", pattern, match)
-		}
+		files = append(files, found...)
 	}
 	return files, nil
+}
+
+// embedMatch returns the files one match of an embed pattern contributes, the match itself when it is a regular file,
+// or the files under it when it is a directory, as walkEmbedDir gives them.
+func embedMatch(dir, match string, all bool) ([]string, error) {
+	root := filepath.Join(dir, filepath.FromSlash(match))
+	info, err := os.Lstat(root)
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", match, err)
+	}
+	switch {
+	case info.Mode().IsRegular():
+		return []string{root}, nil
+	case info.IsDir():
+		return walkEmbedDir(root, all)
+	default:
+		return nil, fmt.Errorf("%s is neither a regular file nor a directory", match)
+	}
+}
+
+// walkEmbedDir returns the regular files under root, a directory an embed pattern matches. The walk leaves out the
+// entries embedEntrySkipped names.
+func walkEmbedDir(root string, all bool) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path != root && embedEntrySkipped(path, entry, all) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if entry.Type().IsRegular() {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walk %s: %w", root, err)
+	}
+	return files, nil
+}
+
+// embedEntrySkipped reports whether the walk of a matched directory leaves out the entry at path: a name that begins
+// with '.' or '_' unless all is set, or a subdirectory that holds its own go.mod.
+func embedEntrySkipped(path string, entry fs.DirEntry, all bool) bool {
+	name := entry.Name()
+	if !all && (name[0] == '.' || name[0] == '_') {
+		return true
+	}
+	if !entry.IsDir() {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(path, goModFile))
+	return err == nil
 }
