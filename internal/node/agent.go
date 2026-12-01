@@ -661,16 +661,30 @@ func (a *Agent) end(ctx context.Context, conn net.Conn, reader *bufio.Reader, id
 			a.cfg.Logger.DebugContext(ctx, "node: end's controller", "session", id, "err", copyErr)
 		}
 	}()
+	a.reply(ctx, conn, waitEnded(ctx, dir))
+}
+
+// endOf waits until session id's holder has ended, and answers with its exit record, as end does on a connection. A
+// caller with no connection has nothing that ends the wait early, so the wait ends when ctx does.
+func (a *Agent) endOf(ctx context.Context, id string) Response {
+	dir, err := a.holderOf(id)
+	if err != nil {
+		return failed(err)
+	}
+	return waitEnded(ctx, dir)
+}
+
+// waitEnded waits until the holder in dir has ended, and answers with the exit record it wrote, when it wrote one.
+func waitEnded(ctx context.Context, dir string) Response {
 	exit, found, err := holder.Ended(ctx, dir)
 	if err != nil {
-		a.reply(ctx, conn, failed(err))
-		return
+		return failed(err)
 	}
 	resp := Response{}
 	if found {
 		resp.Exit = &exit
 	}
-	a.reply(ctx, conn, resp)
+	return resp
 }
 
 // splice takes session id's holder for the controller on conn. It dials the holder's socket as this user, which the
