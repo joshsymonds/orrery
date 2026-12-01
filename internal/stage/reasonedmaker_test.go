@@ -38,16 +38,19 @@ func reasonedCalls() []reasonedCall {
 		{
 			name: "design_answer",
 			setup: func(t *testing.T, fx stageResearchFixture) {
+				t.Helper()
 				seedQuestionSession(t, fx)
 				askQuestion(t, fx)
 			},
 			call: func(t *testing.T, fx stageResearchFixture, maker *v1.StageMaker) error {
+				t.Helper()
 				_, err := answer(t, fx, questionSession, &v1.StageAnswerRequest{
 					Question: 1, Answer: questionRecommendation, Maker: maker,
 				})
 				return err
 			},
 			stored: func(t *testing.T, fx stageResearchFixture) (string, string, string) {
+				t.Helper()
 				questions := storedQuestions(t, fx)
 				if len(questions) != 1 {
 					t.Fatalf("stored questions = %+v, want the one answered question", questions)
@@ -58,16 +61,19 @@ func reasonedCalls() []reasonedCall {
 		{
 			name: "design_dispose",
 			setup: func(t *testing.T, fx stageResearchFixture) {
+				t.Helper()
 				seedQuestionSession(t, fx)
 				seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
 			},
 			call: func(t *testing.T, fx stageResearchFixture, maker *v1.StageMaker) error {
+				t.Helper()
 				_, err := disposeLedger(t, fx, questionSession, &v1.DisposeRequest{
 					Item: "S1", Disposition: store.DispositionAdopted, Maker: maker,
 				})
 				return err
 			},
 			stored: func(t *testing.T, fx stageResearchFixture) (string, string, string) {
+				t.Helper()
 				dispositions, err := fx.store.DesignDispositions(t.Context(), stageDesign)
 				if err != nil {
 					t.Fatalf("DesignDispositions: %v", err)
@@ -81,17 +87,20 @@ func reasonedCalls() []reasonedCall {
 		{
 			name: "design_choose",
 			setup: func(t *testing.T, fx stageResearchFixture) {
+				t.Helper()
 				seedApproachConversation(t, fx)
 				recordApproach(t, fx, approachRequestOf(approachKeep, false))
 				recordApproach(t, fx, approachRequestOf(approachDrop, true))
 			},
 			call: func(t *testing.T, fx stageResearchFixture, maker *v1.StageMaker) error {
+				t.Helper()
 				_, err := chooseApproach(t, fx, &v1.ChooseRequest{
 					Design: stageDesign, Approach: 2, Words: approachDrop, Maker: maker,
 				})
 				return err
 			},
 			stored: func(t *testing.T, fx stageResearchFixture) (string, string, string) {
+				t.Helper()
 				choice, err := fx.store.DesignApproachChoice(t.Context(), stageDesign)
 				if err != nil {
 					t.Fatalf("DesignApproachChoice: %v", err)
@@ -102,15 +111,18 @@ func reasonedCalls() []reasonedCall {
 		{
 			name: "contract row write",
 			setup: func(t *testing.T, fx stageResearchFixture) {
+				t.Helper()
 				seedRowsSession(t, fx)
 			},
 			call: func(t *testing.T, fx stageResearchFixture, maker *v1.StageMaker) error {
+				t.Helper()
 				_, err := writeRowFrom(t, fx, rowsSession, &v1.WriteRowRequest{
 					Row: "title", Value: `"Draft"`, Words: "Title the draft", Maker: maker,
 				})
 				return err
 			},
 			stored: func(t *testing.T, fx stageResearchFixture) (string, string, string) {
+				t.Helper()
 				writes := rowWritesOf(t, fx)
 				if len(writes) != 1 {
 					t.Fatalf("row writes = %+v, want the one write", writes)
@@ -121,16 +133,19 @@ func reasonedCalls() []reasonedCall {
 		{
 			name: "keep",
 			setup: func(t *testing.T, fx stageResearchFixture) {
+				t.Helper()
 				seedRowsSession(t, fx)
 				keepStrikeProposal(t, fx)
 			},
 			call: func(t *testing.T, fx stageResearchFixture, maker *v1.StageMaker) error {
+				t.Helper()
 				_, err := keepFrom(t, fx, &v1.KeepRequest{
 					Contract: rowsContract, Addition: "A1", Words: "Keep the first", Maker: maker,
 				})
 				return err
 			},
 			stored: func(t *testing.T, fx stageResearchFixture) (string, string, string) {
+				t.Helper()
 				writes := rowWritesOf(t, fx)
 				if len(writes) != 1 {
 					t.Fatalf("row writes = %+v, want the one keep", writes)
@@ -141,16 +156,19 @@ func reasonedCalls() []reasonedCall {
 		{
 			name: "strike",
 			setup: func(t *testing.T, fx stageResearchFixture) {
+				t.Helper()
 				seedRowsSession(t, fx)
 				keepStrikeProposal(t, fx)
 			},
 			call: func(t *testing.T, fx stageResearchFixture, maker *v1.StageMaker) error {
+				t.Helper()
 				_, err := strikeFrom(t, fx, &v1.StrikeRequest{
 					Contract: rowsContract, Addition: "A2", Words: "Strike the second", Maker: maker,
 				})
 				return err
 			},
 			stored: func(t *testing.T, fx stageResearchFixture) (string, string, string) {
+				t.Helper()
 				writes := rowWritesOf(t, fx)
 				if len(writes) != 1 {
 					t.Fatalf("row writes = %+v, want the one strike", writes)
