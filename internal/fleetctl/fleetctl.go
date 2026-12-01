@@ -82,14 +82,14 @@ func New(cfg Config) *Keeper {
 	if cfg.After == nil {
 		cfg.After = time.After
 	}
-	k := &Keeper{
+	keeper := &Keeper{
 		cfg:     cfg,
 		takes:   make(map[string]*take),
 		waiters: make(map[int64]*waiter),
 		watches: make(map[string]*reachWatch),
 	}
-	k.seedHeard()
-	return k
+	keeper.seedHeard()
+	return keeper
 }
 
 // Hosts returns a record for each of Config.Hosts, heard or not, and for each other host with a stored report or an

@@ -19,20 +19,20 @@ type reachWatch struct {
 }
 
 // turn closes the channel of the host's change and starts the channel of the next one.
-func (w *reachWatch) turn() {
-	close(w.changed)
-	w.changed = make(chan struct{})
+func (watch *reachWatch) turn() {
+	close(watch.changed)
+	watch.changed = make(chan struct{})
 }
 
 // watchOf returns the watch of host, starting one for a host the Keeper has not tracked. The caller holds k.reachMu, or
 // the Keeper is not yet shared.
 func (k *Keeper) watchOf(host string) *reachWatch {
-	w, ok := k.watches[host]
+	watch, ok := k.watches[host]
 	if !ok {
-		w = &reachWatch{changed: make(chan struct{})}
-		k.watches[host] = w
+		watch = &reachWatch{changed: make(chan struct{})}
+		k.watches[host] = watch
 	}
-	return w
+	return watch
 }
 
 // seedHeard starts the watch of each host the store holds a heartbeat of with the time that heartbeat was heard, so a
@@ -59,20 +59,20 @@ func (k *Keeper) Reach(host string) (bool, <-chan struct{}) {
 	now := k.cfg.Now()
 	k.reachMu.Lock()
 	defer k.reachMu.Unlock()
-	w := k.watchOf(host)
-	reachable := Online(w.heard, now)
-	if reachable && !w.armed {
-		k.arm(w, OfflineAfter-now.Sub(w.heard))
+	watch := k.watchOf(host)
+	reachable := Online(watch.heard, now)
+	if reachable && !watch.armed {
+		k.arm(watch, OfflineAfter-now.Sub(watch.heard))
 	}
-	return reachable, w.changed
+	return reachable, watch.changed
 }
 
 // Heard returns the time host was last heard, or the zero time when it has never been heard.
 func (k *Keeper) Heard(host string) time.Time {
 	k.reachMu.Lock()
 	defer k.reachMu.Unlock()
-	if w, ok := k.watches[host]; ok {
-		return w.heard
+	if watch, ok := k.watches[host]; ok {
+		return watch.heard
 	}
 	return time.Time{}
 }
@@ -89,32 +89,32 @@ func (k *Keeper) Heartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat
 func (k *Keeper) noteHeard(host string, now time.Time) {
 	k.reachMu.Lock()
 	defer k.reachMu.Unlock()
-	w := k.watchOf(host)
-	if !Online(w.heard, now) {
-		w.turn()
+	watch := k.watchOf(host)
+	if !Online(watch.heard, now) {
+		watch.turn()
 	}
-	w.heard = now
-	if w.armed {
-		k.arm(w, OfflineAfter)
+	watch.heard = now
+	if watch.armed {
+		k.arm(watch, OfflineAfter)
 	}
 }
 
-// arm starts the offline timer of w, which fires after d. k.reachMu is held.
-func (k *Keeper) arm(w *reachWatch, d time.Duration) {
-	w.gen++
-	w.armed = true
-	go k.expire(w, w.gen, k.cfg.After(d))
+// arm starts the offline timer of watch, which fires after d. k.reachMu is held.
+func (k *Keeper) arm(watch *reachWatch, d time.Duration) {
+	watch.gen++
+	watch.armed = true
+	go k.expire(watch, watch.gen, k.cfg.After(d))
 }
 
 // expire waits for the offline timer of gen to fire. If no report has replaced that timer, the host has been silent for
 // OfflineAfter, so its change channel closes.
-func (k *Keeper) expire(w *reachWatch, gen uint64, fired <-chan time.Time) {
+func (k *Keeper) expire(watch *reachWatch, gen uint64, fired <-chan time.Time) {
 	<-fired
 	k.reachMu.Lock()
 	defer k.reachMu.Unlock()
-	if w.gen != gen {
+	if watch.gen != gen {
 		return
 	}
-	w.armed = false
-	w.turn()
+	watch.armed = false
+	watch.turn()
 }
