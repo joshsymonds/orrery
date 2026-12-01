@@ -37,12 +37,14 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // holder directory, before the gate launches; its error releases the grant and launches nothing. Tail is the number of
 // newest bytes the gate keeps of each of its stdout and stderr, and zero keeps gateTailDefault. Ledger is where the
 // gate's end is entered when it ends on its own with a measured cost, with the run time its clock gives, and the zero
-// gateLedger enters nothing.
+// gateLedger enters nothing. Base is the commit a step gate's checks diff from, which becomes ORRERY_GATE_BASE in the
+// gate's environment; empty adds none.
 type gateRun struct {
 	Argv     []string
 	Dir      string
 	Limit    time.Duration
 	Environ  []string
+	Base     string
 	Host     hostexec.Host
 	Name     string
 	StateDir string
@@ -401,7 +403,7 @@ func gateHeld(
 		Path:        plan.program,
 		Args:        run.Argv[1:],
 		Dir:         run.Dir,
-		Env:         gateEnviron(run.Environ),
+		Env:         gateEnviron(run.Environ, run.Base),
 		Limit:       run.Limit,
 		LimitSignal: run.limitSignal,
 		Tail:        plan.tail,
@@ -851,15 +853,20 @@ func gateGrantGone(ctx context.Context, call *gateCall) error {
 	return nil
 }
 
-// gateEnviron returns environ without the TMUX and TMUX_PANE markers.
-func gateEnviron(environ []string) []string {
-	kept := make([]string, 0, len(environ))
+// gateEnviron returns environ without the TMUX, TMUX_PANE and ORRERY_GATE_BASE entries, then with ORRERY_GATE_BASE=base
+// when base is not empty. The variable comes only from base, so a gate never runs with a value orreryd's own
+// environment carries. An empty base leaves the gate with no ORRERY_GATE_BASE.
+func gateEnviron(environ []string, base string) []string {
+	kept := make([]string, 0, len(environ)+1)
 	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
-		if name == "TMUX" || name == "TMUX_PANE" {
+		if name == "TMUX" || name == "TMUX_PANE" || name == "ORRERY_GATE_BASE" {
 			continue
 		}
 		kept = append(kept, entry)
+	}
+	if base != "" {
+		kept = append(kept, "ORRERY_GATE_BASE="+base)
 	}
 	return kept
 }
