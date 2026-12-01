@@ -188,6 +188,21 @@ type unreachableRig struct {
 	started *startedOnB
 }
 
+// serveAgent serves agent on ln until the test's cleanup, and waits for Serve to return then. The context is detached
+// from the test's, which ends before the cleanups run, so the agent serves until the manager that uses it has closed.
+func serveAgent(t *testing.T, agent *node.Agent, ln net.Listener) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	served := make(chan error, 1)
+	go func() { served <- agent.Serve(ctx, ln) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("serve agent of b: %v", err)
+		}
+	})
+}
+
 // newUnreachableRig starts the agent of b on a loopback listener, and returns the rig over a new store. The Client to b is
 // up, and it has armed its pings on the rig's clock, so Bound counts from here.
 func newUnreachableRig(t *testing.T) unreachableRig {

@@ -3,7 +3,6 @@ package enginehost_test
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,12 +21,11 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/contracttext"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleettest"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -60,12 +58,6 @@ func wakeNow() time.Time { return time.Unix(wakeStamp, 0) }
 // one.
 func wakeNever(time.Duration) <-chan time.Time { return make(chan time.Time) }
 
-// wakeNeverClock is the clock of the node client in these tests. Its timers never fire.
-type wakeNeverClock struct{}
-
-// After returns a channel that never receives.
-func (wakeNeverClock) After(time.Duration) <-chan time.Time { return make(chan time.Time) }
-
 // wakeRelayWhoIs answers WhoIs as the relay's tailscaled does for the test: every address is host b's node, signed in
 // as wakeLogin. The relay asks about its own address only for its login, and admits each peer by its node's name.
 type wakeRelayWhoIs struct{}
@@ -74,24 +66,6 @@ type wakeRelayWhoIs struct{}
 func (wakeRelayWhoIs) WhoIs(context.Context, string) (*apitype.WhoIsResponse, error) {
 	return &apitype.WhoIsResponse{
 		Node:        &tailcfg.Node{ComputedName: wakeHostB},
-		UserProfile: &tailcfg.UserProfile{LoginName: wakeLogin},
-	}, nil
-}
-
-// wakeAgentWhoIs answers WhoIs as the agent's tailscaled does: the address own is the agent's own node, which is host
-// b's, and every other address is the controller's node. Both are signed in as wakeLogin.
-type wakeAgentWhoIs struct {
-	own string
-}
-
-// WhoIs names the node at addr, as wakeAgentWhoIs describes.
-func (w wakeAgentWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
-	name := wakeController
-	if addr == w.own {
-		name = wakeHostB
-	}
-	return &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{ComputedName: name},
 		UserProfile: &tailcfg.UserProfile{LoginName: wakeLogin},
 	}, nil
 }
@@ -328,44 +302,6 @@ func createWakeEpic(t *testing.T, client enginev1connect.EpicsClient, contract *
 	}
 }
 
-// startWakeAgent serves an agent of host b, which admits the controller and types each wake through wake, and returns a
-// node.Client that reaches the agent. The agent stops at cleanup.
-func startWakeAgent(t *testing.T, wake func(context.Context, string, string, string) (bool, error)) *node.Client {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen for the agent of %s: %v", wakeHostB, err)
-	}
-	dir := t.TempDir()
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: wakeController,
-		WhoIs:      wakeAgentWhoIs{own: ln.Addr().String()},
-		Holders:    holderhost.NewLocal(holderhost.LocalConfig{StateDir: dir}),
-		StateDir:   dir,
-		WakePane:   wake,
-		Secret:     wakeSecret,
-	})
-	if err != nil {
-		t.Fatalf("new agent of %s: %v", wakeHostB, err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-served; err != nil {
-			t.Errorf("serve agent of %s: %v", wakeHostB, err)
-		}
-	})
-	return node.NewClient(node.ClientConfig{
-		Name:    wakeHostB,
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   wakeNeverClock{},
-		Secret:  wakeSecret,
-	})
-}
-
 // wakeSender returns a CallerSender over st that wakes panes through wake and refuses every headless delivery.
 func wakeSender(
 	t *testing.T, st *store.Store, wake func(context.Context, string, string, string, string) (bool, error),
@@ -459,9 +395,9 @@ func TestPaneCallerWakeReachesHostAgent(t *testing.T) {
 
 	agentPane := &paneSpy{}
 	controllerPane := &paneSpy{}
-	agent := startWakeAgent(t, agentPane.WakePane)
+	fleet := fleettest.StartWith(t, fleettest.Options{WakePane: agentPane.WakePane}, wakeHostB)
 	sender := wakeSender(t, st, enginehost.HostPaneWake(
-		wakeController, controllerPane.WakePane, map[string]enginehost.PaneWaker{wakeHostB: agent},
+		wakeController, controllerPane.WakePane, map[string]enginehost.PaneWaker{wakeHostB: fleet.Holders[wakeHostB]},
 	))
 	if err := st.PauseEpic(t.Context(), wakeEpicID, store.Maker{By: store.MakerOwner}, wakeNow()); err != nil {
 		t.Fatalf("pause epic %s: %v", wakeEpicID, err)

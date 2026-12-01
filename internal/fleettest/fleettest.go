@@ -74,6 +74,9 @@ type Fleet struct {
 	Keeper *fleetctl.Keeper
 	// Roots holds the root of each agent, by the agent's name. An agent's git and file ops act under its own root.
 	Roots map[string]string
+	// StateDirs holds the state directory of each agent, by the agent's name. An agent's holders keep their sessions under
+	// StateDir/holders, and the directory outlives the agent's stop, so a restarted agent finds them there.
+	StateDirs map[string]string
 	// Origin is a bare git repository whose main holds one commit at the start. PushCommit adds commits to it.
 	Origin string
 	// clock is the clock of the Keeper and of the fleethost Holders. Only WaitReach moves it.
@@ -84,6 +87,8 @@ type Fleet struct {
 	acks *acks
 	// agents holds each started agent, by the agent's name.
 	agents map[string]*agentRig
+	// opts configures each agent.
+	opts Options
 }
 
 // agentRig is one started agent: the relay that admits it, the cancel and the end of its Take and Report loops, the
@@ -98,12 +103,39 @@ type agentRig struct {
 	clock       *fakeClock
 	stopped     atomic.Bool
 	stop        sync.Once
+	// linkMu guards dials and links.
+	linkMu sync.Mutex
+	// dials counts the holder links the agent has been asked to dial, and links holds those it dialed that CutLinks has
+	// not cut.
+	dials int
+	links []net.Conn
+}
+
+// Options configure the agents of a fleet. Each agent's holders run its sessions with Shell, Claude and Environ, as
+// holderhost.LocalConfig takes them, and each agent's node.Agent wakes panes with WakePane, as node.AgentConfig
+// takes it. The zero Options is the fleet Start makes, whose agents run no session and wake no pane.
+type Options struct {
+	// Shell is the shell that each agent's sessions run their claude through, as holderhost.LocalConfig.Shell has it.
+	Shell string
+	// Claude is the claude binary that each agent's sessions run, as holderhost.LocalConfig.Claude has it.
+	Claude string
+	// Environ is the environment that each agent's sessions inherit, as holderhost.LocalConfig.Environ has it.
+	Environ []string
+	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.
+	// Nil wakes no pane.
+	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
 }
 
 // Start starts one agent per name in agents, each with its own relay on 127.0.0.1:0, and returns the Fleet of them,
 // with a bare Origin that holds one commit on main. Each agent is stopped when tb ends. Start returns once each agent
 // has sent its first heartbeat and its Take is open, so each agent is reachable and can take work.
 func Start(tb testing.TB, agents ...string) *Fleet {
+	tb.Helper()
+	return StartWith(tb, Options{}, agents...)
+}
+
+// StartWith is Start with each agent configured by opts.
+func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 	tb.Helper()
 	base := tb.TempDir()
 	clock := newFakeClock(fleetEpoch())
@@ -124,11 +156,13 @@ func Start(tb testing.TB, agents ...string) *Fleet {
 		Holders:    make(map[string]*fleethost.Host, len(agents)),
 		Keeper:     keeper,
 		Roots:      make(map[string]string, len(agents)),
+		StateDirs:  make(map[string]string, len(agents)),
 		Origin:     filepath.Join(base, "origin.git"),
 		clock:      clock,
 		handler:    newHandler(keeper, acks),
 		acks:       acks,
 		agents:     make(map[string]*agentRig, len(agents)),
+		opts:       opts,
 	}
 	runGit(tb, base, "init", "-q", "--bare", "--initial-branch=main", "origin.git")
 	fleet.PushCommit(tb, "initial commit")
@@ -183,11 +217,28 @@ func (s *fleetService) Report(
 	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
 }
 
-// startAgent starts the agent named name: its relay, its node.Agent, which serves no connection, and the Take and
-// Report loops that carry its work. It registers the agent's root, Holders and Hosts in f.
+// startAgent starts the agent named name for the first time. It makes the agent's root and state directory, registers
+// the agent's Holders and Hosts in f, and serves the agent (see serve).
 func (f *Fleet) startAgent(tb testing.TB, name string) {
 	tb.Helper()
-	relay, err := hostrelay.Listen(tb.Context(), hostrelay.Config{
+	f.Roots[name] = tb.TempDir()
+	f.StateDirs[name] = shortDir(tb)
+	f.Holders[name] = fleethost.New(fleethost.Config{Name: name, Keeper: f.Keeper, Clock: f.clock})
+	f.Hosts[name] = f.Holders[name].Exec()
+	f.serve(tb, name)
+	// The stop is registered once, here. Cleanups run last in first out, so it runs after each cleanup the test registers
+	// later, such as a stop of a session on the agent, and it stops whichever rig RestartAgent served last.
+	tb.Cleanup(func() { f.StopAgent(tb, name) })
+}
+
+// serve serves the agent named name over the root and state directory it has: its relay, its node.Agent, which serves
+// no connection, and the Take and Report loops that carry its work. The relay and the loops run until StopAgent. They
+// do not end with tb's context, which ends before the cleanups run, so a cleanup can still reach the agent. serve makes
+// the rig of the agent the one that f holds for name.
+func (f *Fleet) serve(tb testing.TB, name string) {
+	tb.Helper()
+	ctx := context.WithoutCancel(tb.Context())
+	relay, err := hostrelay.Listen(ctx, hostrelay.Config{
 		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: name, Address: net.JoinHostPort(name, "0")}},
 		WhoIs:   fleetWhoIs{name: name},
@@ -197,21 +248,26 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 	if err != nil {
 		tb.Fatalf("listen the relay of agent %s: %v", name, err)
 	}
-	relayCtx, relayCancel := context.WithCancel(tb.Context())
+	relayCtx, relayCancel := context.WithCancel(ctx)
 	relayServed := make(chan error, 1)
 	go func() { relayServed <- relay.Serve(relayCtx) }()
 
 	relayAddr := relay.Addr().String()
-	root := tb.TempDir()
-	stateDir := shortDir(tb)
+	root, stateDir := f.Roots[name], f.StateDirs[name]
 	agent, err := node.NewAgent(node.AgentConfig{
 		Controller: controllerName,
 		WhoIs:      fleetWhoIs{name: name},
-		Holders:    holderhost.NewLocal(holderhost.LocalConfig{StateDir: stateDir}),
-		StateDir:   stateDir,
-		Roots:      []string{root},
-		Local:      hostexec.NewLocal(),
-		Secret:     fleetSecret,
+		Holders: holderhost.NewLocal(holderhost.LocalConfig{
+			Shell:    f.opts.Shell,
+			Claude:   f.opts.Claude,
+			Environ:  f.opts.Environ,
+			StateDir: stateDir,
+		}),
+		StateDir: stateDir,
+		Roots:    []string{root},
+		Local:    hostexec.NewLocal(),
+		WakePane: f.opts.WakePane,
+		Secret:   fleetSecret,
 	})
 	if err != nil {
 		tb.Fatalf("new agent %s: %v", name, err)
@@ -221,8 +277,7 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 	client := fleetv1connect.NewFleetClient(
 		&http.Client{Transport: secretTransport{base: transport}}, "http://"+relayAddr,
 	)
-	clock := newFakeClock(fleetEpoch())
-	ctx, cancel := context.WithCancel(tb.Context())
+	loopCtx, cancel := context.WithCancel(ctx)
 	rig := &agentRig{
 		relay:       relay,
 		relayCancel: relayCancel,
@@ -230,7 +285,7 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 		cancel:      cancel,
 		takeDone:    make(chan error, 1),
 		reportDone:  make(chan error, 1),
-		clock:       clock,
+		clock:       newFakeClock(fleetEpoch()),
 	}
 	cfg := fleetagent.Config{
 		Host:      name,
@@ -241,23 +296,35 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 		StateDir:  stateDir,
 		RunUnit:   runUnitUnsupported,
 		UnitState: unitStateUnsupported,
-		Clock:     clock,
+		Clock:     rig.clock,
 		HostWork:  agent,
-		LinkDial:  func(ctx context.Context, id string) (net.Conn, error) { return dialLink(ctx, relayAddr, id) },
+		LinkDial:  func(ctx context.Context, id string) (net.Conn, error) { return rig.openLink(ctx, relayAddr, id) },
 	}
-	go func() { rig.takeDone <- fleetagent.Take(ctx, cfg) }()
-	go func() { rig.reportDone <- fleetagent.Report(ctx, cfg) }()
+	go func() { rig.takeDone <- fleetagent.Take(loopCtx, cfg) }()
+	go func() { rig.reportDone <- fleetagent.Report(loopCtx, cfg) }()
 
 	f.agents[name] = rig
-	f.Roots[name] = root
-	f.Holders[name] = fleethost.New(fleethost.Config{Name: name, Keeper: f.Keeper, Clock: f.clock})
-	f.Hosts[name] = f.Holders[name].Exec()
-	tb.Cleanup(func() { f.StopAgent(tb, name) })
+}
+
+// openLink dials the holder link of the Work whose id is id through the relay at relayAddr, as dialLink does, and keeps
+// the connection for CutLinks. It counts each dial, which LinkDials reports.
+func (r *agentRig) openLink(ctx context.Context, relayAddr, id string) (net.Conn, error) {
+	r.linkMu.Lock()
+	r.dials++
+	r.linkMu.Unlock()
+	conn, err := dialLink(ctx, relayAddr, id)
+	if err != nil {
+		return nil, err
+	}
+	r.linkMu.Lock()
+	defer r.linkMu.Unlock()
+	r.links = append(r.links, conn)
+	return conn, nil
 }
 
 // StopAgent stops the agent named name. It ends the agent's Take and Report loops, and then closes its relay, so the
-// relay accepts no connection, and returns once both are done. A stopped agent stays stopped, so a second call does
-// nothing.
+// relay accepts no connection, and returns once both are done. A stopped agent stays stopped until RestartAgent, so a
+// second call does nothing.
 func (f *Fleet) StopAgent(tb testing.TB, name string) {
 	tb.Helper()
 	rig := f.rig(tb, name)
@@ -275,6 +342,45 @@ func (f *Fleet) StopAgent(tb testing.TB, name string) {
 			tb.Errorf("agent %s: relay: %v", name, err)
 		}
 	})
+}
+
+// RestartAgent starts the stopped agent named name again, over the root and state directory it kept, as a restarted
+// host runs its agent again. It returns once the agent has sent its first heartbeat and its Take is open, so the agent
+// is reachable and can take work. It fails the test for an agent that runs.
+func (f *Fleet) RestartAgent(tb testing.TB, name string) {
+	tb.Helper()
+	if !f.rig(tb, name).stopped.Load() {
+		tb.Fatalf("RestartAgent(%q): the agent runs, and only a stopped agent restarts", name)
+	}
+	f.serve(tb, name)
+	f.beat(tb, name)
+	f.markReady(tb, name)
+}
+
+// LinkDials returns how many holder links the agent named name has been asked to dial. The agent dials one for each
+// attach, gate_attach and gone Work it is given.
+func (f *Fleet) LinkDials(tb testing.TB, name string) int {
+	tb.Helper()
+	rig := f.rig(tb, name)
+	rig.linkMu.Lock()
+	defer rig.linkMu.Unlock()
+	return rig.dials
+}
+
+// CutLinks closes each holder link that the agent named name dialed since the last cut, so each link through them
+// drops. A connection that the far end has already closed is not an error.
+func (f *Fleet) CutLinks(tb testing.TB, name string) {
+	tb.Helper()
+	rig := f.rig(tb, name)
+	rig.linkMu.Lock()
+	links := rig.links
+	rig.links = nil
+	rig.linkMu.Unlock()
+	for _, conn := range links {
+		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			tb.Errorf("cut a holder link of agent %s: %v", name, err)
+		}
+	}
 }
 
 // WaitReach waits until the Keeper reads want for the agent named name. Only a stopped agent's reach changes by
