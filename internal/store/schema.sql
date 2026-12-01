@@ -1374,7 +1374,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (151,16
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (152,163,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (153,165,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (154,166,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (155,173,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (155,174,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
