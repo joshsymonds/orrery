@@ -317,7 +317,7 @@ func New(cfg Config) (http.Handler, error) {
 		hostName, cfg.Tmux, cfg.Sessions, newest, goals, queues, textLocks, seenLocks, cfg.ReportSeen, cfg.ReportRead,
 		cfg.PaneSends, paneSendErrs, now, changes, cfg.NewTimer, conversationKeepalive, sendTimeout, cfg.Shutdown,
 	).withHosts(cfg.Hosts)
-	panesPath, panesService := newPanesRouter(local, hostName, cfg.Hosts, cfg.HandlerOptions...)
+	panesPath, panesService := newPanesRouter(local, hostName, cfg.Hosts, cfg.Fleet, cfg.HandlerOptions...)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(
 		cfg.HostStatus, cfg.Web, hostName, cfg.Sessions, now, cfg.LocalLoad, cfg.Hosts, cfg.HandlerOptions...,
