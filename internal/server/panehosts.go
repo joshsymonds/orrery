@@ -12,63 +12,54 @@ import (
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // panesRouter answers orrery.v1.Panes by the host that each call names. A call that names the controller's own host
 // is served by local. A unary call that names a hosts.toml host is one work item of that host: it runs through the
-// Hosts service, fleet, and is answered with the host's Result. A WatchConversation that names a hosts.toml host is
-// forwarded to that host's agent, and the agent's stream is relayed as it came. A call that names no host is served by
-// local while no other host is configured, and is invalid_argument once one is. A call that names any other host is
-// not_found. List names no host and is served by local.
+// Hosts service, fleet, and is answered with the host's Result. A WatchConversation that names a hosts.toml host is one
+// Hosts.Watch of that host, and the deltas the host streams are relayed to the client. A call that names no host is
+// served by local while no other host is configured, and is invalid_argument once one is. A call that names any other
+// host is not_found. List names no host and is served by local.
 type panesRouter struct {
 	local    panesServer
 	hostName string
-	// agents holds the agent of each hosts.toml host, by the host's name.
-	agents map[string]*node.Client
-	// fleet is orreryd's Hosts client, which the unary calls of a hosts.toml host go through, or nil, which answers them
+	// hosts holds the name of each hosts.toml host.
+	hosts map[string]bool
+	// fleet is orreryd's Hosts client, which the calls of a hosts.toml host go through, or nil, which answers them
 	// unavailable.
 	fleet fleetv1connect.HostsClient
 }
 
 // newPanesRouter returns the path and handler that serve orrery.v1.Panes by host, as panesRouter describes, with local
-// serving the controller's own host and each of hosts serving its own. fleet is the Hosts client the unary calls of a
+// serving the controller's own host and each of hosts serving its own. fleet is the Hosts client the calls of a
 // hosts.toml host go through. The handler runs under withResponseWriter, so a stream reaches its connection.
 func newPanesRouter(
 	local panesServer, hostName string, hosts []*node.Client, fleet fleetv1connect.HostsClient,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
-	agents := make(map[string]*node.Client, len(hosts))
+	names := make(map[string]bool, len(hosts))
 	for _, agent := range hosts {
-		agents[agent.Name()] = agent
+		names[agent.Name()] = true
 	}
-	router := panesRouter{local: local, hostName: hostName, agents: agents, fleet: fleet}
+	router := panesRouter{local: local, hostName: hostName, hosts: names, fleet: fleet}
 	path, handler := orreryv1connect.NewPanesHandler(router, opts...)
 	return path, withResponseWriter(handler)
 }
 
-// route returns the agent that serves a call naming host, and true when the call is forwarded to it. It returns false
-// when local serves the call. It fails with invalid_argument for a call that names no host while other hosts are
-// configured, and with not_found for a host that has no agent.
-func (r panesRouter) route(host string) (*node.Client, bool, error) {
-	switch {
-	case host == r.hostName, host == "" && len(r.agents) == 0:
-		return nil, false, nil
-	case host == "":
-		return nil, false, connectError(routeError{status: http.StatusBadRequest, message: "pane call names no host"})
-	}
-	agent, ok := r.agents[host]
-	if !ok {
-		return nil, false, connectError(routeError{status: http.StatusNotFound, message: "no agent for host " + host})
-	}
-	return agent, true, nil
-}
-
-// forwards reports whether a call naming host goes to that host rather than to local, after route's checks.
+// forwards reports whether a call naming host goes to that host through fleet rather than to local. It fails with
+// invalid_argument for a call that names no host while other hosts are configured, and with not_found for a host that
+// is not configured.
 func (r panesRouter) forwards(host string) (bool, error) {
-	_, forwarded, err := r.route(host)
-	return forwarded, err
+	switch {
+	case host == r.hostName, host == "" && len(r.hosts) == 0:
+		return false, nil
+	case host == "":
+		return false, connectError(routeError{status: http.StatusBadRequest, message: "pane call names no host"})
+	case !r.hosts[host]:
+		return false, connectError(routeError{status: http.StatusNotFound, message: "no agent for host " + host})
+	}
+	return true, nil
 }
 
 // runOnHost runs work on host through the Hosts service, and returns the Result the host gave it. A refusal of the
@@ -137,15 +128,6 @@ func resultError(result *fleetv1.Result) error {
 		code = connect.CodeUnknown
 	}
 	return errors.Join(connect.NewError(code, errors.New(result.GetDetail())))
-}
-
-// agentError returns err, which the agent of a WatchConversation answered with, unchanged. An error that matches
-// holderhost.ErrUnreachable becomes unavailable instead, since the agent did not answer within its bound.
-func agentError(err error) error {
-	if errors.Is(err, holderhost.ErrUnreachable) && connect.CodeOf(err) != connect.CodeUnavailable {
-		return connectError(routeError{status: http.StatusBadGateway, message: err.Error()})
-	}
-	return err
 }
 
 // List answers Panes.List with the local panes, which name the controller's host.
@@ -328,26 +310,34 @@ func (r panesRouter) Older(
 	return answerOf(result, (*fleetv1.Result).GetOlder)
 }
 
-// WatchConversation answers Panes.WatchConversation, as the router serves the host the request names. A stream of an
-// agent is relayed to the client message by message, and the relay ends with the agent's stream, with a send that
-// fails, or with serve's shutdown, which ends the agent's stream as well.
+// WatchConversation answers Panes.WatchConversation, as the router serves the host the request names. A watch of a
+// hosts.toml host is one Hosts.Watch on fleet, and each delta the host streams is relayed to the client as relayDeltas
+// sends it. The relay ends with the host's stream, with a send that fails, or with serve's shutdown. Then the
+// Hosts.Watch call is cancelled, so the host's next push is refused and its watch ends. A refusal of Hosts.Watch is
+// answered as it came, and a nil fleet answers unavailable.
 func (r panesRouter) WatchConversation(
 	ctx context.Context,
 	req *connect.Request[v1.WatchConversationRequest],
 	stream *connect.ServerStream[v1.WatchConversationResponse],
 ) error {
-	agent, forwarded, err := r.route(req.Msg.GetHost())
+	forwarded, err := r.forwards(req.Msg.GetHost())
 	if err != nil {
 		return err
 	}
 	if !forwarded {
 		return r.local.WatchConversation(ctx, req, stream)
 	}
+	host := req.Msg.GetHost()
+	if r.fleet == nil {
+		return noFleetError(host)
+	}
 	upstreamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	upstream, err := agent.Panes().WatchConversation(upstreamCtx, connect.NewRequest(req.Msg))
+	upstream, err := r.fleet.Watch(upstreamCtx, connect.NewRequest(&fleetv1.HostsWatchRequest{
+		Host: host, Request: req.Msg,
+	}))
 	if err != nil {
-		return agentError(err)
+		return errors.Join(err)
 	}
 	go func() {
 		select {
@@ -356,25 +346,25 @@ func (r panesRouter) WatchConversation(
 		case <-upstreamCtx.Done():
 		}
 	}()
-	relayed := r.relay(ctx, agent.Name(), upstream, stream)
+	relayed := r.relayDeltas(ctx, host, upstream, stream)
 	if stopping(r.local.shutdown) {
 		relayed = shutdownError()
 	}
 	return endWithin(ctx, errors.Join(relayed, upstream.Close()), r.local.sendTimeout, r.local.shutdown)
 }
 
-// relay sends each message of upstream on stream, bounded as the local stream's sends are. A message whose state carries
-// the pane gets the pane's host, named host as Panes.List names it, and its put_off from this controller's store, which
-// the agent does not hold. It returns the error that ended the send or the upstream, and nil when upstream ended without
-// one.
-func (r panesRouter) relay(
+// relayDeltas sends each delta of upstream on stream, bounded as the local stream's sends are. A delta whose state
+// carries the pane gets the pane's host, named host as Panes.List names it, and its put_off from this controller's
+// store, which the host does not hold. It returns the error that ended the send or the upstream, and nil when upstream
+// ended without one.
+func (r panesRouter) relayDeltas(
 	ctx context.Context,
 	host string,
-	upstream *connect.ServerStreamForClient[v1.WatchConversationResponse],
+	upstream *connect.ServerStreamForClient[fleetv1.HostsWatchResponse],
 	stream *connect.ServerStream[v1.WatchConversationResponse],
 ) error {
 	for upstream.Receive() {
-		msg := upstream.Msg()
+		msg := upstream.Msg().GetDelta()
 		if pane := msg.GetState().GetPane(); pane != nil {
 			pane.Host = host
 			if err := markPanePutOff(ctx, r.local.reader, []*v1.Pane{pane}); err != nil {
@@ -385,5 +375,5 @@ func (r panesRouter) relay(
 			return fmt.Errorf("relay conversation delta: %w", err)
 		}
 	}
-	return agentError(upstream.Err())
+	return errors.Join(upstream.Err())
 }

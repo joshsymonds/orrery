@@ -315,8 +315,8 @@ func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 // TestNotNowAgentPaneReadsPutOffFromTheControllersStore marks, in the controller's store, the question that a pane on
 // routingHost asks. The pane is listed from the report routingHost stored there, and the controller reads its put_off
 // from the store: Panes.List lists it put off under its host, and the first delta of its relayed conversation, which
-// the agent sends, carries the pane with its host and put_off. A pane with the same id on the controller reads put_off
-// false, since the mark names the other host.
+// routingHost's host loop streams through Hosts.Watch, carries the pane with its host and put_off. A pane with the same
+// id on the controller reads put_off false, since the mark names the other host.
 func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -343,8 +343,12 @@ func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 		}}},
 	}})
 	notNowPut(t, s, store.PutOffPane, routingHost, pane, paneNotNowKey())
+	rig := newPaneWorkRig(t)
+	rig.startHost(t, b)
+	rig.awaitTake(t)
 	client := routingClient(t, a, server.Config{
-		Hosts:    []*node.Client{startRoutingAgent(t, b)},
+		Hosts:    []*node.Client{rig.agent},
+		Fleet:    rig.fleet,
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
 	})

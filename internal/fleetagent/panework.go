@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -314,6 +315,14 @@ func (w *pipeWriter) Write(p []byte) (int, error) {
 // Flush sends the headers, if they are not sent yet. Each write already reaches the response body as it is written.
 func (w *pipeWriter) Flush() {
 	w.WriteHeader(http.StatusOK)
+}
+
+// SetWriteDeadline accepts the deadline that a stream's send sets on the connection, which http.ResponseController
+// reaches through this method, and enforces none. A write waits until the runner reads it, and the runner reads each
+// delta and pushes it to the controller, whose own send deadline bounds that push. Closing the body ends a write that
+// waits, so no write outlives its watch. Without this method a stream's send fails before it writes anything.
+func (w *pipeWriter) SetWriteDeadline(time.Time) error {
+	return nil
 }
 
 // finish ends the response body with err, or normally when err is nil, once the handler has returned. It sends the

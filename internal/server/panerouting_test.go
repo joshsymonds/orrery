@@ -391,9 +391,9 @@ func (p routingPaneSends) Record(
 var _ enginev1connect.PaneSendsClient = routingPaneSends{}
 
 // TestPaneRoutingReachesHost names host b in each routed Panes call on %3. Each unary call acts on b's %3 through b's
-// host loop, which takes it from the controller's inbox, and WatchConversation reaches it through b's agent. The
-// controller's own %3 keeps its screen, options and seen time. The controller reports no read and no seen time, and
-// records no send, for a call to a remote host.
+// host loop, which takes it from the controller's inbox, and WatchConversation reaches it through one Hosts.Watch that
+// b's host loop answers. The controller's own %3 keeps its screen, options and seen time. The controller reports no
+// read and no seen time, and records no send, for a call to a remote host.
 func TestPaneRoutingReachesHost(t *testing.T) {
 	t.Parallel()
 
@@ -593,8 +593,9 @@ func TestPaneRoutingUnknownHost(t *testing.T) {
 }
 
 // TestPaneRoutingUnreachableHost names a host that holds no Take, so no host loop answers its calls. Its call fails
-// unavailable, naming the host and that it has never been heard. A controller with no Hosts client fails the same call
-// unavailable too, since it has no way to run the call on the host.
+// unavailable, naming the host and that it has never been heard, and so does its WatchConversation, which is refused as
+// Hosts.Watch answers it. A controller with no Hosts client fails the same calls unavailable too, since it has no way
+// to run them on the host.
 func TestPaneRoutingUnreachableHost(t *testing.T) {
 	t.Parallel()
 
@@ -608,6 +609,9 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 	}))
 	requireRoutedError(t, "Screen naming an unreachable host", err, connect.CodeUnavailable,
 		"host "+routingHost+" is unavailable: it has never been heard")
+	requireRoutedError(t, "WatchConversation naming an unreachable host",
+		routedWatchError(t.Context(), client, routingHost), connect.CodeUnavailable,
+		"host "+routingHost+" is unavailable: it has never been heard")
 
 	noFleet := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}})
 	_, err = noFleet.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
@@ -615,6 +619,8 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 	}))
 	requireRoutedError(t, "Screen naming a host with no Hosts client", err, connect.CodeUnavailable,
 		"no fleet client")
+	requireRoutedError(t, "WatchConversation naming a host with no Hosts client",
+		routedWatchError(t.Context(), noFleet, routingHost), connect.CodeUnavailable, "no fleet client")
 }
 
 // TestPaneRoutingNoHost makes each routed Panes call without naming a host. With no other host configured, the
