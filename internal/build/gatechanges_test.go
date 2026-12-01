@@ -85,6 +85,7 @@ func TestGuardRefusalStoresNoDeclaredGateChange(t *testing.T) {
 	})
 	f.setStep(passStep(StageImplement, 1, 0), "done", guardDoneDeclaring(changed, "the gate fails on the capture"))
 	f.pass()
+	ladderNextTry(f, writerImplementer)
 	task := f.task()
 	if task.Build.Stage != StageImplement || task.Build.Attempt != 2 || task.Build.Guard != guardRefusal {
 		t.Errorf("build stage %q attempt %d guard %q, want implement at attempt 2 with the refusal",

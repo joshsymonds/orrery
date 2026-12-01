@@ -123,7 +123,7 @@ func anyTryFirstTry() TaskBuild {
 // anyTryThirdTry is the build of a task on its third try, running its orchestrator's attempt on rung 3.
 func anyTryThirdTry() TaskBuild {
 	from := climbFrom()
-	from.Attempt = OrchestratorRung
+	from.Attempt = 3
 	from.Step = "step-3"
 	return from
 }
@@ -164,7 +164,7 @@ func TestChangeApproachAnyTryThirdTry(t *testing.T) {
 	if err != nil || stop != nil {
 		t.Fatalf("CarryOutAction = %v, %v; want no steps and no error", stop, err)
 	}
-	anyTryWantTry(t, climbTaskOf(ctx, t, s, 1), OrchestratorRung, ApproachRung, anyTryCause)
+	anyTryWantTry(t, climbTaskOf(ctx, t, s, 1), 3, 4, anyTryCause)
 }
 
 // TestChangeApproachAnyTryAfterEarlierChange checks that a second change_approach on a task whose change of approach stands

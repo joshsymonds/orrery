@@ -82,11 +82,11 @@ func DesignJudgeCheck(value json.RawMessage) []string {
 }
 
 // decideDesign returns the action for the design judge of a design task, once its build is past its last review gate.
-// A design review already stored for the attempt decides the task: a fails verdict spends the attempt with the judge's
+// A design review already stored for the attempt decides the task: a fails verdict ends the try with the judge's
 // reasons, and a holds verdict accepts it. With no step the judge starts. A done return that gives a verdict is stored
 // as the design review, and the next pass decides the task on it. A step the engine ended failed for a fault it names
 // reruns free (stepFault). Any other end is a no verdict, which reruns the judge while it ends otherwise than every
-// earlier no verdict of the judge at the build's revision (noVerdictRerun); one that ends as an earlier one did spends
+// earlier no verdict of the judge at the build's revision (noVerdictRerun); one that ends as an earlier one did ends
 // the attempt with how it ended and that it repeated.
 func decideDesign(view View) Action {
 	build := view.Task.Build

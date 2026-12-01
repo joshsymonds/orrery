@@ -433,8 +433,8 @@ func verifiedAction(view View, stepID, result, reason string) Action {
 	return Action{Kind: ActFinding, Finding: finding, Next: build}
 }
 
-// settledFindings returns the action once every finding of the review is verified: a confirmed finding climbs the task
-// with the claims it confirmed, moved by the finding at its gate, and otherwise the build moves to the next gate.
+// settledFindings returns the action once every finding of the review is verified: a confirmed finding ends the try with
+// the claims it confirmed, moved by the finding at its gate, and otherwise the build moves to the next gate.
 func settledFindings(view View, findings []store.TaskFinding) Action {
 	var confirmed, assertions []string
 	for _, f := range findings {

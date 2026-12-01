@@ -82,6 +82,8 @@ func newGuardFixture(t *testing.T, testChanges ...string) *passFixture {
 	}
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
+	writeReadoptFile(t, setup.rolesPath, "implementer = \"claude-impl\"\nverifier = \"claude-verify\"\n"+
+		"orchestrator = \""+orchAgent+"\"\nplanner = \""+plannerAgent+"\"\n")
 	return &passFixture{
 		t: t, ctx: ctx, store: s, dbPath: path, repo: setup.epic.Repository, base: base, stateDir: setup.stateDir,
 		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence,
@@ -176,8 +178,15 @@ func TestGuardRefusesChangedCaptureAndMovesFirstAttemptToSecond(t *testing.T) {
 	f.pass()
 	build := f.task().Build
 	refused := build.Failure == guardRefusal && build.Guard == guardRefusal
-	if build.Stage != StageImplement || build.Attempt != 2 || !refused {
-		t.Errorf("build stage %q attempt %d failure %q guard %q, want implement at attempt 2 with the refusal as both",
+	if build.Stage != StageOrchestrate || build.Attempt != 1 || !refused {
+		t.Errorf("build stage %q attempt %d failure %q guard %q, want try 1 ended with the refusal as both",
+			build.Stage, build.Attempt, build.Failure, build.Guard)
+	}
+	ladderNextTry(f, writerImplementer)
+	build = f.task().Build
+	if build.Stage != StageImplement || build.Attempt != 2 || build.Failure != guardRefusal ||
+		build.Guard != guardRefusal {
+		t.Errorf("build stage %q attempt %d failure %q guard %q, want implement at attempt 2 with the refusal",
 			build.Stage, build.Attempt, build.Failure, build.Guard)
 	}
 	if got := guardGreenRuns(f); got != 0 {
@@ -195,13 +204,14 @@ func TestGuardRefusalOnSecondAttemptClimbsTask(t *testing.T) {
 	changed := guardCommitFiles(t, worktree, map[string]string{guardCapture: guardCaptureChanged})
 	f.setStep(passStep(StageImplement, 1, 0), "done", guardDone(changed))
 	f.pass()
-	before := ladderClimbBefore(f, 2)
+	ladderNextTry(f, writerImplementer)
+	ladderClimbBefore(f, 2)
 	f.setStep(passStep(StageImplement, 2, 0), "done", guardDone(changed))
 	f.pass()
 	if task := f.task(); task.Build.Failure != guardRefusal {
 		t.Errorf("task failure %q, want %q", task.Build.Failure, guardRefusal)
 	}
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
+	ladderClimbEndedAt(f, 2)
 	if got := guardGreenRuns(f); got != 0 {
 		t.Errorf("green runs started = %d, want none", got)
 	}

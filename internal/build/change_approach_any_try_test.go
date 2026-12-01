@@ -21,7 +21,7 @@ const (
 func anyTryRunningFixture(t *testing.T) *passFixture {
 	t.Helper()
 	f := newPassFixture(t)
-	from := store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base}
+	from := store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 3, Revision: f.base}
 	f.setBuild(from)
 	deliverable := "the first route"
 	version := store.TaskVersionInput{
@@ -29,15 +29,25 @@ func anyTryRunningFixture(t *testing.T) *passFixture {
 		Reason:      "the first route",
 		Deliverable: &deliverable,
 	}
-	move := store.RungMove{MovedBy: store.MovedByCannotMeet, Cause: anyTryFailure, To: store.ApproachRung}
-	to := store.ClimbedBuild(from, store.ApproachRung, move.Cause)
-	if err := f.store.ClimbTask(f.ctx, passEpic, 1, from, to, move, &version, nil, passClock()); err != nil {
-		t.Fatalf("ClimbTask onto rung %d: %v", store.ApproachRung, err)
+	move := store.RungMove{MovedBy: store.MovedByCannotMeet, Cause: anyTryFailure}
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = move.Cause
+	ended.Held = "parked"
+	if err := f.store.EndTry(f.ctx, passEpic, 1, from, ended, move, "the planner writes the change of approach", nil,
+		passClock()); err != nil {
+		t.Fatalf("EndTry of try 3: %v", err)
 	}
+	to := store.ClimbedBuild(ended, 4, move.Cause)
+	if err := f.store.StartTry(f.ctx, passEpic, 1, ended, to, store.RungApproach, &version, nil,
+		passClock()); err != nil {
+		t.Fatalf("StartTry of try 4 under approach: %v", err)
+	}
+	f.retry()
 	f.pass()
 	f.pass()
-	if got := f.lastStart().ID; got != passStep(StageImplement, store.ApproachRung, 0) {
-		t.Fatalf("last start %s, want the implementer on rung %d", got, store.ApproachRung)
+	if got := f.lastStart().ID; got != passStep(StageImplement, 4, 0) {
+		t.Fatalf("last start %s, want the implementer on rung %d", got, 4)
 	}
 	return f
 }

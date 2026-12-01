@@ -46,6 +46,41 @@ func ladderClimbCheck(f *passFixture, left int64, movedBy string) {
 	}
 }
 
+// ladderClimbCheckEnded fails the test unless task 1 of f, read after a failure ended its try ended, is open on that try
+// with its build at orchestrate and failure as its failure, and that try's outcome is failed with failure as its reason.
+func ladderClimbCheckEnded(f *passFixture, ended int64, failure string) {
+	f.t.Helper()
+	task := f.task()
+	if task.Status != taskOpen || task.Build.Attempt != ended || task.Build.Stage != StageOrchestrate ||
+		task.Build.Failure != failure {
+		f.t.Errorf("task status %q build %+v, want open at orchestrate on try %d with failure %q",
+			task.Status, task.Build, ended, failure)
+	}
+	var failed bool
+	for _, rung := range task.Rungs {
+		failed = failed || rung.Rung == ended && rung.Outcome == store.RungFailed && rung.Reason == failure
+	}
+	if !failed {
+		f.t.Errorf("rungs = %+v, want try %d ended failed with reason %q", task.Rungs, ended, failure)
+	}
+}
+
+// ladderClimbEndedAt fails the test unless task 1 of f is open on try ended, at orchestrate, with that try ended failed.
+func ladderClimbEndedAt(f *passFixture, ended int64) {
+	f.t.Helper()
+	task := f.task()
+	if task.Status != taskOpen || task.Build.Attempt != ended || task.Build.Stage != StageOrchestrate {
+		f.t.Errorf("task status %q build %+v, want open at orchestrate on try %d", task.Status, task.Build, ended)
+	}
+	var failed bool
+	for _, rung := range task.Rungs {
+		failed = failed || rung.Rung == ended && rung.Outcome == store.RungFailed
+	}
+	if !failed {
+		f.t.Errorf("rungs = %+v, want try %d ended failed", task.Rungs, ended)
+	}
+}
+
 // ladderClimbKeepsWorktrees fails the test unless task 1's directory still exists and git still lists the worktree at
 // path, as a climb to a rung before the gap rung leaves them.
 func ladderClimbKeepsWorktrees(f *passFixture, path string) {
@@ -66,9 +101,10 @@ func ladderClimbExecute(f *passFixture, action Action) {
 	}
 }
 
-// TestTaskLadderFailuresClimbOneRung: a unit's failure on any attempt is a fail with no move named, a confirmed finding
-// is a fail moved by the finding at its gate, and a fail decision is a fail moved by the decision.
-func TestTaskLadderFailuresClimbOneRung(t *testing.T) {
+// TestTaskLadderFailuresEndTheTry: a unit's failure on any try is a fail with no move named, a confirmed finding is a fail
+// moved by the finding at its gate, and a fail decision is a fail moved by the decision, which hands the task to the
+// planner with its reason.
+func TestTaskLadderFailuresEndTheTry(t *testing.T) {
 	t.Parallel()
 	const failure = "the judge found a defect in the second attempt"
 	for _, attempt := range []int64{1, 2} {
@@ -97,6 +133,11 @@ func TestTaskLadderFailuresClimbOneRung(t *testing.T) {
 		"decision": "fail", "failure": "the approach cannot meet the gate", "reason": "the gate is unmeetable",
 		"needs_files": []string{"b.go"},
 	})))
+	got := Decide(decided)
+	if got.Park == "" {
+		t.Fatalf("fail decision = %+v, want a park that hands the task to the planner", got)
+	}
+	got.Park = ""
 	wantDecided := Action{
 		Kind: ActFail, Reason: "the approach cannot meet the gate", NeedsFiles: []string{"b.go"},
 		Decision: &store.TaskDecision{
@@ -104,16 +145,17 @@ func TestTaskLadderFailuresClimbOneRung(t *testing.T) {
 		},
 		Move: store.RungMove{MovedBy: store.MovedByFailDecision},
 	}
-	if got := Decide(decided); !reflect.DeepEqual(got, wantDecided) {
+	if !reflect.DeepEqual(got, wantDecided) {
 		t.Errorf("fail decision = %+v, want %+v", got, wantDecided)
 	}
 }
 
-// TestTaskLadderExecuteClimbs: executing a fail climbs the task over a real store, writing its rungs, its build, its
-// needs files and its decision, and keeps its worktree.
+// TestTaskLadderExecuteClimbs: executing a fail ends the try over a real store, writing its outcome, its build on
+// orchestrate with the failure, its needs files and its decision, and keeps its worktree. The next try starts only once
+// the orchestrator decides it.
 func TestTaskLadderExecuteClimbs(t *testing.T) {
 	t.Parallel()
-	t.Run("a green attempt one climbs to rung two", func(t *testing.T) {
+	t.Run("a green attempt one ends its try and waits for the orchestrator", func(t *testing.T) {
 		t.Parallel()
 		f := newPassFixture(t)
 		f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: 1, Revision: f.base})
@@ -121,20 +163,21 @@ func TestTaskLadderExecuteClimbs(t *testing.T) {
 		const cause = "green not met: exit 1, verdict fails"
 		ladderClimbExecute(f, Action{Kind: ActFail, Reason: cause})
 		task := f.task()
-		if want := store.ClimbedBuild(from, 2, cause); !reflect.DeepEqual(task.Build, want) || task.Status != taskOpen {
+		want := from
+		want.Stage, want.Failure = StageOrchestrate, cause
+		if !reflect.DeepEqual(task.Build, want) || task.Status != taskOpen {
 			t.Errorf("task status %q build %+v, want open on %+v", task.Status, task.Build, want)
 		}
-		want := []store.TaskRung{
+		wantRungs := []store.TaskRung{
 			{Rung: 1, Kind: store.RungAttempt, Created: passClock(), Outcome: store.RungFailed, Reason: cause,
-				Ended: passClock()},
-			{Rung: 2, Kind: store.RungAttempt, MovedBy: store.MovedByUnit, Cause: cause, Created: passClock()},
+				Ended: passClock(), Tree: f.base},
 		}
-		if !reflect.DeepEqual(task.Rungs, want) {
-			t.Errorf("rungs:\n got %+v\nwant %+v", task.Rungs, want)
+		if !reflect.DeepEqual(task.Rungs, wantRungs) {
+			t.Errorf("rungs:\n got %+v\nwant %+v", task.Rungs, wantRungs)
 		}
 	})
 
-	t.Run("a red build before its first attempt climbs to attempt two in red", func(t *testing.T) {
+	t.Run("a red build before its first attempt ends its try", func(t *testing.T) {
 		t.Parallel()
 		f := newPassFixture(t)
 		f.setBuild(store.TaskBuild{Stage: StageRed, Base: f.base})
@@ -142,20 +185,19 @@ func TestTaskLadderExecuteClimbs(t *testing.T) {
 		const cause = "red: the conclusion holds at the base"
 		ladderClimbExecute(f, Action{Kind: ActFail, Reason: cause})
 		task := f.task()
-		if task.Build.Attempt != 2 || task.Build.Stage != StageRed || task.Status != taskOpen {
-			t.Errorf("task status %q build %+v, want open in red at attempt 2", task.Status, task.Build)
+		if task.Build.Attempt != 0 || task.Build.Stage != StageOrchestrate || task.Status != taskOpen {
+			t.Errorf("task status %q build %+v, want open at orchestrate on its first try", task.Status, task.Build)
 		}
-		want := []store.TaskRung{
+		wantRungs := []store.TaskRung{
 			{Rung: 1, Kind: store.RungAttempt, Created: passClock(), Outcome: store.RungFailed, Reason: cause,
 				Ended: passClock()},
-			{Rung: 2, Kind: store.RungAttempt, MovedBy: store.MovedByUnit, Cause: cause, Created: passClock()},
 		}
-		if !reflect.DeepEqual(task.Rungs, want) {
-			t.Errorf("rungs:\n got %+v\nwant %+v", task.Rungs, want)
+		if !reflect.DeepEqual(task.Rungs, wantRungs) {
+			t.Errorf("rungs:\n got %+v\nwant %+v", task.Rungs, wantRungs)
 		}
 	})
 
-	t.Run("a finding move records its gate and assertion on the new rung", func(t *testing.T) {
+	t.Run("a finding move records its gate and assertion on the next try's rung", func(t *testing.T) {
 		t.Parallel()
 		f := newPassFixture(t)
 		f.setBuild(store.TaskBuild{Stage: StageVerify, Base: f.base, Attempt: 1, Revision: f.base})
@@ -163,16 +205,11 @@ func TestTaskLadderExecuteClimbs(t *testing.T) {
 		ladderClimbExecute(f, Action{Kind: ActFail, Reason: "confirmed: " + claim, Move: store.RungMove{
 			MovedBy: store.MovedByFinding, Gate: "review", Assertion: claim,
 		}})
-		want := []store.TaskRung{
-			{Rung: 1, Kind: store.RungAttempt, Created: passClock(), Outcome: store.RungFailed,
-				Reason: "confirmed: " + claim, Ended: passClock()},
-			{
-				Rung: 2, Kind: store.RungAttempt, MovedBy: store.MovedByFinding, Cause: "confirmed: " + claim,
-				Gate: "review", Assertion: claim, Created: passClock(),
-			},
-		}
-		if got := f.task().Rungs; !reflect.DeepEqual(got, want) {
-			t.Errorf("rungs:\n got %+v\nwant %+v", got, want)
+		ladderNextTry(f, writerImplementer)
+		rungs := f.task().Rungs
+		if len(rungs) != 2 || rungs[1].Rung != 2 || rungs[1].MovedBy != store.MovedByFinding ||
+			rungs[1].Gate != "review" || rungs[1].Cause != "confirmed: "+claim {
+			t.Errorf("rungs = %+v, want try 2 moved by the finding at gate review", rungs)
 		}
 	})
 
@@ -208,39 +245,34 @@ func TestTaskLadderExecuteClimbs(t *testing.T) {
 		}
 	})
 
-	t.Run("the implement worktree is kept after the climb", func(t *testing.T) {
+	t.Run("the implement worktree is kept after the try ends", func(t *testing.T) {
 		t.Parallel()
 		f := newPassFixture(t)
 		f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 		worktree := f.addTaskWorktree("implement")
 		ladderClimbBefore(f, 1)
-		ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"})
-		ladderClimbCheck(f, 1, store.MovedByUnit)
+		const cause = "returned blocked: the gate is broken"
+		ladderClimbExecute(f, Action{Kind: ActFail, Reason: cause})
+		ladderClimbCheckEnded(f, 1, cause)
 		ladderClimbKeepsWorktrees(f, worktree)
 	})
 }
 
-// TestTaskLadderClimbFromLastRungRemovesWorktrees: a fail on the last rung, rung 5, climbs the task onto the gap rung,
-// which ends the task as a gap with its gap trigger pending and removes its task directory.
+// TestTaskLadderClimbFromLastRungRemovesWorktrees: a fail on the fifth try ends that try and no task: no gap is written,
+// the task stays open on its build at orchestrate, and its worktree is kept for the orchestrator's next decision.
 func TestTaskLadderClimbFromLastRungRemovesWorktrees(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: store.LastRung, Revision: f.base})
+	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: 5, Revision: f.base})
 	worktree := f.addTaskWorktree("implement")
 	const cause = "green not met: exit 1, verdict fails"
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: cause})
 
-	task := f.task()
-	if task.Status != store.TaskGap || task.Build.Attempt != store.GapRung {
-		t.Errorf("task status %q attempt %d, want gap on rung %d", task.Status, task.Build.Attempt, store.GapRung)
+	ladderClimbCheckEnded(f, 5, cause)
+	if got := f.pendingTriggers(); slices.Contains(got, "T1-gap") {
+		t.Errorf("pending triggers = %v, want no gap trigger", got)
 	}
-	if n := len(task.Rungs); n == 0 || task.Rungs[n-1].Rung != store.GapRung || task.Rungs[n-1].Kind != store.RungGap {
-		t.Errorf("rungs = %+v, want a last rung %d of kind gap", task.Rungs, store.GapRung)
-	}
-	if got := f.pendingTriggers(); !slices.Contains(got, "T1-gap") {
-		t.Errorf("pending triggers = %v, want T1-gap", got)
-	}
-	f.expectNoWorktrees(worktree)
+	ladderClimbKeepsWorktrees(f, worktree)
 }
 
 // TestTaskLadderRedPassKeepsRung: a red run that passes on attempt two moves the build into implement on attempt two,
@@ -277,4 +309,24 @@ func TestTaskLadderWaitOnGapTaskClimbsNoRung(t *testing.T) {
 	if got := Decide(view); !reflect.DeepEqual(got, want) {
 		t.Errorf("wait on a gap task = %+v, want %+v", got, want)
 	}
+}
+
+// ladderNextTry carries task 1 of f from its failed try to the try after it: the pass starts the orchestrate unit the
+// failure left the build on, the orchestrator returns rerun with writer, and the pass starts the next try.
+func ladderNextTry(f *passFixture, writer string) {
+	f.t.Helper()
+	ladderNextTryWith(f, f.runner, writer)
+}
+
+// ladderNextTryWith is ladderNextTry with the passes run by runner, so a test can run them over the git it fakes.
+func ladderNextTryWith(f *passFixture, runner *Runner, writer string) {
+	f.t.Helper()
+	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	runner.pass(f.ctx)
+	build := f.task().Build
+	id := StepID(unitScope(passEpic, f.task()), 1, StageOrchestrate, build.Attempt, build.Rerun, build.Decisions, 0)
+	f.endOrchestrator(id, orchReturn(f.t, map[string]any{
+		"decision": "rerun", "writer": writer, "reason": "the next try runs under the same spec",
+	}))
+	runner.pass(f.ctx)
 }

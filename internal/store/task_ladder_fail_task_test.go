@@ -98,7 +98,7 @@ func ladderFailTaskEnds(t *testing.T, from TaskBuild, reason, cause string) {
 		t.Errorf("build = %+v, want %+v", task.Build, want)
 	}
 	wantRungs := []TaskRung{
-		{Rung: rung, Kind: RungKind(rung), Created: at, Outcome: RungGapped, Reason: cause, Ended: at},
+		{Rung: rung, Kind: RungAttempt, Created: at, Outcome: RungGapped, Reason: cause, Ended: at},
 	}
 	if !reflect.DeepEqual(task.Rungs, wantRungs) {
 		t.Errorf("rungs:\n got %+v\nwant %+v", task.Rungs, wantRungs)
@@ -120,7 +120,7 @@ func ladderFailTaskEnds(t *testing.T, from TaskBuild, reason, cause string) {
 // trigger, and the rungs the first fail_task wrote are the only ones.
 func ladderFailTaskRefused(t *testing.T) {
 	t.Helper()
-	s := ladderFailTaskStore(t, TaskBuild{Stage: "implement", Base: "base-rev", Attempt: LastRung, Step: "step-5"})
+	s := ladderFailTaskStore(t, TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 5, Step: "step-5"})
 	actions := storeActions(t, s, ladderFailTaskEpic,
 		ladderFailTaskInput(ladderFailTaskReason), ladderFailTaskInput(ladderFailTaskReason))
 	ladderFailTaskCarryOut(t, s, actions[0])
@@ -164,9 +164,9 @@ func TestTaskLadderFailTaskEndsTheTryAsGap(t *testing.T) {
 		}
 		ladderFailTaskEnds(t, from, reason, cause)
 	})
-	t.Run("from the last rung ends that rung as a gap", func(t *testing.T) {
+	t.Run("from a fifth try ends that try as a gap", func(t *testing.T) {
 		t.Parallel()
-		from := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: LastRung, Step: "step-5"}
+		from := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 5, Step: "step-5"}
 		ladderFailTaskEnds(t, from, ladderFailTaskReason, ladderFailTaskReason)
 	})
 	t.Run("a fail_task on a gap task is refused", func(t *testing.T) {

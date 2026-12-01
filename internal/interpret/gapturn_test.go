@@ -285,8 +285,9 @@ func TestTaskAndClosureGapsGetTurnsGapTurn(t *testing.T) {
 			_, causes := gapTurnClaim(t, s, store.EpicPlan{
 				Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("gapped", "internal/interpret/runner.go")},
 				Outline: "one task", Outcome: "complete",
+				Actions: []store.EpicActionInput{{Kind: store.ActionFailTask, Task: 1, Reason: gapTurnFailure}},
 			})
-			gapTurnClimbToGap(t, s)
+			gapTurnFailTask(t, s)
 			return causes
 		}
 		reviewLoopDrive(t, s, runner, reviewLoopHoldsScript(), turn)
@@ -307,16 +308,19 @@ func TestTaskAndClosureGapsGetTurnsGapTurn(t *testing.T) {
 	})
 }
 
-// gapTurnClimbToGap climbs the test epic's one task to the gap, as its ladder does when it ends as a gap, on the failure
-// gapTurnFailure.
-func gapTurnClimbToGap(t *testing.T, s *store.Store) {
+// gapTurnFailTask ends the test epic's one task as a gap, as the planner's fail_task does: it carries out the pending
+// actions the turn left, which hold that fail_task on gapTurnFailure.
+func gapTurnFailTask(t *testing.T, s *store.Store) {
 	t.Helper()
-	task := epicOf(t, s).Tasks[0]
-	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: gapTurnFailure, To: store.GapRung}
-	to := store.ClimbedBuild(task.Build, store.GapRung, gapTurnFailure)
-	err := s.ClimbTask(context.Background(), runEpic, task.Seq, task.Build, to, move, nil, nil, runClock())
+	ctx := context.Background()
+	actions, err := s.PendingActions(ctx)
 	if err != nil {
-		t.Fatalf("ClimbTask of T%d: %v", task.Seq, err)
+		t.Fatalf("PendingActions: %v", err)
+	}
+	for _, action := range actions {
+		if _, err := s.CarryOutAction(ctx, action, runClock()); err != nil {
+			t.Fatalf("CarryOutAction %s: %v", action.Kind, err)
+		}
 	}
 	if status := epicOf(t, s).Tasks[0].Status; status != store.TaskGap {
 		t.Fatalf("task status = %q, want %q", status, store.TaskGap)

@@ -85,19 +85,6 @@ func triggerWriters() []triggerWriter {
 				}, &NodeTrigger{ID: "workflow:S1", Cause: "workflow node plan/integrate failed: lint failed"}, at)
 			}
 		}, "workflow:S1"},
-		{"a climb onto the approach rung", func(t *testing.T) (*Store, string, func() error) {
-			t.Helper()
-			s := sendBackStore(t)
-			from := TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: OrchestratorRung}
-			if err := s.SetTaskBuild(context.Background(), sendBackEpic, 1, TaskBuild{}, from); err != nil {
-				t.Fatalf("SetTaskBuild: %v", err)
-			}
-			const cause = "the orchestrator's attempt failed"
-			return s, sendBackEpic, func() error {
-				return s.ClimbTask(context.Background(), sendBackEpic, 1, from, ClimbedBuild(from, ApproachRung, cause),
-					RungMove{MovedBy: MovedByUnit, Cause: cause}, nil, nil, at)
-			}
-		}, "T1-approach"},
 		{"a refused action", func(t *testing.T) (*Store, string, func() error) {
 			t.Helper()
 			s := sendBackStore(t)
