@@ -137,6 +137,18 @@ func TestHostLinkGoneStreamsSpool(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	agent, kept := newLinkAgent(t, local, stateDir)
 	launchLinkSession(t, agent, kept, "ended")
+	// The child's two lines are read through an attach, which waits until the holder has spooled them. The keeper then
+	// attaches again once the splice ends, so the holder is stopped only after both.
+	attachDial, attached := pipeLink(t)
+	if res := agent.Link(t.Context(), attachWork(linkID, "ended", 0), attachDial); !res.GetOk() {
+		t.Fatalf("attach = %+v, want the ok Result of work %s", res, linkID)
+	}
+	frames := spliceAttach(t, attached, bufio.NewReader(attached), 0)
+	readOutput(t, frames, 0, len(firstLine)+len(secondLine))
+	if err := attached.Close(); err != nil {
+		t.Fatal(err)
+	}
+	awaitKept(t, kept, "ended")
 	if err := local.Stop(t.Context(), "ended"); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
