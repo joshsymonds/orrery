@@ -115,6 +115,16 @@ type Work struct {
 	// Types that are valid to be assigned to Kind:
 	//
 	//	*Work_UpdateOrrery
+	//	*Work_Screen
+	//	*Work_Conversation
+	//	*Work_SendText
+	//	*Work_SendKeys
+	//	*Work_MarkSeen
+	//	*Work_Rename
+	//	*Work_PullQueued
+	//	*Work_Older
+	//	*Work_WatchConversation
+	//	*Work_CheckFolder
 	Kind          isWork_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -173,6 +183,96 @@ func (x *Work) GetUpdateOrrery() *UpdateOrrery {
 	return nil
 }
 
+func (x *Work) GetScreen() *v1.ScreenRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_Screen); ok {
+			return x.Screen
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetConversation() *v1.ConversationRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_Conversation); ok {
+			return x.Conversation
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetSendText() *v1.SendTextRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_SendText); ok {
+			return x.SendText
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetSendKeys() *v1.SendKeysRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_SendKeys); ok {
+			return x.SendKeys
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetMarkSeen() *v1.MarkSeenRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_MarkSeen); ok {
+			return x.MarkSeen
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetRename() *v1.PanesRenameRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_Rename); ok {
+			return x.Rename
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetPullQueued() *v1.PullQueuedRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_PullQueued); ok {
+			return x.PullQueued
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetOlder() *v1.OlderRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_Older); ok {
+			return x.Older
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetWatchConversation() *v1.WatchConversationRequest {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_WatchConversation); ok {
+			return x.WatchConversation
+		}
+	}
+	return nil
+}
+
+func (x *Work) GetCheckFolder() *CheckFolder {
+	if x != nil {
+		if x, ok := x.Kind.(*Work_CheckFolder); ok {
+			return x.CheckFolder
+		}
+	}
+	return nil
+}
+
 type isWork_Kind interface {
 	isWork_Kind()
 }
@@ -182,7 +282,80 @@ type Work_UpdateOrrery struct {
 	UpdateOrrery *UpdateOrrery `protobuf:"bytes,2,opt,name=update_orrery,json=updateOrrery,proto3,oneof"`
 }
 
+type Work_Screen struct {
+	// Screen asks the host for the text of one of its panes, as orrery.v1.Panes.Screen answers it.
+	Screen *v1.ScreenRequest `protobuf:"bytes,3,opt,name=screen,proto3,oneof"`
+}
+
+type Work_Conversation struct {
+	// Conversation asks the host for the newest items of one of its panes, as orrery.v1.Panes.Conversation answers it.
+	Conversation *v1.ConversationRequest `protobuf:"bytes,4,opt,name=conversation,proto3,oneof"`
+}
+
+type Work_SendText struct {
+	// SendText asks the host to send text to one of its panes, as orrery.v1.Panes.SendText does.
+	SendText *v1.SendTextRequest `protobuf:"bytes,5,opt,name=send_text,json=sendText,proto3,oneof"`
+}
+
+type Work_SendKeys struct {
+	// SendKeys asks the host to send keys to one of its panes, as orrery.v1.Panes.SendKeys does.
+	SendKeys *v1.SendKeysRequest `protobuf:"bytes,6,opt,name=send_keys,json=sendKeys,proto3,oneof"`
+}
+
+type Work_MarkSeen struct {
+	// MarkSeen asks the host to mark one of its panes seen, as orrery.v1.Panes.MarkSeen does.
+	MarkSeen *v1.MarkSeenRequest `protobuf:"bytes,7,opt,name=mark_seen,json=markSeen,proto3,oneof"`
+}
+
+type Work_Rename struct {
+	// Rename asks the host to rename one of its panes, as orrery.v1.Panes.Rename does.
+	Rename *v1.PanesRenameRequest `protobuf:"bytes,8,opt,name=rename,proto3,oneof"`
+}
+
+type Work_PullQueued struct {
+	// PullQueued asks the host to take back the queued messages of one of its panes, as orrery.v1.Panes.PullQueued
+	// does.
+	PullQueued *v1.PullQueuedRequest `protobuf:"bytes,9,opt,name=pull_queued,json=pullQueued,proto3,oneof"`
+}
+
+type Work_Older struct {
+	// Older asks the host for one older page of the conversation of one of its panes, as orrery.v1.Panes.Older answers
+	// it.
+	Older *v1.OlderRequest `protobuf:"bytes,10,opt,name=older,proto3,oneof"`
+}
+
+type Work_WatchConversation struct {
+	// WatchConversation asks the host to stream the deltas of one pane's conversation. Each delta the host reads for it
+	// comes back as a PaneDelta of a ReportRequest, named by this Work's id.
+	WatchConversation *v1.WatchConversationRequest `protobuf:"bytes,11,opt,name=watch_conversation,json=watchConversation,proto3,oneof"`
+}
+
+type Work_CheckFolder struct {
+	// CheckFolder asks the host to resolve a directory, and its Result answers with the resolved directory in folder.
+	CheckFolder *CheckFolder `protobuf:"bytes,12,opt,name=check_folder,json=checkFolder,proto3,oneof"`
+}
+
 func (*Work_UpdateOrrery) isWork_Kind() {}
+
+func (*Work_Screen) isWork_Kind() {}
+
+func (*Work_Conversation) isWork_Kind() {}
+
+func (*Work_SendText) isWork_Kind() {}
+
+func (*Work_SendKeys) isWork_Kind() {}
+
+func (*Work_MarkSeen) isWork_Kind() {}
+
+func (*Work_Rename) isWork_Kind() {}
+
+func (*Work_PullQueued) isWork_Kind() {}
+
+func (*Work_Older) isWork_Kind() {}
+
+func (*Work_WatchConversation) isWork_Kind() {}
+
+func (*Work_CheckFolder) isWork_Kind() {}
 
 // UpdateOrrery asks the host to install a build of orrery on itself, by running the install argv.
 type UpdateOrrery struct {
@@ -239,7 +412,54 @@ func (x *UpdateOrrery) GetArgv() []string {
 	return nil
 }
 
-// ReportRequest is one report of the caller's host: its heartbeat, a pane report, or the Result of one Work.
+// CheckFolder names a directory a check_folder Work resolves on the host.
+type CheckFolder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The directory to resolve.
+	Dir           string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckFolder) Reset() {
+	*x = CheckFolder{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckFolder) ProtoMessage() {}
+
+func (x *CheckFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckFolder.ProtoReflect.Descriptor instead.
+func (*CheckFolder) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CheckFolder) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+// ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
+// Result of one Work.
 type ReportRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The report. Exactly one of its messages is set.
@@ -249,6 +469,7 @@ type ReportRequest struct {
 	//	*ReportRequest_Heartbeat
 	//	*ReportRequest_Pane
 	//	*ReportRequest_Result
+	//	*ReportRequest_PaneDelta
 	Body          isReportRequest_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -256,7 +477,7 @@ type ReportRequest struct {
 
 func (x *ReportRequest) Reset() {
 	*x = ReportRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -268,7 +489,7 @@ func (x *ReportRequest) String() string {
 func (*ReportRequest) ProtoMessage() {}
 
 func (x *ReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[4]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -281,7 +502,7 @@ func (x *ReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRequest.ProtoReflect.Descriptor instead.
 func (*ReportRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ReportRequest) GetBody() isReportRequest_Body {
@@ -318,6 +539,15 @@ func (x *ReportRequest) GetResult() *Result {
 	return nil
 }
 
+func (x *ReportRequest) GetPaneDelta() *PaneDelta {
+	if x != nil {
+		if x, ok := x.Body.(*ReportRequest_PaneDelta); ok {
+			return x.PaneDelta
+		}
+	}
+	return nil
+}
+
 type isReportRequest_Body interface {
 	isReportRequest_Body()
 }
@@ -338,11 +568,18 @@ type ReportRequest_Result struct {
 	Result *Result `protobuf:"bytes,3,opt,name=result,proto3,oneof"`
 }
 
+type ReportRequest_PaneDelta struct {
+	// PaneDelta is one delta of an open watch_conversation Work, named by the watch it belongs to.
+	PaneDelta *PaneDelta `protobuf:"bytes,4,opt,name=pane_delta,json=paneDelta,proto3,oneof"`
+}
+
 func (*ReportRequest_Heartbeat) isReportRequest_Body() {}
 
 func (*ReportRequest_Pane) isReportRequest_Body() {}
 
 func (*ReportRequest_Result) isReportRequest_Body() {}
+
+func (*ReportRequest_PaneDelta) isReportRequest_Body() {}
 
 // ReportResponse is the reply to a Report. It has no fields.
 type ReportResponse struct {
@@ -353,7 +590,7 @@ type ReportResponse struct {
 
 func (x *ReportResponse) Reset() {
 	*x = ReportResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -365,7 +602,7 @@ func (x *ReportResponse) String() string {
 func (*ReportResponse) ProtoMessage() {}
 
 func (x *ReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[5]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -378,7 +615,7 @@ func (x *ReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportResponse.ProtoReflect.Descriptor instead.
 func (*ReportResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
 }
 
 // Heartbeat is the state of a host: its panes, its load and memory, the folders under its roots, the roots and the
@@ -405,7 +642,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +654,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[6]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +667,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Heartbeat) GetPanes() []*HostPane {
@@ -497,7 +734,7 @@ type HostPane struct {
 
 func (x *HostPane) Reset() {
 	*x = HostPane{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -509,7 +746,7 @@ func (x *HostPane) String() string {
 func (*HostPane) ProtoMessage() {}
 
 func (x *HostPane) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -522,7 +759,7 @@ func (x *HostPane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostPane.ProtoReflect.Descriptor instead.
 func (*HostPane) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *HostPane) GetPane() *v1.Pane {
@@ -559,7 +796,7 @@ type PaneReport struct {
 
 func (x *PaneReport) Reset() {
 	*x = PaneReport{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -571,7 +808,7 @@ func (x *PaneReport) String() string {
 func (*PaneReport) ProtoMessage() {}
 
 func (x *PaneReport) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -584,7 +821,7 @@ func (x *PaneReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneReport.ProtoReflect.Descriptor instead.
 func (*PaneReport) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PaneReport) GetPane() *HostPane {
@@ -626,7 +863,7 @@ type PaneTransition struct {
 
 func (x *PaneTransition) Reset() {
 	*x = PaneTransition{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -638,7 +875,7 @@ func (x *PaneTransition) String() string {
 func (*PaneTransition) ProtoMessage() {}
 
 func (x *PaneTransition) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -651,7 +888,7 @@ func (x *PaneTransition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaneTransition.ProtoReflect.Descriptor instead.
 func (*PaneTransition) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PaneTransition) GetFrom() string {
@@ -710,6 +947,61 @@ func (x *PaneTransition) GetApiError() string {
 	return ""
 }
 
+// PaneDelta is one delta of an open watch_conversation Work, as orrery.v1.Panes.WatchConversation streams it.
+type PaneDelta struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the watch_conversation Work the delta belongs to, in decimal.
+	Watch string `protobuf:"bytes,1,opt,name=watch,proto3" json:"watch,omitempty"`
+	// The delta itself.
+	Delta         *v1.WatchConversationResponse `protobuf:"bytes,2,opt,name=delta,proto3" json:"delta,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PaneDelta) Reset() {
+	*x = PaneDelta{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PaneDelta) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PaneDelta) ProtoMessage() {}
+
+func (x *PaneDelta) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PaneDelta.ProtoReflect.Descriptor instead.
+func (*PaneDelta) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *PaneDelta) GetWatch() string {
+	if x != nil {
+		return x.Watch
+	}
+	return ""
+}
+
+func (x *PaneDelta) GetDelta() *v1.WatchConversationResponse {
+	if x != nil {
+		return x.Delta
+	}
+	return nil
+}
+
 // Result is the outcome of one Work, named by the Work's id.
 type Result struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -721,14 +1013,31 @@ type Result struct {
 	Detail string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
 	// The full commit the host's running orrery was built from once the Work ran, or empty when the host does not know
 	// it.
-	Build         string `protobuf:"bytes,4,opt,name=build,proto3" json:"build,omitempty"`
+	Build string `protobuf:"bytes,4,opt,name=build,proto3" json:"build,omitempty"`
+	// The Connect code name of a failed call, such as unavailable or not_found, or empty when ok is true.
+	Code string `protobuf:"bytes,5,opt,name=code,proto3" json:"code,omitempty"`
+	// The resolved directory a check_folder Work answers with.
+	Folder string `protobuf:"bytes,6,opt,name=folder,proto3" json:"folder,omitempty"`
+	// The answer of a pane call that succeeded: the orrery.v1 response of the call's kind.
+	//
+	// Types that are valid to be assigned to Answer:
+	//
+	//	*Result_Screen
+	//	*Result_Conversation
+	//	*Result_SendText
+	//	*Result_SendKeys
+	//	*Result_MarkSeen
+	//	*Result_Rename
+	//	*Result_PullQueued
+	//	*Result_Older
+	Answer        isResult_Answer `protobuf_oneof:"answer"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Result) Reset() {
 	*x = Result{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -740,7 +1049,7 @@ func (x *Result) String() string {
 func (*Result) ProtoMessage() {}
 
 func (x *Result) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -753,7 +1062,7 @@ func (x *Result) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Result.ProtoReflect.Descriptor instead.
 func (*Result) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Result) GetId() string {
@@ -784,6 +1093,159 @@ func (x *Result) GetBuild() string {
 	return ""
 }
 
+func (x *Result) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *Result) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+func (x *Result) GetAnswer() isResult_Answer {
+	if x != nil {
+		return x.Answer
+	}
+	return nil
+}
+
+func (x *Result) GetScreen() *v1.ScreenResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_Screen); ok {
+			return x.Screen
+		}
+	}
+	return nil
+}
+
+func (x *Result) GetConversation() *v1.ConversationResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_Conversation); ok {
+			return x.Conversation
+		}
+	}
+	return nil
+}
+
+func (x *Result) GetSendText() *v1.SendTextResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_SendText); ok {
+			return x.SendText
+		}
+	}
+	return nil
+}
+
+func (x *Result) GetSendKeys() *v1.SendKeysResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_SendKeys); ok {
+			return x.SendKeys
+		}
+	}
+	return nil
+}
+
+func (x *Result) GetMarkSeen() *v1.MarkSeenResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_MarkSeen); ok {
+			return x.MarkSeen
+		}
+	}
+	return nil
+}
+
+func (x *Result) GetRename() *v1.PanesRenameResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_Rename); ok {
+			return x.Rename
+		}
+	}
+	return nil
+}
+
+func (x *Result) GetPullQueued() *v1.PullQueuedResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_PullQueued); ok {
+			return x.PullQueued
+		}
+	}
+	return nil
+}
+
+func (x *Result) GetOlder() *v1.OlderResponse {
+	if x != nil {
+		if x, ok := x.Answer.(*Result_Older); ok {
+			return x.Older
+		}
+	}
+	return nil
+}
+
+type isResult_Answer interface {
+	isResult_Answer()
+}
+
+type Result_Screen struct {
+	// Screen answers a screen Work.
+	Screen *v1.ScreenResponse `protobuf:"bytes,7,opt,name=screen,proto3,oneof"`
+}
+
+type Result_Conversation struct {
+	// Conversation answers a conversation Work.
+	Conversation *v1.ConversationResponse `protobuf:"bytes,8,opt,name=conversation,proto3,oneof"`
+}
+
+type Result_SendText struct {
+	// SendText answers a send_text Work.
+	SendText *v1.SendTextResponse `protobuf:"bytes,9,opt,name=send_text,json=sendText,proto3,oneof"`
+}
+
+type Result_SendKeys struct {
+	// SendKeys answers a send_keys Work.
+	SendKeys *v1.SendKeysResponse `protobuf:"bytes,10,opt,name=send_keys,json=sendKeys,proto3,oneof"`
+}
+
+type Result_MarkSeen struct {
+	// MarkSeen answers a mark_seen Work.
+	MarkSeen *v1.MarkSeenResponse `protobuf:"bytes,11,opt,name=mark_seen,json=markSeen,proto3,oneof"`
+}
+
+type Result_Rename struct {
+	// Rename answers a rename Work.
+	Rename *v1.PanesRenameResponse `protobuf:"bytes,12,opt,name=rename,proto3,oneof"`
+}
+
+type Result_PullQueued struct {
+	// PullQueued answers a pull_queued Work.
+	PullQueued *v1.PullQueuedResponse `protobuf:"bytes,13,opt,name=pull_queued,json=pullQueued,proto3,oneof"`
+}
+
+type Result_Older struct {
+	// Older answers an older Work.
+	Older *v1.OlderResponse `protobuf:"bytes,14,opt,name=older,proto3,oneof"`
+}
+
+func (*Result_Screen) isResult_Answer() {}
+
+func (*Result_Conversation) isResult_Answer() {}
+
+func (*Result_SendText) isResult_Answer() {}
+
+func (*Result_SendKeys) isResult_Answer() {}
+
+func (*Result_MarkSeen) isResult_Answer() {}
+
+func (*Result_Rename) isResult_Answer() {}
+
+func (*Result_PullQueued) isResult_Answer() {}
+
+func (*Result_Older) isResult_Answer() {}
+
 // ReportSeenRequest names the tmux pane the caller's host saw, and when.
 type ReportSeenRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -797,7 +1259,7 @@ type ReportSeenRequest struct {
 
 func (x *ReportSeenRequest) Reset() {
 	*x = ReportSeenRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -809,7 +1271,7 @@ func (x *ReportSeenRequest) String() string {
 func (*ReportSeenRequest) ProtoMessage() {}
 
 func (x *ReportSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -822,7 +1284,7 @@ func (x *ReportSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportSeenRequest.ProtoReflect.Descriptor instead.
 func (*ReportSeenRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ReportSeenRequest) GetPane() string {
@@ -848,7 +1310,7 @@ type ReportSeenResponse struct {
 
 func (x *ReportSeenResponse) Reset() {
 	*x = ReportSeenResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -860,7 +1322,7 @@ func (x *ReportSeenResponse) String() string {
 func (*ReportSeenResponse) ProtoMessage() {}
 
 func (x *ReportSeenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -873,7 +1335,7 @@ func (x *ReportSeenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportSeenResponse.ProtoReflect.Descriptor instead.
 func (*ReportSeenResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
 }
 
 // WatchDeskRequest opens the desk stream. It has no fields.
@@ -885,7 +1347,7 @@ type WatchDeskRequest struct {
 
 func (x *WatchDeskRequest) Reset() {
 	*x = WatchDeskRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -897,7 +1359,7 @@ func (x *WatchDeskRequest) String() string {
 func (*WatchDeskRequest) ProtoMessage() {}
 
 func (x *WatchDeskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -910,7 +1372,7 @@ func (x *WatchDeskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDeskRequest.ProtoReflect.Descriptor instead.
 func (*WatchDeskRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
 }
 
 // WatchDeskResponse is one line of the desk stream. The first line of a stream is the hello line, kind hello, with
@@ -935,7 +1397,7 @@ type WatchDeskResponse struct {
 
 func (x *WatchDeskResponse) Reset() {
 	*x = WatchDeskResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -947,7 +1409,7 @@ func (x *WatchDeskResponse) String() string {
 func (*WatchDeskResponse) ProtoMessage() {}
 
 func (x *WatchDeskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[14]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -960,7 +1422,7 @@ func (x *WatchDeskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchDeskResponse.ProtoReflect.Descriptor instead.
 func (*WatchDeskResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *WatchDeskResponse) GetKind() string {
@@ -1014,7 +1476,7 @@ type HostsListRequest struct {
 
 func (x *HostsListRequest) Reset() {
 	*x = HostsListRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1026,7 +1488,7 @@ func (x *HostsListRequest) String() string {
 func (*HostsListRequest) ProtoMessage() {}
 
 func (x *HostsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1039,7 +1501,7 @@ func (x *HostsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsListRequest.ProtoReflect.Descriptor instead.
 func (*HostsListRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
 }
 
 // HostsListResponse carries every hosts.toml host.
@@ -1053,7 +1515,7 @@ type HostsListResponse struct {
 
 func (x *HostsListResponse) Reset() {
 	*x = HostsListResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1065,7 +1527,7 @@ func (x *HostsListResponse) String() string {
 func (*HostsListResponse) ProtoMessage() {}
 
 func (x *HostsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1078,7 +1540,7 @@ func (x *HostsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsListResponse.ProtoReflect.Descriptor instead.
 func (*HostsListResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *HostsListResponse) GetHosts() []*HostRecord {
@@ -1107,7 +1569,7 @@ type HostRecord struct {
 
 func (x *HostRecord) Reset() {
 	*x = HostRecord{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1581,7 @@ func (x *HostRecord) String() string {
 func (*HostRecord) ProtoMessage() {}
 
 func (x *HostRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[17]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1594,7 @@ func (x *HostRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostRecord.ProtoReflect.Descriptor instead.
 func (*HostRecord) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *HostRecord) GetName() string {
@@ -1183,7 +1645,7 @@ type QueuedUpdate struct {
 
 func (x *QueuedUpdate) Reset() {
 	*x = QueuedUpdate{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1195,7 +1657,7 @@ func (x *QueuedUpdate) String() string {
 func (*QueuedUpdate) ProtoMessage() {}
 
 func (x *QueuedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1208,7 +1670,7 @@ func (x *QueuedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedUpdate.ProtoReflect.Descriptor instead.
 func (*QueuedUpdate) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *QueuedUpdate) GetId() string {
@@ -1240,7 +1702,7 @@ type HostsQueueUpdateRequest struct {
 
 func (x *HostsQueueUpdateRequest) Reset() {
 	*x = HostsQueueUpdateRequest{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1252,7 +1714,7 @@ func (x *HostsQueueUpdateRequest) String() string {
 func (*HostsQueueUpdateRequest) ProtoMessage() {}
 
 func (x *HostsQueueUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1265,7 +1727,7 @@ func (x *HostsQueueUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsQueueUpdateRequest.ProtoReflect.Descriptor instead.
 func (*HostsQueueUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *HostsQueueUpdateRequest) GetHost() string {
@@ -1302,7 +1764,7 @@ type HostsQueueUpdateResponse struct {
 
 func (x *HostsQueueUpdateResponse) Reset() {
 	*x = HostsQueueUpdateResponse{}
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1314,7 +1776,7 @@ func (x *HostsQueueUpdateResponse) String() string {
 func (*HostsQueueUpdateResponse) ProtoMessage() {}
 
 func (x *HostsQueueUpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1327,7 +1789,7 @@ func (x *HostsQueueUpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostsQueueUpdateResponse.ProtoReflect.Descriptor instead.
 func (*HostsQueueUpdateResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *HostsQueueUpdateResponse) GetId() string {
@@ -1344,6 +1806,328 @@ func (x *HostsQueueUpdateResponse) GetQueued() bool {
 	return false
 }
 
+// HostsCallRequest asks for one Work to run on a host.
+type HostsCallRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The orrery name of the host the Work runs on.
+	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// The Work to run.
+	Work          *Work `protobuf:"bytes,2,opt,name=work,proto3" json:"work,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostsCallRequest) Reset() {
+	*x = HostsCallRequest{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostsCallRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostsCallRequest) ProtoMessage() {}
+
+func (x *HostsCallRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostsCallRequest.ProtoReflect.Descriptor instead.
+func (*HostsCallRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *HostsCallRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *HostsCallRequest) GetWork() *Work {
+	if x != nil {
+		return x.Work
+	}
+	return nil
+}
+
+// HostsCallResponse is the reply to a Call.
+type HostsCallResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The Result the host gave the Work.
+	Result        *Result `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostsCallResponse) Reset() {
+	*x = HostsCallResponse{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostsCallResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostsCallResponse) ProtoMessage() {}
+
+func (x *HostsCallResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostsCallResponse.ProtoReflect.Descriptor instead.
+func (*HostsCallResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *HostsCallResponse) GetResult() *Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+// HostsSendRequest asks for one Work to be queued in a host's inbox.
+type HostsSendRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The orrery name of the host whose inbox takes the Work.
+	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// The Work to queue.
+	Work          *Work `protobuf:"bytes,2,opt,name=work,proto3" json:"work,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostsSendRequest) Reset() {
+	*x = HostsSendRequest{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostsSendRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostsSendRequest) ProtoMessage() {}
+
+func (x *HostsSendRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostsSendRequest.ProtoReflect.Descriptor instead.
+func (*HostsSendRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *HostsSendRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *HostsSendRequest) GetWork() *Work {
+	if x != nil {
+		return x.Work
+	}
+	return nil
+}
+
+// HostsSendResponse is the reply to a Send.
+type HostsSendResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The controller's inbox id of the Work, in decimal.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Whether the host was not connected or did not answer in time, so the Work was accepted and waits in the host's
+	// inbox to land.
+	Queued bool `protobuf:"varint,2,opt,name=queued,proto3" json:"queued,omitempty"`
+	// The Result the host gave the Work, or unset when the Work was queued without an answer from the host.
+	Result        *Result `protobuf:"bytes,3,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostsSendResponse) Reset() {
+	*x = HostsSendResponse{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostsSendResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostsSendResponse) ProtoMessage() {}
+
+func (x *HostsSendResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostsSendResponse.ProtoReflect.Descriptor instead.
+func (*HostsSendResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *HostsSendResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *HostsSendResponse) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
+}
+
+func (x *HostsSendResponse) GetResult() *Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+// HostsWatchRequest asks for the deltas of one orrery.v1.Panes.WatchConversation request on a host.
+type HostsWatchRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The orrery name of the host the pane runs on.
+	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// The request to stream, as orrery.v1.Panes.WatchConversation takes it.
+	Request       *v1.WatchConversationRequest `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostsWatchRequest) Reset() {
+	*x = HostsWatchRequest{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostsWatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostsWatchRequest) ProtoMessage() {}
+
+func (x *HostsWatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostsWatchRequest.ProtoReflect.Descriptor instead.
+func (*HostsWatchRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *HostsWatchRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *HostsWatchRequest) GetRequest() *v1.WatchConversationRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+// HostsWatchResponse is one delta of a Watch stream.
+type HostsWatchResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The delta, as orrery.v1.Panes.WatchConversation streams it.
+	Delta         *v1.WatchConversationResponse `protobuf:"bytes,1,opt,name=delta,proto3" json:"delta,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostsWatchResponse) Reset() {
+	*x = HostsWatchResponse{}
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostsWatchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostsWatchResponse) ProtoMessage() {}
+
+func (x *HostsWatchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_fleet_v1_fleet_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostsWatchResponse.ProtoReflect.Descriptor instead.
+func (*HostsWatchResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *HostsWatchResponse) GetDelta() *v1.WatchConversationResponse {
+	if x != nil {
+		return x.Delta
+	}
+	return nil
+}
+
 var File_orrery_fleet_v1_fleet_proto protoreflect.FileDescriptor
 
 const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
@@ -1351,18 +2135,34 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x1borrery/fleet/v1/fleet.proto\x12\x0forrery.fleet.v1\x1a\x16orrery/v1/orrery.proto\"\r\n" +
 	"\vTakeRequest\"9\n" +
 	"\fTakeResponse\x12)\n" +
-	"\x04work\x18\x01 \x01(\v2\x15.orrery.fleet.v1.WorkR\x04work\"d\n" +
+	"\x04work\x18\x01 \x01(\v2\x15.orrery.fleet.v1.WorkR\x04work\"\xd3\x05\n" +
 	"\x04Work\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12D\n" +
-	"\rupdate_orrery\x18\x02 \x01(\v2\x1d.orrery.fleet.v1.UpdateOrreryH\x00R\fupdateOrreryB\x06\n" +
+	"\rupdate_orrery\x18\x02 \x01(\v2\x1d.orrery.fleet.v1.UpdateOrreryH\x00R\fupdateOrrery\x122\n" +
+	"\x06screen\x18\x03 \x01(\v2\x18.orrery.v1.ScreenRequestH\x00R\x06screen\x12D\n" +
+	"\fconversation\x18\x04 \x01(\v2\x1e.orrery.v1.ConversationRequestH\x00R\fconversation\x129\n" +
+	"\tsend_text\x18\x05 \x01(\v2\x1a.orrery.v1.SendTextRequestH\x00R\bsendText\x129\n" +
+	"\tsend_keys\x18\x06 \x01(\v2\x1a.orrery.v1.SendKeysRequestH\x00R\bsendKeys\x129\n" +
+	"\tmark_seen\x18\a \x01(\v2\x1a.orrery.v1.MarkSeenRequestH\x00R\bmarkSeen\x127\n" +
+	"\x06rename\x18\b \x01(\v2\x1d.orrery.v1.PanesRenameRequestH\x00R\x06rename\x12?\n" +
+	"\vpull_queued\x18\t \x01(\v2\x1c.orrery.v1.PullQueuedRequestH\x00R\n" +
+	"pullQueued\x12/\n" +
+	"\x05older\x18\n" +
+	" \x01(\v2\x17.orrery.v1.OlderRequestH\x00R\x05older\x12T\n" +
+	"\x12watch_conversation\x18\v \x01(\v2#.orrery.v1.WatchConversationRequestH\x00R\x11watchConversation\x12A\n" +
+	"\fcheck_folder\x18\f \x01(\v2\x1c.orrery.fleet.v1.CheckFolderH\x00R\vcheckFolderB\x06\n" +
 	"\x04kind\"E\n" +
 	"\fUpdateOrrery\x12!\n" +
 	"\ftarget_build\x18\x01 \x01(\tR\vtargetBuild\x12\x12\n" +
-	"\x04argv\x18\x02 \x03(\tR\x04argv\"\xb9\x01\n" +
+	"\x04argv\x18\x02 \x03(\tR\x04argv\"\x1f\n" +
+	"\vCheckFolder\x12\x10\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\"\xf6\x01\n" +
 	"\rReportRequest\x12:\n" +
 	"\theartbeat\x18\x01 \x01(\v2\x1a.orrery.fleet.v1.HeartbeatH\x00R\theartbeat\x121\n" +
 	"\x04pane\x18\x02 \x01(\v2\x1b.orrery.fleet.v1.PaneReportH\x00R\x04pane\x121\n" +
-	"\x06result\x18\x03 \x01(\v2\x17.orrery.fleet.v1.ResultH\x00R\x06resultB\x06\n" +
+	"\x06result\x18\x03 \x01(\v2\x17.orrery.fleet.v1.ResultH\x00R\x06result\x12;\n" +
+	"\n" +
+	"pane_delta\x18\x04 \x01(\v2\x1a.orrery.fleet.v1.PaneDeltaH\x00R\tpaneDeltaB\x06\n" +
 	"\x04body\"\x10\n" +
 	"\x0eReportResponse\"\xe8\x01\n" +
 	"\tHeartbeat\x12/\n" +
@@ -1396,12 +2196,28 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"transcript\x12!\n" +
 	"\flast_message\x18\x06 \x01(\tR\vlastMessage\x12\x16\n" +
 	"\x06failed\x18\a \x01(\bR\x06failed\x12\x1b\n" +
-	"\tapi_error\x18\b \x01(\tR\bapiError\"V\n" +
+	"\tapi_error\x18\b \x01(\tR\bapiError\"]\n" +
+	"\tPaneDelta\x12\x14\n" +
+	"\x05watch\x18\x01 \x01(\tR\x05watch\x12:\n" +
+	"\x05delta\x18\x02 \x01(\v2$.orrery.v1.WatchConversationResponseR\x05delta\"\xea\x04\n" +
 	"\x06Result\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x14\n" +
-	"\x05build\x18\x04 \x01(\tR\x05build\";\n" +
+	"\x05build\x18\x04 \x01(\tR\x05build\x12\x12\n" +
+	"\x04code\x18\x05 \x01(\tR\x04code\x12\x16\n" +
+	"\x06folder\x18\x06 \x01(\tR\x06folder\x123\n" +
+	"\x06screen\x18\a \x01(\v2\x19.orrery.v1.ScreenResponseH\x00R\x06screen\x12E\n" +
+	"\fconversation\x18\b \x01(\v2\x1f.orrery.v1.ConversationResponseH\x00R\fconversation\x12:\n" +
+	"\tsend_text\x18\t \x01(\v2\x1b.orrery.v1.SendTextResponseH\x00R\bsendText\x12:\n" +
+	"\tsend_keys\x18\n" +
+	" \x01(\v2\x1b.orrery.v1.SendKeysResponseH\x00R\bsendKeys\x12:\n" +
+	"\tmark_seen\x18\v \x01(\v2\x1b.orrery.v1.MarkSeenResponseH\x00R\bmarkSeen\x128\n" +
+	"\x06rename\x18\f \x01(\v2\x1e.orrery.v1.PanesRenameResponseH\x00R\x06rename\x12@\n" +
+	"\vpull_queued\x18\r \x01(\v2\x1d.orrery.v1.PullQueuedResponseH\x00R\n" +
+	"pullQueued\x120\n" +
+	"\x05older\x18\x0e \x01(\v2\x18.orrery.v1.OlderResponseH\x00R\x05olderB\b\n" +
+	"\x06answer\";\n" +
 	"\x11ReportSeenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04seen\x18\x02 \x01(\x03R\x04seen\"\x14\n" +
@@ -1433,16 +2249,36 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04argv\x18\x03 \x03(\tR\x04argv\"B\n" +
 	"\x18HostsQueueUpdateResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
-	"\x06queued\x18\x02 \x01(\bR\x06queued2\xc6\x02\n" +
+	"\x06queued\x18\x02 \x01(\bR\x06queued\"Q\n" +
+	"\x10HostsCallRequest\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
+	"\x04work\x18\x02 \x01(\v2\x15.orrery.fleet.v1.WorkR\x04work\"D\n" +
+	"\x11HostsCallResponse\x12/\n" +
+	"\x06result\x18\x01 \x01(\v2\x17.orrery.fleet.v1.ResultR\x06result\"Q\n" +
+	"\x10HostsSendRequest\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
+	"\x04work\x18\x02 \x01(\v2\x15.orrery.fleet.v1.WorkR\x04work\"l\n" +
+	"\x11HostsSendResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06queued\x18\x02 \x01(\bR\x06queued\x12/\n" +
+	"\x06result\x18\x03 \x01(\v2\x17.orrery.fleet.v1.ResultR\x06result\"f\n" +
+	"\x11HostsWatchRequest\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12=\n" +
+	"\arequest\x18\x02 \x01(\v2#.orrery.v1.WatchConversationRequestR\arequest\"P\n" +
+	"\x12HostsWatchResponse\x12:\n" +
+	"\x05delta\x18\x01 \x01(\v2$.orrery.v1.WatchConversationResponseR\x05delta2\xc6\x02\n" +
 	"\x05Fleet\x12E\n" +
 	"\x04Take\x12\x1c.orrery.fleet.v1.TakeRequest\x1a\x1d.orrery.fleet.v1.TakeResponse0\x01\x12I\n" +
 	"\x06Report\x12\x1e.orrery.fleet.v1.ReportRequest\x1a\x1f.orrery.fleet.v1.ReportResponse\x12U\n" +
 	"\n" +
 	"ReportSeen\x12\".orrery.fleet.v1.ReportSeenRequest\x1a#.orrery.fleet.v1.ReportSeenResponse\x12T\n" +
-	"\tWatchDesk\x12!.orrery.fleet.v1.WatchDeskRequest\x1a\".orrery.fleet.v1.WatchDeskResponse0\x012\xba\x01\n" +
+	"\tWatchDesk\x12!.orrery.fleet.v1.WatchDeskRequest\x1a\".orrery.fleet.v1.WatchDeskResponse0\x012\xac\x03\n" +
 	"\x05Hosts\x12M\n" +
 	"\x04List\x12!.orrery.fleet.v1.HostsListRequest\x1a\".orrery.fleet.v1.HostsListResponse\x12b\n" +
-	"\vQueueUpdate\x12(.orrery.fleet.v1.HostsQueueUpdateRequest\x1a).orrery.fleet.v1.HostsQueueUpdateResponseB\xc3\x01\n" +
+	"\vQueueUpdate\x12(.orrery.fleet.v1.HostsQueueUpdateRequest\x1a).orrery.fleet.v1.HostsQueueUpdateResponse\x12M\n" +
+	"\x04Call\x12!.orrery.fleet.v1.HostsCallRequest\x1a\".orrery.fleet.v1.HostsCallResponse\x12M\n" +
+	"\x04Send\x12!.orrery.fleet.v1.HostsSendRequest\x1a\".orrery.fleet.v1.HostsSendResponse\x12R\n" +
+	"\x05Watch\x12\".orrery.fleet.v1.HostsWatchRequest\x1a#.orrery.fleet.v1.HostsWatchResponse0\x01B\xc3\x01\n" +
 	"\x13com.orrery.fleet.v1B\n" +
 	"FleetProtoP\x01ZBgithub.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1;fleetv1\xa2\x02\x03OFX\xaa\x02\x0fOrrery.Fleet.V1\xca\x02\x0fOrrery\\Fleet\\V1\xe2\x02\x1bOrrery\\Fleet\\V1\\GPBMetadata\xea\x02\x11Orrery::Fleet::V1b\x06proto3"
 
@@ -1458,60 +2294,118 @@ func file_orrery_fleet_v1_fleet_proto_rawDescGZIP() []byte {
 	return file_orrery_fleet_v1_fleet_proto_rawDescData
 }
 
-var file_orrery_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_orrery_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_orrery_fleet_v1_fleet_proto_goTypes = []any{
-	(*TakeRequest)(nil),              // 0: orrery.fleet.v1.TakeRequest
-	(*TakeResponse)(nil),             // 1: orrery.fleet.v1.TakeResponse
-	(*Work)(nil),                     // 2: orrery.fleet.v1.Work
-	(*UpdateOrrery)(nil),             // 3: orrery.fleet.v1.UpdateOrrery
-	(*ReportRequest)(nil),            // 4: orrery.fleet.v1.ReportRequest
-	(*ReportResponse)(nil),           // 5: orrery.fleet.v1.ReportResponse
-	(*Heartbeat)(nil),                // 6: orrery.fleet.v1.Heartbeat
-	(*HostPane)(nil),                 // 7: orrery.fleet.v1.HostPane
-	(*PaneReport)(nil),               // 8: orrery.fleet.v1.PaneReport
-	(*PaneTransition)(nil),           // 9: orrery.fleet.v1.PaneTransition
-	(*Result)(nil),                   // 10: orrery.fleet.v1.Result
-	(*ReportSeenRequest)(nil),        // 11: orrery.fleet.v1.ReportSeenRequest
-	(*ReportSeenResponse)(nil),       // 12: orrery.fleet.v1.ReportSeenResponse
-	(*WatchDeskRequest)(nil),         // 13: orrery.fleet.v1.WatchDeskRequest
-	(*WatchDeskResponse)(nil),        // 14: orrery.fleet.v1.WatchDeskResponse
-	(*HostsListRequest)(nil),         // 15: orrery.fleet.v1.HostsListRequest
-	(*HostsListResponse)(nil),        // 16: orrery.fleet.v1.HostsListResponse
-	(*HostRecord)(nil),               // 17: orrery.fleet.v1.HostRecord
-	(*QueuedUpdate)(nil),             // 18: orrery.fleet.v1.QueuedUpdate
-	(*HostsQueueUpdateRequest)(nil),  // 19: orrery.fleet.v1.HostsQueueUpdateRequest
-	(*HostsQueueUpdateResponse)(nil), // 20: orrery.fleet.v1.HostsQueueUpdateResponse
-	(*v1.Pane)(nil),                  // 21: orrery.v1.Pane
+	(*TakeRequest)(nil),                  // 0: orrery.fleet.v1.TakeRequest
+	(*TakeResponse)(nil),                 // 1: orrery.fleet.v1.TakeResponse
+	(*Work)(nil),                         // 2: orrery.fleet.v1.Work
+	(*UpdateOrrery)(nil),                 // 3: orrery.fleet.v1.UpdateOrrery
+	(*CheckFolder)(nil),                  // 4: orrery.fleet.v1.CheckFolder
+	(*ReportRequest)(nil),                // 5: orrery.fleet.v1.ReportRequest
+	(*ReportResponse)(nil),               // 6: orrery.fleet.v1.ReportResponse
+	(*Heartbeat)(nil),                    // 7: orrery.fleet.v1.Heartbeat
+	(*HostPane)(nil),                     // 8: orrery.fleet.v1.HostPane
+	(*PaneReport)(nil),                   // 9: orrery.fleet.v1.PaneReport
+	(*PaneTransition)(nil),               // 10: orrery.fleet.v1.PaneTransition
+	(*PaneDelta)(nil),                    // 11: orrery.fleet.v1.PaneDelta
+	(*Result)(nil),                       // 12: orrery.fleet.v1.Result
+	(*ReportSeenRequest)(nil),            // 13: orrery.fleet.v1.ReportSeenRequest
+	(*ReportSeenResponse)(nil),           // 14: orrery.fleet.v1.ReportSeenResponse
+	(*WatchDeskRequest)(nil),             // 15: orrery.fleet.v1.WatchDeskRequest
+	(*WatchDeskResponse)(nil),            // 16: orrery.fleet.v1.WatchDeskResponse
+	(*HostsListRequest)(nil),             // 17: orrery.fleet.v1.HostsListRequest
+	(*HostsListResponse)(nil),            // 18: orrery.fleet.v1.HostsListResponse
+	(*HostRecord)(nil),                   // 19: orrery.fleet.v1.HostRecord
+	(*QueuedUpdate)(nil),                 // 20: orrery.fleet.v1.QueuedUpdate
+	(*HostsQueueUpdateRequest)(nil),      // 21: orrery.fleet.v1.HostsQueueUpdateRequest
+	(*HostsQueueUpdateResponse)(nil),     // 22: orrery.fleet.v1.HostsQueueUpdateResponse
+	(*HostsCallRequest)(nil),             // 23: orrery.fleet.v1.HostsCallRequest
+	(*HostsCallResponse)(nil),            // 24: orrery.fleet.v1.HostsCallResponse
+	(*HostsSendRequest)(nil),             // 25: orrery.fleet.v1.HostsSendRequest
+	(*HostsSendResponse)(nil),            // 26: orrery.fleet.v1.HostsSendResponse
+	(*HostsWatchRequest)(nil),            // 27: orrery.fleet.v1.HostsWatchRequest
+	(*HostsWatchResponse)(nil),           // 28: orrery.fleet.v1.HostsWatchResponse
+	(*v1.ScreenRequest)(nil),             // 29: orrery.v1.ScreenRequest
+	(*v1.ConversationRequest)(nil),       // 30: orrery.v1.ConversationRequest
+	(*v1.SendTextRequest)(nil),           // 31: orrery.v1.SendTextRequest
+	(*v1.SendKeysRequest)(nil),           // 32: orrery.v1.SendKeysRequest
+	(*v1.MarkSeenRequest)(nil),           // 33: orrery.v1.MarkSeenRequest
+	(*v1.PanesRenameRequest)(nil),        // 34: orrery.v1.PanesRenameRequest
+	(*v1.PullQueuedRequest)(nil),         // 35: orrery.v1.PullQueuedRequest
+	(*v1.OlderRequest)(nil),              // 36: orrery.v1.OlderRequest
+	(*v1.WatchConversationRequest)(nil),  // 37: orrery.v1.WatchConversationRequest
+	(*v1.Pane)(nil),                      // 38: orrery.v1.Pane
+	(*v1.WatchConversationResponse)(nil), // 39: orrery.v1.WatchConversationResponse
+	(*v1.ScreenResponse)(nil),            // 40: orrery.v1.ScreenResponse
+	(*v1.ConversationResponse)(nil),      // 41: orrery.v1.ConversationResponse
+	(*v1.SendTextResponse)(nil),          // 42: orrery.v1.SendTextResponse
+	(*v1.SendKeysResponse)(nil),          // 43: orrery.v1.SendKeysResponse
+	(*v1.MarkSeenResponse)(nil),          // 44: orrery.v1.MarkSeenResponse
+	(*v1.PanesRenameResponse)(nil),       // 45: orrery.v1.PanesRenameResponse
+	(*v1.PullQueuedResponse)(nil),        // 46: orrery.v1.PullQueuedResponse
+	(*v1.OlderResponse)(nil),             // 47: orrery.v1.OlderResponse
 }
 var file_orrery_fleet_v1_fleet_proto_depIdxs = []int32{
 	2,  // 0: orrery.fleet.v1.TakeResponse.work:type_name -> orrery.fleet.v1.Work
 	3,  // 1: orrery.fleet.v1.Work.update_orrery:type_name -> orrery.fleet.v1.UpdateOrrery
-	6,  // 2: orrery.fleet.v1.ReportRequest.heartbeat:type_name -> orrery.fleet.v1.Heartbeat
-	8,  // 3: orrery.fleet.v1.ReportRequest.pane:type_name -> orrery.fleet.v1.PaneReport
-	10, // 4: orrery.fleet.v1.ReportRequest.result:type_name -> orrery.fleet.v1.Result
-	7,  // 5: orrery.fleet.v1.Heartbeat.panes:type_name -> orrery.fleet.v1.HostPane
-	21, // 6: orrery.fleet.v1.HostPane.pane:type_name -> orrery.v1.Pane
-	7,  // 7: orrery.fleet.v1.PaneReport.pane:type_name -> orrery.fleet.v1.HostPane
-	9,  // 8: orrery.fleet.v1.PaneReport.transition:type_name -> orrery.fleet.v1.PaneTransition
-	17, // 9: orrery.fleet.v1.HostsListResponse.hosts:type_name -> orrery.fleet.v1.HostRecord
-	18, // 10: orrery.fleet.v1.HostRecord.updates:type_name -> orrery.fleet.v1.QueuedUpdate
-	0,  // 11: orrery.fleet.v1.Fleet.Take:input_type -> orrery.fleet.v1.TakeRequest
-	4,  // 12: orrery.fleet.v1.Fleet.Report:input_type -> orrery.fleet.v1.ReportRequest
-	11, // 13: orrery.fleet.v1.Fleet.ReportSeen:input_type -> orrery.fleet.v1.ReportSeenRequest
-	13, // 14: orrery.fleet.v1.Fleet.WatchDesk:input_type -> orrery.fleet.v1.WatchDeskRequest
-	15, // 15: orrery.fleet.v1.Hosts.List:input_type -> orrery.fleet.v1.HostsListRequest
-	19, // 16: orrery.fleet.v1.Hosts.QueueUpdate:input_type -> orrery.fleet.v1.HostsQueueUpdateRequest
-	1,  // 17: orrery.fleet.v1.Fleet.Take:output_type -> orrery.fleet.v1.TakeResponse
-	5,  // 18: orrery.fleet.v1.Fleet.Report:output_type -> orrery.fleet.v1.ReportResponse
-	12, // 19: orrery.fleet.v1.Fleet.ReportSeen:output_type -> orrery.fleet.v1.ReportSeenResponse
-	14, // 20: orrery.fleet.v1.Fleet.WatchDesk:output_type -> orrery.fleet.v1.WatchDeskResponse
-	16, // 21: orrery.fleet.v1.Hosts.List:output_type -> orrery.fleet.v1.HostsListResponse
-	20, // 22: orrery.fleet.v1.Hosts.QueueUpdate:output_type -> orrery.fleet.v1.HostsQueueUpdateResponse
-	17, // [17:23] is the sub-list for method output_type
-	11, // [11:17] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	29, // 2: orrery.fleet.v1.Work.screen:type_name -> orrery.v1.ScreenRequest
+	30, // 3: orrery.fleet.v1.Work.conversation:type_name -> orrery.v1.ConversationRequest
+	31, // 4: orrery.fleet.v1.Work.send_text:type_name -> orrery.v1.SendTextRequest
+	32, // 5: orrery.fleet.v1.Work.send_keys:type_name -> orrery.v1.SendKeysRequest
+	33, // 6: orrery.fleet.v1.Work.mark_seen:type_name -> orrery.v1.MarkSeenRequest
+	34, // 7: orrery.fleet.v1.Work.rename:type_name -> orrery.v1.PanesRenameRequest
+	35, // 8: orrery.fleet.v1.Work.pull_queued:type_name -> orrery.v1.PullQueuedRequest
+	36, // 9: orrery.fleet.v1.Work.older:type_name -> orrery.v1.OlderRequest
+	37, // 10: orrery.fleet.v1.Work.watch_conversation:type_name -> orrery.v1.WatchConversationRequest
+	4,  // 11: orrery.fleet.v1.Work.check_folder:type_name -> orrery.fleet.v1.CheckFolder
+	7,  // 12: orrery.fleet.v1.ReportRequest.heartbeat:type_name -> orrery.fleet.v1.Heartbeat
+	9,  // 13: orrery.fleet.v1.ReportRequest.pane:type_name -> orrery.fleet.v1.PaneReport
+	12, // 14: orrery.fleet.v1.ReportRequest.result:type_name -> orrery.fleet.v1.Result
+	11, // 15: orrery.fleet.v1.ReportRequest.pane_delta:type_name -> orrery.fleet.v1.PaneDelta
+	8,  // 16: orrery.fleet.v1.Heartbeat.panes:type_name -> orrery.fleet.v1.HostPane
+	38, // 17: orrery.fleet.v1.HostPane.pane:type_name -> orrery.v1.Pane
+	8,  // 18: orrery.fleet.v1.PaneReport.pane:type_name -> orrery.fleet.v1.HostPane
+	10, // 19: orrery.fleet.v1.PaneReport.transition:type_name -> orrery.fleet.v1.PaneTransition
+	39, // 20: orrery.fleet.v1.PaneDelta.delta:type_name -> orrery.v1.WatchConversationResponse
+	40, // 21: orrery.fleet.v1.Result.screen:type_name -> orrery.v1.ScreenResponse
+	41, // 22: orrery.fleet.v1.Result.conversation:type_name -> orrery.v1.ConversationResponse
+	42, // 23: orrery.fleet.v1.Result.send_text:type_name -> orrery.v1.SendTextResponse
+	43, // 24: orrery.fleet.v1.Result.send_keys:type_name -> orrery.v1.SendKeysResponse
+	44, // 25: orrery.fleet.v1.Result.mark_seen:type_name -> orrery.v1.MarkSeenResponse
+	45, // 26: orrery.fleet.v1.Result.rename:type_name -> orrery.v1.PanesRenameResponse
+	46, // 27: orrery.fleet.v1.Result.pull_queued:type_name -> orrery.v1.PullQueuedResponse
+	47, // 28: orrery.fleet.v1.Result.older:type_name -> orrery.v1.OlderResponse
+	19, // 29: orrery.fleet.v1.HostsListResponse.hosts:type_name -> orrery.fleet.v1.HostRecord
+	20, // 30: orrery.fleet.v1.HostRecord.updates:type_name -> orrery.fleet.v1.QueuedUpdate
+	2,  // 31: orrery.fleet.v1.HostsCallRequest.work:type_name -> orrery.fleet.v1.Work
+	12, // 32: orrery.fleet.v1.HostsCallResponse.result:type_name -> orrery.fleet.v1.Result
+	2,  // 33: orrery.fleet.v1.HostsSendRequest.work:type_name -> orrery.fleet.v1.Work
+	12, // 34: orrery.fleet.v1.HostsSendResponse.result:type_name -> orrery.fleet.v1.Result
+	37, // 35: orrery.fleet.v1.HostsWatchRequest.request:type_name -> orrery.v1.WatchConversationRequest
+	39, // 36: orrery.fleet.v1.HostsWatchResponse.delta:type_name -> orrery.v1.WatchConversationResponse
+	0,  // 37: orrery.fleet.v1.Fleet.Take:input_type -> orrery.fleet.v1.TakeRequest
+	5,  // 38: orrery.fleet.v1.Fleet.Report:input_type -> orrery.fleet.v1.ReportRequest
+	13, // 39: orrery.fleet.v1.Fleet.ReportSeen:input_type -> orrery.fleet.v1.ReportSeenRequest
+	15, // 40: orrery.fleet.v1.Fleet.WatchDesk:input_type -> orrery.fleet.v1.WatchDeskRequest
+	17, // 41: orrery.fleet.v1.Hosts.List:input_type -> orrery.fleet.v1.HostsListRequest
+	21, // 42: orrery.fleet.v1.Hosts.QueueUpdate:input_type -> orrery.fleet.v1.HostsQueueUpdateRequest
+	23, // 43: orrery.fleet.v1.Hosts.Call:input_type -> orrery.fleet.v1.HostsCallRequest
+	25, // 44: orrery.fleet.v1.Hosts.Send:input_type -> orrery.fleet.v1.HostsSendRequest
+	27, // 45: orrery.fleet.v1.Hosts.Watch:input_type -> orrery.fleet.v1.HostsWatchRequest
+	1,  // 46: orrery.fleet.v1.Fleet.Take:output_type -> orrery.fleet.v1.TakeResponse
+	6,  // 47: orrery.fleet.v1.Fleet.Report:output_type -> orrery.fleet.v1.ReportResponse
+	14, // 48: orrery.fleet.v1.Fleet.ReportSeen:output_type -> orrery.fleet.v1.ReportSeenResponse
+	16, // 49: orrery.fleet.v1.Fleet.WatchDesk:output_type -> orrery.fleet.v1.WatchDeskResponse
+	18, // 50: orrery.fleet.v1.Hosts.List:output_type -> orrery.fleet.v1.HostsListResponse
+	22, // 51: orrery.fleet.v1.Hosts.QueueUpdate:output_type -> orrery.fleet.v1.HostsQueueUpdateResponse
+	24, // 52: orrery.fleet.v1.Hosts.Call:output_type -> orrery.fleet.v1.HostsCallResponse
+	26, // 53: orrery.fleet.v1.Hosts.Send:output_type -> orrery.fleet.v1.HostsSendResponse
+	28, // 54: orrery.fleet.v1.Hosts.Watch:output_type -> orrery.fleet.v1.HostsWatchResponse
+	46, // [46:55] is the sub-list for method output_type
+	37, // [37:46] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_orrery_fleet_v1_fleet_proto_init() }
@@ -1521,20 +2415,41 @@ func file_orrery_fleet_v1_fleet_proto_init() {
 	}
 	file_orrery_fleet_v1_fleet_proto_msgTypes[2].OneofWrappers = []any{
 		(*Work_UpdateOrrery)(nil),
+		(*Work_Screen)(nil),
+		(*Work_Conversation)(nil),
+		(*Work_SendText)(nil),
+		(*Work_SendKeys)(nil),
+		(*Work_MarkSeen)(nil),
+		(*Work_Rename)(nil),
+		(*Work_PullQueued)(nil),
+		(*Work_Older)(nil),
+		(*Work_WatchConversation)(nil),
+		(*Work_CheckFolder)(nil),
 	}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[4].OneofWrappers = []any{
+	file_orrery_fleet_v1_fleet_proto_msgTypes[5].OneofWrappers = []any{
 		(*ReportRequest_Heartbeat)(nil),
 		(*ReportRequest_Pane)(nil),
 		(*ReportRequest_Result)(nil),
+		(*ReportRequest_PaneDelta)(nil),
 	}
-	file_orrery_fleet_v1_fleet_proto_msgTypes[8].OneofWrappers = []any{}
+	file_orrery_fleet_v1_fleet_proto_msgTypes[9].OneofWrappers = []any{}
+	file_orrery_fleet_v1_fleet_proto_msgTypes[12].OneofWrappers = []any{
+		(*Result_Screen)(nil),
+		(*Result_Conversation)(nil),
+		(*Result_SendText)(nil),
+		(*Result_SendKeys)(nil),
+		(*Result_MarkSeen)(nil),
+		(*Result_Rename)(nil),
+		(*Result_PullQueued)(nil),
+		(*Result_Older)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_fleet_v1_fleet_proto_rawDesc), len(file_orrery_fleet_v1_fleet_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

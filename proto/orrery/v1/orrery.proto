@@ -1297,8 +1297,12 @@ message PanesRenameRequest {
   string host = 3;
 }
 
-// PanesRenameResponse acknowledges a pane rename. It has no fields.
-message PanesRenameResponse {}
+// PanesRenameResponse acknowledges a pane rename.
+message PanesRenameResponse {
+  // true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+  // inbox to land.
+  bool queued = 1;
+}
 
 // ConversationState is the state of a conversation that a WatchConversationResponse carries.
 message ConversationState {
@@ -1458,8 +1462,12 @@ message SendTextRequest {
   string host = 3;
 }
 
-// SendTextResponse is the reply to a SendText. It has no fields.
-message SendTextResponse {}
+// SendTextResponse is the reply to a SendText.
+message SendTextResponse {
+  // true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+  // inbox to land.
+  bool queued = 1;
+}
 
 // SendKeysRequest asks for keys to be sent to one pane. When expect_question is present, the keys are sent only
 // while the pane shows that question.
@@ -1479,8 +1487,12 @@ message SendKeysRequest {
   string host = 4;
 }
 
-// SendKeysResponse is the reply to a SendKeys. It has no fields.
-message SendKeysResponse {}
+// SendKeysResponse is the reply to a SendKeys.
+message SendKeysResponse {
+  // true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+  // inbox to land.
+  bool queued = 1;
+}
 
 // MarkSeenRequest asks for one pane to be marked seen. read_up_to absent means now; present must be 0 or more, else
 // invalid_argument.
@@ -1497,8 +1509,12 @@ message MarkSeenRequest {
   string host = 3;
 }
 
-// MarkSeenResponse is the reply to a MarkSeen. It has no fields.
-message MarkSeenResponse {}
+// MarkSeenResponse is the reply to a MarkSeen.
+message MarkSeenResponse {
+  // true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+  // inbox to land.
+  bool queued = 1;
+}
 
 // PullQueuedRequest asks for the messages waiting in one pane's Claude Code queue to be taken back into its input box.
 message PullQueuedRequest {

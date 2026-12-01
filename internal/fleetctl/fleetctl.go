@@ -37,13 +37,17 @@ func Online(heard, now time.Time) bool {
 
 // Config is what a Keeper works with. Store holds the host reports and inboxes. Hosts names the remote hosts that
 // hosts.toml lists, so Hosts answers each of them even when it has never heard from it. Now is the clock, and
-// Transitions receives each pane event a host reports a transition in, keyed by the host. Logger receives what the
-// Keeper logs.
+// Transitions receives each pane event a host reports a transition in, keyed by the host. Undelivered receives each
+// send whose landing failed after its caller was answered queued: the host, the Work and the Result the host gave it.
+// A nil Undelivered calls nothing. After is the timer of CallTimeout, and a nil After is time.After. Logger receives
+// what the Keeper logs.
 type Config struct {
 	Store       *store.Store
 	Hosts       []string
 	Now         func() time.Time
 	Transitions func(host string, event node.PaneEvent)
+	Undelivered func(host string, work *fleetv1.Work, result *fleetv1.Result)
+	After       func(time.Duration) <-chan time.Time
 	Logger      *slog.Logger
 }
 

@@ -28,6 +28,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/conversation"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -168,6 +169,9 @@ type Config struct {
 	// Hosts holds the agent of each hosts.toml host, in file order. A pane call that names one of them is forwarded to
 	// that agent. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
 	Hosts []*node.Client
+	// Fleet is orreryd's Hosts client on sessions.sock, which remote pane calls and remote starts go through, or nil,
+	// which answers them unavailable.
+	Fleet fleetv1connect.HostsClient
 	// Tmux runs the tmux commands behind the phone services.
 	Tmux *tmuxctl.Client
 	// Push holds the push subscriptions Push.Register and Push.Unregister write.

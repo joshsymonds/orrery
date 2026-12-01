@@ -9,4 +9,15 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 public interface SendKeysResponseOrBuilder extends
     // @@protoc_insertion_point(interface_extends:orrery.v1.SendKeysResponse)
     com.google.protobuf.MessageLiteOrBuilder {
+
+  /**
+   * <pre>
+   * true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+   * inbox to land.
+   * </pre>
+   *
+   * <code>bool queued = 1 [json_name = "queued"];</code>
+   * @return The queued.
+   */
+  boolean getQueued();
 }

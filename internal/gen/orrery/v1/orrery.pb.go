@@ -5269,9 +5269,12 @@ func (x *PanesRenameRequest) GetHost() string {
 	return ""
 }
 
-// PanesRenameResponse acknowledges a pane rename. It has no fields.
+// PanesRenameResponse acknowledges a pane rename.
 type PanesRenameResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+	// inbox to land.
+	Queued        bool `protobuf:"varint,1,opt,name=queued,proto3" json:"queued,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5304,6 +5307,13 @@ func (x *PanesRenameResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PanesRenameResponse.ProtoReflect.Descriptor instead.
 func (*PanesRenameResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *PanesRenameResponse) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
 }
 
 // ConversationState is the state of a conversation that a WatchConversationResponse carries.
@@ -5889,9 +5899,12 @@ func (x *SendTextRequest) GetHost() string {
 	return ""
 }
 
-// SendTextResponse is the reply to a SendText. It has no fields.
+// SendTextResponse is the reply to a SendText.
 type SendTextResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+	// inbox to land.
+	Queued        bool `protobuf:"varint,1,opt,name=queued,proto3" json:"queued,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5924,6 +5937,13 @@ func (x *SendTextResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SendTextResponse.ProtoReflect.Descriptor instead.
 func (*SendTextResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *SendTextResponse) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
 }
 
 // SendKeysRequest asks for keys to be sent to one pane. When expect_question is present, the keys are sent only
@@ -6002,9 +6022,12 @@ func (x *SendKeysRequest) GetHost() string {
 	return ""
 }
 
-// SendKeysResponse is the reply to a SendKeys. It has no fields.
+// SendKeysResponse is the reply to a SendKeys.
 type SendKeysResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+	// inbox to land.
+	Queued        bool `protobuf:"varint,1,opt,name=queued,proto3" json:"queued,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6037,6 +6060,13 @@ func (x *SendKeysResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SendKeysResponse.ProtoReflect.Descriptor instead.
 func (*SendKeysResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *SendKeysResponse) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
 }
 
 // MarkSeenRequest asks for one pane to be marked seen. read_up_to absent means now; present must be 0 or more, else
@@ -6106,9 +6136,12 @@ func (x *MarkSeenRequest) GetHost() string {
 	return ""
 }
 
-// MarkSeenResponse is the reply to a MarkSeen. It has no fields.
+// MarkSeenResponse is the reply to a MarkSeen.
 type MarkSeenResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// true when the host was not connected, or did not answer in time, so the call was accepted and waits in the host's
+	// inbox to land.
+	Queued        bool `protobuf:"varint,1,opt,name=queued,proto3" json:"queued,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6141,6 +6174,13 @@ func (x *MarkSeenResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use MarkSeenResponse.ProtoReflect.Descriptor instead.
 func (*MarkSeenResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *MarkSeenResponse) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
 }
 
 // PullQueuedRequest asks for the messages waiting in one pane's Claude Code queue to be taken back into its input box.
@@ -8371,8 +8411,9 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x12PanesRenameRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04host\"\x15\n" +
-	"\x13PanesRenameResponse\"\x9b\x04\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\"-\n" +
+	"\x13PanesRenameResponse\x12\x16\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"\x9b\x04\n" +
 	"\x11ConversationState\x12\x16\n" +
 	"\x06origin\x18\x01 \x01(\tR\x06origin\x12\x12\n" +
 	"\x04goal\x18\x02 \x01(\tR\x04goal\x123\n" +
@@ -8427,22 +8468,25 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x0fSendTextRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
-	"\x04host\x18\x03 \x01(\tR\x04host\"\x12\n" +
-	"\x10SendTextResponse\"\x8f\x01\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\"*\n" +
+	"\x10SendTextResponse\x12\x16\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"\x8f\x01\n" +
 	"\x0fSendKeysRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04keys\x18\x02 \x03(\tR\x04keys\x12,\n" +
 	"\x0fexpect_question\x18\x03 \x01(\tH\x00R\x0eexpectQuestion\x88\x01\x01\x12\x12\n" +
 	"\x04host\x18\x04 \x01(\tR\x04hostB\x12\n" +
-	"\x10_expect_question\"\x12\n" +
-	"\x10SendKeysResponse\"k\n" +
+	"\x10_expect_question\"*\n" +
+	"\x10SendKeysResponse\x12\x16\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\"k\n" +
 	"\x0fMarkSeenRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12!\n" +
 	"\n" +
 	"read_up_to\x18\x02 \x01(\x03H\x00R\breadUpTo\x88\x01\x01\x12\x12\n" +
 	"\x04host\x18\x03 \x01(\tR\x04hostB\r\n" +
-	"\v_read_up_to\"\x12\n" +
-	"\x10MarkSeenResponse\";\n" +
+	"\v_read_up_to\"*\n" +
+	"\x10MarkSeenResponse\x12\x16\n" +
+	"\x06queued\x18\x01 \x01(\bR\x06queued\";\n" +
 	"\x11PullQueuedRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\"(\n" +
