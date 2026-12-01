@@ -277,7 +277,7 @@ func reviewerGateOutput(epic store.EpicRow, reviewer string) bool {
 	return false
 }
 
-// gateRuns returns the candidate gate run of a gate check the implementer's commit passed, labelled with the check's
+// gateRuns returns the candidate gate run of a gate check the implementer's commit passed, labeled with the check's
 // name and holding its kept stdout and stderr. The zero check, which the task has when no gate run passed, is no run.
 func gateRuns(gate store.StepCheck) []reviewers.GateRun {
 	if gate.Name == "" {

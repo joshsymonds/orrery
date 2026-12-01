@@ -10,7 +10,7 @@ import (
 )
 
 // TestReviewersHaveNoRepository_TaskStageGateOutputReviewerReadsBaseRuns: a gate_output reviewer's start reads the
-// epic's base run and ends its prompt with the candidate gate run and then each base check as a run, labelled with its
+// epic's base run and ends its prompt with the candidate gate run and then each base check as a run, labeled with its
 // command line when the row holds one and with its id otherwise, and with its kept stdout and stderr verbatim.
 func TestReviewersHaveNoRepository_TaskStageGateOutputReviewerReadsBaseRuns(t *testing.T) {
 	t.Parallel()
@@ -57,7 +57,9 @@ func TestReviewersHaveNoRepository_TaskStageGateOutputReviewerReadsBaseRuns(t *t
 func TestReviewersHaveNoRepository_TaskStageReviewerWithoutGateOutputReadsNoBaseRun(t *testing.T) {
 	t.Parallel()
 	steps := []store.StepRow{gateStep("test-budget: internal/store 195 cpu-s > 124 (+57%)\n")}
-	base := []store.NodeCheck{{ID: "cost-1", State: store.NodeEnded, Stdout: "test-budget: cost internal/store 190.0\n"}}
+	base := []store.NodeCheck{{
+		ID: "cost-1", State: store.NodeEnded, Stdout: "test-budget: cost internal/store 190.0\n",
+	}}
 	calls := 0
 	task := briefTask()
 	task.Build = store.TaskBuild{Stage: StageReview, Base: "base1", Revision: "rev1"}

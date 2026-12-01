@@ -257,7 +257,7 @@ func (r *Runner) readBaseRuns(ctx context.Context, epic string) []reviewers.Gate
 	return checkRuns(checks)
 }
 
-// checkRuns returns each check as a gate run in order, labelled with its command line when the row holds one and with
+// checkRuns returns each check as a gate run in order, labeled with its command line when the row holds one and with
 // its id otherwise, and holding its kept stdout and stderr.
 func checkRuns(checks []store.NodeCheck) []reviewers.GateRun {
 	runs := make([]reviewers.GateRun, len(checks))
