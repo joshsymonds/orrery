@@ -55,9 +55,12 @@ type Config struct {
 // queued for it. Its methods answer the Fleet RPCs a host calls and the Hosts RPCs the controller's clients call.
 type Keeper struct {
 	cfg Config
-	// mu guards takes, the open Take of each host.
-	mu    sync.Mutex
-	takes map[string]*take
+	// mu guards takes, the open Take of each host, and waiters, the caller waiting on each item of an inbox. It is held
+	// across the store writes that queue, settle and withdraw items, and across the reads a Take sends from, so an item's
+	// waiter is in place before any Take can send the item.
+	mu      sync.Mutex
+	takes   map[string]*take
+	waiters map[int64]*waiter
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
@@ -66,12 +69,16 @@ type Keeper struct {
 	reports sync.Mutex
 }
 
-// New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs.
+// New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs, and a nil cfg.After is
+// time.After.
 func New(cfg Config) *Keeper {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Keeper{cfg: cfg, takes: make(map[string]*take)}
+	if cfg.After == nil {
+		cfg.After = time.After
+	}
+	return &Keeper{cfg: cfg, takes: make(map[string]*take), waiters: make(map[int64]*waiter)}
 }
 
 // Hosts returns a record for each of Config.Hosts, heard or not, and for each other host with a stored report or an

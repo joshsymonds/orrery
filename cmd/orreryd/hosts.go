@@ -48,8 +48,8 @@ func newHostKeeper(
 }
 
 // attachHostKeeper sets the Keeper of opts.fleet to the keeper of the hosts file that getenv locates, which records the
-// reports of the hosts in st. A hosts file that does not load is an error, and then no Keeper is set, so the Fleet
-// service refuses its RPCs as unavailable.
+// reports of the hosts in st, and its Work to the same keeper, which runs the hosts' pane work. A hosts file that does
+// not load is an error, and then no Keeper is set, so the Fleet service refuses its RPCs as unavailable.
 func attachHostKeeper(
 	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
@@ -58,6 +58,7 @@ func attachHostKeeper(
 		return err
 	}
 	opts.fleet.Keeper = keeper
+	opts.fleet.Work = keeper
 	return nil
 }
 
