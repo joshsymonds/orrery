@@ -5087,8 +5087,8 @@ func (q *Queries) InsertEpicReviewVerdict(ctx context.Context, arg InsertEpicRev
 
 const insertEpicReviewer = `-- name: InsertEpicReviewer :exec
 INSERT INTO epic_reviewers (epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort,
-                            limit_seconds, verify)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            limit_seconds, verify, gate_output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicReviewerParams struct {
@@ -5106,6 +5106,7 @@ type InsertEpicReviewerParams struct {
 	Effort       string
 	LimitSeconds int64
 	Verify       int64
+	GateOutput   int64
 }
 
 func (q *Queries) InsertEpicReviewer(ctx context.Context, arg InsertEpicReviewerParams) error {
@@ -5124,6 +5125,7 @@ func (q *Queries) InsertEpicReviewer(ctx context.Context, arg InsertEpicReviewer
 		arg.Effort,
 		arg.LimitSeconds,
 		arg.Verify,
+		arg.GateOutput,
 	)
 	return err
 }
@@ -9991,7 +9993,7 @@ func (q *Queries) ListEpicReviewVerdicts(ctx context.Context, epic string) ([]Ep
 }
 
 const listEpicReviewers = `-- name: ListEpicReviewers :many
-SELECT epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort, limit_seconds, verify FROM epic_reviewers WHERE epic = ? ORDER BY position
+SELECT epic, position, name, enabled, stage, must, must_not, prompt, agent, model, tools, effort, limit_seconds, verify, gate_output FROM epic_reviewers WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicReviewers(ctx context.Context, epic string) ([]EpicReviewer, error) {
@@ -10018,6 +10020,7 @@ func (q *Queries) ListEpicReviewers(ctx context.Context, epic string) ([]EpicRev
 			&i.Effort,
 			&i.LimitSeconds,
 			&i.Verify,
+			&i.GateOutput,
 		); err != nil {
 			return nil, err
 		}
