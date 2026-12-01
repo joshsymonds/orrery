@@ -91,7 +91,8 @@ func danglingCommit(t *testing.T, repo string) string {
 
 // fakeHosts is the controller's Hosts client in a test. List answers the records it holds, one for each host the
 // controller lists. QueueUpdate adds an UpdateOrrery to its host's record, as the controller's inbox does: it answers
-// the item the record already holds for the target, or queues one with the next id. Each call is recorded.
+// the item the record already holds for the target, or else settles the items the request supersedes and queues one
+// with the next id. Each call is recorded.
 type fakeHosts struct {
 	mu      sync.Mutex
 	records []*fleetv1.HostRecord
@@ -125,7 +126,8 @@ func (f *fakeHosts) List(
 }
 
 // QueueUpdate queues an UpdateOrrery in the record of the host the request names, or answers the item that record
-// already holds for the request's target. A host no record names is refused.
+// already holds for the request's target. Queuing drops the items the request supersedes from the record. A host no
+// record names is refused.
 func (f *fakeHosts) QueueUpdate(
 	_ context.Context,
 	req *connect.Request[fleetv1.HostsQueueUpdateRequest],
@@ -142,6 +144,9 @@ func (f *fakeHosts) QueueUpdate(
 			return connect.NewResponse(&fleetv1.HostsQueueUpdateResponse{Id: update.GetId(), Queued: false}), nil
 		}
 	}
+	record.Updates = slices.DeleteFunc(record.Updates, func(update *fleetv1.QueuedUpdate) bool {
+		return slices.Contains(req.Msg.GetSupersedes(), update.GetId())
+	})
 	f.nextID++
 	id := strconv.Itoa(f.nextID)
 	record.Updates = append(record.Updates, &fleetv1.QueuedUpdate{Id: id, TargetBuild: req.Msg.GetTargetBuild()})
@@ -411,6 +416,74 @@ func TestUpdateOrreryPostconditionNamesWaitingHosts(t *testing.T) {
 		"host delta: waiting on inbox item 7, an UpdateOrrery for candidate "+candidate,
 		"host beta: on candidate "+candidate,
 		"host gamma: waiting on inbox item 2, an UpdateOrrery for candidate "+candidate)
+}
+
+// updateIDs returns the ids of the unsettled updates the host named name holds in hosts, in order.
+func updateIDs(hosts *fakeHosts, name string) []string {
+	hosts.mu.Lock()
+	defer hosts.mu.Unlock()
+	updates := hosts.record(name).GetUpdates()
+	ids := make([]string, 0, len(updates))
+	for _, update := range updates {
+		ids = append(ids, update.GetId())
+	}
+	return ids
+}
+
+// TestUpdateSupersedesOlderItemsNamed: a host on an old build holds unsettled updates for a proper ancestor of the
+// candidate and for a commit unrelated to it. The step queues the candidate on the host with supersedes naming only the
+// ancestor's item, so the inbox settles that item and keeps the unrelated one. A second check then sees the ancestor's
+// item gone, and holds on the item it queued for the candidate.
+func TestUpdateSupersedesOlderItemsNamed(t *testing.T) {
+	t.Parallel()
+	w, build := hostsRepo(t)
+	ancestor := commitFile(t, w.repo, "internal/other/other.go", otherChanged)
+	candidate := commitFile(t, w.repo, "internal/lib/lib.go", libChanged)
+	unrelated := commitFile(t, candidateWorktree(t, w, build), "internal/other/side.go", "package other\n\n// Side.\n")
+	hosts := newFakeHosts(hostRecord("alpha", protocol.FleetProtocolVersion, build,
+		&fleetv1.QueuedUpdate{Id: "7", TargetBuild: ancestor},
+		&fleetv1.QueuedUpdate{Id: "8", TargetBuild: unrelated},
+	))
+	dir := candidateWorktree(t, w, candidate)
+	res := runHostsStep(t, dir, osMachine{}, hosts, candidate)
+	wantCode(t, res, exitHeld)
+	wantQueued(t, hosts, candidate, "alpha")
+	calls := hosts.queued()
+	if len(calls) != 1 {
+		t.Fatalf("the step sent %d QueueUpdate calls, want 1", len(calls))
+	}
+	if got := calls[0].GetSupersedes(); !slices.Equal(got, []string{"7"}) {
+		t.Errorf("QueueUpdate on alpha supersedes %q, want [7]", got)
+	}
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate)
+
+	again := runHostsStep(t, dir, osMachine{}, hosts, candidate)
+	wantCode(t, again, exitHeld)
+	if got := updateIDs(hosts, "alpha"); !slices.Equal(got, []string{"8", "1"}) {
+		t.Errorf("alpha holds updates %q, want [8 1]: the ancestor's item settled, the unrelated one kept", got)
+	}
+	wantQueued(t, hosts, candidate, "alpha")
+	wantOut(t, "stdout", again.stdout,
+		"host alpha: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate)
+}
+
+// TestUpdateSupersedesNothingQueuedBehindDescendant: a host on an old build holds an unsettled update for a commit that
+// descends from the candidate, so the candidate is already contained in it. The step queues nothing and holds, and its
+// fact names the host, the item's id and the item's target.
+func TestUpdateSupersedesNothingQueuedBehindDescendant(t *testing.T) {
+	t.Parallel()
+	w, build := hostsRepo(t)
+	candidate := commitFile(t, w.repo, "internal/lib/lib.go", libChanged)
+	descendant := commitFile(t, w.repo, "internal/other/other.go", otherChanged)
+	hosts := newFakeHosts(hostRecord("alpha", protocol.FleetProtocolVersion, build,
+		&fleetv1.QueuedUpdate{Id: "7", TargetBuild: descendant},
+	))
+	res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
+	wantCode(t, res, exitHeld)
+	wantNone(t, hosts)
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: waiting on inbox item 7, an UpdateOrrery for "+descendant+", which contains candidate "+candidate)
 }
 
 // The texts of the files the import-graph test builds on. internal/lib's lib.go embeds data.txt, and the package has a
