@@ -156,7 +156,7 @@ func TestRecordsRowStepWriteRefusesStepOnContractInNoDesign(t *testing.T) {
 		Row: "title", Value: `"Changed"`, Words: "Rename it", Step: rowStepResearch,
 	})
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "none may be named") {
-		t.Fatalf("WriteRow naming a step of a contract in no design = %v, want an invalid argument saying none may be named",
-			err)
+		t.Fatalf("WriteRow naming a step of a contract in no design = %v, "+
+			"want an invalid argument saying none may be named", err)
 	}
 }

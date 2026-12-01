@@ -55,7 +55,7 @@ func (s *Service) WriteRow(
 		return nil, guardErr
 	}
 	step := req.Msg.GetStep()
-	if err = s.checkRowStep(ctx, contract, design, step); err != nil {
+	if err := s.checkRowStep(ctx, contract, design, step); err != nil {
 		return nil, err
 	}
 	value, remove, words := req.Msg.GetValue(), req.Msg.GetRemove(), req.Msg.GetWords()
