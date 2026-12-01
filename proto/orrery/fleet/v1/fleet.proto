@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package orrery.fleet.v1;
 
+import "google/protobuf/timestamp.proto";
 import "orrery/v1/orrery.proto";
 
 // Fleet is the host-facing protocol: a host reports its state and takes its work from its inbox, so nothing waits on a
@@ -57,7 +58,8 @@ message TakeResponse {
 
 // Work is one item of a host's inbox. The host runs it and answers with a Result that names its id.
 message Work {
-  // The controller's inbox id of the item, in decimal.
+  // The controller's inbox id of the item, in decimal. A host-work item, one of the kinds from launch on, has the id 'h'
+  // followed by decimal: the controller holds that id in memory and never stores it.
   string id = 1;
 
   // The kind of work the item asks the host to do.
@@ -97,6 +99,83 @@ message Work {
 
     // CheckFolder asks the host to resolve a directory, and its Result answers with the resolved directory in folder.
     CheckFolder check_folder = 12;
+
+    // Launch asks the host to start the session of a launch under a holder, as holderhost.Host.Launch does.
+    Launch launch = 13;
+
+    // Attach asks the host to splice a connection onto the holder socket of a session, as holderhost.Host.Reattach does.
+    // The host dials the connection over the link that the Work's id names.
+    Attach attach = 14;
+
+    // Stop asks the host to end the holder of a session and leave its directory in place, as holderhost.Host.Stop does.
+    Stop stop = 15;
+
+    // Kill asks the host to end the holder of a session without asking it, as holderhost.Host.Kill does.
+    Kill kill = 16;
+
+    // Clear asks the host to empty the holder directory of a session, as holderhost.Host.Clear does.
+    Clear clear = 17;
+
+    // StopOrphan asks the host to stop the child that the gone holder of a session recorded, as holderhost.Host.StopOrphan
+    // does.
+    StopOrphan stop_orphan = 18;
+
+    // Gone asks the host for the gone holder of a session: its exit record in the Result, and its stdout from the
+    // Gone's offset to its end over the link that the Work's id names.
+    Gone gone = 19;
+
+    // Sessions asks the host for the ids of the sessions that have a holder directory on it.
+    Sessions sessions = 20;
+
+    // End waits until the holder of a session has ended, then answers with its exit record, which is absent when the
+    // holder wrote none, as after a kill.
+    End end = 21;
+
+    // Git asks the host to run one git, as hostexec.Host.Git does.
+    Git git = 22;
+
+    // Command asks the host to run one program, as hostexec.Host.Command does.
+    Command command = 23;
+
+    // File asks the host to run one file-system method, as hostexec.Files does.
+    File file = 24;
+
+    // GateLaunch asks the host to start a gate's child under a holder, as hostexec.Host.Launch does.
+    GateLaunch gate_launch = 25;
+
+    // GateAttach asks the host to splice a connection onto the holder socket of a gate directory, as hostexec.Host.Reattach
+    // does. The host dials the connection over the link that the Work's id names.
+    GateAttach gate_attach = 26;
+
+    // GateStop asks the host to end the holder of a gate directory and leave the directory in place, as hostexec.Host.Stop
+    // does.
+    GateStop gate_stop = 27;
+
+    // GateClear asks the host to stop the holder of a gate directory and remove the directory, as hostexec.Host.Clear does.
+    GateClear gate_clear = 28;
+
+    // ExitRecord asks the host for the exit record that the holder of a gate directory left, as hostexec.Host.ExitRecord
+    // does.
+    ExitRecord exit_record = 29;
+
+    // KillLeftovers asks the host to kill the processes that the child of a gate directory left running, as
+    // hostexec.Host.KillLeftovers does.
+    KillLeftovers kill_leftovers = 30;
+
+    // ProcessAlive asks the host whether a process lives under a start time, as grants.HostProcesses.ProcessAlive does.
+    ProcessAlive process_alive = 31;
+
+    // HolderAlive asks the host whether the holder of a gate directory lives.
+    HolderAlive holder_alive = 32;
+
+    // HostState asks the host for its state, as grants.HostState describes it.
+    HostState host_state = 33;
+
+    // WakePane asks the host to type text into one of its panes when the pane is idle.
+    WakePane wake_pane = 34;
+
+    // DeclinePane asks the host to decline the open question on one of its panes with a guarded Escape.
+    DeclinePane decline_pane = 35;
   }
 }
 
@@ -113,6 +192,276 @@ message UpdateOrrery {
 message CheckFolder {
   // The directory to resolve.
   string dir = 1;
+}
+
+// Launch names the session a launch Work starts under a holder on the host, and the launch it starts it with.
+message Launch {
+  // The session the launch starts. Its holder is found by this id.
+  string session = 1;
+
+  // The launch the session starts with.
+  LaunchSpec launch = 2;
+}
+
+// LaunchSpec describes one session's launch on a host: the directory it runs in and the claude options it takes, each
+// empty or false when unset.
+message LaunchSpec {
+  // The session's working directory.
+  string dir = 1;
+
+  // The claude session the launch resumes, or empty.
+  string resume = 2;
+
+  // The claude model the launch takes, or empty.
+  string model = 3;
+
+  // The claude agent the launch takes, or empty.
+  string agent = 4;
+
+  // The claude agents the launch takes, or empty.
+  string agents = 5;
+
+  // The claude schema the launch takes, or empty.
+  string schema = 6;
+
+  // Whether the session is a step session.
+  bool step = 7;
+}
+
+// Attach names the session whose holder an attach Work splices a connection onto, and the stdout offset the attach
+// replays from.
+message Attach {
+  // The session whose holder the connection is spliced onto. Its holder is found by this id.
+  string session = 1;
+
+  // The stdout offset the attach replays from.
+  int64 offset = 2;
+}
+
+// Stop names the session whose holder a stop Work ends.
+message Stop {
+  // The session whose holder ends. Its holder directory is left in place.
+  string session = 1;
+}
+
+// Kill names the session whose holder a kill Work ends without asking it.
+message Kill {
+  // The session whose holder ends.
+  string session = 1;
+}
+
+// Clear names the session whose holder directory a clear Work empties.
+message Clear {
+  // The session whose holder directory is emptied.
+  string session = 1;
+}
+
+// StopOrphan names the session whose gone holder's recorded child a stop_orphan Work stops.
+message StopOrphan {
+  // The session whose recorded child is stopped.
+  string session = 1;
+}
+
+// Gone names the session whose gone holder a gone Work reads, and the stdout offset its stdout streams from.
+message Gone {
+  // The session whose gone holder is read. Its holder is found by this id.
+  string session = 1;
+
+  // The stdout offset the spooled stdout streams from.
+  int64 offset = 2;
+}
+
+// Sessions asks for the ids of the sessions that have a holder directory on the host. It has no fields.
+message Sessions {}
+
+// End names the session whose holder an end Work waits on.
+message End {
+  // The session whose holder has ended when the Result comes.
+  string session = 1;
+}
+
+// Git names one git run a git Work makes on the host.
+message Git {
+  // The git run.
+  GitSpec git = 1;
+}
+
+// GitSpec is one git run: git -C dir with args, as hostexec.GitCall describes it.
+message GitSpec {
+  // The repository git runs in, passed as git -C.
+  string dir = 1;
+
+  // git's arguments after -C dir.
+  repeated string args = 2;
+
+  // Added to the host's environment for this run.
+  repeated string env = 3;
+
+  // Fed to git.
+  bytes stdin = 4;
+
+  // Whether the run reaches a remote.
+  bool remote = 5;
+
+  // The bound, in nanoseconds, on the run's wait after its context ends. Zero waits without a bound.
+  int64 wait_delay = 6;
+}
+
+// Command names one program run a command Work makes on the host.
+message Command {
+  // The program run.
+  CommandSpec command = 1;
+}
+
+// CommandSpec is one program run: argv in dir, with no shell, as hostexec.CommandCall describes it.
+message CommandSpec {
+  // The directory the program runs in.
+  string dir = 1;
+
+  // The program and its arguments.
+  repeated string argv = 2;
+}
+
+// File names one file-system method a file Work calls on the host.
+message File {
+  // The method and its arguments.
+  FileSpec file = 1;
+}
+
+// FileSpec names one file-system method and the arguments it reads. The method reads only the fields its op names, and
+// ignores the rest.
+message FileSpec {
+  // The method to call, as the node protocol's FileOp names it.
+  string op = 1;
+
+  // The path the method acts on, and for symlink the link.
+  string path = 2;
+
+  // The root that read-rooted opens name inside.
+  string root = 3;
+
+  // The name that read-rooted reads inside root.
+  string name = 4;
+
+  // The target that symlink links to.
+  string target = 5;
+
+  // The pattern that mkdir-temp names its directory from.
+  string pattern = 6;
+
+  // The data that write writes.
+  bytes data = 7;
+
+  // The permission that write and mkdir-all use.
+  uint32 perm = 8;
+}
+
+// GateLaunch names the gate child a gate_launch Work starts under a holder on the host.
+message GateLaunch {
+  // The gate child to start.
+  GateSpec gate = 1;
+}
+
+// GateSpec is one gate child: a hostexec.Launch, whose fields it mirrors.
+message GateSpec {
+  // The systemd-run path that runs the holder in its own user scope, or empty to start the holder plainly.
+  string scope = 1;
+
+  // The state directory whose holders subdirectory holds the session, or empty for a fresh directory.
+  string state_dir = 2;
+
+  // The session the child runs for.
+  string session = 3;
+
+  // The absolute path of the child's program, or the orrery binary of the host when it is orrery's own.
+  string path = 4;
+
+  // The child's arguments, not counting its program.
+  repeated string args = 5;
+
+  // The child's working directory, or the current one when empty.
+  string dir = 6;
+
+  // The child's environment, which replaces the inherited one when set.
+  repeated string env = 7;
+
+  // The time, in nanoseconds, after which the holder stops the child. Zero is no limit.
+  int64 limit = 8;
+
+  // The number of newest output bytes the gate keeps in its exit record. Zero keeps the holder's default.
+  int64 tail = 9;
+}
+
+// GateAttach names the gate directory whose holder a gate_attach Work splices a connection onto.
+message GateAttach {
+  // The holder directory of the gate.
+  string holder_dir = 1;
+
+  // The systemd-run path the holder was launched under, or empty when it was started plainly.
+  string scope = 2;
+}
+
+// GateStop names the gate directory whose holder a gate_stop Work ends, leaving the directory in place.
+message GateStop {
+  // The holder directory of the gate.
+  string holder_dir = 1;
+}
+
+// GateClear names the gate directory a gate_clear Work stops the holder of and removes.
+message GateClear {
+  // The holder directory of the gate.
+  string holder_dir = 1;
+}
+
+// ExitRecord names the gate directory whose holder's exit record an exit_record Work reads.
+message ExitRecord {
+  // The holder directory of the gate.
+  string holder_dir = 1;
+}
+
+// KillLeftovers names the gate directory whose child's leftover processes a kill_leftovers Work kills.
+message KillLeftovers {
+  // The holder directory of the gate.
+  string holder_dir = 1;
+}
+
+// ProcessAlive names the process a process_alive Work checks.
+message ProcessAlive {
+  // The process id to check.
+  int64 pid = 1;
+
+  // The start time the process must have, or 0 to ask only whether the pid lives.
+  int64 start = 2;
+}
+
+// HolderAlive names the gate directory whose holder a holder_alive Work checks.
+message HolderAlive {
+  // The holder directory of the gate.
+  string holder_dir = 1;
+}
+
+// HostState asks for the host's state. It has no fields.
+message HostState {}
+
+// WakePane names the pane a wake_pane Work types into when the pane is idle.
+message WakePane {
+  // The tmux server column the pane lives on.
+  string server = 1;
+
+  // The tmux pane id.
+  string pane = 2;
+
+  // The text to type into the pane.
+  string text = 3;
+}
+
+// DeclinePane names the pane a decline_pane Work declines an open question on.
+message DeclinePane {
+  // The tmux pane id.
+  string pane = 1;
+
+  // The protocol question hash of the question to decline. The pane must still ask that question.
+  string question_hash = 2;
 }
 
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
@@ -241,7 +590,7 @@ message Result {
   // The resolved directory a check_folder Work answers with.
   string folder = 6;
 
-  // The answer of a pane call that succeeded: the orrery.v1 response of the call's kind.
+  // The answer of a call that succeeded: the orrery.v1 response of a pane call's kind, or the answer of a host-work kind.
   oneof answer {
     // Screen answers a screen Work.
     orrery.v1.ScreenResponse screen = 7;
@@ -266,7 +615,208 @@ message Result {
 
     // Older answers an older Work.
     orrery.v1.OlderResponse older = 14;
+
+    // Sessions answers a sessions Work with the ids of the sessions that have a holder directory on the host.
+    SessionsAnswer sessions = 15;
+
+    // ExitRecord answers an exit_record Work with the exit record of the gate directory's holder.
+    ExitAnswer exit_record = 16;
+
+    // End answers an end Work with the exit record of the session's holder.
+    ExitAnswer end = 17;
+
+    // Gone answers a gone Work with the exit record of the session's gone holder. The stdout that follows comes over the
+    // link that the Work's id names.
+    ExitAnswer gone = 18;
+
+    // Git answers a git Work with what git wrote and how it ended.
+    GitAnswer git = 19;
+
+    // Command answers a command Work with what the program wrote and how it ended.
+    CommandAnswer command = 20;
+
+    // File answers a file Work with what the file-system method returned.
+    FileAnswer file = 21;
+
+    // ProcessAlive answers a process_alive Work with whether the process lives.
+    AliveAnswer process_alive = 22;
+
+    // HolderAlive answers a holder_alive Work with whether the holder lives.
+    AliveAnswer holder_alive = 23;
+
+    // HostState answers a host_state Work with the host's state.
+    HostStateAnswer host_state = 24;
+
+    // WakePane answers a wake_pane Work with whether the pane was woken.
+    WakePaneAnswer wake_pane = 25;
   }
+}
+
+// SessionsAnswer is the answer of a sessions Work: the ids of the sessions that have a holder directory on the host.
+message SessionsAnswer {
+  // The session ids the host found.
+  repeated string sessions = 1;
+}
+
+// ExitAnswer is the answer of an exit_record, end or gone Work: the exit record of a holder, and whether the holder
+// wrote one.
+message ExitAnswer {
+  // The exit record. It is set only when written is true.
+  Exit exit = 1;
+
+  // Whether the holder wrote an exit record. A holder that wrote none, as after a kill, does not.
+  bool written = 2;
+}
+
+// Exit is the exit record a holder wrote: how its child ended.
+message Exit {
+  // The reason the child ended, such as exited, limit or stopped.
+  string reason = 1;
+
+  // The child's exit status, or -1 when a signal ended it.
+  int64 code = 2;
+
+  // The signal that ended the child, or empty.
+  string signal = 3;
+
+  // The stdout offset just past the last byte the holder's spool holds.
+  int64 stdout_end = 4;
+
+  // The tail of the child's stdout. Only a gate keeps one.
+  string stdout = 5;
+
+  // The tail of the child's stderr.
+  string stderr = 6;
+
+  // The key lines of the child's stdout and stderr, in the order the child wrote them. Only a gate keeps them.
+  repeated string key_lines = 7;
+
+  // The number of processes of the holder's scope that the kernel killed at the scope's memory cap while the child ran.
+  int64 memory_kills = 8;
+
+  // What the gate cost its holder's scope, when the cost could be read.
+  GateCost cost = 9;
+
+  // Why the cost could not be read for a gate, or empty when it was read.
+  string cost_unread = 10;
+}
+
+// GateCost is what a gate cost its holder's scope while it ran.
+message GateCost {
+  // The scope's CPU time in microseconds.
+  int64 cpu_usec = 1;
+
+  // The most memory the scope reached, in bytes.
+  int64 peak_bytes = 2;
+}
+
+// GitAnswer is the answer of a git Work: what git wrote and how it ended. started is false when git could not start, and
+// then the other fields are empty.
+message GitAnswer {
+  // Whether git started.
+  bool started = 1;
+
+  // git's exit status, or -1 when a signal ended it.
+  int64 exit_code = 2;
+
+  // What git wrote to stdout, untrimmed.
+  bytes stdout = 3;
+
+  // What git wrote to stderr, untrimmed.
+  bytes stderr = 4;
+}
+
+// CommandAnswer is the answer of a command Work: what the program wrote and how it ended. started is false when the
+// program could not start, and then the other fields are empty.
+message CommandAnswer {
+  // Whether the program started.
+  bool started = 1;
+
+  // The program's exit status, or -1 when a signal ended it.
+  int64 exit_code = 2;
+
+  // What the program wrote to stdout, untrimmed.
+  bytes stdout = 3;
+
+  // What the program wrote to stderr, untrimmed.
+  bytes stderr = 4;
+}
+
+// FileAnswer is the answer of a file Work: what the file-system method returned, and the fs error it returned when that
+// error is one of the kinds errno names.
+message FileAnswer {
+  // What a read returns.
+  bytes data = 1;
+
+  // The path that mkdir-temp or eval-symlinks returns.
+  string path = 2;
+
+  // What stat or lstat describes.
+  FileInfo info = 3;
+
+  // What read-dir lists.
+  repeated FileInfo entries = 4;
+
+  // The fs error the method returned, as not-exist, exist, permission or not-regular, or empty when it returned none of
+  // those.
+  string errno = 5;
+}
+
+// FileInfo is a file's fs.FileInfo as the host reports it.
+message FileInfo {
+  // The base name of the file.
+  string name = 1;
+
+  // The length of the file in bytes.
+  int64 size = 2;
+
+  // The file mode, as fs.FileMode holds it.
+  uint32 mode = 3;
+
+  // The file's modification time.
+  google.protobuf.Timestamp mod_time = 4;
+
+  // Whether the file is a directory.
+  bool is_dir = 5;
+}
+
+// AliveAnswer is the answer of a process_alive or holder_alive Work: whether the process or holder lives.
+message AliveAnswer {
+  // Whether the process or holder lives.
+  bool alive = 1;
+}
+
+// HostStateAnswer is the answer of a host_state Work: the host's state, as grants.HostState holds it.
+message HostStateAnswer {
+  // The some avg10 of the host's memory pressure, from /proc/pressure/memory.
+  double pressure_some_avg10 = 1;
+
+  // Whether /proc/pressure/memory was read. It is false when the host has no such file.
+  bool pressure_read = 2;
+
+  // The host's total memory in bytes.
+  uint64 mem_total = 3;
+
+  // The host's available memory in bytes.
+  uint64 mem_available = 4;
+
+  // The number of the host's CPUs.
+  int64 cpus = 5;
+
+  // The gate slice's cpu.stat usage_usec.
+  uint64 gate_slice_cpu_usec = 6;
+
+  // The gate slice's memory.current in bytes.
+  uint64 gate_slice_memory = 7;
+
+  // The memory.current in bytes of each scope unit under the gate slice, by the unit's name.
+  map<string, uint64> scopes = 8;
+}
+
+// WakePaneAnswer is the answer of a wake_pane Work: whether the pane was woken.
+message WakePaneAnswer {
+  // Whether the pane was woken.
+  bool woke = 1;
 }
 
 // ReportSeenRequest names the tmux pane the caller's host saw, and when.

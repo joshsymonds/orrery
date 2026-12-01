@@ -208,6 +208,14 @@ const FleetProtocolVersion uint32 = 1
 //nolint:gosec // G101 matches the name, but the value is the name of an HTTP header, which holds no credential.
 const HeaderSecret = "Orrery-Fleet-Secret"
 
+// LinkPath is the path a host dials for the holder link of a host-work Work. The Work's id follows it, so the link of
+// the Work named h5 is dialed at /orrery.fleet.v1.Link/h5.
+const LinkPath = "/orrery.fleet.v1.Link/"
+
+// LinkUpgrade is the HTTP/1.1 Upgrade token of the holder link. A host dials LinkPath with it for an attach, gate_attach
+// or gone Work, and the connection that the upgrade leaves open carries the holder's wire.
+const LinkUpgrade = "orrery-link"
+
 // SocketPath resolves the daemon socket: flagValue when non-empty, else ORRERY_SOCKET,
 // else $XDG_RUNTIME_DIR/orrery/orreryd.sock. It returns an error when none of them is set.
 func SocketPath(flagValue string, getenv func(string) string) (string, error) {
