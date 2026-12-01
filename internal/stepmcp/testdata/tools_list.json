@@ -704,6 +704,13 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "accepting": {
+          "description": "the ids the owner accepts open: ledger item ids, question ids as Q<n>, and discovery for a design with no counted discovery",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "delegation": {
           "description": "the owner's words it decides on, for conversation",
           "type": "string"

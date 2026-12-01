@@ -328,7 +328,7 @@ func TestContractRecordWrongFormsAreUsageErrors(t *testing.T) {
 	const (
 		proposeForm  = "propose ID FILE WORDS"
 		reviseForm   = "revise ID FILE WORDS"
-		acceptForm   = "accept ID [WORDS]"
+		acceptForm   = "accept ID [WORDS [ACCEPTING...]]"
 		setAsideForm = "set-aside ID WORDS"
 		reopenForm   = "reopen ID [WORDS]"
 	)
@@ -347,7 +347,6 @@ func TestContractRecordWrongFormsAreUsageErrors(t *testing.T) {
 		{args: []string{"revise", contractTestID, "contract.json"}, form: reviseForm},
 		{args: []string{"revise", contractTestID, "contract.json", "w", "extra"}, form: reviseForm},
 		{args: []string{"accept"}, form: acceptForm},
-		{args: []string{"accept", contractTestID, "w", "extra"}, form: acceptForm},
 		{args: []string{"set-aside"}, form: setAsideForm},
 		{args: []string{"set-aside", contractTestID}, form: setAsideForm},
 		{args: []string{"set-aside", contractTestID, "w", "extra"}, form: setAsideForm},
@@ -384,7 +383,7 @@ func TestContractRecordUsageListsTheForms(t *testing.T) {
 		"get ID",
 		"propose ID FILE WORDS",
 		"revise ID FILE WORDS",
-		"accept ID [WORDS]",
+		"accept ID [WORDS [ACCEPTING...]]",
 		"set-aside ID WORDS",
 		"reopen ID [WORDS]",
 	}
