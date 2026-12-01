@@ -354,7 +354,7 @@ CREATE TABLE epic_reviewers (
     tools TEXT NOT NULL,
     effort TEXT NOT NULL,
     limit_seconds INTEGER NOT NULL,
-    verify INTEGER NOT NULL,
+    verify INTEGER NOT NULL, gate_output INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (epic, position),
     UNIQUE (epic, name)
 );
@@ -1456,6 +1456,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (159,17
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (160,172,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (161,173,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (162,177,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);

@@ -484,7 +484,7 @@ func insertReviewer(
 	if err = queries.InsertEpicReviewer(ctx, sqlcgen.InsertEpicReviewerParams{
 		Epic: epic, Position: position, Name: rev.Name, Enabled: boolInt(rev.Enabled), Stage: stage, Must: must,
 		MustNot: mustNot, Prompt: rev.Prompt, Agent: rev.Agent, Model: rev.Model, Tools: tools, Effort: rev.Effort,
-		LimitSeconds: rev.Limit, Verify: boolInt(rev.Verify),
+		LimitSeconds: rev.Limit, Verify: boolInt(rev.Verify), GateOutput: boolInt(rev.GateOutput),
 	}); err != nil {
 		return fmt.Errorf("insert reviewer %s: %w", rev.Name, err)
 	}
@@ -1511,7 +1511,7 @@ func reviewerOf(stored sqlcgen.EpicReviewer) (reviewers.Reviewer, error) {
 	return reviewers.Reviewer{
 		Name: stored.Name, Enabled: stored.Enabled != 0, Stage: stage, Must: must, MustNot: mustNot,
 		Prompt: stored.Prompt, Agent: stored.Agent, Model: stored.Model, Tools: tools, Effort: stored.Effort,
-		Limit: stored.LimitSeconds, Verify: stored.Verify != 0,
+		Limit: stored.LimitSeconds, Verify: stored.Verify != 0, GateOutput: stored.GateOutput != 0,
 	}, nil
 }
 
