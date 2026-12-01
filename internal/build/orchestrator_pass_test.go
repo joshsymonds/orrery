@@ -60,14 +60,6 @@ func (f *passFixture) blockOrchestrator(id, lack string) {
 	}
 }
 
-// retry ends the epic's park, as the planner's retry_epic does.
-func (f *passFixture) retry() {
-	f.t.Helper()
-	if err := f.store.RetryEpic(f.ctx, passEpic, store.Maker{}, passClock()); err != nil {
-		f.t.Fatalf("RetryEpic: %v", err)
-	}
-}
-
 // commitWork commits content to thing.go in task 1's implement worktree, as an implementer's run does.
 func (f *passFixture) commitWork(content string) {
 	f.t.Helper()
@@ -155,8 +147,8 @@ func TestOrchestratePassWithNoAgentParksOnTheRoleError(t *testing.T) {
 	if build := f.task().Build; build.Held != HeldParked || build.Stage != StageOrchestrate {
 		t.Fatalf("build held %q at %q, want parked at orchestrate", build.Held, build.Stage)
 	}
-	if !strings.Contains(f.epic().Parked, "names no planner agent") {
-		t.Errorf("epic parked %q, want the role error", f.epic().Parked)
+	if !strings.Contains(f.task().Park.Reason, "names no planner agent") {
+		t.Errorf("task parked %q, want the role error", f.task().Park.Reason)
 	}
 }
 
@@ -304,8 +296,8 @@ func TestOrchestratePassAskHoldsTheTaskUntilTheOwnerAnswersThenOrchestratesAgain
 }
 
 // TestOrchestratePassBlockedReturnParksForThePlanner: a blocked return the orchestrator could not decide spends no rung:
-// the task parks for the planner with what the orchestrator lacks, and once the planner's retry ends the park the
-// orchestrator runs again under its next rerun.
+// the task parks for the planner with what the orchestrator lacks, and the park holds the task, so the orchestrator
+// runs nothing again until the park is released by name.
 func TestOrchestratePassBlockedReturnParksForThePlanner(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
@@ -317,22 +309,23 @@ func TestOrchestratePassBlockedReturnParksForThePlanner(t *testing.T) {
 		t.Fatalf("build = %+v rungs %+v, want parked at orchestrate on attempt 1 with no rung and no decision",
 			task.Build, task.Rungs)
 	}
-	epic := f.epic()
-	if epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, "T1 orchestrator "+orchID(0, 0)+
+	park := f.task().Park
+	if park.Class != store.ParkClassTask || !strings.HasPrefix(park.Reason, "T1 orchestrator "+orchID(0, 0)+
 		" returned blocked, so the implementer's request is undecided and no try was ended") ||
-		!strings.Contains(epic.Parked, "It lacks: which of R1's two fields the owner meant. The request: returned "+
+		!strings.Contains(park.Reason, "It lacks: which of R1's two fields the owner meant. The request: returned "+
 			"blocked: the spec does not say which field") {
-		t.Fatalf("epic parked %q as %q, want a task park naming what the orchestrator lacks", epic.Parked,
-			epic.ParkClass)
+		t.Fatalf("task park %q as %q, want a task park naming what the orchestrator lacks", park.Reason, park.Class)
+	}
+	if got := f.epic().Parked; got != "" {
+		t.Errorf("epic parked %q, want the epic unparked: a task park is kept on its task", got)
 	}
 	if got := f.pendingTriggers(); len(got) != 1 || !strings.HasPrefix(got[0], "park:") {
 		t.Errorf("pending triggers = %v, want the park's trigger, which wakes the planner", got)
 	}
-	f.retry()
 	f.pass()
-	if build := f.task().Build; build.Held != "" || f.startCount(orchID(1, 0)) != 1 {
-		t.Fatalf("build held %q, orchestrator starts %d, want released and orchestrating again", build.Held,
-			f.startCount(orchID(1, 0)))
+	if build := f.task().Build; build.Held != HeldParked || f.startCount(orchID(1, 0)) != 0 {
+		t.Fatalf("build held %q, orchestrator starts %d, want the task held until its park is released",
+			build.Held, f.startCount(orchID(1, 0)))
 	}
 }
 
@@ -363,12 +356,12 @@ func TestOrchestratePassRefusedQuestionRerunsTheOrchestratorThenParks(t *testing
 	if task.Build.Held != HeldParked || task.Build.Attempt != 1 || len(task.Rungs) != 0 {
 		t.Fatalf("build %+v rungs %+v after the same refusal again, want it parked on rung 1", task.Build, task.Rungs)
 	}
-	if epic := f.epic(); epic.ParkClass != store.ParkClassTask ||
-		!strings.Contains(epic.Parked, "returned a decision orreryd refused when it carried it out: ") ||
-		!strings.Contains(epic.Parked, "label: park is reserved for orrery") ||
-		!strings.Contains(epic.Parked, "as "+orchID(rerun, 0)+" did") {
-		t.Errorf("epic parked %q as %q, want a task park naming the refusal and the orchestrator it repeated",
-			epic.Parked, epic.ParkClass)
+	if park := f.task().Park; park.Class != store.ParkClassTask ||
+		!strings.Contains(park.Reason, "returned a decision orreryd refused when it carried it out: ") ||
+		!strings.Contains(park.Reason, "label: park is reserved for orrery") ||
+		!strings.Contains(park.Reason, "as "+orchID(rerun, 0)+" did") {
+		t.Errorf("task park %q as %q, want a task park naming the refusal and the orchestrator it repeated",
+			park.Reason, park.Class)
 	}
 }
 
@@ -416,24 +409,20 @@ func TestOrchestratePassHandsARepeatedDecisionOnTheSameStateToThePlanner(t *test
 		t.Fatalf("build = %+v rungs %+v, want parked at orchestrate after one decision, with no rung", task.Build,
 			task.Rungs)
 	}
-	epic := f.epic()
-	if epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, "T1 orchestrator "+orchID(1, 1)+
+	park := f.task().Park
+	if park.Class != store.ParkClassTask || !strings.HasPrefix(park.Reason, "T1 orchestrator "+orchID(1, 1)+
 		" returned rerun on the same state as T1-request-1, the rerun orreryd carried out since the task last parked, "+
 		"so it was not carried out: the implementer would run again under the same spec, at the same tree "+tree+
 		", after the same request.") {
-		t.Fatalf("epic parked %q as %q, want a task park stating the repeat", epic.Parked, epic.ParkClass)
+		t.Fatalf("task park %q as %q, want a task park stating the repeat", park.Reason, park.Class)
 	}
 	if n := f.startCount(passStep(StageImplement, 1, 2)); n != 0 {
 		t.Errorf("implementer started %d times at rerun 2, want none while the planner decides", n)
 	}
-	f.retry()
 	f.pass()
-	f.endOrchestrator(orchID(2, 1), rerun)
-	f.pass()
-	build := f.task().Build
-	if build.Held != "" || build.Stage != StageImplement || build.Decisions != 2 ||
-		f.startCount(passStep(StageImplement, 1, 3)) != 1 {
-		t.Fatalf("build = %+v, want the repeated rerun carried out after the planner's retry", build)
+	if build := f.task().Build; build.Held != HeldParked || build.Decisions != 1 ||
+		f.startCount(passStep(StageImplement, 1, 2)) != 0 {
+		t.Fatalf("build = %+v, want the task held by its park until the planner releases it", build)
 	}
 }
 

@@ -107,6 +107,48 @@ func parkTaskBuild(t *testing.T, s *Store, seq int64, reason string) {
 	}
 }
 
+// taskParkOf returns the park task seq of epic holds, as the store reads it back: the zero TaskPark for a task that is
+// not parked.
+func taskParkOf(t *testing.T, s *Store, epic string, seq int64) TaskPark {
+	t.Helper()
+	row, err := s.Epic(context.Background(), epic)
+	if err != nil {
+		t.Fatalf("Epic %s: %v", epic, err)
+	}
+	for _, task := range row.Tasks {
+		if task.Seq == seq {
+			return task.Park
+		}
+	}
+	t.Fatalf("epic %s has no task %d", epic, seq)
+	return TaskPark{}
+}
+
+// taskParkHistory returns the history of the park task seq of epic holds, read from the chain its park row joins as
+// ParkHistory reads the planner park an epic holds. An epic holding no planner park has the zero ParkHistory, so a task
+// park's history is read here.
+func taskParkHistory(t *testing.T, s *Store, epic string, seq int64) ParkHistory {
+	t.Helper()
+	ctx := context.Background()
+	queries := sqlcgen.New(s.read)
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
+		t.Fatalf("epicHead: %v", err)
+	}
+	held, found, err := latestParkOf(ctx, queries, epic, ParkClassTask, taskSubject(seq))
+	if err != nil {
+		t.Fatalf("latestParkOf: %v", err)
+	}
+	if !found {
+		t.Fatalf("task %d of %s has no park row", seq, epic)
+	}
+	history, err := readParkHistory(ctx, queries, epic, head, held)
+	if err != nil {
+		t.Fatalf("readParkHistory: %v", err)
+	}
+	return history
+}
+
 // requireCheckPark fails unless claimEpic holds the node park reason as the planner's: no question is open, no tell was
 // added, and the one pending trigger is want, which wakes the planner.
 func requireCheckPark(t *testing.T, s *Store, reason, want string) {
@@ -233,7 +275,7 @@ func TestParkChainReplacedTaskParkJoinsItsPredecessorsChain(t *testing.T) {
 	const third = "the build of T3 parked"
 	parkTaskBuild(t, s, 3, third)
 
-	history := parkHistoryOf(t, s)
+	history := taskParkHistory(t, s, claimEpic, 3)
 	earlier := []string{"the build of T1 parked", "the build of T2 parked"}
 	actions := []string{
 		"fail task 1: the build cannot reach the store (taken)",

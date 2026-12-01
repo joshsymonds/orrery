@@ -71,12 +71,12 @@ func runNoCountTaken(t *testing.T, parks int64) {
 			noCountSetUp(t, s, class)
 			for n := int64(1); n <= parks; n++ {
 				reason := noCountPark(t, s, class, n)
-				requireNoCountPark(t, s, class, reason)
+				requireNoCountPark(t, s, class, n, reason)
 				if n < parks {
 					noCountSettle(t, s, class, n, reason)
 				}
 			}
-			if chain := epicParkChain(t, s); int64(len(chain.Earlier)) != parks-1 {
+			if chain := noCountHistory(t, s, class, parks); int64(len(chain.Earlier)) != parks-1 {
 				t.Errorf("earlier parks of the last park = %q, want the %d parks before it on its chain",
 					chain.Earlier, parks-1)
 			}
@@ -95,10 +95,10 @@ func runNoCountRefused(t *testing.T, refusals int) {
 			createEpic(t, s, fullEpic(claimEpic))
 			noCountSetUp(t, s, class)
 			reason := noCountPark(t, s, class, 1)
-			requireNoCountPark(t, s, class, reason)
+			requireNoCountPark(t, s, class, 1, reason)
 			for range refusals {
 				noCountRefuse(t, s)
-				requireNoCountRefusal(t, s, class, reason)
+				requireNoCountRefusal(t, s, class, 1, reason)
 			}
 		})
 	}
@@ -152,13 +152,42 @@ func noCountRefuse(t *testing.T, s *Store) {
 	answerPark(t, s, EpicActionInput{Kind: ActionRetryNode, Node: "other", Reason: "a node that is not parked"})
 }
 
+// noCountHistory returns the history of park last of class, the last park of a run of parks of class: a task park's
+// history is read from the task that holds it, since the epic's park chain holds no task park, and any other park's
+// from the epic's held park.
+func noCountHistory(t *testing.T, s *Store, class ParkClass, last int64) ParkHistory {
+	t.Helper()
+	if class == ParkClassTask {
+		return taskParkHistory(t, s, claimEpic, last)
+	}
+	return epicParkChain(t, s)
+}
+
+// requireNoCountHeld fails unless the park reason of class is held where a park of class is kept: a task park on task
+// n, which leaves the epic's park slot empty, and any other class in the epic's park slot.
+func requireNoCountHeld(t *testing.T, s *Store, class ParkClass, n int64, reason string) {
+	t.Helper()
+	epic := closeRow(t, s, claimEpic)
+	if class != ParkClassTask {
+		if epic.Parked != reason || epic.ParkClass != class {
+			t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, class, reason)
+		}
+		return
+	}
+	if got := taskParkOf(t, s, claimEpic, n); got.Class != class || got.Reason != reason {
+		t.Errorf("park of task %d = %q %q, want %q %q", n, got.Class, got.Reason, class, reason)
+	}
+	if epic.Parked != "" || epic.ParkClass != "" {
+		t.Errorf("park of epic = %q %q, want none: a task park is kept on its task", epic.ParkClass, epic.Parked)
+	}
+}
+
 // requireNoCountPark fails unless claimEpic holds the park reason of class as the planner's to answer: no question is
 // open, the park's row is stored in state planner, and the one pending park trigger wakes the planner with the reason.
-func requireNoCountPark(t *testing.T, s *Store, class ParkClass, reason string) {
+// n is the task a task park is held on.
+func requireNoCountPark(t *testing.T, s *Store, class ParkClass, n int64, reason string) {
 	t.Helper()
-	if epic := closeRow(t, s, claimEpic); epic.Parked != reason || epic.ParkClass != class {
-		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, class, reason)
-	}
+	requireNoCountHeld(t, s, class, n, reason)
 	if got := questionsOf(t, s); len(got) != 0 {
 		t.Errorf("questions = %+v, want none: the planner answers a %s park", got, class)
 	}
@@ -170,14 +199,11 @@ func requireNoCountPark(t *testing.T, s *Store, class ParkClass, reason string) 
 	}
 }
 
-// requireNoCountRefusal fails unless the park of claimEpic is still reason, no question is open, and the one pending
-// trigger is the refusal, which wakes the planner.
-func requireNoCountRefusal(t *testing.T, s *Store, class ParkClass, reason string) {
+// requireNoCountRefusal fails unless the park of claimEpic is still reason, on task n for a task park, no question is
+// open, and the one pending trigger is the refusal, which wakes the planner.
+func requireNoCountRefusal(t *testing.T, s *Store, class ParkClass, n int64, reason string) {
 	t.Helper()
-	if epic := closeRow(t, s, claimEpic); epic.Parked != reason {
-		t.Errorf("park of epic after a refusal = %q, want %q: a refusal sends nothing to the owner",
-			epic.Parked, reason)
-	}
+	requireNoCountHeld(t, s, class, n, reason)
 	if got := questionsOf(t, s); len(got) != 0 {
 		t.Errorf("questions after a refusal = %+v, want none", got)
 	}
@@ -268,7 +294,7 @@ func TestParkNoCountReplacedTaskParkContinuesItsChain(t *testing.T) {
 	const third = "the build of T3 parked"
 	parkTaskBuild(t, s, 3, third)
 
-	chain := epicParkChain(t, s)
+	chain := taskParkHistory(t, s, claimEpic, 3)
 	earlier := []string{"the build of T1 parked", "the build of T2 parked"}
 	actions := []string{
 		"fail task 1: the build cannot reach the store (taken)",

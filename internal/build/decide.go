@@ -29,13 +29,14 @@ type implementerReturn struct {
 	GateChanges []store.GateChange `json:"-"`
 }
 
-// Decide returns the next action for an open task from its view. A stopped or parked build waits until the owner
-// releases it, a waiting build until the tasks it waits for are integrated (decideWait), and an asked build until its
-// question is answered (decideAsked). A parked build's release clears its no verdicts and the orchestrator decisions
-// carried out, since the planner's retry is new input for its unit. A task whose try waits for its change of approach
-// before its first unit (approachAwaited), and a task whose change of approach is checking moves
-// to red before its implementer (approachDue). A unit an infrastructure failure reran waits out its rerun's wait before
-// it begins (faultWaiting). Every other build is decided by its stage (decideStage).
+// Decide returns the next action for an open task from its view. A stopped build waits until the owner releases it, and
+// a parked build waits until the epic is unparked or the park of its own task is released. A waiting build waits until
+// the tasks it waits for are integrated (decideWait), and an asked build until its question is answered (decideAsked).
+// A parked build's release clears its no verdicts and the orchestrator decisions carried out, since the planner's retry
+// is new input for its unit. A task whose try waits for its change of approach before its first unit (approachAwaited),
+// and a task whose change of approach is checking moves to red before its implementer (approachDue). A unit an
+// infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build is decided
+// by its stage (decideStage).
 func Decide(view View) Action {
 	build := view.Task.Build
 	switch build.Held {
@@ -49,7 +50,7 @@ func Decide(view View) Action {
 		}
 		return releaseHold(build)
 	case HeldParked:
-		if view.Parked {
+		if view.Parked || view.Task.Park.Parked() {
 			return Action{Kind: ActNone}
 		}
 		build.NoVerdicts = ""

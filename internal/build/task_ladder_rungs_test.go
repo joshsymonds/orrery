@@ -308,7 +308,7 @@ func TestLadderRungReBriefRefusesAnUnownedOrLastFileRemoval(t *testing.T) {
 			if build.Attempt != 1 || build.Held != HeldParked {
 				t.Fatalf("build = %+v, want the task parked on rung 1 after the same refusal again", build)
 			}
-			if parked := f.epic().Parked; !strings.Contains(parked, "orreryd refused when it carried it out: "+
+			if parked := f.task().Park.Reason; !strings.Contains(parked, "orreryd refused when it carried it out: "+
 				tc.refuse) || !strings.Contains(parked, "as "+orchID(rerun, 0)+" did") {
 				t.Errorf("park reason %q, want the refusal %q and the orchestrator it repeated", parked, tc.refuse)
 			}

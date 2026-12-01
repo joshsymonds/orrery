@@ -63,8 +63,9 @@ func latestParkOf(
 	return park, true, nil
 }
 
-// latestEpicPark returns the epic's latest park row, which is the planner park the epic holds when it holds one, and
-// whether it has one.
+// latestEpicPark returns the epic's latest park row of an epic-level class, which is the planner park the epic holds
+// when it holds one, and whether it has one. A task park's row is skipped: a task park is kept on its task, so it never
+// stands for the epic's park.
 func latestEpicPark(ctx context.Context, queries *sqlcgen.Queries, epic string) (sqlcgen.EpicPark, bool, error) {
 	park, err := queries.GetLatestEpicPark(ctx, epic)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -73,7 +74,20 @@ func latestEpicPark(ctx context.Context, queries *sqlcgen.Queries, epic string) 
 	if err != nil {
 		return sqlcgen.EpicPark{}, false, fmt.Errorf("read the latest park of epic %s: %w", epic, err)
 	}
-	return park, true, nil
+	if ParkClass(park.Class) != ParkClassTask {
+		return park, true, nil
+	}
+	earlier, err := queries.ListEpicParksBefore(ctx, sqlcgen.ListEpicParksBeforeParams{Epic: epic, Seq: park.Seq})
+	if err != nil {
+		return sqlcgen.EpicPark{}, false, fmt.Errorf("read the parks before park %d of epic %s: %w",
+			park.Seq, epic, err)
+	}
+	for _, row := range earlier {
+		if ParkClass(row.Class) != ParkClassTask {
+			return row, true, nil
+		}
+	}
+	return sqlcgen.EpicPark{}, false, nil
 }
 
 // chainActions returns the actions taken or refused on chain of epic, in turn then position order.
@@ -93,6 +107,24 @@ func chainActions(
 // the chain is the park's history, which the turn that answers it reads (Store.ParkHistory), and the caller wakes the
 // planner.
 func parkPlanner(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	class ParkClass,
+	subject string,
+	park string,
+	at time.Time,
+) error {
+	if err := insertPlannerPark(ctx, queries, epic, class, subject, park, at); err != nil {
+		return err
+	}
+	return setPark(ctx, queries, epic, park, class)
+}
+
+// insertPlannerPark stores park as a planner park row of epic of class with subject, in the caller's write, with the
+// epic's stored base and candidate. The row joins the chain parkChainOf gives it, or starts one. It leaves the epic's
+// park slot as it is: parkPlanner sets the slot, and a task park keeps its park on the task.
+func insertPlannerPark(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	epic string,
@@ -123,14 +155,18 @@ func parkPlanner(
 	}); err != nil {
 		return fmt.Errorf("insert park %d of epic %s: %w", seq, epic, err)
 	}
-	return setPark(ctx, queries, epic, park, class)
+	return nil
 }
 
-// actionPark returns the seq of the planner park action answers, or 0 when it answers none. An action answers the
-// planner park its epic holds when its control runs. Every action of a turn counts, though an earlier action of the
-// turn may have ended the park, so an action with no planner park held answers the park an earlier action of its turn
-// answered.
+// actionPark returns the seq of the planner park action answers, or 0 when it answers none. An action that names a task
+// answers the park that task holds, when it holds one, since a task park is kept on its task and not in the epic's
+// park slot. Otherwise an action answers the planner park its epic holds when its control runs. Every action of a turn
+// counts, though an earlier action of the turn may have ended the park, so an action with no park held answers the park
+// an earlier action of its turn answered.
 func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic) (int64, error) {
+	if seq, holds, err := heldTaskPark(ctx, queries, action.Epic, action.Task); err != nil || holds {
+		return seq, err
+	}
 	if plannerParked(head.Parked, head.ParkClass) {
 		held, found, err := latestEpicPark(ctx, queries, action.Epic)
 		if err != nil || !found {
@@ -143,6 +179,29 @@ func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return 0, fmt.Errorf("read the park of turn %d of epic %s: %w", action.Turn, action.Epic, err)
 	}
 	return park, nil
+}
+
+// heldTaskPark returns the seq of the park task seq of epic holds, and whether it holds one. A seq of 0, a seq that
+// names no task and a task that is not parked hold none.
+func heldTaskPark(ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64) (int64, bool, error) {
+	if seq == 0 {
+		return 0, false, nil
+	}
+	task, err := queries.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: epic, Seq: seq})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("read task %d of epic %s: %w", seq, epic, err)
+	}
+	if task.ParkClass == "" {
+		return 0, false, nil
+	}
+	park, found, err := latestParkOf(ctx, queries, epic, ParkClass(task.ParkClass), taskSubject(seq))
+	if err != nil || !found {
+		return 0, false, err
+	}
+	return park.Seq, true, nil
 }
 
 // heldPlannerPark returns the row of the planner park epic holds, whatever state the row is in, and whether epic holds

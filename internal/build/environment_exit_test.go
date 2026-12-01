@@ -475,16 +475,16 @@ func TestPassRedEnvironmentExitRepeatedWakesThePlanner(t *testing.T) {
 	if len(f.evidence.runs) != 0 {
 		t.Errorf("evidence runs started = %d, want none once handed to the planner", len(f.evidence.runs))
 	}
-	epic := f.epic()
-	if epic.ParkClass != store.ParkClassTask || epic.ParkClass.OpensQuestion() {
-		t.Errorf("park class = %q, want the planner's %q", epic.ParkClass, store.ParkClassTask)
+	park := f.task().Park
+	if park.Class != store.ParkClassTask || park.Class.OpensQuestion() {
+		t.Errorf("park class = %q, want the planner's %q", park.Class, store.ParkClassTask)
 	}
 	for _, want := range []string{
 		"red capture", "the earlier run " + envRunID(StageRed, 0, 0), "nothing changed between the runs",
 		"cannot hold a slot on i-0fed9876 after 1m2.5s",
 	} {
-		if !strings.Contains(epic.Parked, want) {
-			t.Errorf("epic parked for %q, want it to say %q", epic.Parked, want)
+		if !strings.Contains(park.Reason, want) {
+			t.Errorf("task park for %q, want it to say %q", park.Reason, want)
 		}
 	}
 }
@@ -572,10 +572,10 @@ func TestGreenReproductionEnvironmentExitHandsToThePlanner(t *testing.T) {
 	if got := len(checks.runs); got != 5 {
 		t.Errorf("reproduction checks started = %d, want 5", got)
 	}
-	epic := f.epic()
-	if epic.ParkClass != store.ParkClassTask || !strings.Contains(epic.Parked, "reproduction") ||
-		!strings.Contains(epic.Parked, "its stderr ends:\ngate-remote: box gone after 3m (exit 75)") {
-		t.Errorf("epic parked as %q for %q, want a planner park naming the reproduction and its stderr", epic.ParkClass,
-			epic.Parked)
+	park := f.task().Park
+	if park.Class != store.ParkClassTask || !strings.Contains(park.Reason, "reproduction") ||
+		!strings.Contains(park.Reason, "its stderr ends:\ngate-remote: box gone after 3m (exit 75)") {
+		t.Errorf("task park as %q for %q, want a planner park naming the reproduction and its stderr", park.Class,
+			park.Reason)
 	}
 }
