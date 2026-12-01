@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/contracttext"
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -77,9 +78,10 @@ func (c contractsServer) List(
 }
 
 // Get answers the contract of the id List gave it, with every version oldest first, the steps that read each version,
-// the state history, the row writes with their makers, the work of each requirement (contractWork), the refusals of its
-// writes, oldest first, what is left before it is accepted, the rows the owner was shown and the length of the body the
-// page draws (setLength). An id no contract holds answers not_found.
+// the state history, the row writes with their makers, the failures of the current body each rated, with who rated them
+// (setRated), the work of each requirement (contractWork), the refusals of its writes, oldest first, what is left before
+// it is accepted, the rows the owner was shown and the length of the body the page draws (setLength). An id no contract
+// holds answers not_found.
 func (c contractsServer) Get(
 	ctx context.Context,
 	req *connect.Request[orreryv1.ContractsGetRequest],
@@ -121,11 +123,11 @@ func (c contractsServer) Get(
 		Work:     work,
 		Refusals: refusals,
 	}
-	err = c.setProvenance(ctx, record.ContractListing.ID, response)
+	working, hasWorking, err := c.setWorking(ctx, record.ContractListing.ID, response)
 	if err != nil {
 		return nil, err
 	}
-	working, hasWorking, err := c.setWorking(ctx, record.ContractListing.ID, response)
+	err = c.setProvenance(ctx, record, working, hasWorking, response)
 	if err != nil {
 		return nil, err
 	}
@@ -179,13 +181,17 @@ func (c contractsServer) setShown(ctx context.Context, id string, response *orre
 	return nil
 }
 
-// setProvenance sets the steps that read each of response's versions on that version, oldest first, and the row writes
-// of the contract id on response, oldest first, each with its maker. A failed read answers as contractReadError does.
+// setProvenance sets the steps that read each of response's versions on that version, oldest first, the row writes of the
+// contract record on response, oldest first, each with its maker, and the failure rows its current body has rated, as
+// setRated gives them. A failed read answers as contractReadError does.
 func (c contractsServer) setProvenance(
 	ctx context.Context,
-	id string,
+	record store.ContractRecord,
+	working store.ContractWorkingCopy,
+	hasWorking bool,
 	response *orreryv1.ContractsGetResponse,
 ) error {
+	id := record.ID
 	reads, err := c.reader.ContractStepReads(ctx, id)
 	if err != nil {
 		return contractReadError(err, "read contract")
@@ -205,7 +211,44 @@ func (c contractsServer) setProvenance(
 	for _, write := range writes {
 		response.Rows = append(response.Rows, contractRowWriteMessage(write))
 	}
+	return setRated(record, working, hasWorking, writes, response)
+}
+
+// setRated sets the failure rows of the contract's current body that were rated on response, in the order the body holds
+// them, as enginehost.RatedFailures gives them over the record, the working copy and the row writes. A body that does not
+// decode answers as contractReadError does.
+func setRated(
+	record store.ContractRecord,
+	working store.ContractWorkingCopy,
+	hasWorking bool,
+	writes []store.ContractRowWrite,
+	response *orreryv1.ContractsGetResponse,
+) error {
+	rated, err := enginehost.RatedFailures(record, working, hasWorking, writes)
+	if err != nil {
+		return contractReadError(err, "read contract")
+	}
+	response.Rated = make([]*orreryv1.ContractFailureRated, 0, len(rated))
+	for _, entry := range rated {
+		response.Rated = append(response.Rated, contractRatedMessage(entry))
+	}
 	return nil
+}
+
+// contractRatedMessage converts a failure row's rating to its ContractFailureRated. Its maker is the RecordMaker of the
+// write that set the rating, with the session that stored it, and it is nil when a whole version set the rating.
+func contractRatedMessage(rated *enginev1.StageFailureRated) *orreryv1.ContractFailureRated {
+	message := &orreryv1.ContractFailureRated{
+		Row: rated.GetRow(), Seq: rated.GetSeq(), Version: rated.GetVersion(), Writer: rated.GetWriter(),
+		Words: rated.GetWords(), Time: rated.GetAt(),
+	}
+	if maker := rated.GetMaker(); maker != nil {
+		message.Maker = &orreryv1.RecordMaker{
+			Kind: maker.GetKind(), Quote: maker.GetQuote(), Reason: maker.GetReason(),
+			Delegation: maker.GetDelegation(), Session: rated.GetWriter(),
+		}
+	}
+	return message
 }
 
 // contractRowWriteMessage converts a row write to its ContractRowWrite. Its maker is the RecordMaker the write stored,
@@ -218,7 +261,7 @@ func contractRowWriteMessage(write store.ContractRowWrite) *orreryv1.ContractRow
 			Kind: write.Maker, Quote: write.Quote, Reason: write.MakerReason, Delegation: write.Delegation,
 			Session: write.Session,
 		},
-		Time: write.At,
+		Time: write.At, Step: write.Step,
 	}
 }
 

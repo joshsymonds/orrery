@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/contracts.proto.
  */
 export const file_orrery_v1_contracts: GenFile = /*@__PURE__*/
-  fileDesc("ChlvcnJlcnkvdjEvY29udHJhY3RzLnByb3RvEglvcnJlcnkudjEitwEKCENvbnRyYWN0EgoKAmlkGAEgASgJEhIKCnJlcG9zaXRvcnkYAiABKAkSDQoFdGl0bGUYAyABKAkSDAoEY2FyZRgEIAEoCRINCgVzdGF0ZRgFIAEoCRIPCgd2ZXJzaW9uGAYgASgDEhYKDm9wZW5fZGVjaXNpb25zGAcgASgDEhQKDGNvbnZlcnNhdGlvbhgIIAEoCRIPCgdjcmVhdGVkGAkgASgDEg8KB2NoYW5nZWQYCiABKAMihgEKEENvbnRyYWN0RGVjaXNpb24SCgoCaWQYASABKAkSEAoIcXVlc3Rpb24YAiABKAkSDwoHb3B0aW9ucxgDIAMoCRIWCg5yZWNvbW1lbmRhdGlvbhgEIAEoCRIOCgZyZWFzb24YBSABKAkSCwoDcm93GAYgASgJEg4KBmFuc3dlchgHIAEoCSKdAgoPQ29udHJhY3RWZXJzaW9uEg8KB3ZlcnNpb24YASABKAMSKQoIY29udHJhY3QYAiABKAsyFy5vcnJlcnkudjEuRXBpY0NvbnRyYWN0EjAKDHJlcXVpcmVtZW50cxgDIAMoCzIaLm9ycmVyeS52MS5FcGljUmVxdWlyZW1lbnQSLgoJZGVjaXNpb25zGAQgAygLMhsub3JyZXJ5LnYxLkNvbnRyYWN0RGVjaXNpb24SDQoFd29yZHMYBSABKAkSDgoGd3JpdGVyGAYgASgJEgwKBHRpbWUYByABKAMSFAoMY2hhbmdlZF9yb3dzGAggAygJEhgKEGNoYW5nZWRfc2VjdGlvbnMYCSADKAkSDwoHcmVhZF9ieRgKIAMoCSKWAQoTQ29udHJhY3RTdGF0ZUNoYW5nZRINCgVzdGF0ZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgDEgoKAmJ5GAMgASgJEg8KB3Nlc3Npb24YBCABKAkSDQoFd29yZHMYBSABKAkSDAoEdGltZRgGIAEoAxIlCgVtYWtlchgHIAEoCzIWLm9ycmVyeS52MS5SZWNvcmRNYWtlciIWChRDb250cmFjdHNMaXN0UmVxdWVzdCI/ChVDb250cmFjdHNMaXN0UmVzcG9uc2USJgoJY29udHJhY3RzGAEgAygLMhMub3JyZXJ5LnYxLkNvbnRyYWN0IiEKE0NvbnRyYWN0c0dldFJlcXVlc3QSCgoCaWQYASABKAkizgMKFENvbnRyYWN0c0dldFJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0EiwKCHZlcnNpb25zGAIgAygLMhoub3JyZXJ5LnYxLkNvbnRyYWN0VmVyc2lvbhIuCgZzdGF0ZXMYAyADKAsyHi5vcnJlcnkudjEuQ29udHJhY3RTdGF0ZUNoYW5nZRIrCgd3b3JraW5nGAQgASgLMhoub3JyZXJ5LnYxLkNvbnRyYWN0V29ya2luZxIsCghyZWZ1c2FscxgFIAMoCzIaLm9ycmVyeS52MS5Db250cmFjdFJlZnVzYWwSKQoEcm93cxgGIAMoCzIbLm9ycmVyeS52MS5Db250cmFjdFJvd1dyaXRlEiUKBGxlZnQYByADKAsyFy5vcnJlcnkudjEuQ29udHJhY3RMZWZ0EjAKBHdvcmsYCCADKAsyIi5vcnJlcnkudjEuQ29udHJhY3RSZXF1aXJlbWVudFdvcmsSJwoFc2hvd24YCSADKAsyGC5vcnJlcnkudjEuQ29udHJhY3RTaG93bhIpCgZsZW5ndGgYCiABKAsyGS5vcnJlcnkudjEuQ29udHJhY3RMZW5ndGgiPQoOQ29udHJhY3RMZW5ndGgSDQoFbGluZXMYASABKAMSDAoEd2FybhgCIAEoAxIOCgZzdHJvbmcYAyABKAMi5gEKD0NvbnRyYWN0V29ya2luZxIPCgd2ZXJzaW9uGAEgASgDEikKCGNvbnRyYWN0GAIgASgLMhcub3JyZXJ5LnYxLkVwaWNDb250cmFjdBIwCgxyZXF1aXJlbWVudHMYAyADKAsyGi5vcnJlcnkudjEuRXBpY1JlcXVpcmVtZW50Ei4KCWRlY2lzaW9ucxgEIAMoCzIbLm9ycmVyeS52MS5Db250cmFjdERlY2lzaW9uEg4KBndyaXRlchgFIAEoCRIPCgd1cGRhdGVkGAYgASgDEhQKDGNoYW5nZWRfcm93cxgHIAMoCSJrCg9Db250cmFjdFJlZnVzYWwSCwoDc2VxGAEgASgDEg8KB3ZlcnNpb24YAiABKAMSDQoFZmllbGQYAyABKAkSDAoEdGV4dBgEIAEoCRIPCgdzZXNzaW9uGAUgASgJEgwKBHRpbWUYBiABKAMiogEKEENvbnRyYWN0Um93V3JpdGUSCwoDc2VxGAEgASgDEg8KB3ZlcnNpb24YAiABKAMSCwoDcm93GAMgASgJEg4KBmFjdGlvbhgEIAEoCRIPCgdkZXBlbmRzGAUgASgJEg0KBXdvcmRzGAYgASgJEiUKBW1ha2VyGAcgASgLMhYub3JyZXJ5LnYxLlJlY29yZE1ha2VyEgwKBHRpbWUYCCABKAMiNwoMQ29udHJhY3RMZWZ0EgwKBGtpbmQYASABKAkSCwoDcmVmGAIgASgJEgwKBHRleHQYAyABKAkiOwoNQ29udHJhY3RTaG93bhIPCgd2ZXJzaW9uGAEgASgDEgsKA3JvdxgCIAEoCRIMCgR0aW1lGAMgASgDIpwBChdDb250cmFjdFJlcXVpcmVtZW50V29yaxIKCgJpZBgBIAEoCRIMCgR0ZXh0GAIgASgJEg0KBXN0YXRlGAMgASgJEjEKBXRhc2tzGAQgAygLMiIub3JyZXJ5LnYxLkNvbnRyYWN0UmVxdWlyZW1lbnRUYXNrEiUKBXByb29mGAUgASgLMhYub3JyZXJ5LnYxLkV2aWRlbmNlUnVuIlMKF0NvbnRyYWN0UmVxdWlyZW1lbnRUYXNrEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnN0YXR1cxgDIAEoCRINCgVwbGFjZRgEIAEoCSIzChZDb250cmFjdHNBY2NlcHRSZXF1ZXN0EgoKAmlkGAEgASgJEg0KBXdvcmRzGAIgASgJIkAKF0NvbnRyYWN0c0FjY2VwdFJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0IjUKGENvbnRyYWN0c1NldEFzaWRlUmVxdWVzdBIKCgJpZBgBIAEoCRINCgV3b3JkcxgCIAEoCSJCChlDb250cmFjdHNTZXRBc2lkZVJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0IjMKFkNvbnRyYWN0c1Jlb3BlblJlcXVlc3QSCgoCaWQYASABKAkSDQoFd29yZHMYAiABKAkiQAoXQ29udHJhY3RzUmVvcGVuUmVzcG9uc2USJQoIY29udHJhY3QYASABKAsyEy5vcnJlcnkudjEuQ29udHJhY3QiQwoUQ29udHJhY3RzS2VlcFJlcXVlc3QSCgoCaWQYASABKAkSEAoIYWRkaXRpb24YAiABKAkSDQoFd29yZHMYAyABKAkiPgoVQ29udHJhY3RzS2VlcFJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0IkUKFkNvbnRyYWN0c1N0cmlrZVJlcXVlc3QSCgoCaWQYASABKAkSEAoIYWRkaXRpb24YAiABKAkSDQoFd29yZHMYAyABKAkiUQoXQ29udHJhY3RzU3RyaWtlUmVzcG9uc2USJQoIY29udHJhY3QYASABKAsyEy5vcnJlcnkudjEuQ29udHJhY3QSDwoHcmVtb3ZlZBgCIAMoCSJCChVDb250cmFjdHNTaG93blJlcXVlc3QSCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoAxIMCgRyb3dzGAMgAygJIiYKFkNvbnRyYWN0c1Nob3duUmVzcG9uc2USDAoEcm93cxgBIAMoCSJWChZDb250cmFjdHNBbnN3ZXJSZXF1ZXN0EgoKAmlkGAEgASgJEhAKCGRlY2lzaW9uGAIgASgJEg4KBmFuc3dlchgDIAEoCRIOCgZhY2NlcHQYBCABKAgiQAoXQ29udHJhY3RzQW5zd2VyUmVzcG9uc2USJQoIY29udHJhY3QYASABKAsyEy5vcnJlcnkudjEuQ29udHJhY3Qy0gUKCUNvbnRyYWN0cxJJCgRMaXN0Eh8ub3JyZXJ5LnYxLkNvbnRyYWN0c0xpc3RSZXF1ZXN0GiAub3JyZXJ5LnYxLkNvbnRyYWN0c0xpc3RSZXNwb25zZRJGCgNHZXQSHi5vcnJlcnkudjEuQ29udHJhY3RzR2V0UmVxdWVzdBofLm9ycmVyeS52MS5Db250cmFjdHNHZXRSZXNwb25zZRJPCgZBY2NlcHQSIS5vcnJlcnkudjEuQ29udHJhY3RzQWNjZXB0UmVxdWVzdBoiLm9ycmVyeS52MS5Db250cmFjdHNBY2NlcHRSZXNwb25zZRJVCghTZXRBc2lkZRIjLm9ycmVyeS52MS5Db250cmFjdHNTZXRBc2lkZVJlcXVlc3QaJC5vcnJlcnkudjEuQ29udHJhY3RzU2V0QXNpZGVSZXNwb25zZRJPCgZSZW9wZW4SIS5vcnJlcnkudjEuQ29udHJhY3RzUmVvcGVuUmVxdWVzdBoiLm9ycmVyeS52MS5Db250cmFjdHNSZW9wZW5SZXNwb25zZRJJCgRLZWVwEh8ub3JyZXJ5LnYxLkNvbnRyYWN0c0tlZXBSZXF1ZXN0GiAub3JyZXJ5LnYxLkNvbnRyYWN0c0tlZXBSZXNwb25zZRJPCgZTdHJpa2USIS5vcnJlcnkudjEuQ29udHJhY3RzU3RyaWtlUmVxdWVzdBoiLm9ycmVyeS52MS5Db250cmFjdHNTdHJpa2VSZXNwb25zZRJMCgVTaG93bhIgLm9ycmVyeS52MS5Db250cmFjdHNTaG93blJlcXVlc3QaIS5vcnJlcnkudjEuQ29udHJhY3RzU2hvd25SZXNwb25zZRJPCgZBbnN3ZXISIS5vcnJlcnkudjEuQ29udHJhY3RzQW5zd2VyUmVxdWVzdBoiLm9ycmVyeS52MS5Db250cmFjdHNBbnN3ZXJSZXNwb25zZWIGcHJvdG8z", [file_orrery_v1_designs, file_orrery_v1_epics]);
+  fileDesc("ChlvcnJlcnkvdjEvY29udHJhY3RzLnByb3RvEglvcnJlcnkudjEitwEKCENvbnRyYWN0EgoKAmlkGAEgASgJEhIKCnJlcG9zaXRvcnkYAiABKAkSDQoFdGl0bGUYAyABKAkSDAoEY2FyZRgEIAEoCRINCgVzdGF0ZRgFIAEoCRIPCgd2ZXJzaW9uGAYgASgDEhYKDm9wZW5fZGVjaXNpb25zGAcgASgDEhQKDGNvbnZlcnNhdGlvbhgIIAEoCRIPCgdjcmVhdGVkGAkgASgDEg8KB2NoYW5nZWQYCiABKAMihgEKEENvbnRyYWN0RGVjaXNpb24SCgoCaWQYASABKAkSEAoIcXVlc3Rpb24YAiABKAkSDwoHb3B0aW9ucxgDIAMoCRIWCg5yZWNvbW1lbmRhdGlvbhgEIAEoCRIOCgZyZWFzb24YBSABKAkSCwoDcm93GAYgASgJEg4KBmFuc3dlchgHIAEoCSKdAgoPQ29udHJhY3RWZXJzaW9uEg8KB3ZlcnNpb24YASABKAMSKQoIY29udHJhY3QYAiABKAsyFy5vcnJlcnkudjEuRXBpY0NvbnRyYWN0EjAKDHJlcXVpcmVtZW50cxgDIAMoCzIaLm9ycmVyeS52MS5FcGljUmVxdWlyZW1lbnQSLgoJZGVjaXNpb25zGAQgAygLMhsub3JyZXJ5LnYxLkNvbnRyYWN0RGVjaXNpb24SDQoFd29yZHMYBSABKAkSDgoGd3JpdGVyGAYgASgJEgwKBHRpbWUYByABKAMSFAoMY2hhbmdlZF9yb3dzGAggAygJEhgKEGNoYW5nZWRfc2VjdGlvbnMYCSADKAkSDwoHcmVhZF9ieRgKIAMoCSKWAQoTQ29udHJhY3RTdGF0ZUNoYW5nZRINCgVzdGF0ZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgDEgoKAmJ5GAMgASgJEg8KB3Nlc3Npb24YBCABKAkSDQoFd29yZHMYBSABKAkSDAoEdGltZRgGIAEoAxIlCgVtYWtlchgHIAEoCzIWLm9ycmVyeS52MS5SZWNvcmRNYWtlciIWChRDb250cmFjdHNMaXN0UmVxdWVzdCI/ChVDb250cmFjdHNMaXN0UmVzcG9uc2USJgoJY29udHJhY3RzGAEgAygLMhMub3JyZXJ5LnYxLkNvbnRyYWN0IiEKE0NvbnRyYWN0c0dldFJlcXVlc3QSCgoCaWQYASABKAki/gMKFENvbnRyYWN0c0dldFJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0EiwKCHZlcnNpb25zGAIgAygLMhoub3JyZXJ5LnYxLkNvbnRyYWN0VmVyc2lvbhIuCgZzdGF0ZXMYAyADKAsyHi5vcnJlcnkudjEuQ29udHJhY3RTdGF0ZUNoYW5nZRIrCgd3b3JraW5nGAQgASgLMhoub3JyZXJ5LnYxLkNvbnRyYWN0V29ya2luZxIsCghyZWZ1c2FscxgFIAMoCzIaLm9ycmVyeS52MS5Db250cmFjdFJlZnVzYWwSKQoEcm93cxgGIAMoCzIbLm9ycmVyeS52MS5Db250cmFjdFJvd1dyaXRlEiUKBGxlZnQYByADKAsyFy5vcnJlcnkudjEuQ29udHJhY3RMZWZ0EjAKBHdvcmsYCCADKAsyIi5vcnJlcnkudjEuQ29udHJhY3RSZXF1aXJlbWVudFdvcmsSJwoFc2hvd24YCSADKAsyGC5vcnJlcnkudjEuQ29udHJhY3RTaG93bhIpCgZsZW5ndGgYCiABKAsyGS5vcnJlcnkudjEuQ29udHJhY3RMZW5ndGgSLgoFcmF0ZWQYCyADKAsyHy5vcnJlcnkudjEuQ29udHJhY3RGYWlsdXJlUmF0ZWQilQEKFENvbnRyYWN0RmFpbHVyZVJhdGVkEgsKA3JvdxgBIAEoCRILCgNzZXEYAiABKAMSDwoHdmVyc2lvbhgDIAEoAxIlCgVtYWtlchgEIAEoCzIWLm9ycmVyeS52MS5SZWNvcmRNYWtlchIOCgZ3cml0ZXIYBSABKAkSDQoFd29yZHMYBiABKAkSDAoEdGltZRgHIAEoAyI9Cg5Db250cmFjdExlbmd0aBINCgVsaW5lcxgBIAEoAxIMCgR3YXJuGAIgASgDEg4KBnN0cm9uZxgDIAEoAyLmAQoPQ29udHJhY3RXb3JraW5nEg8KB3ZlcnNpb24YASABKAMSKQoIY29udHJhY3QYAiABKAsyFy5vcnJlcnkudjEuRXBpY0NvbnRyYWN0EjAKDHJlcXVpcmVtZW50cxgDIAMoCzIaLm9ycmVyeS52MS5FcGljUmVxdWlyZW1lbnQSLgoJZGVjaXNpb25zGAQgAygLMhsub3JyZXJ5LnYxLkNvbnRyYWN0RGVjaXNpb24SDgoGd3JpdGVyGAUgASgJEg8KB3VwZGF0ZWQYBiABKAMSFAoMY2hhbmdlZF9yb3dzGAcgAygJImsKD0NvbnRyYWN0UmVmdXNhbBILCgNzZXEYASABKAMSDwoHdmVyc2lvbhgCIAEoAxINCgVmaWVsZBgDIAEoCRIMCgR0ZXh0GAQgASgJEg8KB3Nlc3Npb24YBSABKAkSDAoEdGltZRgGIAEoAyKwAQoQQ29udHJhY3RSb3dXcml0ZRILCgNzZXEYASABKAMSDwoHdmVyc2lvbhgCIAEoAxILCgNyb3cYAyABKAkSDgoGYWN0aW9uGAQgASgJEg8KB2RlcGVuZHMYBSABKAkSDQoFd29yZHMYBiABKAkSJQoFbWFrZXIYByABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISDAoEdGltZRgIIAEoAxIMCgRzdGVwGAkgASgJIjcKDENvbnRyYWN0TGVmdBIMCgRraW5kGAEgASgJEgsKA3JlZhgCIAEoCRIMCgR0ZXh0GAMgASgJIjsKDUNvbnRyYWN0U2hvd24SDwoHdmVyc2lvbhgBIAEoAxILCgNyb3cYAiABKAkSDAoEdGltZRgDIAEoAyKcAQoXQ29udHJhY3RSZXF1aXJlbWVudFdvcmsSCgoCaWQYASABKAkSDAoEdGV4dBgCIAEoCRINCgVzdGF0ZRgDIAEoCRIxCgV0YXNrcxgEIAMoCzIiLm9ycmVyeS52MS5Db250cmFjdFJlcXVpcmVtZW50VGFzaxIlCgVwcm9vZhgFIAEoCzIWLm9ycmVyeS52MS5FdmlkZW5jZVJ1biJTChdDb250cmFjdFJlcXVpcmVtZW50VGFzaxIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIOCgZzdGF0dXMYAyABKAkSDQoFcGxhY2UYBCABKAkiMwoWQ29udHJhY3RzQWNjZXB0UmVxdWVzdBIKCgJpZBgBIAEoCRINCgV3b3JkcxgCIAEoCSJAChdDb250cmFjdHNBY2NlcHRSZXNwb25zZRIlCghjb250cmFjdBgBIAEoCzITLm9ycmVyeS52MS5Db250cmFjdCI1ChhDb250cmFjdHNTZXRBc2lkZVJlcXVlc3QSCgoCaWQYASABKAkSDQoFd29yZHMYAiABKAkiQgoZQ29udHJhY3RzU2V0QXNpZGVSZXNwb25zZRIlCghjb250cmFjdBgBIAEoCzITLm9ycmVyeS52MS5Db250cmFjdCIzChZDb250cmFjdHNSZW9wZW5SZXF1ZXN0EgoKAmlkGAEgASgJEg0KBXdvcmRzGAIgASgJIkAKF0NvbnRyYWN0c1Jlb3BlblJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0IkMKFENvbnRyYWN0c0tlZXBSZXF1ZXN0EgoKAmlkGAEgASgJEhAKCGFkZGl0aW9uGAIgASgJEg0KBXdvcmRzGAMgASgJIj4KFUNvbnRyYWN0c0tlZXBSZXNwb25zZRIlCghjb250cmFjdBgBIAEoCzITLm9ycmVyeS52MS5Db250cmFjdCJFChZDb250cmFjdHNTdHJpa2VSZXF1ZXN0EgoKAmlkGAEgASgJEhAKCGFkZGl0aW9uGAIgASgJEg0KBXdvcmRzGAMgASgJIlEKF0NvbnRyYWN0c1N0cmlrZVJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0Eg8KB3JlbW92ZWQYAiADKAkiQgoVQ29udHJhY3RzU2hvd25SZXF1ZXN0EgoKAmlkGAEgASgJEg8KB3ZlcnNpb24YAiABKAMSDAoEcm93cxgDIAMoCSImChZDb250cmFjdHNTaG93blJlc3BvbnNlEgwKBHJvd3MYASADKAkiVgoWQ29udHJhY3RzQW5zd2VyUmVxdWVzdBIKCgJpZBgBIAEoCRIQCghkZWNpc2lvbhgCIAEoCRIOCgZhbnN3ZXIYAyABKAkSDgoGYWNjZXB0GAQgASgIIkAKF0NvbnRyYWN0c0Fuc3dlclJlc3BvbnNlEiUKCGNvbnRyYWN0GAEgASgLMhMub3JyZXJ5LnYxLkNvbnRyYWN0MtIFCglDb250cmFjdHMSSQoETGlzdBIfLm9ycmVyeS52MS5Db250cmFjdHNMaXN0UmVxdWVzdBogLm9ycmVyeS52MS5Db250cmFjdHNMaXN0UmVzcG9uc2USRgoDR2V0Eh4ub3JyZXJ5LnYxLkNvbnRyYWN0c0dldFJlcXVlc3QaHy5vcnJlcnkudjEuQ29udHJhY3RzR2V0UmVzcG9uc2USTwoGQWNjZXB0EiEub3JyZXJ5LnYxLkNvbnRyYWN0c0FjY2VwdFJlcXVlc3QaIi5vcnJlcnkudjEuQ29udHJhY3RzQWNjZXB0UmVzcG9uc2USVQoIU2V0QXNpZGUSIy5vcnJlcnkudjEuQ29udHJhY3RzU2V0QXNpZGVSZXF1ZXN0GiQub3JyZXJ5LnYxLkNvbnRyYWN0c1NldEFzaWRlUmVzcG9uc2USTwoGUmVvcGVuEiEub3JyZXJ5LnYxLkNvbnRyYWN0c1Jlb3BlblJlcXVlc3QaIi5vcnJlcnkudjEuQ29udHJhY3RzUmVvcGVuUmVzcG9uc2USSQoES2VlcBIfLm9ycmVyeS52MS5Db250cmFjdHNLZWVwUmVxdWVzdBogLm9ycmVyeS52MS5Db250cmFjdHNLZWVwUmVzcG9uc2USTwoGU3RyaWtlEiEub3JyZXJ5LnYxLkNvbnRyYWN0c1N0cmlrZVJlcXVlc3QaIi5vcnJlcnkudjEuQ29udHJhY3RzU3RyaWtlUmVzcG9uc2USTAoFU2hvd24SIC5vcnJlcnkudjEuQ29udHJhY3RzU2hvd25SZXF1ZXN0GiEub3JyZXJ5LnYxLkNvbnRyYWN0c1Nob3duUmVzcG9uc2USTwoGQW5zd2VyEiEub3JyZXJ5LnYxLkNvbnRyYWN0c0Fuc3dlclJlcXVlc3QaIi5vcnJlcnkudjEuQ29udHJhY3RzQW5zd2VyUmVzcG9uc2ViBnByb3RvMw", [file_orrery_v1_designs, file_orrery_v1_epics]);
 
 /**
  * Contract is one contract as List gives it.
@@ -444,6 +444,13 @@ export type ContractsGetResponse = Message<"orrery.v1.ContractsGetResponse"> & {
    * @generated from field: orrery.v1.ContractLength length = 10;
    */
   length?: ContractLength | undefined;
+
+  /**
+   * The failure rows the owner rated, oldest first.
+   *
+   * @generated from field: repeated orrery.v1.ContractFailureRated rated = 11;
+   */
+  rated: ContractFailureRated[];
 };
 
 /**
@@ -452,6 +459,69 @@ export type ContractsGetResponse = Message<"orrery.v1.ContractsGetResponse"> & {
  */
 export const ContractsGetResponseSchema: GenMessage<ContractsGetResponse> = /*@__PURE__*/
   messageDesc(file_orrery_v1_contracts, 7);
+
+/**
+ * ContractFailureRated is a failure row of a contract that the owner rated, with the write or version that rated it.
+ *
+ * @generated from message orrery.v1.ContractFailureRated
+ */
+export type ContractFailureRated = Message<"orrery.v1.ContractFailureRated"> & {
+  /**
+   * The F row the rating is on.
+   *
+   * @generated from field: string row = 1;
+   */
+  row: string;
+
+  /**
+   * The seq of the row write that set the rating, or 0 when a whole version set it.
+   *
+   * @generated from field: int64 seq = 2;
+   */
+  seq: bigint;
+
+  /**
+   * The number of the contract version the rating was made on.
+   *
+   * @generated from field: int64 version = 3;
+   */
+  version: bigint;
+
+  /**
+   * Who made the rating and the evidence it rests on; unset when a whole version set it.
+   *
+   * @generated from field: orrery.v1.RecordMaker maker = 4;
+   */
+  maker?: RecordMaker | undefined;
+
+  /**
+   * The sessions row id of the session that stored the write or version that rated the row.
+   *
+   * @generated from field: string writer = 5;
+   */
+  writer: string;
+
+  /**
+   * The owner's words the rating is made with.
+   *
+   * @generated from field: string words = 6;
+   */
+  words: string;
+
+  /**
+   * When the rating was stored, in unix seconds.
+   *
+   * @generated from field: int64 time = 7;
+   */
+  time: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.ContractFailureRated.
+ * Use `create(ContractFailureRatedSchema)` to create a new message.
+ */
+export const ContractFailureRatedSchema: GenMessage<ContractFailureRated> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_contracts, 8);
 
 /**
  * ContractLength is a contract's length, counted in lines above its checks, against the thresholds the settings file
@@ -487,7 +557,7 @@ export type ContractLength = Message<"orrery.v1.ContractLength"> & {
  * Use `create(ContractLengthSchema)` to create a new message.
  */
 export const ContractLengthSchema: GenMessage<ContractLength> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 8);
+  messageDesc(file_orrery_v1_contracts, 9);
 
 /**
  * ContractWorking is a contract's working copy: the body its stage works on, with the decisions it asks the owner to
@@ -551,7 +621,7 @@ export type ContractWorking = Message<"orrery.v1.ContractWorking"> & {
  * Use `create(ContractWorkingSchema)` to create a new message.
  */
 export const ContractWorkingSchema: GenMessage<ContractWorking> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 9);
+  messageDesc(file_orrery_v1_contracts, 10);
 
 /**
  * ContractRefusal is a refusal the contract's stage recorded for a field of its body.
@@ -607,7 +677,7 @@ export type ContractRefusal = Message<"orrery.v1.ContractRefusal"> & {
  * Use `create(ContractRefusalSchema)` to create a new message.
  */
 export const ContractRefusalSchema: GenMessage<ContractRefusal> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 10);
+  messageDesc(file_orrery_v1_contracts, 11);
 
 /**
  * ContractRowWrite is a write to a row of a contract's body, as its stage recorded it.
@@ -670,6 +740,13 @@ export type ContractRowWrite = Message<"orrery.v1.ContractRowWrite"> & {
    * @generated from field: int64 time = 8;
    */
   time: bigint;
+
+  /**
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   *
+   * @generated from field: string step = 9;
+   */
+  step: string;
 };
 
 /**
@@ -677,7 +754,7 @@ export type ContractRowWrite = Message<"orrery.v1.ContractRowWrite"> & {
  * Use `create(ContractRowWriteSchema)` to create a new message.
  */
 export const ContractRowWriteSchema: GenMessage<ContractRowWrite> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 11);
+  messageDesc(file_orrery_v1_contracts, 12);
 
 /**
  * ContractLeft is an item the contract's stage left, with the kind of item and the id it refers to.
@@ -712,7 +789,7 @@ export type ContractLeft = Message<"orrery.v1.ContractLeft"> & {
  * Use `create(ContractLeftSchema)` to create a new message.
  */
 export const ContractLeftSchema: GenMessage<ContractLeft> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 12);
+  messageDesc(file_orrery_v1_contracts, 13);
 
 /**
  * ContractShown is a row of a contract version the owner was shown.
@@ -747,7 +824,7 @@ export type ContractShown = Message<"orrery.v1.ContractShown"> & {
  * Use `create(ContractShownSchema)` to create a new message.
  */
 export const ContractShownSchema: GenMessage<ContractShown> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 13);
+  messageDesc(file_orrery_v1_contracts, 14);
 
 /**
  * ContractRequirementWork is the work done on one requirement of a contract: its tasks and the evidence run that proves
@@ -797,7 +874,7 @@ export type ContractRequirementWork = Message<"orrery.v1.ContractRequirementWork
  * Use `create(ContractRequirementWorkSchema)` to create a new message.
  */
 export const ContractRequirementWorkSchema: GenMessage<ContractRequirementWork> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 14);
+  messageDesc(file_orrery_v1_contracts, 15);
 
 /**
  * ContractRequirementTask is a task that covers a requirement of a contract.
@@ -839,7 +916,7 @@ export type ContractRequirementTask = Message<"orrery.v1.ContractRequirementTask
  * Use `create(ContractRequirementTaskSchema)` to create a new message.
  */
 export const ContractRequirementTaskSchema: GenMessage<ContractRequirementTask> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 15);
+  messageDesc(file_orrery_v1_contracts, 16);
 
 /**
  * ContractsAcceptRequest names the contract the owner accepts.
@@ -867,7 +944,7 @@ export type ContractsAcceptRequest = Message<"orrery.v1.ContractsAcceptRequest">
  * Use `create(ContractsAcceptRequestSchema)` to create a new message.
  */
 export const ContractsAcceptRequestSchema: GenMessage<ContractsAcceptRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 16);
+  messageDesc(file_orrery_v1_contracts, 17);
 
 /**
  * ContractsAcceptResponse carries the contract as it stands after the acceptance.
@@ -888,7 +965,7 @@ export type ContractsAcceptResponse = Message<"orrery.v1.ContractsAcceptResponse
  * Use `create(ContractsAcceptResponseSchema)` to create a new message.
  */
 export const ContractsAcceptResponseSchema: GenMessage<ContractsAcceptResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 17);
+  messageDesc(file_orrery_v1_contracts, 18);
 
 /**
  * ContractsSetAsideRequest names the contract the owner sets aside.
@@ -916,7 +993,7 @@ export type ContractsSetAsideRequest = Message<"orrery.v1.ContractsSetAsideReque
  * Use `create(ContractsSetAsideRequestSchema)` to create a new message.
  */
 export const ContractsSetAsideRequestSchema: GenMessage<ContractsSetAsideRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 18);
+  messageDesc(file_orrery_v1_contracts, 19);
 
 /**
  * ContractsSetAsideResponse carries the contract as it stands after it was set aside.
@@ -937,7 +1014,7 @@ export type ContractsSetAsideResponse = Message<"orrery.v1.ContractsSetAsideResp
  * Use `create(ContractsSetAsideResponseSchema)` to create a new message.
  */
 export const ContractsSetAsideResponseSchema: GenMessage<ContractsSetAsideResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 19);
+  messageDesc(file_orrery_v1_contracts, 20);
 
 /**
  * ContractsReopenRequest names the contract the owner reopens.
@@ -965,7 +1042,7 @@ export type ContractsReopenRequest = Message<"orrery.v1.ContractsReopenRequest">
  * Use `create(ContractsReopenRequestSchema)` to create a new message.
  */
 export const ContractsReopenRequestSchema: GenMessage<ContractsReopenRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 20);
+  messageDesc(file_orrery_v1_contracts, 21);
 
 /**
  * ContractsReopenResponse carries the contract as it stands after it was reopened.
@@ -986,7 +1063,7 @@ export type ContractsReopenResponse = Message<"orrery.v1.ContractsReopenResponse
  * Use `create(ContractsReopenResponseSchema)` to create a new message.
  */
 export const ContractsReopenResponseSchema: GenMessage<ContractsReopenResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 21);
+  messageDesc(file_orrery_v1_contracts, 22);
 
 /**
  * ContractsKeepRequest names the contract and the addition the owner keeps.
@@ -1021,7 +1098,7 @@ export type ContractsKeepRequest = Message<"orrery.v1.ContractsKeepRequest"> & {
  * Use `create(ContractsKeepRequestSchema)` to create a new message.
  */
 export const ContractsKeepRequestSchema: GenMessage<ContractsKeepRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 22);
+  messageDesc(file_orrery_v1_contracts, 23);
 
 /**
  * ContractsKeepResponse carries the contract as it stands after the addition was kept.
@@ -1042,7 +1119,7 @@ export type ContractsKeepResponse = Message<"orrery.v1.ContractsKeepResponse"> &
  * Use `create(ContractsKeepResponseSchema)` to create a new message.
  */
 export const ContractsKeepResponseSchema: GenMessage<ContractsKeepResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 23);
+  messageDesc(file_orrery_v1_contracts, 24);
 
 /**
  * ContractsStrikeRequest names the contract and the addition the owner strikes.
@@ -1077,7 +1154,7 @@ export type ContractsStrikeRequest = Message<"orrery.v1.ContractsStrikeRequest">
  * Use `create(ContractsStrikeRequestSchema)` to create a new message.
  */
 export const ContractsStrikeRequestSchema: GenMessage<ContractsStrikeRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 24);
+  messageDesc(file_orrery_v1_contracts, 25);
 
 /**
  * ContractsStrikeResponse carries the contract as it stands after the striking, and the rows the striking removed.
@@ -1105,7 +1182,7 @@ export type ContractsStrikeResponse = Message<"orrery.v1.ContractsStrikeResponse
  * Use `create(ContractsStrikeResponseSchema)` to create a new message.
  */
 export const ContractsStrikeResponseSchema: GenMessage<ContractsStrikeResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 25);
+  messageDesc(file_orrery_v1_contracts, 26);
 
 /**
  * ContractsShownRequest names the contract version the owner was shown and the rows the owner was shown.
@@ -1140,7 +1217,7 @@ export type ContractsShownRequest = Message<"orrery.v1.ContractsShownRequest"> &
  * Use `create(ContractsShownRequestSchema)` to create a new message.
  */
 export const ContractsShownRequestSchema: GenMessage<ContractsShownRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 26);
+  messageDesc(file_orrery_v1_contracts, 27);
 
 /**
  * ContractsShownResponse carries the rows orreryd marked as shown.
@@ -1161,7 +1238,7 @@ export type ContractsShownResponse = Message<"orrery.v1.ContractsShownResponse">
  * Use `create(ContractsShownResponseSchema)` to create a new message.
  */
 export const ContractsShownResponseSchema: GenMessage<ContractsShownResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 27);
+  messageDesc(file_orrery_v1_contracts, 28);
 
 /**
  * ContractsAnswerRequest asks for the owner's answer to a decision of a contract to be forwarded to orreryd.
@@ -1203,7 +1280,7 @@ export type ContractsAnswerRequest = Message<"orrery.v1.ContractsAnswerRequest">
  * Use `create(ContractsAnswerRequestSchema)` to create a new message.
  */
 export const ContractsAnswerRequestSchema: GenMessage<ContractsAnswerRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 28);
+  messageDesc(file_orrery_v1_contracts, 29);
 
 /**
  * ContractsAnswerResponse carries the contract as it stands after the answer.
@@ -1224,7 +1301,7 @@ export type ContractsAnswerResponse = Message<"orrery.v1.ContractsAnswerResponse
  * Use `create(ContractsAnswerResponseSchema)` to create a new message.
  */
 export const ContractsAnswerResponseSchema: GenMessage<ContractsAnswerResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_contracts, 29);
+  messageDesc(file_orrery_v1_contracts, 30);
 
 /**
  * Contracts reads the contracts orreryd keeps, from the store, and forwards the owner's accept, set aside and reopen to

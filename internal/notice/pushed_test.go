@@ -187,6 +187,10 @@ func (s stubRows) DeletePushedAccount(ctx context.Context, _ string) error {
 	return s.call(ctx)
 }
 
+func (s stubRows) DeletePushedDesign(ctx context.Context, _, _, _, _, _ string) error {
+	return s.call(ctx)
+}
+
 func TestPushedRowStoreFails(t *testing.T) {
 	const at = 1700000000
 	ctx := context.Background()

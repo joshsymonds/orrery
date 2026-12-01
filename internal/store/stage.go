@@ -47,10 +47,10 @@ type ContractDraft struct {
 }
 
 // DesignStep is one step the stage recorded against a design. Kind is one of the Step constants, and Subject is the
-// research question or the reproduce command.
+// research question or the reproduce command. Doing is what the running step reports it is doing, "" until it reports.
 type DesignStep struct {
-	Step, Design, Kind, Subject, Repository, Revision, Delta string
-	Created                                                  time.Time
+	Step, Design, Kind, Subject, Repository, Revision, Delta, Doing string
+	Created                                                         time.Time
 }
 
 // StageMaker is who made a stage call. Kind is one of the StageMaker constants, and Quote, Reason and Delegation are the
