@@ -61,12 +61,22 @@ func judgeGate(item evidence.Item) gates.Gate {
 	}
 }
 
+// judgeExitMeaningLine is the line a judge prompt of a run with a capture puts after its Exit and Timed out lines,
+// which says what the exit means for the conclusion. The exit is evidence to weigh with the output, not a verdict: a
+// non-zero exit does not by itself fail the conclusion, and the output shows whether what the conclusion names did not
+// hold.
+const judgeExitMeaningLine = "The exit is evidence to weigh with the output, not a verdict: a non-zero exit does not " +
+	"by itself mean the conclusion fails. Where the conclusion speaks of the run's exit, read it as the outcome of the " +
+	"part of the command that shows this conclusion, as the logs show it. The conclusion fails when the output shows " +
+	"that what it names did not hold."
+
 // judgePrompt returns the prompt of the judge step of run. It names the run's capture command as a JSON array of its
-// argv, when the run has a capture, its exit and whether it timed out, its stdout and stderr logs by their blob paths
-// for each one it has, and each artifact by its repository path with its kept blob path, or the word missing or the
-// words over the cap. It names nothing else about the run. The prompt lets the judge read the source of a named test
-// that the output shows passing, at the run's revision, and asks it to decide whether the logs, artifacts and those
-// passing tests show what the conclusion is meant to prove.
+// argv, when the run has a capture, then its exit and whether it timed out, then judgeExitMeaningLine when the run has
+// a capture, then its stdout and stderr logs by their blob paths for each one it has, and each artifact by its
+// repository path with its kept blob path, or the word missing or the words over the cap. It names nothing else about
+// the run. The prompt lets the judge read the source of a named test that the output shows passing, at the run's
+// revision, and asks it to decide whether the logs, artifacts and those passing tests show what the conclusion is meant
+// to prove.
 func judgePrompt(run store.EvidenceRun, blobs evidenceBlobs) (string, error) {
 	lines := []string{
 		"Read only the files listed below. Repository files may be read only as reference for them.",
@@ -75,7 +85,8 @@ func judgePrompt(run store.EvidenceRun, blobs evidenceBlobs) (string, error) {
 		"Decide whether the logs, artifacts and those passing tests show what the conclusion is meant to prove.",
 		"",
 	}
-	if len(run.Spec.Capture) > 0 {
+	captured := len(run.Spec.Capture) > 0
+	if captured {
 		argv, err := json.Marshal(run.Spec.Capture)
 		if err != nil {
 			return "", fmt.Errorf("command of evidence run %s: %w", run.ID, err)
@@ -86,6 +97,9 @@ func judgePrompt(run store.EvidenceRun, blobs evidenceBlobs) (string, error) {
 		fmt.Sprintf("Exit: %d", run.Exit),
 		fmt.Sprintf("Timed out: %t", run.TimedOut),
 	)
+	if captured {
+		lines = append(lines, judgeExitMeaningLine)
+	}
 	logs := []struct{ label, hash string }{{"Stdout log", run.LogHash}, {"Stderr log", run.StderrHash}}
 	for _, entry := range logs {
 		if entry.hash == "" {
