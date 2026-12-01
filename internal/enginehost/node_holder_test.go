@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,8 +16,8 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
+	"github.com/joshsymonds/orrery/internal/fleettest"
 	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -65,8 +64,8 @@ func (neverClock) After(time.Duration) <-chan time.Time {
 	return make(chan time.Time)
 }
 
-// nodeRig is a controller whose host b is a node.Client to an agent on b. The agent runs b's holders, in b's own state
-// directory, under b's own environment and the fake claude, while the controller's claude does not exist.
+// nodeRig is a controller whose host b is the fleet's host b. The agent runs b's holders, in b's own state directory,
+// under b's own environment and the fake claude, while the controller's claude does not exist.
 type nodeRig struct {
 	m *Manager
 	// path is the store's path.
@@ -75,43 +74,30 @@ type nodeRig struct {
 	stateA, stateB string
 }
 
-// newNodeRig starts the agent of b on a loopback listener and returns the controller's manager, which names b as its
-// host. The rig's controller runs a claude that does not exist, so no session of it can run on the controller.
+// startNodeFleet starts the fleet of host b, whose agent runs b's holders under the shell sh, the fake claude and b's
+// environment. The holders of the fleet's state directory are stopped when the test ends, after the managers over it
+// close, so no holder the test leaves running outlives it.
+func startNodeFleet(t *testing.T, sh string) *fleettest.Fleet {
+	t.Helper()
+	fleet := fleettest.StartWith(t, fleettest.Options{
+		Shell:   sh,
+		Claude:  fakeClaudePath(t),
+		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), nodeEnvB},
+	}, "b")
+	stopHolders(t, fleet.StateDirs["b"])
+	return fleet
+}
+
+// newNodeRig starts the fleet of host b and returns the controller's manager, which names b as its host. The rig's
+// controller runs a claude that does not exist, so no session of it can run on the controller.
 func newNodeRig(t *testing.T) nodeRig {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen for the agent of b: %v", err)
-	}
-	stateA, stateB := holderRoot(t), holderRoot(t)
-	local := holderhost.NewLocal(holderhost.LocalConfig{
-		Shell:    sh,
-		Claude:   fakeClaudePath(t),
-		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), nodeEnvB},
-		StateDir: stateB,
-	})
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: nodeController,
-		WhoIs:      nodeWhoIs{own: ln.Addr().String()},
-		Holders:    local,
-		StateDir:   stateB,
-		Secret:     nodeSecret,
-	})
-	if err != nil {
-		t.Fatalf("new agent of b: %v", err)
-	}
-	serveAgent(t, agent, ln)
-	client := node.NewClient(node.ClientConfig{
-		Name:    "b",
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   neverClock{},
-		Secret:  nodeSecret,
-	})
+	fleet := startNodeFleet(t, sh)
+	stateA := holderRoot(t)
 	claude := filepath.Join(t.TempDir(), "no-claude")
 	if _, err := os.Stat(claude); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the controller's claude %s exists or cannot be checked: %v, want it absent", claude, err)
@@ -125,28 +111,13 @@ func newNodeRig(t *testing.T) nodeRig {
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
 		StateDir: stateA,
 		HostName: "a",
-		Hosts:    map[string]holderhost.Host{"b": client},
+		Hosts:    map[string]holderhost.Host{"b": fleet.Holders["b"]},
 		Writer:   writer,
 		Now:      fixedClock,
 		Store:    s,
 	})
 	t.Cleanup(m.Close)
-	return nodeRig{m: m, path: path, stateA: stateA, stateB: stateB}
-}
-
-// serveAgent serves agent on ln until the test's cleanup, and waits for Serve to return then. The context is detached
-// from the test's, which ends before the cleanups run, so the agent serves until the manager that uses it has closed.
-func serveAgent(t *testing.T, agent *node.Agent, ln net.Listener) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-served; err != nil {
-			t.Errorf("serve agent of b: %v", err)
-		}
-	})
+	return nodeRig{m: m, path: path, stateA: stateA, stateB: fleet.StateDirs["b"]}
 }
 
 // requireEnviron checks that the process pid runs with the environment entry want.
