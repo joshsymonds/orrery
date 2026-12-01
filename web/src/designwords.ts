@@ -465,7 +465,6 @@ function epicStandOf(phase: string): StandKey {
       return "stopped";
     case "released":
     case "done":
-    case "met_at_base":
     case "closed_shipped":
       return "released";
     case "ended_with_gaps":

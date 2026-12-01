@@ -336,7 +336,7 @@ private fun epicStandOf(phase: String): StandKey = when (phase) {
     "accepted", "built", "reviewing", "correcting" -> StandKey.BUILDING
     "clean", "releasing" -> StandKey.RELEASING
     "stopped" -> StandKey.STOPPED
-    "released", "done", "met_at_base", "closed_shipped" -> StandKey.RELEASED
+    "released", "done", "closed_shipped" -> StandKey.RELEASED
     "ended_with_gaps" -> StandKey.GAPS
     "closed_superseded", "closed_abandoned" -> StandKey.CLOSED
     else -> StandKey.BUILDING
