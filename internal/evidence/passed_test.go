@@ -62,6 +62,18 @@ func TestGreenPassesOnVerdict(t *testing.T) {
 			want:    false,
 		},
 		{
+			name:    "green with an undetermined verdict fails",
+			phase:   PhaseGreen,
+			verdict: VerdictUndetermined,
+			want:    false,
+		},
+		{
+			name:    "red with an undetermined verdict fails",
+			phase:   PhaseRed,
+			verdict: VerdictUndetermined,
+			want:    false,
+		},
+		{
 			name:        "red not captured fails whatever the verdict",
 			phase:       PhaseRed,
 			notCaptured: "could not start",
