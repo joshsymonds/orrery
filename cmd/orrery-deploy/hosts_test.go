@@ -238,6 +238,7 @@ func TestOrreryReleaseStepsHostsQueuesHostsThatNeedIt(t *testing.T) {
 			}},
 		{name: "a build whose tree the repository lacks", file: "internal/other/other.go", text: hostsOtherChanged,
 			version: protocol.FleetProtocolVersion, build: func(t *testing.T, dir, _ string) string {
+				t.Helper()
 				return hostsDanglingCommit(t, dir)
 			}},
 	}
