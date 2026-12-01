@@ -245,7 +245,9 @@ func TestPaneWorkEachCallAnswersAsLocal(t *testing.T) {
 					routingController, localMsg)
 			}
 			remoteMsg, remoteErr = call.call(t, panes, routingHost, absentPane, remote)
-			requireSameAnswer(t, call.name+" of "+absentPane+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr)
+			requireSameAnswer(
+				t, call.name+" of "+absentPane+" on "+routingHost, localMsg, localErr, remoteMsg, remoteErr,
+			)
 		})
 	}
 }
