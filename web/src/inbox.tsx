@@ -4,7 +4,7 @@ import { Fragment } from "preact";
 import { Dir } from "./dir";
 import { FilterChip } from "./filterchip";
 import { Icon } from "./glyphs";
-import { type HostReach, type HostSight } from "./hostreach";
+import type { HostSight } from "./hostreach";
 import { noticesTip } from "./inboxrail";
 import { Mark } from "./mark";
 import type { Convo, Project, View } from "./tree";
@@ -52,8 +52,6 @@ export interface InboxProps {
   notes?: ComponentChildren;
   // band is the usage band, drawn right under the head, as round 8 draws it. The inbox draws it only when given.
   band?: ComponentChildren;
-  // reach is each listed host's reach. Absent reads every host as reachable.
-  reach?: HostReach;
   // sight is each listed host's entry, and now the page's clock in unix seconds: a card's head says when its host was last
   // heard, offline once the page judges it so, and how much of its inbox the host waits on. Absent, the card heads say
   // nothing of their hosts' hearing.

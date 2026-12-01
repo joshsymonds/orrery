@@ -1,21 +1,7 @@
-// The reach of each host the server lists: whether its agent answered. A host the status does not list is not known to be
-// down, and reads as reachable where a view asks only whether it is down.
+// Each listed host's entry, and the page's judgement of it on the page's clock: whether the host is offline, and when it was
+// last heard. A host the status does not list is not known to be offline, and reads as live.
 
 import type { HostEntry, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
-
-// HostReach is each listed host's name, mapped to whether it answered.
-export type HostReach = ReadonlyMap<string, boolean>;
-
-// reachOf maps each host of status to its reachable flag. A null status lists no host.
-export function reachOf(status: HostStatusResponse | null): HostReach {
-  return new Map((status?.hosts ?? []).map((host) => [host.name, host.reachable]));
-}
-
-// hostDown reports whether host is listed with reachable false. An unlisted host, an empty name and an empty map are not
-// down.
-export function hostDown(reach: HostReach, host: string): boolean {
-  return host !== "" && reach.get(host) === false;
-}
 
 // HostSight is each listed host's entry, mapped by name: the page reads a host's last hearing and inbox from it.
 export type HostSight = ReadonlyMap<string, HostEntry>;

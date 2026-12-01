@@ -6,7 +6,7 @@ import { AskFirst } from "./blocker";
 import type { EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { Icon, StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
-import { type HostReach, hostDown } from "./hostreach";
+import { heardWords, type HostSight, hostOffline } from "./hostreach";
 import { pipsOf, recordTasksOf } from "./record";
 import { Pips } from "./pips";
 import { askingOf, nowSentenceOf, stepLinesOf } from "./recordwords";
@@ -17,14 +17,14 @@ import { elapsed } from "./dockwords";
 // Ask, whose one answer is Retry, then Stop that asks first; a planner's park, and a park or question the epic's steerer holds, draw as one quiet line
 // with no Ask, and every running step limited as Resume now.
 // numberKeys is whether a digit key picks an option of the Ask; narrow (under 760px) draws it without key caps. A step
-// whose host reach marks down draws the unreachable glyph and the word unreachable in place of its state. Nothing
-// here reads the clock: now is a prop.
+// whose host the page judges offline at now draws the dashed glyph and, in place of its state, the words that say when
+// that host was last heard. now is the page's clock, a prop, and the judgement reads nothing else.
 export function NowSection({
   detail,
   now,
   narrow,
   numberKeys,
-  reach = new Map(),
+  sight = new Map(),
   onAnswer,
   onRetry,
   onStop,
@@ -34,8 +34,8 @@ export function NowSection({
   now: number;
   narrow: boolean;
   numberKeys: boolean;
-  // reach is each listed host's reach; absent reads every host as reachable.
-  reach?: HostReach;
+  // sight is each listed host's entry; absent reads every host as live.
+  sight?: HostSight;
   onAnswer: (questionId: string, choice: string, text: string) => Promise<string>;
   onRetry: () => void;
   onStop: () => void;
@@ -109,7 +109,8 @@ export function NowSection({
       <div class="tbl steps">
         {stepLinesOf(detail).map((line) => {
           const host = hosts.get(line.id) ?? "";
-          const down = hostDown(reach, host);
+          const entry = sight.get(host);
+          const down = hostOffline(entry, now);
           return (
             <div key={line.id} class={`tr t-${down ? "unreachable" : line.glyph}`}>
               {down ? (
@@ -122,7 +123,7 @@ export function NowSection({
                 <HostLabel name={host} />
               </span>
               {line.task !== "" && <Pips cells={pipsOf(line.task, tasks)} />}
-              <span class={down ? "doing wide unreach" : "doing wide"}>{down ? "unreachable" : line.doing}</span>
+              <span class={down ? "doing wide unreach" : "doing wide"}>{down ? heardWords(entry, now) : line.doing}</span>
               <span class="end">{elapsed(now - line.since)}</span>
             </div>
           );

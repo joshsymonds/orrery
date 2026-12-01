@@ -55,7 +55,7 @@ import { KeyList } from "./helppanel";
 import { HostLabel } from "./hostlabel";
 import { liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
-import { type HostReach, hostDown, reachOf, sightOf } from "./hostreach";
+import { type HostSight, heardWords, hostOffline, sightOf } from "./hostreach";
 import { Inbox } from "./inbox";
 import { InboxRail } from "./inboxrail";
 import { ageText, InboxRow, type RowMore } from "./inboxrow";
@@ -357,12 +357,10 @@ export function App({
   // usage is the usage the page holds: the band under the inbox head draws it once it has answered with an account.
   usage?: UsageData;
 }) {
-  // reach is each listed host's reach, as Host.Status gives it. rows are the listed rows, with each row on a host that does
-  // not answer marked unreachable.
-  const reach = useMemo(() => reachOf(host), [host]);
   // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
   const sight = useMemo(() => sightOf(host), [host]);
-  const rows = useMemo(() => markUnreachable(listedRows, reach), [listedRows, reach]);
+  // rows are the listed rows, with each row on a host the page judges offline at now marked so. Judged again as the clock moves.
+  const rows = useMemo(() => markOffline(listedRows, sight, now), [listedRows, sight, now]);
   const [view, setView] = useState<View>("inbox");
   const [cursor, setCursor] = useState<Cursor>({ key: "", index: 0 });
   // The search text while the search field is open, and null while it is shut.
@@ -695,7 +693,7 @@ export function App({
       designs,
       records: heldRecords,
       host: host?.host ?? "",
-      reach,
+      sight,
       view: shown,
     });
   // Each design that is not finished is read once, and again when its listing or its conversation's row changes, which is
@@ -3382,7 +3380,7 @@ export function App({
         loadArtifact={loadArtifact}
         commands={epicCommands(clients, entry.id, setEpicCommandLine, () => rereadEpic(entry.id))}
         numberKeys={!epicPage.closed}
-        reach={reach}
+        sight={sight}
         commandError={epicCommandLine}
         onOpenContract={openContract}
         onOpenSession={openSession}
@@ -3452,7 +3450,6 @@ export function App({
             now={now}
             cursor={row.key === cursorRowKey}
             moving={markedRows.has(row.key)}
-            reach={reach}
             more={rowMore(row)}
             onOpen={() => {
               selectItem(row);
@@ -4014,7 +4011,6 @@ export function App({
             moving={markedLines}
             notes={notes}
             band={usageBand}
-            reach={reach}
             sight={sight}
             now={now}
           />
@@ -4483,10 +4479,14 @@ export function stepStrip(step: EpicStep): JSX.Element | null {
   );
 }
 
-// markUnreachable marks each row on a host that does not answer, as Host.Status lists it, unreachable: its conversation says
-// so and takes no input. Every other row is given as it is.
-function markUnreachable(rows: Row[], reach: HostReach): Row[] {
-  return rows.map((row) => (hostDown(reach, row.host) ? { ...row, unreachable: true } : row));
+// markOffline marks each row on a host the page judges offline at now, as the host's entry in sight gives it: the row is
+// unreachable, so it draws offline and takes no input, and it carries the words that say when its host was last heard. A
+// row on a host that is live, or not listed, is given as it is.
+export function markOffline(rows: Row[], sight: HostSight, now: number): Row[] {
+  return rows.map((row) => {
+    const entry = sight.get(row.host);
+    return hostOffline(entry, now) ? { ...row, unreachable: true, heard: heardWords(entry, now) } : row;
+  });
 }
 
 // stripHost is the host a page's strip names, with the meters the head's machine band draws for it (round 8, D7). A pane or
