@@ -128,6 +128,41 @@ func TestGateRunsArgvInDirAndReportsExitAndOutput(t *testing.T) {
 	}
 }
 
+// endsBeforeAttachHost is this machine's Local, whose Launch fails as a host's does when the gate's child ended, and its
+// holder with it, before the controller's attach reached the holder: it lets the launched gate run to its end and then
+// returns an error, with the gate's directory left as the holder left it.
+type endsBeforeAttachHost struct {
+	*hostexec.Local
+}
+
+// Launch starts the gate as Local does, waits for it to end on its own, and fails.
+func (h endsBeforeAttachHost) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
+	held, err := h.Local.Launch(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return nil, errors.Join(errors.New("attach the gate holder: holder: session has ended"), held.Wait())
+}
+
+// TestGateThatEndsBeforeItsAttachReportsItsExitRecord runs a gate on a host whose Launch fails because the gate ended
+// before the attach. The gate's own end is its outcome, read from the exit record its holder left, and is no error.
+func TestGateThatEndsBeforeItsAttachReportsItsExitRecord(t *testing.T) {
+	t.Parallel()
+	result, err := runGrantedGate(t.Context(), &fakeGatePools{}, gateGrantRequest(), gateRun{
+		Host:  endsBeforeAttachHost{Local: hostexec.NewLocal()},
+		Argv:  []string{"/bin/sh", "-c", `echo out; exit 3`},
+		Dir:   t.TempDir(),
+		Limit: time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("runGrantedGate: %v", err)
+	}
+	if result.Exit != 3 || result.TimedOut || !strings.Contains(result.Stdout, "out\n") {
+		t.Fatalf("result = exit %d, timed out %v, stdout %q: want the gate's own exit 3 with its output",
+			result.Exit, result.TimedOut, result.Stdout)
+	}
+}
+
 func TestGateKeepsStdoutAndStderrApart(t *testing.T) {
 	t.Parallel()
 	result, err := runGrantedGate(t.Context(), &fakeGatePools{}, gateGrantRequest(), gateRun{

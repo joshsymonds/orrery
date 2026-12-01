@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -895,5 +897,117 @@ func caseLaunchHostOrrery(t *testing.T, env conformanceEnv) {
 	want := "host orrery: release-step push-main -candidate abc123\n"
 	if !ok || exit.Reason != hostexec.ReasonExited || exit.Code != 0 || exit.Stdout != want {
 		t.Fatalf("exit record = %+v, %v: want the host's orrery %s run, printing %q", exit, ok, env.orrery, want)
+	}
+}
+
+// endFirstConn is a connection from a Client to its agent that holds back a gate-attach request until the gate's holder
+// in dir has exited, so the attach always comes after the gate's end, as it can when the gate's child is quick and the
+// controller is slow. Before that wait it lets the child go on through release, the FIFO the child blocks on once it
+// runs, so the agent's own attach at launch has come and gone first. waitErr keeps why the wait failed, and the write
+// then fails with it.
+type endFirstConn struct {
+	net.Conn
+	dir     string
+	release string
+	waitErr *error
+}
+
+// Write releases the gate's child and waits for its holder's exit before it sends a gate-attach request, and sends every
+// write on.
+func (c endFirstConn) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte(`"op":"`+string(OpGateAttach)+`"`)) {
+		if err := errors.Join(releaseFIFO(c.release), awaitHolderExit(c.dir)); err != nil {
+			*c.waitErr = err
+			return 0, err
+		}
+	}
+	return c.Conn.Write(b)
+}
+
+// releaseFIFO writes a line to the FIFO at path, which a child blocked on reading it takes.
+func releaseFIFO(path string) error {
+	fifo, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = fifo.WriteString("go\n")
+	return errors.Join(err, fifo.Close())
+}
+
+// awaitHolderExit waits on a pidfd until the holder named in dir's pids record has exited. The holder writes its exit
+// record before it exits, so the record is in dir once the wait returns.
+func awaitHolderExit(dir string) error {
+	pids, err := holder.ReadPids(dir)
+	if err != nil {
+		return err
+	}
+	fd, err := unix.PidfdOpen(pids.Holder, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	for {
+		_, err = unix.Poll(fds, -1)
+		if !errors.Is(err, unix.EINTR) {
+			break
+		}
+	}
+	return errors.Join(err, unix.Close(fd))
+}
+
+// TestRemoteLaunchKeepsTheExitRecordOfAGateThatEndsBeforeItsAttach launches a gate through a RemoteHost whose gate-attach
+// reaches the agent only after the gate's child has exited and its holder with it. The launch fails, as Local's does for
+// a holder that ends before its attach, and the gate's exit record stays in its directory, so the caller reads the gate's
+// outcome from it.
+func TestRemoteLaunchKeepsTheExitRecordOfAGateThatEndsBeforeItsAttach(t *testing.T) {
+	addr, dirs := startV2Agent(t)
+	state := gatesDir(t, dirs.state)
+	g := newV2Gate(t)
+	const session = "ends-first"
+	dir := filepath.Join(state, holdersName, session)
+	var waitErr error
+	client := NewClient(ClientConfig{
+		Name:    "remote",
+		Address: addr,
+		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			return endFirstConn{Conn: conn, dir: dir, release: g.release, waitErr: &waitErr}, nil
+		},
+		Bound:  testBound,
+		Clock:  newManualClock(),
+		Secret: testSecret,
+	})
+	host := NewRemoteHost(client)
+	held, err := host.Launch(t.Context(), hostexec.Launch{
+		StateDir: state,
+		Session:  session,
+		Path:     "/bin/sh",
+		Args:     []string{"-c", `read -r _ < "$RELEASE"; echo done; exit 0`},
+		Dir:      dirs.root,
+		Env:      []string{"PATH=" + os.Getenv("PATH"), "RELEASE=" + g.release},
+		Limit:    v2GateLimit,
+	})
+	if waitErr != nil {
+		t.Fatalf("end the gate before its attach: %v", waitErr)
+	}
+	if err == nil {
+		t.Fatalf("Launch of a gate whose holder ended before the attach returned %T, want an error", held)
+	}
+	exit, ok := host.ExitRecord(dir)
+	if !ok || exit.Reason != hostexec.ReasonExited || exit.Code != 0 || exit.Stdout != "done\n" {
+		t.Fatalf(
+			"exit record = %+v, %v: want the gate's exit 0 with its output, kept after the failed attach",
+			exit,
+			ok,
+		)
+	}
+	if err = host.Clear(t.Context(), dir); err != nil {
+		t.Fatalf("Clear %s: %v", dir, err)
 	}
 }
