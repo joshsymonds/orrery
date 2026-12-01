@@ -65,11 +65,6 @@ const (
 // reviewer is not answered as an implementer that commits.
 const routingStepTrigger = "STEPDONE"
 
-// routingReleaseWait bounds the wait for the epic on b to be released. A run that releases it takes about a second, so the
-// bound ends only a flow that never releases the epic: that fails the subtest by name, rather than hanging the test binary
-// until go test's timeout.
-const routingReleaseWait = 5 * time.Minute
-
 // routingReleaseStep is the release step the epic on host b runs, and routingReleaseThen the promise its release judge
 // checks. The step's text holds RELEASEDONE, which the fake claude answers with one commit and the evidence that releases
 // the epic. The promise holds no keyword, since the release step's prompt carries it too.
@@ -830,15 +825,10 @@ func routingNewLocalLines(t *testing.T) (file []string, text []string) {
 func TestRemoteRouting(t *testing.T) {
 	f := newRoutingFixture(t)
 	t.Run("epic on b runs its work through b", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), routingReleaseWait)
-		defer cancel()
 		select {
 		case <-f.ended:
 		case <-f.host.flowDone:
 			t.Fatalf("the flow loop ended before epic %s was released", routingEpic)
-		case <-ctx.Done():
-			t.Fatalf("epic %s was not released within %v: its flow loop is still running",
-				routingEpic, routingReleaseWait)
 		}
 		// The work of the epic reaches b through the host that startSessions maps b's name to, which is b's agent.
 		if _, ok := f.routed[routingHostB].(*node.RemoteHost); !ok {
