@@ -219,7 +219,8 @@ func readContract(ctx context.Context, queries *sqlcgen.Queries, id string) (Con
 	for _, row := range states {
 		open, openErr := decodeAcceptedOpen(row.AcceptedOpen)
 		if openErr != nil {
-			return ContractRecord{}, fmt.Errorf("read accepted open of state %d of contract %s: %w", row.Seq, id, openErr)
+			return ContractRecord{}, fmt.Errorf("read accepted open of state %d of contract %s: %w", row.Seq, id,
+				openErr)
 		}
 		record.States = append(record.States, ContractStateChange{
 			State: row.State, Version: row.Version, Session: row.Session, Words: row.Words, Base: row.Base,
