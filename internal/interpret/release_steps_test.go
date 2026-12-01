@@ -782,7 +782,6 @@ func TestStartKindStep_TakesCandidateParamsWhenStoredRefused(t *testing.T) {
 	world := func(t *testing.T, project string, params releasestep.Params) *releaseWorld {
 		t.Helper()
 		w := newReleaseWorld(t, &recordingEnding{})
-		w.runner.orrery = testOrrery
 		nodeWrite(t, w.repo, ".orrery/project.toml", project)
 		nodeGit(t, w.repo, "add", ".orrery/project.toml")
 		nodeGit(t, w.repo, "commit", "-q", "-m", "project file")
@@ -807,7 +806,7 @@ func TestStartKindStep_TakesCandidateParamsWhenStoredRefused(t *testing.T) {
 		t.Parallel()
 		w := world(t, candidateHostsProject, storedOK)
 		candidate := runAt(t, w.s, releaseNodePath).Revision
-		want := releasestep.Argv(testOrrery, releasestep.KindHosts, storedOK, candidate, "Release the epic")
+		want := releasestep.Argv(releasestep.KindHosts, storedOK, candidate, "Release the epic")
 		if got := argvOf(t, w); !reflect.DeepEqual(got, want) {
 			t.Errorf("argv = %v, want the stored parameters' %v", got, want)
 		}
@@ -816,7 +815,7 @@ func TestStartKindStep_TakesCandidateParamsWhenStoredRefused(t *testing.T) {
 		t.Parallel()
 		w := world(t, candidateHostsProject, storedRefused)
 		candidate := runAt(t, w.s, releaseNodePath).Revision
-		want := releasestep.Argv(testOrrery, releasestep.KindHosts, candidateParams, candidate, "Release the epic")
+		want := releasestep.Argv(releasestep.KindHosts, candidateParams, candidate, "Release the epic")
 		if got := argvOf(t, w); !reflect.DeepEqual(got, want) {
 			t.Errorf("argv = %v, want the candidate file's parameters' %v", got, want)
 		}

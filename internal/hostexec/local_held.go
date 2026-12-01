@@ -29,14 +29,23 @@ func (*Local) SessionDir(holders, session string) (string, error) {
 }
 
 // Launch starts cfg's child under a holder. A positive cfg.Limit makes the child a gate, whose holder keeps the session
-// directory and its exit record for the caller to clear.
-func (*Local) Launch(ctx context.Context, cfg Launch) (Held, error) {
+// directory and its exit record for the caller to clear. A cfg.Path of Orrery runs this machine's own orrery binary
+// (Local.Orrery), resolved here, on the machine the child runs on.
+func (l *Local) Launch(ctx context.Context, cfg Launch) (Held, error) {
+	path := cfg.Path
+	if path == Orrery {
+		own, err := holder.Binary(l.Orrery)
+		if err != nil {
+			return nil, fmt.Errorf("hostexec: launch %s: this host's orrery: %w", cfg.Session, err)
+		}
+		path = own
+	}
 	process, err := holder.Launch(ctx, holder.LaunchConfig{
 		Scope:    cfg.Scope,
 		StateDir: cfg.StateDir,
 		Session:  cfg.Session,
 		Child: proc.Config{
-			Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir, Env: cfg.Env,
+			Path: path, Args: cfg.Args, Dir: cfg.Dir, Env: cfg.Env,
 		},
 		GateLimit:       cfg.Limit,
 		GateLimitSignal: cfg.LimitSignal,

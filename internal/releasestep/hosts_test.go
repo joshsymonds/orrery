@@ -170,7 +170,7 @@ func (f *fakeHosts) queued() []*fleetv1.HostsQueueUpdateRequest {
 func runHostsStep(t *testing.T, dir string, machine machine, hosts *fakeHosts, candidate string) result {
 	t.Helper()
 	params := Params{Package: fixturePackage, Nix: fixtureNix(), Run: fixtureRun()}
-	argv := Argv("orrery", KindHosts, params, candidate, "the change")
+	argv := Argv(KindHosts, params, candidate, "the change")
 	var stdout, stderr bytes.Buffer
 	s := &step{
 		git:     hostexec.NewLocal(),

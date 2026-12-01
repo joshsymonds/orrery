@@ -27,6 +27,9 @@ type conformanceEnv struct {
 	host  hostexec.Host
 	root  string
 	state string
+	// orrery is the stand-in for the orrery binary the host runs, which a launch of hostexec.Orrery runs. Only the host's
+	// own Local is given it: the controller side of a case never names it.
+	orrery string
 	// launched holds the session directories that a case launched through host, so runCase clears them while host serves.
 	launched *[]string
 	// passBound lets the Bound of the call in flight pass, so a case can hold a call past it. Local has no Bound, so its
@@ -66,20 +69,36 @@ func conformanceCaseTable() []conformanceCase {
 		{"held clear", caseClear},
 		{"held exit record", caseExitRecord},
 		{"held kills leftovers", caseKillLeftovers},
+		{"held launch of the host's orrery", caseLaunchHostOrrery},
 	}
 }
 
-// localEnv returns the env of hostexec.NewLocal: a root and a state directory of its own, which the test removes. The
-// state directory is the gates directory of a state directory, as it is for remoteEnv.
+// localEnv returns the env of a hostexec.Local whose orrery is hostOrrery's: a root and a state directory of its own,
+// which the test removes. The state directory is the gates directory of a state directory, as it is for remoteEnv.
 func localEnv(t *testing.T) conformanceEnv {
 	t.Helper()
+	orrery := hostOrrery(t)
 	return conformanceEnv{
-		host:      hostexec.NewLocal(),
+		host:      &hostexec.Local{Orrery: orrery},
 		root:      t.TempDir(),
 		state:     gatesDir(t, shortStateDir(t)),
+		orrery:    orrery,
 		launched:  new([]string),
 		passBound: func(*testing.T) {},
 	}
+}
+
+// hostOrreryScript is the stand-in for a host's orrery binary: it runs as v2HeldScript does, then prints its arguments
+// after "host orrery:" and exits 0.
+const hostOrreryScript = "#!/bin/sh\n" + `echo ready > "$STARTED"; read -r _ < "$RELEASE"; echo "host orrery: $*"` + "\n"
+
+// hostOrrery writes hostOrreryScript as a program named orrery in a directory of the test's own, which only the host's
+// Local is told of, and returns its path.
+func hostOrrery(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "orrery")
+	exectest.WriteFile(t, path, []byte(hostOrreryScript), 0o700)
+	return path
 }
 
 // remoteEnv returns the env of a RemoteHost over an agent that serves on a loopback listener until the test ends. The
@@ -89,7 +108,8 @@ func localEnv(t *testing.T) conformanceEnv {
 // clock fires each retry wait as soon as it is set, until the test ends.
 func remoteEnv(t *testing.T) conformanceEnv {
 	t.Helper()
-	addr, dirs := startV2Agent(t)
+	orrery := hostOrrery(t)
+	addr, dirs := startV2AgentOn(t, &hostexec.Local{Orrery: orrery})
 	clock := newManualClock()
 	ctx, cancel := context.WithCancel(context.Background())
 	fired := make(chan struct{})
@@ -113,6 +133,7 @@ func remoteEnv(t *testing.T) conformanceEnv {
 		host:     NewRemoteHost(client),
 		root:     dirs.root,
 		state:    gatesDir(t, dirs.state),
+		orrery:   orrery,
 		launched: new([]string),
 		passBound: func(t *testing.T) {
 			t.Helper()
@@ -845,5 +866,34 @@ func caseKillLeftovers(t *testing.T, env conformanceEnv) {
 	}
 	if !exectest.KilledOrGone(t, member) {
 		t.Fatalf("KillLeftovers left member %d running", member)
+	}
+}
+
+// caseLaunchHostOrrery launches hostexec.Orrery with the arguments of a release step, as the controller names Orrery's
+// own binary, and the child the holder runs is the orrery the host's Local runs, with those arguments. The case never
+// names that binary's path to the host: for a RemoteHost it is known only to the agent.
+func caseLaunchHostOrrery(t *testing.T, env conformanceEnv) {
+	t.Helper()
+	g := newV2Gate(t)
+	launch := conformanceLaunch(env, g, "host-orrery", "")
+	launch.Path, launch.Args = hostexec.Orrery, []string{"release-step", "push-main", "-candidate", "abc123"}
+	held, err := env.host.Launch(t.Context(), launch)
+	if err != nil {
+		t.Fatalf("Launch of the host's orrery: %v", err)
+	}
+	dir, err := env.host.SessionDir(filepath.Join(env.state, holdersName), "host-orrery")
+	if err != nil {
+		t.Fatalf("SessionDir: %v", err)
+	}
+	*env.launched = append(*env.launched, dir)
+	g.awaitStarted(t)
+	g.releaseChild(t)
+	if err = held.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	exit, ok := env.host.ExitRecord(dir)
+	want := "host orrery: release-step push-main -candidate abc123\n"
+	if !ok || exit.Reason != hostexec.ReasonExited || exit.Code != 0 || exit.Stdout != want {
+		t.Fatalf("exit record = %+v, %v: want the host's orrery %s run, printing %q", exit, ok, env.orrery, want)
 	}
 }

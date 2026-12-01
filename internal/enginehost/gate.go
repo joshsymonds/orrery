@@ -197,7 +197,8 @@ const (
 // ends with errGateDetach, or a gate with a Scope has its grant's Acquire end with grants.ErrClosed. The holder then keeps
 // running, and the gate's outcome is left to its exit record. It returns an error when pools is nil, when the grant ends
 // without the gate ending, when the gate cannot start, or when ctx ends first, and an error matching errGateDetach when the
-// attempt detaches. Argv[0] is a path, absolute or relative to run.Dir; it is not looked up on PATH. A gate that ends
+// attempt detaches. Argv[0] is a path, absolute or relative to run.Dir, or hostexec.Orrery, the orrery binary of the
+// host the gate runs on; it is not looked up on PATH. A gate that ends
 // on its own is entered in run.Ledger (see gateLedger.record).
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
 	result, err := runGrantedGateAttempts(ctx, pools, req, run)
@@ -794,9 +795,12 @@ func gateStateDir(stateDir string) (string, error) {
 }
 
 // gateProgram returns the absolute path run.Argv[0] names: a path absolute, or relative to run.Dir. It is not looked up on
-// PATH.
+// PATH. hostexec.Orrery is returned as it is, for the host the gate runs on to resolve to its own orrery binary.
 func gateProgram(run gateRun) (string, error) {
 	program := run.Argv[0]
+	if program == hostexec.Orrery {
+		return program, nil
+	}
 	if !filepath.IsAbs(program) {
 		program = filepath.Join(run.Dir, program)
 	}
