@@ -104,9 +104,14 @@ func newFakeHosts(records ...*fleetv1.HostRecord) *fakeHosts {
 	return &fakeHosts{records: records}
 }
 
-// hostRecord returns the record of a host that reports version and build, and holds the updates given.
+// heardAt is the unix second a fake host reports it was last heard from. Any second but 0 counts as heard, so a fake
+// host is not one the controller has never heard.
+const heardAt int64 = 1790000000
+
+// hostRecord returns the record of a host that reports version and build, and holds the updates given. The controller
+// has heard the host.
 func hostRecord(name string, version uint32, build string, updates ...*fleetv1.QueuedUpdate) *fleetv1.HostRecord {
-	return &fleetv1.HostRecord{Name: name, Build: build, Protocol: version, Updates: updates}
+	return &fleetv1.HostRecord{Name: name, Heard: heardAt, Build: build, Protocol: version, Updates: updates}
 }
 
 // List answers the host records.
@@ -251,6 +256,33 @@ func TestUpdateOrreryQueuedWhenPackageFileChanged(t *testing.T) {
 				"host alpha: waiting on inbox item 1, an UpdateOrrery for candidate "+candidate,
 				"host beta: waiting on inbox item 2, an UpdateOrrery for candidate "+candidate)
 		})
+	}
+}
+
+// TestUpdateOrreryNeverHeardHostQueuedAndNamed: a host the controller has never heard on the fleet protocol, with
+// protocol 0 and no build, needs the candidate, so the step queues it one UpdateOrrery with the install argv named for
+// it. The step holds once the item is queued, and names the host as never heard with the item it waits on, never as
+// no host.
+func TestUpdateOrreryNeverHeardHostQueuedAndNamed(t *testing.T) {
+	t.Parallel()
+	w, _ := hostsRepo(t)
+	candidate := commitFile(t, w.repo, "internal/other/other.go", otherChanged)
+	record := &fleetv1.HostRecord{Name: "alpha"}
+	hosts := newFakeHosts(record)
+	res := runHostsStep(t, candidateWorktree(t, w, candidate), osMachine{}, hosts, candidate)
+	wantCode(t, res, exitHeld)
+	wantQueued(t, hosts, candidate, "alpha")
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: never heard on the fleet protocol, waiting on inbox item 1, an UpdateOrrery for candidate "+
+			candidate)
+	if strings.Contains(res.stdout, factNoHosts) {
+		t.Errorf("stdout holds %q, want the host named:\n%s", factNoHosts, res.stdout)
+	}
+	// A held run prints no reason, so the reason the host needs the update is read from the check directly.
+	h := &updateHosts{candidate: candidate}
+	why := h.needOf(context.Background(), record, nil)
+	if !strings.Contains(why, "never been heard on the fleet protocol") {
+		t.Errorf("needOf = %q, want the host never heard on the fleet protocol", why)
 	}
 }
 
