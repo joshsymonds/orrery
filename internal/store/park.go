@@ -126,7 +126,8 @@ const (
 // owner. The park's row is stored owner, and epic is parked as handed_over with a park question whose text handOverText
 // gives, so the owner answers it and no planner turn is woken. The question names the run of a node park, so its retry
 // reruns that run as a question park of a run does (insertParkQuestionRun). An epic that holds no planner park is a
-// RefusalError, and writes nothing.
+// RefusalError, and writes nothing: its refusal names the epic's parked tasks when any is parked
+// (noPlannerParkRefusal).
 func handOver(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
 	head, err := epicHead(ctx, queries, action.Epic)
 	if err != nil {
@@ -137,7 +138,7 @@ func handOver(ctx context.Context, queries *sqlcgen.Queries, action PlannerActio
 		return err
 	}
 	if !found {
-		return RefusalError(fmt.Sprintf("epic %s holds no planner park to hand over", action.Epic))
+		return noPlannerParkRefusal(ctx, queries, action.Epic)
 	}
 	if err = queries.SetEpicParkState(ctx, sqlcgen.SetEpicParkStateParams{
 		State: parkStateOwner, Epic: action.Epic, Seq: held.Seq,
@@ -159,6 +160,47 @@ func handOver(ctx context.Context, queries *sqlcgen.Queries, action PlannerActio
 		}
 	}
 	return insertQuestionTell(ctx, queries, action.Epic, text, question, at)
+}
+
+// parkedTasksOf returns the parked tasks of epic as a refusal names them: each as T<seq> with its park class, in task
+// order and joined with commas, or "" when no task of epic is parked. A task is parked when it holds a park class.
+func parkedTasksOf(ctx context.Context, queries *sqlcgen.Queries, epic string) (string, error) {
+	tasks, err := queries.ListEpicTasks(ctx, epic)
+	if err != nil {
+		return "", fmt.Errorf("list tasks of epic %s: %w", epic, err)
+	}
+	var parked []string
+	for _, task := range tasks {
+		if task.ParkClass != "" {
+			parked = append(parked, fmt.Sprintf("%s (%s)", taskSubject(task.Seq), task.ParkClass))
+		}
+	}
+	return strings.Join(parked, ", "), nil
+}
+
+// parkedClause returns the clause that ends a refusal of a task's action: the parked tasks parkedTasksOf names, or that
+// none is parked when parked is "".
+func parkedClause(parked string) string {
+	if parked == "" {
+		return "none is parked"
+	}
+	return "its parked tasks are " + parked
+}
+
+// noPlannerParkRefusal returns the RefusalError of a hand_over on epic, which holds no planner park. When tasks of epic
+// are parked, it names them, and says retry_task or fail_task settles each one.
+func noPlannerParkRefusal(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
+	text := fmt.Sprintf("epic %s holds no planner park to hand over", epic)
+	parked, err := parkedTasksOf(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	if parked != "" {
+		const settle = "; its parked tasks are %s, and retry_task or fail_task settles each one, and a catastrophe " +
+			"question whose choices the planner carries out brings in the owner"
+		text += fmt.Sprintf(settle, parked)
+	}
+	return RefusalError(text)
 }
 
 // handOverText returns the text of the question a hand_over sends to the owner: park, then each earlier park of the chain
