@@ -35,7 +35,8 @@ func (s *Store) EndReview(
 
 // endReview ends the running run at path of epic at attempt as passed with output and, when it ends, stores verdicts and
 // ledger as the verdicts and ledger of the review of epic, in the caller's write. It reports whether the run ended: a run
-// at another attempt and a run that is not running change nothing. It sets no phase.
+// at another attempt and a run that is not running change nothing, and report false. The error is the error of storing
+// the review, which only a run that ended stores. It sets no phase.
 func endReview(
 	ctx context.Context, queries *sqlcgen.Queries, epic, path string, attempt int64, output string,
 	verdicts []ReviewVerdict, ledger []LedgerFinding, at time.Time,
@@ -50,10 +51,7 @@ func endReview(
 	if ended == 0 {
 		return false, nil
 	}
-	if err = storeEndedReview(ctx, queries, epic, verdicts, ledger); err != nil {
-		return false, err
-	}
-	return true, nil
+	return true, storeEndedReview(ctx, queries, epic, verdicts, ledger)
 }
 
 // storeEndedReview stores verdicts and ledger as the verdicts and ledger of the review of epic, in the caller's write.
