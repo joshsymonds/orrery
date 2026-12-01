@@ -145,12 +145,14 @@ type StepEnd struct {
 
 // The faults a step that ended failed names when the engine knows what kept it from its work, which is no failure of
 // the work: StepFaultStart for a step whose session did not start once its row was stored, StepFaultContinue for one
-// whose next prompt could not be sent, and StepFaultGrant for one whose gate's pool grant ended before or while the
-// gate ran. A failed end with any other cause names none.
+// whose next prompt could not be sent, StepFaultGrant for one whose gate's pool grant ended before or while the gate
+// ran, and StepFaultTree for a writing step whose failed round could not be compared with the rounds before it, because
+// the tree its checkout's HEAD holds could not be read. A failed end with any other cause names none.
 const (
 	StepFaultStart    = "start"
 	StepFaultContinue = "continue"
 	StepFaultGrant    = "grant"
+	StepFaultTree     = "tree"
 )
 
 // StepLoop sets a step's loop state: its round, the rounds its loop sent back for failed checks since the last round
