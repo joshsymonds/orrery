@@ -420,6 +420,23 @@ ORDER BY steps.ended, steps.id;
 -- name: ListRunningCallerSteps :many
 SELECT * FROM steps WHERE end_value = '' AND caller = ? ORDER BY started, id;
 
+-- name: InsertStepCallerWakeOnce :exec
+INSERT OR IGNORE INTO step_caller_wakes (step, wake_id, cause, created) VALUES (?, ?, ?, ?);
+
+-- name: ListCallerWakes :many
+SELECT step_caller_wakes.wake_id, step_caller_wakes.cause, sqlc.embed(steps),
+       sessions.id AS caller_id, sessions.kind AS caller_kind, sessions.server AS caller_server,
+       sessions.pane AS caller_pane, sessions.state AS caller_state
+FROM step_caller_wakes
+JOIN steps ON steps.id = step_caller_wakes.step
+JOIN sessions ON sessions.id = steps.caller
+WHERE steps.caller <> ''
+  AND NOT EXISTS (
+      SELECT 1 FROM caller_events
+      WHERE caller_events.event = step_caller_wakes.wake_id AND caller_events.session = steps.caller
+  )
+ORDER BY step_caller_wakes.created, step_caller_wakes.wake_id;
+
 -- name: ListStepFacts :many
 SELECT id, loop_round, started, ended, lines_counted, lines_files, lines_added, lines_removed
 FROM steps WHERE id IN (sqlc.slice(ids)) ORDER BY id;

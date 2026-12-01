@@ -1563,6 +1563,13 @@ type Step struct {
 	Fault           string
 }
 
+type StepCallerWake struct {
+	Step    string
+	WakeID  string
+	Cause   string
+	Created int64
+}
+
 type StepListing struct {
 	ID              string
 	Agent           string
