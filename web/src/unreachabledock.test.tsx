@@ -183,7 +183,7 @@ test("HostsWebUnreachable dock: the strip of a row on a host that does not answe
     const label = titleRowOf(container).parentElement?.querySelector<HTMLElement>(".pane-strip .host-label");
     assert.ok(label, "the strip draws the host's label");
     assert.equal(label.querySelector(".name")?.textContent, den);
-    assert.equal(label.nextElementSibling?.textContent, "unreachable");
+    assert.equal(label.nextElementSibling?.textContent, "offline · never heard");
   });
 });
 

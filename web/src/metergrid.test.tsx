@@ -127,7 +127,8 @@ test("MeterGrid: a cell's declared minimum is twice the bar's width, 96px, and a
     host: "den",
     hosts: [create(HostEntrySchema, { name: "den", loadPercent: 12, memoryPercent: 65, reachable: true })],
   });
-  await withMeters(<HostsView status={status} />, (container) => {
+  // now is the page's clock in unix seconds: the host is never heard, so it is live at any clock.
+  await withMeters(<HostsView status={status} now={1_790_000_000} />, (container) => {
     assert.equal(container.querySelectorAll(".host-row > .stats").length, 1, "one grid holds the row's meters");
     assert.equal(container.querySelectorAll(".stats > .meter").length, 2, "each meter is a cell of that one grid");
   });

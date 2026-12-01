@@ -36,12 +36,13 @@ interface Reading {
   reader: number;
 }
 
-// ColumnHead is what App gives a column's head for its row and conversation: the strip, the note, the More menu, the middle
-// column's work links, the thing the sheet holds under the head, and the press on the project's name. The column adds the
-// fold, which it reads from its own reader.
+// ColumnHead is what App gives a column's head for its row and conversation: the strip, the host's entry the strip's label
+// reads, the note, the More menu, the middle column's work links, the thing the sheet holds under the head, and the press
+// on the project's name. The column adds the fold, which it reads from its own reader, and the page's clock.
 export type ColumnHead = Pick<
   HeadProps,
   | "host"
+  | "entry"
   | "showStrip"
   | "note"
   | "menu"
@@ -275,6 +276,7 @@ export function ReaderColumn({
           conversation={conversation}
           title={row.label}
           fold={fold}
+          now={now}
           narrow={narrow}
           onBack={onBack}
           onFind={() => openFind({ key: row.key, query: "", current: 0 })}

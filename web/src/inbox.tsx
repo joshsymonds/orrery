@@ -4,7 +4,7 @@ import { Fragment } from "preact";
 import { Dir } from "./dir";
 import { FilterChip } from "./filterchip";
 import { Icon } from "./glyphs";
-import { type HostReach, hostDown } from "./hostreach";
+import { type HostReach, type HostSight } from "./hostreach";
 import { noticesTip } from "./inboxrail";
 import { Mark } from "./mark";
 import type { Convo, Project, View } from "./tree";
@@ -52,9 +52,13 @@ export interface InboxProps {
   notes?: ComponentChildren;
   // band is the usage band, drawn right under the head, as round 8 draws it. The inbox draws it only when given.
   band?: ComponentChildren;
-  // reach is each listed host's reach: a card whose host does not answer draws the word unreachable beside its host.
-  // Absent reads every host as reachable.
+  // reach is each listed host's reach. Absent reads every host as reachable.
   reach?: HostReach;
+  // sight is each listed host's entry, and now the page's clock in unix seconds: a card's head says when its host was last
+  // heard, offline once the page judges it so, and how much of its inbox the host waits on. Absent, the card heads say
+  // nothing of their hosts' hearing.
+  sight?: HostSight;
+  now?: number;
 }
 
 // Inbox draws the web's inbox column as round 6 draws it: the head with the mark, the name, search, the Hosts control when
@@ -93,7 +97,8 @@ export function Inbox({
   moving,
   notes,
   band,
-  reach = new Map(),
+  sight = new Map(),
+  now,
 }: InboxProps): JSX.Element {
   // The chips count the drawn tree, so they draw only while it is drawn: not while loading or after a failed read, as on
   // Android's home.
@@ -208,7 +213,8 @@ export function Inbox({
           onNew={onNew}
           onOpenProject={onOpenProject}
           moving={moving}
-          reach={reach}
+          sight={sight}
+          now={now}
         />
       </div>
       <footer class="inbox-foot">
@@ -275,13 +281,14 @@ interface BodyProps {
   onNew: () => void;
   onOpenProject?: (key: string) => void;
   moving?: ReadonlySet<string>;
-  reach: HostReach;
+  sight: HostSight;
+  now?: number;
 }
 
 // Body draws the inbox's rows: loading, the error with Try now, the nothing-running state with New, the nothing-matches
 // state with the words searched, or each project as a card. With no projects, no search and no narrowing it is the
-// nothing-running state. Narrowed with no projects and no search words, it draws nothing. A card whose host reach marks
-// down draws the word unreachable beside its host.
+// nothing-running state. Narrowed with no projects and no search words, it draws nothing. A card's head takes its host's
+// entry from sight, and the page's clock, to say when the host was last heard and whether it is offline.
 function Body({
   view,
   state,
@@ -298,7 +305,8 @@ function Body({
   onNew,
   onOpenProject,
   moving,
-  reach,
+  sight,
+  now,
 }: BodyProps): JSX.Element | null {
   if (state === "loading") {
     return (
@@ -361,7 +369,8 @@ function Body({
           onEnded={() => onEnded(project.key)}
           onOpen={onOpenProject}
           moving={moving?.has(project.key) ?? false}
-          down={hostDown(reach, project.host)}
+          entry={sight.get(project.host)}
+          now={now}
           ended={project.ended.map((convo) => <Fragment key={convo.key}>{renderConvo(convo, project)}</Fragment>)}
         >
           {project.convos.map((convo) => (

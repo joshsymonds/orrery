@@ -270,13 +270,13 @@ test("HostsWebUnreachable: the unreachable glyph and the word unreachable are in
   assert.equal(styleDeclaration(".unreach", "color"), "var(--o-ink-3)", "the word is grey ink");
 });
 
-test("HostsWebUnreachable: a card whose host does not answer says unreachable beside its host in its head", async () => {
+test("HostsWebUnreachable: a card whose host does not answer says it is offline beside its host in its head", async () => {
   await withApp(rowsFrom([pane("%5", den, false)], []), (container) => {
     const head = one(container, 'section.dir[aria-label="app"] .dir-head');
     const label = one(head, ".host-label.heading");
     assert.equal(label.querySelector(".name")?.textContent, den, "the head names the host");
-    assert.equal(label.nextElementSibling?.textContent, "unreachable", "the word unreachable sits beside the host");
-    assert.equal(label.nextElementSibling?.classList.contains("unreach"), true);
+    assert.equal(label.nextElementSibling?.textContent, "offline · never heard", "the offline words sit beside the host");
+    assert.equal(label.nextElementSibling?.classList.contains("offline"), true);
   });
 });
 

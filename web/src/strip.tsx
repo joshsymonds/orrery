@@ -1,7 +1,8 @@
 import type { JSX } from "preact";
 
-import type { ConversationContext, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationContext, HostEntry, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import { HostLabel } from "./hostlabel";
+import { hostOffline } from "./hostreach";
 import { Meter, type MeterStat } from "./meter";
 import { context } from "./tokens/rules";
 
@@ -31,18 +32,21 @@ export interface ContextFigure {
 // context. With no host it draws no host part, and a context with no tokens or no window draws no context part. A strip
 // with neither draws nothing. As a band, it is a conversation head's machine band (round 8, D7), its own row under the
 // title row: it begins by saying what it is, the word machine, then names the host and draws each of the host's meters,
-// in its series colour in turn, as information on the row's own ground. down draws the band of a host that does not
-// answer: its host marked down, and no meters.
+// in its series colour in turn, as information on the row's own ground. entry and now, when given, are the host's entry as
+// the status lists it and the page's clock: the label says when the host was last heard, offline once the page judges it
+// so, and a band of a host judged offline draws no meters.
 export function PaneStrip({
   host,
   context,
   band = false,
-  down = false,
+  entry,
+  now,
 }: {
   host: StripHost | null;
   context?: ConversationContext;
   band?: boolean;
-  down?: boolean;
+  entry?: HostEntry;
+  now?: number;
 }): JSX.Element | null {
   const figure = context === undefined ? null : contextFigure(context);
   if (host === null && figure === null) {
@@ -51,7 +55,7 @@ export function PaneStrip({
   const label =
     host === null ? null : (
       <span class="pane-strip-host">
-        <HostLabel name={host.host} down={down} />
+        <HostLabel name={host.host} entry={entry} now={now} />
       </span>
     );
   if (!band) {
@@ -62,7 +66,8 @@ export function PaneStrip({
       </div>
     );
   }
-  const stats = down ? [] : (host?.stats ?? []);
+  const offline = entry !== undefined && now !== undefined && hostOffline(entry, now);
+  const stats = offline ? [] : (host?.stats ?? []);
   return (
     <div class="pane-strip machine-band" aria-label="the machine this conversation runs on">
       <span class="machine-lead">
