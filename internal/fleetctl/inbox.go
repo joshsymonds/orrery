@@ -39,15 +39,21 @@ func (t *take) ended(ctx context.Context) bool {
 
 // Take streams the work queued for host to send, one Work to each message, until ctx ends, a later Take of host replaces
 // it, or send fails. It first sends every unsettled item of the host, taken or not, in id order, marking each untaken one
-// taken as it is sent. Then it sends each item queued for the host while it is open, as it is queued: QueueUpdate wakes
-// it. Items the stream does not settle stay unsettled, so the next Take of the host sends them again, except a call or
-// a watch that no caller waits on through this Take, which is withdrawn rather than sent.
+// taken as it is sent. Then it sends each item queued for the host while it is open, as it is queued: QueueUpdate and
+// CallHost wake it. Each host-work item that CallHost or Link queued for the host is sent after the stored items that
+// are due, once, and is never stored. Items the stream does not settle stay unsettled, so the next Take of the host
+// sends them again, except a call or a watch that no caller waits on through this Take, which is withdrawn rather than
+// sent.
 func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error {
 	open := k.openTake(host)
 	defer k.closeTake(host, open)
 	var last int64
 	for {
-		if err := k.sendQueued(ctx, host, open, &last, send); err != nil {
+		err := k.sendQueued(ctx, host, open, &last, send)
+		if err == nil {
+			err = k.sendHostWork(ctx, host, open, send)
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				// The stream went with ctx, so its reads and sends fail for that reason and not for a fault.
 				return nil

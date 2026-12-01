@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"connectrpc.com/connect"
 
@@ -70,8 +71,32 @@ const routerUnavailableMessage = "notice router unavailable"
 // deskUnavailableMessage is the message WatchDesk is refused with when there is no desk hub.
 const deskUnavailableMessage = "desk unavailable"
 
-// keeperUnavailableMessage is the message Take, Report and the Hosts RPCs are refused with when there is no keeper.
+// keeperUnavailableMessage is the message Take, Report, the Hosts RPCs and the link route are refused with when there is no
+// keeper.
 const keeperUnavailableMessage = "fleet keeper unavailable"
+
+// linkKeeper is the part of a keeper that serves the links a host dials for its host-work Works, as fleetctl.Keeper does. A
+// Keeper that serves no links is not one, and the link route refuses to serve through it.
+type linkKeeper interface {
+	LinkHandler() http.Handler
+}
+
+// linkHandler returns the handler of protocol.LinkPath, which serves through the keeper of fleet. It answers 503 Service
+// Unavailable when fleet has no keeper, or a keeper that serves no links.
+func linkHandler(fleet *Fleet) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var links linkKeeper
+		var ok bool
+		if fleet != nil {
+			links, ok = fleet.Keeper.(linkKeeper)
+		}
+		if !ok {
+			http.Error(w, keeperUnavailableMessage, http.StatusServiceUnavailable)
+			return
+		}
+		links.LinkHandler().ServeHTTP(w, req)
+	})
+}
 
 // fleetService implements the Fleet RPCs over fleet. A nil fleet refuses ReportSeen and WatchDesk as unavailable, and a
 // nil fleet or fleet.Keeper refuses Take and Report as unavailable.

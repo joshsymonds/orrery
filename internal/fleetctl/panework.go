@@ -403,6 +403,9 @@ func kindOf(work *fleetv1.Work) (string, error) {
 		return "check_folder", nil
 	case nil:
 	}
+	if kind, ok := hostWorkKind(work); ok {
+		return kind, nil
+	}
 	return "", errors.New("work carries no kind")
 }
 

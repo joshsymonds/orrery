@@ -197,6 +197,7 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 		&accountService{accounts: cfg.Accounts}, opts...)
 	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...)
 	mux := http.NewServeMux()
+	mux.Handle(protocol.LinkPath, linkHandler(cfg.Fleet))
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
 	mux.Handle(epicsPath, epicsHandler)
