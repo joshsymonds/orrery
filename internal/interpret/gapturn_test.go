@@ -10,9 +10,11 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// testParsimony is the name of the reviewer these tests give a gap verdict.
+const testParsimony = "test_parsimony"
 
 // gapTurnFailure is the reason each costly end of the test reviewer's tries gives, so its gap verdict reads
 // "reviewer 1 ended as an earlier try did, with no change: failed: lint gate crashed (step <id>, then step <id>)".
@@ -105,7 +107,7 @@ func gapTurnRerunPlan() store.EpicPlan {
 	return store.EpicPlan{
 		Decisions: []string{}, Outline: "the gap's cause is fixed", Outcome: "complete",
 		Actions: []store.EpicActionInput{{
-			Kind: store.ActionRerunReview, Reviewer: reviewers.TestParsimony, Reason: "the gap's cause is fixed",
+			Kind: store.ActionRerunReview, Reviewer: testParsimony, Reason: "the gap's cause is fixed",
 		}},
 	}
 }
@@ -154,7 +156,7 @@ func TestGapTriggerHoldsReasonAndLedgerGapTurn(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
-	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: testParsimony})
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
 
 	pending := gapTurnPending(t, s)
@@ -168,7 +170,7 @@ func TestGapTriggerHoldsReasonAndLedgerGapTurn(t *testing.T) {
 	if len(review.Verdicts) != 1 || review.Verdicts[0].Verdict != "gap" {
 		t.Fatalf("verdicts = %+v, want the one gap verdict of test_parsimony", review.Verdicts)
 	}
-	prefix := "gap reviewer:" + reviewers.TestParsimony + ": reviewer " + reviewers.TestParsimony + ": " +
+	prefix := "gap reviewer:" + testParsimony + ": reviewer " + testParsimony + ": " +
 		review.Verdicts[0].Reason
 	if !strings.HasPrefix(pending[0].Cause, prefix) {
 		t.Errorf("gap trigger cause = %q, want it to start %q", pending[0].Cause, prefix)
@@ -188,9 +190,9 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
 	steps := &reviewLoopSteps{store: s}
-	runner := gapTurnRunner(t, s, steps, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, steps, kinds.Reviewer{Name: testParsimony})
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 
 	turn, _ := gapTurnClaim(t, s, gapTurnRerunPlan())
 	gapTurnCarryOut(t, s)
@@ -208,7 +210,7 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	}
 	stepID := workID(t, s, path, "reviewer 1")
 	if !slices.ContainsFunc(steps.calls, func(call enginehost.StepStart) bool {
-		return call.ID == stepID && call.Task == path && call.Agent == "reviewer-"+reviewers.TestParsimony
+		return call.ID == stepID && call.Task == path && call.Agent == "reviewer-"+testParsimony
 	}) {
 		t.Fatalf("steps started = %+v, want the reviewer step of test_parsimony under %s", steps.calls, path)
 	}
@@ -222,7 +224,7 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EpicReview: %v", err)
 	}
-	holds := []store.ReviewVerdict{{Position: 1, Reviewer: reviewers.TestParsimony, Step: stepID, Verdict: "holds"}}
+	holds := []store.ReviewVerdict{{Position: 1, Reviewer: testParsimony, Step: stepID, Verdict: "holds"}}
 	if !reflect.DeepEqual(review.Verdicts, holds) {
 		t.Errorf("verdicts = %+v, want %+v", review.Verdicts, holds)
 	}
@@ -240,9 +242,9 @@ func TestConcludeWaitsOnPendingActionGapTurn(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
-	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: testParsimony})
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 	gapTurnClaim(t, s, gapTurnRerunPlan())
 
 	runner.Pass(ctx)

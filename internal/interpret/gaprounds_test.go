@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -34,7 +33,7 @@ func gapBoundNoTurn(*testing.T, *store.Store) []string {
 func gapBoundCountGapCauses(causes []string) int {
 	count := 0
 	for _, cause := range causes {
-		if strings.HasPrefix(cause, "gap reviewer:"+reviewers.TestParsimony+": ") {
+		if strings.HasPrefix(cause, "gap reviewer:"+testParsimony+": ") {
 			count++
 		}
 	}
@@ -49,7 +48,7 @@ func gapBoundWantTurns(t *testing.T, s *store.Store, n int) []store.GapTurn {
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
-	gap := "reviewer:" + reviewers.TestParsimony
+	gap := "reviewer:" + testParsimony
 	if len(turns) != n {
 		t.Fatalf("gap turns = %+v, want turns 1 to %d of %s and no other", turns, n, gap)
 	}
@@ -91,10 +90,10 @@ func TestReviewerGapStaysLiveUntilDeclaredGapRounds(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
-	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: testParsimony})
 	claimed := reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
 	for round, end := range []string{"overtime", "silent"} {
-		gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+		gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 		if plan := runAt(t, s, fmt.Sprintf("conclude/G%d/fix", round+1)); plan.State != store.NodeRunning {
 			t.Fatalf("gap round %d plan = %+v, want it running", round+1, plan)
 		}
@@ -111,7 +110,7 @@ func TestReviewerGapStaysLiveUntilDeclaredGapRounds(t *testing.T) {
 	_, causes := gapTurnClaim(t, s, store.EpicPlan{
 		Decisions: []string{}, Outline: "declare the gap", Outcome: "complete",
 		Unresolvable: []store.GapDeclaration{{
-			Gap: "reviewer:" + reviewers.TestParsimony, Reason: declared, Recommended: store.ChoiceCorrect,
+			Gap: "reviewer:" + testParsimony, Reason: declared, Recommended: store.ChoiceCorrect,
 		}},
 	})
 	claimed = append(claimed, causes...)
@@ -163,9 +162,9 @@ func TestGapRoundThatChangesNothingSaysSoGapRounds(t *testing.T) {
 	t.Parallel()
 	s, _ := openNodeStore(t)
 	createReviewLoopEpic(t, s)
-	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: testParsimony})
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
-	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 	base := epicOf(t, s).StoredBase
 
 	gapBoundRerunRound(t, s, runner, "failed", "another wording of the crash")
@@ -179,8 +178,8 @@ func TestGapRoundThatChangesNothingSaysSoGapRounds(t *testing.T) {
 	lines := strings.Split(pending[0].Cause, "\n")
 	want := gapBoundStill + "1 gave this gap a turn at this same stored base " + base +
 		" with this same signature (end failed), so the gap is as it was then; since then: G1 reran " +
-		reviewers.TestParsimony + "."
-	if len(lines) < 3 || !strings.HasPrefix(lines[0], "gap reviewer:"+reviewers.TestParsimony+": ") ||
+		testParsimony + "."
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], "gap reviewer:"+testParsimony+": ") ||
 		!strings.HasPrefix(lines[1], want) || !strings.Contains(lines[1], "ask a question") || lines[2] != "verdicts:" {
 		t.Fatalf("second round's cause = %q, want its gap line, the line %q..., then its verdicts", pending[0].Cause,
 			want)

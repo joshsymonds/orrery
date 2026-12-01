@@ -37,15 +37,18 @@ func orreryMerged(t *testing.T) []Reviewer {
 	return merged
 }
 
+// orreryTestParsimonyName is the name of orrery's own reviewer that judges the tests a change adds.
+const orreryTestParsimonyName = "test_parsimony"
+
 // orreryTestParsimony returns the merged test_parsimony reviewer.
 func orreryTestParsimony(t *testing.T) Reviewer {
 	t.Helper()
 	for _, rev := range orreryMerged(t) {
-		if rev.Name == TestParsimony {
+		if rev.Name == orreryTestParsimonyName {
 			return rev
 		}
 	}
-	t.Fatalf("the merged reviewers name no %s reviewer", TestParsimony)
+	t.Fatalf("the merged reviewers name no %s reviewer", orreryTestParsimonyName)
 	return Reviewer{}
 }
 
@@ -84,26 +87,26 @@ func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyPromptIsItsRoleFile
 	}
 }
 
-func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyRepeatsTheDefaultMustNots(t *testing.T) {
+// TestReviewersHaveNoRepository_OrreryProjectTestParsimonyMustNotsHoldTheFormerDefaults: orrery's test_parsimony keeps
+// the seven must_nots that were its default before the defaults named no repository, then its eighth, which reads the
+// gate output in place of the marked-over mark.
+func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyMustNotsHoldTheFormerDefaults(t *testing.T) {
 	t.Parallel()
-	var defaults []string
-	for _, entry := range Defaults() {
-		if entry.Name == TestParsimony {
-			defaults = entry.MustNot
-		}
-	}
-	if len(defaults) != 8 {
-		t.Fatalf("the default test_parsimony has %d must_nots, want 8", len(defaults))
+	former := []string{
+		"The change adds a test that uses a real wait or a real clock.",
+		"The change adds a test that starts its own real resource where a shared one exists.",
+		"The change adds a test in a package that unrelated changes will select.",
+		"The change adds a redundant or tautological test.",
+		"The change adds an unjustified golden suite.",
+		"The change adds a test that asserts wall-clock timing.",
+		"The change adds a test that checks model output deterministically.",
 	}
 	rev := orreryTestParsimony(t)
 	if len(rev.MustNot) != 8 {
 		t.Fatalf("test_parsimony has %d must_nots, want 8", len(rev.MustNot))
 	}
-	if !slices.Equal(rev.MustNot[:7], defaults[:7]) {
-		t.Errorf("test_parsimony must_nots 1 to 7 = %q, want the defaults %q", rev.MustNot[:7], defaults[:7])
-	}
-	if rev.MustNot[7] == defaults[7] {
-		t.Errorf("test_parsimony must_not 8 is the default's, want it reworded to read the Gate output section")
+	if !slices.Equal(rev.MustNot[:7], former) {
+		t.Errorf("test_parsimony must_nots 1 to 7 = %q, want %q", rev.MustNot[:7], former)
 	}
 	if strings.Contains(rev.MustNot[7], "marked over") {
 		t.Errorf("test_parsimony must_not 8 %q still carries a marked-over mark", rev.MustNot[7])
