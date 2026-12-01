@@ -27,7 +27,8 @@ const (
 	QuestionOvertaken = "overtaken"
 )
 
-// ChoiceOther is the choice orrery offers on every question. A question never declares it.
+// ChoiceOther is the choice of an answer in the owner's own words. A question offers it when it offers other
+// (offersOther), and no question declares it.
 const ChoiceOther = "other"
 
 // ChoiceRetry is the choice a park question declares: ending the park and starting a turn on the waiting triggers. On a
@@ -59,11 +60,15 @@ const (
 
 // EpicChoice is one declared choice of a question: its id, what choosing it does, and the ids of the confirmed ledger
 // findings that choosing it settles with no code change. The closure round closes each finding the answered choice of
-// a question closes, citing the answer, and starts no verifier for it.
+// a question closes, citing the answer, and starts no verifier for it. Waits is the wait spec choosing it holds the epic
+// to, a JSON object written as a string and empty for none (ReadWaitSpec reads it). Releases is set on a choice that
+// releases the epic, and its answer carries the release out (answerReleases).
 type EpicChoice struct {
-	ID     string   `json:"id"`
-	Does   string   `json:"does"`
-	Closes []string `json:"closes,omitempty"`
+	ID       string   `json:"id"`
+	Does     string   `json:"does"`
+	Closes   []string `json:"closes,omitempty"`
+	Waits    string   `json:"waits,omitempty"`
+	Releases bool     `json:"releases,omitempty"`
 }
 
 // EpicQuestionInput is one question of a planner return: its label, its text, its declared choices, the choice it
@@ -76,6 +81,63 @@ type EpicQuestionInput struct {
 	Why         string
 	Confidence  string
 	Replaces    string
+	// OffersOther is whether the question offers other. The store sets it on each insert (offersOther); a caller leaves it
+	// unset.
+	OffersOther bool
+}
+
+// questionKind is the kind of question an epic opens, which decides whether the question offers other (offersOther).
+type questionKind int
+
+const (
+	// kindPlanner is a question a planner turn asks, or the question of an orchestrator's ask. It offers other.
+	kindPlanner questionKind = iota
+	// kindGaps is the question of an epic that ends with gaps. It offers other, which correctGaps carries out as correct
+	// is: the owner's words go to the planner as the correction.
+	kindGaps
+	// kindHeld is the question of a held epic. It does not offer other.
+	kindHeld
+	// kindPark is a park question, and the wait-deadline question (ReachWaitDeadline). It offers other only when the epic
+	// has a running plan run or holds a planner park (parkOffersOther).
+	kindPark
+)
+
+// offersOther reports whether a question of kind that epic opens offers other. A question kind a rule does not name is
+// an error, so no question is opened with an offer no rule gave it. A park question reads the park epic holds, so its
+// caller asks before it sets the park.
+func offersOther(ctx context.Context, queries *sqlcgen.Queries, epic string, kind questionKind) (bool, error) {
+	switch kind {
+	case kindPlanner, kindGaps:
+		return true, nil
+	case kindHeld:
+		return false, nil
+	case kindPark:
+		return parkOffersOther(ctx, queries, epic)
+	}
+	return false, fmt.Errorf("epic %s: question kind %d has no rule for other", epic, kind)
+}
+
+// parkOffersOther reports whether a park question of epic offers other: the epic has a running plan run, or it holds a
+// planner park, one the planner answers. The owner's words then have a planner to reach, so a stall park opened for
+// having no plan run offers none.
+func parkOffersOther(ctx context.Context, queries *sqlcgen.Queries, epic string) (bool, error) {
+	runs, err := queries.ListEpicNodeRuns(ctx, epic)
+	if err != nil {
+		return false, fmt.Errorf("list node runs of epic %s: %w", epic, err)
+	}
+	if slices.ContainsFunc(runs, runningPlanRun) {
+		return true, nil
+	}
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
+		return false, err
+	}
+	return plannerParked(head.Parked, head.ParkClass), nil
+}
+
+// runningPlanRun reports whether run is a plan run that is running, the run the stall check looks for (hasRunningPlan).
+func runningPlanRun(run sqlcgen.EpicNodeRun) bool {
+	return run.Kind == "plan" && run.State == NodeRunning
 }
 
 // minChoices is the fewest choices a question declares.
@@ -88,7 +150,8 @@ var kebabLabel = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // are stated here, and none when question passes. A question passes when its label is kebab-case and not park, its text
 // is not empty, it declares at least two choices, each with an id that is not empty, other or named twice, a does that
 // is not empty, and closes that names no id empty or twice and each id in its does, it recommends one of its choices
-// with a why that is not empty, its confidence is low, medium or high, and its replaces is "" or Q<n> with n >= 1.
+// with a why that is not empty, its confidence is low, medium or high, and its replaces is "" or Q<n> with n >= 1. A
+// choice that declares waits reads as a wait spec (ReadWaitSpec), and declares no releases beside them.
 func QuestionRefusals(question EpicQuestionInput) []string {
 	var refusals []string
 	switch {
@@ -125,7 +188,8 @@ func QuestionRefusals(question EpicQuestionInput) []string {
 }
 
 // choiceRefusals returns the refusals of the declared choices, each named by its position: an id that is empty, other
-// or named twice, an empty does, then the refusals of its closes (closesRefusals).
+// or named twice, an empty does, then the refusals of its closes (closesRefusals) and of its waits and releases
+// (waitsRefusals).
 func choiceRefusals(choices []EpicChoice) []string {
 	var refusals []string
 	ids := make(map[string]bool, len(choices))
@@ -143,6 +207,26 @@ func choiceRefusals(choices []EpicChoice) []string {
 			refusals = append(refusals, fmt.Sprintf("choices[%d].does: empty", i))
 		}
 		refusals = append(refusals, closesRefusals(i, choice)...)
+		refusals = append(refusals, waitsRefusals(i, choice)...)
+	}
+	return refusals
+}
+
+// waitsRefusals returns the refusals of the waits and releases of choice, the choice at position i: one line when its
+// waits do not read with ReadWaitSpec, which refuses a condition that lacks a field too, and one line when it declares
+// both waits and releases. A choice that declares no waits reads none.
+func waitsRefusals(i int, choice EpicChoice) []string {
+	if choice.Waits == "" {
+		return nil
+	}
+	var refusals []string
+	if _, lines := ReadWaitSpec(choice.Waits); len(lines) != 0 {
+		refusals = append(refusals, fmt.Sprintf("choices[%d].waits: does not read: %s", i, lines[0]))
+	}
+	if choice.Releases {
+		refusals = append(refusals, fmt.Sprintf(
+			"choices[%d]: declares both waits and releases; a choice holds the epic to a wait or releases it, "+
+				"not both", i))
 	}
 	return refusals
 }
@@ -258,6 +342,7 @@ func insertParkQuestion(
 	if err = queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 		Epic: epic, Seq: seq, Turn: 0, Text: question.Text, Label: question.Label, Choices: string(choices),
 		Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence, Replaces: replaces,
+		OffersOther: boolInt(question.OffersOther),
 	}); err != nil {
 		return 0, fmt.Errorf("insert park question %d of epic %s: %w", seq, epic, err)
 	}

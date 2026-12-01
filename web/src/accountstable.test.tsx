@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
 import { Code, createRouterTransport } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -16,7 +15,6 @@ import {
   accountsServe,
   registry as seedRegistry,
 } from "./fixtures/accounts";
-import { RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
@@ -124,39 +122,24 @@ function methodsSince(fake: AccountsServe, start: number): string[] {
   return fake.calls.slice(start).map((call) => call.method);
 }
 
-// seed is the fixture's accounts and registry: personal uses max-1, and the other accounts are used by no context.
+// seed is the fixture's accounts and registry.
 const seed: AccountsSeed = { accounts: seedAccounts, registry: seedRegistry };
 
-test("AccountsWebTable: the table draws each account's name, plan, #hash, the contexts that use it and its added day, with Rename and Remove on each row", async (t) => {
+test("AccountsWebTable: the table draws each account's name, plan, #hash and its added day, with Rename and Remove on each row", async (t) => {
   await withPage(t, seed, async ({ container }) => {
     const accountsTable = container.querySelector<HTMLElement>('section[aria-label="Accounts"] table');
     assert.ok(accountsTable !== null, "the page draws no accounts table");
     assert.deepEqual(
       [...accountsTable.querySelectorAll("thead th")].map((head) => head.textContent),
-      ["name", "plan", "token", "used by", "added", ""],
+      ["name", "plan", "token", "added", ""],
     );
-    assert.deepEqual(cellsOf(rowOf(container, "max-1")), ["max-1", "Claude Max", "#3f9a1c", "personal", "Nov 12"]);
-    assert.deepEqual(cellsOf(rowOf(container, "max-2")), ["max-2", "Claude Max", "#b0217e", "none", "Nov 13"]);
-    assert.deepEqual(cellsOf(rowOf(container, "max-3")), ["max-3", "Claude Max", "#5d0c44", "none", "Nov 14"]);
-    assert.deepEqual(cellsOf(rowOf(container, "pro-1")), ["pro-1", "Claude Pro", "#e81f05", "none", "Nov 15"]);
+    assert.deepEqual(cellsOf(rowOf(container, "max-1")), ["max-1", "Claude Max", "#3f9a1c", "Nov 12"]);
+    assert.deepEqual(cellsOf(rowOf(container, "max-2")), ["max-2", "Claude Max", "#b0217e", "Nov 13"]);
+    assert.deepEqual(cellsOf(rowOf(container, "max-3")), ["max-3", "Claude Max", "#5d0c44", "Nov 14"]);
+    assert.deepEqual(cellsOf(rowOf(container, "pro-1")), ["pro-1", "Claude Pro", "#e81f05", "Nov 15"]);
     for (const id of ["max-1", "max-2", "max-3", "pro-1"]) {
       assert.deepEqual(buttonsOf(rowOf(container, id)), ["Rename", "Remove"], id);
     }
-  });
-});
-
-test("AccountsWebTable: the used-by cell names every context that uses the account, joined by commas, from the registry Routes.Get answers", async (t) => {
-  const registry = create(RouteRegistrySchema, {
-    defaultContext: "personal",
-    contexts: [
-      { id: "personal", defaultSeat: "anthropic", account: "max-1" },
-      { id: "tiltyard", defaultSeat: "anthropic", account: "max-1" },
-      { id: "work", defaultSeat: "work-bedrock", account: "" },
-    ],
-  });
-  await withPage(t, { accounts: seedAccounts, registry }, async ({ container }) => {
-    assert.equal(cellsOf(rowOf(container, "max-1"))[3], "personal, tiltyard");
-    assert.equal(cellsOf(rowOf(container, "max-2"))[3], "none");
   });
 });
 
@@ -224,7 +207,7 @@ test("AccountsWebTable: a failed read draws its reason with a Retry, and Retry r
       const before = fake.calls.length;
       await press(buttonIn(failure, "Retry"));
       await settle(() => container.querySelector("table") !== null, "the table after Retry");
-      assert.deepEqual(cellsOf(rowOf(container, "max-1")), ["max-1", "Claude Max", "#3f9a1c", "personal", "Nov 12"]);
+      assert.deepEqual(cellsOf(rowOf(container, "max-1")), ["max-1", "Claude Max", "#3f9a1c", "Nov 12"]);
       assert.deepEqual(methodsSince(fake, before).sort(), ["Accounts.List", "Routes.Get"]);
     },
     (fake) => {

@@ -1,7 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.LlmAccount
-import io.github.joshsymonds.orrery.api.LlmContext
 import io.github.joshsymonds.orrery.api.LlmRoutes
 import io.github.joshsymonds.orrery.api.LlmSeat
 import io.github.joshsymonds.orrery.api.SeatSpendRow
@@ -24,7 +23,7 @@ class UsageModelTest {
             reading("max-1", "7d", utilization = 0.4, reset = now),
             reading("max-1", "7d_oi", utilization = 0.5, reset = null),
         )
-        val row = usageRows(listOf(account("max-1")), routes(), readings, now).single()
+        val row = usageRows(listOf(account("max-1")), "", readings, now).single()
         assertNull(row.windows[0])
         assertNull(row.windows[1])
         assertEquals(50, row.windows[2]?.percent)
@@ -38,7 +37,7 @@ class UsageModelTest {
             reading("max-1", "7d", utilization = 0.604),
             reading("max-1", "7d_oi", utilization = 0.796),
         )
-        val windows = usageRows(listOf(account("max-1")), routes(), readings, now).single().windows
+        val windows = usageRows(listOf(account("max-1")), "", readings, now).single().windows
         assertEquals(59, windows[0]?.percent)
         assertEquals(UsageLevel.OK, windows[0]?.level)
         assertEquals(60, windows[1]?.percent)
@@ -54,7 +53,7 @@ class UsageModelTest {
             reading("max-3", "7d", utilization = 0.96, reset = now + day, status = "rejected"),
             reading("max-3", "7d_oi", utilization = 0.3, reset = now + 3 * day, status = "allowed"),
         )
-        val row = usageRows(listOf(account("max-3")), routes(), readings, now).single()
+        val row = usageRows(listOf(account("max-3")), "", readings, now).single()
         assertTrue(row.limited)
         assertEquals(now + day, row.liftsAt)
         assertEquals(listOf(UsageLevel.CRIT, UsageLevel.CRIT, UsageLevel.CRIT), row.windows.map { it?.level })
@@ -67,7 +66,7 @@ class UsageModelTest {
             reading("pro-1", "overage", utilization = null, reset = null, status = "rejected"),
             reading("pro-1", "5h", utilization = 0.5, reset = now + hour, status = "allowed"),
         )
-        val row = usageRows(listOf(account("pro-1")), routes(), readings, now).single()
+        val row = usageRows(listOf(account("pro-1")), "", readings, now).single()
         assertFalse(row.limited)
         assertNull(row.liftsAt)
         assertEquals(UsageLevel.OK, row.windows[0]?.level)
@@ -79,7 +78,7 @@ class UsageModelTest {
             reading("max-2", "5h", utilization = 1.0, reset = now - 1, status = "rejected"),
             reading("max-2", "7d", utilization = 0.2, reset = now + day, status = "allowed"),
         )
-        val row = usageRows(listOf(account("max-2")), routes(), readings, now).single()
+        val row = usageRows(listOf(account("max-2")), "", readings, now).single()
         assertFalse(row.limited)
         assertNull(row.windows[0])
         assertEquals(LastColumn.Reset(now + day), row.last)
@@ -92,7 +91,7 @@ class UsageModelTest {
             reading("max-2", "7d_oi", observed = now - 2 * hour),
             reading("pro-1", "5h", observed = now - hour),
         )
-        val rows = usageRows(listOf(account("max-2"), account("pro-1")), routes(), readings, now)
+        val rows = usageRows(listOf(account("max-2"), account("pro-1")), "", readings, now)
         assertTrue(rows[0].stale)
         assertEquals(now - 2 * hour, rows[0].readAt)
         assertEquals(LastColumn.Age(2 * hour), rows[0].last)
@@ -103,7 +102,7 @@ class UsageModelTest {
     @Test
     fun anAccountWithNoCurrentReadingDrawsNoWindowAndHasNoLastColumn() {
         val readings = listOf(reading("pro-1", "7d", dropped = true))
-        val row = usageRows(listOf(account("pro-1")), routes(), readings, now).single()
+        val row = usageRows(listOf(account("pro-1")), "", readings, now).single()
         assertTrue(row.none)
         assertTrue(row.windows.all { it == null })
         assertNull(row.readAt)
@@ -112,83 +111,27 @@ class UsageModelTest {
     }
 
     @Test
-    fun inUseAndUsedByNameTheContextsOfTheAccountInRegistryOrder() {
-        val contexts = listOf(
-            context("personal", "max-1"),
-            context("lab", "pro-1"),
-            context("side", "max-1"),
-            context("own", ""),
-        )
+    fun theDefaultAccountIsTheOneInUseAndTheOthersAreNot() {
         val rows = usageRows(
             listOf(account("max-1"), account("pro-1"), account("max-9")),
-            routes(contexts),
-            emptyList(),
-            now,
+            defaultAccount = "max-1",
+            readings = emptyList(),
+            now = now,
         )
-        assertTrue(rows[0].inUse)
-        assertEquals(listOf("personal", "side"), rows[0].usedBy)
-        assertEquals(listOf("lab"), rows[1].usedBy)
-        assertFalse(rows[2].inUse)
-        assertEquals(emptyList<String>(), rows[2].usedBy)
+        assertTrue(rows[0].isDefault)
+        assertFalse(rows[1].isDefault)
+        assertFalse(rows[2].isDefault)
     }
 
     @Test
-    fun useOfferIsInUseWhenEveryContextNamingAnAccountNamesIt() {
-        val contexts = listOf(context("personal", "max-1"), context("side", "max-1"), context("own", ""))
-        val rows = usageRows(listOf(account("max-1"), account("max-2")), routes(contexts), emptyList(), now)
-        assertEquals(UseOffer.IN_USE, rows[0].useOffer)
-        assertEquals(UseOffer.USE, rows[1].useOffer)
-        assertEquals(emptyList<MovingContext>(), rows[0].movingContexts)
-        assertEquals(
-            listOf(MovingContext("personal", "max-1"), MovingContext("side", "max-1")),
-            rows[1].movingContexts,
-        )
-    }
-
-    @Test
-    fun useOfferIsUseOnEveryAccountAndMovesTheDefaultContextWhenNoContextNamesAnAccount() {
-        val contexts = listOf(context("other", ""), context("own", ""))
-        val rows = usageRows(listOf(account("max-1"), account("pro-1")), routes(contexts), emptyList(), now)
-        assertTrue(rows.all { it.useOffer == UseOffer.USE })
-        assertTrue(rows.all { it.movingContexts == listOf(MovingContext("own", "")) })
-    }
-
-    @Test
-    fun useOfferIsNullWhenNoContextNamesAnAccountAndTheRoutesHoldNoDefaultContext() {
-        val unheld = LlmRoutes(defaultContext = "gone", seats = emptyList(), contexts = listOf(context("other", "")))
-        val rows = usageRows(listOf(account("max-1")), unheld, emptyList(), now)
-        assertNull(rows.single().useOffer)
-        assertEquals(emptyList<MovingContext>(), rows.single().movingContexts)
-    }
-
-    @Test
-    fun movingContextsListTheContextsOnOtherAccountsInRegistryOrder() {
-        val contexts = listOf(
-            context("personal", "max-1"),
-            context("lab", "pro-1"),
-            context("side", "max-1"),
-            context("own", ""),
-        )
+    fun noAccountIsInUseWhenTheDefaultIsTheCallersOwnLogin() {
         val rows = usageRows(
-            listOf(account("max-1"), account("pro-1"), account("max-2")),
-            routes(contexts),
-            emptyList(),
-            now,
+            listOf(account("max-1"), account("pro-1")),
+            defaultAccount = "",
+            readings = emptyList(),
+            now = now,
         )
-        assertEquals(UseOffer.USE, rows[0].useOffer)
-        assertEquals(listOf(MovingContext("lab", "pro-1")), rows[0].movingContexts)
-        assertEquals(
-            listOf(MovingContext("personal", "max-1"), MovingContext("side", "max-1")),
-            rows[1].movingContexts,
-        )
-        assertEquals(
-            listOf(
-                MovingContext("personal", "max-1"),
-                MovingContext("lab", "pro-1"),
-                MovingContext("side", "max-1"),
-            ),
-            rows[2].movingContexts,
-        )
+        assertTrue(rows.none { it.isDefault })
     }
 
     @Test
@@ -225,9 +168,6 @@ class UsageModelTest {
             created = 0L,
         )
 
-    private fun context(id: String, account: String): LlmContext =
-        LlmContext(id = id, defaultSeat = "api", models = emptyMap(), account = account)
-
     private fun seat(id: String, authMode: String, billing: String): LlmSeat =
         LlmSeat(
             id = id,
@@ -241,8 +181,8 @@ class UsageModelTest {
             modelMapEnvFile = "",
         )
 
-    private fun routes(contexts: List<LlmContext> = emptyList(), seats: List<LlmSeat> = emptyList()): LlmRoutes =
-        LlmRoutes(defaultContext = "own", seats = seats, contexts = contexts)
+    private fun routes(seats: List<LlmSeat>): LlmRoutes =
+        LlmRoutes(defaultContext = "own", seats = seats, contexts = emptyList())
 
     private fun reading(
         account: String,

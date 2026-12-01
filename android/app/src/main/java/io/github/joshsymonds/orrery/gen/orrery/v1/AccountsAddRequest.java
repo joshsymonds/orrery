@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * AccountsAddRequest names the account to add and carries its token.
+ * AccountsAddRequest names the account to add and carries its token, or the seat a billed account names.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.AccountsAddRequest}
@@ -23,6 +23,7 @@ public  final class AccountsAddRequest extends
     provider_ = "";
     plan_ = "";
     token_ = "";
+    seat_ = "";
   }
   public static final int NAME_FIELD_NUMBER = 1;
   private java.lang.String name_;
@@ -229,7 +230,7 @@ public  final class AccountsAddRequest extends
   private java.lang.String token_;
   /**
    * <pre>
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    * </pre>
    *
    * <code>string token = 4 [json_name = "token"];</code>
@@ -241,7 +242,7 @@ public  final class AccountsAddRequest extends
   }
   /**
    * <pre>
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    * </pre>
    *
    * <code>string token = 4 [json_name = "token"];</code>
@@ -254,7 +255,7 @@ public  final class AccountsAddRequest extends
   }
   /**
    * <pre>
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    * </pre>
    *
    * <code>string token = 4 [json_name = "token"];</code>
@@ -268,7 +269,7 @@ public  final class AccountsAddRequest extends
   }
   /**
    * <pre>
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    * </pre>
    *
    * <code>string token = 4 [json_name = "token"];</code>
@@ -279,7 +280,7 @@ public  final class AccountsAddRequest extends
   }
   /**
    * <pre>
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    * </pre>
    *
    * <code>string token = 4 [json_name = "token"];</code>
@@ -289,6 +290,73 @@ public  final class AccountsAddRequest extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     token_ = value.toStringUtf8();
+
+  }
+
+  public static final int SEAT_FIELD_NUMBER = 5;
+  private java.lang.String seat_;
+  /**
+   * <pre>
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 5 [json_name = "seat"];</code>
+   * @return The seat.
+   */
+  @java.lang.Override
+  public java.lang.String getSeat() {
+    return seat_;
+  }
+  /**
+   * <pre>
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 5 [json_name = "seat"];</code>
+   * @return The bytes for seat.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSeatBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(seat_);
+  }
+  /**
+   * <pre>
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 5 [json_name = "seat"];</code>
+   * @param value The seat to set.
+   */
+  private void setSeat(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    seat_ = value;
+  }
+  /**
+   * <pre>
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 5 [json_name = "seat"];</code>
+   */
+  private void clearSeat() {
+
+    seat_ = getDefaultInstance().getSeat();
+  }
+  /**
+   * <pre>
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 5 [json_name = "seat"];</code>
+   * @param value The bytes for seat to set.
+   */
+  private void setSeatBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    seat_ = value.toStringUtf8();
 
   }
 
@@ -377,7 +445,7 @@ public  final class AccountsAddRequest extends
 
   /**
    * <pre>
-   * AccountsAddRequest names the account to add and carries its token.
+   * AccountsAddRequest names the account to add and carries its token, or the seat a billed account names.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.AccountsAddRequest}
@@ -602,7 +670,7 @@ public  final class AccountsAddRequest extends
 
     /**
      * <pre>
-     * The account's token, stored in plain text and never returned.
+     * The account's token, stored in plain text and never returned; empty for a billed account.
      * </pre>
      *
      * <code>string token = 4 [json_name = "token"];</code>
@@ -614,7 +682,7 @@ public  final class AccountsAddRequest extends
     }
     /**
      * <pre>
-     * The account's token, stored in plain text and never returned.
+     * The account's token, stored in plain text and never returned; empty for a billed account.
      * </pre>
      *
      * <code>string token = 4 [json_name = "token"];</code>
@@ -627,7 +695,7 @@ public  final class AccountsAddRequest extends
     }
     /**
      * <pre>
-     * The account's token, stored in plain text and never returned.
+     * The account's token, stored in plain text and never returned; empty for a billed account.
      * </pre>
      *
      * <code>string token = 4 [json_name = "token"];</code>
@@ -642,7 +710,7 @@ public  final class AccountsAddRequest extends
     }
     /**
      * <pre>
-     * The account's token, stored in plain text and never returned.
+     * The account's token, stored in plain text and never returned; empty for a billed account.
      * </pre>
      *
      * <code>string token = 4 [json_name = "token"];</code>
@@ -655,7 +723,7 @@ public  final class AccountsAddRequest extends
     }
     /**
      * <pre>
-     * The account's token, stored in plain text and never returned.
+     * The account's token, stored in plain text and never returned; empty for a billed account.
      * </pre>
      *
      * <code>string token = 4 [json_name = "token"];</code>
@@ -666,6 +734,75 @@ public  final class AccountsAddRequest extends
         com.google.protobuf.ByteString value) {
       copyOnWrite();
       instance.setTokenBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The seat a billed account names, instead of a token; empty for a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 5 [json_name = "seat"];</code>
+     * @return The seat.
+     */
+    @java.lang.Override
+    public java.lang.String getSeat() {
+      return instance.getSeat();
+    }
+    /**
+     * <pre>
+     * The seat a billed account names, instead of a token; empty for a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 5 [json_name = "seat"];</code>
+     * @return The bytes for seat.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSeatBytes() {
+      return instance.getSeatBytes();
+    }
+    /**
+     * <pre>
+     * The seat a billed account names, instead of a token; empty for a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 5 [json_name = "seat"];</code>
+     * @param value The seat to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSeat(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSeat(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The seat a billed account names, instead of a token; empty for a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 5 [json_name = "seat"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSeat() {
+      copyOnWrite();
+      instance.clearSeat();
+      return this;
+    }
+    /**
+     * <pre>
+     * The seat a billed account names, instead of a token; empty for a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 5 [json_name = "seat"];</code>
+     * @param value The bytes for seat to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSeatBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSeatBytes(value);
       return this;
     }
 
@@ -689,10 +826,11 @@ public  final class AccountsAddRequest extends
             "provider_",
             "plan_",
             "token_",
+            "seat_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208";
+              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

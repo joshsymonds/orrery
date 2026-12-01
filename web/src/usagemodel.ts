@@ -1,7 +1,7 @@
 // The usage model: what the inbox band, the popover, the rail and Use draw, computed from the usage data and a clock.
 // It does no I/O. Every time it takes or returns is unix seconds, as a number; a clock is passed in as now.
 
-import type { Account, RouteContext, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
+import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
 import type { UsageReading, UsageSeatSpend } from "./gen/orrery/v1/usage_pb";
 import { windowClaims, type UsageData } from "./usagedata";
 
@@ -47,14 +47,13 @@ export type LastCell =
   | { kind: "none" };
 
 // BandRow is one account as the band draws it. windows has one entry per windowClaims claim, in that order: null when
-// no current reading carries the claim. usedBy is the ids of the contexts that name the account, in registry order.
-// liftsAt is the latest reset among the rejected readings; readAt is the oldest observed time among the readings drawn;
-// stale is readAt when those readings are over an hour old, and null otherwise.
+// no current reading carries the claim. isDefault is whether the account is the default account, which the popover reads
+// in use and the rail draws. liftsAt is the latest reset among the rejected readings; readAt is the oldest observed time
+// among the readings drawn; stale is readAt when those readings are over an hour old, and null otherwise.
 export interface BandRow {
   account: Account;
   windows: (WindowDraw | null)[];
-  inUse: boolean;
-  usedBy: string[];
+  isDefault: boolean;
   limited: boolean;
   liftsAt: number | null;
   readAt: number | null;
@@ -63,17 +62,12 @@ export interface BandRow {
   last: LastCell;
 }
 
-// contextsOf is the registry's contexts, or none when there is no registry yet.
-function contextsOf(registry: RouteRegistry | undefined): readonly RouteContext[] {
-  return registry?.contexts ?? [];
-}
-
 // bandRows is one row per account, in the order of the accounts. Each row draws the current readings of its own account.
 export function bandRows(data: UsageData, now: number): BandRow[] {
-  return data.accounts.map((account) => bandRow(account, data.readings, data.registry, now));
+  return data.accounts.map((account) => bandRow(account, data.readings, data.defaultAccount, now));
 }
 
-function bandRow(account: Account, readings: readonly UsageReading[], registry: RouteRegistry | undefined, now: number): BandRow {
+function bandRow(account: Account, readings: readonly UsageReading[], defaultAccount: string, now: number): BandRow {
   const current = readings.filter((reading) => reading.account === account.id && isCurrent(reading, now));
   const drawn = windowClaims.map((claim) => current.find((reading) => reading.claim === claim));
   const rejected = current.filter((reading) => drawnClaims.includes(reading.claim) && reading.status === "rejected");
@@ -106,15 +100,10 @@ function bandRow(account: Account, readings: readonly UsageReading[], registry: 
     last = { kind: "none" };
   }
 
-  const usedBy = contextsOf(registry)
-    .filter((context) => context.account === account.id)
-    .map((context) => context.id);
-
   return {
     account,
     windows,
-    inUse: usedBy.length > 0,
-    usedBy,
+    isDefault: defaultAccount !== "" && account.id === defaultAccount,
     limited,
     liftsAt,
     readAt,
@@ -178,47 +167,8 @@ export function dollarsText(nano: bigint): string {
   return `$${String(dollars).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 }
 
-// UseOffer is what Use offers an account: "in use" when every context that names an account names this one, and "use"
-// when some context names another account, or when no context names an account at all.
-export type UseOffer = "in use" | "use";
-
-// defaultContextOf is the id of the registry's default context, Routes.Get's default_context, or null when the registry
-// holds no context of that id.
-function defaultContextOf(registry: RouteRegistry | undefined): string | null {
-  const id = registry?.defaultContext ?? "";
-  return contextsOf(registry).some((context) => context.id === id) ? id : null;
-}
-
-// useOffer is the offer for an account. When no context names an account, every account is offered Use, which moves the
-// default context to it; the offer is null then only when the registry holds no default context to move.
-export function useOffer(accountId: string, registry: RouteRegistry | undefined): UseOffer | null {
-  const named = contextsOf(registry).filter((context) => context.account !== "");
-  if (named.length === 0) return defaultContextOf(registry) === null ? null : "use";
-  return named.every((context) => context.account === accountId) ? "in use" : "use";
-}
-
-// MovingContext is a context that Use would move to another account, and the account it is on now, which is "" when it
-// is on its own login.
-export interface MovingContext {
-  context: string;
-  from: string;
-}
-
-// movingContexts are the contexts Use on target moves. When some context names an account, they are the contexts that
-// name an account other than target, in registry order. When no context names an account, it is the default context
-// alone, off its own login, or none when the registry holds no default context.
-export function movingContexts(registry: RouteRegistry | undefined, target: string): MovingContext[] {
-  const contexts = contextsOf(registry);
-  if (contexts.every((context) => context.account === "")) {
-    const fallback = defaultContextOf(registry);
-    return fallback === null ? [] : [{ context: fallback, from: "" }];
-  }
-  return contexts
-    .filter((context) => context.account !== "" && context.account !== target)
-    .map((context) => ({ context: context.id, from: context.account }));
-}
-
-// firstInUse is the first row, in account order, that is in use, or null when none is.
-export function firstInUse(rows: readonly BandRow[]): BandRow | null {
-  return rows.find((row) => row.inUse) ?? null;
+// defaultRow is the row of the default account, or null when no row is the default: when the default is the session's own
+// login, or when the default account is not among the rows.
+export function defaultRow(rows: readonly BandRow[]): BandRow | null {
+  return rows.find((row) => row.isDefault) ?? null;
 }

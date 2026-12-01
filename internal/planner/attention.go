@@ -516,15 +516,18 @@ func bodyOf(need attentionNeed, entry store.EpicAttention) string {
 	}
 }
 
-// parkBody returns the body of a park with reason, given its park question, which is nil for a park with none. A park
-// question leads the body with its advice head and advice lines, then the reason. A park with no question is its reason
-// alone.
+// parkBody returns the body of a park with reason, given its park question, which is nil for a park with none. A
+// question that declares a choice leads the body with its advice head and advice lines, then the reason. A final park's
+// question declares no choice, so the reason leads and the advice follows. A park with no question is its reason alone.
 func parkBody(reason string, question *store.EpicQuestion) string {
 	reasonLine := parkedPrefix + reason
 	if question == nil {
 		return reasonLine
 	}
 	advice := append([]string{adviceHead(*question)}, adviceLines(*question)...)
+	if len(question.Choices) == 0 {
+		return strings.Join(append([]string{reasonLine}, advice...), "\n")
+	}
 	return strings.Join(append(advice, reasonLine), "\n")
 }
 
@@ -655,15 +658,17 @@ func adviceHead(question store.EpicQuestion) string {
 	return fmt.Sprintf("Q%d %s:", question.Seq, question.Label)
 }
 
-// adviceLines returns the advice question gives the owner, one line each: each declared choice as its choiceLine, then
-// other, which orrery offers on every question, then the recommendation as `  recommended: id (confidence): why` when
-// it recommends one.
+// adviceLines returns the advice question gives the owner, one line each: each declared choice as its waitChoiceLine,
+// then other when the question offers it, then the recommendation as `  recommended: id (confidence): why` when it
+// recommends one.
 func adviceLines(question store.EpicQuestion) []string {
 	lines := make([]string, 0, len(question.Choices)+2)
 	for _, choice := range question.Choices {
-		lines = append(lines, choiceLine(choice))
+		lines = append(lines, waitChoiceLine(choice))
 	}
-	lines = append(lines, fmt.Sprintf("  %s: answer in your own words", store.ChoiceOther))
+	if question.OffersOther {
+		lines = append(lines, fmt.Sprintf("  %s: answer in your own words", store.ChoiceOther))
+	}
 	if question.Recommended != "" {
 		lines = append(lines, fmt.Sprintf("  recommended: %s (%s): %s",
 			question.Recommended, question.Confidence, question.Why))

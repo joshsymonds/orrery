@@ -505,7 +505,7 @@ type EpicQuestion struct {
 	Asked int64 `protobuf:"varint,4,opt,name=asked,proto3" json:"asked,omitempty"`
 	// The label the question is filed under, kebab-case. Empty for a question stored before labels.
 	Label string `protobuf:"bytes,5,opt,name=label,proto3" json:"label,omitempty"`
-	// The choices the question declares. The owner may also answer with other, which every question offers.
+	// The choices the question declares. The owner may also answer with other when offers_other is set.
 	Choices []*EpicQuestionChoice `protobuf:"bytes,6,rep,name=choices,proto3" json:"choices,omitempty"`
 	// The choice the question recommends, with why and how sure the planner is. Unset when it recommends none.
 	Recommendation *EpicRecommendation `protobuf:"bytes,7,opt,name=recommendation,proto3" json:"recommendation,omitempty"`
@@ -520,7 +520,9 @@ type EpicQuestion struct {
 	// Whether the epic's steerer answers the question, so the owner is not asked about it: a steering session hears the
 	// epic and the question is not escalated. The owner is asked once the steerer escalates it, and is asked every open
 	// question of an epic no steering session hears.
-	SteererHeld   bool `protobuf:"varint,12,opt,name=steerer_held,json=steererHeld,proto3" json:"steerer_held,omitempty"`
+	SteererHeld bool `protobuf:"varint,12,opt,name=steerer_held,json=steererHeld,proto3" json:"steerer_held,omitempty"`
+	// Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+	OffersOther   bool `protobuf:"varint,13,opt,name=offers_other,json=offersOther,proto3" json:"offers_other,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -635,6 +637,13 @@ func (x *EpicQuestion) GetEscalationSession() string {
 func (x *EpicQuestion) GetSteererHeld() bool {
 	if x != nil {
 		return x.SteererHeld
+	}
+	return false
+}
+
+func (x *EpicQuestion) GetOffersOther() bool {
+	if x != nil {
+		return x.OffersOther
 	}
 	return false
 }
@@ -6117,7 +6126,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x12\n" +
 	"\x04call\x18\x04 \x01(\tR\x04call\x12\x0e\n" +
 	"\x02at\x18\x05 \x01(\x03R\x02at\x12\x18\n" +
-	"\acreator\x18\x06 \x01(\bR\acreator\"\xb4\x03\n" +
+	"\acreator\x18\x06 \x01(\bR\acreator\"\xd7\x03\n" +
 	"\fEpicQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
@@ -6131,7 +6140,8 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\rescalation_by\x18\n" +
 	" \x01(\tR\fescalationBy\x12-\n" +
 	"\x12escalation_session\x18\v \x01(\tR\x11escalationSession\x12!\n" +
-	"\fsteerer_held\x18\f \x01(\bR\vsteererHeld\"8\n" +
+	"\fsteerer_held\x18\f \x01(\bR\vsteererHeld\x12!\n" +
+	"\foffers_other\x18\r \x01(\bR\voffersOther\"8\n" +
 	"\x12EpicQuestionChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04does\x18\x02 \x01(\tR\x04does\"^\n" +

@@ -79,6 +79,28 @@ const (
 	reviewLoopOpenGapCause = "gap open:security-1: security-1: open after 2 rounds\nverdicts:\n- security: fails\n" +
 		"- tests: holds\nledger:\n- security-1 (security): confirmed: claim: the claim; reason: a reason\n" +
 		"  closure round 1: open: checked\n  closure round 2: open: checked"
+	// reviewLoopStallPark is the stall park's reason of an epic that rests in review after its gap round's turn moved
+	// nothing: the epic is correcting, its conclusion still runs, and no plan run is running. The stall park is a planner
+	// park, so the planner is woken for it with the park's trigger (reviewLoopStallWakeCause).
+	reviewLoopStallPark = "no progress since the last pass; phase correcting; running node runs: conclude; " +
+		"no plan run was running\nno plan run is running, and one starts only when the walk reaches a plan node; the walk " +
+		"waits at: conclude (conclude, running); no run there is one a retry reruns, so no retry moves the walk\n" +
+		"open tasks: none"
+	// reviewLoopStallParkRounds is reviewLoopStallPark for an epic whose gap was given two rounds that failed, so the
+	// walk also waits at each round's closure.
+	reviewLoopStallParkRounds = "no progress since the last pass; phase correcting; running node runs: conclude; " +
+		"no plan run was running\nno plan run is running, and one starts only when the walk reaches a plan node; the walk " +
+		"waits at: conclude (conclude, running), correct@1/closure (closure, ended failed), correct@2/closure (closure, " +
+		"ended failed); no run there is one a retry reruns, so no retry moves the walk\nopen tasks: none"
+	// reviewLoopStallWakeCause is the cause of the stall that wakes the planner holding the stall park reviewLoopStallPark,
+	// which nothing else wakes.
+	reviewLoopStallWakeCause = "no progress since the last pass; phase correcting; running node runs: conclude\nthe epic " +
+		"holds its stall park, which no pending trigger wakes: the turn that answered it took an action that did not end " +
+		"it; the park: " + reviewLoopStallPark
+	// reviewLoopStallWakeRoundsCause is reviewLoopStallWakeCause for reviewLoopStallParkRounds.
+	reviewLoopStallWakeRoundsCause = "no progress since the last pass; phase correcting; running node runs: conclude\n" +
+		"the epic holds its stall park, which no pending trigger wakes: the turn that answered it took an action that did " +
+		"not end it; the park: " + reviewLoopStallParkRounds
 )
 
 // The returns the test steps keep: a reviewer's gate return with one finding, a verifier's return confirming it, and a
@@ -288,6 +310,20 @@ func reviewLoopAnswer(t *testing.T, s *store.Store, script []reviewLoopEnd) {
 // turn.
 func reviewLoopPlanTurn(t *testing.T, s *store.Store) []string {
 	t.Helper()
+	return reviewLoopCompleteTurn(t, s, true)
+}
+
+// reviewLoopUnmovedTurn is reviewLoopPlanTurn for a planner that declares no gap: the turn completes with a plan of no
+// task, so a gap round's turn moves nothing and the gap is left live but not due.
+func reviewLoopUnmovedTurn(t *testing.T, s *store.Store) []string {
+	t.Helper()
+	return reviewLoopCompleteTurn(t, s, false)
+}
+
+// reviewLoopCompleteTurn claims the planner turn the test epic waits on and completes it with a plan of no task, which
+// declares each gap its gap triggers give when declare is set. It returns the cause of each trigger the turn claimed.
+func reviewLoopCompleteTurn(t *testing.T, s *store.Store, declare bool) []string {
+	t.Helper()
 	ctx := context.Background()
 	turn, err := s.ClaimTurn(ctx, runEpic, runClock())
 	if errors.Is(err, store.ErrNotClaimable) {
@@ -304,7 +340,7 @@ func reviewLoopPlanTurn(t *testing.T, s *store.Store) []string {
 	plan := store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 	for _, trigger := range triggers {
 		causes = append(causes, trigger.Cause)
-		if key, ok := reviewLoopGapKey(trigger); ok {
+		if key, ok := reviewLoopGapKey(trigger); ok && declare {
 			plan.Unresolvable = append(plan.Unresolvable, store.GapDeclaration{
 				Gap: key, Reason: reviewLoopDeclared, Recommended: store.ChoiceCorrect,
 			})
@@ -400,6 +436,23 @@ func reviewLoopWantEnd(t *testing.T, got reviewLoopOutcome, phase, body string) 
 	}
 	if !slices.Contains(got.tells, body) {
 		t.Errorf("epic tells = %q, want %q among them", got.tells, body)
+	}
+}
+
+// reviewLoopWantPhase fails the test unless the epic of got is in phase.
+func reviewLoopWantPhase(t *testing.T, got reviewLoopOutcome, phase string) {
+	t.Helper()
+	if got.phase != phase {
+		t.Errorf("epic phase = %q, want %q", got.phase, phase)
+	}
+}
+
+// reviewLoopWantStallPark fails the test unless the epic of got is parked with the stall park, which the stall check gives
+// an epic at rest that no plan run is working on.
+func reviewLoopWantStallPark(t *testing.T, got reviewLoopOutcome) {
+	t.Helper()
+	if park := epicOf(t, got.s).ParkClass; park != store.ParkClassStall {
+		t.Errorf("park class = %q, want the stall park %q", park, store.ParkClassStall)
 	}
 }
 
@@ -520,6 +573,38 @@ func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 	reviewLoopWantClean(t, got)
 }
 
+// TestReviewLoopFindingOpenAfterTwoRoundsParksAfterUnmovedGapRound: a confirmed finding that its closure leaves open in
+// both rounds wakes a fix plan in each round. Once the rounds run out, the finding's gap gets one gap round, whose planner
+// turn moves nothing, so no second round starts. The epic is not ended: it rests in review, and the stall check parks it.
+func TestReviewLoopFindingOpenAfterTwoRoundsParksAfterUnmovedGapRound(t *testing.T) {
+	t.Parallel()
+	got := reviewLoopCaseWith(t, reviewLoopFindingScript("open", "open"), reviewLoopUnmovedTurn)
+
+	wantRounds := []store.ReviewRound{
+		{Round: 1, Revision: runBase, Outcome: "failed"},
+		{Round: 2, Revision: runBase, Outcome: "failed"},
+	}
+	if !reflect.DeepEqual(got.review.Rounds, wantRounds) {
+		t.Errorf("rounds = %+v, want %+v", got.review.Rounds, wantRounds)
+	}
+	if len(got.review.Ledger) != 1 || got.review.Ledger[0].ID != "security-1" {
+		t.Fatalf("ledger = %+v, want the one finding security-1", got.review.Ledger)
+	}
+	closures := got.review.Ledger[0].Closures
+	if len(closures) != 2 || closures[0].Result != "open" || closures[1].Result != "open" {
+		t.Errorf("closures of security-1 = %+v, want open in both rounds", closures)
+	}
+	if got.review.Clean != "" {
+		t.Errorf("clean revision = %q, want none", got.review.Clean)
+	}
+	reviewLoopWantCauses(t, got, []string{
+		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopRoundTwoCause, reviewLoopOpenGapCause,
+		reviewLoopStallParkRounds, reviewLoopStallWakeRoundsCause,
+	})
+	reviewLoopWantPhase(t, got, "correcting")
+	reviewLoopWantStallPark(t, got)
+}
+
 // TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps: a confirmed finding that its closure leaves open in both rounds
 // wakes a fix plan in each round. Once the rounds run out, the finding's gap gets a gap round, whose turn declares it,
 // and the epic ends ended_with_gaps, naming the finding.
@@ -549,6 +634,38 @@ func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 	})
 	reviewLoopWantEnd(t, got, "ended_with_gaps",
 		kinds.EndingBody("ended_with_gaps", []string{"security-1: open after 2 rounds"}, nil))
+}
+
+// TestReviewLoopCostlyReviewerParksAfterUnmovedGapRound: a reviewer whose two tries end the same way in a row gives a gap,
+// which the review keeps as its verdict, with a reason that names both steps. The reviewer is started once more than the
+// others, its second try is the last, and the gap gets one gap round, whose planner turn moves nothing. No second round
+// starts, so the epic is not ended: it rests in review, and the stall check parks it.
+func TestReviewLoopCostlyReviewerParksAfterUnmovedGapRound(t *testing.T) {
+	t.Parallel()
+	got := reviewLoopCaseWith(t, reviewLoopCostlyScript(), reviewLoopUnmovedTurn)
+
+	reason := "reviewer 1 ended as an earlier try did, with no change: failed: " + reviewLoopGapFailure +
+		" (step " + workID(t, got.s, reviewLoopReview, "reviewer 1") + ", then step " +
+		workID(t, got.s, reviewLoopReview, "reviewer 1 try 2") + ")"
+	gapCause := "ledger round 1: no open findings; gaps to reconcile\ngap reviewer:security: reviewer security: " + reason
+	gapRoundCause := "gap reviewer:security: reviewer security: " + reason + "\nverdicts:\n- security: gap: " + reason +
+		"\n- tests: holds\nledger: empty"
+	want := []store.ReviewVerdict{
+		{
+			Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1 try 2"),
+			Verdict: "gap", Reason: reason,
+		},
+		{Position: 2, Reviewer: "tests", Step: workID(t, got.s, reviewLoopReview, "reviewer 2"), Verdict: "holds"},
+	}
+	if !reflect.DeepEqual(got.review.Verdicts, want) {
+		t.Errorf("verdicts = %+v, want %+v", got.review.Verdicts, want)
+	}
+	reviewLoopWantStarts(t, got, []string{"security", "security", "tests"})
+	reviewLoopWantCauses(t, got, []string{
+		reviewLoopCreatedCause, gapCause, gapRoundCause, reviewLoopStallPark, reviewLoopStallWakeCause,
+	})
+	reviewLoopWantPhase(t, got, "correcting")
+	reviewLoopWantStallPark(t, got)
 }
 
 // TestReviewLoopCostlyReviewerEndsWithGap: a reviewer whose two tries end the same way in a row gives a gap, which the

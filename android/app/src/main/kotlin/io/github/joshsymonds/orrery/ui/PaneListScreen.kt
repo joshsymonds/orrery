@@ -43,6 +43,7 @@ import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStatus
+import io.github.joshsymonds.orrery.api.LlmAccount
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.ui.theme.Move
@@ -169,8 +170,7 @@ internal class TreeData(
  * and the Pools button the pools view through [onOpenPools]. The bell counts the unread notices, read on start and every
  * minute while started, and opens the notices through [onOpenNotices]. Under the head, the usage band shows the accounts
  * the usage reads hold, when they hold one; a tap on it opens the accounts sheet, whose Accounts and routes calls
- * [onOpenAccounts]. A Use on that sheet opens the confirm sheet, whose Move makes the moves; a move that lands shows the
- * move toast, whose Undo moves the contexts back.
+ * [onOpenAccounts]. A Use on that sheet opens the confirm sheet, whose Make default sets the default account.
  *
  * Until the first answer the inbox says it is loading. A read that fails, the panes, a headless or archived list, or an
  * epic or its detail, shows that the server did not answer, and reads again after [RETRY_DELAY_MILLIS] or at once on
@@ -204,9 +204,8 @@ internal fun PaneListScreen(
     val notices = rememberNoticeRows(client)
     val usage = rememberUsageReads(client)
     var usageOpen by remember { mutableStateOf(false) }
-    var usePlan by remember { mutableStateOf<UsePlan?>(null) }
-    var moveRefusal by remember { mutableStateOf<String?>(null) }
-    val moveToast = rememberMoveToast()
+    var useTarget by remember { mutableStateOf<LlmAccount?>(null) }
+    var useRefusal by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var data by remember(client) { mutableStateOf<TreeData?>(null) }
     var failed by remember(client) { mutableStateOf(false) }
@@ -270,8 +269,7 @@ internal fun PaneListScreen(
     // The usage band's rows, drawn when the reads hold an account. A failed read keeps what it held, so it never hides the inbox.
     val at = now()
     val accounts = usage.accounts?.takeIf { it.accounts.isNotEmpty() }
-    val bandRows = accounts?.let { usageRows(it.accounts, it.routes, usage.readings.orEmpty(), at) }
-    val accountNames = accounts?.accounts.orEmpty().associate { it.id to it.name }
+    val bandRows = accounts?.let { usageRows(it.accounts, it.defaultAccount, usage.readings.orEmpty(), at) }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -362,32 +360,28 @@ internal fun PaneListScreen(
                 },
                 onUse = { row ->
                     usageOpen = false
-                    moveRefusal = null
-                    usePlan = UsePlan(row.account, row.movingContexts, accountNames)
+                    useRefusal = null
+                    useTarget = row.account
                 },
             )
         }
-        val plan = usePlan
-        val routes = accounts?.routes
-        if (plan != null && routes != null) {
+        val target = useTarget
+        if (target != null) {
             UsageConfirmSheet(
-                plan = plan,
-                refusal = moveRefusal,
+                target = target,
+                refusal = useRefusal,
                 onCancel = {
-                    usePlan = null
-                    moveRefusal = null
+                    useTarget = null
+                    useRefusal = null
                 },
-                onMove = {
+                onMakeDefault = {
                     scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            moveContexts(client, plan.contexts, plan.target.id, routes)
-                        }
-                        if (result is MoveResult.Done && result.landed.isNotEmpty()) {
-                            usePlan = null
-                            moveRefusal = null
-                            moveToast.show(MovedEntry(result.landed, plan.target.name))
+                        val refusal = withContext(Dispatchers.IO) { useAccount(client, target.id) }
+                        if (refusal == null) {
+                            useTarget = null
+                            useRefusal = null
                         } else {
-                            moveRefusal = unfinishedWordsOf(result, undo = false)
+                            useRefusal = refusal
                         }
                         usage.read()
                     }
@@ -402,12 +396,6 @@ internal fun PaneListScreen(
             // The rows an Undo brings back are the owner's doing, not moves: the read after the Undo does not notice them.
             onRowsBack = { keys -> state.handMoved = state.handMoved + keys },
             onShow = { spot -> state.showPlace(spot) },
-        )
-        MoveToast(
-            state = moveToast,
-            client = client,
-            onUndid = { scope.launch { usage.read() } },
-            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }

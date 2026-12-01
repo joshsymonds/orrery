@@ -572,7 +572,7 @@ const landingFixtures: Fixtures = {
   details: [
     create(EpicsGetResponseSchema, {
       epic: asking,
-      questions: [{ id: "Q1", text: "Which way?" }],
+      questions: [{ id: "Q1", text: "Which way?", offersOther: true }],
       contract: { title: "Ship the widget" },
     }),
     create(EpicsGetResponseSchema, {

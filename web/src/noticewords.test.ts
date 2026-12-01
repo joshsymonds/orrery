@@ -439,6 +439,14 @@ test("NoticeStack: a notice key names all four fields, so a key that sets anothe
   assert.notEqual(noticeKey(noticeKeyOf({ epic: "orrery/a" })), noticeKey(noticeKeyOf({ alert: "orrery/a" })));
 });
 
+test("NoticeKey: two notices that differ only by account are two notices", () => {
+  const first = noticeKey(noticeKeyOf({ account: "acct-1@1794855660" }));
+  const twin = noticeKey(noticeKeyOf({ account: "acct-1@1794855660" }));
+  const second = noticeKey(noticeKeyOf({ account: "acct-2@1794855660" }));
+  assert.equal(first, twin, "the same account's notices are two notices");
+  assert.notEqual(first, second, "two accounts' notices are one notice");
+});
+
 test("NoticeCentre: the clock is 24-hour with two digits, read in the zone given", () => {
   assert.equal(noticeClock(stamp("2026-11-16T00:05:00Z"), "UTC"), "00:05");
   assert.equal(noticeClock(stamp("2026-11-15T23:30:00Z"), "UTC"), "23:30");

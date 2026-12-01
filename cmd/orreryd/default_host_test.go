@@ -15,7 +15,7 @@ const defaultHostUnknownName = "synthetic-nowhere"
 func TestDefaultHostUnknownFailsStartup(t *testing.T) {
 	t.Run("unknown default", func(t *testing.T) {
 		getenv, _ := hostMigrationEnv(t, "default = \""+defaultHostUnknownName+"\"\n")
-		_, _, _, err := controllerHost(options{host: hostMigrationName}, getenv)
+		_, _, err := controllerHost(options{host: hostMigrationName}, getenv)
 		if err == nil {
 			t.Fatalf("controllerHost accepted a default naming no host")
 		}
@@ -25,7 +25,7 @@ func TestDefaultHostUnknownFailsStartup(t *testing.T) {
 	})
 	t.Run("the controller's host", func(t *testing.T) {
 		getenv, _ := hostMigrationEnv(t, "default = \""+hostMigrationName+"\"\n")
-		host, orrery, _, err := controllerHost(options{host: hostMigrationName}, getenv)
+		host, orrery, err := controllerHost(options{host: hostMigrationName}, getenv)
 		if err != nil {
 			t.Fatalf("controllerHost with the default the controller's host: %v", err)
 		}
@@ -36,7 +36,7 @@ func TestDefaultHostUnknownFailsStartup(t *testing.T) {
 	t.Run("the orrery name", func(t *testing.T) {
 		getenv, _ := hostMigrationEnv(t,
 			"name = \""+hostMigrationFileName+"\"\ndefault = \""+hostMigrationFileName+"\"\n")
-		_, orrery, _, err := controllerHost(options{host: hostMigrationName}, getenv)
+		_, orrery, err := controllerHost(options{host: hostMigrationName}, getenv)
 		if err != nil {
 			t.Fatalf("controllerHost with the default the orrery name: %v", err)
 		}
@@ -48,7 +48,7 @@ func TestDefaultHostUnknownFailsStartup(t *testing.T) {
 		getenv, _ := hostMigrationEnv(t,
 			"default = \""+fleetSecretAgentName+"\"\n"+fleetSecretHostsFile("synthetic-agent.example:7443"))
 		opts := options{host: hostMigrationName, fleetSecret: fleetSecretFileWith(t, fleetSecretText)}
-		if _, _, _, err := controllerHost(opts, getenv); err != nil {
+		if _, _, err := controllerHost(opts, getenv); err != nil {
 			t.Fatalf("controllerHost with the default a listed host: %v", err)
 		}
 	})

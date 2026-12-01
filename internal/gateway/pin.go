@@ -6,7 +6,9 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // accountPinHeader is the header a loopback caller names a stored account with, to pin the account its forward request
@@ -71,6 +73,22 @@ func pinnedToken(r *http.Request, seat llmroutes.Seat, accountTokens map[string]
 	}
 
 	return token, nil
+}
+
+// requestAccount returns the account the request's directory uses: accountroute.Resolve over the snapshot's pins and
+// default, the function serve chooses an account with. A directory that cannot be read leaves the account unknown, so
+// the error is returned rather than answered with the default.
+func (g *Gateway) requestAccount(
+	r *http.Request,
+	snap *store.RoutesSnapshot,
+	body []byte,
+) (accountroute.Resolution, error) {
+	dir, err := g.requestDirectory(r, snap, body)
+	if err != nil {
+		return accountroute.Resolution{}, err
+	}
+
+	return accountroute.Resolve(snap.Pins, snap.Default, dir), nil
 }
 
 // isLoopbackPeer reports whether the peer at remoteAddr, a host and port, is a loopback IP. An address that does not

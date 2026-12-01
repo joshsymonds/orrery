@@ -4,11 +4,13 @@
 import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
 import type { UsageReading, UsageSeatSpend } from "./gen/orrery/v1/usage_pb";
 
-// UsageData is the usage a page holds: the accounts and route registry, the latest limit readings, and the seat spend.
+// UsageData is the usage a page holds: the accounts and their default, the route registry, the latest limit readings, and the
+// seat spend. defaultAccount is the id of the default account Accounts.List answered, or "" for the session's own login.
 // answered is whether Accounts.List, Routes.Get and Usage.Readings have all answered at least once. failed is whether
 // the latest read failed.
 export interface UsageData {
   accounts: readonly Account[];
+  defaultAccount: string;
   registry: RouteRegistry | undefined;
   readings: readonly UsageReading[];
   // spend is null until a Spend read lands.
@@ -20,6 +22,7 @@ export interface UsageData {
 // noUsage is the empty UsageData: nothing has answered and nothing has failed.
 export const noUsage: UsageData = {
   accounts: [],
+  defaultAccount: "",
   registry: undefined,
   readings: [],
   spend: null,

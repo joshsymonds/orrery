@@ -16,7 +16,6 @@ import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.RecordedRequest
-import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitExactlyOne
 import io.github.joshsymonds.orrery.awaitNone
 import io.github.joshsymonds.orrery.awaitUntil
@@ -30,18 +29,14 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext as RouteContextPr
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat as RouteSeatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -51,7 +46,6 @@ class AccountsDroidActsTest {
         const val ACCOUNTS_RENAME = "/orrery.v1.Accounts/Rename"
         const val ACCOUNTS_REMOVE = "/orrery.v1.Accounts/Remove"
         const val ROUTES_GET = "/orrery.v1.Routes/Get"
-        const val ROUTES_SET_CONTEXT_ACCOUNT = "/orrery.v1.Routes/SetContextAccount"
 
         const val FIRST = "acct-example-1"
         const val SECOND = "acct-example-2"
@@ -60,9 +54,7 @@ class AccountsDroidActsTest {
         const val RENAMED = "max-main"
 
         const val NO_ANSWER = "Could not tell whether that landed: no answer came. This is what stands now."
-        const val IN_USE_NOTE =
-            "max-1 is in use by personal and tiltyard. Move them to another account first, then remove it. " +
-                "Nothing changed."
+        const val IN_USE_NOTE = "Not removed: account is in use. Nothing changed."
 
         val FIRST_ACCOUNT: AccountProto = account(FIRST, FIRST_NAME, "max", "fp-example-1")
         val SECOND_ACCOUNT: AccountProto = account(SECOND, SECOND_NAME, "pro", "fp-example-2")
@@ -100,19 +92,19 @@ class AccountsDroidActsTest {
                 .setCreated(1_700_000_000L)
                 .build()
 
-        /** The registry: personal sends with [personal], tiltyard with [tiltyard]; "" is the session's own login. */
-        fun registryOf(personal: String, tiltyard: String): RouteRegistryProto =
+        /** The registry: two contexts, personal and tiltyard, each with its default seat, and three seats. */
+        fun registryOf(): RouteRegistryProto =
             RouteRegistryProto.newBuilder()
                 .setDefaultContext("personal")
                 .addSeats(SEAT_FORWARD)
                 .addSeats(SEAT_INJECT)
                 .addSeats(SEAT_SIGV4)
-                .addContexts(contextOf("personal", "seat-forward", personal))
-                .addContexts(contextOf("tiltyard", "seat-inject", tiltyard))
+                .addContexts(contextOf("personal", "seat-forward"))
+                .addContexts(contextOf("tiltyard", "seat-inject"))
                 .build()
 
-        fun contextOf(id: String, seat: String, account: String): RouteContextProto =
-            RouteContextProto.newBuilder().setId(id).setDefaultSeat(seat).setAccount(account).build()
+        fun contextOf(id: String, seat: String): RouteContextProto =
+            RouteContextProto.newBuilder().setId(id).setDefaultSeat(seat).build()
     }
 
     @get:Rule
@@ -166,7 +158,7 @@ class AccountsDroidActsTest {
     fun theMenuRenamesAnAccountAndTheListShowsTheNameTheServerAnswers() {
         FakeOrreryServer().use { server ->
             serveAccounts(server)
-            serveRoutes(server, registryOf(FIRST, ""))
+            serveRoutes(server, registryOf())
             server.respond(
                 ACCOUNTS_RENAME,
                 AccountsRenameResponse.newBuilder().setAccount(FIRST_ACCOUNT.toBuilder().setName(RENAMED)).build(),
@@ -191,7 +183,7 @@ class AccountsDroidActsTest {
     fun aRenameTheServerRefusesKeepsTheNameItHadAndSaysSo() {
         FakeOrreryServer().use { server ->
             serveAccounts(server)
-            serveRoutes(server, registryOf(FIRST, ""))
+            serveRoutes(server, registryOf())
             server.fail(ACCOUNTS_RENAME, Code.INVALID_ARGUMENT, "example refusal from orreryd")
             setScreen(server)
             awaitAccounts()
@@ -212,7 +204,7 @@ class AccountsDroidActsTest {
     fun theMenuRemovesAnAccountOnlyAfterItsAskIsConfirmed() {
         FakeOrreryServer().use { server ->
             serveAccounts(server)
-            serveRoutes(server, registryOf(FIRST, ""))
+            serveRoutes(server, registryOf())
             server.respond(ACCOUNTS_REMOVE, AccountsRemoveResponse.getDefaultInstance())
             setScreen(server)
             awaitAccounts()
@@ -238,7 +230,7 @@ class AccountsDroidActsTest {
     fun keepSendsNothingAndTheAccountStays() {
         FakeOrreryServer().use { server ->
             serveAccounts(server)
-            serveRoutes(server, registryOf(FIRST, ""))
+            serveRoutes(server, registryOf())
             setScreen(server)
             awaitAccounts()
 
@@ -257,16 +249,11 @@ class AccountsDroidActsTest {
     }
 
     @Test
-    fun aRemovalRefusedAsInUseNamesEveryContextThatHoldsIt() {
+    fun aRemovalRefusedAsInUseSaysWhyAndKeepsTheAccount() {
         FakeOrreryServer().use { server ->
             serveAccounts(server)
-            // The page reads the routes once, with only personal on the account; the refusal's fresh read holds both.
-            val reads = AtomicInteger()
-            server.route(ROUTES_GET) {
-                val registry = if (reads.incrementAndGet() == 1) registryOf(FIRST, "") else registryOf(FIRST, FIRST)
-                Reply.Message(RoutesGetResponse.newBuilder().setRegistry(registry).build(), 0L)
-            }
-            server.fail(ACCOUNTS_REMOVE, Code.FAILED_PRECONDITION, "account is in use")
+            serveRoutes(server, registryOf())
+            server.fail(ACCOUNTS_REMOVE, Code.FAILED_PRECONDITION, "account is in use.")
             setScreen(server)
             awaitAccounts()
 
@@ -279,7 +266,6 @@ class AccountsDroidActsTest {
             composeRule.onNodeWithTag("act-note").assertTextEquals(IN_USE_NOTE)
             composeRule.onAllNodesWithTag("remove-confirm").assertCountEquals(1)
             assertTrue(nodeExists("account-$FIRST"))
-            assertEquals(2, sent(server, ROUTES_GET).size)
         }
     }
 
@@ -287,7 +273,7 @@ class AccountsDroidActsTest {
     fun aWriteWithNoAnswerReadsTheAccountsAgainAndSaysWhatStands() {
         FakeOrreryServer().use { server ->
             serveAccounts(server)
-            serveRoutes(server, registryOf(FIRST, ""))
+            serveRoutes(server, registryOf())
             server.drop(ACCOUNTS_RENAME)
             setScreen(server)
             awaitAccounts()
@@ -311,40 +297,10 @@ class AccountsDroidActsTest {
     }
 
     @Test
-    fun aContextsChevronSetsOnlyThatContextsAccount() {
-        FakeOrreryServer().use { server ->
-            serveAccounts(server)
-            serveRoutes(server, registryOf(FIRST, ""))
-            server.respond(
-                ROUTES_SET_CONTEXT_ACCOUNT,
-                RoutesSetContextAccountResponse.newBuilder().setRegistry(registryOf(SECOND, "")).build(),
-            )
-            setScreen(server)
-            awaitAccounts()
-            val tiltyardBefore = rowText("context-tiltyard")
-
-            tap("context-personal")
-            composeRule.awaitExactlyOne(hasTestTag("act-pick"))
-            tap("pick-$SECOND")
-            composeRule.awaitNone(hasTestTag("act-pick"))
-
-            composeRule.awaitUntil("the context shows its new account") {
-                rowText("context-personal").contains(SECOND_NAME)
-            }
-            assertFalse(rowText("context-personal").contains(FIRST_NAME))
-            assertEquals(tiltyardBefore, rowText("context-tiltyard"))
-            assertEquals(
-                listOf(RoutesSetContextAccountRequest.newBuilder().setContext("personal").setAccount(SECOND).build()),
-                sent(server, ROUTES_SET_CONTEXT_ACCOUNT).map { RoutesSetContextAccountRequest.parseFrom(it.body) },
-            )
-        }
-    }
-
-    @Test
     fun theSeatsChevronListsEverySeat() {
         FakeOrreryServer().use { server ->
             serveAccounts(server)
-            serveRoutes(server, registryOf(FIRST, ""))
+            serveRoutes(server, registryOf())
             setScreen(server)
             awaitAccounts()
 

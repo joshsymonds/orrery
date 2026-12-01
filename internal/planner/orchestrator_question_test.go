@@ -56,6 +56,7 @@ func TestOrchestratorQuestionIsStoredWithItsCatastropheAndRoutedToTheOwner(t *te
 			Recommended: "sqlite",
 			Why:         "Catastrophe irreversible-step: The tables already hold the epic.",
 			Confidence:  "high",
+			OffersOther: true,
 		},
 	}
 	if !reflect.DeepEqual(epic.Questions, wantQuestions) {

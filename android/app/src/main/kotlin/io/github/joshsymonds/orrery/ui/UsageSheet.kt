@@ -73,8 +73,8 @@ internal fun usageSheetWindowTag(account: String, claim: String): String = "usag
  * is a card: its name, a line of who uses it, its plan or its limit ("limited until HH:MM"), and how long ago it was read
  * at [now] in unix seconds; then three equal window columns, each with its value, its bar and the countdown to its reset.
  * Accounts and routes calls [onOpenAccounts]. Close, a tap on the scrim, and the back gesture call [onClose]. Each card's
- * header ends with what its row offers: a Use button calls [onUse] with the row, "in use" when every context names the
- * account, and nothing when no context names an account.
+ * header ends with what its row offers: "in use" on the default account, and a Use button on every other, which calls
+ * [onUse] with the row.
  */
 @Composable
 internal fun UsageSheet(
@@ -148,13 +148,12 @@ private fun SheetHead(onClose: () -> Unit) {
 }
 
 /**
- * The line under an account's name: its limit when it is limited ("limited until HH:MM"), else who uses it ("used by"),
- * else its plan; then how long ago it was read. A line with no part is left out, and an account never read says so.
+ * The line under an account's name: its limit when it is limited ("limited until HH:MM"), else its plan; then how long
+ * ago it was read. A line with no part is left out, and an account never read says so.
  */
 private fun cardLineOf(row: UsageRow, now: Long): String {
     val subject = when {
         row.limited -> row.liftsAt?.let { "limited until ${usageClockOf(it)}" } ?: "limited"
-        row.usedBy.isNotEmpty() -> "used by ${row.usedBy.joinToString(", ")}"
         else -> row.account.plan
     }
     val read = row.readAt?.let { "read ${agoText(it, now)}" } ?: "no reading"
@@ -193,15 +192,15 @@ private fun AccountCard(row: UsageRow, now: Long, onUse: (UsageRow) -> Unit) {
                 )
                 if (row.limited) LimitedMark()
             }
-            when (row.useOffer) {
-                UseOffer.IN_USE -> Text("in use", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-                UseOffer.USE -> TextButton(
+            if (row.isDefault) {
+                Text("in use", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+            } else {
+                TextButton(
                     onClick = { onUse(row) },
                     modifier = Modifier.testTag(usageUseTag(row.account.name)),
                 ) {
                     Text("Use")
                 }
-                null -> Unit
             }
         }
         Text(

@@ -1,0 +1,268 @@
+syntax = "proto3";
+
+package orrery.fleet.v1;
+
+import "orrery/v1/orrery.proto";
+
+// Fleet is the host-facing protocol: a host reports its state and takes its work from its inbox, so nothing waits on a
+// host. The host is the one the Orrery-Host header names: the relay sets it to the host it admitted, and the local
+// socket sets it to the controller's name. ReportSeen and WatchDesk are served on the local socket, as they were when
+// they were orrery.engine.v1.Fleet.
+service Fleet {
+  // Take streams the work the controller queues for the caller's host, one Work to each message, for the host to take
+  // from its inbox. The host holds the stream open while it is up.
+  rpc Take(TakeRequest) returns (stream TakeResponse);
+
+  // Report carries one report of the caller's host: its heartbeat, a pane report, or the Result of one Work.
+  rpc Report(ReportRequest) returns (ReportResponse);
+
+  // ReportSeen records that the caller's host saw the tmux pane at unix seconds seen. The pane is a tmux pane id, %
+  // followed by digits.
+  rpc ReportSeen(ReportSeenRequest) returns (ReportSeenResponse);
+
+  // WatchDesk streams the desk's notice lines: first a hello line naming the host, then a notice line for each notice
+  // posted while the stream is open. The stream ends when the agent stops.
+  rpc WatchDesk(WatchDeskRequest) returns (stream WatchDeskResponse);
+}
+
+// Hosts is the controller-facing view of the fleet: each hosts.toml host's state and unsettled inbox, and the way to
+// queue work in a host's inbox.
+service Hosts {
+  // List returns every hosts.toml host, with the state it last reported and its unsettled UpdateOrrery items.
+  rpc List(HostsListRequest) returns (HostsListResponse);
+
+  // QueueUpdate queues an UpdateOrrery in a host's inbox.
+  rpc QueueUpdate(HostsQueueUpdateRequest) returns (HostsQueueUpdateResponse);
+}
+
+// TakeRequest asks for the caller's host's work. It has no fields.
+message TakeRequest {}
+
+// TakeResponse is one message of a Take stream: one Work the controller queued for the caller's host.
+message TakeResponse {
+  // The work the host takes from its inbox.
+  Work work = 1;
+}
+
+// Work is one item of a host's inbox. The host runs it and answers with a Result that names its id.
+message Work {
+  // The controller's inbox id of the item, in decimal.
+  string id = 1;
+
+  // The kind of work the item asks the host to do.
+  oneof kind {
+    // UpdateOrrery asks the host to install the build of orrery that a commit names.
+    UpdateOrrery update_orrery = 2;
+  }
+}
+
+// UpdateOrrery asks the host to install a build of orrery on itself, by running the install argv.
+message UpdateOrrery {
+  // The full commit to install.
+  string target_build = 1;
+
+  // The install argv the host runs on itself, with {host} already replaced by the host's name.
+  repeated string argv = 2;
+}
+
+// ReportRequest is one report of the caller's host: its heartbeat, a pane report, or the Result of one Work.
+message ReportRequest {
+  // The report. Exactly one of its messages is set.
+  oneof body {
+    // Heartbeat is the host's state: its panes, its load and memory, its folders, its roots and its build.
+    Heartbeat heartbeat = 1;
+
+    // PaneReport is one pane of the host after a change, with the transition the change made when it moved the pane's
+    // state.
+    PaneReport pane = 2;
+
+    // Result is the outcome of one Work, named by its id.
+    Result result = 3;
+  }
+}
+
+// ReportResponse is the reply to a Report. It has no fields.
+message ReportResponse {}
+
+// Heartbeat is the state of a host: its panes, its load and memory, the folders under its roots, the roots and the
+// build its running orrery was built from.
+message Heartbeat {
+  // Every pane of the host's tmux servers: the full listing, not a change.
+  repeated HostPane panes = 1;
+
+  // The one-minute load average over the host's online CPUs, times 100. It is not capped.
+  double load_percent = 2;
+
+  // The host's memory in use, (MemTotal - MemAvailable) / MemTotal, times 100.
+  double memory_percent = 3;
+
+  // The folders the host's agent found under its roots, as absolute paths.
+  repeated string folders = 4;
+
+  // The absolute directories whose folders the host's agent reports.
+  repeated string roots = 5;
+
+  // The full commit the host's running orrery was built from, or empty when the host does not know it.
+  string build = 6;
+
+  // The version of this protocol the host speaks.
+  uint32 protocol = 7;
+}
+
+// HostPane is one pane of a host's tmux servers, as the host's agent lists it.
+message HostPane {
+  // The pane, as orrery.v1.Panes.List gives it.
+  orrery.v1.Pane pane = 1;
+
+  // The tmux server the pane lives on: -L <name>, -S <path>, or empty for the default server.
+  string server = 2;
+
+  // The pane's transcript path, or empty when it has none.
+  string transcript = 3;
+}
+
+// PaneReport is one pane of a host after a change to it.
+message PaneReport {
+  // The pane after the change.
+  HostPane pane = 1;
+
+  // The transition the change made, set only when the change moved the pane's state.
+  optional PaneTransition transition = 2;
+}
+
+// PaneTransition is a change of one pane's state, with the facts of the update that caused it.
+message PaneTransition {
+  // The state the pane was in before the change.
+  string from = 1;
+
+  // The state the pane is in after the change.
+  string to = 2;
+
+  // The pane's working directory that the update carried.
+  string cwd = 3;
+
+  // The base URL that the update carried.
+  string base_url = 4;
+
+  // The transcript that the update carried.
+  string transcript = 5;
+
+  // The last message of the turn that the update carried.
+  string last_message = 6;
+
+  // Whether the turn ended in an API error.
+  bool failed = 7;
+
+  // The API error the turn ended with, or empty when it ended without one.
+  string api_error = 8;
+}
+
+// Result is the outcome of one Work, named by the Work's id.
+message Result {
+  // The id of the Work the result answers, in decimal.
+  string id = 1;
+
+  // Whether the Work succeeded.
+  bool ok = 2;
+
+  // What the host reports about the outcome: the failure when ok is false.
+  string detail = 3;
+
+  // The full commit the host's running orrery was built from once the Work ran, or empty when the host does not know
+  // it.
+  string build = 4;
+}
+
+// ReportSeenRequest names the tmux pane the caller's host saw, and when.
+message ReportSeenRequest {
+  // The tmux pane id, % followed by digits.
+  string pane = 1;
+
+  // When the pane was seen, in unix seconds.
+  int64 seen = 2;
+}
+
+// ReportSeenResponse is the reply to a ReportSeen. It has no fields.
+message ReportSeenResponse {}
+
+// WatchDeskRequest opens the desk stream. It has no fields.
+message WatchDeskRequest {}
+
+// WatchDeskResponse is one line of the desk stream. The first line of a stream is the hello line, kind hello, with
+// only host set; each later line is a notice, kind notice, with state, title, body and quiet set as the notice has them.
+message WatchDeskResponse {
+  // The line's kind: hello or notice.
+  string kind = 1;
+
+  // The orrery name of the host the line comes from.
+  string host = 2;
+
+  // The state the notice reports, such as waiting, done or limited; empty on a hello line.
+  string state = 3;
+
+  // The notice's title; empty on a hello line.
+  string title = 4;
+
+  // The notice's body; empty on a hello line.
+  string body = 5;
+
+  // Whether the notice shows without a sound; false on a hello line.
+  bool quiet = 6;
+}
+
+// HostsListRequest asks for every hosts.toml host. It has no fields.
+message HostsListRequest {}
+
+// HostsListResponse carries every hosts.toml host.
+message HostsListResponse {
+  // The hosts, one for each hosts.toml host.
+  repeated HostRecord hosts = 1;
+}
+
+// HostRecord is one hosts.toml host as the controller knows it.
+message HostRecord {
+  // The orrery name of the host, as hosts.toml names it.
+  string name = 1;
+
+  // The unix seconds the host was last heard from, or 0 when it has never been heard.
+  int64 heard = 2;
+
+  // The full commit the host's running orrery was built from, or empty when the host does not know it.
+  string build = 3;
+
+  // The version of this protocol the host speaks.
+  uint32 protocol = 4;
+
+  // The host's UpdateOrrery items that have not been settled by a Result.
+  repeated QueuedUpdate updates = 5;
+}
+
+// QueuedUpdate is an UpdateOrrery item in a host's inbox that has not been settled by a Result.
+message QueuedUpdate {
+  // The controller's inbox id of the item, in decimal.
+  string id = 1;
+
+  // The full commit the item installs.
+  string target_build = 2;
+}
+
+// HostsQueueUpdateRequest asks for an UpdateOrrery to be queued in a host's inbox.
+message HostsQueueUpdateRequest {
+  // The orrery name of the host whose inbox takes the item.
+  string host = 1;
+
+  // The full commit to install.
+  string target_build = 2;
+
+  // The install argv the host runs on itself, as UpdateOrrery.argv gives it.
+  repeated string argv = 3;
+}
+
+// HostsQueueUpdateResponse is the reply to a QueueUpdate.
+message HostsQueueUpdateResponse {
+  // The controller's inbox id of the queued item, in decimal.
+  string id = 1;
+
+  // Whether the item was queued in the host's inbox.
+  bool queued = 2;
+}

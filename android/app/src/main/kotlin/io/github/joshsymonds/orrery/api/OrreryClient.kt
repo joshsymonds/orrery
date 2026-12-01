@@ -16,6 +16,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
@@ -153,7 +154,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistry
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat as RouteSeatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
@@ -561,17 +561,17 @@ data class LlmSeat(
     val modelMapEnvFile: String,
 )
 
-/**
- * One context that chooses seats: [defaultSeat] when no entry in [models] names the request's model, and [account],
- * whose token the context's forward seats send. An empty [account] means the session's own login.
- */
-data class LlmContext(val id: String, val defaultSeat: String, val models: Map<String, String>, val account: String)
+/** One context that chooses seats: [defaultSeat] when no entry in [models] names the request's model. */
+data class LlmContext(val id: String, val defaultSeat: String, val models: Map<String, String>)
 
 /** The route registry: the context a request uses when it names none, and the seats and contexts among which it chooses. */
 data class LlmRoutes(val defaultContext: String, val seats: List<LlmSeat>, val contexts: List<LlmContext>)
 
-/** The accounts the server stores, and the route registry they are used in. */
-data class LlmAccounts(val accounts: List<LlmAccount>, val routes: LlmRoutes)
+/**
+ * The accounts the server stores, the id of the default account, which is empty when the caller's own login is the
+ * default, and the route registry the accounts are used in.
+ */
+data class LlmAccounts(val accounts: List<LlmAccount>, val defaultAccount: String, val routes: LlmRoutes)
 
 /**
  * One reading of a usage limit for [account] and [claim], as the ledger keeps it. [utilization] is the share of the
@@ -692,12 +692,13 @@ data class EpicRow(
 )
 
 /**
- * One notice in the notice history, from List. [pane], [session], [epic] and [alert] are the notice's key: exactly
- * one is set, or else [design] with exactly one of its parts, [designEpic], [designContract], [designQuestion] (Q<n>) and
- * [designStep], which names what of the design the notice is about. [blockKind] and [blockRef] name the block of the
- * epic's page the notice opens on, empty when it opens the epic view. [time] is when the router delivered the notice, in
- * unix seconds; [read] is whether the owner has read it. [host] is the host the key's pane or session is on, empty for the
- * controller's own. [message] is the seq of the event in the design's working conversation that asks, 0 when none.
+ * One notice in the notice history, from List. [pane], [session], [epic], [alert] and [account] are the notice's key:
+ * exactly one is set, or else [design] with exactly one of its parts, [designEpic], [designContract], [designQuestion]
+ * (Q<n>) and [designStep], which names what of the design the notice is about. [account] names the account of a limit
+ * question, empty for any other notice. [blockKind] and [blockRef] name the block of the epic's page the notice opens
+ * on, empty when it opens the epic view. [time] is when the router delivered the notice, in unix seconds; [read] is
+ * whether the owner has read it. [host] is the host the key's pane or session is on, empty for the controller's own.
+ * [message] is the seq of the event in the design's working conversation that asks, 0 when none.
  */
 data class NoticeRow(
     val pane: String,
@@ -712,6 +713,7 @@ data class NoticeRow(
     val time: Long,
     val read: Boolean,
     val host: String = "",
+    val account: String = "",
     val design: String = "",
     val designEpic: String = "",
     val designContract: String = "",
@@ -1031,7 +1033,8 @@ data class EpicQuestionChoiceRow(val id: String, val does: String)
  * [escalationReason] is why it was escalated, [escalationBy] who escalated it (owner, conversation or orreryd) and
  * [escalationSession] the session that did when a conversation did. Those three are "" while it is not escalated.
  * [steererHeld] is whether the epic's steerer answers the question, so the owner is not asked: a steering session
- * hears the epic and the question is not escalated.
+ * hears the epic and the question is not escalated. [offersOther] is whether the owner may answer with words of their own
+ * rather than a declared choice.
  */
 data class EpicQuestionRow(
     val id: String,
@@ -1046,6 +1049,7 @@ data class EpicQuestionRow(
     val escalationBy: String = "",
     val escalationSession: String = "",
     val steererHeld: Boolean = false,
+    val offersOther: Boolean = false,
 )
 
 /**
@@ -1775,11 +1779,15 @@ class OrreryClient(
         return response.sessionsList.map { it.toEpicUsageSession() }
     }
 
-    /** The LLM accounts the server stores, then the route registry. A failed read throws, as [pools] does. */
+    /**
+     * The LLM accounts the server stores, their default account, then the route registry. A failed read throws, as
+     * [pools] does.
+     */
     fun llmAccounts(): LlmAccounts {
         val response = call(write = false) { standard.accounts.list(AccountsListRequest.getDefaultInstance(), CLIENT_HEADERS) }
         return LlmAccounts(
             accounts = response.accountsList.map { it.toLlmAccount() },
+            defaultAccount = response.defaultAccount,
             routes = llmRoutes(),
         )
     }
@@ -1835,14 +1843,12 @@ class OrreryClient(
         }
     }
 
-    /**
-     * Sets the account [context]'s forward seats send to [account], or to the session's own login when [account] is
-     * empty. Answers with the route registry as it stands after the change. A write, so it is never retried.
-     */
-    fun setContextAccount(context: String, account: String): LlmWrite<LlmRoutes> {
-        val request = RoutesSetContextAccountRequest.newBuilder().setContext(context).setAccount(account).build()
+    /** Makes the account [id] the default account. A write, so it is never retried. */
+    fun setDefaultAccount(id: String): LlmWrite<Unit> {
+        val request = AccountsSetDefaultRequest.newBuilder().setAccount(id).build()
         return llmWrite {
-            call(write = true) { standard.routes.setContextAccount(request, CLIENT_HEADERS) }.registry.toLlmRoutes()
+            call(write = true) { standard.accounts.setDefault(request, CLIENT_HEADERS) }
+            Unit
         }
     }
 
@@ -2051,6 +2057,7 @@ class OrreryClient(
                 .setEpic(row.epic)
                 .setAlert(row.alert)
                 .setHost(row.host)
+                .setAccount(row.account)
                 .setDesign(row.design)
                 .setDesignEpic(row.designEpic)
                 .setDesignContract(row.designContract)
@@ -2239,6 +2246,7 @@ class OrreryClient(
             epic = key.epic,
             alert = key.alert,
             host = key.host,
+            account = key.account,
             state = state,
             title = title,
             body = body,
@@ -2757,6 +2765,7 @@ class OrreryClient(
             escalationBy = escalationBy,
             escalationSession = escalationSession,
             steererHeld = steererHeld,
+            offersOther = offersOther,
         )
 
     private fun EpicContractProto.toEpicContractRow(): EpicContractRow =
@@ -2879,7 +2888,7 @@ class OrreryClient(
         )
 
     private fun RouteContextProto.toLlmContext(): LlmContext =
-        LlmContext(id = id, defaultSeat = defaultSeat, models = modelsMap.toMap(), account = account)
+        LlmContext(id = id, defaultSeat = defaultSeat, models = modelsMap.toMap())
 
     private fun PaneProto.toPane(): Pane =
         Pane(

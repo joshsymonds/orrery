@@ -577,6 +577,7 @@ internal fun EpicQuestion(detail: EpicDetail?, question: String, now: Long, clie
         onDecline = null,
         onArchive = null,
         onConfirm = { choice, text -> answerQuestion(client, detail.epic.id, open.id, choice, text) },
+        offersOther = open.offersOther,
     )
 }
 

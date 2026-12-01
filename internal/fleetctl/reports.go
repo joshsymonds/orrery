@@ -1,0 +1,218 @@
+package fleetctl
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// Report records one report of host, the host the relay named. A heartbeat is stored as the host's latest, heard at the
+// controller's clock, and its listing syncs the host's pane rows. A pane report replaces that pane in the host's stored
+// heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. The
+// Result of one Work settles that item of the host's inbox.
+func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
+	switch body := req.GetBody().(type) {
+	case *fleetv1.ReportRequest_Heartbeat:
+		return k.heartbeat(ctx, host, body.Heartbeat)
+	case *fleetv1.ReportRequest_Pane:
+		return k.paneReport(ctx, host, body.Pane)
+	case *fleetv1.ReportRequest_Result:
+		return k.settle(ctx, host, body.Result)
+	default:
+		return fmt.Errorf("report of %s: the report carries no body", host)
+	}
+}
+
+// heartbeat stores hb as host's last heartbeat, heard now, and syncs the pane rows of its listing.
+func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbeat) error {
+	now := k.cfg.Now()
+	data, err := proto.Marshal(hb)
+	if err != nil {
+		return fmt.Errorf("marshal the heartbeat of %s: %w", host, err)
+	}
+	k.reports.Lock()
+	defer k.reports.Unlock()
+	if err = k.cfg.Store.SaveHostReport(ctx, host, now, data); err != nil {
+		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
+	}
+	return k.syncListing(ctx, host, hb.GetPanes(), now)
+}
+
+// paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row,
+// and its transition, when it has one, goes to Config.Transitions once the row is stored. A pane with no orrery id is
+// refused, since its row would have no key.
+func (k *Keeper) paneReport(ctx context.Context, host string, report *fleetv1.PaneReport) error {
+	snapshot := snapshotOf(report.GetPane())
+	if snapshot.ID == "" {
+		return fmt.Errorf("report of %s: pane %s has no orrery id", host, snapshot.Pane)
+	}
+	if err := k.storePane(ctx, host, report.GetPane(), snapshot, k.cfg.Now()); err != nil {
+		return err
+	}
+	if transition := report.GetTransition(); transition != nil && k.cfg.Transitions != nil {
+		k.cfg.Transitions(host, node.PaneEvent{Pane: &snapshot, Transition: transitionOf(transition)})
+	}
+	return nil
+}
+
+// storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. The listing
+// replaces the entry whose orrery id is snapshot's, or gains the pane when no entry has that id. A host that has never
+// reported starts a heartbeat whose listing is the pane alone.
+func (k *Keeper) storePane(
+	ctx context.Context, host string, pane *fleetv1.HostPane, snapshot node.PaneSnapshot, now time.Time,
+) error {
+	k.reports.Lock()
+	defer k.reports.Unlock()
+	hb, err := k.storedHeartbeat(ctx, host)
+	if err != nil {
+		return err
+	}
+	hb.Panes = replacePane(hb.Panes, snapshot.ID, pane)
+	data, err := proto.Marshal(hb)
+	if err != nil {
+		return fmt.Errorf("marshal the heartbeat of %s: %w", host, err)
+	}
+	if err = k.cfg.Store.SaveHostReport(ctx, host, now, data); err != nil {
+		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
+	}
+	if err = k.cfg.Store.SyncPane(ctx, snapshot.Server, paneOf(host, snapshot), now); err != nil {
+		return fmt.Errorf("store pane %s of %s: %w", snapshot.Pane, host, err)
+	}
+	return nil
+}
+
+// storedHeartbeat returns the heartbeat host last reported, or an empty one when it has reported none.
+func (k *Keeper) storedHeartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat, error) {
+	stored, ok, err := k.cfg.Store.HostReport(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("read the heartbeat of %s: %w", host, err)
+	}
+	hb := &fleetv1.Heartbeat{}
+	if ok {
+		if err = proto.Unmarshal(stored.Heartbeat, hb); err != nil {
+			return nil, fmt.Errorf("decode the heartbeat of %s: %w", host, err)
+		}
+	}
+	return hb, nil
+}
+
+// replacePane returns panes with each entry whose orrery id is id replaced by pane, or with pane added at the end when
+// no entry has that id.
+func replacePane(panes []*fleetv1.HostPane, id string, pane *fleetv1.HostPane) []*fleetv1.HostPane {
+	replaced := false
+	for i, entry := range panes {
+		if entry.GetPane().GetOrreryId() == id {
+			panes[i] = pane
+			replaced = true
+		}
+	}
+	if !replaced {
+		panes = append(panes, pane)
+	}
+	return panes
+}
+
+// syncListing syncs the pane rows of host to listing. Each server the listing names is synced with its panes, and then
+// each server stored under host that the listing does not name is synced empty, so the rows of the panes that are gone
+// are removed. Rows of other hosts, and of other servers, are left alone. A pane with no orrery id is logged and left
+// out. A failed sync does not stop the others, and the failures are returned together.
+func (k *Keeper) syncListing(ctx context.Context, host string, listing []*fleetv1.HostPane, now time.Time) error {
+	named := make(map[string]bool)
+	panes := make(map[string][]store.Pane)
+	for _, entry := range listing {
+		snapshot := snapshotOf(entry)
+		named[snapshot.Server] = true
+		if snapshot.ID == "" {
+			k.cfg.Logger.WarnContext(ctx, "fleetctl: pane has no id", "host", host, "server", snapshot.Server,
+				"pane", snapshot.Pane)
+			continue
+		}
+		panes[snapshot.Server] = append(panes[snapshot.Server], paneOf(host, snapshot))
+	}
+	errs := make([]error, 0, len(named))
+	for _, server := range slices.Sorted(maps.Keys(named)) {
+		errs = append(errs, k.syncServer(ctx, host, server, panes[server], now))
+	}
+	stored, err := k.cfg.Store.HostServers(ctx, host)
+	if err != nil {
+		return errors.Join(append(errs, fmt.Errorf("list the servers of %s: %w", host, err))...)
+	}
+	for _, server := range stored {
+		if !named[server] {
+			errs = append(errs, k.syncServer(ctx, host, server, nil, now))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// syncServer syncs the rows of host on server to panes.
+func (k *Keeper) syncServer(ctx context.Context, host, server string, panes []store.Pane, now time.Time) error {
+	if err := k.cfg.Store.SyncServer(ctx, host, server, panes, now); err != nil {
+		return fmt.Errorf("sync the panes of %s on %q: %w", host, server, err)
+	}
+	return nil
+}
+
+// snapshotOf returns the node.PaneSnapshot of one HostPane: its tmux server and pane id, its orrery id, its session and
+// window, and the options the store mirrors. A stamp of zero is the empty string, as an unset option is.
+func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
+	pane := entry.GetPane()
+	return node.PaneSnapshot{
+		Server:  entry.GetServer(),
+		Pane:    pane.GetId(),
+		ID:      pane.GetOrreryId(),
+		Session: pane.GetSession(),
+		Window:  int(pane.GetWindow()),
+		Fields: store.Fields{
+			State:               pane.GetState(),
+			Changed:             stampOf(pane.GetChanged()),
+			Seen:                stampOf(pane.GetSeen()),
+			Question:            pane.GetQuestion(),
+			Summary:             pane.GetSummary(),
+			Label:               pane.GetLabel(),
+			Context:             pane.GetContext(),
+			Tool:                pane.GetTool(),
+			ClaudeSession:       pane.GetClaudeSession(),
+			Transcript:          entry.GetTranscript(),
+			ConversationSummary: pane.GetConversationSummary(),
+		},
+	}
+}
+
+// stampOf returns the unix seconds of a stamp as the store keeps it, which is "" for zero.
+func stampOf(unix int64) string {
+	if unix == 0 {
+		return ""
+	}
+	return strconv.FormatInt(unix, 10)
+}
+
+// paneOf returns the store's Pane of snapshot under host.
+func paneOf(host string, snapshot node.PaneSnapshot) store.Pane {
+	return store.Pane{Host: host, ID: snapshot.ID, Pane: snapshot.Pane, Fields: snapshot.Fields}
+}
+
+// transitionOf returns the node.PaneTransition of one reported transition.
+func transitionOf(change *fleetv1.PaneTransition) *node.PaneTransition {
+	return &node.PaneTransition{
+		From:        protocol.State(change.GetFrom()),
+		To:          protocol.State(change.GetTo()),
+		Cwd:         change.GetCwd(),
+		BaseURL:     change.GetBaseUrl(),
+		Transcript:  change.GetTranscript(),
+		LastMessage: change.GetLastMessage(),
+		Failed:      change.GetFailed(),
+		APIError:    change.GetApiError(),
+	}
+}

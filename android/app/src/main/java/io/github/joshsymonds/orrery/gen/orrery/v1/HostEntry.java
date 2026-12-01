@@ -168,7 +168,7 @@ public  final class HostEntry extends
   private boolean reachable_;
   /**
    * <pre>
-   * Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+   * Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
    * </pre>
    *
    * <code>bool reachable = 4 [json_name = "reachable"];</code>
@@ -180,7 +180,7 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+   * Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
    * </pre>
    *
    * <code>bool reachable = 4 [json_name = "reachable"];</code>
@@ -192,7 +192,7 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+   * Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
    * </pre>
    *
    * <code>bool reachable = 4 [json_name = "reachable"];</code>
@@ -200,6 +200,158 @@ public  final class HostEntry extends
   private void clearReachable() {
 
     reachable_ = false;
+  }
+
+  public static final int HEARD_FIELD_NUMBER = 5;
+  private long heard_;
+  /**
+   * <pre>
+   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * </pre>
+   *
+   * <code>int64 heard = 5 [json_name = "heard"];</code>
+   * @return The heard.
+   */
+  @java.lang.Override
+  public long getHeard() {
+    return heard_;
+  }
+  /**
+   * <pre>
+   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * </pre>
+   *
+   * <code>int64 heard = 5 [json_name = "heard"];</code>
+   * @param value The heard to set.
+   */
+  private void setHeard(long value) {
+    
+    heard_ = value;
+  }
+  /**
+   * <pre>
+   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * </pre>
+   *
+   * <code>int64 heard = 5 [json_name = "heard"];</code>
+   */
+  private void clearHeard() {
+
+    heard_ = 0L;
+  }
+
+  public static final int INBOX_QUEUED_FIELD_NUMBER = 6;
+  private int inboxQueued_;
+  /**
+   * <pre>
+   * The number of the host's untaken inbox items.
+   * </pre>
+   *
+   * <code>uint32 inbox_queued = 6 [json_name = "inboxQueued"];</code>
+   * @return The inboxQueued.
+   */
+  @java.lang.Override
+  public int getInboxQueued() {
+    return inboxQueued_;
+  }
+  /**
+   * <pre>
+   * The number of the host's untaken inbox items.
+   * </pre>
+   *
+   * <code>uint32 inbox_queued = 6 [json_name = "inboxQueued"];</code>
+   * @param value The inboxQueued to set.
+   */
+  private void setInboxQueued(int value) {
+    
+    inboxQueued_ = value;
+  }
+  /**
+   * <pre>
+   * The number of the host's untaken inbox items.
+   * </pre>
+   *
+   * <code>uint32 inbox_queued = 6 [json_name = "inboxQueued"];</code>
+   */
+  private void clearInboxQueued() {
+
+    inboxQueued_ = 0;
+  }
+
+  public static final int INBOX_OLDEST_AGE_FIELD_NUMBER = 7;
+  private long inboxOldestAge_;
+  /**
+   * <pre>
+   * The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+   * </pre>
+   *
+   * <code>int64 inbox_oldest_age = 7 [json_name = "inboxOldestAge"];</code>
+   * @return The inboxOldestAge.
+   */
+  @java.lang.Override
+  public long getInboxOldestAge() {
+    return inboxOldestAge_;
+  }
+  /**
+   * <pre>
+   * The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+   * </pre>
+   *
+   * <code>int64 inbox_oldest_age = 7 [json_name = "inboxOldestAge"];</code>
+   * @param value The inboxOldestAge to set.
+   */
+  private void setInboxOldestAge(long value) {
+    
+    inboxOldestAge_ = value;
+  }
+  /**
+   * <pre>
+   * The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+   * </pre>
+   *
+   * <code>int64 inbox_oldest_age = 7 [json_name = "inboxOldestAge"];</code>
+   */
+  private void clearInboxOldestAge() {
+
+    inboxOldestAge_ = 0L;
+  }
+
+  public static final int WAITING_FIELD_NUMBER = 8;
+  private boolean waiting_;
+  /**
+   * <pre>
+   * Whether the host is waiting on its inbox: true while it holds untaken items.
+   * </pre>
+   *
+   * <code>bool waiting = 8 [json_name = "waiting"];</code>
+   * @return The waiting.
+   */
+  @java.lang.Override
+  public boolean getWaiting() {
+    return waiting_;
+  }
+  /**
+   * <pre>
+   * Whether the host is waiting on its inbox: true while it holds untaken items.
+   * </pre>
+   *
+   * <code>bool waiting = 8 [json_name = "waiting"];</code>
+   * @param value The waiting to set.
+   */
+  private void setWaiting(boolean value) {
+    
+    waiting_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the host is waiting on its inbox: true while it holds untaken items.
+   * </pre>
+   *
+   * <code>bool waiting = 8 [json_name = "waiting"];</code>
+   */
+  private void clearWaiting() {
+
+    waiting_ = false;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry parseFrom(
@@ -454,7 +606,7 @@ public  final class HostEntry extends
 
     /**
      * <pre>
-     * Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+     * Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
      * </pre>
      *
      * <code>bool reachable = 4 [json_name = "reachable"];</code>
@@ -466,7 +618,7 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+     * Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
      * </pre>
      *
      * <code>bool reachable = 4 [json_name = "reachable"];</code>
@@ -480,7 +632,7 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+     * Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
      * </pre>
      *
      * <code>bool reachable = 4 [json_name = "reachable"];</code>
@@ -489,6 +641,166 @@ public  final class HostEntry extends
     public Builder clearReachable() {
       copyOnWrite();
       instance.clearReachable();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The unix seconds the host was last heard from, or 0 when it has never been heard.
+     * </pre>
+     *
+     * <code>int64 heard = 5 [json_name = "heard"];</code>
+     * @return The heard.
+     */
+    @java.lang.Override
+    public long getHeard() {
+      return instance.getHeard();
+    }
+    /**
+     * <pre>
+     * The unix seconds the host was last heard from, or 0 when it has never been heard.
+     * </pre>
+     *
+     * <code>int64 heard = 5 [json_name = "heard"];</code>
+     * @param value The heard to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHeard(long value) {
+      copyOnWrite();
+      instance.setHeard(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The unix seconds the host was last heard from, or 0 when it has never been heard.
+     * </pre>
+     *
+     * <code>int64 heard = 5 [json_name = "heard"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHeard() {
+      copyOnWrite();
+      instance.clearHeard();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The number of the host's untaken inbox items.
+     * </pre>
+     *
+     * <code>uint32 inbox_queued = 6 [json_name = "inboxQueued"];</code>
+     * @return The inboxQueued.
+     */
+    @java.lang.Override
+    public int getInboxQueued() {
+      return instance.getInboxQueued();
+    }
+    /**
+     * <pre>
+     * The number of the host's untaken inbox items.
+     * </pre>
+     *
+     * <code>uint32 inbox_queued = 6 [json_name = "inboxQueued"];</code>
+     * @param value The inboxQueued to set.
+     * @return This builder for chaining.
+     */
+    public Builder setInboxQueued(int value) {
+      copyOnWrite();
+      instance.setInboxQueued(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The number of the host's untaken inbox items.
+     * </pre>
+     *
+     * <code>uint32 inbox_queued = 6 [json_name = "inboxQueued"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearInboxQueued() {
+      copyOnWrite();
+      instance.clearInboxQueued();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+     * </pre>
+     *
+     * <code>int64 inbox_oldest_age = 7 [json_name = "inboxOldestAge"];</code>
+     * @return The inboxOldestAge.
+     */
+    @java.lang.Override
+    public long getInboxOldestAge() {
+      return instance.getInboxOldestAge();
+    }
+    /**
+     * <pre>
+     * The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+     * </pre>
+     *
+     * <code>int64 inbox_oldest_age = 7 [json_name = "inboxOldestAge"];</code>
+     * @param value The inboxOldestAge to set.
+     * @return This builder for chaining.
+     */
+    public Builder setInboxOldestAge(long value) {
+      copyOnWrite();
+      instance.setInboxOldestAge(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+     * </pre>
+     *
+     * <code>int64 inbox_oldest_age = 7 [json_name = "inboxOldestAge"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearInboxOldestAge() {
+      copyOnWrite();
+      instance.clearInboxOldestAge();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Whether the host is waiting on its inbox: true while it holds untaken items.
+     * </pre>
+     *
+     * <code>bool waiting = 8 [json_name = "waiting"];</code>
+     * @return The waiting.
+     */
+    @java.lang.Override
+    public boolean getWaiting() {
+      return instance.getWaiting();
+    }
+    /**
+     * <pre>
+     * Whether the host is waiting on its inbox: true while it holds untaken items.
+     * </pre>
+     *
+     * <code>bool waiting = 8 [json_name = "waiting"];</code>
+     * @param value The waiting to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWaiting(boolean value) {
+      copyOnWrite();
+      instance.setWaiting(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the host is waiting on its inbox: true while it holds untaken items.
+     * </pre>
+     *
+     * <code>bool waiting = 8 [json_name = "waiting"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWaiting() {
+      copyOnWrite();
+      instance.clearWaiting();
       return this;
     }
 
@@ -512,10 +824,14 @@ public  final class HostEntry extends
             "loadPercent_",
             "memoryPercent_",
             "reachable_",
+            "heard_",
+            "inboxQueued_",
+            "inboxOldestAge_",
+            "waiting_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0000" +
-              "\u0003\u0000\u0004\u0007";
+              "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0000\u0003\u0000" +
+              "\u0004\u0007\u0005\u0002\u0006\u000b\u0007\u0002\b\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

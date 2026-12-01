@@ -1,8 +1,8 @@
 # Usage ledger
 
-This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the usage limit claims each answer reported. It also says how the reads that answer usage come from it. Four later epics use it. The gateway writes the ledger. The limits epic's probes write limit readings through the gateway. The inbox band reads readings. The session views read session totals.
+This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes the ledger. The limits epic's probes write limit readings through the gateway. The accounts-pins epic's resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android epics consume the account and directory reads of section 6.
 
-The schema is the embedded migration [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql). The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals` and `Spend` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
+The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql) and `00003_accounts_pins.sql`. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `EpicTotals`, `Spend`, `AccountSpend`, `AccountUse` and `DirectoryTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
 Conventions used throughout:
 
@@ -12,7 +12,7 @@ Conventions used throughout:
 
 ## 1. The file
 
-The ledger is `ledger.db`, its own SQLite file in the directory of `orrery.db`. [`ledger.Path`](../internal/ledger/ledger.go) returns it from the store's path. The two files share no tables, and no statement reads or writes both.
+The ledger is `ledger.db`, its own SQLite file in the directory of `orrery.db`. [`ledger.Path`](../internal/ledger/ledger.go) returns it from the store's path. The two files share no tables, and no statement reads or writes both. Where a read needs what `orrery.db` holds, such as which billed account names a seat, the Usage API reads it from `orrery.db` and passes it to the ledger's reader. The ledger never reads `orrery.db`.
 
 - **Writer.** [`ledger.Open`](../internal/ledger/ledger.go) creates the file when it is absent and applies the embedded migrations in [`MigrationFS`](../internal/ledger/ledger.go). The ledger numbers its migrations from `00001` on its own sequence, apart from the store's.
 - **Version refusal.** When the file records a migration newer than the binary embeds, `Open` returns [`ledger.ErrTooNew`](../internal/ledger/ledger.go) and migrates nothing. An older binary therefore refuses a newer ledger; it never migrates one.
@@ -28,28 +28,34 @@ One request is one row in `requests`. [`Start`](../internal/ledger/write.go) ins
 | `id` | Start | The row id that `Start` returns and `Finish` takes. |
 | `started_at` | Start | When the request started. |
 | `completed_at` | Finish | When the request completed. NULL while in flight. |
-| `account` | Start | The account the request is billed under. See section 4. |
-| `seat` | Start | The seat the request's spend counts to. Section 6 groups spend by it. |
+| `account` | Start | The account the request ran on, or the caller's account uuid when it ran on none. See section 4. |
+| `seat` | Start | The seat the request went through. Section 6 groups spend by it. |
 | `context` | Start | The context the request arrived under. |
 | `requested_model` | Start | The model the caller asked for. |
 | `resolved_model` | Finish | The model that answered. `''` while in flight. |
 | `claude_session` | Start | The Claude Code session id of the caller. Section 5 joins on it. |
 | `agent_id` | Start | The id of the agent that made the request. Empty when there is none. |
 | `agent_type` | Start | The type of that agent. Empty when there is none. |
+| `directory` | Start | The directory the request resolves to, cleaned. `''` when it resolves to none. Section 4.1. |
+| `pinned_by` | Start | What chose the account: a pin's directory, `header`, or `default`. Section 4.1. |
+| `resolved_account` | Start | The account the pin, the header or the default chose, before any failover or answer. `''` for the caller's own login. Section 4.1. |
+| `reason` | Start | `''` when the request ran on its resolved account; otherwise why it did not. Section 4.1. |
 | `input_tokens` | Finish | Input tokens. 0 while in flight. |
 | `output_tokens` | Finish | Output tokens. 0 while in flight. |
 | `cache_read_tokens` | Finish | Cache-read tokens. 0 while in flight. |
 | `cache_write_tokens` | Finish | Cache-write tokens. 0 while in flight. |
-| `billed_cost_nano_usd` | Finish | The billed cost. NULL when unknown. |
+| `billed_cost_nano_usd` | Finish | The billed cost. NULL when unknown. Section 2.2. |
 | `list_cost_nano_usd` | Finish | The cost at list price. NULL when unknown. |
 | `list_input_nano_usd` | Finish | The input tokens' cost at list price. NULL when the request has no list cost. |
 | `list_output_nano_usd` | Finish | The output tokens' cost at list price. NULL when the request has no list cost. |
 | `list_cache_read_nano_usd` | Finish | The cache-read tokens' cost at list price. NULL when the request has no list cost. |
 | `list_cache_write_nano_usd` | Finish | The cache-write tokens' cost at list price. NULL when the request has no list cost. |
 
+Migration `00003_accounts_pins.sql` adds the four columns `directory`, `pinned_by`, `resolved_account` and `reason` to `requests`, each `TEXT NOT NULL DEFAULT ''`. A row written before it has `''` in all four, which reads as unrecorded.
+
 **List cost by kind.** The four `list_*_nano_usd` columns split `list_cost_nano_usd` by token kind. Cache writes at the 5-minute price and at the 1-hour price are priced apart and both count in `list_cache_write_nano_usd`. For a request with a list cost, the four sum to `list_cost_nano_usd`. A request with no list cost has NULL in all five columns. [`ratecard`](../internal/ratecard/ratecard.go) computes the four from the Claude rate card, and `Finish` stores them as given.
 
-`Start` also carries `CallerAccount`, which is not a column. It feeds the account when the context has none (section 4).
+`Start` also carries `CallerAccount`, which is not a column. It feeds the account when the request ran on none (section 4).
 
 **Limit claims.** `request_claims` holds one row for each claim that the answer reported, keyed by `(request_id, claim)`. Its columns are `claim`, the claim's name; `utilization`, which is NULL when the claim gives none; `reset_at`, which is NULL when the claim names no reset; and `status`. A request whose answer reported no claims has no rows here.
 
@@ -70,6 +76,26 @@ The migration specifies that the four sum to `list_cost_nano_usd`, and that each
 
 This rule differs from the billed and list cost sums, which skip NULL rows and read 0 when no cost is known. A per-kind sum never skips a row.
 
+### 2.2 Billed cost by seat
+
+`Finish` takes the billed cost from [`BilledCost`](../internal/gateway/billed.go), which reads these rules in order.
+
+1. An answer that returned no usage costs nothing.
+2. An answer whose upstream reported a cost costs that reported cost.
+3. A forward seat costs nothing. So does a seat billed as a subscription or self-hosted.
+4. A sigv4 request's billed cost is the rate card's price of the Claude model the answer names, as `resolved_model` holds it. It is the rate card's price, not AWS's charge. A model the card does not name stays unknown, and the billed cost is NULL.
+5. Anything else, such as a metered inject seat whose answer reported no cost, is unknown.
+
+Rule 4 is the change this epic makes. Before it, a sigv4 request's billed cost was unknown. Its list cost is set the same way from the same rate card, so a sigv4 request whose model the card names has equal billed and list costs.
+
+### 2.3 Seat keys
+
+Migration `00003_accounts_pins.sql` also creates `seat_keys`, one row for each inject seat the gateway has read a key for. Its columns are `seat`, the seat's id, which is the key; and `fingerprint`, which is `''` until the gateway reads the seat's key.
+
+A seat's key fingerprint is the first 12 lowercase hex characters of the SHA-256 of the key the gateway last read for an inject seat, empty until read. The gateway reads the key the seat's environment file names, as it does for each request, and writes the fingerprint to `seat_keys` each time it reads it. The key itself is never stored in the ledger or in `orrery.db`, and no process other than the gateway reads it.
+
+Accounts show a billed account's seat fingerprint, which is the fingerprint of the seat it names. Serve reads it from `seat_keys` through the ledger's reader. A sigv4 seat has no key read, so its fingerprint stays empty.
+
 ## 3. Limit readings
 
 A limit reading is the latest state of one usage limit claim for one account. `limit_readings` has one row for each `(account, claim)`, and [`ledger.Reading`](../internal/ledger/read_readings.go) returns it with these fields:
@@ -80,7 +106,7 @@ A limit reading is the latest state of one usage limit claim for one account. `l
 | `Claim` | `claim` | The claim's name, such as `5h`, `7d_oi` or `overage`. |
 | `Utilization` | `utilization` | The utilization the answer reported. NULL when the claim gives none. |
 | `Reset` | `reset_at` | The reset, in unix seconds. NULL when the claim names none. |
-| `Status` | `status` | The status the answer reported, as the answer gave it. |
+| `Status` | `status` | The status the answer reported, as the answer gave it. `rejected` is a limited claim. |
 | `Observed` | `observed_at` | The `completed_at` of the answer that wrote the reading. |
 | `Dropped` | `dropped` | The drop mark: 1 when a later answer omitted the claim. |
 
@@ -103,7 +129,7 @@ A reading is current when both of these hold:
 - Its `dropped` mark is 0. No later answer from a model that has carried the claim omitted it.
 - Its reset has not passed. A reading whose reset is NULL has no reset to pass, so it has not passed. A reading whose reset is later than the time of the read has not passed either.
 
-[`Readings`](../internal/ledger/read_readings.go) takes no clock and filters nothing. It returns every row, with `Dropped` and `Reset` set as stored. The inbox band evaluates the two conditions at each read, with its own clock.
+[`Readings`](../internal/ledger/read_readings.go) takes no clock and filters nothing. It returns every row, with `Dropped` and `Reset` set as stored. The inbox band evaluates the two conditions at each read, with its own clock. The accounts-pins resolver evaluates them the same way, when it judges an account limited and when it judges headroom (accounts.md, "Failover and headroom").
 
 Three claims show how the rules apply:
 
@@ -113,7 +139,24 @@ Three claims show how the rules apply:
 
 ## 4. The account
 
-`requests.account` is the account the request is billed under. When the context names an account, that account is `Start.Account`. When the context has none, `Start.Account` is empty, and the row takes `Start.CallerAccount`, the caller's account uuid. Readings and `limit_claim_models` key on the same account value, so a request from a context with no account belongs to its caller's account.
+`requests.account` is the account the request ran on. The gateway decides that account as accounts.md, "How a request picks its account," does: the subscription account whose token the request sent, or the billed account whose seat it went through, or none. When the request ran on none, `Start.Account` is empty, and the row takes `Start.CallerAccount`, the caller's account uuid. The caller's uuid names no stored account. Readings and `limit_claim_models` key on the same value, so a request that ran on none belongs to its caller's account.
+
+**The account a request ran on, for reads.** The reads of section 6 name a request's account by this rule, which is applied to each row in turn: the billed account naming the row's `seat`; else the stored account the row's `account` names; else none. A stored account is a row of `llm_accounts` in `orrery.db`, named by its id. A billed account names its seat in `llm_accounts.seat`. The Usage API reads those rows and passes the mapping to the ledger's reader, as section 1 says. Under the rule, a row whose `account` is a caller's uuid, or whose `seat` names no billed account and whose `account` names no stored account, belongs to none.
+
+### 4.1 Directory, pin and reason
+
+The four columns section 2 lists record how the gateway chose the account. They are set once, by `Start`.
+
+- **`directory`** is the directory the request resolves to, as accounts.md, "The directory a request resolves to," defines it. It is cleaned, and `''` when the request resolves to none.
+- **`pinned_by`** is what chose the account. It is the directory of the pin that held the request's directory, the longest one when more than one holds it. It is `header` when the request's `X-Orrery-Account` header chose the account. It is `default` when the default account chose it, because no pin holds the directory or there is no directory.
+- **`resolved_account`** is the account the pin, the header or the default chose, before any failover or standing answer moved the request. It is `''` when the caller's own login was chosen.
+- **`reason`** is `''` when the request ran on its resolved account. Otherwise it is one of two forms, and `<claim>` is the limited claim's name:
+  - `failover <claim> until <reset>` when a failover target took the request;
+  - `answer <claim> until <reset>` when the owner's answer took the request to another account.
+
+  `<reset>` is the limited reading's reset in unix seconds, or `none` when the reading names no reset. A request that ran on its resolved account, having waited on an answer or having had no target, has `''`.
+
+A request whose `reason` is not `''` ran on an account other than its `resolved_account`, so `account` and `resolved_account` differ.
 
 ## 5. The session join
 
@@ -122,8 +165,9 @@ Orrery sessions are the only sessions that the ledger joins. Each pane, headless
 - **Orrery sessions only.** A Claude session that no `sessions` row carries has no session. No session view is built for it, and no read gives its requests per session. The ledger holds no per-session view of traffic that orrery did not start.
 - **Empty ids join nothing.** A `sessions` row whose `claude_session` is empty joins no request. A session view must skip that row.
 - **No SQL across files.** A session view reads the `sessions` row from `orrery.db`. It then calls [`SessionTotals`](../internal/ledger/read_session.go) on `ledger.db` with that `claude_session`. The join is the equality of the two strings.
+- **The serving host only.** The ledger is the serving host's own file, so its rows are that host's sessions. A conversation counts toward any count only as a session of the serving host. A session of another host has no rows here, and is not counted.
 
-`SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(resolved_model, agent_type)` of the session's requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request counts as a request with model `''` and zero tokens.
+`SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(resolved_model, agent_type)` of the session's finalized requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request is not counted, as section 6.3 states for every read here.
 
 **Epic totals.** `EpicTotals` answers the same totals for many sessions in one read. Its input is a list of Claude sessions, and its result is a map keyed by Claude session, holding for each one the totals `SessionTotals` gives. A Claude session with no finalized request has no entry. Empty ids are skipped and a duplicate id is read once. An empty list, or an absent ledger, reads nothing and returns nil. The read is one query, [`EpicTotalsQuery`](../internal/ledger/read_epic.go), with one `?` for each id in its `IN` list. It finds the rows through the same `requests_claude_session` index as `SessionTotals`. Its rows are grouped by Claude session, resolved model and agent type. Each total carries the per-kind list costs of section 2.1, under the same unknown rule.
 
@@ -131,29 +175,51 @@ The Usage API's `EpicTotals` answers an epic's sessions with it. [`EpicUsageSess
 
 The Usage API's `SessionTotals` resolves its session with `SessionClaude`, which reads any kind of session. The kinds are pane, headless and step sessions, so a step session has its totals by id, the same as the others.
 
-## 6. Spend per seat
+## 6. Spend and use
 
-`Spend(from, to)` answers what each seat spent over the half-open window `[from, to)`. A request is in the window when its `started_at` is at least `from` and less than `to`. Adjacent windows therefore share no request.
+### 6.0 Spend per seat
 
-For each seat that has at least one request in the window, [`SeatSpend`](../internal/ledger/read_spend.go) holds:
+`Spend(from, to)` answers what each seat spent over the half-open window `[from, to)`. A request is in the window when its `started_at` is at least `from` and less than `to`. Adjacent windows therefore share no request. Only finalized requests are read: section 6.3 says why.
+
+For each seat that has at least one finalized request in the window, [`SeatSpend`](../internal/ledger/read_spend.go) holds:
 
 - `BilledCostNanoUSD`: the sum of `billed_cost_nano_usd` over the seat's rows in the window, skipping NULL.
 - `ListCostNanoUSD`: the sum of `list_cost_nano_usd` over the same rows, skipping NULL.
-- `UnknownCostRequests`: the number of those rows whose billed cost or list cost is NULL. An in-flight request is one, since its costs are NULL.
+- `UnknownCostRequests`: the number of those rows whose billed cost or list cost is NULL.
 
 A seat's totals are complete only when `UnknownCostRequests` is 0. Otherwise they are a lower bound.
+
+### 6.1 Spend and use by account
+
+Two reads group the window's finalized requests by the account each ran on, by the rule of section 4.
+
+- **`AccountSpend(from, to)`** returns, for each account a request ran on in the window, the same three sums as `SeatSpend`: `BilledCostNanoUSD`, `ListCostNanoUSD` and `UnknownCostRequests`, with the same rules. Requests that ran on none are one entry with the account `''`. Billed spend is the figure for a paid account, and the list-price sum stays in the read for the protos and the ledger, though no screen shows it.
+- **`AccountUse(from, to)`** returns, for each account in the window, the number of requests and the four token sums: input, output, cache read and cache write. It carries no cost, and it is the figure for a subscription account's traffic. Requests that ran on none are one entry with the account `''`.
+
+Both reads take the window as `Spend` does. The reader groups the rows by `seat` and `account` in the ledger, and maps each group to its account with the rule of section 4. The Usage API passes that mapping in, read from `orrery.db`.
+
+### 6.2 Usage by directory
+
+**`DirectoryTotals(from, to)`** returns, for each directory a finalized request in the window carries, one entry with the number of requests, the four token sums, `BilledCostNanoUSD`, `ListCostNanoUSD` and `UnknownCostRequests`, with the same rules as `SeatSpend`. Requests whose `directory` is `''` are one entry with the directory `''`. The window is as in section 6.0.
+
+### 6.3 In-flight requests
+
+Every read in this document counts a request only when it is finalized, that is, when its `completed_at` is set, and it counts the request in the window its `started_at` falls in. `Spend` does so by its `completed_at IS NOT NULL` filter ([`SpendQuery`](../internal/ledger/read_spend.go)), and `AccountSpend`, `AccountUse` and `DirectoryTotals` use the same filter. `SessionTotals` and `EpicTotals` filter the same way.
+
+So an in-flight request is in no sum and is not an unknown-cost request either: it is simply not yet counted. A read taken while requests are in flight is short by them. Once `Finish` completes a request, the next read counts it in the window its `started_at` names.
 
 ## 7. Who writes and reads each part
 
 | Part | Written by | Read by |
 |---|---|---|
-| The request row, from `Start` and `Finish` (section 2) | gateway | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend` |
+| The request row, from `Start` and `Finish` (section 2), with its directory, pin and reason (section 4.1) | gateway | session views, through `SessionTotals` and `EpicTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse` and `DirectoryTotals`; the round 9 web and Android epics, through those reads |
 | `request_claims` (section 2) | gateway, in `Finish` | none outside the ledger, which reads it to write readings |
-| `limit_readings` (section 3) | gateway, in `Finish`. The limits epic's probes write their readings through the same path, so section 3 applies to a probe's answer too. | inbox band, through `Readings` |
+| `limit_readings` (section 3) | gateway, in `Finish`. The limits epic's probes write their readings through the same path, so section 3 applies to a probe's answer too. | the inbox band, through `Readings`; the accounts-pins resolver, for headroom and limited claims |
 | `limit_claim_models` (section 3) | gateway, in `Finish` | gateway, for the drop in step 3 |
+| `seat_keys` (section 2.3) | gateway, each time it reads an inject seat's key | serve, through the ledger's reader, for a billed account's fingerprint |
 
-The Usage API is the one the `Reader` comment names for spend. No epic in the list above reads spend.
+The Usage API is the one the `Reader` comment names for spend. The accounts-pins epic's reads are its account and directory views, and the round 9 web and Android epics consume them.
 
 ## 8. Out of scope
 
-This document does not build the gateway, the probes, the rate card, the inbox band or the session views. It says what each writes and reads. How a list-price figure is computed is outside this document: `Finish` takes the figure as given, and a NULL means it is unknown.
+This document does not build the gateway's directory resolution or its routing, the probes, the rate card, the inbox band, the session views or the usage view. It says what each writes and reads. How a list-price figure is computed is outside this document: `Finish` takes the figure as given, and a NULL means it is unknown.

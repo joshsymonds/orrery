@@ -188,11 +188,15 @@ test("RoutesWebEdit: Edit opens one row per model selector the context has, in i
   });
 });
 
-test("RoutesWebEdit: Save reads Routes.Get afresh, so another context's account changed since the page loaded is carried in the Replace, with only this context's seat change", async (t) => {
+test("RoutesWebEdit: Save reads Routes.Get afresh, so another context's seat changed since the page loaded is carried in the Replace, with only this context's seat change", async (t) => {
   await withPage(t, seed, async ({ container, clients, fake, settle }) => {
-    // Another writer sets work's account after the page has read the routes, so the page still draws work with no account.
-    await clients.routes.setContextAccount({ context: "work", account: "max-3" });
-    assert.equal(cardOf(container, "work").querySelector<HTMLSelectElement>("select")?.value, "");
+    // Another writer changes work's default seat after the page has read the routes, so the page still draws work on work-bedrock.
+    await clients.routes.replace({
+      registry: copyOf((next) => {
+        contextIn(next, "work").defaultSeat = "anthropic";
+      }),
+    });
+    assert.equal(cardOf(container, "work").querySelector(".ctx-facts b")?.textContent, "work-bedrock");
 
     await press(buttonIn(cardOf(container, "personal"), "Edit"));
     await pick(seatSelectOf(cardOf(container, "personal"), "example-haiku"), "chatgpt-luna");
@@ -203,11 +207,11 @@ test("RoutesWebEdit: Save reads Routes.Get afresh, so another context's account 
     assertRegistry(
       replaceSince(fake, before),
       copyOf((next) => {
-        contextIn(next, "work").account = "max-3";
+        contextIn(next, "work").defaultSeat = "anthropic";
         contextIn(next, "personal").models["example-haiku"] = "chatgpt-luna";
       }),
     );
-    assert.equal(cardOf(container, "work").querySelector<HTMLSelectElement>("select")?.value, "max-3");
+    assert.equal(cardOf(container, "work").querySelector(".ctx-facts b")?.textContent, "anthropic");
   });
 });
 

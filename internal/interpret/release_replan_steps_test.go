@@ -271,7 +271,7 @@ func TestReplanRerunsStepsJudgeReadsOnlySinceReplan(t *testing.T) {
 
 // TestReplanRerunsStepsFivePlannerReplans: each of five stops in a row, answered by a planner's retry_epic, replans the
 // release, which proceeds to correcting and resumes at its next attempt. Each stop is the planner's release_step park,
-// with no park question.
+// with no park question, and none is handed to the owner as handed_over.
 func TestReplanRerunsStepsFivePlannerReplans(t *testing.T) {
 	t.Parallel()
 	w := newReplanStepsWorld(t, nil, pushMainStep(), tagKindStep())

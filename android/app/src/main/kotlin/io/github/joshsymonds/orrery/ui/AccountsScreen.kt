@@ -53,9 +53,9 @@ private fun AccountsLoad.changed(change: (LlmAccounts) -> LlmAccounts): Accounts
 /**
  * The accounts and routes page: the Claude accounts the server stores, then the contexts that choose seats, then the
  * seats by how they authenticate. The read runs off the main thread. A failed read says the server did not answer,
- * with a Retry that reads again. Back in the title row calls [onBack]. An account's ⋯ opens its Rename and Remove, a
- * context's › picks the account it sends with, and the Seats row's › lists every seat. The title row's + opens the add
- * sheet; a stored or unanswered Add re-reads the page, and an unanswered one says so above the accounts.
+ * with a Retry that reads again. Back in the title row calls [onBack]. An account's ⋯ opens its Rename and Remove, and
+ * the Seats row's › lists every seat. The title row's + opens the add sheet; a stored or unanswered Add re-reads the
+ * page, and an unanswered one says so above the accounts.
  */
 @Composable
 fun AccountsScreen(
@@ -78,7 +78,6 @@ fun AccountsScreen(
             onRemoved = { id ->
                 load = load.changed { all -> all.copy(accounts = all.accounts.filterNot { it.id == id }) }
             },
-            onRouted = { routes -> load = load.changed { all -> all.copy(routes = routes) } },
             onNoAnswer = { generation++ },
         )
     }
@@ -134,10 +133,9 @@ fun AccountsScreen(
                     AccountsContent(
                         loaded = current.accounts,
                         onMenu = { acts.open(ActSheet.Menu(it)) },
-                        onPick = { acts.open(ActSheet.Pick(it)) },
                         onSeats = { acts.open(ActSheet.Seats) },
                     )
-                    AccountActsSheet(acts, current.accounts)
+                    AccountActsSheet(acts, current.accounts.routes.seats)
                 }
             }
         }
@@ -164,27 +162,23 @@ fun AccountsScreen(
 private fun AccountsContent(
     loaded: LlmAccounts,
     onMenu: (LlmAccount) -> Unit,
-    onPick: (LlmContext) -> Unit,
     onSeats: () -> Unit,
 ) {
-    val contexts = loaded.routes.contexts
-    val accountsById = loaded.accounts.associateBy { it.id }
     SectionHead("Accounts")
-    loaded.accounts.forEach { AccountRow(it, contexts, onMenu) }
+    loaded.accounts.forEach { AccountRow(it, onMenu) }
     SectionHead("Contexts")
-    contexts.forEach { ContextRow(it, accountsById, onPick) }
+    loaded.routes.contexts.forEach { ContextRow(it) }
     SectionHead("Seats")
     SeatsRow(loaded.routes.seats, onSeats)
 }
 
-/** An account: its name, then its plan, its fingerprint and the contexts that use it, each left out when empty. */
+/** An account: its name, then its plan and its fingerprint, each left out when empty. */
 @Composable
-private fun AccountRow(account: LlmAccount, contexts: List<LlmContext>, onMenu: (LlmAccount) -> Unit) {
-    val usedBy = contexts.filter { it.account == account.id }.joinToString(", ") { it.id }
+private fun AccountRow(account: LlmAccount, onMenu: (LlmAccount) -> Unit) {
     val fingerprint = "#${account.fingerprint.take(FINGERPRINT_SHOWN)}"
     ListItem(
         title = account.name,
-        supporting = listOf(account.plan, fingerprint, usedBy).filter { it.isNotEmpty() }.joinToString(" · "),
+        supporting = listOf(account.plan, fingerprint).filter { it.isNotEmpty() }.joinToString(" · "),
         modifier = Modifier.testTag("account-${account.id}"),
         end = {
             TextButton(
@@ -199,22 +193,13 @@ private fun AccountRow(account: LlmAccount, contexts: List<LlmContext>, onMenu: 
     )
 }
 
-/**
- * A context: its id, then the account its forward seats send, named, or the session's own login when it names none,
- * then its default seat. Its › picks the account.
- */
+/** A context: its id, then its default seat. A context has no account select and no chevron. */
 @Composable
-private fun ContextRow(context: LlmContext, accountsById: Map<String, LlmAccount>, onPick: (LlmContext) -> Unit) {
-    val sender = when (context.account) {
-        "" -> "the session's own login"
-        else -> accountsById[context.account]?.name ?: context.account
-    }
+private fun ContextRow(context: LlmContext) {
     ListItem(
         title = context.id,
-        supporting = "$sender · default seat ${context.defaultSeat}",
+        supporting = "default seat ${context.defaultSeat}",
         modifier = Modifier.testTag("context-${context.id}"),
-        onClick = { onPick(context) },
-        end = { OpensSheet() },
     )
 }
 

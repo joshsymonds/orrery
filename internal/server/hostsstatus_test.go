@@ -17,12 +17,15 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/exectest"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 const (
@@ -40,6 +43,10 @@ const (
 	statusCMemory     = 99
 	// statusArmedMax bounds how many armed timers statusClock notes before the test reads them.
 	statusArmedMax = 8
+	// reportUnix is the unix second the controller's clock reads in the tests of stored host reports. A host heard at
+	// it is online, and reportStaleUnix, 61 s before it, is past fleetctl.OfflineAfter.
+	reportUnix      = 1_700_000_000
+	reportStaleUnix = reportUnix - 61
 )
 
 // statusNow is the clock of a status command's runner. The tests read the command once, so its time never moves.
@@ -47,20 +54,97 @@ func statusNow() time.Time {
 	return time.Time{}
 }
 
-// statusLocal returns a LocalLoad that reads load and memory.
-func statusLocal(load, memory float64) func() (node.Load, error) {
+// reportNow is the controller's clock in the tests of stored host reports, which reads reportUnix.
+func reportNow() time.Time {
+	return time.Unix(reportUnix, 0)
+}
+
+// statusLocal returns a LocalLoad that reads statusLocalLoad and statusLocalMemory, the controller's load and memory.
+func statusLocal() func() (node.Load, error) {
 	return func() (node.Load, error) {
-		return node.Load{LoadPercent: load, MemoryPercent: memory}, nil
+		return node.Load{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory}, nil
 	}
 }
 
-// quietClocks gives every host of a Host.Status test the quietClock, so no call of its client is bounded by the clock.
-func quietClocks(string) holder.Clock {
-	return quietClock{}
+// instantClocks gives every host of a Host.Status test the instantClock, so a call that reached a host would give up at
+// once. No status answer asks a host, so none does.
+func instantClocks(string) holder.Clock {
+	return instantClock{}
 }
 
-// statusPanes is the node.HostPanes of a Host.Status test's agent, whose load is load. Its handler and watch are
-// routingPanes', since no Host.Status test asks for a pane.
+// storedReport is one hosts.toml host's report as a test stores it: when the controller heard the host, and the
+// heartbeat the host sent then.
+type storedReport struct {
+	host      string
+	heard     time.Time
+	heartbeat *fleetv1.Heartbeat
+}
+
+// statusHeartbeat returns a heartbeat that reports load and memory and the given folders, with no panes.
+func statusHeartbeat(load, memory float64, folders ...string) *fleetv1.Heartbeat {
+	return &fleetv1.Heartbeat{LoadPercent: load, MemoryPercent: memory, Folders: folders}
+}
+
+// saveReport stores report in s as its host's last report.
+func saveReport(t *testing.T, s *store.Store, report storedReport) {
+	t.Helper()
+	data, err := proto.Marshal(report.heartbeat)
+	if err != nil {
+		t.Fatalf("marshal the heartbeat of %s: %v", report.host, err)
+	}
+	if err = s.SaveHostReport(t.Context(), report.host, report.heard, data); err != nil {
+		t.Fatalf("SaveHostReport of %s: %v", report.host, err)
+	}
+}
+
+// seedReports writes a store at a temporary path with each of reports stored as its host's last report, and returns the
+// path. The store is a copy of an image that holds the same reports, which the test binary makes once for each set of
+// reports, so a test that stores reports another test stored too does not write them again.
+func seedReports(t *testing.T, reports ...storedReport) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.SeedFilled(t, path, reportsKey(t, reports), reportFill(t, reports))
+	return path
+}
+
+// reportFill returns the fill that stores each of reports as its host's last report, for storetest.SeedFilled.
+func reportFill(t *testing.T, reports []storedReport) func(context.Context, *store.Store) error {
+	t.Helper()
+	return func(ctx context.Context, s *store.Store) error {
+		for _, report := range reports {
+			if err := s.SaveHostReport(ctx, report.host, report.heard, heartbeatBytes(t, report)); err != nil {
+				return fmt.Errorf("SaveHostReport of %s: %w", report.host, err)
+			}
+		}
+		return nil
+	}
+}
+
+// reportsKey returns the key of the store image of reports: each host, the unix nanosecond it was heard at, and the
+// bytes of its heartbeat. Calls that store the same reports share a key, and calls that store different ones do not.
+func reportsKey(t *testing.T, reports []storedReport) string {
+	t.Helper()
+	var key strings.Builder
+	key.WriteString("server stored reports")
+	for _, report := range reports {
+		fmt.Fprintf(&key, "\n%s %d %x", report.host, report.heard.UnixNano(), heartbeatBytes(t, report))
+	}
+	return key.String()
+}
+
+// heartbeatBytes returns the encoding of the heartbeat of report, deterministically, so one set of reports always has
+// one key.
+func heartbeatBytes(t *testing.T, report storedReport) []byte {
+	t.Helper()
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(report.heartbeat)
+	if err != nil {
+		t.Fatalf("marshal the heartbeat of %s: %v", report.host, err)
+	}
+	return data
+}
+
+// statusPanes is the node.HostPanes of a test agent, whose Load answers load. Its handler and watch are routingPanes',
+// since no test asks it for a pane.
 type statusPanes struct {
 	routingPanes
 	load node.Load
@@ -69,36 +153,6 @@ type statusPanes struct {
 // Load answers the agent's load.
 func (p statusPanes) Load(context.Context) (node.Load, error) {
 	return p.load, nil
-}
-
-// startStatusAgent serves an agent for host, whose load is load, on a loopback listener until the test ends. It returns
-// the listener's address, which a hosts.toml names.
-func startStatusAgent(t *testing.T, host string, load node.Load) string {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: routingController,
-		WhoIs:      routingWhoIs{own: ln.Addr().String(), host: host},
-		Holders:    routingHolders{},
-		Panes:      statusPanes{routingPanes: routingPanes{handler: http.NotFoundHandler()}, load: load},
-		Secret:     routingSecret,
-	})
-	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if serveErr := <-served; serveErr != nil {
-			t.Errorf("serve the agent of %s: %v", host, serveErr)
-		}
-	})
-	return ln.Addr().String()
 }
 
 // refusedAddress returns a loopback address that refuses connections, since the listener that held it is closed.
@@ -269,80 +323,70 @@ func (c *statusClock) Advance(d time.Duration) {
 	c.waiters = pending
 }
 
-// TestHostsStatusListsEveryHost answers Host.Status over a controller and two hosts.toml hosts, each with its own
-// agent. The controller's entry carries the load LocalLoad reads, and each host's entry carries the load its agent
-// reports, with each host reachable.
+// TestHostsStatusListsEveryHost answers Host.Status over a controller and two hosts.toml hosts whose reports are
+// stored, each heard within a minute. The controller's entry carries the load LocalLoad reads. Each host's entry
+// carries the load and memory it last reported and the unix second it was heard at, and reads reachable.
 func TestHostsStatusListsEveryHost(t *testing.T) {
 	t.Parallel()
-	addrB := startStatusAgent(t, statusHostB, node.Load{LoadPercent: statusBLoad, MemoryPercent: statusBMemory})
-	addrC := startStatusAgent(t, statusHostC, node.Load{LoadPercent: statusCLoad, MemoryPercent: statusCMemory})
 	file := loadHostsFile(t, routingController, []hosts.Host{
-		{Name: statusHostB, Address: addrB},
-		{Name: statusHostC, Address: addrC},
+		{Name: statusHostB, Address: refusedAddress(t)},
+		{Name: statusHostC, Address: refusedAddress(t)},
 	})
+	path := seedReports(t,
+		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
+			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+		storedReport{host: statusHostC, heard: time.Unix(reportUnix, 0),
+			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+	)
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(statusLocalLoad, statusLocalMemory),
-		Hosts:      statusClients(file, quietClocks),
+		LocalLoad:  statusLocal(),
+		Hosts:      statusClients(file, instantClocks),
+		Sessions:   store.NewReader(path),
+		Now:        reportNow,
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
-		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Reachable: true},
-		{Name: statusHostC, LoadPercent: statusCLoad, MemoryPercent: statusCMemory, Reachable: true},
+		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
+		{Name: statusHostC, LoadPercent: statusCLoad, MemoryPercent: statusCMemory, Heard: reportUnix, Reachable: true},
 	}, statusEntries(t, handler))
 }
 
-// TestHostsStatusUnreachableHost answers Host.Status over a host whose agent refuses connections. The refused dial is
-// retried on the clock until the client's bound passes, so the answer waits for the clock. Once the clock passes the
-// bound, the host reads unreachable with both percents 0, and the other host still reads its load.
+// TestHostsStatusUnreachableHost answers Host.Status over a host whose last report is 61 s old. That host reads
+// unreachable, and keeps the load and memory it last reported and the unix second it was heard at. The other host still
+// reads its load. The answer waits on no host, so it comes at once.
 func TestHostsStatusUnreachableHost(t *testing.T) {
 	t.Parallel()
-	addrB := startStatusAgent(t, statusHostB, node.Load{LoadPercent: statusBLoad, MemoryPercent: statusBMemory})
 	file := loadHostsFile(t, routingController, []hosts.Host{
-		{Name: statusHostB, Address: addrB},
+		{Name: statusHostB, Address: refusedAddress(t)},
 		{Name: statusHostC, Address: refusedAddress(t)},
 	})
-	clock := newStatusClock()
+	path := seedReports(t,
+		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
+			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+		storedReport{host: statusHostC, heard: time.Unix(reportStaleUnix, 0),
+			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+	)
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(statusLocalLoad, statusLocalMemory),
-		Hosts: statusClients(file, func(host string) holder.Clock {
-			if host == statusHostC {
-				return clock
-			}
-			return quietClock{}
-		}),
+		LocalLoad:  statusLocal(),
+		Hosts:      statusClients(file, instantClocks),
+		Sessions:   store.NewReader(path),
+		Now:        reportNow,
 	})
-	done := startStatus(t, handler)
-
-	select {
-	case <-clock.armed:
-	case result := <-done:
-		t.Fatalf("Host.Status answered before the clock was armed: %v, %v", result.entries, result.err)
-	}
-	select {
-	case result := <-done:
-		t.Fatalf("Host.Status answered before the clock passed the bound: %v, %v", result.entries, result.err)
-	default:
-	}
-	clock.Advance(node.DefaultBound)
-	result := <-done
-	if result.err != nil {
-		t.Fatalf("Host.Status: %v", result.err)
-	}
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
-		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Reachable: true},
-		{Name: statusHostC},
-	}, result.entries)
+		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
+		{Name: statusHostC, LoadPercent: statusCLoad, MemoryPercent: statusCMemory, Heard: reportStaleUnix},
+	}, statusEntries(t, handler))
 }
 
 // TestHostsStatusLocalLoadFails answers Host.Status over a controller whose own load cannot be read. The controller
-// still answers, reachable, with both percents 0.
+// still answers, unreachable, with both percents 0.
 func TestHostsStatusLocalLoadFails(t *testing.T) {
 	t.Parallel()
 	handler := statusHandler(t, server.Config{
@@ -354,6 +398,6 @@ func TestHostsStatusLocalLoadFails(t *testing.T) {
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, Reachable: true},
+		{Name: routingController},
 	}, statusEntries(t, handler))
 }

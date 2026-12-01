@@ -7,9 +7,10 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
- * design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
- * and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
+ * NoticeKey names what a notice is about. Exactly one of pane, session, epic, alert and account is set, or design with
+ * exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
+ * design part, and none of pane, session, epic, alert, account or host. Field 4 named a usage limit, a notice no
+ * orreryd sends any more.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.NoticeKey}
@@ -31,6 +32,7 @@ public  final class NoticeKey extends
     designContract_ = "";
     designQuestion_ = "";
     designStep_ = "";
+    account_ = "";
   }
   public static final int PANE_FIELD_NUMBER = 1;
   private java.lang.String pane_;
@@ -717,6 +719,78 @@ public  final class NoticeKey extends
 
   }
 
+  public static final int ACCOUNT_FIELD_NUMBER = 12;
+  private java.lang.String account_;
+  /**
+   * <pre>
+   * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   * </pre>
+   *
+   * <code>string account = 12 [json_name = "account"];</code>
+   * @return The account.
+   */
+  @java.lang.Override
+  public java.lang.String getAccount() {
+    return account_;
+  }
+  /**
+   * <pre>
+   * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   * </pre>
+   *
+   * <code>string account = 12 [json_name = "account"];</code>
+   * @return The bytes for account.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAccountBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(account_);
+  }
+  /**
+   * <pre>
+   * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   * </pre>
+   *
+   * <code>string account = 12 [json_name = "account"];</code>
+   * @param value The account to set.
+   */
+  private void setAccount(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    account_ = value;
+  }
+  /**
+   * <pre>
+   * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   * </pre>
+   *
+   * <code>string account = 12 [json_name = "account"];</code>
+   */
+  private void clearAccount() {
+
+    account_ = getDefaultInstance().getAccount();
+  }
+  /**
+   * <pre>
+   * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   * </pre>
+   *
+   * <code>string account = 12 [json_name = "account"];</code>
+   * @param value The bytes for account to set.
+   */
+  private void setAccountBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    account_ = value.toStringUtf8();
+
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -802,9 +876,10 @@ public  final class NoticeKey extends
 
   /**
    * <pre>
-   * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
-   * design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
-   * and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
+   * NoticeKey names what a notice is about. Exactly one of pane, session, epic, alert and account is set, or design with
+   * exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
+   * design part, and none of pane, session, epic, alert, account or host. Field 4 named a usage limit, a notice no
+   * orreryd sends any more.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.NoticeKey}
@@ -1525,6 +1600,80 @@ public  final class NoticeKey extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+     * when the limit names none.
+     * </pre>
+     *
+     * <code>string account = 12 [json_name = "account"];</code>
+     * @return The account.
+     */
+    @java.lang.Override
+    public java.lang.String getAccount() {
+      return instance.getAccount();
+    }
+    /**
+     * <pre>
+     * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+     * when the limit names none.
+     * </pre>
+     *
+     * <code>string account = 12 [json_name = "account"];</code>
+     * @return The bytes for account.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAccountBytes() {
+      return instance.getAccountBytes();
+    }
+    /**
+     * <pre>
+     * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+     * when the limit names none.
+     * </pre>
+     *
+     * <code>string account = 12 [json_name = "account"];</code>
+     * @param value The account to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccount(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAccount(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+     * when the limit names none.
+     * </pre>
+     *
+     * <code>string account = 12 [json_name = "account"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAccount() {
+      copyOnWrite();
+      instance.clearAccount();
+      return this;
+    }
+    /**
+     * <pre>
+     * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+     * when the limit names none.
+     * </pre>
+     *
+     * <code>string account = 12 [json_name = "account"];</code>
+     * @param value The bytes for account to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccountBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAccountBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.NoticeKey)
   }
   @java.lang.Override
@@ -1551,10 +1700,12 @@ public  final class NoticeKey extends
             "designContract_",
             "designQuestion_",
             "designStep_",
+            "account_",
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0000\u0001\u000b\n\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003" +
-              "\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0208\u000b\u0208";
+              "\u0000\u000b\u0000\u0000\u0001\f\u000b\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0208\u000b\u0208" +
+              "\f\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

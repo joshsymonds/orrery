@@ -118,8 +118,13 @@ func TestMigration00130HandsRetryBoundParksToThePlanner(t *testing.T) {
 	}
 	defer s.Close()
 
-	if hasAny(columnsOf(t, s, "epic_parks"), "state") {
-		t.Errorf("epic_parks columns after Open = %v, want no state", columnsOf(t, s, "epic_parks"))
+	// 00130 drops epic_parks.state and 00170 adds it back, so every row reads planner, the state the migration gives a
+	// row it adds the column to.
+	if !hasAny(columnsOf(t, s, "epic_parks"), "state") {
+		t.Errorf("epic_parks columns after Open = %v, want state back", columnsOf(t, s, "epic_parks"))
+	}
+	if states := storedStrings(t, s, `SELECT state FROM epic_parks WHERE state <> 'planner'`); len(states) != 0 {
+		t.Errorf("park rows in state %v after Open, want every row planner", states)
 	}
 
 	requireHandedBack(ctx, t, s)

@@ -24,11 +24,21 @@ func updateParams() Params {
 		Units: []string{"orreryd", "orrery-serve"}}
 }
 
-// hostsParams are the parameters of a well-formed hosts step: the run argv of the project file, with {host} and
-// {target}.
+// hostsParams are the parameters of a well-formed hosts step: the package and nix files of the project file, and its
+// install argv, with {host} replaced by each host's name.
 func hostsParams() Params {
-	return Params{Flake: "/home/owner/nix-config", Run: []string{"nixos-rebuild", "switch", "--flake", ".#{host}",
-		"--target-host", "{target}", "--sudo"}, Units: []string{"orrery-node"}}
+	return Params{
+		Package: "./cmd/orrery",
+		Nix:     []string{"flake.nix", "flake.lock", "nix/web-node-modules.nix"},
+		Run: []string{
+			"nixos-rebuild",
+			"switch",
+			"--flake",
+			"git+ssh://git@github.com/joshsymonds/nix-config?ref=main#{host}",
+			"--refresh",
+			"--sudo",
+		},
+	}
 }
 
 // TestProblemAcceptsEachKindAndAgentStep: an agent step with no parameters and each kind with exactly its own
@@ -63,6 +73,11 @@ func TestProblemRefusesEachMalformedStep(t *testing.T) {
 		change(&params)
 		return params
 	}
+	withHosts := func(change func(*Params)) Params {
+		params := hostsParams()
+		change(&params)
+		return params
+	}
 	cases := []struct {
 		name, kind string
 		params     Params
@@ -85,7 +100,20 @@ func TestProblemRefusesEachMalformedStep(t *testing.T) {
 		{"blank run element", KindUpdate, withUpdate(func(p *Params) { p.Run = []string{"update", " "} }), ParamRun,
 			reasonBlank},
 		{"blank unit", KindUpdate, withUpdate(func(p *Params) { p.Units = []string{""} }), ParamUnits, reasonBlank},
-		{"hosts with no run", KindHosts, Params{Flake: "/f", Units: []string{"orrery-node"}}, ParamRun, "missing"},
+		{"hosts with no run", KindHosts, withHosts(func(p *Params) { p.Run = nil }), ParamRun, "missing"},
+		{"hosts with no package", KindHosts, withHosts(func(p *Params) { p.Package = " " }), ParamPackage, "missing"},
+		{"hosts with no nix", KindHosts, withHosts(func(p *Params) { p.Nix = nil }), ParamNix, "missing"},
+		{"hosts with a blank nix element", KindHosts, withHosts(func(p *Params) { p.Nix = []string{"flake.nix", " "} }),
+			ParamNix, reasonBlank},
+		{"hosts with a flake it does not read", KindHosts, withHosts(func(p *Params) { p.Flake = "/f" }), ParamFlake,
+			"not a parameter of a hosts step"},
+		{
+			"hosts with units it does not read",
+			KindHosts,
+			withHosts(func(p *Params) { p.Units = []string{"orrery-node"} }),
+			ParamUnits,
+			"not a parameter of a hosts step",
+		},
 	}
 	for _, c := range cases {
 		field, reason := Problem(c.kind, c.params)
@@ -110,8 +138,9 @@ func TestArgvNamesEachKindsFlags(t *testing.T) {
 			"orrery", "-url", "github:joshsymonds/orrery/{tag}"}},
 		KindUpdate: {updateParams(), []string{"-branch", "main", "-flake", "/home/owner/nix-config", "-unit",
 			"orreryd", "-unit", "orrery-serve", "--", "update"}},
-		KindHosts: {hostsParams(), []string{"-flake", "/home/owner/nix-config", "-unit", "orrery-node", "--",
-			"nixos-rebuild", "switch", "--flake", ".#{host}", "--target-host", "{target}", "--sudo"}},
+		KindHosts: {hostsParams(), []string{"-package", "./cmd/orrery", "-nix", "flake.nix", "-nix", "flake.lock",
+			"-nix", "nix/web-node-modules.nix", "--", "nixos-rebuild", "switch", "--flake",
+			"git+ssh://git@github.com/joshsymonds/nix-config?ref=main#{host}", "--refresh", "--sudo"}},
 	}
 	for kind, c := range cases {
 		got := Argv("/bin/orrery", kind, c.params, "abc123", "the change")
@@ -146,6 +175,7 @@ func TestParseArgsReadsWhatArgvWrites(t *testing.T) {
 		if inv.kind != kind || inv.candidate != "abc123" || inv.title != wantTitle ||
 			inv.params.Branch != params.Branch || inv.params.Prefix != params.Prefix ||
 			inv.params.Flake != params.Flake || inv.params.Input != params.Input || inv.params.URL != params.URL ||
+			inv.params.Package != params.Package || !slices.Equal(inv.params.Nix, params.Nix) ||
 			!slices.Equal(inv.params.Run, params.Run) || !slices.Equal(inv.params.Units, params.Units) {
 			t.Errorf("%s: parseArgs = %+v, want kind %s, candidate abc123, title %q and %+v", kind, inv, kind,
 				wantTitle, params)
@@ -166,7 +196,8 @@ func TestMainRefusesMalformedCommandLineWithUsageStatus(t *testing.T) {
 		{KindTag, "-candidate", "abc", "-prefix", "v*"},
 		{KindPushMain, "-candidate", "abc", "-branch", "main", "extra"},
 		{KindUpdate, "-candidate", "abc", "-branch", "main", "-flake", "/f", "-unit", "orreryd"},
-		{KindHosts, "-candidate", "abc", "-branch", "main", "-flake", "/f", "-unit", "orrery-node", "--", "update"},
+		{KindHosts, "-candidate", "abc", "-package", "./cmd/orrery", "-nix", "flake.nix", "-unit", "orrery-node", "--",
+			"update"},
 	}
 	for _, args := range cases {
 		if _, err := parseArgs(args); !errors.Is(err, errUsage) {

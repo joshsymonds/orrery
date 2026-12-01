@@ -5,24 +5,14 @@ import { create } from "@bufbuild/protobuf";
 
 import {
   AccountSchema,
-  RouteContextSchema,
   RouteRegistrySchema,
   RouteSeatSchema,
   type Account,
-  type RouteContext,
   type RouteRegistry,
   type RouteSeat,
 } from "./gen/orrery/v1/accounts_pb";
 import { UsageReadingSchema, UsageSeatSpendSchema, type UsageReading, type UsageSeatSpend } from "./gen/orrery/v1/usage_pb";
-import {
-  bandRows,
-  firstInUse,
-  isCurrent,
-  levelOf,
-  movingContexts,
-  spendTotals,
-  useOffer,
-} from "./usagemodel";
+import { bandRows, defaultRow, isCurrent, levelOf, spendTotals } from "./usagemodel";
 import { noUsage, type UsageData } from "./usagedata";
 
 // now is the fixed clock every test reads at, in unix seconds.
@@ -54,16 +44,12 @@ function account(id: string): Account {
   return create(AccountSchema, { id, name: id, provider: "anthropic", plan: "max", fingerprint: "", created: 1794000000n });
 }
 
-function context(id: string, account: string): RouteContext {
-  return create(RouteContextSchema, { id, account });
-}
-
 function seat(id: string, authMode: string, billing: string): RouteSeat {
   return create(RouteSeatSchema, { id, authMode, billing });
 }
 
-function registry(contexts: RouteContext[], seats: RouteSeat[] = []): RouteRegistry {
-  return create(RouteRegistrySchema, { seats, contexts });
+function registry(seats: RouteSeat[] = []): RouteRegistry {
+  return create(RouteRegistrySchema, { seats });
 }
 
 function spend(seatId: string, billed: number, list: number): UsageSeatSpend {
@@ -243,52 +229,43 @@ test("UsageModel: a fresh row with a current 7d reset shows that reset in its la
   assert.deepEqual(rows[0].last, { kind: "reset", at: now + 86400 });
 });
 
-test("UsageModel: bandRows has one row per account in account order, counts each reading for its own account, and names the contexts that use it in registry order", () => {
+test("UsageModel: bandRows has one row per account in account order, counts each reading for its own account, and marks the default account", () => {
   const rows = bandRows(
     dataOf({
       accounts: [account("work"), account("other"), account("idle")],
+      defaultAccount: "work",
       readings: [
         reading({ account: "work", claim: "5h", utilization: 0.1, reset: now + 1000 }),
         reading({ account: "other", claim: "5h", status: "rejected", utilization: 1, reset: now + 100 }),
       ],
-      registry: registry([
-        context("main", "work"),
-        context("review", ""),
-        context("build", "work"),
-        context("side", "other"),
-      ]),
     }),
     now,
   );
   assert.deepEqual(rows.map((row) => row.account.id), ["work", "other", "idle"]);
   assert.equal(rows[0].limited, false);
-  assert.equal(rows[0].inUse, true);
-  assert.deepEqual(rows[0].usedBy, ["main", "build"]);
+  assert.equal(rows[0].isDefault, true);
   assert.equal(rows[1].limited, true);
-  assert.deepEqual(rows[1].usedBy, ["side"]);
-  assert.equal(rows[2].inUse, false);
-  assert.deepEqual(rows[2].usedBy, []);
+  assert.equal(rows[1].isDefault, false);
+  assert.equal(rows[2].isDefault, false);
   assert.deepEqual(rows[2].windows, [null, null, null]);
 });
 
-test("UsageModel: firstInUse is the first row in account order that is in use, and null when no row is", () => {
+test("UsageModel: defaultRow is the default account's row, and null when the default is the session's own login or names no row", () => {
   const accounts = [account("a"), account("b"), account("c")];
-  const inUse = bandRows(
-    dataOf({ accounts, registry: registry([context("review", ""), context("main", "b"), context("side", "c")]) }),
-    now,
-  );
-  assert.equal(firstInUse(inUse)?.account.id, "b");
-  const idle = bandRows(dataOf({ accounts, registry: registry([context("review", "")]) }), now);
-  assert.equal(firstInUse(idle), null);
+  assert.equal(defaultRow(bandRows(dataOf({ accounts, defaultAccount: "b" }), now))?.account.id, "b");
+  assert.equal(defaultRow(bandRows(dataOf({ accounts, defaultAccount: "" }), now)), null);
+  assert.equal(defaultRow(bandRows(dataOf({ accounts, defaultAccount: "z" }), now)), null);
 });
 
 test("UsageModel: spendTotals sums billed and list over every seat, counts forward and subscription seats at list, and counts a seat the registry lacks as metered", () => {
   const totals = spendTotals(
     [spend("api", 200, 250), spend("fwd", 100, 400), spend("sub", 100, 300), spend("quiet", 0, 0), spend("gone", 50, 70)],
-    registry(
-      [],
-      [seat("api", "inject", "metered"), seat("fwd", "forward", ""), seat("sub", "inject", "subscription"), seat("quiet", "inject", "metered")],
-    ),
+    registry([
+      seat("api", "inject", "metered"),
+      seat("fwd", "forward", ""),
+      seat("sub", "inject", "subscription"),
+      seat("quiet", "inject", "metered"),
+    ]),
   );
   assert.equal(totals.billed, 450n);
   assert.equal(totals.list, 1020n);
@@ -303,41 +280,4 @@ test("UsageModel: spendTotals sums billed and list over every seat, counts forwa
 
 test("UsageModel: spendTotals totals nothing before a Spend read lands", () => {
   assert.deepEqual(spendTotals(null, undefined), { billed: 0n, list: 0n, seats: [], subscriptionList: 0n });
-});
-
-test("UsageModel: useOffer is in use when every context that names an account names this one", () => {
-  assert.equal(useOffer("work", registry([context("main", "work"), context("review", ""), context("build", "work")])), "in use");
-});
-
-test("UsageModel: useOffer offers use when some context names another account", () => {
-  const shared = registry([context("main", "work"), context("review", "other")]);
-  assert.equal(useOffer("work", shared), "use");
-  assert.equal(useOffer("other", shared), "use");
-  assert.equal(useOffer("idle", shared), "use");
-});
-
-test("UsageModel: useOffer offers use to every account when no context names one, and is null with no default context to move", () => {
-  const unnamed = create(RouteRegistrySchema, { defaultContext: "main", contexts: [context("main", ""), context("review", "")] });
-  assert.equal(useOffer("work", unnamed), "use");
-  assert.equal(useOffer("other", unnamed), "use");
-  assert.equal(useOffer("work", registry([context("main", "")])), null);
-  assert.equal(useOffer("work", undefined), null);
-});
-
-test("UsageModel: movingContexts is the default context alone, off its own login, when no context names an account", () => {
-  const unnamed = create(RouteRegistrySchema, { defaultContext: "review", contexts: [context("main", ""), context("review", "")] });
-  assert.deepEqual(movingContexts(unnamed, "work"), [{ context: "review", from: "" }]);
-  assert.deepEqual(movingContexts(registry([context("main", "")]), "work"), []);
-  assert.deepEqual(movingContexts(undefined, "work"), []);
-});
-
-test("UsageModel: movingContexts lists each context on another login in registry order, and skips those on the target or on none", () => {
-  const moving = movingContexts(
-    registry([context("main", "work"), context("review", ""), context("build", "other"), context("side", "work"), context("deep", "fable")]),
-    "work",
-  );
-  assert.deepEqual(moving, [
-    { context: "build", from: "other" },
-    { context: "deep", from: "fable" },
-  ]);
 });

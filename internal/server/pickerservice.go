@@ -6,16 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/open"
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
@@ -27,24 +28,28 @@ const (
 )
 
 // pickerServer answers orrery.v1.Picker with the configuration, token store, tmux client and clock. Propose ranks its
-// proposals over the controller, named name and read through localLoad, and each of hosts that answers.
+// proposals over the controller, named name and read through localLoad, and each of hosts that is online by the report
+// it last stored, read from reader.
 type pickerServer struct {
 	picker    func() (open.Config, error)
 	tokens    *pickerTokens
 	tmux      *tmuxctl.Client
+	reader    *store.Reader
 	now       func() time.Time
 	name      string
 	hosts     []*node.Client
 	localLoad func() (node.Load, error)
 }
 
-// newPickerHandler returns the path and handler that serve Picker over the configuration, token store, tmux client
-// and clock it is given. The controller is named name and its load is read through localLoad (hostload.Local when
-// nil), and hosts are the agents of the other hosts a proposal may place a session on.
+// newPickerHandler returns the path and handler that serve Picker over the configuration, token store, tmux client,
+// store reader and clock it is given. The controller is named name and its load is read through localLoad
+// (hostload.Local when nil), and hosts are the agents of the other hosts a proposal may place a session on, whose
+// reports reader holds.
 func newPickerHandler(
 	picker func() (open.Config, error),
 	tokens *pickerTokens,
 	tmux *tmuxctl.Client,
+	reader *store.Reader,
 	now func() time.Time,
 	name string,
 	hosts []*node.Client,
@@ -55,7 +60,8 @@ func newPickerHandler(
 		localLoad = hostload.Local
 	}
 	answers := pickerServer{
-		picker: picker, tokens: tokens, tmux: tmux, now: now, name: name, hosts: hosts, localLoad: localLoad,
+		picker: picker, tokens: tokens, tmux: tmux, reader: reader, now: now, name: name, hosts: hosts,
+		localLoad: localLoad,
 	}
 	return orreryv1connect.NewPickerHandler(answers, opts...)
 }
@@ -137,8 +143,10 @@ func (s pickerServer) propose(ctx context.Context, text string) ([]open.Proposal
 }
 
 // choices returns the hosts a proposal may place a session on: the controller first, with its folders from cfg and its
-// load, then each of s.hosts that answers both its load and its folders, in order. The controller always counts, so a
-// folder or load of the controller that cannot be read fails the call, while a host where either fails is left out.
+// load, then each of s.hosts that is online by its stored report, in order, with the load, memory and folders that
+// report holds. A host with no report, or one fleetctl.Online does not count as heard, is no choice. The controller
+// always counts, so a folder or load of the controller that cannot be read fails the call, and so does a store that
+// cannot be read.
 func (s pickerServer) choices(ctx context.Context, cfg open.Config) ([]open.HostChoice, error) {
 	folders, err := open.KnownFolders(ctx, cfg)
 	if err != nil {
@@ -148,54 +156,27 @@ func (s pickerServer) choices(ctx context.Context, cfg open.Config) ([]open.Host
 	if err != nil {
 		return nil, err
 	}
-	reached := make([]*open.HostChoice, len(s.hosts))
-	var wg sync.WaitGroup
-	for index, client := range s.hosts {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			reached[index] = reachedChoice(ctx, client)
-		}()
+	reports, err := hostReports(ctx, s.reader)
+	if err != nil {
+		return nil, err
 	}
-	wg.Wait()
+	now := s.now()
 	choices := []open.HostChoice{{
 		Name: s.name, LoadPercent: load.LoadPercent, MemoryPercent: load.MemoryPercent, Folders: folders,
 	}}
-	for _, choice := range reached {
-		if choice != nil {
-			choices = append(choices, *choice)
+	for _, client := range s.hosts {
+		report, ok := reports[client.Name()]
+		if !ok || !fleetctl.Online(report.heard, now) {
+			continue
 		}
+		choices = append(choices, open.HostChoice{
+			Name:          client.Name(),
+			LoadPercent:   report.heartbeat.GetLoadPercent(),
+			MemoryPercent: report.heartbeat.GetMemoryPercent(),
+			Folders:       report.heartbeat.GetFolders(),
+		})
 	}
 	return choices, nil
-}
-
-// reachedChoice returns the choice of client's host, from the Load and the Folders its agent answers, which are asked at
-// once within the client's bound. It returns nil when either fails, so the host is unreachable.
-func reachedChoice(ctx context.Context, client *node.Client) *open.HostChoice {
-	var (
-		load    node.Load
-		loadErr error
-		folders []string
-		dirErr  error
-	)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		load, loadErr = client.Load(ctx)
-	}()
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		folders, dirErr = client.Folders(ctx)
-	}()
-	wg.Wait()
-	if loadErr != nil || dirErr != nil {
-		return nil
-	}
-	return &open.HostChoice{
-		Name: client.Name(), LoadPercent: load.LoadPercent, MemoryPercent: load.MemoryPercent, Folders: folders,
-	}
 }
 
 // pickerRunError returns the Connect error of a Picker.Run failure. Its 409, no tmux server, is failed_precondition

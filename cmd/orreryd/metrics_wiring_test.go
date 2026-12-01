@@ -89,11 +89,17 @@ func TestMetricsScrapeHoldsEveryRuleSeries(t *testing.T) {
 	// exempt from the zero check, and bounded instead by the slow store call records the logger received: the store logs a
 	// slow call before it counts it, so a scrape never counts more calls than the logger has seen by the time it returns.
 	const slowCalls = "orrery_store_slow_calls_total"
+	// The inbox age gauge has a series for each online host, and this store has no host heard, so the scrape has no family
+	// for it. The daemon is wired with the inbox reader, as run wires it, so the family is absent for that reason alone.
+	const inboxAge = "orrery_host_inbox_oldest_age_seconds"
 
 	for _, name := range metricsWiringRuleSeries(t) {
-		if _, ok := families[name]; !ok {
+		if _, ok := families[name]; !ok && name != inboxAge {
 			t.Errorf("scrape has no family %s, which the rules read", name)
 		}
+	}
+	if _, ok := families[inboxAge]; ok {
+		t.Errorf("scrape has a family %s with no host heard, want none", inboxAge)
 	}
 	for _, class := range []string{"transport", "4xx", "5xx", "other"} {
 		if got := metricsWiringValue(t, families, metricsWiringPush, map[string]string{"class": class}); got != 0 {
@@ -313,6 +319,7 @@ func metricsWiringHeldLogged(t *testing.T, notify string) (string, string, chan 
 		t.Fatalf("parseFlags: %v", err)
 	}
 	opts.notifySocket = notify
+	opts.inboxStore = inboxStoreReader(t.Context(), getenv, slog.New(slog.DiscardHandler))
 	reached := make(chan struct{})
 	release := make(chan struct{})
 	opts.holdReconcile = func(ctx context.Context) {

@@ -380,12 +380,7 @@ func (a *Agent) folders() Response {
 	if len(a.cfg.Roots) == 0 {
 		return noRoot()
 	}
-	var folders []string
-	for _, root := range a.cfg.Roots {
-		folders = append(folders, rootFolders(root)...)
-	}
-	slices.Sort(folders)
-	return Response{Folders: folders, Roots: slices.Clone(a.cfg.Roots)}
+	return Response{Folders: FoldersUnder(a.cfg.Roots), Roots: slices.Clone(a.cfg.Roots)}
 }
 
 // folder answers with the resolved path of req.Dir, when checkFolder admits it under any of the agent's Roots. A dir

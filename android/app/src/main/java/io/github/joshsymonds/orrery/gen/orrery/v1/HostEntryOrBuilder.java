@@ -52,11 +52,51 @@ public interface HostEntryOrBuilder extends
 
   /**
    * <pre>
-   * Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+   * Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
    * </pre>
    *
    * <code>bool reachable = 4 [json_name = "reachable"];</code>
    * @return The reachable.
    */
   boolean getReachable();
+
+  /**
+   * <pre>
+   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * </pre>
+   *
+   * <code>int64 heard = 5 [json_name = "heard"];</code>
+   * @return The heard.
+   */
+  long getHeard();
+
+  /**
+   * <pre>
+   * The number of the host's untaken inbox items.
+   * </pre>
+   *
+   * <code>uint32 inbox_queued = 6 [json_name = "inboxQueued"];</code>
+   * @return The inboxQueued.
+   */
+  int getInboxQueued();
+
+  /**
+   * <pre>
+   * The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+   * </pre>
+   *
+   * <code>int64 inbox_oldest_age = 7 [json_name = "inboxOldestAge"];</code>
+   * @return The inboxOldestAge.
+   */
+  long getInboxOldestAge();
+
+  /**
+   * <pre>
+   * Whether the host is waiting on its inbox: true while it holds untaken items.
+   * </pre>
+   *
+   * <code>bool waiting = 8 [json_name = "waiting"];</code>
+   * @return The waiting.
+   */
+  boolean getWaiting();
 }

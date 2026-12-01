@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients } from "./client";
 import { accountsServe } from "./fixtures/accounts";
-import { type Account, AccountSchema, RouteContextSchema, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type Account, AccountSchema, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
 import { type UsageReading, UsageReadingSchema } from "./gen/orrery/v1/usage_pb";
 import { formatAddress } from "./router";
 import type { SeenClock } from "./seen";
@@ -55,8 +55,8 @@ function reading(id: string, claim: string, utilization: number, status: string,
   });
 }
 
-// The invented accounts: max-1 is in use by personal and tiltyard, max-2 and max-3 are not, max-3 is limited, and pro-1 was
-// read two hours ago, so it is stale. max-2 has no Fable reading.
+// The invented accounts: max-1 is the default account, max-2 and max-3 are not, max-3 is limited, and pro-1 was read two
+// hours ago, so it is stale. max-2 has no Fable reading.
 const accounts: Account[] = [
   account("max-1", "Claude Max"),
   account("max-2", "Claude Max"),
@@ -64,12 +64,7 @@ const accounts: Account[] = [
   account("pro-1", "Claude Pro"),
 ];
 
-const registry = create(RouteRegistrySchema, {
-  contexts: [
-    create(RouteContextSchema, { id: "personal", account: "max-1" }),
-    create(RouteContextSchema, { id: "tiltyard", account: "max-1" }),
-  ],
-});
+const registry = create(RouteRegistrySchema, {});
 
 const readings: UsageReading[] = [
   reading("max-1", "5h", 0.24, "allowed", now + 2 * hour + 20 * 60),
@@ -83,7 +78,7 @@ const readings: UsageReading[] = [
 ];
 
 // usage is the invented usage every check draws, answered, with the accounts above.
-const usage: UsageData = { ...noUsage, accounts, registry, readings, answered: true };
+const usage: UsageData = { ...noUsage, accounts, defaultAccount: "max-1", registry, readings, answered: true };
 
 // rows are the band's rows of the usage, at now.
 const rows: BandRow[] = bandRows(usage, now);
@@ -223,11 +218,11 @@ test("UsagePopover: a window no current reading carries draws no bar and no coun
   });
 });
 
-test("UsagePopover: under each name, who uses the account, else its plan, or when its limit lifts", async () => {
+test("UsagePopover: under each name, its plan, or when its limit lifts", async () => {
   await withDom((container) => {
     draw(container, <UsagePopover rows={rows} now={now} onAccounts={noop} onClose={noop} />);
-    assert.equal(one(rowOf(container, "max-1"), ".up-who").textContent, "used by personal, tiltyard", "who uses max-1 is not named");
-    assert.equal(one(rowOf(container, "max-2"), ".up-who").textContent, "Claude Max", "a row not in use does not name its plan");
+    assert.equal(one(rowOf(container, "max-1"), ".up-who").textContent, "Claude Max", "the default account does not name its plan");
+    assert.equal(one(rowOf(container, "max-2"), ".up-who").textContent, "Claude Max", "a row not limited does not name its plan");
     assert.equal(
       one(rowOf(container, "max-3"), ".up-who").textContent,
       `limited until ${clockOf(now + 70 * 60)}`,

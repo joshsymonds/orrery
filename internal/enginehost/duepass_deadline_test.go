@@ -170,7 +170,7 @@ func TestDuePassDueDeadlineResumesAtItsMoment(t *testing.T) {
 	addDueStep(t, st, duePassStep, resets)
 	moment := resets.Add(dueGrace)
 	start := resets.Add(-time.Second)
-	rig := dueDeadlineStart(t, st, newDueDeadlineSteps(nil), start)
+	rig := dueDeadlineStart(t, dueDeadlineNoWaits{Store: st}, newDueDeadlineSteps(nil), start)
 
 	first := rig.awaitArmed(t)
 	if want := moment.Sub(start); first.d != want {
@@ -209,6 +209,22 @@ func (r dueDeadlineReads) DueResumes(ctx context.Context) ([]store.DueResume, er
 	rows, err := r.Store.DueResumes(ctx)
 	r.reads <- struct{}{}
 	return rows, err
+}
+
+// StandingWaits returns no standing wait, so a pass of the idle test makes no read of the store that a stop could cancel.
+func (dueDeadlineReads) StandingWaits(context.Context) ([]store.Wait, error) {
+	return nil, nil
+}
+
+// dueDeadlineNoWaits is the DueStore of the deadline tests that hold no wait: the store, whose StandingWaits returns none.
+// A pass then makes no read of the store that a test's stop could cancel while the pass runs.
+type dueDeadlineNoWaits struct {
+	*store.Store
+}
+
+// StandingWaits returns no standing wait.
+func (dueDeadlineNoWaits) StandingWaits(context.Context) ([]store.Wait, error) {
+	return nil, nil
 }
 
 // TestDuePassDueDeadlineIdleArmsNothing covers R1: with no due row, the start pass arms no timer, and a wake gives

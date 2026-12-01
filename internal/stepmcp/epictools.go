@@ -54,6 +54,8 @@ type epicAnswerArgs struct {
 	Text     string `json:"text,omitempty"     jsonschema:"the caller's words: required with choice other, optional with a declared choice"`
 	Question string `json:"question,omitempty" jsonschema:"the Q<n> the answer names; omit for a note"`
 	Choice   string `json:"choice,omitempty"   jsonschema:"the choice the answer gives the question: a declared choice's id, or other; omit for a note"`
+	Check    string `json:"check,omitempty"    jsonschema:"how long the choice waits before it is carried out, as a Go duration such as 30m or 8h; applies only to a choice that waits; omit for the choice's check, else the default 30m"`
+	Max      string `json:"max,omitempty"      jsonschema:"the longest the choice waits, as a Go duration such as 30m or 8h; applies only to a choice that waits; omit for the choice's max, else the default 8h"`
 }
 
 // epicFollowArgs is the arguments of epic_follow, which takes none.

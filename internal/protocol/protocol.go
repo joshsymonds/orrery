@@ -50,6 +50,9 @@ const (
 	OptionClaudeSession       = "@orrery_claude_session"
 	OptionTranscript          = "@orrery_transcript"
 	OptionTool                = "@orrery_tool"
+	// OptionCwd holds the working directory of the pane's session, as its registry entry gives it. It is set only by a
+	// bound update with a cwd, so an update with none leaves it, and the store keeps it as the session's dir.
+	OptionCwd = "@orrery_cwd"
 	// OptionTurnStart holds the unix seconds of the newest UserPromptSubmit. The state options move only when the
 	// state changes, so a prompt sent to a pane that is already working leaves OptionChanged at the earlier turn's
 	// start. This option moves on every prompt.
@@ -193,6 +196,11 @@ const (
 // HeaderHost is the orrery name of the host that a session-service call comes from. The listener that serves the call
 // sets it over any value the caller sent, so the name it carries is the one the listener admitted.
 const HeaderHost = "Orrery-Host"
+
+// FleetProtocolVersion is the version of the fleet protocol a build speaks. A host reports it in its Heartbeat, and the
+// controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It lives here so the release step
+// can read it: fleetctl imports the store, which imports the release step, so the step cannot import fleetctl.
+const FleetProtocolVersion uint32 = 1
 
 // HeaderSecret carries the fleet secret that a host's forwarder sets on each session-service call it relays to the
 // controller. The relay admits a call only when the secret it carries matches the relay's own.

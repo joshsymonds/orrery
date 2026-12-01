@@ -215,4 +215,26 @@ public interface NoticeKeyOrBuilder extends
    */
   com.google.protobuf.ByteString
       getDesignStepBytes();
+
+  /**
+   * <pre>
+   * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   * </pre>
+   *
+   * <code>string account = 12 [json_name = "account"];</code>
+   * @return The account.
+   */
+  java.lang.String getAccount();
+  /**
+   * <pre>
+   * The limit question's account, as &lt;account id&gt;&#64;&lt;reset&gt;: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   * </pre>
+   *
+   * <code>string account = 12 [json_name = "account"];</code>
+   * @return The bytes for account.
+   */
+  com.google.protobuf.ByteString
+      getAccountBytes();
 }

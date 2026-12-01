@@ -42,7 +42,7 @@ func TestHostStatusParity(t *testing.T) {
 	}
 	handler := statusHandler(t, server.Config{
 		HostStatus: hoststatus.New(writeHostStatusScript(t, hostFixtureOutput, 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(statusLocalLoad, statusLocalMemory),
+		LocalLoad:  statusLocal(),
 	})
 
 	got, err := hostClient(t, handler).Status(t.Context(), connect.NewRequest(&orreryv1.HostStatusRequest{}))

@@ -21,6 +21,7 @@ public  final class UsageSessionTotal extends
   private UsageSessionTotal() {
     model_ = "";
     agentType_ = "";
+    account_ = "";
   }
   private int bitField0_;
   public static final int MODEL_FIELD_NUMBER = 1;
@@ -621,6 +622,78 @@ public  final class UsageSessionTotal extends
   private void clearListCacheWriteNanoUsd() {
     bitField0_ = (bitField0_ & ~0x00000008);
     listCacheWriteNanoUsd_ = 0L;
+  }
+
+  public static final int ACCOUNT_FIELD_NUMBER = 14;
+  private java.lang.String account_;
+  /**
+   * <pre>
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   * </pre>
+   *
+   * <code>string account = 14 [json_name = "account"];</code>
+   * @return The account.
+   */
+  @java.lang.Override
+  public java.lang.String getAccount() {
+    return account_;
+  }
+  /**
+   * <pre>
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   * </pre>
+   *
+   * <code>string account = 14 [json_name = "account"];</code>
+   * @return The bytes for account.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAccountBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(account_);
+  }
+  /**
+   * <pre>
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   * </pre>
+   *
+   * <code>string account = 14 [json_name = "account"];</code>
+   * @param value The account to set.
+   */
+  private void setAccount(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    account_ = value;
+  }
+  /**
+   * <pre>
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   * </pre>
+   *
+   * <code>string account = 14 [json_name = "account"];</code>
+   */
+  private void clearAccount() {
+
+    account_ = getDefaultInstance().getAccount();
+  }
+  /**
+   * <pre>
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   * </pre>
+   *
+   * <code>string account = 14 [json_name = "account"];</code>
+   * @param value The bytes for account to set.
+   */
+  private void setAccountBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    account_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.UsageSessionTotal parseFrom(
@@ -1350,6 +1423,80 @@ public  final class UsageSessionTotal extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+     * on none.
+     * </pre>
+     *
+     * <code>string account = 14 [json_name = "account"];</code>
+     * @return The account.
+     */
+    @java.lang.Override
+    public java.lang.String getAccount() {
+      return instance.getAccount();
+    }
+    /**
+     * <pre>
+     * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+     * on none.
+     * </pre>
+     *
+     * <code>string account = 14 [json_name = "account"];</code>
+     * @return The bytes for account.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAccountBytes() {
+      return instance.getAccountBytes();
+    }
+    /**
+     * <pre>
+     * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+     * on none.
+     * </pre>
+     *
+     * <code>string account = 14 [json_name = "account"];</code>
+     * @param value The account to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccount(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAccount(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+     * on none.
+     * </pre>
+     *
+     * <code>string account = 14 [json_name = "account"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAccount() {
+      copyOnWrite();
+      instance.clearAccount();
+      return this;
+    }
+    /**
+     * <pre>
+     * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+     * on none.
+     * </pre>
+     *
+     * <code>string account = 14 [json_name = "account"];</code>
+     * @param value The bytes for account to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccountBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAccountBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.UsageSessionTotal)
   }
   @java.lang.Override
@@ -1380,11 +1527,12 @@ public  final class UsageSessionTotal extends
             "listOutputNanoUsd_",
             "listCacheReadNanoUsd_",
             "listCacheWriteNanoUsd_",
+            "account_",
           };
           java.lang.String info =
-              "\u0000\r\u0000\u0001\u0001\r\r\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0002" +
-              "\u0004\u0002\u0005\u0002\u0006\u0002\u0007\u0002\b\u0002\t\u0002\n\u1002\u0000\u000b" +
-              "\u1002\u0001\f\u1002\u0002\r\u1002\u0003";
+              "\u0000\u000e\u0000\u0001\u0001\u000e\u000e\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0002\u0004\u0002\u0005\u0002\u0006\u0002\u0007\u0002\b\u0002\t\u0002\n\u1002" +
+              "\u0000\u000b\u1002\u0001\f\u1002\u0002\r\u1002\u0003\u000e\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

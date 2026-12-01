@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
-import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -16,7 +15,6 @@ import {
   accountsServe,
   registry as seedRegistry,
 } from "./fixtures/accounts";
-import { RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
@@ -121,7 +119,7 @@ function methodsSince(fake: AccountsServe, start: number): string[] {
   return fake.calls.slice(start).map((call) => call.method);
 }
 
-// seed is the fixture's accounts and registry: personal uses max-1, and the other accounts are used by no context.
+// seed is the fixture's accounts and registry.
 const seed: AccountsSeed = { accounts: seedAccounts, registry: seedRegistry };
 
 test("AccountsWebRemove: Remove asks in the row, naming the account, with Keep and Remove, and sends nothing yet", async (t) => {
@@ -156,53 +154,6 @@ test("AccountsWebRemove: confirming sends Accounts.Remove, and the answered row 
   });
 });
 
-test("AccountsWebRemove: a removal refused as in use names every context the fresh Routes.Get holds the account for, and the table stays unchanged", async (t) => {
-  const registry = create(RouteRegistrySchema, {
-    defaultContext: "personal",
-    contexts: [
-      { id: "personal", defaultSeat: "anthropic", account: "max-1" },
-      { id: "tiltyard", defaultSeat: "anthropic", account: "" },
-      { id: "lab", defaultSeat: "anthropic", account: "" },
-    ],
-  });
-  await withPage(t, { accounts: seedAccounts, registry }, async ({ container, fake, clients, settle }) => {
-    // tiltyard and lab take max-1 after the page has read the registry, so only a fresh Routes.Get names them.
-    await clients.routes.setContextAccount({ context: "tiltyard", account: "max-1" });
-    await clients.routes.setContextAccount({ context: "lab", account: "max-1" });
-    const before = fake.calls.length;
-    await askRemove(container, "max-1");
-    await settle(() => noteOf(container, "max-1") !== null, "the in-use sentence");
-    assert.equal(
-      noteOf(container, "max-1"),
-      "max-1 is in use by personal, tiltyard and lab. Move them to another account first, then remove it. Nothing changed.",
-    );
-    assert.deepEqual(methodsSince(fake, before).sort(), ["Accounts.List", "Accounts.Remove", "Routes.Get"]);
-    assert.deepEqual(idsOf(container), ["max-1", "max-2", "max-3", "pro-1"]);
-    assert.deepEqual(cellsOf(rowOf(container, "max-1")), ["max-1", "Claude Max", "#3f9a1c", "personal, tiltyard, lab", "Nov 12"]);
-    assert.deepEqual(buttonsOf(rowOf(container, "max-1")), ["Rename", "Remove"]);
-  });
-});
-
-test("AccountsWebRemove: a removal refused as in use by two contexts names both, joined by and", async (t) => {
-  const registry = create(RouteRegistrySchema, {
-    defaultContext: "personal",
-    contexts: [
-      { id: "personal", defaultSeat: "anthropic", account: "max-1" },
-      { id: "tiltyard", defaultSeat: "anthropic", account: "max-1" },
-      { id: "work", defaultSeat: "work-bedrock", account: "" },
-    ],
-  });
-  await withPage(t, { accounts: seedAccounts, registry }, async ({ container, settle }) => {
-    await askRemove(container, "max-1");
-    await settle(() => noteOf(container, "max-1") !== null, "the in-use sentence");
-    assert.equal(
-      noteOf(container, "max-1"),
-      "max-1 is in use by personal and tiltyard. Move them to another account first, then remove it. Nothing changed.",
-    );
-    assert.deepEqual(idsOf(container), ["max-1", "max-2", "max-3", "pro-1"]);
-  });
-});
-
 test("AccountsWebRemove: a removal refused for another reason says Not removed with the reason, and Nothing changed", async (t) => {
   await withPage(t, seed, async ({ container, fake, settle }) => {
     fake.refuseNext("Accounts.Remove", Code.InvalidArgument, "account: busy");
@@ -212,16 +163,6 @@ test("AccountsWebRemove: a removal refused for another reason says Not removed w
     assert.equal(noteOf(container, "max-3"), "Not removed: account: busy Nothing changed.");
     assert.deepEqual(idsOf(container), ["max-1", "max-2", "max-3", "pro-1"]);
     assert.deepEqual(methodsSince(fake, before).sort(), ["Accounts.List", "Accounts.Remove", "Routes.Get"]);
-  });
-});
-
-test("AccountsWebRemove: a refusal as in use that the fresh registry no longer backs says Not removed with the reason", async (t) => {
-  await withPage(t, seed, async ({ container, fake, settle }) => {
-    fake.refuseNext("Accounts.Remove", Code.FailedPrecondition, "account: in use by context personal");
-    await askRemove(container, "max-3");
-    await settle(() => noteOf(container, "max-3") !== null, "the refusal's note");
-    assert.equal(noteOf(container, "max-3"), "Not removed: account: in use by context personal Nothing changed.");
-    assert.deepEqual(idsOf(container), ["max-1", "max-2", "max-3", "pro-1"]);
   });
 });
 

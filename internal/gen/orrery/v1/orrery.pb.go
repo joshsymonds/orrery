@@ -6439,8 +6439,16 @@ type HostEntry struct {
 	LoadPercent float64 `protobuf:"fixed64,2,opt,name=load_percent,json=loadPercent,proto3" json:"load_percent,omitempty"`
 	// The host's memory in use, (MemTotal - MemAvailable) / MemTotal, times 100.
 	MemoryPercent float64 `protobuf:"fixed64,3,opt,name=memory_percent,json=memoryPercent,proto3" json:"memory_percent,omitempty"`
-	// Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
-	Reachable     bool `protobuf:"varint,4,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	// Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
+	Reachable bool `protobuf:"varint,4,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	// The unix seconds the host was last heard from, or 0 when it has never been heard.
+	Heard int64 `protobuf:"varint,5,opt,name=heard,proto3" json:"heard,omitempty"`
+	// The number of the host's untaken inbox items.
+	InboxQueued uint32 `protobuf:"varint,6,opt,name=inbox_queued,json=inboxQueued,proto3" json:"inbox_queued,omitempty"`
+	// The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+	InboxOldestAge int64 `protobuf:"varint,7,opt,name=inbox_oldest_age,json=inboxOldestAge,proto3" json:"inbox_oldest_age,omitempty"`
+	// Whether the host is waiting on its inbox: true while it holds untaken items.
+	Waiting       bool `protobuf:"varint,8,opt,name=waiting,proto3" json:"waiting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6499,6 +6507,34 @@ func (x *HostEntry) GetMemoryPercent() float64 {
 func (x *HostEntry) GetReachable() bool {
 	if x != nil {
 		return x.Reachable
+	}
+	return false
+}
+
+func (x *HostEntry) GetHeard() int64 {
+	if x != nil {
+		return x.Heard
+	}
+	return 0
+}
+
+func (x *HostEntry) GetInboxQueued() uint32 {
+	if x != nil {
+		return x.InboxQueued
+	}
+	return 0
+}
+
+func (x *HostEntry) GetInboxOldestAge() int64 {
+	if x != nil {
+		return x.InboxOldestAge
+	}
+	return 0
+}
+
+func (x *HostEntry) GetWaiting() bool {
+	if x != nil {
+		return x.Waiting
 	}
 	return false
 }
@@ -8425,12 +8461,16 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\apercent\x18\x03 \x01(\x01H\x00R\apercent\x88\x01\x01\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\tR\x05levelB\n" +
 	"\n" +
-	"\b_percent\"\x87\x01\n" +
+	"\b_percent\"\x84\x02\n" +
 	"\tHostEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fload_percent\x18\x02 \x01(\x01R\vloadPercent\x12%\n" +
 	"\x0ememory_percent\x18\x03 \x01(\x01R\rmemoryPercent\x12\x1c\n" +
-	"\treachable\x18\x04 \x01(\bR\treachable\"Y\n" +
+	"\treachable\x18\x04 \x01(\bR\treachable\x12\x14\n" +
+	"\x05heard\x18\x05 \x01(\x03R\x05heard\x12!\n" +
+	"\finbox_queued\x18\x06 \x01(\rR\vinboxQueued\x12(\n" +
+	"\x10inbox_oldest_age\x18\a \x01(\x03R\x0einboxOldestAge\x12\x18\n" +
+	"\awaiting\x18\b \x01(\bR\awaiting\"Y\n" +
 	"\x0fRegisterRequest\x12\x1a\n" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
 	"\x06p256dh\x18\x02 \x01(\tR\x06p256dh\x12\x12\n" +

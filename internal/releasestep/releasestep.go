@@ -5,9 +5,10 @@
 // again, so a release whose target has moved past its candidate never moves the target back.
 //
 // The kinds are push-main, which fast-forwards origin's branch to the candidate; tag, which pushes a signed annotated
-// version tag at it; pin-flake, which pins a flake input on the flake repository's origin to that tag; and update,
-// which switches the machine to the flake and checks that its services run a build that holds the candidate, and hosts,
-// which switches each host the controller's hosts file lists to the same build and checks its units run it.
+// version tag at it; pin-flake, which pins a flake input on the flake repository's origin to that tag; update, which
+// switches the machine to the flake and checks that its services run a build that holds the candidate; and hosts, which
+// queues an update in the inbox of each host whose build differs from the candidate in a file its package is built
+// from, and checks that each host runs the candidate or has it queued.
 package releasestep
 
 import (
@@ -36,15 +37,17 @@ const (
 	// machine to it. Its postcondition is that every unit it names is active and runs a build whose commit contains the
 	// candidate.
 	KindUpdate = "update"
-	// KindHosts switches each host the controller's hosts.toml lists to the candidate's build, by running an argv in the
-	// flake repository once for each host. Its postcondition is that every host that answers over ssh runs, in each of
-	// its units, a build whose commit contains the candidate. A host that does not answer is skipped and named.
+	// KindHosts queues, in the inbox of each host the controller's hosts.toml lists, an UpdateOrrery that installs the
+	// candidate, for each host that needs it: one whose reported protocol differs from the controller's, whose build is
+	// empty, unknown to the repository or not comparable with the candidate, or whose build differs from the candidate in
+	// a file the step's package is built from. Its postcondition is that every host needs no update to the candidate or
+	// has an UpdateOrrery for it unsettled in its inbox.
 	KindHosts = "hosts"
 )
 
 // OnController reports whether a step of kind does the controller's work, and so runs on the controller's own host rather
 // than on the host its epic lives on: an update switches the machine it runs on, which is the controller whose services
-// the release names, and a hosts step reads the controller's hosts.toml and switches each host from there. The other
+// the release names, and a hosts step reads the controller's hosts and queues their updates in their inboxes. The other
 // kinds push the candidate, which until it is pushed lies only in the epic's host's repository.
 func OnController(kind string) bool {
 	return kind == KindUpdate || kind == KindHosts
@@ -82,29 +85,37 @@ type Params struct {
 	// Prefix is what every version tag starts with, before MAJOR.MINOR.PATCH: the tags a tag step reads and names, and
 	// a pin-flake step pins.
 	Prefix string `json:"prefix,omitempty"`
-	// Flake is the flake repository a pin-flake step pins in, and an update or hosts step runs its argv in: an absolute
-	// path, or one that starts with ~/ for the home directory.
+	// Flake is the flake repository a pin-flake step pins in, and an update step runs its argv in: an absolute path, or
+	// one that starts with ~/ for the home directory.
 	Flake string `json:"flake,omitempty"`
 	// Input is the flake input a pin-flake step pins.
 	Input string `json:"input,omitempty"`
 	// URL is the url a pin-flake step sets the input to, with TagSlot where the tag goes.
 	URL string `json:"url,omitempty"`
-	// Run is the argv an update step runs in the flake repository to switch the machine to it, or a hosts step runs there
-	// once for each host, with {host} and {target} replaced by the host's name and target.
+	// Run is the argv an update step runs in the flake repository to switch the machine to it, or the install argv a
+	// hosts step queues for each host, with {host} replaced by the host's name.
 	Run []string `json:"run,omitempty"`
-	// Units are the systemd user units an update or hosts step checks run a build that contains the candidate.
+	// Units are the systemd user units an update step checks run a build that contains the candidate.
 	Units []string `json:"units,omitempty"`
+	// Package is the Go package pattern a hosts step reads the files of its build from, at the candidate: the package
+	// and the main module's packages it depends on.
+	Package string `json:"package,omitempty"`
+	// Nix are the repository-relative files the package's nix build reads, which a hosts step counts with the package's
+	// own files.
+	Nix []string `json:"nix,omitempty"`
 }
 
 // The names of the parameters, as a project file and a contract's params name them.
 const (
-	ParamBranch = "branch"
-	ParamPrefix = "prefix"
-	ParamFlake  = "flake"
-	ParamInput  = "input"
-	ParamURL    = "url"
-	ParamRun    = "run"
-	ParamUnits  = "units"
+	ParamBranch  = "branch"
+	ParamPrefix  = "prefix"
+	ParamFlake   = "flake"
+	ParamInput   = "input"
+	ParamURL     = "url"
+	ParamRun     = "run"
+	ParamUnits   = "units"
+	ParamPackage = "package"
+	ParamNix     = "nix"
 )
 
 // kindParams names the parameters kind needs, in the order Problem checks them, and reports whether kind is a kind. A
@@ -120,7 +131,7 @@ func kindParams(kind string) ([]string, bool) {
 	case KindUpdate:
 		return []string{ParamBranch, ParamFlake, ParamRun, ParamUnits}, true
 	case KindHosts:
-		return []string{ParamFlake, ParamRun, ParamUnits}, true
+		return []string{ParamPackage, ParamNix, ParamRun}, true
 	default:
 		return nil, false
 	}
@@ -128,7 +139,8 @@ func kindParams(kind string) ([]string, bool) {
 
 // allParams names every parameter, in the order Problem checks them.
 func allParams() []string {
-	return []string{ParamBranch, ParamPrefix, ParamFlake, ParamInput, ParamURL, ParamRun, ParamUnits}
+	return []string{ParamBranch, ParamPrefix, ParamFlake, ParamInput, ParamURL, ParamRun, ParamUnits, ParamPackage,
+		ParamNix}
 }
 
 // prefixPattern is the form of a tag prefix: letters, digits, dots, dashes, underscores and slashes, so a prefix never
@@ -185,13 +197,15 @@ func Problem(kind string, params Params) (field, reason string) {
 // blank, and a list when it has an element.
 func setParams(params Params) []string {
 	values := map[string]bool{
-		ParamBranch: strings.TrimSpace(params.Branch) != "",
-		ParamPrefix: strings.TrimSpace(params.Prefix) != "",
-		ParamFlake:  strings.TrimSpace(params.Flake) != "",
-		ParamInput:  strings.TrimSpace(params.Input) != "",
-		ParamURL:    strings.TrimSpace(params.URL) != "",
-		ParamRun:    len(params.Run) > 0,
-		ParamUnits:  len(params.Units) > 0,
+		ParamBranch:  strings.TrimSpace(params.Branch) != "",
+		ParamPrefix:  strings.TrimSpace(params.Prefix) != "",
+		ParamFlake:   strings.TrimSpace(params.Flake) != "",
+		ParamInput:   strings.TrimSpace(params.Input) != "",
+		ParamURL:     strings.TrimSpace(params.URL) != "",
+		ParamRun:     len(params.Run) > 0,
+		ParamUnits:   len(params.Units) > 0,
+		ParamPackage: strings.TrimSpace(params.Package) != "",
+		ParamNix:     len(params.Nix) > 0,
 	}
 	var set []string
 	for _, name := range allParams() {
@@ -218,6 +232,8 @@ func formProblem(params Params) (field, reason string) {
 		return ParamRun, reasonBlank
 	case slices.ContainsFunc(params.Units, isBlank):
 		return ParamUnits, reasonBlank
+	case slices.ContainsFunc(params.Nix, isBlank):
+		return ParamNix, reasonBlank
 	}
 	return "", ""
 }
@@ -237,6 +253,8 @@ const (
 	flagInput     = "input"
 	flagURL       = "url"
 	flagUnit      = "unit"
+	flagPackage   = "package"
+	flagNix       = "nix"
 )
 
 // Argv returns the argv that carries out a release step of kind with params from candidate, run by the orrery binary
@@ -255,21 +273,27 @@ func Argv(orrery, kind string, params Params, candidate, title string) []string 
 			"-"+flagInput, params.Input, "-"+flagURL, params.URL)
 	case KindUpdate:
 		argv = append(argv, "-"+flagBranch, params.Branch, "-"+flagFlake, params.Flake)
-		argv = appendUnitsRun(argv, params)
+		argv = appendRepeated(argv, flagUnit, params.Units)
+		argv = appendRun(argv, params.Run)
 	case KindHosts:
-		argv = append(argv, "-"+flagFlake, params.Flake)
-		argv = appendUnitsRun(argv, params)
+		argv = append(argv, "-"+flagPackage, params.Package)
+		argv = appendRepeated(argv, flagNix, params.Nix)
+		argv = appendRun(argv, params.Run)
 	}
 	return argv
 }
 
-// appendUnitsRun appends the units of params as repeated -unit flags, then its run argv after `--`, as an update or a
-// hosts step takes them.
-func appendUnitsRun(argv []string, params Params) []string {
-	for _, unit := range params.Units {
-		argv = append(argv, "-"+flagUnit, unit)
+// appendRepeated appends each of values as a flag of its own, -name value, as the units and nix files of a step take.
+func appendRepeated(argv []string, name string, values []string) []string {
+	for _, value := range values {
+		argv = append(argv, "-"+name, value)
 	}
-	return append(append(argv, "--"), params.Run...)
+	return argv
+}
+
+// appendRun appends run after `--`, which ends the flags, so the argv a step runs reaches its command whole.
+func appendRun(argv, run []string) []string {
+	return append(append(argv, "--"), run...)
 }
 
 // Limit returns how long a step of kind may run before its holder stops it.

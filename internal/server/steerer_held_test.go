@@ -13,7 +13,7 @@ import (
 func steererHeldClasses() []store.ParkClass {
 	return []store.ParkClass{
 		store.ParkClassBranch, store.ParkClassRefMove,
-		store.ParkClassOrchestrator,
+		store.ParkClassOrchestrator, store.ParkClassHandedOver,
 	}
 }
 

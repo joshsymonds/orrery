@@ -1,0 +1,255 @@
+package fleetagent_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleetagent"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+)
+
+// carryLine is the text of the log line the agent writes each time it carries a Work out. A Work that the done files
+// answer writes none.
+const carryLine = "carrying out work"
+
+// updateID is the id of the UpdateOrrery Work that the take tests deliver.
+const updateID = "7"
+
+// takeStream is one Take stream that the fake controller serves: the works it sends, and whether it holds the stream
+// open after them. A stream that is not held ends at once, which is a break of the stream.
+type takeStream struct {
+	works []*fleetv1.Work
+	hold  bool
+}
+
+// takeServer is the controller's Fleet service as a host's Take calls it. Take serves the next takeStream the test
+// queued, and Report hands each request to reports. ReportSeen and WatchDesk are not served, so they fail.
+type takeServer struct {
+	streams chan takeStream
+	reports chan *fleetv1.ReportRequest
+}
+
+// Take serves the next takeStream the test queued. It returns when ctx ends, or at once after the works of a stream
+// that is not held.
+func (s *takeServer) Take(
+	ctx context.Context,
+	_ *connect.Request[fleetv1.TakeRequest],
+	stream *connect.ServerStream[fleetv1.TakeResponse],
+) error {
+	var next takeStream
+	select {
+	case <-ctx.Done():
+		return nil
+	case next = <-s.streams:
+	}
+	for _, work := range next.works {
+		if err := stream.Send(&fleetv1.TakeResponse{Work: work}); err != nil {
+			return err
+		}
+	}
+	if next.hold {
+		<-ctx.Done()
+	}
+	return nil
+}
+
+// Report hands the request to reports, and answers success.
+func (s *takeServer) Report(_ context.Context, req *connect.Request[fleetv1.ReportRequest]) (
+	*connect.Response[fleetv1.ReportResponse], error,
+) {
+	s.reports <- req.Msg
+	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
+}
+
+// ReportSeen is not served by the take test's controller, so it fails.
+func (s *takeServer) ReportSeen(context.Context, *connect.Request[fleetv1.ReportSeenRequest]) (
+	*connect.Response[fleetv1.ReportSeenResponse], error,
+) {
+	return nil, errors.New("fleetagent test: ReportSeen is not served")
+}
+
+// WatchDesk is not served by the take test's controller, so it fails.
+func (s *takeServer) WatchDesk(
+	context.Context,
+	*connect.Request[fleetv1.WatchDeskRequest],
+	*connect.ServerStream[fleetv1.WatchDeskResponse],
+) error {
+	return errors.New("fleetagent test: WatchDesk is not served")
+}
+
+// newTakeClient serves server over HTTP, and returns the client of it, so that each Take and Report reaches the server
+// as the agent sends it.
+func newTakeClient(t *testing.T, server fleetv1connect.FleetHandler) fleetv1connect.FleetClient {
+	t.Helper()
+	path, handler := fleetv1connect.NewFleetHandler(server)
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return fleetv1connect.NewFleetClient(srv.Client(), srv.URL)
+}
+
+// updateWork is the UpdateOrrery Work with updateID, which installs testBuild.
+func updateWork() *fleetv1.Work {
+	return &fleetv1.Work{Id: updateID, Kind: &fleetv1.Work_UpdateOrrery{UpdateOrrery: &fleetv1.UpdateOrrery{
+		TargetBuild: testBuild,
+		Argv:        []string{"install-orrery", testBuild},
+	}}}
+}
+
+// targetResult is the ok Result that the host answers updateWork with, since the host runs the target build and so runs
+// no install.
+func targetResult() *fleetv1.Result {
+	return &fleetv1.Result{Id: updateID, Ok: true, Build: testBuild}
+}
+
+// takeWorks runs Take over stateDir against a fake controller that delivers works on one held stream. It returns the
+// Results of the first n reports the host sends, and the log that the host's carrying out writes.
+func takeWorks(t *testing.T, stateDir string, n int, works ...*fleetv1.Work) ([]*fleetv1.Result, string) {
+	t.Helper()
+	server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
+	server.streams <- takeStream{works: works, hold: true}
+	var logs bytes.Buffer
+	cfg := fleetagent.Config{
+		Host:     testHost,
+		Fleet:    newTakeClient(t, server),
+		Build:    testBuild,
+		StateDir: stateDir,
+		Clock:    newFakeClock(),
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	results := make([]*fleetv1.Result, 0, n)
+	for range n {
+		select {
+		case req := <-server.reports:
+			results = append(results, req.GetResult())
+		case err := <-done:
+			t.Fatalf("Take ended before %d reports: %v", n, err)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	return results, logs.String()
+}
+
+// TestHostTakesRunsEachItemOnce checks that a Work the controller delivers twice on one stream is carried out once, and
+// that each delivery is answered with its Result: the Work's done file holds the Result, and the second delivery sends
+// the same Result again.
+func TestHostTakesRunsEachItemOnce(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	results, logs := takeWorks(t, stateDir, 2, updateWork(), updateWork())
+	for i, got := range results {
+		if !proto.Equal(got, targetResult()) {
+			t.Errorf("report %d = %v, want the Result of work %s", i, got, updateID)
+		}
+	}
+	if n := strings.Count(logs, carryLine); n != 1 {
+		t.Errorf("work %s was carried out %d times, want once", updateID, n)
+	}
+	stored := &fleetv1.Result{}
+	data, err := os.ReadFile(filepath.Join(stateDir, "fleet", "done", updateID))
+	if err != nil {
+		t.Fatalf("read the done file of work %s: %v", updateID, err)
+	}
+	if err := proto.Unmarshal(data, stored); err != nil {
+		t.Fatalf("decode the done file of work %s: %v", updateID, err)
+	}
+	if !proto.Equal(stored, targetResult()) {
+		t.Errorf("done file = %v, want the Result of work %s", stored, updateID)
+	}
+}
+
+// TestHostTakesAnswersAgainAfterRestart checks that a host whose agent restarts answers a Work it carried out before
+// with the Result in its state directory, and carries nothing out again.
+func TestHostTakesAnswersAgainAfterRestart(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	first, firstLogs := takeWorks(t, stateDir, 1, updateWork())
+	second, secondLogs := takeWorks(t, stateDir, 1, updateWork())
+	if !proto.Equal(first[0], targetResult()) {
+		t.Fatalf("first answer = %v, want the Result of work %s", first[0], updateID)
+	}
+	if !proto.Equal(second[0], first[0]) {
+		t.Errorf("answer after the restart = %v, want the stored %v", second[0], first[0])
+	}
+	if n := strings.Count(firstLogs, carryLine); n != 1 {
+		t.Errorf("before the restart work %s was carried out %d times, want once", updateID, n)
+	}
+	if n := strings.Count(secondLogs, carryLine); n != 0 {
+		t.Errorf("after the restart work %s was carried out %d times, want none", updateID, n)
+	}
+}
+
+// TestHostTakesAnswersAnUnknownKind checks that a Work of a kind the host does not know is answered with a failed Result
+// that names the kind.
+func TestHostTakesAnswersAnUnknownKind(t *testing.T) {
+	t.Parallel()
+	results, _ := takeWorks(t, t.TempDir(), 1, &fleetv1.Work{Id: "9"})
+	got := results[0]
+	if got.GetId() != "9" || got.GetOk() || !strings.Contains(got.GetDetail(), "not known to this host") {
+		t.Errorf("answer = %v, want a failed Result of work 9 that names the unknown kind", got)
+	}
+}
+
+// TestHostTakesReopensAfterABreak checks that when the Take stream breaks, the host waits on its clock and then opens a
+// new stream, which delivers the Work the controller queued, and that the Work is answered on the new stream.
+func TestHostTakesReopensAfterABreak(t *testing.T) {
+	t.Parallel()
+	server := &takeServer{streams: make(chan takeStream, 2), reports: make(chan *fleetv1.ReportRequest, 16)}
+	server.streams <- takeStream{}
+	server.streams <- takeStream{works: []*fleetv1.Work{updateWork()}, hold: true}
+	clock := newFakeClock()
+	var logs bytes.Buffer
+	cfg := fleetagent.Config{
+		Host:     testHost,
+		Fleet:    newTakeClient(t, server),
+		Build:    testBuild,
+		StateDir: t.TempDir(),
+		Clock:    clock,
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+
+	next := <-clock.waits
+	next.ch <- time.Time{}
+	got := (<-server.reports).GetResult()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if !proto.Equal(got, targetResult()) {
+		t.Errorf("report after the reconnect = %v, want the Result of work %s", got, updateID)
+	}
+}
+
+// TestHostTakesNeedsAStateDirectory checks that Take refuses at once to run without a state directory, since the done
+// files would otherwise be kept in the working directory.
+func TestHostTakesNeedsAStateDirectory(t *testing.T) {
+	t.Parallel()
+	if err := fleetagent.Take(t.Context(), fleetagent.Config{}); err == nil {
+		t.Error("Take with no state directory returned nil, want an error")
+	}
+}
