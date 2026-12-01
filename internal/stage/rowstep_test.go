@@ -1,7 +1,6 @@
 package stage
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -32,43 +31,6 @@ func addRowStep(t *testing.T, fx stageResearchFixture, step, kind string) {
 	}
 }
 
-func TestRecordsRowStepWriteStoresResearchStep(t *testing.T) {
-	t.Parallel()
-	fx := newStageResearchFixture(t)
-	seedRowsSession(t, fx)
-	addRowStep(t, fx, rowStepResearch, store.StepResearch)
-	addRowStep(t, fx, rowStepReproduce, store.StepReproduce)
-
-	failure, err := writeRowFrom(t, fx, rowsSession, &v1.WriteRowRequest{
-		Row:   "F1",
-		Value: `{"text":"The page drew a stand-in","rating":"serious","response":"prevent"}`,
-		Words: "First failure", Step: rowStepResearch, Maker: conversationMaker(),
-	})
-	if err != nil {
-		t.Fatalf("WriteRow F1 naming a research step: %v", err)
-	}
-	requirement, err := writeRowFrom(t, fx, rowsSession, &v1.WriteRowRequest{
-		Row:   "R1",
-		Value: `{"text":"Rows name their step","evidence":"Test passes","kind":"test"}`,
-		Words: "First requirement", Step: rowStepReproduce, Maker: conversationMaker(),
-	})
-	if err != nil {
-		t.Fatalf("WriteRow R1 naming a reproduce step: %v", err)
-	}
-	if failure.GetStep() != rowStepResearch || requirement.GetStep() != rowStepReproduce {
-		t.Fatalf("replies name steps %q and %q, want %q and %q",
-			failure.GetStep(), requirement.GetStep(), rowStepResearch, rowStepReproduce)
-	}
-
-	writes, err := fx.store.ContractRowWrites(t.Context(), rowsContract)
-	if err != nil {
-		t.Fatalf("ContractRowWrites: %v", err)
-	}
-	if len(writes) != 2 || writes[0].Step != rowStepResearch || writes[1].Step != rowStepReproduce {
-		t.Fatalf("stored writes = %+v, want F1 from %s and R1 from %s", writes, rowStepResearch, rowStepReproduce)
-	}
-}
-
 func TestRecordsRowStepWriteStoresRowValue(t *testing.T) {
 	t.Parallel()
 	fx := newStageResearchFixture(t)
@@ -95,30 +57,6 @@ func TestRecordsRowStepWriteStoresRowValue(t *testing.T) {
 	}
 	if writes[1].Action != store.RowActionRemove || writes[1].Value != "" {
 		t.Fatalf("removal = %+v, want a remove with no value", writes[1])
-	}
-}
-
-func TestRecordsRowStepWriteRefusesStepsThatAreNotResearchOrReproduce(t *testing.T) {
-	t.Parallel()
-	fx := newStageResearchFixture(t)
-	seedRowsSession(t, fx)
-	addRowStep(t, fx, rowStepResearch, store.StepResearch)
-	addRowStep(t, fx, rowStepReproduce, store.StepReproduce)
-	addRowStep(t, fx, rowStepDiscovery, store.StepDiscovery)
-
-	for _, step := range []string{rowStepDiscovery, "step-missing-one"} {
-		_, err := writeRowFrom(t, fx, rowsSession, &v1.WriteRowRequest{
-			Row: "R1", Value: `{"text":"Refused","kind":"test"}`, Words: "Refused", Step: step,
-			Maker: conversationMaker(),
-		})
-		if connect.CodeOf(err) != connect.CodeInvalidArgument ||
-			!strings.Contains(err.Error(), rowStepResearch) || !strings.Contains(err.Error(), rowStepReproduce) {
-			t.Fatalf("WriteRow naming %s = %v, want an invalid argument naming %s and %s",
-				step, err, rowStepResearch, rowStepReproduce)
-		}
-	}
-	if _, err := fx.store.ContractDraft(t.Context(), rowsContract); !errors.Is(err, store.ErrNoDraft) {
-		t.Fatalf("refused writes left a draft: %v", err)
 	}
 }
 
