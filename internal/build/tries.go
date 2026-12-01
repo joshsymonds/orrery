@@ -1,0 +1,93 @@
+package build
+
+import (
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/failtext"
+	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// The kinds of failure a failureFacts holds: a check that failed, a green run that was not met, or a confirmed review
+// finding.
+const (
+	failureCheck   = "check"
+	failureGreen   = "green"
+	failureFinding = "finding"
+)
+
+// verdictConfirmed is the verdict a confirmed review finding holds.
+const verdictConfirmed = "confirmed"
+
+// failureFacts is what a failed try says of how it failed, the facts a repeat of the try is read from: the kind of
+// failure, its verdict, the gate or check names it failed, the test names its output names, the capture it was judged
+// on and that capture's exit. The text of a failure, its timings, step ids and a model's wording, is never a fact: it
+// differs on every try that fails the same way.
+type failureFacts struct {
+	Kind    string   `json:"kind"`
+	Verdict string   `json:"verdict"`
+	Checks  string   `json:"checks"`
+	Tests   []string `json:"tests"`
+	Capture string   `json:"capture"`
+	Exit    int      `json:"exit"`
+}
+
+// checkFacts returns the facts of the checks step failed: the check names kinds.StepSignature gives, and the test names
+// failtext.FailingNames gives over the output of the checks its last round failed. A step's checks carry no exit and no
+// capture, so neither is a fact of it.
+func checkFacts(step store.StepRow) failureFacts {
+	last := 0
+	for _, check := range step.Checks {
+		last = max(last, check.Round)
+	}
+	var output []string
+	for _, check := range step.Checks {
+		if check.Round == last && !check.OK {
+			output = append(output, check.Stdout, check.Stderr)
+		}
+	}
+	return failureFacts{
+		Kind:   failureCheck,
+		Checks: kinds.StepSignature(step),
+		Tests:  failtext.FailingNames(strings.Join(output, "\n")),
+	}
+}
+
+// greenFacts returns the facts of a green run that was not met: its verdict, its exit, the capture it was judged on and
+// the test names failtext.FailingNames gives over log, that capture's log.
+func greenFacts(run store.EvidenceRun, log string) failureFacts {
+	return failureFacts{
+		Kind:    failureGreen,
+		Verdict: run.Verdict,
+		Tests:   failtext.FailingNames(log),
+		Capture: run.Capture,
+		Exit:    run.Exit,
+	}
+}
+
+// findingFacts returns the facts of a confirmed review finding of gate: the review gate and the verdict confirmed. The
+// finding's wording is never a fact, so two findings of one gate read the same.
+func findingFacts(gate string) failureFacts {
+	return failureFacts{Kind: failureFinding, Verdict: verdictConfirmed, Checks: gate}
+}
+
+// signatureOf returns the signature of facts: the sha256 of the facts, in hex (keyOf).
+func signatureOf(facts failureFacts) string {
+	return keyOf(facts)
+}
+
+// repeatedTries returns, in order, every try of tries that failed and ran at tree with signature. tries are the tries
+// before the current one, oldest first. An empty tree or signature matches nothing, since a try that names none
+// cannot be read as the same failure.
+func repeatedTries(tries []store.TaskRung, tree, signature string) []store.TaskRung {
+	if tree == "" || signature == "" {
+		return nil
+	}
+	var repeated []store.TaskRung
+	for _, try := range tries {
+		if try.Outcome == store.RungFailed && try.Tree == tree && try.Signature == signature {
+			repeated = append(repeated, try)
+		}
+	}
+	return repeated
+}
