@@ -77,15 +77,15 @@ func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 
 // startNodeForward runs orrery node as agent b, with --relay at relayAddr and the fleet secret, and with its
 // sessions.sock beside daemonSocket, the daemon socket that the global --socket names. It runs through parseNode and
-// serveNode, with the session socket runNode gives it. It returns once the node has bound its TCP address, which it
-// does only after it has bound sessions.sock. When the node returns before that, it returns the error and starts
-// nothing. A node that started runs until the test ends.
+// serveNode, with the session socket runNode gives it. It returns once the node has started its reports, which it does
+// only after it has bound sessions.sock. When the node returns before that, it returns the error and starts nothing. A
+// node that started runs until the test ends.
 func startNodeForward(t *testing.T, relayAddr, daemonSocket string) error {
 	t.Helper()
 	secret := filepath.Join(t.TempDir(), "fleet-secret")
 	exectest.WriteFile(t, secret, []byte(nodeSecret+"\n"), 0o600)
 	cfg, err := parseNode([]string{
-		"--controller", nodeAgentController, "--relay", relayAddr, "--listen", "127.0.0.1:0",
+		"--controller", nodeAgentController, "--relay", relayAddr,
 		"--secret-file", secret,
 	})
 	if err != nil {
@@ -93,19 +93,10 @@ func startNodeForward(t *testing.T, relayAddr, daemonSocket string) error {
 	}
 	cfg.daemonSocket = daemonSocket
 	cfg.serveSessions = true
-	bound := make(chan struct{})
+	started := newNodeStartedClock(&nodeReportClock{timers: make(chan nodeTimer, 4)})
 	cfg.seams = nodeSeams{
-		// Serve asks WhoIs about the node's own listener, which names agent b's node under the test login.
-		whoIs: nodeWhoIs{peer: nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"})},
-		listen: func(addr string) (net.Listener, error) {
-			ln, listenErr := net.Listen("tcp", addr)
-			if listenErr != nil {
-				return nil, listenErr
-			}
-			close(bound)
-			return ln, nil
-		},
 		stateDir: t.TempDir(),
+		clock:    started,
 	}
 	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": nodeAgentLookPath(t, "sh")})
 	// The node outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still stop it.
@@ -113,7 +104,7 @@ func startNodeForward(t *testing.T, relayAddr, daemonSocket string) error {
 	done := make(chan error, 1)
 	go func() { done <- serveNode(ctx, cfg, io.Discard, getenv) }()
 	select {
-	case <-bound:
+	case <-started.started:
 	case serveErr := <-done:
 		cancel()
 		return serveErr

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
 )
@@ -99,15 +100,34 @@ func startNodeReportController(t *testing.T) (string, *nodeReportKeeper) {
 	return relayAddr, keeper
 }
 
+// nodeStartedClock is the clock of a node that a test starts over a clock of its own. The node makes its first After
+// call once its local sockets are bound and its reports run, so started closes then, and each call is answered by clock.
+type nodeStartedClock struct {
+	clock   holder.Clock
+	started chan struct{}
+	once    sync.Once
+}
+
+// newNodeStartedClock returns the clock of a node that a test starts, over clock.
+func newNodeStartedClock(clock holder.Clock) *nodeStartedClock {
+	return &nodeStartedClock{clock: clock, started: make(chan struct{})}
+}
+
+// After closes started on the node's first call, and returns what clock returns for d.
+func (c *nodeStartedClock) After(d time.Duration) <-chan time.Time {
+	c.once.Do(func() { close(c.started) })
+	return c.clock.After(d)
+}
+
 // startNodeReports runs orrery node as agent b, with --relay at relayAddr and the fleet secret, and with clock as the
 // clock of its reports. It runs through parseNode and serveNode, as startNodeForward does, and returns once the node
-// has bound its TCP address. The node runs until the test ends.
+// has started its reports. The node runs until the test ends.
 func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
 	t.Helper()
 	secret := filepath.Join(t.TempDir(), "fleet-secret")
 	exectest.WriteFile(t, secret, []byte(nodeSecret+"\n"), 0o600)
 	cfg, err := parseNode([]string{
-		"--controller", nodeAgentController, "--relay", relayAddr, "--listen", "127.0.0.1:0",
+		"--controller", nodeAgentController, "--relay", relayAddr,
 		"--secret-file", secret,
 	})
 	if err != nil {
@@ -115,20 +135,10 @@ func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
 	}
 	cfg.daemonSocket = filepath.Join(t.TempDir(), "orreryd.sock")
 	cfg.serveSessions = true
-	bound := make(chan struct{})
+	started := newNodeStartedClock(clock)
 	cfg.seams = nodeSeams{
-		// Serve asks WhoIs about the node's own listener, which names agent b's node under the test login.
-		whoIs: nodeWhoIs{peer: nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"})},
-		listen: func(addr string) (net.Listener, error) {
-			ln, listenErr := net.Listen("tcp", addr)
-			if listenErr != nil {
-				return nil, listenErr
-			}
-			close(bound)
-			return ln, nil
-		},
 		stateDir: t.TempDir(),
-		clock:    clock,
+		clock:    started,
 		// The node runs as the build that the take test queues its UpdateOrrery for, so an item for it is answered on the
 		// target build. runUnit fails any install, so no test starts a real unit.
 		build: nodeTakeBuild,
@@ -146,7 +156,7 @@ func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
 	done := make(chan error, 1)
 	go func() { done <- serveNode(ctx, cfg, io.Discard, getenv) }()
 	select {
-	case <-bound:
+	case <-started.started:
 	case serveErr := <-done:
 		cancel()
 		t.Fatalf("orrery node: %v", serveErr)

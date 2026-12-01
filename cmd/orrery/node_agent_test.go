@@ -4,12 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,15 +14,21 @@ import (
 	"testing"
 	"time"
 
-	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/holdertest"
-	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hosts"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 	"github.com/joshsymonds/orrery/internal/tmuxtest"
 )
@@ -39,25 +41,19 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	// nodeAgentSecret is the fleet secret that the secret file of each agent holds.
+	// nodeAgentSecret is the fleet secret that the secret file of each agent holds, and that its relay admits.
 	nodeAgentSecret = "fleet-secret-for-node-agent-tests"
-	// nodeAgentController is the controller's node name, and nodeAgentOwner the login its node is signed in as.
+	// nodeAgentController is the controller's node name, which the agent's --controller names.
 	nodeAgentController = "controller-node"
-	nodeAgentOwner      = "owner@example.test"
-	// nodeAgentStranger is a login other than the owner's, and nodeAgentOtherNode a node of the owner that is not the
-	// controller.
-	nodeAgentStranger  = "stranger@example.test"
-	nodeAgentOtherNode = "other-node"
-	// nodeAgentName is the agent's own node name.
-	nodeAgentName = "agent-node"
-	// nodeAgentRelay is the --relay value. Nothing in these tests dials it.
+	// nodeAgentHost is the name of the agent's host in hosts.toml, which the controller's relay admits as its peer.
+	nodeAgentHost = "b"
+	// nodeAgentBuild is the build that each agent runs, so the update item that starts each agent's Take is answered at
+	// once.
+	nodeAgentBuild = "3333333333333333333333333333333333333333"
+	// nodeAgentRelay is the --relay value of the flag tests, which dial nothing.
 	nodeAgentRelay = "127.0.0.1:7777"
 	// nodeAgentSession is the session that the tests launch.
 	nodeAgentSession = "agent-launch"
-	// nodeAgentPeerNode is the loopback address that dials as a node of the owner that is not the controller, and
-	// nodeAgentPeerLogin the one that dials as the controller under another login.
-	nodeAgentPeerNode  = "127.0.0.2"
-	nodeAgentPeerLogin = "127.0.0.3"
 )
 
 // nodeAgentFakeClaude stands in for claude. It writes two stdout lines, and then reads its stdin until the stdin ends.
@@ -67,43 +63,8 @@ printf '%s\n' '{"type":"fake","n":2}'
 while IFS= read -r _; do :; done
 `
 
-// nodeAgentTailnet is the WhoIs of these tests, which names each peer by its loopback address. The agent's own address
-// names the agent's node under the owner's login. A connection from the controller's address, 127.0.0.1, names the
-// controller under the owner's login. The other two loopback addresses name a node that is not the controller, and the
-// controller under another login.
-type nodeAgentTailnet struct {
-	// own is the address the agent listens on. The listen seam sets it before the agent asks WhoIs of anything.
-	own string
-}
-
-// WhoIs names the peer at addr, as tailscaled would.
-func (t *nodeAgentTailnet) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, fmt.Errorf("split %s: %w", addr, err)
-	}
-	switch {
-	case addr == t.own:
-		return nodeAgentAnswer(nodeAgentName, nodeAgentOwner), nil
-	case host == nodeAgentPeerNode:
-		return nodeAgentAnswer(nodeAgentOtherNode, nodeAgentOwner), nil
-	case host == nodeAgentPeerLogin:
-		return nodeAgentAnswer(nodeAgentController, nodeAgentStranger), nil
-	default:
-		return nodeAgentAnswer(nodeAgentController, nodeAgentOwner), nil
-	}
-}
-
-// nodeAgentAnswer is the WhoIs answer for a node named name, signed in as login.
-func nodeAgentAnswer(name, login string) *apitype.WhoIsResponse {
-	return &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{ComputedName: name, Name: name + ".tail1234.ts.net."},
-		UserProfile: &tailcfg.UserProfile{LoginName: login},
-	}
-}
-
-// nodeAgentNeverClock is the Clock of the test clients. Its timers never fire, so no op ends on a bound: each op ends
-// with the agent's answer, which the test waits on.
+// nodeAgentNeverClock is the clock of the controller's host. Its timers never fire, so no holder op ends on a bound: each op
+// ends with the agent's answer, which the test waits on.
 type nodeAgentNeverClock struct{}
 
 // After returns a timer that never fires.
@@ -111,36 +72,165 @@ func (nodeAgentNeverClock) After(time.Duration) <-chan time.Time {
 	return make(chan time.Time)
 }
 
-// nodeAgentRun is an agent that a test started through orrery node. Its listener is at addr, and its holders keep their
-// sessions under stateDir.
-type nodeAgentRun struct {
-	addr     string
-	stateDir string
+// nodeAgentKeeper is the controller's keeper of the agent tests: the real fleetctl Keeper, whose Report hands each report
+// to reports once the Keeper has stored it. Its embedded Keeper also serves the links that the host dials for its attaches.
+type nodeAgentKeeper struct {
+	*fleetctl.Keeper
+	reports chan *fleetv1.ReportRequest
 }
 
-// client returns the node.Client that the controller uses to reach the agent, holding nodeAgentSecret.
-func (r nodeAgentRun) client() *node.Client {
-	return node.NewClient(node.ClientConfig{
-		Name:    nodeAgentName,
-		Address: r.addr,
-		Dial:    nodeAgentDial(""),
-		Clock:   nodeAgentNeverClock{},
+// Report stores the report of host with the Keeper, and then hands the report to reports.
+func (k *nodeAgentKeeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
+	if err := k.Keeper.Report(ctx, host, req); err != nil {
+		return fmt.Errorf("agent test: report from %s: %w", host, err)
+	}
+	k.reports <- req
+	return nil
+}
+
+// nodeAgentFleet is the controller of the agent tests: a fleetctl Keeper behind a relay that admits agent b, so the
+// host's calls and reports reach the Keeper through the relay, as they do in production. relayAddr is the relay's
+// address, which the agent's --relay names.
+type nodeAgentFleet struct {
+	keeper    *nodeAgentKeeper
+	relayAddr string
+}
+
+// startNodeAgentController starts the controller of the agent tests: a store, a Keeper over it, and a relay that admits
+// agent b and serves the Keeper's Fleet service. The relay runs until the test ends.
+func startNodeAgentController(t *testing.T) *nodeAgentFleet {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	storetest.Seed(t, path)
+	st, err := store.Open(t.Context(), path, storetest.NoSync())
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
+	keeper := &nodeAgentKeeper{
+		Keeper: fleetctl.New(fleetctl.Config{
+			Store: st,
+			Now:   func() time.Time { return time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC) },
+			// The Keeper's timers never fire, so no call ends on a bound: each call ends with the host's answer.
+			After: func(time.Duration) <-chan time.Time { return make(chan time.Time) },
+		}),
+		reports: make(chan *fleetv1.ReportRequest, 64),
+	}
+	relayAddr := freeNodeAddr(t)
+	whois := nodeWhoIs{
+		relayAddr: relayAddr,
+		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		peer:      nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
+	}
+	handler := enginehost.NewHandler(enginehost.ServeConfig{Fleet: &enginehost.Fleet{Keeper: keeper}})
+	// The relay outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still call the host
+	// through it. The cleanup below ends it.
+	relayCtx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	relay, err := hostrelay.Listen(relayCtx, hostrelay.Config{
+		Address: relayAddr,
+		Hosts:   []hosts.Host{{Name: nodeAgentHost, Address: "b.tail1234.ts.net:7443"}},
+		WhoIs:   whois,
+		Handler: handler,
 		Secret:  nodeAgentSecret,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- relay.Serve(relayCtx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	})
+	return &nodeAgentFleet{keeper: keeper, relayAddr: relayAddr}
 }
 
-// startNodeAgent runs orrery node in this process, through parseNode and serveNode. Its flags name the controller, the
-// relay, a listener on a loopback port, a secret file that holds nodeAgentSecret, and one --root for each of roots. Its
-// seams are nodeAgentTailnet for WhoIs, a listener that reports the address it bound, a state directory of its own, and
-// the fake claude. It returns once the agent listens, and the agent serves until the test ends.
+// queueBarrier queues an UpdateOrrery for nodeAgentBuild in the host's inbox, and returns its id. The agent runs that
+// build, so it answers the item at once. A Take sends the stored items of its host when it opens, so the item's Result
+// shows that the agent's Take is open, and the controller can call the host through it.
+func (c *nodeAgentFleet) queueBarrier(t *testing.T) string {
+	t.Helper()
+	argv := []string{"install-orrery", nodeAgentBuild}
+	id, queued, err := c.keeper.QueueUpdate(t.Context(), nodeAgentHost, nodeAgentBuild, argv, nil)
+	if err != nil {
+		t.Fatalf("QueueUpdate: %v", err)
+	}
+	if !queued {
+		t.Fatalf("QueueUpdate queued nothing for %s", nodeAgentHost)
+	}
+	return id
+}
+
+// awaitReport returns the first report that the keeper stores and that match accepts, and skips the others. It fails the
+// test when served closes first, which is when the agent has returned.
+func (c *nodeAgentFleet) awaitReport(
+	t *testing.T, served <-chan struct{}, match func(*fleetv1.ReportRequest) bool,
+) *fleetv1.ReportRequest {
+	t.Helper()
+	for {
+		select {
+		case req := <-c.keeper.reports:
+			if match(req) {
+				return req
+			}
+		case <-served:
+			t.Fatal("orrery node returned while the test waited for its report")
+		}
+	}
+}
+
+// nodeAgentRun is an orrery node that a test started as agent b of ctl. host is the controller's view of the node, clock
+// times its reports, and served closes once orrery node has returned. stop ends the node and returns the error that
+// orrery node returned with, and a second stop returns nil.
+type nodeAgentRun struct {
+	host   *fleethost.Host
+	clock  *nodeReportClock
+	ctl    *nodeAgentFleet
+	served <-chan struct{}
+	stop   func() error
+}
+
+// fireHeartbeat fires the node's next heartbeat timer, and waits until the controller stores the heartbeat it sends. The
+// heartbeat carries the host's full pane listing, its load and memory, and its folders under its roots.
+func (r nodeAgentRun) fireHeartbeat(t *testing.T) {
+	t.Helper()
+	var next nodeTimer
+	select {
+	case next = <-r.clock.timers:
+	case <-r.served:
+		t.Fatal("orrery node returned before its first heartbeat timer")
+	}
+	next.fire <- time.Time{}
+	r.ctl.awaitReport(t, r.served, func(req *fleetv1.ReportRequest) bool { return req.GetHeartbeat() != nil })
+}
+
+// startNodeAgent runs orrery node as agent b of a controller of its own, with one --root for each of roots, and returns
+// once the controller can call it. Its state directory is a directory of the test's own, and its holders run the fake
+// claude. The node runs until the test ends.
 func startNodeAgent(t *testing.T, server tmuxctl.Server, roots ...string) nodeAgentRun {
 	t.Helper()
-	sh := nodeAgentLookPath(t, "sh")
 	claude := filepath.Join(t.TempDir(), "claude")
 	exectest.WriteFile(t, claude, []byte(nodeAgentFakeClaude), 0o700)
+	return startNodeAgentOn(t, startNodeAgentController(t), server, t.TempDir(), claude, roots...)
+}
+
+// startNodeAgentOn runs orrery node as agent b of ctl, over stateDir, with claude as the claude its holders run, server as
+// the tmux server of its panes, and one --root for each of roots. Its flags name ctl's relay and a secret file that holds
+// nodeAgentSecret. It returns once the controller has the node's Take open, and the node runs until the test ends, unless
+// the test stops it first.
+func startNodeAgentOn(
+	t *testing.T, ctl *nodeAgentFleet, server tmuxctl.Server, stateDir, claude string, roots ...string,
+) nodeAgentRun {
+	t.Helper()
 	args := make([]string, 0, 8+2*len(roots))
 	args = append(args,
-		"--controller", nodeAgentController, "--relay", nodeAgentRelay, "--listen", "127.0.0.1:0",
+		"--controller", nodeAgentController, "--relay", ctl.relayAddr,
 		"--secret-file", nodeAgentSecretFile(t, nodeAgentSecret))
 	for _, root := range roots {
 		args = append(args, "--root", root)
@@ -150,42 +240,43 @@ func startNodeAgent(t *testing.T, server tmuxctl.Server, roots ...string) nodeAg
 		t.Fatalf("parseNode: %v", err)
 	}
 	cfg.server = server
-	tailnet := &nodeAgentTailnet{}
-	listening := make(chan string, 1)
-	stateDir := t.TempDir()
-	cfg.seams = nodeSeams{
-		whoIs: tailnet,
-		listen: func(addr string) (net.Listener, error) {
-			ln, listenErr := net.Listen("tcp", addr)
-			if listenErr != nil {
-				return nil, listenErr
-			}
-			tailnet.own = ln.Addr().String()
-			listening <- tailnet.own
-			return ln, nil
-		},
-		stateDir: stateDir,
-		claude:   claude,
-	}
-	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": sh})
-	// The agent outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still reach
-	// it. The cleanup below ends it.
+	cfg.daemonSocket = filepath.Join(shortStateDir(t), "orreryd.sock")
+	cfg.serveSessions = true
+	clock := &nodeReportClock{timers: make(chan nodeTimer, 4)}
+	cfg.seams = nodeSeams{stateDir: stateDir, claude: claude, clock: clock, build: nodeAgentBuild}
+	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": nodeAgentLookPath(t, "sh")})
+	// The node outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still stop it.
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	done := make(chan error, 1)
-	go func() { done <- serveNode(ctx, cfg, io.Discard, getenv) }()
-	var addr string
-	select {
-	case addr = <-listening:
-	case serveErr := <-done:
-		t.Fatalf("orrery node returned before it listened: %v", serveErr)
+	var serveErr error
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		serveErr = serveNode(ctx, cfg, io.Discard, getenv)
+	}()
+	stopped := false
+	run := nodeAgentRun{
+		host:   fleethost.New(fleethost.Config{Name: nodeAgentHost, Keeper: ctl.keeper, Clock: nodeAgentNeverClock{}}),
+		clock:  clock,
+		ctl:    ctl,
+		served: served,
+		stop: func() error {
+			if stopped {
+				return nil
+			}
+			stopped = true
+			cancel()
+			<-served
+			return serveErr
+		},
 	}
 	t.Cleanup(func() {
-		cancel()
-		if serveErr := <-done; serveErr != nil {
-			t.Errorf("orrery node: %v", serveErr)
+		if err := run.stop(); err != nil {
+			t.Errorf("orrery node: %v", err)
 		}
 	})
-	return nodeAgentRun{addr: addr, stateDir: stateDir}
+	id := ctl.queueBarrier(t)
+	ctl.awaitReport(t, served, func(req *fleetv1.ReportRequest) bool { return req.GetResult().GetId() == id })
+	return run
 }
 
 // nodeAgentLookPath returns the path of the program name, which the test fails without.
@@ -206,41 +297,6 @@ func nodeAgentSecretFile(t *testing.T, secret string) string {
 	return path
 }
 
-// nodeAgentDial returns the dialer of a connection from the loopback address from, or from an address the kernel
-// chooses when from is empty.
-func nodeAgentDial(from string) func(context.Context, string, string) (net.Conn, error) {
-	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		var dialer net.Dialer
-		if from != "" {
-			dialer.LocalAddr = &net.TCPAddr{IP: net.ParseIP(from)}
-		}
-		conn, err := dialer.DialContext(ctx, network, address)
-		if err != nil {
-			return nil, fmt.Errorf("dial %s from %q: %w", address, from, err)
-		}
-		return conn, nil
-	}
-}
-
-// nodeAgentCall sends req from the loopback address from to the agent at addr, as a controller's raw request would, and
-// returns the Response that answers it. An error means the agent closed the connection with no answer.
-func nodeAgentCall(t *testing.T, from, addr string, req node.Request) (node.Response, error) {
-	t.Helper()
-	conn, err := nodeAgentDial(from)(t.Context(), "tcp", addr)
-	if err != nil {
-		t.Fatalf("dial the agent: %v", err)
-	}
-	defer func() { _ = conn.Close() }()
-	if err = json.NewEncoder(conn).Encode(req); err != nil {
-		return node.Response{}, fmt.Errorf("send %s: %w", req.Op, err)
-	}
-	var resp node.Response
-	if err = json.NewDecoder(conn).Decode(&resp); err != nil {
-		return node.Response{}, fmt.Errorf("read the answer to %s: %w", req.Op, err)
-	}
-	return resp, nil
-}
-
 // nodeAgentWithout returns args with the flag name and its value taken out.
 func nodeAgentWithout(args []string, name string) []string {
 	i := slices.Index(args, name)
@@ -252,23 +308,6 @@ func nodeAgentWith(args []string, name, value string) []string {
 	out := slices.Clone(args)
 	out[slices.Index(out, name)+1] = value
 	return out
-}
-
-// nodeAgentHolderDir is the holder directory of session id under the agent's state directory.
-func nodeAgentHolderDir(agent nodeAgentRun, id string) string {
-	return filepath.Join(agent.stateDir, "holders", id)
-}
-
-// requireNoHolder fails the test when the agent made a holder directory for session id, which a refused call must not.
-func requireNoHolder(t *testing.T, agent nodeAgentRun, id string) {
-	t.Helper()
-	_, err := os.Stat(nodeAgentHolderDir(agent, id))
-	switch {
-	case err == nil:
-		t.Fatalf("holder directory of %s exists, want none: a refused call ran an op", id)
-	case !errors.Is(err, fs.ErrNotExist):
-		t.Fatalf("check the holder directory of %s: %v", id, err)
-	}
 }
 
 // nodeAgentTmux starts a detached session on a private tmux server, which the test stops at its end, and returns the
@@ -302,53 +341,37 @@ func nodeAgentTmux(t *testing.T) (tmuxctl.Server, string) {
 	return server, strings.TrimSpace(out)
 }
 
-// TestNodeAgentServeAnswersPing asks the agent for a ping with the fleet secret, which it answers without a failure,
-// and then for its sessions, which are none before any launch.
-func TestNodeAgentServeAnswersPing(t *testing.T) {
+// TestNodeAgentServeLaunchesAndAttaches has the controller launch a session on the agent, lists it among the sessions,
+// and then attaches to its holder, which the agent splices onto the holder's socket. No session is listed before the launch.
+func TestNodeAgentServeLaunchesAndAttaches(t *testing.T) {
 	agent := startNodeAgent(t, tmuxctl.Server{})
-	ping, err := nodeAgentCall(t, "", agent.addr, node.Request{
-		Version: node.Version, Op: node.OpPing, Secret: nodeAgentSecret,
-	})
-	if err != nil {
-		t.Fatalf("ping: %v", err)
-	}
-	if ping.Code != "" {
-		t.Fatalf("ping code = %q (%s), want none", ping.Code, ping.Message)
-	}
-	sessions, err := agent.client().Sessions(t.Context())
+	before, err := agent.host.Sessions(t.Context())
 	if err != nil {
 		t.Fatalf("sessions: %v", err)
 	}
-	if len(sessions) != 0 {
-		t.Fatalf("sessions = %v, want none before a launch", sessions)
+	if len(before) != 0 {
+		t.Fatalf("sessions = %v, want none before a launch", before)
 	}
-}
-
-// TestNodeAgentServeLaunchesAndAttaches has the controller launch a session on the agent, lists it among the sessions,
-// and then attaches to its holder, which the agent splices onto the holder's socket.
-func TestNodeAgentServeLaunchesAndAttaches(t *testing.T) {
-	agent := startNodeAgent(t, tmuxctl.Server{})
-	client := agent.client()
-	sess, err := client.Launch(t.Context(), holderhost.Spec{Session: nodeAgentSession, Dir: t.TempDir()})
+	sess, err := agent.host.Launch(t.Context(), holderhost.Spec{Session: nodeAgentSession, Dir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("launch: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := client.Kill(context.WithoutCancel(t.Context()), nodeAgentSession); err != nil {
+		if err := agent.host.Kill(context.WithoutCancel(t.Context()), nodeAgentSession); err != nil {
 			t.Errorf("kill %s: %v", nodeAgentSession, err)
 		}
 	})
 	if err = sess.Detach(); err != nil {
 		t.Fatalf("detach the launched session: %v", err)
 	}
-	sessions, err := client.Sessions(t.Context())
+	sessions, err := agent.host.Sessions(t.Context())
 	if err != nil {
 		t.Fatalf("sessions: %v", err)
 	}
 	if !slices.Contains(sessions, nodeAgentSession) {
 		t.Fatalf("sessions = %v, want %s among them", sessions, nodeAgentSession)
 	}
-	process, _, err := client.Reattach(t.Context(), nodeAgentSession, 0, holder.WireVersion)
+	process, _, err := agent.host.Reattach(t.Context(), nodeAgentSession, 0, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -357,38 +380,23 @@ func TestNodeAgentServeLaunchesAndAttaches(t *testing.T) {
 	}
 }
 
-// TestNodeAgentServeListsAndWatchesPanes lists the panes of the agent's tmux server through the controller, and then
-// opens the pane watch, whose first event is a full listing that names the same pane.
+// TestNodeAgentServeListsAndWatchesPanes lists the panes of the agent's tmux server through the controller. The host's
+// heartbeat carries its full pane listing, which the controller stores, and that listing names the same pane.
 func TestNodeAgentServeListsAndWatchesPanes(t *testing.T) {
 	server, pane := nodeAgentTmux(t)
 	agent := startNodeAgent(t, server)
-	client := agent.client()
-	listed, err := client.ListPanes(t.Context())
+	agent.fireHeartbeat(t)
+	listed, err := agent.host.ListPanes(t.Context())
 	if err != nil {
 		t.Fatalf("list panes: %v", err)
 	}
 	if !slices.ContainsFunc(listed, func(p *orreryv1.Pane) bool { return p.GetId() == pane }) {
 		t.Fatalf("listed panes %v, want pane %s among them", listed, pane)
 	}
-	watch, err := client.WatchPanes(t.Context())
-	if err != nil {
-		t.Fatalf("watch panes: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := watch.Close(); err != nil {
-			t.Errorf("close the pane watch: %v", err)
-		}
-	})
-	event, err := watch.Next()
-	if err != nil {
-		t.Fatalf("first pane event: %v", err)
-	}
-	if !event.Full || !slices.ContainsFunc(event.Listing, func(p node.PaneSnapshot) bool { return p.Pane == pane }) {
-		t.Fatalf("first pane event = %+v, want a full listing that names pane %s", event, pane)
-	}
 }
 
-// TestNodeAgentServeReportsLoadAndFolders asks the agent for its load, and for its folders under each of two roots.
+// TestNodeAgentServeReportsLoadAndFolders checks the load and the folders under each of two roots that the host's
+// heartbeat reports, as the controller stores them.
 func TestNodeAgentServeReportsLoadAndFolders(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	wantFirst := filepath.Join(first, "alpha")
@@ -399,21 +407,21 @@ func TestNodeAgentServeReportsLoadAndFolders(t *testing.T) {
 		}
 	}
 	agent := startNodeAgent(t, tmuxctl.Server{}, first, second)
-	client := agent.client()
-	load, err := client.Load(t.Context())
+	agent.fireHeartbeat(t)
+	load, err := agent.host.Load(t.Context())
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	if load.MemoryPercent <= 0 || load.MemoryPercent > 100 {
 		t.Errorf("memory percent = %v, want within (0, 100]", load.MemoryPercent)
 	}
-	folders, err := client.Folders(t.Context())
+	heartbeat, _, err := agent.ctl.keeper.Heartbeat(t.Context(), nodeAgentHost)
 	if err != nil {
-		t.Fatalf("folders: %v", err)
+		t.Fatalf("heartbeat: %v", err)
 	}
 	for _, want := range []string{wantFirst, wantSecond} {
-		if !slices.Contains(folders, want) {
-			t.Errorf("folders = %v, want %s among them", folders, want)
+		if !slices.Contains(heartbeat.GetFolders(), want) {
+			t.Errorf("folders = %v, want %s among them", heartbeat.GetFolders(), want)
 		}
 	}
 }
@@ -423,7 +431,7 @@ func TestNodeAgentServeReportsLoadAndFolders(t *testing.T) {
 func TestNodeAgentServeWakesAPane(t *testing.T) {
 	server, pane := nodeAgentTmux(t)
 	agent := startNodeAgent(t, server)
-	woke, err := agent.client().WakePane(t.Context(), server.Column(), pane, "wake up")
+	woke, err := agent.host.WakePane(t.Context(), server.Column(), pane, "wake up")
 	if err != nil {
 		t.Fatalf("wake pane: %v", err)
 	}
@@ -432,73 +440,17 @@ func TestNodeAgentServeWakesAPane(t *testing.T) {
 	}
 }
 
-// TestNodeAgentServeRefusesACallWithoutTheSecret sends a launch from the controller's address with no secret, and then
-// with another secret. Each is answered as refused, and neither makes a holder, so no op ran.
-func TestNodeAgentServeRefusesACallWithoutTheSecret(t *testing.T) {
-	agent := startNodeAgent(t, tmuxctl.Server{})
-	launch := node.LaunchSpec{Dir: t.TempDir()}
-	for _, tc := range []struct{ name, secret string }{
-		{name: "no secret", secret: ""},
-		{name: "another secret", secret: "another-fleet-secret"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			resp, err := nodeAgentCall(t, "", agent.addr, node.Request{
-				Version: node.Version, Op: node.OpLaunch, Session: nodeAgentSession, Launch: &launch, Secret: tc.secret,
-			})
-			if err != nil {
-				t.Fatalf("launch: %v", err)
-			}
-			if resp.Code != node.CodeFailed {
-				t.Fatalf("launch code = %q, want %q", resp.Code, node.CodeFailed)
-			}
-			requireNoHolder(t, agent, nodeAgentSession)
-		})
-	}
-}
-
-// TestNodeAgentServeRefusesAPeerThatIsNotTheController asks the agent from a node of the owner that is not the
-// controller, with the fleet secret. The agent closes that connection with no answer, and makes no holder. The
-// controller's own call first shows that the same request is answered from the controller's address.
-func TestNodeAgentServeRefusesAPeerThatIsNotTheController(t *testing.T) {
-	agent := startNodeAgent(t, tmuxctl.Server{})
-	ping := node.Request{Version: node.Version, Op: node.OpPing, Secret: nodeAgentSecret}
-	if _, err := nodeAgentCall(t, "", agent.addr, ping); err != nil {
-		t.Fatalf("the controller's ping: %v", err)
-	}
-	launch := node.Request{
-		Version: node.Version, Op: node.OpLaunch, Session: nodeAgentSession,
-		Launch: &node.LaunchSpec{Dir: t.TempDir()}, Secret: nodeAgentSecret,
-	}
-	if _, err := nodeAgentCall(t, nodeAgentPeerNode, agent.addr, launch); err == nil {
-		t.Fatal("a node that is not the controller got an answer")
-	}
-	requireNoHolder(t, agent, nodeAgentSession)
-}
-
-// TestNodeAgentServeRefusesAnotherLogin asks the agent as the controller node, under another login, with the fleet
-// secret. The agent closes that connection with no answer, and makes no holder.
-func TestNodeAgentServeRefusesAnotherLogin(t *testing.T) {
-	agent := startNodeAgent(t, tmuxctl.Server{})
-	launch := node.Request{
-		Version: node.Version, Op: node.OpLaunch, Session: nodeAgentSession,
-		Launch: &node.LaunchSpec{Dir: t.TempDir()}, Secret: nodeAgentSecret,
-	}
-	if _, err := nodeAgentCall(t, nodeAgentPeerLogin, agent.addr, launch); err == nil {
-		t.Fatal("the controller under another login got an answer")
-	}
-	requireNoHolder(t, agent, nodeAgentSession)
-}
-
 // TestNodeAgentServeNeedsItsFlagsAndSecretFile runs orrery node through run with each start that the verb refuses. A
-// missing --controller, --relay or --listen is a usage error that names the flag, and a --secret-file that is unset or
-// that node.ReadSecret refuses fails with an error that names the flag or the file. None of them starts an agent.
+// missing --controller or --relay is a usage error that names the flag. A --secret-file that is unset or that
+// node.ReadSecret refuses fails with an error that names the flag or the file. None of them starts an agent. The node
+// takes no --listen, so parseNode refuses it as an unknown flag, and the test checks that before any run starts.
 func TestNodeAgentServeNeedsItsFlagsAndSecretFile(t *testing.T) {
 	secret := nodeAgentSecretFile(t, nodeAgentSecret)
 	loose := filepath.Join(t.TempDir(), "loose-secret")
 	exectest.WriteFile(t, loose, []byte(nodeAgentSecret+"\n"), 0o644)
 	missing := filepath.Join(t.TempDir(), "absent-secret")
 	full := []string{
-		"--controller", nodeAgentController, "--relay", nodeAgentRelay, "--listen", "127.0.0.1:0",
+		"--controller", nodeAgentController, "--relay", nodeAgentRelay,
 		"--secret-file", secret,
 	}
 	cases := []struct {
@@ -509,7 +461,6 @@ func TestNodeAgentServeNeedsItsFlagsAndSecretFile(t *testing.T) {
 	}{
 		{name: "no controller", args: nodeAgentWithout(full, "--controller"), code: exitUsage, want: "--controller"},
 		{name: "no relay", args: nodeAgentWithout(full, "--relay"), code: exitUsage, want: "--relay"},
-		{name: "no listen", args: nodeAgentWithout(full, "--listen"), code: exitUsage, want: "--listen"},
 		{name: "no secret file", args: nodeAgentWithout(full, "--secret-file"), code: exitUsage, want: "--secret-file"},
 		{
 			name: "secret file missing",
@@ -533,6 +484,10 @@ func TestNodeAgentServeNeedsItsFlagsAndSecretFile(t *testing.T) {
 				t.Errorf("stderr = %q, want it to name %q", stderr.String(), tc.want)
 			}
 		})
+	}
+	listen := append(slices.Clone(full), "--listen", "127.0.0.1:0")
+	if _, err := parseNode(listen); err == nil || !strings.Contains(err.Error(), "-listen") {
+		t.Errorf("parseNode(--listen) = %v, want an unknown-flag error that names -listen", err)
 	}
 }
 

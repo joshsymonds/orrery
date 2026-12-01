@@ -3,15 +3,12 @@ package main
 import (
 	"context"
 	"io"
-	"net"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
 	"time"
-
-	"tailscale.com/tailcfg"
 
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
@@ -38,7 +35,7 @@ func startNodeUpdate(t *testing.T, relayAddr, stateDir, build string, runs chan<
 	secret := filepath.Join(t.TempDir(), "fleet-secret")
 	exectest.WriteFile(t, secret, []byte(nodeSecret+"\n"), 0o600)
 	cfg, err := parseNode([]string{
-		"--controller", nodeAgentController, "--relay", relayAddr, "--listen", "127.0.0.1:0",
+		"--controller", nodeAgentController, "--relay", relayAddr,
 		"--secret-file", secret,
 	})
 	if err != nil {
@@ -46,20 +43,10 @@ func startNodeUpdate(t *testing.T, relayAddr, stateDir, build string, runs chan<
 	}
 	cfg.daemonSocket = filepath.Join(t.TempDir(), "orreryd.sock")
 	cfg.serveSessions = true
-	bound := make(chan struct{})
+	started := newNodeStartedClock(&nodeReportClock{timers: make(chan nodeTimer, 4)})
 	cfg.seams = nodeSeams{
-		// Serve asks WhoIs about the node's own listener, which names agent b's node under the test login.
-		whoIs: nodeWhoIs{peer: nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"})},
-		listen: func(addr string) (net.Listener, error) {
-			ln, listenErr := net.Listen("tcp", addr)
-			if listenErr != nil {
-				return nil, listenErr
-			}
-			close(bound)
-			return ln, nil
-		},
 		stateDir: stateDir,
-		clock:    &nodeReportClock{timers: make(chan nodeTimer, 4)},
+		clock:    started,
 		build:    build,
 		runUnit: func(_ context.Context, unit string, argv []string) error {
 			runs <- nodeUnitRun{unit: unit, argv: argv}
@@ -77,7 +64,7 @@ func startNodeUpdate(t *testing.T, relayAddr, stateDir, build string, runs chan<
 	done := make(chan error, 1)
 	go func() { done <- serveNode(ctx, cfg, io.Discard, getenv) }()
 	select {
-	case <-bound:
+	case <-started.started:
 	case serveErr := <-done:
 		cancel()
 		t.Fatalf("orrery node: %v", serveErr)
