@@ -45,6 +45,7 @@ type Store interface {
 	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	ParkHistory(ctx context.Context, epic string) (store.ParkHistory, error)
+	TaskParkHistory(ctx context.Context, epic string, seq int64) (store.ParkHistory, error)
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
@@ -330,11 +331,15 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the park chain of epic %s: %w", epic, err)
 	}
+	taskChains, err := r.taskParkChains(ctx, epic, row.Tasks)
+	if err != nil {
+		return "", err
+	}
 	wait, waiting, err := r.store.StandingWait(ctx, epic)
 	if err != nil {
 		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
 	}
-	held := Held{Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps}
+	held := Held{Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps, TaskChains: taskChains}
 	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, held, history)
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
@@ -343,6 +348,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if revision == "" {
 		revision = row.StoredBase
 	}
+	woken := wokenTasks(row.Tasks, triggers)
 	id, err := r.steps.Start(ctx, enginehost.StepStart{
 		ID:          turnStepID(epic, turn.Seq),
 		Agent:       agent,
@@ -353,7 +359,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: returnCheck(ctx, row, review, r.resolve, waiting, givenGaps(triggers)),
+		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, waiting, givenGaps(triggers)), woken),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {
@@ -970,4 +976,86 @@ func returnCheck(
 		refusals = append(refusals, checkQuestionCalls(ret, epic.Questions)...)
 		return append(refusals, checkPark(ret, park, waiting)...)
 	}
+}
+
+// withTaskParks returns check with the refusals of checkTaskParks added to each of its returns, for the tasks woken whose
+// task park the turn's triggers name. A return that does not parse is refused by check already, and gets no task line.
+func withTaskParks(check func(value json.RawMessage) []string, woken []store.EpicTask) func(json.RawMessage) []string {
+	return func(value json.RawMessage) []string {
+		refusals := check(value)
+		ret, err := Parse(value)
+		if err != nil {
+			return refusals
+		}
+		return append(refusals, checkTaskParks(ret, woken)...)
+	}
+}
+
+// checkTaskParks returns the refusals of a return to a turn that a task park's trigger woke: one line for each woken task
+// the return does not answer. A wait or a question answers every woken task; otherwise each needs an action that names
+// it, of a kind answersTaskPark gives. Each line names the task, its park's class and the first line of its reason.
+func checkTaskParks(ret Return, woken []store.EpicTask) []string {
+	if len(ret.Questions) > 0 || slices.ContainsFunc(ret.Actions, func(action EngineAction) bool {
+		return action.Kind == store.ActionWait
+	}) {
+		return nil
+	}
+	var refusals []string
+	for _, task := range woken {
+		if slices.ContainsFunc(ret.Actions, func(action EngineAction) bool {
+			return action.Task == task.Seq && answersTaskPark(action.Kind)
+		}) {
+			continue
+		}
+		first, _, _ := strings.Cut(task.Park.Reason, "\n")
+		refusals = append(refusals, fmt.Sprintf(
+			"actions: task T%d is parked (%s: %s); return retry_task, fail_task, send_back, change_approach or split "+
+				"for T%d, a wait, or a catastrophe question",
+			task.Seq, task.Park.Class, first, task.Seq))
+	}
+	return refusals
+}
+
+// answersTaskPark reports whether an action of kind answers the task park of the task it names: retry_task releases the
+// park, and fail_task, send_back, change_approach and split move the task on from it.
+func answersTaskPark(kind string) bool {
+	switch kind {
+	case store.ActionRetryTask, store.ActionFailTask, store.ActionSendBack,
+		store.ActionChangeApproach, store.ActionSplit:
+		return true
+	}
+	return false
+}
+
+// wokenTasks returns the tasks among tasks whose task park's wake trigger is one of triggers: the task parks a planner
+// turn that claimed triggers was woken for.
+func wokenTasks(tasks []store.EpicTask, triggers []store.EpicTrigger) []store.EpicTask {
+	var woken []store.EpicTask
+	for _, task := range tasks {
+		if task.Park.Parked() && slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
+			return trigger.ID == task.Park.Wake
+		}) {
+			woken = append(woken, task)
+		}
+	}
+	return woken
+}
+
+// taskParkChains returns the history of each task park among tasks, by task number, as the store reads it for the turn
+// being prompted. A task that holds no park has no entry. A read that fails fails the start of the turn's step.
+func (r *Runner) taskParkChains(
+	ctx context.Context, epic string, tasks []store.EpicTask,
+) (map[int64]store.ParkHistory, error) {
+	chains := make(map[int64]store.ParkHistory)
+	for _, task := range tasks {
+		if !task.Park.Parked() {
+			continue
+		}
+		history, err := r.store.TaskParkHistory(ctx, epic, task.Seq)
+		if err != nil {
+			return nil, fmt.Errorf("read the park chain of T%d of epic %s: %w", task.Seq, epic, err)
+		}
+		chains[task.Seq] = history
+	}
+	return chains, nil
 }
