@@ -20,21 +20,26 @@ type stepLoopRepeat struct {
 	Tree  string   `json:"tree,omitempty"`
 }
 
+// unreadableTreePrefix opens the tree repeatKey returns for a writing step whose HEAD tree could not be read, before the
+// error that reading it gave.
+const unreadableTreePrefix = "unreadable: "
+
 // repeatKey returns the repeat key of a failed round with checks, which retry compares with the key of each round sent
 // back before it since the last round that passed its checks, the round's repeat lines (see repeatLines), and, for a
-// writing step, the tree its checkout's HEAD holds, or the error that reading it gave. The key is a SHA-256 over those
-// lines and that tree, so a writing step that changed a file since an earlier round has a new key whatever its checks
-// say, and one whose new commit changes no file (an amend, an empty commit, a revert to the same tree) does not. A
-// read-only step's tree is not read: its checkout check fails when HEAD moves. The key is empty only when it cannot be
-// encoded, and an empty key repeats nothing.
+// writing step, the tree its checkout's HEAD holds. The key is a SHA-256 over those lines and that tree, so a writing
+// step that changed a file since an earlier round has a new key whatever its checks say, and one whose new commit
+// changes no file (an amend, an empty commit, a revert to the same tree) does not. A read-only step's tree is not read:
+// its checkout check fails when HEAD moves. A writing step whose tree cannot be read has no key, and its tree is
+// unreadableTreePrefix followed by the error that reading it gave, on which retry ends the step (see retry). The key is
+// empty too when it cannot be encoded, and an empty key repeats nothing.
 func (r *stepRun) repeatKey(ctx context.Context, checks []store.StepCheck) (key string, lines []string, tree string) {
 	repeat := stepLoopRepeat{Lines: r.repeatLines(checks)}
 	if r.writing {
 		resolved, err := stepGit(ctx, r.host, r.dir, "rev-parse", "--verify", "--end-of-options", "HEAD^{tree}")
-		tree = resolved
 		if err != nil {
-			tree = "unreadable: " + err.Error()
+			return "", repeat.Lines, unreadableTreePrefix + err.Error()
 		}
+		tree = resolved
 		repeat.Tree = tree
 	}
 	raw, err := json.Marshal(repeat)
