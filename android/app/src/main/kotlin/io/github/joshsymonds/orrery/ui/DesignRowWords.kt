@@ -61,7 +61,7 @@ internal data class RunningStep(
     val what: String,
     val started: Long,
     val design: String,
-    val doing: String = "",
+    val doing: String,
 )
 
 /** The prefix of a running thing's key in the tree and on the sheet: running:<id>. */
