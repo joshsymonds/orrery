@@ -95,7 +95,8 @@ func encodeAcceptedOpen(open AcceptedOpen) (string, error) {
 	if len(open.Items) == 0 && len(open.Questions) == 0 && !open.Discovery {
 		return "", nil
 	}
-	raw, err := json.Marshal(acceptedOpenStored{Items: open.Items, Questions: open.Questions, Discovery: open.Discovery})
+	stored := acceptedOpenStored{Items: open.Items, Questions: open.Questions, Discovery: open.Discovery}
+	raw, err := json.Marshal(stored)
 	if err != nil {
 		return "", fmt.Errorf("encode accepted open: %w", err)
 	}

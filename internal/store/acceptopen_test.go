@@ -34,7 +34,9 @@ const acceptOpenSession = "orrery-9"
 const acceptOpenWords = "Accept with the named items open"
 
 // acceptOpenMaker is the maker the accept-open tests accept as: the owner in the conversation, with what they said.
-var acceptOpenMaker = store.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: "Synthetic owner words."}
+func acceptOpenMaker() store.StageMaker {
+	return store.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: "Synthetic owner words."}
+}
 
 // acceptOpenRecords is what the accept-open tests read of a contract and of a design: the contract's states, the
 // design's dispositions and the design's questions.
@@ -102,8 +104,9 @@ func proposeAcceptOpenContract(t *testing.T, s *store.Store, design, contract st
 func askAcceptOpenQuestion(t *testing.T, s *store.Store, design, contract string) int64 {
 	t.Helper()
 	asked, err := s.AskDesignQuestion(t.Context(), store.DesignQuestion{
-		Design: design, Contract: contract, Text: "Synthetic question?", Options: []string{"yes", "no"},
-		Recommendation: "yes", Asker: contractWriter, Asked: time.Unix(contractProposedAt, 0), Reason: "Synthetic reason.",
+		Design: design, Contract: contract, Text: "Synthetic question?",
+		Options: []string{"yes", "no"}, Recommendation: "yes", Asker: contractWriter,
+		Asked: time.Unix(contractProposedAt, 0), Reason: "Synthetic reason.",
 	})
 	if err != nil {
 		t.Fatalf("AskDesignQuestion %s: %v", design, err)
@@ -128,12 +131,12 @@ func addAcceptOpenDisposition(t *testing.T, s *store.Store, design, item string)
 	}
 }
 
-// acceptOpenChange returns the accept the accept-open tests make of a contract of design, naming items and questions of
-// design open and discovery accepted without a counted pass.
-func acceptOpenChange(design string, items []string, questions []int64) store.ContractChange {
+// acceptOpenChange returns the accept the accept-open tests make of acceptOpenContract, naming items and questions of
+// acceptOpenDesign open and discovery accepted without a counted pass.
+func acceptOpenChange(items []string, questions []int64) store.ContractChange {
 	return store.ContractChange{
-		Session: acceptOpenSession, Words: acceptOpenWords, At: acceptOpenAt, Maker: acceptOpenMaker,
-		Open: store.AcceptedOpen{Design: design, Items: items, Questions: questions, Discovery: true},
+		Session: acceptOpenSession, Words: acceptOpenWords, At: acceptOpenAt, Maker: acceptOpenMaker(),
+		Open: store.AcceptedOpen{Design: acceptOpenDesign, Items: items, Questions: questions, Discovery: true},
 	}
 }
 
@@ -154,7 +157,7 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 		second := askAcceptOpenQuestion(t, s, acceptOpenDesign, acceptOpenContract)
 
 		if err := s.AcceptContract(ctx, acceptOpenContract,
-			acceptOpenChange(acceptOpenDesign, []string{"I1", "I2"}, []int64{first, second})); err != nil {
+			acceptOpenChange([]string{"I1", "I2"}, []int64{first, second})); err != nil {
 			t.Fatalf("AcceptContract: %v", err)
 		}
 
@@ -163,9 +166,17 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 		wantStates := []store.ContractStateChange{
 			contractStateOf(store.ContractProposed, 1, contractWriter, proposal.Words, contractProposedAt),
 			{
-				State: store.ContractAccepted, Version: 2, Session: acceptOpenSession, Words: acceptOpenWords,
-				At: acceptOpenAt, Maker: acceptOpenMaker,
-				Open: store.AcceptedOpen{Items: []string{"I1", "I2"}, Questions: []int64{first, second}, Discovery: true},
+				State:   store.ContractAccepted,
+				Version: 2,
+				Session: acceptOpenSession,
+				Words:   acceptOpenWords,
+				At:      acceptOpenAt,
+				Maker:   acceptOpenMaker(),
+				Open: store.AcceptedOpen{
+					Items:     []string{"I1", "I2"},
+					Questions: []int64{first, second},
+					Discovery: true,
+				},
 			},
 		}
 		if !reflect.DeepEqual(got.States, wantStates) {
@@ -175,12 +186,12 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 			acceptOpenPriorDisposition(acceptOpenDesign, "I0"),
 			{
 				Design: acceptOpenDesign, Seq: 2, Item: "I1", Disposition: store.DispositionAcceptedAsRisk,
-				Reason: acceptOpenWords, Maker: acceptOpenMaker, Session: acceptOpenSession,
+				Reason: acceptOpenWords, Maker: acceptOpenMaker(), Session: acceptOpenSession,
 				At: time.Unix(acceptOpenAt, 0),
 			},
 			{
 				Design: acceptOpenDesign, Seq: 3, Item: "I2", Disposition: store.DispositionAcceptedAsRisk,
-				Reason: acceptOpenWords, Maker: acceptOpenMaker, Session: acceptOpenSession,
+				Reason: acceptOpenWords, Maker: acceptOpenMaker(), Session: acceptOpenSession,
 				At: time.Unix(acceptOpenAt, 0),
 			},
 		}
@@ -192,7 +203,7 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 		}
 		for _, question := range got.Questions {
 			if question.Answer != acceptOpenWords || question.ClosedBy != store.QuestionClosedByAccept ||
-				question.Maker != acceptOpenMaker || question.Answerer != acceptOpenSession ||
+				question.Maker != acceptOpenMaker() || question.Answerer != acceptOpenSession ||
 				!question.Answered.Equal(time.Unix(acceptOpenAt, 0)) || question.Accepted || question.Place != "" {
 				t.Fatalf("question %d after the accept = %+v, want closed by the accept", question.Seq, question)
 			}
@@ -209,14 +220,14 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 			proposeAcceptOpenContract(t, s, acceptOpenDesign, acceptOpenContract, true)
 			question := askAcceptOpenQuestion(t, s, acceptOpenDesign, acceptOpenContract)
 			if err := s.AcceptContract(ctx, acceptOpenContract, store.ContractChange{
-				Session: acceptOpenSession, Words: acceptOpenWords, At: acceptOpenAt, Maker: acceptOpenMaker,
+				Session: acceptOpenSession, Words: acceptOpenWords, At: acceptOpenAt, Maker: acceptOpenMaker(),
 			}); err != nil {
 				t.Fatalf("AcceptContract: %v", err)
 			}
 			before := readAcceptOpenRecords(t, s, acceptOpenContract, acceptOpenDesign)
 
 			err := s.AcceptContract(ctx, acceptOpenContract,
-				acceptOpenChange(acceptOpenDesign, []string{"I1"}, []int64{question}))
+				acceptOpenChange([]string{"I1"}, []int64{question}))
 			if !errors.Is(err, store.ErrContractState) {
 				t.Fatalf("AcceptContract of an accepted contract = %v, want ErrContractState", err)
 			}
@@ -232,7 +243,7 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 			before := readAcceptOpenRecords(t, s, acceptOpenContract, acceptOpenDesign)
 
 			err := s.AcceptContract(ctx, acceptOpenContract,
-				acceptOpenChange(acceptOpenDesign, []string{"I1"}, []int64{question}))
+				acceptOpenChange([]string{"I1"}, []int64{question}))
 			if !errors.Is(err, store.ErrOpenDecisions) {
 				t.Fatalf("AcceptContract with an open decision = %v, want ErrOpenDecisions", err)
 			}
@@ -257,7 +268,7 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 		before := readAcceptOpenRecords(t, s, acceptOpenContract, acceptOpenDesign)
 
 		err := s.AcceptContract(ctx, acceptOpenContract,
-			acceptOpenChange(acceptOpenDesign, []string{"I1"}, []int64{first, second}))
+			acceptOpenChange([]string{"I1"}, []int64{first, second}))
 		if !errors.Is(err, store.ErrQuestionAnswered) {
 			t.Fatalf("AcceptContract with an answered question = %v, want ErrQuestionAnswered", err)
 		}
@@ -289,7 +300,7 @@ func TestStoreAcceptNamesWhatIsOpen(t *testing.T) {
 		}
 
 		if err = s.AcceptContract(ctx, acceptOpenContract,
-			acceptOpenChange(acceptOpenDesign, []string{"I1"}, []int64{question})); err != nil {
+			acceptOpenChange([]string{"I1"}, []int64{question})); err != nil {
 			t.Fatalf("AcceptContract: %v", err)
 		}
 
