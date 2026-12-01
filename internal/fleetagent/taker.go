@@ -15,24 +15,26 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 )
 
 // reconnectWait is how long the agent waits after its Take stream breaks before it opens a new one.
 const reconnectWait = 5 * time.Second
 
-// doneDir is the directory under Config.StateDir that holds one file per Work the agent has answered, or has started an
-// install for. A file that holds a Result is the Result the agent answered with, as proto bytes. An empty file marks an
-// UpdateOrrery whose install has started and which has no Result yet.
+// doneDir is the directory under Config.StateDir that holds one file per UpdateOrrery and send Work the agent has
+// answered, or has started an install for. A file that holds a Result is the Result the agent answered with, as proto
+// bytes. An empty file marks an UpdateOrrery whose install has started and which has no Result yet.
 const doneDir = "fleet/done"
 
 // Take holds the controller's Take stream open for the host and carries out each Work the stream delivers. A Work whose
 // done file holds a Result is answered with that Result, and nothing is carried out. Any other Work is carried out. A
 // Result it yields is stored in its done file before it is sent, and the Result is sent through Report, which settles
-// the Work on the controller. A Work that yields no Result yet is left unanswered, and the stream goes on. A stream
-// that breaks, and an attempt that fails to answer a Work, is followed by a new stream after reconnectWait on
-// cfg.Clock, with no count of tries, so a Work the controller sends again is answered again. Take returns nil when ctx
-// ends. It returns an error at once when cfg has no state directory, since the done files would then be kept in the
-// working directory.
+// the Work on the controller. Only an UpdateOrrery and a send keep a done file: a read, a watch or a folder check is
+// carried out again when it is delivered again. A watch runs on its own goroutine, so the stream goes on past it. A
+// Work that yields no Result yet is left unanswered, and the stream goes on. A stream that breaks, and an attempt that
+// fails to answer a Work, is followed by a new stream after reconnectWait on cfg.Clock, with no count of tries, so a
+// Work the controller sends again is answered again. Take returns nil when ctx ends. It returns an error at once when
+// cfg has no state directory, since the done files would then be kept in the working directory.
 func Take(ctx context.Context, cfg Config) error {
 	if cfg.StateDir == "" {
 		return errors.New("fleetagent: take: no state directory keeps the work the host has done")
@@ -40,8 +42,9 @@ func Take(ctx context.Context, cfg Config) error {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
+	run := newRunner(cfg)
 	for {
-		if err := takeStream(ctx, cfg); ctx.Err() == nil {
+		if err := takeStream(ctx, cfg, run); ctx.Err() == nil {
 			cfg.Logger.WarnContext(ctx, "fleetagent: take stream ended", "error", err)
 		}
 		select {
@@ -54,7 +57,7 @@ func Take(ctx context.Context, cfg Config) error {
 
 // takeStream holds one Take stream open and answers each Work it delivers, in order, until the stream ends, a Work cannot
 // be answered, or ctx ends. It returns the error that ended the attempt, or nil when the controller ended the stream.
-func takeStream(ctx context.Context, cfg Config) error {
+func takeStream(ctx context.Context, cfg Config, run *runner) error {
 	stream, err := cfg.Fleet.Take(ctx, connect.NewRequest(&fleetv1.TakeRequest{}))
 	if err != nil {
 		return fmt.Errorf("fleetagent: open the take stream: %w", err)
@@ -65,7 +68,7 @@ func takeStream(ctx context.Context, cfg Config) error {
 		}
 	}()
 	for stream.Receive() {
-		if workErr := takeWork(ctx, cfg, stream.Msg().GetWork()); workErr != nil {
+		if workErr := takeWork(ctx, cfg, run, stream.Msg().GetWork()); workErr != nil {
 			return workErr
 		}
 	}
@@ -75,50 +78,95 @@ func takeStream(ctx context.Context, cfg Config) error {
 	return nil
 }
 
-// takeWork answers one Work that a Take stream delivered. When the Work's done file holds a Result, it sends that
-// Result. Otherwise it carries the Work out. A Result the Work yields is stored in the done file, and then sent. A Work
-// that yields no Result yet is left unanswered, and nothing is sent. A Work that cannot be answered is returned as an
-// error, which ends the stream, so the controller sends the Work again on the next one.
-func takeWork(ctx context.Context, cfg Config, work *fleetv1.Work) error {
+// takeWork answers one Work that a Take stream delivered. A watch starts on its own goroutine, which answers it when it
+// ends, so takeWork returns at once. For any other Work, when the Work keeps a done file and that file holds a Result,
+// takeWork sends that Result. Otherwise it carries the Work out. A Result the Work yields is stored in the done file when
+// the Work keeps one, and then sent. A Work that yields no Result yet is left unanswered, and nothing is sent. A Work
+// that cannot be answered is returned as an error, which ends the stream, so the controller sends the Work again on the
+// next one.
+func takeWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work) error {
 	id := work.GetId()
 	path, err := donePath(cfg.StateDir, id)
 	if err != nil {
 		return err
 	}
-	prior, err := readDone(path)
-	if err != nil {
-		return err
+	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
+		run.watch(ctx, cfg, work)
+		return nil
 	}
-	if prior.result != nil {
-		return sendResult(ctx, cfg, prior.result)
+	var prior doneState
+	if keepsDone(work) {
+		if prior, err = readDone(path); err != nil {
+			return err
+		}
+		if prior.result != nil {
+			return sendResult(ctx, cfg, prior.result)
+		}
 	}
 	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
-	result, answered, err := carryOut(ctx, cfg, work, path, prior.started)
+	result, answered, err := carryOut(ctx, cfg, run, work, path, prior.started)
 	if err != nil {
 		return err
 	}
 	if !answered {
 		return nil
 	}
-	if storeErr := storeResult(path, result); storeErr != nil {
-		return storeErr
+	if keepsDone(work) {
+		if storeErr := storeResult(path, result); storeErr != nil {
+			return storeErr
+		}
 	}
 	return sendResult(ctx, cfg, result)
 }
 
+// keepsDone reports whether the agent keeps a done file for work. An UpdateOrrery keeps one, so that its install is not
+// run twice, and so do the send kinds, so that a send does not land twice. A read, a watch or a folder check keeps none.
+func keepsDone(work *fleetv1.Work) bool {
+	switch work.GetKind().(type) {
+	case *fleetv1.Work_UpdateOrrery, *fleetv1.Work_SendText, *fleetv1.Work_SendKeys, *fleetv1.Work_MarkSeen,
+		*fleetv1.Work_Rename:
+		return true
+	default:
+		return false
+	}
+}
+
 // carryOut carries out one Work whose done file is at path. It returns the Result the Work answers with, which names
 // the Work's id and the build this host runs, and whether the Work is answered at all: a Work that yields no Result yet
-// is not answered. started is whether the done file marks an install that has started. A kind of Work that the host
-// does not know answers a failed Result naming the kind.
+// is not answered. started is whether the done file marks an install that has started. A pane call goes through the
+// host's Panes handler, which run holds, and a check_folder resolves against the host's roots. A kind of Work that the
+// host does not know answers a failed Result naming the kind.
 func carryOut(
-	ctx context.Context, cfg Config, work *fleetv1.Work, path string, started bool,
+	ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, path string, started bool,
 ) (*fleetv1.Result, bool, error) {
-	switch work.GetKind().(type) {
+	id := work.GetId()
+	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_UpdateOrrery:
-		return updateOrrery(ctx, cfg, work.GetId(), work.GetUpdateOrrery(), path, started)
+		return updateOrrery(ctx, cfg, id, kind.UpdateOrrery, path, started)
+	case *fleetv1.Work_CheckFolder:
+		_, roots := cfg.Folders()
+		return checkFolderResult(id, cfg.Build, roots, kind.CheckFolder.GetDir()), true, nil
+	case *fleetv1.Work_Screen:
+		return callPane(ctx, cfg, run, id, kind.Screen, orreryv1connect.PanesClient.Screen, setScreen), true, nil
+	case *fleetv1.Work_Conversation:
+		return callPane(ctx, cfg, run, id, kind.Conversation, orreryv1connect.PanesClient.Conversation,
+			setConversation), true, nil
+	case *fleetv1.Work_SendText:
+		return callPane(ctx, cfg, run, id, kind.SendText, orreryv1connect.PanesClient.SendText, setSendText), true, nil
+	case *fleetv1.Work_SendKeys:
+		return callPane(ctx, cfg, run, id, kind.SendKeys, orreryv1connect.PanesClient.SendKeys, setSendKeys), true, nil
+	case *fleetv1.Work_MarkSeen:
+		return callPane(ctx, cfg, run, id, kind.MarkSeen, orreryv1connect.PanesClient.MarkSeen, setMarkSeen), true, nil
+	case *fleetv1.Work_Rename:
+		return callPane(ctx, cfg, run, id, kind.Rename, orreryv1connect.PanesClient.Rename, setRename), true, nil
+	case *fleetv1.Work_PullQueued:
+		return callPane(ctx, cfg, run, id, kind.PullQueued, orreryv1connect.PanesClient.PullQueued, setPullQueued),
+			true, nil
+	case *fleetv1.Work_Older:
+		return run.older(ctx, cfg, id, work.GetOlder()), true, nil
 	default:
 		result := &fleetv1.Result{
-			Id:     work.GetId(),
+			Id:     id,
 			Build:  cfg.Build,
 			Detail: fmt.Sprintf("work kind %T is not known to this host", work.GetKind()),
 		}
