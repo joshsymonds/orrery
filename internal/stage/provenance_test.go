@@ -166,13 +166,13 @@ func TestRecordsProvenanceFailureRatingKeepsItsMaker(t *testing.T) {
 			Contract: steelmanIDA, Seq: 1, Version: 1, Row: "F1", Action: store.RowActionWrite, Words: "Rated serious",
 			Maker: store.StageMakerConversation, MakerReason: "The owner decided", Delegation: "Decide the rows",
 			Value:   `{"id":"F1","text":"The page drew a stand-in","rating":"serious","response":"prevent"}`,
-			Session: rowsSession, At: at,
+			Session: rowsSession, At: at, Rated: true,
 		},
 		{
 			Contract: steelmanIDA, Seq: 2, Version: 1, Row: "F1", Action: store.RowActionWrite, Words: "Rated minor",
 			Maker: store.StageMakerOwnerConversation, Quote: "Minor is fine.",
 			Value:   `{"id":"F1","text":"The page drew a stand-in","rating":"minor","response":"prevent"}`,
-			Session: rowsSession, At: at,
+			Session: rowsSession, At: at, Rated: true,
 		},
 	}
 	got, err := fx.store.ContractRowWrites(t.Context(), steelmanIDA)

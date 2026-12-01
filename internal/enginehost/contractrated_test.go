@@ -95,6 +95,19 @@ func assertRatedBy(t *testing.T, got, want []*v1.StageFailureRated) {
 	}
 }
 
+// firstHeldRated returns the StageFailureRated of each row in rows that version first held, as a whole version names it:
+// seq 0, no maker, and the version's number, writer, words and time.
+func firstHeldRated(version *v1.ContractVersion, rows ...string) []*v1.StageFailureRated {
+	rated := make([]*v1.StageFailureRated, 0, len(rows))
+	for _, row := range rows {
+		rated = append(rated, &v1.StageFailureRated{
+			Row: row, Version: version.GetVersion(), Writer: version.GetWriter(), Words: version.GetWords(),
+			At: version.GetTime(),
+		})
+	}
+	return rated
+}
+
 // TestContractFailureRatedByFirstProposalNamesProposer checks that a failure first held by version 1, with no row write,
 // is rated by version 1: seq 0, no maker, and the proposer's session, words and time.
 func TestContractFailureRatedByFirstProposalNamesProposer(t *testing.T) {
