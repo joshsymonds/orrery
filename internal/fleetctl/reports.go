@@ -71,6 +71,7 @@ func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbe
 	if err = k.cfg.Store.SaveHostReport(ctx, host, now, data); err != nil {
 		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
 	}
+	k.noteHeard(host, now)
 	return k.syncListing(ctx, host, hb.GetPanes(), now)
 }
 
@@ -99,7 +100,7 @@ func (k *Keeper) storePane(
 ) error {
 	k.reports.Lock()
 	defer k.reports.Unlock()
-	hb, err := k.storedHeartbeat(ctx, host)
+	hb, _, err := k.storedHeartbeat(ctx, host)
 	if err != nil {
 		return err
 	}
@@ -111,25 +112,29 @@ func (k *Keeper) storePane(
 	if err = k.cfg.Store.SaveHostReport(ctx, host, now, data); err != nil {
 		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
 	}
+	k.noteHeard(host, now)
 	if err = k.cfg.Store.SyncPane(ctx, snapshot.Server, paneOf(host, snapshot), now); err != nil {
 		return fmt.Errorf("store pane %s of %s: %w", snapshot.Pane, host, err)
 	}
 	return nil
 }
 
-// storedHeartbeat returns the heartbeat host last reported, or an empty one when it has reported none.
-func (k *Keeper) storedHeartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat, error) {
+// storedHeartbeat returns the heartbeat host last reported and the time it was heard. It returns an empty heartbeat and
+// the zero time when host has reported none.
+func (k *Keeper) storedHeartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat, time.Time, error) {
 	stored, ok, err := k.cfg.Store.HostReport(ctx, host)
 	if err != nil {
-		return nil, fmt.Errorf("read the heartbeat of %s: %w", host, err)
+		return nil, time.Time{}, fmt.Errorf("read the heartbeat of %s: %w", host, err)
 	}
 	hb := &fleetv1.Heartbeat{}
+	var heard time.Time
 	if ok {
 		if err = proto.Unmarshal(stored.Heartbeat, hb); err != nil {
-			return nil, fmt.Errorf("decode the heartbeat of %s: %w", host, err)
+			return nil, time.Time{}, fmt.Errorf("decode the heartbeat of %s: %w", host, err)
 		}
+		heard = stored.Heard
 	}
-	return hb, nil
+	return hb, heard, nil
 }
 
 // replacePane returns panes with each entry whose orrery id is id replaced by pane, or with pane added at the end when
