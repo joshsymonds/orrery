@@ -9,6 +9,9 @@
 // switches the machine to the flake and checks that its services run a build that holds the candidate; and hosts, which
 // queues an update in the inbox of each host whose build differs from the candidate in a file its package is built
 // from, and checks that each host runs the candidate or has it queued.
+//
+// The kind command carries out no fixed mechanics of its own: it runs the check argv its parameters name, and when that
+// does not hold, the run argv, and checks again. Its postcondition is whatever the check reads.
 package releasestep
 
 import (
@@ -44,8 +47,8 @@ const (
 	// has an UpdateOrrery for it unsettled in its inbox.
 	KindHosts = "hosts"
 	// KindCommand is a step whose work is the command its parameters name, rather than one of the built-in mechanics: its
-	// Check is the argv whose exit 0 means the step's postcondition holds. It is not yet in Kinds or kindParams, so a
-	// step that names it is refused until its mechanics exist.
+	// Check is the argv whose exit 0 means the step's postcondition holds, and its Run is the argv that brings it about
+	// when the check does not hold.
 	KindCommand = "command"
 )
 
@@ -67,7 +70,7 @@ func OnController(kind string, params Params) bool {
 
 // Kinds returns every kind, in the order a release runs them.
 func Kinds() []string {
-	return []string{KindPushMain, KindTag, KindPinFlake, KindUpdate, KindHosts}
+	return []string{KindPushMain, KindTag, KindPinFlake, KindUpdate, KindHosts, KindCommand}
 }
 
 // Remote is the remote every kind reads and pushes.
@@ -113,8 +116,9 @@ type Params struct {
 	Input string `json:"input,omitempty"`
 	// URL is the url a pin-flake step sets the input to, with TagSlot where the tag goes.
 	URL string `json:"url,omitempty"`
-	// Run is the argv an update step runs in the flake repository to switch the machine to it, or the install argv a
-	// hosts step queues for each host, with {host} replaced by the host's name.
+	// Run is the argv an update step runs in the flake repository to switch the machine to it, the install argv a hosts
+	// step queues for each host, with {host} replaced by the host's name, or the argv a command step runs when its check
+	// does not hold, with CandidateSlot where the candidate commit goes.
 	Run []string `json:"run,omitempty"`
 	// Units are the systemd user units an update step checks run a build that contains the candidate.
 	Units []string `json:"units,omitempty"`
@@ -149,22 +153,25 @@ const (
 	ParamLimit   = "limit"
 )
 
-// kindParams names the parameters kind needs, in the order Problem checks them, and reports whether kind is a kind. A
-// kind sets every one of its own and none of the others.
-func kindParams(kind string) ([]string, bool) {
+// kindParams names the parameters kind needs, in the order Problem checks them, and the ones it may set without needing
+// them, and reports whether kind is a kind. A kind sets every one of its needed parameters and none of the others but
+// its optional ones.
+func kindParams(kind string) (needed, optional []string, known bool) {
 	switch kind {
 	case KindPushMain:
-		return []string{ParamBranch}, true
+		return []string{ParamBranch}, nil, true
 	case KindTag:
-		return []string{ParamPrefix}, true
+		return []string{ParamPrefix}, nil, true
 	case KindPinFlake:
-		return []string{ParamBranch, ParamPrefix, ParamFlake, ParamInput, ParamURL}, true
+		return []string{ParamBranch, ParamPrefix, ParamFlake, ParamInput, ParamURL}, nil, true
 	case KindUpdate:
-		return []string{ParamBranch, ParamFlake, ParamRun, ParamUnits}, true
+		return []string{ParamBranch, ParamFlake, ParamRun, ParamUnits}, nil, true
 	case KindHosts:
-		return []string{ParamPackage, ParamNix, ParamRun}, true
+		return []string{ParamPackage, ParamNix, ParamRun}, nil, true
+	case KindCommand:
+		return []string{ParamCheck, ParamRun}, []string{ParamOn, ParamLimit}, true
 	default:
-		return nil, false
+		return nil, nil, false
 	}
 }
 
@@ -192,13 +199,15 @@ const (
 	reasonFlake       = "is neither an absolute path nor one that starts with ~/"
 	reasonInput       = "is not a flake input name"
 	reasonURL         = "holds " + TagSlot + " not exactly once"
+	reasonOn          = `is neither empty nor "` + OnControllerValue + `"`
+	reasonLimit       = "is negative"
 )
 
 // Problem returns the first parameter of a step of kind with params that is refused, and why, or "", "" when the step
 // is well formed. An empty kind is an agent step, which sets no parameter. An unknown kind is named by the field kind.
-// A kind is refused a parameter it needs and does not set, and one it sets and does not read. The values are checked
-// for their form: a prefix of plain characters, a flake path that is absolute or starts with ~/, an input name, a url
-// that holds TagSlot exactly once, and lists with no blank element.
+// A kind is refused a parameter it needs and does not set, and one it sets and neither needs nor may set. The values
+// are checked for their form: a prefix of plain characters, a flake path that is absolute or starts with ~/, an input
+// name, a url that holds TagSlot exactly once, a command's on and limit, and lists with no blank element.
 func Problem(kind string, params Params) (field, reason string) {
 	set := setParams(params)
 	if kind == "" {
@@ -207,7 +216,7 @@ func Problem(kind string, params Params) (field, reason string) {
 		}
 		return "", ""
 	}
-	needed, known := kindParams(kind)
+	needed, optional, known := kindParams(kind)
 	if !known {
 		return "kind", fmt.Sprintf(reasonUnknownKind, kind, strings.Join(Kinds(), ", "))
 	}
@@ -217,7 +226,7 @@ func Problem(kind string, params Params) (field, reason string) {
 		}
 	}
 	for _, name := range set {
-		if !slices.Contains(needed, name) {
+		if !slices.Contains(needed, name) && !slices.Contains(optional, name) {
 			return name, fmt.Sprintf(reasonNotKind, kind)
 		}
 	}
@@ -262,12 +271,25 @@ func formProblem(params Params) (field, reason string) {
 		return ParamInput, reasonInput
 	case params.URL != "" && strings.Count(params.URL, TagSlot) != 1:
 		return ParamURL, reasonURL
+	case params.On != "" && params.On != OnControllerValue:
+		return ParamOn, reasonOn
+	case params.Limit < 0:
+		return ParamLimit, reasonLimit
+	}
+	return blankProblem(params)
+}
+
+// blankProblem returns the first list of params that holds a blank element, and why, or "", "" when none does.
+func blankProblem(params Params) (field, reason string) {
+	switch {
 	case slices.ContainsFunc(params.Run, isBlank):
 		return ParamRun, reasonBlank
 	case slices.ContainsFunc(params.Units, isBlank):
 		return ParamUnits, reasonBlank
 	case slices.ContainsFunc(params.Nix, isBlank):
 		return ParamNix, reasonBlank
+	case slices.ContainsFunc(params.Check, isBlank):
+		return ParamCheck, reasonBlank
 	}
 	return "", ""
 }
@@ -289,12 +311,14 @@ const (
 	flagUnit      = "unit"
 	flagPackage   = "package"
 	flagNix       = "nix"
+	flagCheck     = "check"
 )
 
 // Argv returns the argv that carries out a release step of kind with params from candidate, run by the orrery binary
 // at orrery: `orrery release-step <kind> -candidate <candidate>`, then the flags of the kind's parameters, and for an
-// update or hosts step its run argv after `--`. title names the change, which a tag step's message carries. A kind
-// Problem refuses has no argv; the caller checks the step first.
+// update, hosts or command step its run argv after `--`. A command step's check is one `-check=<element>` flag per
+// element. title names the change, which a tag step's message carries. A kind Problem refuses has no argv; the caller
+// checks the step first.
 func Argv(orrery, kind string, params Params, candidate, title string) []string {
 	argv := []string{orrery, Command, kind, "-" + flagCandidate, candidate}
 	switch kind {
@@ -312,6 +336,11 @@ func Argv(orrery, kind string, params Params, candidate, title string) []string 
 	case KindHosts:
 		argv = append(argv, "-"+flagPackage, params.Package)
 		argv = appendRepeated(argv, flagNix, params.Nix)
+		argv = appendRun(argv, params.Run)
+	case KindCommand:
+		for _, element := range params.Check {
+			argv = append(argv, "-"+flagCheck+"="+element)
+		}
 		argv = appendRun(argv, params.Run)
 	}
 	return argv

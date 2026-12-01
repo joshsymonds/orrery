@@ -52,6 +52,7 @@ func TestProblemAcceptsEachKindAndAgentStep(t *testing.T) {
 		KindPinFlake: pinParams(),
 		KindUpdate:   updateParams(),
 		KindHosts:    hostsParams(),
+		KindCommand:  commandParams(),
 	}
 	for kind, params := range cases {
 		if field, reason := Problem(kind, params); field != "" || reason != "" {
@@ -141,6 +142,8 @@ func TestArgvNamesEachKindsFlags(t *testing.T) {
 		KindHosts: {hostsParams(), []string{"-package", "./cmd/orrery", "-nix", "flake.nix", "-nix", "flake.lock",
 			"-nix", "nix/web-node-modules.nix", "--", "nixos-rebuild", "switch", "--flake",
 			"git+ssh://git@github.com/joshsymonds/nix-config?ref=main#{host}", "--refresh", "--sudo"}},
+		KindCommand: {commandParams(), []string{"-check=check-it", "-check={candidate}", "--", "fix-it",
+			"{candidate}"}},
 	}
 	for kind, c := range cases {
 		got := Argv("/bin/orrery", kind, c.params, "abc123", "the change")
@@ -161,6 +164,7 @@ func TestParseArgsReadsWhatArgvWrites(t *testing.T) {
 		KindPinFlake: pinParams(),
 		KindUpdate:   updateParams(),
 		KindHosts:    hostsParams(),
+		KindCommand:  commandParams(),
 	}
 	for kind, params := range cases {
 		inv, err := parseArgs(Argv("orrery", kind, params, "abc123", "a title")[2:])
@@ -176,7 +180,8 @@ func TestParseArgsReadsWhatArgvWrites(t *testing.T) {
 			inv.params.Branch != params.Branch || inv.params.Prefix != params.Prefix ||
 			inv.params.Flake != params.Flake || inv.params.Input != params.Input || inv.params.URL != params.URL ||
 			inv.params.Package != params.Package || !slices.Equal(inv.params.Nix, params.Nix) ||
-			!slices.Equal(inv.params.Run, params.Run) || !slices.Equal(inv.params.Units, params.Units) {
+			!slices.Equal(inv.params.Run, params.Run) || !slices.Equal(inv.params.Units, params.Units) ||
+			!slices.Equal(inv.params.Check, params.Check) {
 			t.Errorf("%s: parseArgs = %+v, want kind %s, candidate abc123, title %q and %+v", kind, inv, kind,
 				wantTitle, params)
 		}
@@ -198,6 +203,7 @@ func TestMainRefusesMalformedCommandLineWithUsageStatus(t *testing.T) {
 		{KindUpdate, "-candidate", "abc", "-branch", "main", "-flake", "/f", "-unit", "orreryd"},
 		{KindHosts, "-candidate", "abc", "-package", "./cmd/orrery", "-nix", "flake.nix", "-unit", "orrery-node", "--",
 			"update"},
+		{KindCommand, "-candidate", "abc", "-check=check-it"},
 	}
 	for _, args := range cases {
 		if _, err := parseArgs(args); !errors.Is(err, errUsage) {
@@ -269,7 +275,9 @@ func TestInputURLNeedsExactlyOneLine(t *testing.T) {
 // whose repository alone holds the candidate until it is pushed.
 func TestOnControllerNamesTheKindsThatDoTheControllersWork(t *testing.T) {
 	t.Parallel()
-	want := map[string]bool{KindPushMain: false, KindTag: false, KindPinFlake: false, KindUpdate: true, KindHosts: true}
+	want := map[string]bool{
+		KindPushMain: false, KindTag: false, KindPinFlake: false, KindUpdate: true, KindHosts: true, KindCommand: false,
+	}
 	for _, kind := range Kinds() {
 		if got := OnController(kind, Params{}); got != want[kind] {
 			t.Errorf("OnController(%q) = %t, want %t", kind, got, want[kind])
