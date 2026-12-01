@@ -81,6 +81,27 @@ type TaskRung struct {
 	Signature string
 }
 
+// TryFailure is the failure that ended a try of a task, as the try's outcome stores it: MovedBy the kind of failure,
+// Gate the review gate it failed at, and Step the step it came from. Each is empty when the failure names none.
+type TryFailure struct {
+	MovedBy, Gate, Step string
+}
+
+// TryFailureOf returns the failure that ended try rung of task seq of epic in its current generation, as EndTry stored it
+// on the try's outcome. A try with no outcome, which has ended no failure, is the zero TryFailure with no error.
+func (s *Store) TryFailureOf(ctx context.Context, epic string, seq, rung int64) (TryFailure, error) {
+	row, err := sqlcgen.New(s.read).GetEpicTaskRungOutcome(ctx, sqlcgen.GetEpicTaskRungOutcomeParams{
+		Epic: epic, Task: seq, Rung: rung,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return TryFailure{}, nil
+	}
+	if err != nil {
+		return TryFailure{}, fmt.Errorf("read try %d of task %d of epic %s: %w", rung, seq, epic, err)
+	}
+	return TryFailure{MovedBy: row.MovedBy, Gate: row.Gate, Step: row.Step}, nil
+}
+
 // taskRungsOf returns the rungs each task holds, keyed by task, each task's in the rung order of rows. A task with no
 // rung has no entry.
 func taskRungsOf(rows []sqlcgen.ListEpicTaskRungsRow) map[int64][]TaskRung {

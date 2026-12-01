@@ -275,6 +275,7 @@ type Store interface {
 	) error
 	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	LabelledSteps(ctx context.Context, epic, task string) ([]store.StepRow, error)
+	TryFailureOf(ctx context.Context, epic string, seq, rung int64) (store.TryFailure, error)
 	AcceptTask(ctx context.Context, epic string, seq int64, from store.TaskBuild, review string) error
 	StopTask(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
 	ParkTask(

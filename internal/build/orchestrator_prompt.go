@@ -64,7 +64,7 @@ func (r *Runner) orchestratorPrompt(
 	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic.Repository, task, peers))
 	planner.WriteSection(&out, "Return", returnLines(view.Returned))
 	planner.WriteSection(&out, "Gate", r.gateLines(ctx, task, view.Returned))
-	planner.WriteSection(&out, "Tries", triesLines(task))
+	planner.WriteSection(&out, "Tries", r.triesLines(ctx, epic.ID, task))
 	planner.WriteSection(&out, "History", r.historyLines(ctx, epic.ID, task))
 	return out.String(), nil
 }
@@ -412,21 +412,26 @@ func (r *Runner) gateLines(ctx context.Context, task store.EpicTask, step *store
 }
 
 // triesLines returns the Tries section of task: each try of its current generation in order, with its number and kind.
-// Each try's line names the failure that moved the task onto it, its moved_by, cause, gate, assertion and step, when it
-// has one, and the try's outcome: how it ended, its reason and the tree it ran against, or open while it has none.
-func triesLines(task store.EpicTask) []string {
+// A try that has ended names the failure that ended it, its moved_by, gate and step, read from its outcome
+// (store.Store.TryFailureOf), and its outcome: how it ended, its reason, which is the cause, and the tree it ran against.
+// A try with no outcome is open. A read that fails is logged and leaves that try's failure out.
+func (r *Runner) triesLines(ctx context.Context, epic string, task store.EpicTask) []string {
 	var lines []string
 	for _, rung := range task.Rungs {
 		lines = append(lines, fmt.Sprintf("- try %d, kind %s", rung.Rung, rung.Kind))
-		if rung.MovedBy != "" {
-			lines = append(lines, fmt.Sprintf("  moved by %s: cause: %s; gate: %s; assertion: %s; step: %s",
-				rung.MovedBy, rung.Cause, rung.Gate, rung.Assertion, rung.Step))
+		if rung.Outcome == "" {
+			lines = append(lines, "  outcome: open")
+			continue
 		}
-		outcome := rung.Outcome
-		if outcome == "" {
-			outcome = "open"
+		failure, err := r.store.TryFailureOf(ctx, epic, task.Seq, rung.Rung)
+		if err != nil {
+			r.logger.WarnContext(ctx, "read try failure", "epic", epic, "task", task.Seq, "try", rung.Rung, "err", err)
 		}
-		lines = append(lines, fmt.Sprintf("  outcome: %s; reason: %s; tree: %s", outcome, rung.Reason, rung.Tree))
+		if failure != (store.TryFailure{}) {
+			lines = append(lines, fmt.Sprintf("  ended by %s: gate: %s; step: %s", failure.MovedBy, failure.Gate,
+				failure.Step))
+		}
+		lines = append(lines, fmt.Sprintf("  outcome: %s; reason: %s; tree: %s", rung.Outcome, rung.Reason, rung.Tree))
 	}
 	return lines
 }

@@ -72,8 +72,8 @@ func ladderInfoTriesSection(t *testing.T, prompt string) string {
 	return section
 }
 
-// ladderInfoCheckTries fails the test unless the Tries section of prompt lists tries 1 through n in order, each of kind
-// attempt with the failure that moved the task onto the next try, and each ended try with its reason and tree.
+// ladderInfoCheckTries fails the test unless the Tries section of prompt lists tries 1 through n in order, and each
+// ended try with the failure that ended it: its gate and step, its cause as its reason, and its tree.
 func ladderInfoCheckTries(t *testing.T, prompt string, n int) {
 	t.Helper()
 	section := ladderInfoTriesSection(t, prompt)
@@ -85,16 +85,14 @@ func ladderInfoCheckTries(t *testing.T, prompt string, n int) {
 			t.Fatalf("Tries lists %q at %d after %d, want try %d in order:\n%s", head, at, last, k, section)
 		}
 		last = at
-		if k > 1 {
-			moved := fmt.Sprintf("  moved by unit: cause: %s; gate: %s; assertion: ; step: %s",
-				ladderInfoCause(k-1), ladderInfoGate(k-1), passStep(StageImplement, int64(k-1), 0))
-			if !strings.Contains(section, moved) {
-				t.Errorf("Tries lacks %q, the failure that moved the task onto try %d:\n%s", moved, k, section)
-			}
-		}
-		ended := fmt.Sprintf("  outcome: failed; reason: %s; tree: %s", ladderInfoCause(k), ladderInfoTree(k))
+		ended := fmt.Sprintf("  ended by unit: gate: %s; step: %s", ladderInfoGate(k),
+			passStep(StageImplement, int64(k), 0))
 		if !strings.Contains(section, ended) {
-			t.Errorf("Tries lacks %q, the end of try %d:\n%s", ended, k, section)
+			t.Errorf("Tries lacks %q, the failure that ended try %d:\n%s", ended, k, section)
+		}
+		outcome := fmt.Sprintf("  outcome: failed; reason: %s; tree: %s", ladderInfoCause(k), ladderInfoTree(k))
+		if !strings.Contains(section, outcome) {
+			t.Errorf("Tries lacks %q, the end of try %d:\n%s", outcome, k, section)
 		}
 	}
 }
