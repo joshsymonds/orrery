@@ -100,7 +100,8 @@ func newStepDoingFixture(t *testing.T, design bool) *stepDoingFixture {
 	}
 	if design {
 		if err := s.CreateDesign(ctx, store.Design{
-			ID: stepDoingDesign, Title: "Synthetic doing design", Conversation: "synthetic-conversation", Created: created,
+			ID: stepDoingDesign, Title: "Synthetic doing design", Conversation: "synthetic-conversation",
+			Created: created,
 		}); err != nil {
 			t.Fatalf("CreateDesign: %v", err)
 		}

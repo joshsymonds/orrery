@@ -26,7 +26,8 @@ func (op DesignStepDoing) applyEngine(ctx context.Context, queries *sqlcgen.Quer
 	if row.EndValue != "" {
 		return nil
 	}
-	if err = queries.SetDesignStepDoing(ctx, sqlcgen.SetDesignStepDoingParams{Doing: op.Doing, Step: op.Step}); err != nil {
+	params := sqlcgen.SetDesignStepDoingParams{Doing: op.Doing, Step: op.Step}
+	if err = queries.SetDesignStepDoing(ctx, params); err != nil {
 		return fmt.Errorf("set doing of design step %s: %w", op.Step, err)
 	}
 	return nil

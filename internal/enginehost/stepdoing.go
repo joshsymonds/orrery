@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -14,15 +15,22 @@ import (
 // stepDoingBytes is the longest doing line a design step keeps.
 const stepDoingBytes = 100
 
-// stepDoingArgs names, for each tool a doing line shows, the input that holds its main argument: the file it reads,
-// edits or writes, the pattern it searches for, or the command it runs. A tool not named here shows its name alone.
-var stepDoingArgs = map[string]string{
-	"Read":  "file_path",
-	"Edit":  "file_path",
-	"Write": "file_path",
-	"Grep":  "pattern",
-	"Glob":  "pattern",
-	"Bash":  "command",
+// stepDoingFilePath is the input key that holds the file a file tool works on.
+const stepDoingFilePath = "file_path"
+
+// stepDoingArg returns the input key that holds the main argument of the tool named tool: the file it reads, edits or
+// writes, the pattern it searches for, or the command it runs. It returns false for a tool that shows its name alone.
+func stepDoingArg(tool string) (string, bool) {
+	switch tool {
+	case "Read", "Edit", "Write":
+		return stepDoingFilePath, true
+	case "Grep", "Glob":
+		return "pattern", true
+	case "Bash":
+		return "command", true
+	default:
+		return "", false
+	}
 }
 
 // stepDoingWords returns the doing line of a top-level tool call block a step runs: the tool's name and its main
@@ -30,7 +38,7 @@ var stepDoingArgs = map[string]string{
 // a command shows its first line. The line is kept to stepDoingBytes at a rune boundary. A tool with no main argument
 // in its input shows its name alone.
 func stepDoingWords(block session.Block, dir string) string {
-	key, named := stepDoingArgs[block.Name]
+	key, named := stepDoingArg(block.Name)
 	if !named {
 		return stepDoingCut(block.Name)
 	}
@@ -43,7 +51,7 @@ func stepDoingWords(block session.Block, dir string) string {
 		return stepDoingCut(block.Name)
 	}
 	arg = strings.TrimSpace(arg)
-	if key == "file_path" {
+	if key == stepDoingFilePath {
 		arg = stepDoingRelative(arg, dir)
 	}
 	arg, _, _ = strings.Cut(arg, "\n")
@@ -135,7 +143,10 @@ func (r *stepRun) isDesignStep(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	_, found, err := reader.DesignStepOf(ctx, r.id)
-	return found, err
+	if err != nil {
+		return false, fmt.Errorf("read design step %s: %w", r.id, err)
+	}
+	return found, nil
 }
 
 // endDoing closes the doing line as the step's end is decided, so no later write stores one, and returns the op that
