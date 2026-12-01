@@ -321,6 +321,43 @@ func (q *Queries) ClearProbeDueResumeBlind(ctx context.Context, arg ClearProbeDu
 	return err
 }
 
+const closeDesignQuestionByAccept = `-- name: CloseDesignQuestionByAccept :execrows
+UPDATE design_questions SET answer = ?1, closed_by = 'accept', maker = ?2,
+    quote = ?3, maker_reason = ?4, delegation = ?5,
+    answerer = ?6, answered = ?7
+WHERE design = ?8 AND seq = ?9 AND answered = 0
+`
+
+type CloseDesignQuestionByAcceptParams struct {
+	Answer      string
+	Maker       string
+	Quote       string
+	MakerReason string
+	Delegation  string
+	Answerer    string
+	Answered    int64
+	Design      string
+	Seq         int64
+}
+
+func (q *Queries) CloseDesignQuestionByAccept(ctx context.Context, arg CloseDesignQuestionByAcceptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, closeDesignQuestionByAccept,
+		arg.Answer,
+		arg.Maker,
+		arg.Quote,
+		arg.MakerReason,
+		arg.Delegation,
+		arg.Answerer,
+		arg.Answered,
+		arg.Design,
+		arg.Seq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const closeDueResume = `-- name: CloseDueResume :exec
 UPDATE due_resumes SET state = 'done' WHERE id = ?
 `
@@ -3583,18 +3620,20 @@ func (q *Queries) InsertContractShown(ctx context.Context, arg InsertContractSho
 }
 
 const insertContractState = `-- name: InsertContractState :exec
-INSERT INTO contract_states (contract, seq, state, version, session, words, at, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, accepted_open)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertContractStateParams struct {
-	Contract string
-	Seq      int64
-	State    string
-	Version  int64
-	Session  string
-	Words    string
-	At       int64
-	Base     string
+	Contract     string
+	Seq          int64
+	State        string
+	Version      int64
+	Session      string
+	Words        string
+	At           int64
+	Base         string
+	AcceptedOpen string
 }
 
 func (q *Queries) InsertContractState(ctx context.Context, arg InsertContractStateParams) error {
@@ -3607,6 +3646,7 @@ func (q *Queries) InsertContractState(ctx context.Context, arg InsertContractSta
 		arg.Words,
 		arg.At,
 		arg.Base,
+		arg.AcceptedOpen,
 	)
 	return err
 }
