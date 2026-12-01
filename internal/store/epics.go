@@ -217,15 +217,23 @@ type EpicAlternative struct {
 	Reconsider  string
 }
 
+// The sources a release step is read from: a project file, or the contract that names the step itself.
+const (
+	ReleaseSourceProject  = "project"
+	ReleaseSourceContract = "contract"
+)
+
 // EpicReleaseStep is one thing that leaves the machine, and how to undo it. Kind names the built-in mechanics orreryd
 // carries out and checks for the step, and Params the parameters of that kind (see releasestep). A step with no kind is
-// an agent step, and sets no parameters.
+// an agent step, and sets no parameters. Source is where the step was read from (ReleaseSourceProject or
+// ReleaseSourceContract), and "" for a step stored before sources were kept.
 type EpicReleaseStep struct {
 	Step   string
 	Target string
 	Undo   string
 	Kind   string
 	Params releasestep.Params
+	Source string
 }
 
 // EpicDecision is one recorded answer on an epic. Seq counts from 1 in recording order, and ID is the caller's id
@@ -391,7 +399,7 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 		}
 		return queries.InsertEpicReleaseStep(ctx, sqlcgen.InsertEpicReleaseStepParams{
 			Epic: row.ID, Position: position, Step: step.Step, Target: step.Target, Undo: step.Undo, Kind: step.Kind,
-			Params: string(params),
+			Params: string(params), Source: step.Source,
 		})
 	}); err != nil {
 		return fmt.Errorf("release steps: %w", err)

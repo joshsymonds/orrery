@@ -167,8 +167,8 @@ func (r *Runner) startKindStep(
 	check := store.NodeCheck{
 		ID: act.IDs[0], Epic: epic.ID, Path: act.Path, Revision: start,
 		Argv:         releasestep.Argv(r.orrery, step.Kind, step.Params, start, epic.Title),
-		Limit:        int64(releasestep.Limit(step.Kind) / time.Second),
-		OnController: releasestep.OnController(step.Kind),
+		Limit:        int64(releasestep.Limit(step.Kind, step.Params) / time.Second),
+		OnController: releasestep.OnController(step.Kind, step.Params),
 	}
 	if _, err := r.checks.Run(ctx, check); err != nil {
 		return fmt.Errorf("start release step %d of epic %s: %w", position, epic.ID, err)

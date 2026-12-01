@@ -271,7 +271,7 @@ func TestOnControllerNamesTheKindsThatDoTheControllersWork(t *testing.T) {
 	t.Parallel()
 	want := map[string]bool{KindPushMain: false, KindTag: false, KindPinFlake: false, KindUpdate: true, KindHosts: true}
 	for _, kind := range Kinds() {
-		if got := OnController(kind); got != want[kind] {
+		if got := OnController(kind, Params{}); got != want[kind] {
 			t.Errorf("OnController(%q) = %t, want %t", kind, got, want[kind])
 		}
 	}

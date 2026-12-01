@@ -743,6 +743,7 @@ type EpicReleaseStep struct {
 	Undo     string
 	Kind     string
 	Params   string
+	Source   string
 }
 
 type EpicRequirement struct {

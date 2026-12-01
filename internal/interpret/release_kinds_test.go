@@ -89,7 +89,7 @@ func TestReleaseKindStepStartsAsCheck(t *testing.T) {
 			candidate,
 			"Release the epic",
 		),
-		Limit: int64(releasestep.Limit(releasestep.KindPushMain).Seconds()),
+		Limit: int64(releasestep.Limit(releasestep.KindPushMain, pushMainStep().Params).Seconds()),
 	}
 	if !reflect.DeepEqual(w.fakes.checks.calls, []store.NodeCheck{want}) {
 		t.Errorf("check starts = %+v, want the one check %+v", w.fakes.checks.calls, want)
