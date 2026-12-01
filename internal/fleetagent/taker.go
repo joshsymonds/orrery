@@ -33,10 +33,13 @@ const doneDir = "fleet/done"
 // done file holds a Result is answered with that Result, and nothing is carried out. Any other Work is carried out. A
 // Result it yields is stored in its done file before it is sent, and the Result is sent through Report, which settles
 // the Work on the controller. A started install that yields no Result yet is checked on its unit every unitWatch while
-// its stream stays open, and is answered as soon as its unit has ended, with no new delivery. A stream that breaks, and
-// an attempt that fails to answer a Work, is followed by a new stream after reconnectWait on cfg.Clock, with no count of
-// tries, so a Work the controller sends again is answered again. Take returns nil when ctx ends. It returns an error at
-// once when cfg has no state directory, since the done files would then be kept in the working directory.
+// its stream stays open, and is answered as soon as its unit has ended, with no new delivery. An install that would
+// start waits, unanswered and with no done file, while the unit of any started install is active or activating. Waiting
+// installs start one at a time, in id order, on the unitWatch tick once no such unit is active or activating. A stream
+// that breaks, and an attempt that fails to answer a Work, is followed by a new stream after reconnectWait on
+// cfg.Clock, with no count of tries, so a Work the controller sends again is answered again. Take returns nil when ctx
+// ends. It returns an error at once when cfg has no state directory, since the done files would then be kept in the
+// working directory.
 func Take(ctx context.Context, cfg Config) error {
 	if cfg.StateDir == "" {
 		return errors.New("fleetagent: take: no state directory keeps the work the host has done")
@@ -114,28 +117,25 @@ func (r *streamReceiver) halt() {
 }
 
 // serveWorks answers the Works that recv delivers, in order, and checks the units of the installs they started every
-// unitWatch on cfg.Clock while any is pending. It returns once the stream has ended, or with the error that ended it.
+// unitWatch on cfg.Clock while any is pending. An install that must wait for another to end is held in waiting, and
+// startNext starts it. It returns once the stream has ended, or with the error that ended it.
 func serveWorks(ctx context.Context, cfg Config, recv *streamReceiver) error {
-	// pending holds the Works this stream delivered whose installs have started and have no Result yet, by id. tick fires
-	// the next check of their units, and is nil while nothing is pending.
-	pending := map[string]*fleetv1.Work{}
+	// started holds the Works this stream delivered whose installs have started and have no Result yet, by id. waiting
+	// holds the Works whose installs are delivered and have not started, by id. tick fires the next check, and is nil
+	// while nothing is pending.
+	started := map[string]*fleetv1.Work{}
+	waiting := map[string]*fleetv1.Work{}
 	var tick <-chan time.Time
 	for {
 		select {
 		case work := <-recv.works:
-			if err := answerDelivered(ctx, cfg, work, pending); err != nil {
+			if err := answerDelivered(ctx, cfg, work, started, waiting); err != nil {
 				return err
-			}
-			if tick == nil && len(pending) > 0 {
-				tick = cfg.Clock.After(unitWatch)
 			}
 		case <-tick:
 			tick = nil
-			if err := checkUnits(ctx, cfg, pending); err != nil {
+			if err := checkUnits(ctx, cfg, started); err != nil {
 				return err
-			}
-			if len(pending) > 0 {
-				tick = cfg.Clock.After(unitWatch)
 			}
 		case <-recv.finished:
 			if recv.err != nil {
@@ -143,29 +143,102 @@ func serveWorks(ctx context.Context, cfg Config, recv *streamReceiver) error {
 			}
 			return nil
 		}
+		if err := startNext(ctx, cfg, started, waiting); err != nil {
+			return err
+		}
+		if tick == nil && (len(started) > 0 || len(waiting) > 0) {
+			tick = cfg.Clock.After(unitWatch)
+		}
 	}
 }
 
-// answerDelivered answers work, which the stream delivered. It records work in pending when its install has started and
-// yields no Result yet, and removes it from pending otherwise.
-func answerDelivered(ctx context.Context, cfg Config, work *fleetv1.Work, pending map[string]*fleetv1.Work) error {
-	unanswered, err := takeWork(ctx, cfg, work)
+// answerDelivered answers work, which the stream delivered. An install that work starts when it is carried out waits in
+// waiting, for startNext. Any other Work is answered by takeWork, and it is recorded in started when its install has
+// started and yields no Result yet, and removed from started otherwise.
+func answerDelivered(
+	ctx context.Context, cfg Config, work *fleetv1.Work, started, waiting map[string]*fleetv1.Work,
+) error {
+	id := work.GetId()
+	path, err := donePath(cfg.StateDir, id)
+	if err != nil {
+		return err
+	}
+	prior, err := readDone(path)
+	if err != nil {
+		return err
+	}
+	if prior.result == nil && !prior.started && waitsForInstall(cfg, work) {
+		waiting[id] = work
+		return nil
+	}
+	unanswered, err := takeWork(ctx, cfg, work, path, prior)
 	if err != nil {
 		return err
 	}
 	if unanswered {
-		pending[work.GetId()] = work
+		started[id] = work
 	} else {
-		delete(pending, work.GetId())
+		delete(started, id)
 	}
 	return nil
 }
 
-// checkUnits checks the unit of each pending Work, whose install has started. A Work whose unit has stopped running is
-// answered and stored as takeWork answers one, and is removed from pending. A Work whose unit still runs stays pending.
-// A unit that cannot be read is returned as an error, which ends the stream.
-func checkUnits(ctx context.Context, cfg Config, pending map[string]*fleetv1.Work) error {
-	for id, work := range pending {
+// startNext starts the install of the waiting Work with the lowest id, once no started install's unit is active or
+// activating. The units are read only here, when an install is about to start, and while one is running nothing
+// starts. One install starts at a time, so the next waits for a later call, which comes on the next unitWatch tick or
+// delivery. An install that starts is recorded in started, and is checked on its unit until it has ended.
+func startNext(ctx context.Context, cfg Config, started, waiting map[string]*fleetv1.Work) error {
+	if len(waiting) == 0 {
+		return nil
+	}
+	id, err := lowestID(waiting)
+	if err != nil {
+		return err
+	}
+	running, err := installRunning(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	if running {
+		return nil
+	}
+	work := waiting[id]
+	delete(waiting, id)
+	path, err := donePath(cfg.StateDir, id)
+	if err != nil {
+		return err
+	}
+	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
+	unanswered, err := settleWork(ctx, cfg, work, path, false)
+	if err != nil {
+		return err
+	}
+	if unanswered {
+		started[id] = work
+	}
+	return nil
+}
+
+// lowestID returns the lowest id of the Works in waiting. Ids are decimal numbers, so they are compared as numbers.
+func lowestID(waiting map[string]*fleetv1.Work) (string, error) {
+	lowest, lowestN := "", int64(0)
+	for id := range waiting {
+		n, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return "", fmt.Errorf("fleetagent: work id %q is not a decimal id: %w", id, err)
+		}
+		if lowest == "" || n < lowestN {
+			lowest, lowestN = id, n
+		}
+	}
+	return lowest, nil
+}
+
+// checkUnits checks the unit of each started Work, whose install has started. A Work whose unit has stopped running is
+// answered and stored as settleWork answers one, and is removed from started. A Work whose unit still runs stays
+// started. A unit that cannot be read is returned as an error, which ends the stream.
+func checkUnits(ctx context.Context, cfg Config, started map[string]*fleetv1.Work) error {
+	for id, work := range started {
 		path, err := donePath(cfg.StateDir, id)
 		if err != nil {
 			return err
@@ -175,31 +248,22 @@ func checkUnits(ctx context.Context, cfg Config, pending map[string]*fleetv1.Wor
 			return err
 		}
 		if !unanswered {
-			delete(pending, id)
+			delete(started, id)
 		}
 	}
 	return nil
 }
 
-// takeWork answers one Work that a Take stream delivered. When the Work's done file holds a Result, it sends that
-// Result. Otherwise it carries the Work out. A Result the Work yields is stored in the done file, and then sent. It
-// returns whether the Work is still unanswered, which is so when its install has started and yields no Result yet, and
-// nothing is sent then. A Work that cannot be answered is returned as an error, which ends the stream, so the controller
-// sends the Work again on the next one.
-func takeWork(ctx context.Context, cfg Config, work *fleetv1.Work) (bool, error) {
-	id := work.GetId()
-	path, err := donePath(cfg.StateDir, id)
-	if err != nil {
-		return false, err
-	}
-	prior, err := readDone(path)
-	if err != nil {
-		return false, err
-	}
+// takeWork answers one Work that a Take stream delivered, whose done file is at path and holds prior. When the done
+// file holds a Result, it sends that Result. Otherwise it carries the Work out. A Result the Work yields is stored in
+// the done file, and then sent. It returns whether the Work is still unanswered, which is so when its install has
+// started and yields no Result yet, and nothing is sent then. A Work that cannot be answered is returned as an error,
+// which ends the stream, so the controller sends the Work again on the next one.
+func takeWork(ctx context.Context, cfg Config, work *fleetv1.Work, path string, prior doneState) (bool, error) {
 	if prior.result != nil {
 		return false, sendResult(ctx, cfg, prior.result)
 	}
-	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
+	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", work.GetId())
 	return settleWork(ctx, cfg, work, path, prior.started)
 }
 
