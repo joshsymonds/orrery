@@ -40,7 +40,7 @@ func Project(ctx context.Context, host hostexec.Host, dir string, getenv func(st
 		return nil, err
 	}
 	for i := range entries {
-		if err := readPromptFile(ctx, host, files.Project, &entries[i]); err != nil {
+		if err = readPromptFile(ctx, host, files.Project, &entries[i]); err != nil {
 			return nil, err
 		}
 	}
