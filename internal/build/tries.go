@@ -20,9 +20,9 @@ const (
 const verdictConfirmed = "confirmed"
 
 // failureFacts is what a failed try says of how it failed, the facts a repeat of the try is read from: the kind of
-// failure, its verdict, the gate or check names it failed, the test names its output names, the capture it was judged
-// on and that capture's exit. The text of a failure, its timings, step ids and a model's wording, is never a fact: it
-// differs on every try that fails the same way.
+// failure, its verdict, the gate or check names it failed, the test names its output names, the capture its evidence
+// item runs and that capture's exit. The text of a failure, its timings, step ids, capture session ids and a model's
+// wording, is never a fact: it differs on every try that fails the same way.
 type failureFacts struct {
 	Kind    string   `json:"kind"`
 	Verdict string   `json:"verdict"`
@@ -53,14 +53,16 @@ func checkFacts(step store.StepRow) failureFacts {
 	}
 }
 
-// greenFacts returns the facts of a green run that was not met: its verdict, its exit, the capture it was judged on and
-// the test names failtext.FailingNames gives over log, that capture's log.
+// greenFacts returns the facts of a green run that was not met: its verdict, its exit, the capture its evidence item runs
+// and the test names failtext.FailingNames gives over log, that capture's log. The capture is the item's argv, which
+// repeats from try to try; the run's capture session id is new on every try, so it is not a fact. argv words cannot
+// hold a NUL byte, so joining them on NUL keeps two argvs apart.
 func greenFacts(run store.EvidenceRun, log string) failureFacts {
 	return failureFacts{
 		Kind:    failureGreen,
 		Verdict: run.Verdict,
 		Tests:   failtext.FailingNames(log),
-		Capture: run.Capture,
+		Capture: strings.Join(run.Spec.Capture, "\x00"),
 		Exit:    run.Exit,
 	}
 }

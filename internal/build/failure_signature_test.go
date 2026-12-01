@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -29,9 +30,15 @@ func failedStep(id, check, stdout, reason string) store.StepRow {
 	}
 }
 
-// evidenceRun returns a run that was judged on capture-1 and exited with exit.
+// evidenceRun returns a run of an item that runs the capture go test ./..., was judged on capture session capture-1 and
+// exited with exit.
 func evidenceRun(exit int) store.EvidenceRun {
-	return store.EvidenceRun{Verdict: "fails", Capture: "capture-1", Exit: exit}
+	return store.EvidenceRun{
+		Verdict: "fails",
+		Capture: "capture-1",
+		Exit:    exit,
+		Spec:    evidence.Item{Capture: []string{"go", "test", "./..."}},
+	}
 }
 
 // rungsOf returns the rung numbers of tries, in order.
@@ -54,6 +61,7 @@ func TestFailureSignatureIgnoresNoisyText(t *testing.T) {
 	firstRun.JudgeReason = "the judge's first wording"
 	againRun := evidenceRun(1)
 	againRun.JudgeReason = "the judge's second wording"
+	againRun.Capture = "capture-2"
 	greenFirst := signatureOf(greenFacts(firstRun, testOutput("TestParse", "0.03")))
 	greenAgain := signatureOf(greenFacts(againRun, testOutput("TestParse", "7.41")))
 	if greenFirst != greenAgain {
@@ -64,6 +72,8 @@ func TestFailureSignatureIgnoresNoisyText(t *testing.T) {
 func TestFailureSignatureDiffersForAnotherTestGateOrExit(t *testing.T) {
 	t.Parallel()
 	log := testOutput("TestA", "1")
+	otherCapture := evidenceRun(1)
+	otherCapture.Spec.Capture = []string{"make", "check"}
 	pairs := []struct {
 		name          string
 		first, second failureFacts
@@ -92,6 +102,11 @@ func TestFailureSignatureDiffersForAnotherTestGateOrExit(t *testing.T) {
 			"another failing test in the capture",
 			greenFacts(evidenceRun(1), log),
 			greenFacts(evidenceRun(1), testOutput("TestB", "1")),
+		},
+		{
+			"another capture of the evidence item",
+			greenFacts(evidenceRun(1), log),
+			greenFacts(otherCapture, log),
 		},
 	}
 	for _, pair := range pairs {
