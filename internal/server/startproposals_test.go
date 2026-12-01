@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -63,43 +62,6 @@ cat "$D/reply"
 	}
 	writePickerFile(t, filepath.Join(dir, "reply"), reply)
 	return bin, filepath.Join(dir, "stdin")
-}
-
-// startProposeAgent serves an agent for host, whose folders are under root and whose load is load, on a loopback
-// listener until the test ends. It returns the client that a controller reaches the agent through.
-func startProposeAgent(t *testing.T, host, root string, load node.Load) *node.Client {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: routingController,
-		WhoIs:      routingWhoIs{own: ln.Addr().String(), host: host},
-		Holders:    routingHolders{},
-		Roots:      []string{root},
-		Panes:      statusPanes{routingPanes: routingPanes{handler: http.NotFoundHandler()}, load: load},
-		Secret:     routingSecret,
-	})
-	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if serveErr := <-served; serveErr != nil {
-			t.Errorf("serve the agent of %s: %v", host, serveErr)
-		}
-	})
-	return node.NewClient(node.ClientConfig{
-		Name:    host,
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   quietClock{},
-		Secret:  routingSecret,
-	})
 }
 
 // reportedClient returns the client of the host named name, whose address refuses connections. A proposal reads each
@@ -244,17 +206,18 @@ func TestStartProposalsRankedAndFiltered(t *testing.T) {
 	}, got)
 }
 
-// TestStartProposalsTypedFolderOnChosenHost starts a session on host b in a folder four levels under b's root. An agent
-// proposes only its first two levels, so the folder is typed, and the start is forwarded to the engine with host b.
+// TestStartProposalsTypedFolderOnChosenHost starts a session on host b in a folder four levels under b's root, which no
+// proposal names, so the folder is typed. The start is forwarded to the engine with host b and the resolved path.
 func TestStartProposalsTypedFolderOnChosenHost(t *testing.T) {
 	t.Parallel()
 	bRoot := t.TempDir()
 	deep := filepath.Join(bRoot, "one", "two", "three", "project")
 	makeHostFolder(t, deep)
+	rig := newPaneWorkRig(t)
+	startRootedHost(t, rig, bRoot)
+	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, hostStartHandler(
-		t, t.TempDir(), newFakeOrreryd(t, fake), startProposeAgent(t, routingHost, bRoot, proposeHostLoad()),
-	))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
 
 	resp, err := startOnHost(t, control, routingHost, deep)
 	if err != nil {

@@ -14,9 +14,10 @@ import (
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -38,25 +39,27 @@ const controlTimedOut = "session command timed out"
 // controlStartRefused is the fixed message for a start whose directory is not an existing directory under the home.
 const controlStartRefused = "session directory must be an existing directory under the home directory"
 
-// controlStartRefusedOnHost is the fixed message for a start on a host whose agent refuses its directory.
+// controlStartRefusedOnHost is the fixed message for a start on a host whose folder check refuses its directory.
 const controlStartRefusedOnHost = "session directory must be an existing directory under the host's root"
 
 // controlServer answers orrery.v1.Control by forwarding each call to engine. A nil engine answers unavailable. Start
 // forwards only a directory under home that resolveSessionDir admits on the controller's own host, and only a directory
-// that the agent of a hosts.toml host admits on that host. controller is the controller's orrery name, and hosts holds
-// the agent of each hosts.toml host by name.
+// that a check_folder Work of a hosts.toml host admits on that host. controller is the controller's orrery name, fleet
+// is orreryd's Hosts client, which a start on a hosts.toml host goes through, or nil, and hosts holds the name of each
+// hosts.toml host.
 type controlServer struct {
 	engine     enginev1connect.EngineClient
 	timeout    time.Duration
 	home       string
 	steps      StepClient
 	controller string
-	hosts      map[string]*node.Client
+	fleet      fleetv1connect.HostsClient
+	hosts      map[string]struct{}
 }
 
 // Start forwards a start to the engine and answers with the started session's id. The host the start names decides
-// where its directory is checked: startDir checks it under home for the controller's own host, and on the agent of the
-// host otherwise. The directory forwarded is the one that check resolves, with its symlinks resolved.
+// where its directory is checked: startDir checks it under home for the controller's own host, and as a check_folder
+// Work of the host otherwise. The directory forwarded is the one that check resolves, with its symlinks resolved.
 func (c controlServer) Start(
 	ctx context.Context,
 	req *connect.Request[orreryv1.StartRequest],
@@ -88,28 +91,46 @@ func (c controlServer) Start(
 }
 
 // startDir returns the directory a start on host runs in. An empty host, or the controller's own name, checks dir under
-// home as resolveSessionDir does. A host that one of hosts.toml names has its agent check dir under the agent's root,
-// and answers the path the agent resolved. An agent that refuses dir answers invalid_argument, and any other failure
-// to reach it answers unavailable. A host that no agent serves answers invalid_argument, and nothing is checked.
+// home as resolveSessionDir does. A host that one of hosts.toml names checks dir as one check_folder Work of that host,
+// which the Hosts service carries out on the host: an ok Result answers the folder the host resolved, and a failed
+// Result answers invalid_argument. A refused call answers unavailable with the refusal's message, which names the host
+// and when it was last heard, and nothing is started. The call is bounded by the Hosts service's own call timeout, not
+// by the control timeout, so that a host that does not answer is refused with when it was last heard. A host that no
+// hosts.toml host names answers invalid_argument, and a nil fleet answers unavailable for a host that one names.
 func (c controlServer) startDir(ctx context.Context, host, dir string) (string, error) {
 	if host == "" || host == c.controller {
 		return resolveSessionDir(c.home, dir)
 	}
-	agent, ok := c.hosts[host]
-	if !ok {
+	if _, ok := c.hosts[host]; !ok {
 		return "", listError(connect.CodeInvalidArgument, "unknown host "+host)
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	resolved, err := agent.Folder(ctx, dir)
-	switch {
-	case err == nil:
-		return resolved, nil
-	case errors.Is(err, node.ErrRefused):
-		return "", listError(connect.CodeInvalidArgument, controlStartRefusedOnHost)
-	default:
-		return "", listError(connect.CodeUnavailable, fmt.Sprintf("host %s is unreachable", host))
+	if c.fleet == nil {
+		return "", noFleetError(host)
 	}
+	resp, err := c.fleet.Call(ctx, connect.NewRequest(&fleetv1.HostsCallRequest{
+		Host: host,
+		Work: &fleetv1.Work{Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: dir}}},
+	}))
+	if err != nil {
+		return "", callRefused(host, err)
+	}
+	result := resp.Msg.GetResult()
+	if !result.GetOk() {
+		return "", listError(connect.CodeInvalidArgument, controlStartRefusedOnHost)
+	}
+	return result.GetFolder(), nil
+}
+
+// callRefused returns the unavailable error that a refused Hosts.Call of host answers with. A refusal that is
+// unavailable carries the message the Hosts service gives it, which names host and when it was last heard, and that
+// message is kept. Any other refusal answers a message that names only host, since the controller holds no record of
+// when it was heard.
+func callRefused(host string, err error) error {
+	var connectErr *connect.Error
+	if errors.As(err, &connectErr) && connectErr.Code() == connect.CodeUnavailable {
+		return listError(connect.CodeUnavailable, connectErr.Message())
+	}
+	return listError(connect.CodeUnavailable, "host "+host+" is unavailable")
 }
 
 // Say forwards a message to the engine, unless its id names a step.
@@ -461,42 +482,44 @@ func translateError(err error) error {
 
 // newControlHandler returns the path and handler that serve Control over engine, reading at most maxControlBody
 // bytes of each request. A zero timeout is defaultControlTimeout. Start forwards only directories under home that
-// resolveSessionDir admits on the controller, controller being its orrery name, and only directories that the agent of
-// one of hosts admits on that host.
+// resolveSessionDir admits on the controller, controller being its orrery name, and only directories that a
+// check_folder Work of one of hosts admits on that host, which fleet carries to the host.
 func newControlHandler(
 	engine enginev1connect.EngineClient,
 	timeout time.Duration,
 	home string,
 	steps StepClient,
 	controller string,
-	hosts []*node.Client,
+	fleet fleetv1connect.HostsClient,
+	hosts []string,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
 	return orreryv1connect.NewControlHandler(
-		newControlServer(engine, timeout, home, steps, controller, hosts), options...,
+		newControlServer(engine, timeout, home, steps, controller, fleet, hosts), options...,
 	)
 }
 
 // newControlServer returns the Control service over engine and steps for home, each forward bounded by timeout, or by
-// defaultControlTimeout when timeout is zero. controller is the controller's orrery name, and hosts holds the agent of
-// each hosts.toml host, which Start reaches by the host's name.
+// defaultControlTimeout when timeout is zero. controller is the controller's orrery name. fleet is orreryd's Hosts
+// client, which a start on one of hosts goes through, or nil, and hosts names each hosts.toml host.
 func newControlServer(
 	engine enginev1connect.EngineClient,
 	timeout time.Duration,
 	home string,
 	steps StepClient,
 	controller string,
-	hosts []*node.Client,
+	fleet fleetv1connect.HostsClient,
+	hosts []string,
 ) controlServer {
 	if timeout == 0 {
 		timeout = defaultControlTimeout
 	}
-	agents := make(map[string]*node.Client, len(hosts))
-	for _, agent := range hosts {
-		agents[agent.Name()] = agent
+	names := make(map[string]struct{}, len(hosts))
+	for _, host := range hosts {
+		names[host] = struct{}{}
 	}
 	return controlServer{
-		engine: engine, timeout: timeout, home: home, steps: steps, controller: controller, hosts: agents,
+		engine: engine, timeout: timeout, home: home, steps: steps, controller: controller, fleet: fleet, hosts: names,
 	}
 }
