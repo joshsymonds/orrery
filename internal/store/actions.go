@@ -417,17 +417,32 @@ func movesTaskOn(kind string) bool {
 	return slices.Contains([]string{ActionFailTask, ActionSendBack, ActionChangeApproach, ActionSplit}, kind)
 }
 
+// clearMovedTaskPark clears the park of the task action names when action moves that task on (movesTaskOn), in the
+// caller's write.
+func clearMovedTaskPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction) error {
+	if !movesTaskOn(action.Kind) {
+		return nil
+	}
+	return clearTaskPark(ctx, queries, action.Epic, action.Task)
+}
+
 // carryOutAction runs the control of action's kind in the caller's write, with the action's fields as given, and returns
 // the steps the runner must stop. The park of the task action names is cleared first for an action that moves the task on
-// (movesTaskOn), in the same write as its control, so a refused control rolls the clear back with it.
+// (clearMovedTaskPark), in the same write as its control, so a refused control rolls the clear back with it.
 func carryOutAction(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
 ) ([]string, error) {
-	if movesTaskOn(action.Kind) {
-		if err := clearTaskPark(ctx, queries, action.Epic, action.Task); err != nil {
-			return nil, err
-		}
+	if err := clearMovedTaskPark(ctx, queries, action); err != nil {
+		return nil, err
 	}
+	return runControl(ctx, queries, action, at)
+}
+
+// runControl runs the control of action's kind in the caller's write, as carryOutAction describes, and returns the steps
+// the runner must stop.
+func runControl(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
+) ([]string, error) {
 	switch action.Kind {
 	case ActionRetryNode:
 		return nil, rerunNodeIn(ctx, queries, action.Epic, action.Node)

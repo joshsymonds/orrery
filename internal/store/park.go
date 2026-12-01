@@ -196,8 +196,9 @@ func noPlannerParkRefusal(ctx context.Context, queries *sqlcgen.Queries, epic st
 		return err
 	}
 	if parked != "" {
-		text += fmt.Sprintf("; its parked tasks are %s, and retry_task or fail_task settles each one, and a catastrophe "+
-			"question whose choices the planner carries out brings in the owner", parked)
+		const settle = "; its parked tasks are %s, and retry_task or fail_task settles each one, and a catastrophe " +
+			"question whose choices the planner carries out brings in the owner"
+		text += fmt.Sprintf(settle, parked)
 	}
 	return RefusalError(text)
 }

@@ -529,9 +529,10 @@ const (
 // actionKinds returns the kinds an action may name, in the order the refusal lists them.
 func actionKinds() []string {
 	return []string{
-		store.ActionRetryNode, store.ActionRetryEpic, store.ActionRetryTask, store.ActionFailTask, store.ActionResumeRelease,
-		store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach, store.ActionSendBack,
-		store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit, store.ActionWait, store.ActionHandOver,
+		store.ActionRetryNode, store.ActionRetryEpic, store.ActionRetryTask, store.ActionFailTask,
+		store.ActionResumeRelease, store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach,
+		store.ActionSendBack, store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit, store.ActionWait,
+		store.ActionHandOver,
 	}
 }
 
