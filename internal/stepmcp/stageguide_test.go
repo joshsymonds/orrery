@@ -115,6 +115,7 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"owner_serve",
 			"owner_conversation",
 			"conversation: the conversation decides for the owner",
+			"the maker gives its reason and the delegation it rests on when there is one",
 			"accept: true answers with the question's recommendation",
 		}},
 		{name: "steelman budget", phrases: []string{
@@ -131,6 +132,7 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_approach stores an approach",
 			"design_choose stores the approach the owner chose",
 			"design_delegate stores the owner's delegation",
+			"A later decision with maker conversation gives the delegation it rests on when there is one",
 		}},
 		{name: "rows", phrases: []string{
 			"contract_row writes one row of a contract",

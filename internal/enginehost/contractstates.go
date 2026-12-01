@@ -252,9 +252,9 @@ func acceptRefusal(id string, err error) error {
 // maker it names, and none when it names none. A named maker is checked as the stage checks one: owner_serve is the
 // owner through serve, so the caller must resolve to no session; owner_conversation is the owner in the conversation,
 // so the caller must resolve to a session and give the owner's quote; conversation is the conversation deciding for the
-// owner, so the caller must resolve to a session and give the reason and the delegation it rests on. A caller of the
-// wrong kind is refused as permission denied. A kind that is none of the three, or evidence it lacks, is refused as an
-// invalid argument that names the field.
+// owner, so the caller must resolve to a session and give the reason. The delegation it rests on is optional: a given
+// delegation is stored, and none is stored as none. A caller of the wrong kind is refused as permission denied. A kind
+// that is none of the three, or evidence it lacks, is refused as an invalid argument that names the field.
 func acceptMaker(session string, named *v1.StageMaker) (store.StageMaker, error) {
 	if named == nil {
 		if session == "" {
@@ -284,9 +284,6 @@ func acceptMaker(session string, named *v1.StageMaker) (store.StageMaker, error)
 		}
 		if strings.TrimSpace(named.GetReason()) == "" {
 			return store.StageMaker{}, refuseEpic(connect.CodeInvalidArgument, "reason: empty")
-		}
-		if strings.TrimSpace(named.GetDelegation()) == "" {
-			return store.StageMaker{}, refuseEpic(connect.CodeInvalidArgument, "delegation: empty")
 		}
 		return store.StageMaker{Kind: kind, Reason: named.GetReason(), Delegation: named.GetDelegation()}, nil
 	}
