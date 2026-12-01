@@ -135,7 +135,7 @@ func TestChainOnEveryPark(t *testing.T) {
 		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store again")}})
 		parkTaskBuild(t, s, 2, "the build of T2 parked")
 
-		chain := epicParkChain(t, s)
+		chain := taskParkHistory(t, s, claimEpic, 2)
 		earlier := []string{"the build of T1 parked"}
 		actions := []string{"fail task 1: the build cannot reach the store (taken)"}
 		if chain.Park != "the build of T2 parked" || !reflect.DeepEqual(chain.Earlier, earlier) ||

@@ -103,11 +103,13 @@ func TestTaskWhoseActionFailsAgainUnchangedParksForThePlanner(t *testing.T) {
 
 	r.failed(f.ctx, passEpic, 1, "make reproduction overlay", errStuckOverlay)
 	r.afterAction(f.ctx, f.epic(), view())
-	epic := f.epic()
 	want := fmt.Sprintf("T1 makes no progress: make reproduction overlay failed again with its build unchanged: %s",
 		errStuckOverlay)
-	if epic.Parked != want || epic.ParkClass != store.ParkClassTask {
-		t.Fatalf("epic parked %q as %q, want %q as %q", epic.Parked, epic.ParkClass, want, store.ParkClassTask)
+	if park := f.task().Park; park.Reason != want || park.Class != store.ParkClassTask {
+		t.Fatalf("task 1 parked %q as %q, want %q as %q", park.Reason, park.Class, want, store.ParkClassTask)
+	}
+	if epic := f.epic(); epic.Parked != "" {
+		t.Errorf("epic parked %q, want the epic unparked: a task park is kept on its task", epic.Parked)
 	}
 	if held := f.task().Build.Held; held != HeldParked {
 		t.Errorf("task build held %q, want %q", held, HeldParked)

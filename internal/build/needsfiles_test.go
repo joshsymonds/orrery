@@ -290,8 +290,8 @@ func TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks(t *testing.T) {
 	want := "T1 orchestrator " + orchID(before.Rerun+1, 0) + " ended silent with no decision to carry out " +
 		"(silent trip: the model is waiting on a command), as " + orchID(before.Rerun, 0) + " did on the same " +
 		"request and state"
-	if epic := f.epic(); epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, want) {
-		t.Errorf("epic parked %q as %q, want a task park that opens %q", epic.Parked, epic.ParkClass, want)
+	if park := f.task().Park; park.Class != store.ParkClassTask || !strings.HasPrefix(park.Reason, want) {
+		t.Errorf("task parked %q as %q, want a task park that opens %q", park.Reason, park.Class, want)
 	}
 }
 

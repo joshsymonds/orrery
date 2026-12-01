@@ -110,8 +110,8 @@ func TestTriesStoreEndTryStoresTheFailedTry(t *testing.T) {
 }
 
 // TestTriesStoreEndTryWithAParkParksTheEpicForThePlanner checks that EndTry with a park reason holds the build parked,
-// parks the epic for the planner as a task park with the reason, and wakes the planner with a trigger for it, all in
-// the write that ends the try.
+// keeps a task park with the reason on the task and not in the epic's park slot, and wakes the planner with a trigger
+// for it, all in the write that ends the try.
 func TestTriesStoreEndTryWithAParkParksTheEpicForThePlanner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -124,11 +124,13 @@ func TestTriesStoreEndTryWithAParkParksTheEpicForThePlanner(t *testing.T) {
 		t.Fatalf("EndTry with a park: %v", err)
 	}
 
-	epic := closeRow(t, s, triesEpic)
-	if epic.Parked != park || epic.ParkClass != ParkClassTask {
-		t.Errorf("park = %q class %q, want %q of class %q", epic.Parked, epic.ParkClass, park, ParkClassTask)
+	if epic := closeRow(t, s, triesEpic); epic.Parked != "" || epic.ParkClass != "" {
+		t.Errorf("epic park = %q class %q, want none: a task park is kept on its task", epic.Parked, epic.ParkClass)
 	}
 	task := triesTask(t, s)
+	if task.Park.Class != ParkClassTask || task.Park.Reason != park {
+		t.Errorf("task park = %q class %q, want %q of class %q", task.Park.Reason, task.Park.Class, park, ParkClassTask)
+	}
 	to.Held = "parked"
 	if !reflect.DeepEqual(task.Build, to) {
 		t.Errorf("build = %+v, want %+v", task.Build, to)
@@ -140,14 +142,18 @@ func TestTriesStoreEndTryWithAParkParksTheEpicForThePlanner(t *testing.T) {
 	if !reflect.DeepEqual(task.Rungs, wantRungs) {
 		t.Errorf("rungs:\n got %+v\nwant %+v", task.Rungs, wantRungs)
 	}
-	var pending int
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND state = ? AND cause = ?`,
-		triesEpic, triggerPending, park).Scan(&pending); err != nil {
-		t.Fatalf("count the park trigger of %s: %v", triesEpic, err)
+	history, err := s.EpicHistory(ctx, triesEpic)
+	if err != nil {
+		t.Fatalf("EpicHistory: %v", err)
 	}
-	if pending != 1 {
-		t.Errorf("pending triggers with the park reason = %d, want 1: the park wakes the planner once", pending)
+	var wakes []string
+	for _, trigger := range history.Triggers {
+		if trigger.State == triggerPending && trigger.Cause == park {
+			wakes = append(wakes, trigger.ID)
+		}
+	}
+	if want := []string{task.Park.Wake}; !reflect.DeepEqual(wakes, want) {
+		t.Errorf("pending triggers with the park reason = %v, want %v: the park wakes the planner once", wakes, want)
 	}
 }
 
