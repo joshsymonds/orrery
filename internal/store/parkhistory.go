@@ -38,6 +38,22 @@ func (s *Store) ParkHistory(ctx context.Context, epic string) (ParkHistory, erro
 	return readParkHistory(ctx, queries, epic, head, held)
 }
 
+// TaskParkHistory returns the history of the park task seq of epic holds, as ParkHistory gives the epic's planner park:
+// the park row the task holds, its chain, the actions on that chain and what changed since its previous park. It returns
+// the zero ParkHistory when the task holds no park, or holds one with no row. An unknown epic is ErrNoEpic.
+func (s *Store) TaskParkHistory(ctx context.Context, epic string, seq int64) (ParkHistory, error) {
+	queries := sqlcgen.New(s.read)
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
+		return ParkHistory{}, err
+	}
+	held, found, err := heldTaskParkRow(ctx, queries, epic, seq)
+	if err != nil || !found {
+		return ParkHistory{}, err
+	}
+	return readParkHistory(ctx, queries, epic, head, held)
+}
+
 // readParkHistory returns the history of held, a planner park row of epic whose head row is head, as ParkHistory
 // describes it.
 func readParkHistory(

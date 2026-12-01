@@ -30,23 +30,26 @@ const (
 
 // Held is what an epic holds when its planner turn is prompted. Wait is the standing wait the epic holds, and Waiting is set
 // when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
-// check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
+// check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them. TaskChains
+// is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
 type Held struct {
-	Wait    store.Wait
-	Waiting bool
-	At      time.Time
-	Gaps    []string
+	Wait       store.Wait
+	Waiting    bool
+	At         time.Time
+	Gaps       []string
+	TaskChains map[int64]store.ParkHistory
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the Requirements no live task claims, the evidence amendments, the triggers, the wait the turn was woken for
 // by a wait's trigger, the gap turns the turn was woken for when there are any, the park chain when the epic holds a
-// planner park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so
-// its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts per label,
-// spent are the spent lines of failed tasks (spentLines), held is what the epic holds (Held), and history is the history
-// of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an error when a gate, a
-// Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
+// planner park, then one park chain headed with its task's number for each task that holds a park, the spent lines and
+// the failed turns that ran before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers
+// are the triggers turn claimed. follows are the store's follow counts per label, spent are the spent lines of failed
+// tasks (spentLines), held is what the epic holds (Held), and history is the history of the planner park the epic holds,
+// the zero ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item, a task's
+// evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -88,7 +91,13 @@ func Prompt(
 		WriteSection(&out, "Gap turns", held.Gaps)
 	}
 	if history.Seq != 0 {
-		WriteSection(&out, "Park chain", chainLines(epic.ParkClass, history))
+		WriteSection(&out, "Park chain", chainLines(epic.ParkClass, history.Park, history))
+	}
+	for _, task := range epic.Tasks {
+		if task.Park.Parked() {
+			WriteSection(&out, fmt.Sprintf("Park chain T%d", task.Seq),
+				chainLines(task.Park.Class, task.Park.Reason, held.TaskChains[task.Seq]))
+		}
 	}
 	spentText := make([]string, len(spent))
 	for i, line := range spent {
@@ -540,11 +549,16 @@ const taskGap = "gap"
 const taskDone = "done"
 
 // taskHead returns task's head line, `- Tseq [status] title`, with ` (split from Tn)` after the title when the task was
-// split from the task of seq n, as a descendant of a split is.
+// split from the task of seq n, as a descendant of a split is. A task that holds a park ends its line with ` parked (class
+// c, wake id): ` and the first line of its reason, so the planner sees which trigger wakes it and why it parked.
 func taskHead(task store.EpicTask) string {
 	head := fmt.Sprintf("- T%d [%s] %s", task.Seq, task.Status, task.Title)
 	if task.SplitFrom != 0 {
 		head += fmt.Sprintf(" (split from T%d)", task.SplitFrom)
+	}
+	if task.Park.Parked() {
+		first, _, _ := strings.Cut(task.Park.Reason, "\n")
+		head += fmt.Sprintf(" parked (class %s, wake %s): %s", task.Park.Class, task.Park.Wake, first)
 	}
 	return head
 }
@@ -707,14 +721,14 @@ func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
 	return lines, nil
 }
 
-// chainLines returns the Park chain section of a turn whose epic holds a planner park of class: the park as
-// `Park: reason`, then its class as `Class: class`. Then the earlier parks of its chain, or the line that the park starts
+// chainLines returns the Park chain section of a turn whose park of class holds park as its reason: the park as
+// `Park: park`, then its class as `Class: class`. Then the earlier parks of its chain, or the line that the park starts
 // its chain when there are none. Then the planner actions on the chain with their outcomes. When the chain has an
 // earlier park, the changes since the chain's previous park follow, and the streak line when planner parks came before
 // this one with no progress since (streakLine). Each list is `- item` lines under its label, or its label with None when
-// it has none.
-func chainLines(class store.ParkClass, history store.ParkHistory) []string {
-	lines := []string{"Park: " + history.Park, "Class: " + string(class)}
+// it has none. history is the chain of the park, as the store reads it.
+func chainLines(class store.ParkClass, park string, history store.ParkHistory) []string {
+	lines := []string{"Park: " + park, "Class: " + string(class)}
 	if len(history.Earlier) == 0 {
 		lines = append(lines, "This park starts its chain.")
 	} else {

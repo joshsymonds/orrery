@@ -184,24 +184,33 @@ func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 // heldTaskPark returns the seq of the park task seq of epic holds, and whether it holds one. A seq of 0, a seq that
 // names no task and a task that is not parked hold none.
 func heldTaskPark(ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64) (int64, bool, error) {
-	if seq == 0 {
-		return 0, false, nil
-	}
-	task, err := queries.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: epic, Seq: seq})
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, fmt.Errorf("read task %d of epic %s: %w", seq, epic, err)
-	}
-	if task.ParkClass == "" {
-		return 0, false, nil
-	}
-	park, found, err := latestParkOf(ctx, queries, epic, ParkClass(task.ParkClass), taskSubject(seq))
+	park, found, err := heldTaskParkRow(ctx, queries, epic, seq)
 	if err != nil || !found {
 		return 0, false, err
 	}
 	return park.Seq, true, nil
+}
+
+// heldTaskParkRow returns the row of the park task seq of epic holds, whatever state the row is in, and whether the task
+// holds one. It is heldPlannerPark's counterpart for a task park, which is kept on its task: a seq of 0, a seq that names
+// no task and a task that is not parked hold none, and a task whose row is missing holds none either.
+func heldTaskParkRow(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64,
+) (sqlcgen.EpicPark, bool, error) {
+	if seq == 0 {
+		return sqlcgen.EpicPark{}, false, nil
+	}
+	task, err := queries.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: epic, Seq: seq})
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlcgen.EpicPark{}, false, nil
+	}
+	if err != nil {
+		return sqlcgen.EpicPark{}, false, fmt.Errorf("read task %d of epic %s: %w", seq, epic, err)
+	}
+	if task.ParkClass == "" {
+		return sqlcgen.EpicPark{}, false, nil
+	}
+	return latestParkOf(ctx, queries, epic, ParkClass(task.ParkClass), taskSubject(seq))
 }
 
 // heldPlannerPark returns the row of the planner park epic holds, whatever state the row is in, and whether epic holds
