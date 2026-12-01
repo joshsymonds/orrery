@@ -17,7 +17,11 @@ import (
 // holder is waited for with holder.Ended, which waits on the holder's lock.
 func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	env := remoteEnv(t)
-	client := env.host.(*RemoteHost).client
+	remote, ok := env.host.(*RemoteHost)
+	if !ok {
+		t.Fatalf("remoteEnv host is %T, want *RemoteHost", env.host)
+	}
+	client := remote.client
 	ctx := t.Context()
 	g := newV2Gate(t)
 	cfg := conformanceLaunch(env, g, "ended-before-attach", v2HeldScript)

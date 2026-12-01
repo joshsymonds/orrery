@@ -203,7 +203,7 @@ func (c *Client) hostLaunch(ctx context.Context, cfg hostexec.Launch) (hostexec.
 	if clearErr := c.hostClear(ctx, dir); clearErr != nil {
 		return nil, clearErr
 	}
-	if err = c.hostGateLaunch(ctx, cfg); err != nil {
+	if err := c.hostGateLaunch(ctx, cfg); err != nil {
 		return nil, err
 	}
 	return c.attachLaunched(ctx, cfg.Session, dir, cfg.Scope)
