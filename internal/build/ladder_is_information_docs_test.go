@@ -2,6 +2,7 @@ package build
 
 import (
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -132,5 +133,99 @@ func TestLadderIsInformationSameTreeRepeatParksForPlanner(t *testing.T) {
 	}
 	if got := len(f.task().Rungs); got != 2 {
 		t.Errorf("task holds %d tries, want the two that ran", got)
+	}
+}
+
+// ladderInfoWakes returns how many triggers the fixture's epic has stored that match, in any state: triggers are never
+// removed, so a count above one is a second wake of the planner.
+func ladderInfoWakes(t *testing.T, f *passFixture, match func(store.EpicTrigger) bool) int {
+	t.Helper()
+	history, err := f.store.EpicHistory(f.ctx, passEpic)
+	if err != nil {
+		t.Fatalf("EpicHistory: %v", err)
+	}
+	n := 0
+	for _, trigger := range history.Triggers {
+		if match(trigger) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestLadderIsInformationPlannerFailTaskEndsAGapThatStaysOne: the planner's fail_task on a task the orchestrator held for
+// the planner ends it as a gap on its try, with the planner's reason as the cause, and wakes the planner once with the gap
+// trigger. The passes after it start no step, store no further gap trigger and leave the task a gap.
+func TestLadderIsInformationPlannerFailTaskEndsAGapThatStaysOne(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
+	ladderClimbExecute(f, Action{Kind: ActFail, Reason: ladderInfoCause(1), Park: "the planner decides the task"})
+	ladderClimbEndedAt(f, 1)
+
+	const gapCause = "the invented task cannot run as it stands"
+	ladderRungTurn(t, f, store.EpicPlan{
+		Outline: "The task ends as a gap", Outcome: "work",
+		Actions: []store.EpicActionInput{{Kind: store.ActionFailTask, Task: 1, Reason: gapCause}},
+	})
+	ladderRungCarryApproach(t, f)
+	task := f.task()
+	if task.Status != store.TaskGap {
+		t.Fatalf("task status %q after the planner's fail_task, want %q", task.Status, store.TaskGap)
+	}
+	if rungs := task.Rungs; len(rungs) != 1 || rungs[0].Outcome != store.RungGapped || rungs[0].Reason != gapCause {
+		t.Fatalf("rungs = %+v, want try 1 ended as a gap with the planner's cause", rungs)
+	}
+	isGap := func(trigger store.EpicTrigger) bool { return strings.HasPrefix(trigger.ID, "T1-gap") }
+	if n := ladderInfoWakes(t, f, isGap); n != 1 {
+		t.Fatalf("gap triggers stored = %d after the fail_task, want one wake of the planner", n)
+	}
+
+	before := task.Build
+	started := len(f.steps.starts)
+	for range 3 {
+		f.pass()
+	}
+	if got := f.task(); got.Status != store.TaskGap || !reflect.DeepEqual(got.Build, before) {
+		t.Errorf("task %q build %+v after the passes, want it still a gap with build %+v", got.Status, got.Build, before)
+	}
+	if got := len(f.steps.starts); got != started {
+		t.Errorf("the runner started %d steps for a gap, want none", got-started)
+	}
+	if n := ladderInfoWakes(t, f, isGap); n != 1 {
+		t.Errorf("gap triggers stored = %d after the passes, want one", n)
+	}
+}
+
+// TestLadderIsInformationApproachHoldWakesPlannerOnce: a task the orchestrator holds for its change of approach stores one
+// park trigger for the planner, with the park's reason as its cause. The passes while the task waits start no step and
+// store no second trigger, and the task stays open and held parked.
+func TestLadderIsInformationApproachHoldWakesPlannerOnce(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
+	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
+	const park = "the planner writes the change of approach"
+	ladderClimbExecute(f, Action{Kind: ActFail, Reason: ladderInfoCause(1), Park: park})
+	ladderClimbEndedAt(f, 1)
+
+	isWake := func(trigger store.EpicTrigger) bool { return trigger.Cause == park }
+	if n := ladderInfoWakes(t, f, isWake); n != 1 {
+		t.Fatalf("park triggers stored = %d after the hold, want one wake of the planner", n)
+	}
+	started := len(f.steps.starts)
+	for range 3 {
+		f.pass()
+	}
+	if task := f.task(); task.Status != taskOpen || task.Build.Held != HeldParked {
+		t.Errorf("task status %q held %q after the passes, want open and held parked for the change of approach",
+			task.Status, task.Build.Held)
+	}
+	if got := len(f.steps.starts); got != started {
+		t.Errorf("the runner started %d steps while the task waits for its change of approach, want none", got-started)
+	}
+	if n := ladderInfoWakes(t, f, isWake); n != 1 {
+		t.Errorf("park triggers stored = %d after the passes, want one", n)
 	}
 }
