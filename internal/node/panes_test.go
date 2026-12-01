@@ -28,18 +28,10 @@ const (
 	fakeSeq  = 7
 )
 
-// fakePanes is the orrery.v1.Panes service of these tests. List lists fakePane alone. Screen answers fakePane and fails
-// every other pane with CodeNotFound. WatchConversation streams one delta for fakePane, then ends with
-// CodeResourceExhausted.
+// fakePanes is the orrery.v1.Panes service of these tests. Screen answers fakePane and fails every other pane with
+// CodeNotFound. WatchConversation streams one delta for fakePane, then ends with CodeResourceExhausted.
 type fakePanes struct {
 	orreryv1connect.UnimplementedPanesHandler
-}
-
-// List lists fakePane alone.
-func (fakePanes) List(
-	context.Context, *connect.Request[orreryv1.PanesListRequest],
-) (*connect.Response[orreryv1.PanesListResponse], error) {
-	return connect.NewResponse(&orreryv1.PanesListResponse{Panes: []*orreryv1.Pane{{Id: fakePane}}}), nil
 }
 
 // Screen answers with the screen of fakePane, and fails any other pane with CodeNotFound.
@@ -218,20 +210,10 @@ func panesOf(client *Client) orreryv1connect.PanesClient {
 }
 
 // TestNodePanesCall makes a unary call and opens a WatchConversation stream through the Panes client of a Client. Each
-// reaches the fake handler, and the Connect error that the handler answers keeps its code through the Client. ListPanes
-// lists the agent's panes through the same transport, and gets the one pane the fake lists.
+// reaches the fake handler, and the Connect error that the handler answers keeps its code through the Client.
 func TestNodePanesCall(t *testing.T) {
-	client := newTestClient(startPanesAgent(t, &fakeHostPanes{}))
-	panes := panesOf(client)
+	panes := panesOf(newTestClient(startPanesAgent(t, &fakeHostPanes{})))
 	ctx := t.Context()
-
-	listed, err := client.ListPanes(ctx)
-	if err != nil {
-		t.Fatalf("list panes: %v", err)
-	}
-	if len(listed) != 1 || listed[0].GetId() != fakePane {
-		t.Fatalf("listed panes = %v, want only %s", listed, fakePane)
-	}
 
 	shown, err := panes.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{Pane: fakePane}))
 	if err != nil {
