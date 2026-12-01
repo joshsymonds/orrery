@@ -237,32 +237,6 @@ func TestStageSchema(t *testing.T) {
 		}
 	})
 
-	t.Run("design_closure_skips", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		q := stageStoreUp(t).fixtureQueries()
-		if err := q.InsertDesignClosureSkip(ctx, sqlcgen.InsertDesignClosureSkipParams{
-			Design:      "design-one",
-			Reason:      "Nothing to close",
-			Maker:       StageMakerOwnerConversation,
-			Quote:       "skip the closure",
-			MakerReason: "no evidence",
-			Delegation:  "",
-			Session:     "claude-writer",
-			At:          1700000900,
-		}); err != nil {
-			t.Fatalf("insert closure skip: %v", err)
-		}
-		got, err := q.GetDesignClosureSkip(ctx, "design-one")
-		if err != nil {
-			t.Fatalf("read closure skip: %v", err)
-		}
-		t.Logf("closure skip read back: reason %q, maker %s, at %d", got.Reason, got.Maker, got.At)
-		if got.Reason != "Nothing to close" || got.Maker != StageMakerOwnerConversation || got.At != 1700000900 {
-			t.Fatalf("closure skip = %+v, want the reason, maker and time it was written with", got)
-		}
-	})
-
 	t.Run("CHECKs", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -291,11 +265,6 @@ func TestStageSchema(t *testing.T) {
 				_, err := s.fixtureExec(ctx, insertDisposition106SQL, "design-one", 1, "R1", DispositionAdopted, "",
 					"", "bogus", "", "", "", "claude-writer", 1700000800)
 				return err
-			}},
-			{"design_closure_skips maker", func() error {
-				return q.InsertDesignClosureSkip(ctx, sqlcgen.InsertDesignClosureSkipParams{
-					Design: "design-one", Reason: "", Maker: "bogus", Session: "claude-writer", At: 1700000900,
-				})
 			}},
 			{"design_questions maker", func() error {
 				_, err := answerQuestion106(ctx, s, "bogus")

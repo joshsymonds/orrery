@@ -212,16 +212,16 @@ func TestLedgerSteelmanNoBudget(t *testing.T) {
 		t.Parallel()
 		fx := newStageResearchFixture(t)
 		seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
-		if err := fx.store.RecordClosureSkip(t.Context(), store.ClosureSkip{
-			Design: stageDesign, Reason: "the owner accepts the draft as it stands",
-			Maker: store.StageMaker{Kind: store.StageMakerOwnerServe}, At: stageResearchNow(),
+		if err := fx.store.AppendDesignLog(t.Context(), store.DesignLogLine{
+			Design: stageDesign, At: stageResearchNow().Unix(), Maker: store.LogMakerOwner, What: "closure skipped",
+			IDs: []string{}, Words: "the owner accepts the draft as it stands",
 		}); err != nil {
-			t.Fatalf("RecordClosureSkip: %v", err)
+			t.Fatalf("AppendDesignLog: %v", err)
 		}
 
 		stage := ledgerStage(t, fx)
 		if stage.GetFrozen() {
-			t.Fatal("ledger is frozen by a stored closure skip")
+			t.Fatal("ledger is frozen by a closure skipped line of the log")
 		}
 		requireFrozen(t, stage, false, false, false, false)
 
@@ -229,7 +229,7 @@ func TestLedgerSteelmanNoBudget(t *testing.T) {
 			Item: "S1", Disposition: store.DispositionAdopted, Maker: ownerServe(),
 		})
 		if err != nil {
-			t.Fatalf("Dispose S1 adopted after a stored skip: %v", err)
+			t.Fatalf("Dispose S1 adopted after a closure skipped line: %v", err)
 		}
 		if got.GetDisposition() != store.DispositionAdopted {
 			t.Fatalf("item S1 = %v, want adopted", got)

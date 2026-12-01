@@ -2050,26 +2050,6 @@ func (q *Queries) GetDesign(ctx context.Context, id string) (Design, error) {
 	return i, err
 }
 
-const getDesignClosureSkip = `-- name: GetDesignClosureSkip :one
-SELECT design, reason, maker, quote, maker_reason, delegation, session, at FROM design_closure_skips WHERE design = ?
-`
-
-func (q *Queries) GetDesignClosureSkip(ctx context.Context, design string) (DesignClosureSkip, error) {
-	row := q.db.QueryRowContext(ctx, getDesignClosureSkip, design)
-	var i DesignClosureSkip
-	err := row.Scan(
-		&i.Design,
-		&i.Reason,
-		&i.Maker,
-		&i.Quote,
-		&i.MakerReason,
-		&i.Delegation,
-		&i.Session,
-		&i.At,
-	)
-	return i, err
-}
-
 const getDesignQuestion = `-- name: GetDesignQuestion :one
 SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding, closed_by FROM design_questions WHERE design = ? AND seq = ?
 `
@@ -3859,36 +3839,6 @@ func (q *Queries) InsertDesignApproachChoice(ctx context.Context, arg InsertDesi
 		arg.Seq,
 		arg.Approach,
 		arg.Words,
-		arg.Maker,
-		arg.Quote,
-		arg.MakerReason,
-		arg.Delegation,
-		arg.Session,
-		arg.At,
-	)
-	return err
-}
-
-const insertDesignClosureSkip = `-- name: InsertDesignClosureSkip :exec
-INSERT INTO design_closure_skips (design, reason, maker, quote, maker_reason, delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type InsertDesignClosureSkipParams struct {
-	Design      string
-	Reason      string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
-	Session     string
-	At          int64
-}
-
-func (q *Queries) InsertDesignClosureSkip(ctx context.Context, arg InsertDesignClosureSkipParams) error {
-	_, err := q.db.ExecContext(ctx, insertDesignClosureSkip,
-		arg.Design,
-		arg.Reason,
 		arg.Maker,
 		arg.Quote,
 		arg.MakerReason,

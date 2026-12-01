@@ -18,7 +18,6 @@ import (
 const (
 	DecisionAnswer      = "answer"
 	DecisionDisposition = "disposition"
-	DecisionClosureSkip = "closure_skip"
 	DecisionChoice      = "choice"
 	DecisionAccept      = "accept"
 )
@@ -138,11 +137,11 @@ func readDesignDelegations(
 }
 
 // designDecisions returns the records the conversation made on the design, in time order: the answers to its
-// questions, its ledger dispositions, its closure skip, its approach choices, the rows its contracts keep or strike,
-// and the contracts it accepted. A record whose maker is not the conversation is left out.
+// questions, its ledger dispositions, its approach choices, the rows its contracts keep or strike, and the contracts it
+// accepted. A record whose maker is not the conversation is left out.
 func designDecisions(ctx context.Context, queries *sqlcgen.Queries, design string) ([]DelegatedDecision, error) {
 	sources := []func(context.Context, *sqlcgen.Queries, string) ([]DelegatedDecision, error){
-		questionDecisions, dispositionDecisions, closureSkipDecisions, choiceDecisions, contractsDecisions,
+		questionDecisions, dispositionDecisions, choiceDecisions, contractsDecisions,
 	}
 	var decisions []DelegatedDecision
 	for _, source := range sources {
@@ -191,23 +190,6 @@ func dispositionDecisions(ctx context.Context, queries *sqlcgen.Queries, design 
 		})
 	}
 	return decisions, nil
-}
-
-// closureSkipDecisions returns the design's closure skip as a decision, when the conversation recorded it.
-func closureSkipDecisions(ctx context.Context, queries *sqlcgen.Queries, design string) ([]DelegatedDecision, error) {
-	skip, err := queries.GetDesignClosureSkip(ctx, design)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read closure skip of design %s: %w", design, err)
-	}
-	if skip.Maker != StageMakerConversation {
-		return nil, nil
-	}
-	return []DelegatedDecision{{
-		Kind: DecisionClosureSkip, Text: skip.Reason, Reason: skip.MakerReason, At: skip.At,
-	}}, nil
 }
 
 // choiceDecisions returns the approach choices the conversation made for the design, in seq order.

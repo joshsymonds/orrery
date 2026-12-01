@@ -20,8 +20,8 @@ const (
 	DispositionAcceptedAsRisk      = "accepted_as_risk"
 )
 
-// The makers of a stage call, the values of the maker columns of design_questions, design_dispositions and
-// design_closure_skips. A question's maker is "" until it is answered.
+// The makers of a stage call, the values of the maker columns of design_questions and design_dispositions. A question's
+// maker is "" until it is answered.
 const (
 	StageMakerOwnerServe        = "owner_serve"
 	StageMakerOwnerConversation = "owner_conversation"
@@ -113,12 +113,4 @@ type DesignDisposition struct {
 	Maker                     StageMaker
 	Session                   string
 	At                        time.Time
-}
-
-// ClosureSkip is the record that a design's closure was skipped, with its reason. Each design has at most one.
-type ClosureSkip struct {
-	Design, Reason string
-	Maker          StageMaker
-	Session        string
-	At             time.Time
 }

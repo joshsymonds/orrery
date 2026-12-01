@@ -276,17 +276,6 @@ type DesignApproachChoice struct {
 	At          int64
 }
 
-type DesignClosureSkip struct {
-	Design      string
-	Reason      string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
-	Session     string
-	At          int64
-}
-
 type DesignContract struct {
 	Contract string
 	Design   string
