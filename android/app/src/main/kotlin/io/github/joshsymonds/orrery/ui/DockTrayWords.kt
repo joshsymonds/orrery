@@ -33,6 +33,8 @@ fun waitsLine(pending: List<String>, putOff: Boolean): String {
 
 object DockLines {
     val sendRefused = "Not sent. Your draft is kept; send again."
+    val queued = "queued"
+    fun sendUnavailable(message: String): String = "Not sent: $message"
     val sendUnknown = "No answer from the server. It may have been sent: check the conversation before sending again."
     val alreadyTook = "Claude already took it in."
     val takeBackFailed = "Could not take it back."

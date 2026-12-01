@@ -345,7 +345,7 @@ class DockQueueTest {
                     nowSeconds = NOW,
                     client = OrreryClient(server.baseUrl),
                     draft = draft,
-                    send = {},
+                    send = { false },
                     sessionId = sessionId,
                     paneId = paneId,
                     queued = queued,

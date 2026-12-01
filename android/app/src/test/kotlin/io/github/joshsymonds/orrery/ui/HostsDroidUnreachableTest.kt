@@ -3,7 +3,6 @@ package io.github.joshsymonds.orrery.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -54,11 +53,10 @@ import org.robolectric.annotation.GraphicsMode
 
 // R4 end to end, on invented hosts with one that does not answer: a pane flagged unreachable, a headless session on that
 // host, an epic and a step on it. Each title row draws the offline mark, the grey dashed ring and the words, and never a
-// stopped glyph. A pane's, session's or step's dock on such a host is its one line, `unreachable: <host> does not answer`,
-// with no box, queue or control, though each is working with messages queued, so on a host that answers the same dock
-// offers its queue, Interrupt and More stop. A pane on a host that answers draws no mark. The inbox, served the same answers, draws the
-// pane, session and step rows with the grey ring and the word, and the epic's host with the mark. Checks read semantics
-// only, and every screen runs on the fixed clock NOW.
+// stopped glyph. A pane's, session's or step's dock on such a host offers its composer, its queue, Interrupt and More
+// stop, as a host that answers does, and never says the host does not answer. A pane on a host that answers draws no
+// mark. The inbox, served the same answers, draws the pane, session and step rows with the grey ring and the word, and the
+// epic's host with the mark. Checks read semantics only, and every screen runs on the fixed clock NOW.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -88,11 +86,11 @@ class HostsDroidUnreachableTest {
         const val GOAL = "synthetic goal text"
         const val HEAD_TITLE = "head-title"
         const val MACHINE_BAND = "machine-band"
-        const val DOCK = "dock"
         const val DOCK_WORD = "dock-word"
         const val OFFLINE = "offline"
         const val OFFLINE_WORDS = "offline · never heard"
         const val HOST_OFFLINE = "host-offline"
+        const val DOES_NOT_ANSWER = "does not answer"
 
         // Invented hosts. The serving host answers, and the second does not.
         const val SERVING = "example-serving"
@@ -108,21 +106,17 @@ class HostsDroidUnreachableTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    /** The controls a dock offers an input, a queue or a control with: none of them on a dock that says unreachable. */
-    private val dockControls = listOf("composer", "dock-tray", "dock-waits", "dock-interrupt", "dock-resume", "dock-more")
-
-    /** Asserts the dock is the one line `unreachable: [host] does not answer`, with no input, queue or control node. */
-    private fun assertDockSaysOnlyUnreachable(host: String) {
-        composeRule.onNodeWithTag(DOCK_WORD).assertTextEquals("unreachable: $host does not answer")
-        under(DOCK, textNode).assertCountEquals(1)
-        dockControls.forEach { tag -> assertEquals("no $tag on the dock", 0, countTag(tag)) }
+    /**
+     * Asserts the dock on a host that does not answer offers its composer and each of [tags], once, and never says the
+     * host does not answer.
+     */
+    private fun assertDockOffers(vararg tags: String) {
+        (listOf("composer") + tags).forEach { tag -> assertEquals("the $tag on the dock", 1, countTag(tag)) }
+        assertEquals("no 'does not answer' on the dock", 0, countTextContaining(DOES_NOT_ANSWER))
     }
 
-    /** The labels of a pane's quick keys, which post keys to the pane, so are not offered on a host that does not answer. */
+    /** The labels of a pane's quick keys, which post keys to the pane; a host that does not answer offers them too. */
     private val quickKeyLabels = listOf("Esc", "Ctrl-C", "Enter", "←", "↑", "↓", "→")
-
-    /** Any node that carries text, so a dock's lines can be counted. */
-    private val textNode = SemanticsMatcher("has text") { it.config.contains(SemanticsProperties.Text) }
 
     /** The nodes under the node tagged [tag] that match [matcher], read from the unmerged tree. */
     private fun under(tag: String, matcher: SemanticsMatcher) =
@@ -139,6 +133,9 @@ class HostsDroidUnreachableTest {
 
     private fun countText(text: String): Int =
         composeRule.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().size
+
+    private fun countTextContaining(text: String): Int =
+        composeRule.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
 
     private fun hostEntry(name: String, reachable: Boolean): HostEntryProto =
         HostEntryProto.newBuilder()
@@ -285,7 +282,7 @@ class HostsDroidUnreachableTest {
     // Round 8 (D7, audit 1 H6 and H7): the open head names a down host in the machine's band, with its mark, where the
     // title row's label carried it; the band is drawn for a down host even with the machine hidden.
     @Test
-    fun aPaneFlaggedUnreachableDrawsTheMarkInItsMachineBandAndItsDockSaysOnlyUnreachable() {
+    fun aPaneFlaggedUnreachableDrawsTheMarkInItsMachineBandAndItsDockOffersItsWholeDock() {
         FakeOrreryServer().use { server ->
             servePane(server, host = SILENT, unreachable = true)
             setPane(server)
@@ -295,13 +292,14 @@ class HostsDroidUnreachableTest {
             under(MACHINE_BAND, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
-            assertDockSaysOnlyUnreachable(SILENT)
-            quickKeyLabels.forEach { label -> assertEquals("no $label quick key", 0, countText(label)) }
+            composeRule.awaitExactlyOne(hasTestTag("dock-tray"))
+            assertDockOffers("dock-interrupt")
+            quickKeyLabels.forEach { label -> assertEquals("the $label quick key on the dock", 1, countText(label)) }
         }
     }
 
     @Test
-    fun aSessionOnAHostThatDoesNotAnswerDrawsTheMarkInItsMachineBandAndItsDockSaysUnreachable() {
+    fun aSessionOnAHostThatDoesNotAnswerDrawsTheMarkInItsMachineBandAndItsDockOffersItsWholeDock() {
         FakeOrreryServer().use { server ->
             serveSession(server, host = SILENT)
             setSession(server)
@@ -311,12 +309,13 @@ class HostsDroidUnreachableTest {
             under(MACHINE_BAND, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
-            assertDockSaysOnlyUnreachable(SILENT)
+            composeRule.awaitExactlyOne(hasTestTag("dock-tray"))
+            assertDockOffers("dock-waits", "dock-interrupt", "dock-more")
         }
     }
 
     @Test
-    fun aStepOnAHostThatDoesNotAnswerDrawsTheMarkInItsTitleRowAndItsDockSaysUnreachable() {
+    fun aStepOnAHostThatDoesNotAnswerDrawsTheMarkInItsTitleRowAndItsDockOffersItsWholeDock() {
         FakeOrreryServer().use { server ->
             serveStep(server)
             setStep(server, SILENT)
@@ -326,7 +325,8 @@ class HostsDroidUnreachableTest {
             under(HOST_OFFLINE, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             composeRule.onAllNodes(hasContentDescription("stopped"), useUnmergedTree = true).assertCountEquals(0)
 
-            assertDockSaysOnlyUnreachable(SILENT)
+            composeRule.awaitExactlyOne(hasTestTag("dock-more"))
+            assertDockOffers("dock-interrupt", "dock-more")
         }
     }
 

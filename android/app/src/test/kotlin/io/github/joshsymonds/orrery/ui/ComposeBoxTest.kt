@@ -209,7 +209,7 @@ class ComposeBoxTest {
         composeRule.awaitUntil("the cleared draft lets the store go") { storedTexts().isEmpty() }
     }
 
-    private fun setDock(owner: HandLifecycleOwner, shown: MutableState<Boolean>, send: (String) -> Unit = {}) {
+    private fun setDock(owner: HandLifecycleOwner, shown: MutableState<Boolean>, send: (String) -> Boolean = { false }) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {

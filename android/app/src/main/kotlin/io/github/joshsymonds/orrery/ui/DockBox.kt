@@ -44,8 +44,10 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.OneShotPreDrawListener
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.connectrpc.Code
 import io.github.joshsymonds.orrery.R
 import io.github.joshsymonds.orrery.api.NoAnswerException
+import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.push.KeptReplies
 import io.github.joshsymonds.orrery.push.KeptReply
@@ -78,11 +80,29 @@ private val COMPOSER_SHAPE = RoundedCornerShape(OrreryTokens.Radius.three)
 private val COMPOSER_PAD_V = OrreryTokens.Space.eight + OrreryTokens.Space.two
 
 /**
- * Why a send left its draft in the field. [NOT_SENT] is a failed connection or an error answer, so
- * the server did not take the message. [NO_ANSWER] means the request was written and no answer came
- * in time, so the server may have taken it.
+ * Why a send left its draft in the field. [NotSent] is a failed connection or an error answer, so the server did not
+ * take the message, and [note] says so. [NoAnswer] means the request was written and no answer came in time, so the
+ * server may have taken it.
  */
-private enum class SendFailure { NOT_SENT, NO_ANSWER }
+private sealed interface SendFailure {
+    data class NotSent(val note: String) : SendFailure
+
+    data object NoAnswer : SendFailure
+}
+
+/**
+ * How a send came to an end: the server took the draft, [Landed] with [queued] when it holds the message in the host's
+ * inbox, or it did not, and [Failed] with why.
+ */
+private sealed interface SendOutcome {
+    data class Landed(val queued: Boolean) : SendOutcome
+
+    data class Failed(val failure: SendFailure) : SendOutcome
+}
+
+/** The note a refused send leaves: the server's own words when it answered unavailable, else the generic refusal. */
+private fun refusalNote(error: OrreryCallException): String =
+    if (error.code == Code.UNAVAILABLE) DockLines.sendUnavailable(error.message.orEmpty()) else DockLines.sendRefused
 
 /** The state of the conversation a composer speaks to, as its field's outline shows it. */
 enum class ComposeEdge { IDLE, WORKING, WAITING, HELD }
@@ -196,9 +216,11 @@ fun JoinKeptReplies(draft: DockDraft, host: String, kind: String, id: String) {
  * then scrolls inside itself, keeping the cursor's line in view from the first character of a new
  * line. [hint] shows in the empty field. [onDraftPresent] hears whether the draft has any text,
  * each time that changes. [onSend] hears each tap on Send, before the request goes out. [send]
- * takes the whole draft off the main thread; it defaults to posting the draft to [paneId] on [paneHost]. A
- * throw of [IOException] keeps the draft and shows the failure label, as a failed post does. A landed send also lets go
- * of the kept shade replies the draft held when Send was tapped.
+ * takes the whole draft off the main thread and answers whether the server queued it; it defaults to posting the draft
+ * to [paneId] on [paneHost]. A landed send also lets go of the kept shade replies the draft held when Send was tapped,
+ * and one that was queued says 'queued' under the field. A throw of [IOException] keeps the draft and shows the failure
+ * label, as a failed post does; a refusal with code UNAVAILABLE keeps the draft and shows the server's message as
+ * 'Not sent: ...'.
  */
 @Composable
 fun DockBox(
@@ -213,7 +235,7 @@ fun DockBox(
     onDraftPresent: (Boolean) -> Unit = {},
     status: (@Composable () -> Unit)? = null,
     onSend: () -> Unit = {},
-    send: (String) -> Unit = { text -> client.sendComposed(paneId, paneHost, text) },
+    send: (String) -> Boolean = { text -> client.sendComposed(paneId, paneHost, text) },
 ) {
     key(paneId) {
         DockField(draft, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, send)
@@ -230,10 +252,11 @@ private fun DockField(
     onDraftPresent: (Boolean) -> Unit,
     status: (@Composable () -> Unit)?,
     onSend: () -> Unit,
-    send: (String) -> Unit,
+    send: (String) -> Boolean,
 ) {
     var sending by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<SendFailure?>(null) }
+    var queued by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -346,22 +369,26 @@ private fun DockField(
                     onSend()
                     sending = true
                     failure = null
+                    queued = false
                     scope.launch {
                         val outcome = withContext(Dispatchers.IO) {
                             try {
-                                send(text)
-                                null
+                                SendOutcome.Landed(queued = send(text))
                             } catch (error: NoAnswerException) {
-                                SendFailure.NO_ANSWER
+                                SendOutcome.Failed(SendFailure.NoAnswer)
+                            } catch (error: OrreryCallException) {
+                                SendOutcome.Failed(SendFailure.NotSent(refusalNote(error)))
                             } catch (error: IOException) {
-                                SendFailure.NOT_SENT
+                                SendOutcome.Failed(SendFailure.NotSent(DockLines.sendRefused))
                             }
                         }
                         sending = false
-                        if (outcome == null) {
-                            draft.landed(text, sentHeld)
-                        } else {
-                            failure = outcome
+                        when (outcome) {
+                            is SendOutcome.Landed -> {
+                                draft.landed(text, sentHeld)
+                                queued = outcome.queued
+                            }
+                            is SendOutcome.Failed -> failure = outcome.failure
                         }
                     }
                 },
@@ -369,19 +396,32 @@ private fun DockField(
                 Text("Send", style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold))
             }
         }
+        if (queued) {
+            Text(
+                DockLines.queued,
+                modifier = Modifier
+                    .testTag("send-queued")
+                    .padding(
+                        start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
+                        bottom = OrreryTokens.Space.four + OrreryTokens.Space.two,
+                    ),
+                color = OrreryTokens.Ink.three,
+                style = OrreryTokens.Type.small,
+            )
+        }
         failure?.let { reason ->
             Text(
                 when (reason) {
-                    SendFailure.NOT_SENT -> DockLines.sendRefused
-                    SendFailure.NO_ANSWER -> DockLines.sendUnknown
+                    is SendFailure.NotSent -> reason.note
+                    SendFailure.NoAnswer -> DockLines.sendUnknown
                 },
                 modifier = Modifier.padding(
                     start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
                     bottom = OrreryTokens.Space.four + OrreryTokens.Space.two,
                 ),
                 color = when (reason) {
-                    SendFailure.NOT_SENT -> OrreryTokens.Role.bad
-                    SendFailure.NO_ANSWER -> OrreryTokens.Ink.three
+                    is SendFailure.NotSent -> OrreryTokens.Role.bad
+                    SendFailure.NoAnswer -> OrreryTokens.Ink.three
                 },
                 style = OrreryTokens.Type.small,
             )
