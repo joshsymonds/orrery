@@ -84,7 +84,7 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 }
 
 // TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the questions with
-// their recommendations, the steelman's budget and what is possible once it is spent, the approach, choice, delegation
+// their recommendations, the steelman's passes and their refusal, the approach, choice, delegation
 // and row tools, the working conversation and Continue, the accept refusals with the tools that settle them, the
 // dispositions and the contract's sections in their order, and that it says the engine writes the Quality Bar and
 // shows the bar's text verbatim.
@@ -118,11 +118,14 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"the maker gives its reason and the delegation it rests on when there is one",
 			"accept: true answers with the question's recommendation",
 		}},
-		{name: "steelman budget", phrases: []string{
+		{name: "steelman passes", phrases: []string{
 			"design_steelman runs one steelman pass",
-			"one counted discovery pass and at most one counted closure pass",
+			"Passes have no budget: each call runs a pass",
+			"With no counted discovery, or with fresh, the pass is the discovery pass",
+			"The delta is required: what the revision changed since the last pass",
 			"A BLOCKED return, or a step that ends with no return, does not count",
-			"the design is refused",
+			"A closure freezes the items that joined before it",
+			"No pass starts while another pass of the design is still running; design_stage shows it",
 		}},
 		{name: "steelman without a pass", phrases: []string{
 			"design_dispose settles each open item as revised_after_closure or accepted_as_risk",

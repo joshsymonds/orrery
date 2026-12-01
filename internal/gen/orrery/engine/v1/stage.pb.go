@@ -118,7 +118,7 @@ type StageStep struct {
 	Report string `protobuf:"bytes,9,opt,name=report,proto3" json:"report,omitempty"`
 	// The verdict of a steelman pass, empty for the other kinds and until the pass returns.
 	Verdict string `protobuf:"bytes,10,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	// True when the step counts toward the design's budget of passes.
+	// True when the step is a steelman pass that counts: it returned, with a verdict other than BLOCKED.
 	Counted bool `protobuf:"varint,11,opt,name=counted,proto3" json:"counted,omitempty"`
 	// When the step ended, in unix seconds; zero while it runs.
 	Ended int64 `protobuf:"varint,12,opt,name=ended,proto3" json:"ended,omitempty"`
@@ -1946,9 +1946,9 @@ type DesignStage struct {
 	Frozen bool `protobuf:"varint,5,opt,name=frozen,proto3" json:"frozen,omitempty"`
 	// True when the design's closure pass was recorded as skipped.
 	ClosureSkipped bool `protobuf:"varint,6,opt,name=closure_skipped,json=closureSkipped,proto3" json:"closure_skipped,omitempty"`
-	// True when the design's discovery pass has counted toward its budget.
+	// True when the design has a counted discovery pass.
 	DiscoveryCounted bool `protobuf:"varint,7,opt,name=discovery_counted,json=discoveryCounted,proto3" json:"discovery_counted,omitempty"`
-	// True when the design's closure pass has counted toward its budget.
+	// True when the design has a counted closure pass.
 	ClosureCounted bool `protobuf:"varint,8,opt,name=closure_counted,json=closureCounted,proto3" json:"closure_counted,omitempty"`
 	// The approaches the design's stage weighs, oldest first.
 	Approaches []*StageApproach `protobuf:"bytes,9,rep,name=approaches,proto3" json:"approaches,omitempty"`
@@ -2321,12 +2321,6 @@ type SteelmanRequest struct {
 	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
 	// The delta a closure pass checks against the frozen ledger; empty for the discovery pass.
 	Delta string `protobuf:"bytes,2,opt,name=delta,proto3" json:"delta,omitempty"`
-	// True when the closure pass is recorded as skipped rather than run.
-	SkipClosure bool `protobuf:"varint,3,opt,name=skip_closure,json=skipClosure,proto3" json:"skip_closure,omitempty"`
-	// Why the closure pass is skipped; set when skip_closure is true.
-	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	// Who asked for the pass and the evidence it rests on.
-	Maker *StageMaker `protobuf:"bytes,5,opt,name=maker,proto3" json:"maker,omitempty"`
 	// When true, the pass is a new discovery pass whose findings join the ledger open.
 	Fresh         bool `protobuf:"varint,6,opt,name=fresh,proto3" json:"fresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2377,27 +2371,6 @@ func (x *SteelmanRequest) GetDelta() string {
 	return ""
 }
 
-func (x *SteelmanRequest) GetSkipClosure() bool {
-	if x != nil {
-		return x.SkipClosure
-	}
-	return false
-}
-
-func (x *SteelmanRequest) GetReason() string {
-	if x != nil {
-		return x.Reason
-	}
-	return ""
-}
-
-func (x *SteelmanRequest) GetMaker() *StageMaker {
-	if x != nil {
-		return x.Maker
-	}
-	return nil
-}
-
 func (x *SteelmanRequest) GetFresh() bool {
 	if x != nil {
 		return x.Fresh
@@ -2410,7 +2383,7 @@ type SteelmanResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The step, with its verdict once it returns.
 	Step *StageStep `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
-	// True when the pass counted toward the design's budget.
+	// True when the pass counts: a pass just started has not returned, so it does not count yet.
 	Pass          bool `protobuf:"varint,2,opt,name=pass,proto3" json:"pass,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4595,14 +4568,11 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\brevision\x18\x03 \x01(\tR\brevision\x12\x18\n" +
 	"\acommand\x18\x04 \x01(\tR\acommand\"D\n" +
 	"\x11ReproduceResponse\x12/\n" +
-	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\"\xc4\x01\n" +
+	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\"\x84\x01\n" +
 	"\x0fSteelmanRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x14\n" +
-	"\x05delta\x18\x02 \x01(\tR\x05delta\x12!\n" +
-	"\fskip_closure\x18\x03 \x01(\bR\vskipClosure\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\x122\n" +
-	"\x05maker\x18\x05 \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\x12\x14\n" +
-	"\x05fresh\x18\x06 \x01(\bR\x05fresh\"W\n" +
+	"\x05delta\x18\x02 \x01(\tR\x05delta\x12\x14\n" +
+	"\x05fresh\x18\x06 \x01(\bR\x05freshJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\fskip_closureR\x06reasonR\x05maker\"W\n" +
 	"\x10SteelmanResponse\x12/\n" +
 	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\x12\x12\n" +
 	"\x04pass\x18\x02 \x01(\bR\x04pass\"\xbc\x02\n" +
@@ -4853,70 +4823,69 @@ var file_orrery_engine_v1_stage_proto_depIdxs = []int32{
 	14, // 24: orrery.engine.v1.DesignStage.delegations:type_name -> orrery.engine.v1.StageDelegation
 	1,  // 25: orrery.engine.v1.ResearchResponse.step:type_name -> orrery.engine.v1.StageStep
 	1,  // 26: orrery.engine.v1.ReproduceResponse.step:type_name -> orrery.engine.v1.StageStep
-	0,  // 27: orrery.engine.v1.SteelmanRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	1,  // 28: orrery.engine.v1.SteelmanResponse.step:type_name -> orrery.engine.v1.StageStep
-	3,  // 29: orrery.engine.v1.AskRequest.choices:type_name -> orrery.engine.v1.StageOption
-	4,  // 30: orrery.engine.v1.AskRequest.concerns:type_name -> orrery.engine.v1.StageRowRef
-	5,  // 31: orrery.engine.v1.AskResponse.question:type_name -> orrery.engine.v1.StageQuestion
-	0,  // 32: orrery.engine.v1.StageAnswerRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	5,  // 33: orrery.engine.v1.StageAnswerResponse.question:type_name -> orrery.engine.v1.StageQuestion
-	0,  // 34: orrery.engine.v1.AnswerDecisionRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	0,  // 35: orrery.engine.v1.DisposeRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	6,  // 36: orrery.engine.v1.DisposeResponse.item:type_name -> orrery.engine.v1.StageLedgerItem
-	18, // 37: orrery.engine.v1.GetStageResponse.stage:type_name -> orrery.engine.v1.DesignStage
-	12, // 38: orrery.engine.v1.ApproachResponse.approach:type_name -> orrery.engine.v1.StageApproach
-	0,  // 39: orrery.engine.v1.ChooseRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	13, // 40: orrery.engine.v1.ChooseResponse.choice:type_name -> orrery.engine.v1.StageChoice
-	14, // 41: orrery.engine.v1.DelegateResponse.delegation:type_name -> orrery.engine.v1.StageDelegation
-	0,  // 42: orrery.engine.v1.WriteRowRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	17, // 43: orrery.engine.v1.WriteRowResponse.write:type_name -> orrery.engine.v1.StageRowWrite
-	0,  // 44: orrery.engine.v1.KeepRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	17, // 45: orrery.engine.v1.KeepResponse.write:type_name -> orrery.engine.v1.StageRowWrite
-	0,  // 46: orrery.engine.v1.StrikeRequest.maker:type_name -> orrery.engine.v1.StageMaker
-	17, // 47: orrery.engine.v1.StrikeResponse.write:type_name -> orrery.engine.v1.StageRowWrite
-	16, // 48: orrery.engine.v1.StageSayResponse.line:type_name -> orrery.engine.v1.StageLogLine
-	16, // 49: orrery.engine.v1.StageReplyResponse.line:type_name -> orrery.engine.v1.StageLogLine
-	19, // 50: orrery.engine.v1.Stage.Research:input_type -> orrery.engine.v1.ResearchRequest
-	21, // 51: orrery.engine.v1.Stage.Reproduce:input_type -> orrery.engine.v1.ReproduceRequest
-	23, // 52: orrery.engine.v1.Stage.Steelman:input_type -> orrery.engine.v1.SteelmanRequest
-	25, // 53: orrery.engine.v1.Stage.Ask:input_type -> orrery.engine.v1.AskRequest
-	27, // 54: orrery.engine.v1.Stage.Answer:input_type -> orrery.engine.v1.StageAnswerRequest
-	51, // 55: orrery.engine.v1.Stage.Say:input_type -> orrery.engine.v1.StageSayRequest
-	53, // 56: orrery.engine.v1.Stage.Reply:input_type -> orrery.engine.v1.StageReplyRequest
-	29, // 57: orrery.engine.v1.Stage.AnswerDecision:input_type -> orrery.engine.v1.AnswerDecisionRequest
-	31, // 58: orrery.engine.v1.Stage.Dispose:input_type -> orrery.engine.v1.DisposeRequest
-	33, // 59: orrery.engine.v1.Stage.GetStage:input_type -> orrery.engine.v1.GetStageRequest
-	35, // 60: orrery.engine.v1.Stage.Approach:input_type -> orrery.engine.v1.ApproachRequest
-	37, // 61: orrery.engine.v1.Stage.Choose:input_type -> orrery.engine.v1.ChooseRequest
-	39, // 62: orrery.engine.v1.Stage.Delegate:input_type -> orrery.engine.v1.DelegateRequest
-	41, // 63: orrery.engine.v1.Stage.WriteRow:input_type -> orrery.engine.v1.WriteRowRequest
-	43, // 64: orrery.engine.v1.Stage.Keep:input_type -> orrery.engine.v1.KeepRequest
-	45, // 65: orrery.engine.v1.Stage.Strike:input_type -> orrery.engine.v1.StrikeRequest
-	47, // 66: orrery.engine.v1.Stage.Shown:input_type -> orrery.engine.v1.ShownRequest
-	49, // 67: orrery.engine.v1.Stage.ContinueDesign:input_type -> orrery.engine.v1.ContinueDesignRequest
-	20, // 68: orrery.engine.v1.Stage.Research:output_type -> orrery.engine.v1.ResearchResponse
-	22, // 69: orrery.engine.v1.Stage.Reproduce:output_type -> orrery.engine.v1.ReproduceResponse
-	24, // 70: orrery.engine.v1.Stage.Steelman:output_type -> orrery.engine.v1.SteelmanResponse
-	26, // 71: orrery.engine.v1.Stage.Ask:output_type -> orrery.engine.v1.AskResponse
-	28, // 72: orrery.engine.v1.Stage.Answer:output_type -> orrery.engine.v1.StageAnswerResponse
-	52, // 73: orrery.engine.v1.Stage.Say:output_type -> orrery.engine.v1.StageSayResponse
-	54, // 74: orrery.engine.v1.Stage.Reply:output_type -> orrery.engine.v1.StageReplyResponse
-	30, // 75: orrery.engine.v1.Stage.AnswerDecision:output_type -> orrery.engine.v1.AnswerDecisionResponse
-	32, // 76: orrery.engine.v1.Stage.Dispose:output_type -> orrery.engine.v1.DisposeResponse
-	34, // 77: orrery.engine.v1.Stage.GetStage:output_type -> orrery.engine.v1.GetStageResponse
-	36, // 78: orrery.engine.v1.Stage.Approach:output_type -> orrery.engine.v1.ApproachResponse
-	38, // 79: orrery.engine.v1.Stage.Choose:output_type -> orrery.engine.v1.ChooseResponse
-	40, // 80: orrery.engine.v1.Stage.Delegate:output_type -> orrery.engine.v1.DelegateResponse
-	42, // 81: orrery.engine.v1.Stage.WriteRow:output_type -> orrery.engine.v1.WriteRowResponse
-	44, // 82: orrery.engine.v1.Stage.Keep:output_type -> orrery.engine.v1.KeepResponse
-	46, // 83: orrery.engine.v1.Stage.Strike:output_type -> orrery.engine.v1.StrikeResponse
-	48, // 84: orrery.engine.v1.Stage.Shown:output_type -> orrery.engine.v1.ShownResponse
-	50, // 85: orrery.engine.v1.Stage.ContinueDesign:output_type -> orrery.engine.v1.ContinueDesignResponse
-	68, // [68:86] is the sub-list for method output_type
-	50, // [50:68] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	1,  // 27: orrery.engine.v1.SteelmanResponse.step:type_name -> orrery.engine.v1.StageStep
+	3,  // 28: orrery.engine.v1.AskRequest.choices:type_name -> orrery.engine.v1.StageOption
+	4,  // 29: orrery.engine.v1.AskRequest.concerns:type_name -> orrery.engine.v1.StageRowRef
+	5,  // 30: orrery.engine.v1.AskResponse.question:type_name -> orrery.engine.v1.StageQuestion
+	0,  // 31: orrery.engine.v1.StageAnswerRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	5,  // 32: orrery.engine.v1.StageAnswerResponse.question:type_name -> orrery.engine.v1.StageQuestion
+	0,  // 33: orrery.engine.v1.AnswerDecisionRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	0,  // 34: orrery.engine.v1.DisposeRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	6,  // 35: orrery.engine.v1.DisposeResponse.item:type_name -> orrery.engine.v1.StageLedgerItem
+	18, // 36: orrery.engine.v1.GetStageResponse.stage:type_name -> orrery.engine.v1.DesignStage
+	12, // 37: orrery.engine.v1.ApproachResponse.approach:type_name -> orrery.engine.v1.StageApproach
+	0,  // 38: orrery.engine.v1.ChooseRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	13, // 39: orrery.engine.v1.ChooseResponse.choice:type_name -> orrery.engine.v1.StageChoice
+	14, // 40: orrery.engine.v1.DelegateResponse.delegation:type_name -> orrery.engine.v1.StageDelegation
+	0,  // 41: orrery.engine.v1.WriteRowRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	17, // 42: orrery.engine.v1.WriteRowResponse.write:type_name -> orrery.engine.v1.StageRowWrite
+	0,  // 43: orrery.engine.v1.KeepRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	17, // 44: orrery.engine.v1.KeepResponse.write:type_name -> orrery.engine.v1.StageRowWrite
+	0,  // 45: orrery.engine.v1.StrikeRequest.maker:type_name -> orrery.engine.v1.StageMaker
+	17, // 46: orrery.engine.v1.StrikeResponse.write:type_name -> orrery.engine.v1.StageRowWrite
+	16, // 47: orrery.engine.v1.StageSayResponse.line:type_name -> orrery.engine.v1.StageLogLine
+	16, // 48: orrery.engine.v1.StageReplyResponse.line:type_name -> orrery.engine.v1.StageLogLine
+	19, // 49: orrery.engine.v1.Stage.Research:input_type -> orrery.engine.v1.ResearchRequest
+	21, // 50: orrery.engine.v1.Stage.Reproduce:input_type -> orrery.engine.v1.ReproduceRequest
+	23, // 51: orrery.engine.v1.Stage.Steelman:input_type -> orrery.engine.v1.SteelmanRequest
+	25, // 52: orrery.engine.v1.Stage.Ask:input_type -> orrery.engine.v1.AskRequest
+	27, // 53: orrery.engine.v1.Stage.Answer:input_type -> orrery.engine.v1.StageAnswerRequest
+	51, // 54: orrery.engine.v1.Stage.Say:input_type -> orrery.engine.v1.StageSayRequest
+	53, // 55: orrery.engine.v1.Stage.Reply:input_type -> orrery.engine.v1.StageReplyRequest
+	29, // 56: orrery.engine.v1.Stage.AnswerDecision:input_type -> orrery.engine.v1.AnswerDecisionRequest
+	31, // 57: orrery.engine.v1.Stage.Dispose:input_type -> orrery.engine.v1.DisposeRequest
+	33, // 58: orrery.engine.v1.Stage.GetStage:input_type -> orrery.engine.v1.GetStageRequest
+	35, // 59: orrery.engine.v1.Stage.Approach:input_type -> orrery.engine.v1.ApproachRequest
+	37, // 60: orrery.engine.v1.Stage.Choose:input_type -> orrery.engine.v1.ChooseRequest
+	39, // 61: orrery.engine.v1.Stage.Delegate:input_type -> orrery.engine.v1.DelegateRequest
+	41, // 62: orrery.engine.v1.Stage.WriteRow:input_type -> orrery.engine.v1.WriteRowRequest
+	43, // 63: orrery.engine.v1.Stage.Keep:input_type -> orrery.engine.v1.KeepRequest
+	45, // 64: orrery.engine.v1.Stage.Strike:input_type -> orrery.engine.v1.StrikeRequest
+	47, // 65: orrery.engine.v1.Stage.Shown:input_type -> orrery.engine.v1.ShownRequest
+	49, // 66: orrery.engine.v1.Stage.ContinueDesign:input_type -> orrery.engine.v1.ContinueDesignRequest
+	20, // 67: orrery.engine.v1.Stage.Research:output_type -> orrery.engine.v1.ResearchResponse
+	22, // 68: orrery.engine.v1.Stage.Reproduce:output_type -> orrery.engine.v1.ReproduceResponse
+	24, // 69: orrery.engine.v1.Stage.Steelman:output_type -> orrery.engine.v1.SteelmanResponse
+	26, // 70: orrery.engine.v1.Stage.Ask:output_type -> orrery.engine.v1.AskResponse
+	28, // 71: orrery.engine.v1.Stage.Answer:output_type -> orrery.engine.v1.StageAnswerResponse
+	52, // 72: orrery.engine.v1.Stage.Say:output_type -> orrery.engine.v1.StageSayResponse
+	54, // 73: orrery.engine.v1.Stage.Reply:output_type -> orrery.engine.v1.StageReplyResponse
+	30, // 74: orrery.engine.v1.Stage.AnswerDecision:output_type -> orrery.engine.v1.AnswerDecisionResponse
+	32, // 75: orrery.engine.v1.Stage.Dispose:output_type -> orrery.engine.v1.DisposeResponse
+	34, // 76: orrery.engine.v1.Stage.GetStage:output_type -> orrery.engine.v1.GetStageResponse
+	36, // 77: orrery.engine.v1.Stage.Approach:output_type -> orrery.engine.v1.ApproachResponse
+	38, // 78: orrery.engine.v1.Stage.Choose:output_type -> orrery.engine.v1.ChooseResponse
+	40, // 79: orrery.engine.v1.Stage.Delegate:output_type -> orrery.engine.v1.DelegateResponse
+	42, // 80: orrery.engine.v1.Stage.WriteRow:output_type -> orrery.engine.v1.WriteRowResponse
+	44, // 81: orrery.engine.v1.Stage.Keep:output_type -> orrery.engine.v1.KeepResponse
+	46, // 82: orrery.engine.v1.Stage.Strike:output_type -> orrery.engine.v1.StrikeResponse
+	48, // 83: orrery.engine.v1.Stage.Shown:output_type -> orrery.engine.v1.ShownResponse
+	50, // 84: orrery.engine.v1.Stage.ContinueDesign:output_type -> orrery.engine.v1.ContinueDesignResponse
+	67, // [67:85] is the sub-list for method output_type
+	49, // [49:67] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_stage_proto_init() }

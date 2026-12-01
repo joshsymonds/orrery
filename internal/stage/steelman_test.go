@@ -296,7 +296,8 @@ func TestStageSteelmanRefusesPassWhileAStepRuns(t *testing.T) {
 		t.Fatalf("Steelman: %v", err)
 	}
 	_, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "still running")
+	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "another pass of the design is still running")
+	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "design_stage shows it")
 	if len(fx.starter.starts) != 1 {
 		t.Fatalf("starts = %d, want none while the discovery runs", len(fx.starter.starts))
 	}
@@ -358,7 +359,7 @@ func TestStageSteelmanClosurePromptCarriesLedgerAndDelta(t *testing.T) {
 	}
 }
 
-func TestStageSteelmanCountedThirdPassRefused(t *testing.T) {
+func TestStageSteelmanCountedClosureDoesNotEndPasses(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
@@ -372,42 +373,36 @@ func TestStageSteelmanCountedThirdPassRefused(t *testing.T) {
 		t.Fatalf("stage = %v, want the closure counted", stage)
 	}
 
-	_, err = steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "another delta"})
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "steelman: budget spent")
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition,
-		"design_dispose settles an open item as revised_after_closure or accepted_as_risk")
-	_, err = steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{
-		SkipClosure: true, Reason: "a rename", Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe},
-	})
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "steelman: budget spent")
-	if len(fx.starter.starts) != 1 {
-		t.Fatalf("starts = %d, want the closure only; a refused pass starts nothing", len(fx.starter.starts))
+	// A counted closure spends no budget: the next pass is a closure on its own delta.
+	next, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "another delta"})
+	if err != nil {
+		t.Fatalf("Steelman after a counted closure: %v", err)
+	}
+	if next.GetStep().GetKind() != store.StepClosure || next.GetStep().GetDelta() != "another delta" {
+		t.Fatalf("step = %v, want a closure step carrying the second delta", next.GetStep())
+	}
+	if len(fx.starter.starts) != 2 {
+		t.Fatalf("starts = %d, want the closure and the second closure", len(fx.starter.starts))
 	}
 }
 
-func TestStageSteelmanSkipClosureRecordsSkipAfterCountedDiscovery(t *testing.T) {
+func TestStageSteelmanFreshWithDeltaRunsDiscovery(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)
 	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
-	skip := &v1.SteelmanRequest{
-		SkipClosure: true, Reason: "a rename", Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe},
-	}
-	_, err := steelmanPass(t, fx, stageDesign, skip)
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "counted discovery")
-
 	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
-	reply, err := steelmanPass(t, fx, stageDesign, skip)
+
+	reply, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "a delta", Fresh: true})
 	if err != nil {
-		t.Fatalf("Steelman skip: %v", err)
+		t.Fatalf("Steelman fresh with a delta: %v", err)
 	}
-	if reply.GetStep() != nil || len(fx.starter.starts) != 0 {
-		t.Fatalf("skip reply = %v with %d starts, want no step and no start", reply, len(fx.starter.starts))
+	if reply.GetStep().GetKind() != store.StepDiscovery || reply.GetStep().GetDelta() != "" {
+		t.Fatalf("step = %v, want a discovery step, since fresh runs discovery", reply.GetStep())
 	}
-	if stage := ledgerStage(t, fx); !stage.GetClosureSkipped() || stage.GetFrozen() {
-		t.Fatalf("stage = %v, want the closure recorded skipped and the ledger not frozen", stage)
+	if len(fx.starter.starts) != 1 || !strings.HasPrefix(fx.starter.starts[0].Prompt, steelmanContract+discoveryOpening) ||
+		strings.Contains(fx.starter.starts[0].Prompt, "## The delta") {
+		t.Fatalf("starts = %+v, want one discovery start whose prompt holds no delta", fx.starter.starts)
 	}
-	_, err = steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "a delta"})
-	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "steelman: budget spent")
 }
 
 func TestStageSteelmanRefusesBlankDeltaAndUnknownOrEmptyDesigns(t *testing.T) {

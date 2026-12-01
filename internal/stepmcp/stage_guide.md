@@ -62,15 +62,16 @@ The owner can continue a design's stage in a new session, from serve. Continue s
 
 ## The steelman
 
-design_steelman runs one steelman pass on a design. Its budget is one counted discovery pass and at most one counted closure pass, and a closure may be recorded skipped in its place.
+design_steelman runs one steelman pass on a design. Passes have no budget: each call runs a pass, and a design may run as many as its work needs.
 
-- With no counted discovery, the pass is the discovery pass on the design's packet: each contract at its newest version and each draft, with their open decisions.
-- With a counted discovery and no closure, the pass is the closure pass on the packet, the frozen ledger and a delta. The delta is required: what the revision changed since discovery.
-- With skipClosure, the closure is recorded skipped, with its reason and its maker. It needs a counted discovery and no closure step.
+- With no counted discovery, or with fresh, the pass is the discovery pass on the design's packet: each contract at its newest version and each draft, with their open decisions. Its findings join the ledger open, beside the findings of any earlier discovery.
+- Otherwise the pass is the closure pass on the packet, the frozen ledger and a delta. The delta is required: what the revision changed since the last pass.
 
-A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count, so it does not spend the budget. Run the pass again. A skip is refused once a closure step exists.
+A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count. Run the pass again.
 
-No pass starts while a discovery or closure step is still running. Once the budget is spent, by a counted closure or a skipped closure, the design is refused another pass. The work goes on without one: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
+A closure freezes the items that joined before it. An item that a later discovery adds stays open until a later closure judges it.
+
+No pass starts while another pass of the design is still running; design_stage shows it. The work can also go on without another pass: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
 
 The packet names every repository the design's contracts and drafts are based in, with the checkout of it the pass reads, so a design that spans repositories is steelmanned with the code of each.
 
@@ -85,7 +86,7 @@ Before the freeze, design_dispose takes:
 - deferred, with a boundary the item is deferred to;
 - open.
 
-The ledger freezes at closure: once a closure step exists or a closure is skipped. After the freeze, design_dispose takes only:
+The ledger freezes at closure: once a closure step exists. After the freeze, design_dispose takes only:
 
 - revised_after_closure, with a reason, for an item that is open;
 - accepted_as_risk, with a reason, for an item that is open.
