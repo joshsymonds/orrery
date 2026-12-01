@@ -20,6 +20,9 @@ const turnRunning = "running"
 // evidenceEnded is the state of an evidence run that has ended. Its other states, capturing and judging, are running.
 const evidenceEnded = "ended"
 
+// triggerPending is the state of a trigger no turn has claimed yet, as the store holds it.
+const triggerPending = "pending"
+
 // stallable is an epic a pass may find stalled: one it started nothing for and that may stall. decided holds the rows
 // the pass's walk of the epic last decided on, and is nil when the pass made no decision for it, as for an epic at rest.
 type stallable struct {
@@ -63,6 +66,8 @@ func (r *Runner) passStalls(ctx context.Context, candidates []stallable) {
 // other idle epic gets its stall: a pending stall trigger whose cause says what each open task waits on (stallCause),
 // so the next pass gives the plan run its turn. An epic that holds a standing wait is not idle, so it gets neither
 // trigger nor park: the wait is what it waits on, and once the wait ends the next pass judges it as any other idle epic.
+// An epic with no park in its slot whose open tasks are all held parked on their own task parks is waiting on the
+// planner's answer to those parks, so it is not idle either, on any pass (awaitingTaskParks).
 // amending reports whether one of the epic's amendments is checking or capturing.
 func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending bool) error {
 	if candidate.decided != nil && !stallIdle(*candidate.decided, amending) {
@@ -190,7 +195,8 @@ func (r *Runner) parkStall(
 // that has ended with no capture in flight for it (store.UnservedRun), is not under way, so it leaves the epic idle and
 // the stall's cause names it. It has no pending planner action and no open question, and it has no pending trigger
 // while a plan run is running. A step at stage limited has not ended, so it is running; a step that ended keeps its
-// stage, so the stage is not read.
+// stage, so the stage is not read. An epic whose open tasks all wait on their own task parks is not idle (see
+// awaitingTaskParks).
 func stallIdle(flow store.EpicFlow, amending bool) bool {
 	epic := flow.Epic
 	if !mayStall(epic) || amending || flow.Waiting {
@@ -209,7 +215,33 @@ func stallIdle(flow store.EpicFlow, amending bool) bool {
 	if epic.Parked != "" {
 		return flow.Pending == 0
 	}
+	if awaitingTaskParks(epic) {
+		return false
+	}
 	return flow.Pending == 0 || !hasRunningPlan(flow.Runs)
+}
+
+// awaitingTaskParks reports whether epic, which holds no park in its slot, has open tasks and each of them is held
+// parked on its own task park (taskParked), so the epic waits on the planner's answer to those parks. An epic with no
+// open task is not waiting on one.
+func awaitingTaskParks(epic store.EpicRow) bool {
+	open := false
+	for _, task := range epic.Tasks {
+		if task.Status != taskOpen {
+			continue
+		}
+		if !taskParked(task) {
+			return false
+		}
+		open = true
+	}
+	return open
+}
+
+// taskParked reports whether task is held parked on its own task park: its build is held parked, and the task holds a
+// park. A task whose build is held by the epic's park, or by nothing, is not.
+func taskParked(task store.EpicTask) bool {
+	return task.Build.Held == build.HeldParked && task.Park.Parked()
 }
 
 // mayStall reports whether epic can be idle at all: its phase is live, it is not paused, and it is not parked or holds
@@ -387,8 +419,8 @@ func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.E
 }
 
 // holdText says what holds task's build in epic: no hold, a wait for the tasks its build waits on, each with its status
-// and stage and the batch that claimed it, the question it asked with that question's state, a park for the owner, or
-// the owner's stop.
+// and stage and the batch that claimed it, the question it asked with that question's state, a park for the owner, the
+// owner's stop, or a park the task holds, named with its class and the first line of its reason.
 func holdText(epic store.EpicRow, task store.EpicTask) string {
 	held := task.Build
 	switch held.Held {
@@ -409,6 +441,12 @@ func holdText(epic store.EpicRow, task store.EpicTask) string {
 		}
 		return fmt.Sprintf("held asked: waits on the answer to Q%d, which is %s", held.Question, state)
 	case build.HeldParked:
+		if task.Park.Parked() {
+			return fmt.Sprintf(
+				"held parked: its build parked the task, whose %s park the planner answers; the park: %s",
+				task.Park.Class, firstLine(task.Park.Reason),
+			)
+		}
 		if epic.Parked != "" && !epic.ParkClass.OpensQuestion() {
 			return "held parked: its build parked the epic, whose " + string(
 				epic.ParkClass,
