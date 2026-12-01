@@ -98,6 +98,11 @@ type Store interface {
 		ctx context.Context, epic, path string, attempt int64, output string, verdicts []store.ReviewVerdict,
 		ledger []store.LedgerFinding, at time.Time,
 	) error
+	FreezeGapReview(ctx context.Context, epic, path string, attempt int64, revision string, at time.Time) error
+	EndGapReview(
+		ctx context.Context, epic, path string, attempt int64, output string, verdicts []store.ReviewVerdict,
+		ledger []store.LedgerFinding, at time.Time,
+	) error
 	EndReviewRerun(
 		ctx context.Context, epic string, end store.NodeEnd, verdict store.ReviewVerdict,
 		findings []store.LedgerFinding, at time.Time,
@@ -645,10 +650,14 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 		err = r.store.RecaptureEvidence(ctx, epic.ID, act.Items, at)
 	case ActBatch:
 		err = r.endBatch(ctx, epic, act, at)
-	case ActStopTry, ActReview, ActClosure, ActConclude, ActGapRound, ActRerun:
+	case ActStopTry, ActReview, ActGapReview, ActClosure, ActConclude, ActGapRound, ActRerun:
 		return r.carryReview(ctx, epic.ID, act, at)
 	case ActWork:
-		err = r.work(ctx, epic, act, at)
+		if act.NodeKind == gapReviewNodeKind {
+			err = r.gapReviewWork(ctx, epic, act, at)
+		} else {
+			err = r.work(ctx, epic, act, at)
+		}
 	default:
 		return fmt.Errorf("action %s changes no node run", act.Kind)
 	}
@@ -683,9 +692,10 @@ func (r *Runner) moveRun(ctx context.Context, epic string, act Action, at time.T
 }
 
 // carryReview writes one review action of epic to the store at at: the held stop of a review step's try, which tells
-// the owner and never pauses the epic, the verdicts and ledger of a review run, the round and closures of a closure
-// run, the ending of a conclusion run, the gap round a conclusion starts, or the end of a rerun run with the verdict
-// and findings its reviewer settled, which replace the reviewer's stored verdict and findings.
+// the owner and never pauses the epic, the verdicts and ledger of a review run, the verdicts and ledger of a gap
+// round's review run, which leave the epic's phase as it is, the round and closures of a closure run, the ending of a
+// conclusion run, the gap round a conclusion starts, or the end of a rerun run with the verdict and findings its
+// reviewer settled, which replace the reviewer's stored verdict and findings.
 func (r *Runner) carryReview(ctx context.Context, epic string, act Action, at time.Time) error {
 	var err error
 	switch act.Kind {
@@ -695,6 +705,8 @@ func (r *Runner) carryReview(ctx context.Context, epic string, act Action, at ti
 		err = r.store.TellReviewStop(ctx, epic, act.IDs[0], act.Reason, at)
 	case ActReview:
 		err = r.store.EndReview(ctx, epic, act.Path, act.Attempt, act.Output, act.Verdicts, act.Ledger, at)
+	case ActGapReview:
+		err = r.store.EndGapReview(ctx, epic, act.Path, act.Attempt, act.Output, act.Verdicts, act.Ledger, at)
 	case ActRerun:
 		err = r.store.EndReviewRerun(
 			ctx, epic, store.NodeEnd{Path: act.Path, Outcome: outcomePassed, Output: act.Output}, act.Verdicts[0],
