@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -33,110 +34,6 @@ const restartLostStepID = "e5d2c8b1a7f04c3e9b6d1a8f2c7e4b90"
 // release file exists in its worktree, so the test holds each step open through each restart and outage, and releases
 // it last.
 const restartPrompt = "READDONE the step that survives restarts"
-
-// restartReachMsg is the message the client of a host logs when the host's reach changes. The controller's logger
-// carries each such record to the test, so the test waits on the change itself.
-const restartReachMsg = "node: host reachability changed"
-
-// restartLog records each change of a host's reach that the controller logs, and wakes each waiter. A test waits on a
-// change by its count, so a change logged before the wait is seen as well as one logged after it.
-type restartLog struct {
-	mu      sync.Mutex
-	reaches []restartReach
-	changed chan struct{}
-}
-
-// restartReach is one logged change of a host's reach: the host, and whether it now reads unreachable.
-type restartReach struct {
-	host        string
-	unreachable bool
-}
-
-// newRestartLog returns an empty restartLog.
-func newRestartLog() *restartLog {
-	return &restartLog{changed: make(chan struct{})}
-}
-
-// add records r, and wakes each waiter.
-func (l *restartLog) add(r restartReach) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.reaches = append(l.reaches, r)
-	close(l.changed)
-	l.changed = make(chan struct{})
-}
-
-// count returns how many changes of host's reach to unreachable, or back, have been logged.
-func (l *restartLog) count(host string, unreachable bool) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return countReaches(l.reaches, host, unreachable)
-}
-
-// check reports whether at least n changes of host's reach to unreachable, or back, have been logged, and returns the
-// channel that closes at the next change.
-func (l *restartLog) check(host string, unreachable bool, n int) (bool, <-chan struct{}) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return countReaches(l.reaches, host, unreachable) >= n, l.changed
-}
-
-// countReaches returns how many of reaches are changes of host's reach to unreachable, or back.
-func countReaches(reaches []restartReach, host string, unreachable bool) int {
-	n := 0
-	for _, r := range reaches {
-		if r.host == host && r.unreachable == unreachable {
-			n++
-		}
-	}
-	return n
-}
-
-// restartLogHandler is the slog.Handler of the controller's logger in these tests. It records each reach change that a
-// client logs, and ignores every other record.
-type restartLogHandler struct {
-	log   *restartLog
-	attrs []slog.Attr
-}
-
-// Enabled reports whether a record at level is handled: the reach changes are logged at Info.
-func (h restartLogHandler) Enabled(_ context.Context, level slog.Level) bool {
-	return level >= slog.LevelInfo
-}
-
-// Handle records r when it is a reach change, with the host and unreachable attributes it carries.
-func (h restartLogHandler) Handle(_ context.Context, r slog.Record) error {
-	if r.Message != restartReachMsg {
-		return nil
-	}
-	var reach restartReach
-	visit := func(a slog.Attr) bool {
-		switch a.Key {
-		case "host":
-			reach.host = a.Value.String()
-		case "unreachable":
-			reach.unreachable = a.Value.Bool()
-		}
-		return true
-	}
-	for _, a := range h.attrs {
-		visit(a)
-	}
-	r.Attrs(visit)
-	h.log.add(reach)
-	return nil
-}
-
-// WithAttrs returns a handler that carries attrs with each record it handles.
-func (h restartLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	h.attrs = append(slices.Clip(h.attrs), attrs...)
-	return h
-}
-
-// WithGroup returns h, since the reach changes carry no group.
-func (h restartLogHandler) WithGroup(string) slog.Handler {
-	return h
-}
 
 // restartFires bounds the waits that one fireWaits fires before it fails, so a signal that never arrives fails the
 // test.
@@ -241,9 +138,35 @@ func (h restartHolders) Launch(ctx context.Context, spec holderhost.Spec) (*sess
 	return sess, nil
 }
 
-// restartFixture is the controller and agent b of these tests, in this process over a real listener. The controller
-// restarts over the same store and state directory. Agent b restarts over the same state directory and address, so its
-// holders and the address the controller dials outlive each restart of either side.
+// restartNow is the clock of the controller's Keeper in these tests. The test moves it, so host b reads unreachable once it
+// has moved past fleetctl.OfflineAfter from b's last report, and reachable again once b reports at the moved time.
+type restartNow struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+// restartTime is the time the controller reads as now when these tests start.
+func restartTime() time.Time {
+	return time.Unix(plannerWiringStamp, 0)
+}
+
+// Now returns the time the test has moved the clock to.
+func (c *restartNow) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+// advance moves the clock forward by d.
+func (c *restartNow) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// restartFixture is the controller and agent b of these tests. The controller restarts over the same store and state
+// directory. Agent b restarts over the same state directory, and both reach each other through the same relay address, so
+// its holders and the work the controller queues for it outlive each restart of either side.
 type restartFixture struct {
 	env       routingEnv
 	getenv    func(string) string
@@ -251,19 +174,26 @@ type restartFixture struct {
 	root      string
 	storePath string
 	agentDir  string
-	addr      string
-	holders   *holderhost.Local
-	log       *routingLog
-	reaches   *restartLog
-	repo      string
-	base      string
-	store     *store.Store
-	host      *sessionHost
-	clock     *restartClock
-	// agentCancel and agentServed stop the agent that serves b now, and receive the error its Serve returned. Both
-	// are nil while no agent serves.
-	agentCancel context.CancelFunc
-	agentServed chan error
+	// relay is the address of the controller's relay, which each start of the controller listens on and each start of agent
+	// b calls.
+	relay   string
+	holders *holderhost.Local
+	log     *routingLog
+	repo    string
+	base    string
+	store   *store.Store
+	host    *sessionHost
+	clock   *restartClock
+	// keeper is the controller's Keeper of host b, and now is the clock it reads. agentClock is the clock of agent b's Take
+	// and Report, which the test fires.
+	keeper     *fleetctl.Keeper
+	now        *restartNow
+	agentClock *inboxClock
+	// agentStop stops the agent that serves b now. It is nil while no agent runs.
+	agentStop func() error
+	// cancelController ends the context the current controller was started under. It is called before the controller
+	// stops, as serve's signal context has ended before the sessions stop.
+	cancelController context.CancelFunc
 }
 
 // newRestartFixture starts agent b and the controller, which lists b in its hosts file, over a store and state
@@ -274,7 +204,10 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
-	f := &restartFixture{root: root, log: newRoutingLog(), reaches: newRestartLog()}
+	f := &restartFixture{
+		root: root, log: newRoutingLog(), relay: relayFreeAddr(t), now: &restartNow{t: restartTime()},
+		agentClock: newInboxClock(),
+	}
 	t.Cleanup(func() { f.cleanup(t) })
 	env := routingEnv{
 		root: root, home: filepath.Join(root, "home"), config: filepath.Join(root, "config"),
@@ -305,7 +238,8 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	})
 	f.startAgent(t)
 	writeRoutingFile(t, filepath.Join(env.config, "orrery", "hosts.toml"), fmt.Sprintf(
-		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n", routingController, routingHostB, f.addr,
+		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n",
+		routingController, routingHostB, net.JoinHostPort(routingAddrB, routingAgentPort),
 	))
 	writeRoutingFile(t, filepath.Join(env.claudeDir, "agents", routingImplementer+".md"),
 		"---\nname: "+routingImplementer+"\ndescription: A synthetic agent\n---\n")
@@ -315,7 +249,7 @@ func newRestartFixture(t *testing.T) *restartFixture {
 	f.args = []string{
 		"--sessions", "--session-shell", env.shell, "--claude", env.claude,
 		"--socket", filepath.Join(root, "orreryd.sock"), "--host", routingController,
-		"--fleet-secret", relaySecretFile(t),
+		"--fleet-secret", relaySecretFile(t), "--relay-listen", f.relay,
 	}
 	f.startController(t)
 	return f
@@ -339,25 +273,13 @@ func restartRepo(t *testing.T, dir string) (string, string) {
 	return dir, buildWiringGit(t, dir, "rev-parse", "HEAD")
 }
 
-// startAgent starts agent b's Serve on a listener. The first start takes a loopback port of its own, and each later
-// start listens on that same address, so the controller's hosts file still names it. The agent keeps the holders under
-// its state directory, and its launches are recorded in the fixture's log.
+// startAgent starts agent b, which takes its work and sends its reports through the controller's relay. It keeps the holders
+// under its state directory, and its launches are recorded in the fixture's log. Its timers are on agentClock.
 func (f *restartFixture) startAgent(t *testing.T) {
 	t.Helper()
-	listenAddr := net.JoinHostPort(routingAddrB, "0")
-	if f.addr != "" {
-		listenAddr = f.addr
-	}
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", listenAddr)
-	if err != nil {
-		t.Fatalf("listen for agent %s on %s: %v", routingHostB, listenAddr, err)
-	}
-	f.addr = ln.Addr().String()
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: routingNode,
-		WhoIs:      routingWhoIs{},
-		Holders:    restartHolders{Local: f.holders, log: f.log},
-		StateDir:   f.agentDir,
+	f.agentStop = startInboxAgent(t, routingHostB, routingAddrB, f.relay, node.AgentConfig{
+		Holders:  restartHolders{Local: f.holders, log: f.log},
+		StateDir: f.agentDir,
 		Roots: []string{
 			f.env.root,
 		},
@@ -365,33 +287,27 @@ func (f *restartFixture) startAgent(t *testing.T) {
 		ClaudeDir:  f.env.claudeDir,
 		ManagedDir: agents.ManagedDir,
 		Local:      hostexec.NewLocal(),
-		Secret:     f.env.secret,
-	})
-	if err != nil {
-		t.Fatalf("new agent %s: %v", routingHostB, err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	f.agentCancel, f.agentServed = cancel, served
+	}, f.agentClock)
 }
 
-// stopAgent stops the agent that serves b, and returns the error its Serve returned. Its listener closes, so b stops
-// answering. It does nothing when no agent serves.
+// stopAgent stops the agent that serves b, which stops taking its work and reporting, so the controller finds b unreachable.
+// It does nothing when no agent runs.
 func (f *restartFixture) stopAgent() error {
-	if f.agentCancel == nil {
+	if f.agentStop == nil {
 		return nil
 	}
-	cancel, served := f.agentCancel, f.agentServed
-	f.agentCancel, f.agentServed = nil, nil
-	cancel()
-	return <-served
+	stop := f.agentStop
+	f.agentStop = nil
+	return stop()
 }
 
 // startController starts the controller over the fixture's store and state directory, with b listed in its hosts
-// file. The controller's logger carries its reach changes to the fixture's restartLog.
+// file, on the fixture's relay.
 func (f *restartFixture) startController(t *testing.T) {
 	t.Helper()
+	// The controller runs under a context of its own, which a restart or the cleanup cancels before the controller stops.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	f.cancelController = cancel
 	st, err := store.Open(t.Context(), f.storePath, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -402,25 +318,34 @@ func (f *restartFixture) startController(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	opts.orrery = routingController
-	// The controller's node clients time their waits on a clock of this controller's own, so the waits of a stopped
-	// controller stay unfired.
+	// The controller's holder waits time on a clock of this controller's own, so the waits of a stopped controller stay
+	// unfired.
 	f.clock = newRestartClock()
 	opts.nodeClock = f.clock
-	logger := slog.New(restartLogHandler{log: f.reaches})
+	f.keeper = newInboxKeeper(st, []string{routingHostB}, f.now.Now)
+	opts.hostKeeper = f.keeper
+	opts.fleet = &enginehost.Fleet{Router: &recordingRouter{}, Keeper: f.keeper, Work: f.keeper}
+	opts.relayWhoIs = inboxWhoIs{}
+	logger := slog.New(slog.DiscardHandler)
 	var host *sessionHost
 	f.fireWhile(t.Context(), t, func() {
-		host, err = startSessions(t.Context(), opts, routingController, st, &recordingRouter{}, nil, logger, f.getenv)
+		host, err = startSessions(ctx, opts, routingController, st, &recordingRouter{}, nil, logger, f.getenv)
 	})
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}
 	f.host = host
+	// An agent that runs reconnects its Take to the relay that the controller now listens on, so the controller takes its
+	// work again once the Take is open.
+	if f.agentStop != nil {
+		awaitTake(t, f.keeper, f.agentClock, routingHostB)
+	}
 }
 
 // agentDown reports whether no agent serves b now. Only then does a Bound wait fire: a request to a live agent is not
 // cut short, and a request to a down agent fails whether its Bound passes or not.
 func (f *restartFixture) agentDown() bool {
-	return f.agentCancel == nil
+	return f.agentStop == nil
 }
 
 // fireWhile runs call, and fires the waits of the current controller's clock until call returns. Its waits fire as
@@ -445,19 +370,11 @@ func (f *restartFixture) fireWhile(ctx context.Context, t *testing.T, call func(
 	}
 }
 
-// awaitReach fires the waits of the current controller's clients until at least n changes of host's reach to
-// unreachable, or back, are logged, and reports false when the test's context ends first.
-func (f *restartFixture) awaitReach(t *testing.T, host string, unreachable bool, n int) bool {
-	t.Helper()
-	return fireWaits(t.Context(), t, f.clock, f.agentDown(), func() (bool, <-chan struct{}) {
-		return f.reaches.check(host, unreachable, n)
-	})
-}
-
 // restartController stops the controller and starts it again over the same store and state directory, as a restart
 // does.
 func (f *restartFixture) restartController(t *testing.T) {
 	t.Helper()
+	f.cancelController()
 	var stopErr error
 	f.fireWhile(t.Context(), t, func() { stopErr = f.host.stop() })
 	if stopErr != nil {
@@ -475,6 +392,9 @@ func (f *restartFixture) restartController(t *testing.T) {
 // controller's calls end before the agent leaves.
 func (f *restartFixture) cleanup(t *testing.T) {
 	t.Helper()
+	if f.cancelController != nil {
+		f.cancelController()
+	}
 	if f.host != nil {
 		var stopErr error
 		f.fireWhile(context.Background(), t, func() { stopErr = f.host.stop() })
@@ -608,6 +528,7 @@ func TestRemoteRestart(t *testing.T) {
 			t.Fatalf("stop agent %s: %v", routingHostB, err)
 		}
 		f.startAgent(t)
+		awaitTake(t, f.keeper, f.agentClock, routingHostB)
 		for _, id := range steps {
 			state := f.state(t, id)
 			if state.engine.State != "working" || state.step.End != "" {
@@ -624,13 +545,12 @@ func TestRemoteRestart(t *testing.T) {
 		for _, id := range steps {
 			before[id] = f.state(t, id)
 		}
-		reached := f.reaches.count(routingHostB, true)
 		if err := f.stopAgent(); err != nil {
 			t.Fatalf("stop agent %s: %v", routingHostB, err)
 		}
-		if !f.awaitReach(t, routingHostB, true, reached+1) {
-			t.Fatalf("the controller never read %s unreachable", routingHostB)
-		}
+		// Moving the clock past the offline window makes b unreachable, as b's last report is then too old.
+		f.now.advance(fleetctl.OfflineAfter + time.Second)
+		awaitReach(t, f.keeper, f.agentClock, routingHostB, false)
 		// The holder of the second step is cleared while b does not answer. The holder is under b's state directory,
 		// which the clear reaches without the agent, and the clear stops the holder's process. So the step's holder is
 		// gone when b answers.
@@ -639,9 +559,7 @@ func TestRemoteRestart(t *testing.T) {
 		}
 		f.restartController(t)
 		// The restarted controller reads b unreachable too, which the test waits for before it reads the steps.
-		if !f.awaitReach(t, routingHostB, true, reached+2) {
-			t.Fatalf("the restarted controller never read %s unreachable", routingHostB)
-		}
+		awaitReach(t, f.keeper, f.agentClock, routingHostB, false)
 		for _, id := range steps {
 			after := f.state(t, id)
 			if !before[id].same(after) {
@@ -654,11 +572,9 @@ func TestRemoteRestart(t *testing.T) {
 		}
 	})
 	t.Run("b answering resumes the step with its holder, and fails the step whose holder is gone", func(t *testing.T) {
-		reachable := f.reaches.count(routingHostB, false)
 		f.startAgent(t)
-		if !f.awaitReach(t, routingHostB, false, reachable+1) {
-			t.Fatalf("the controller never read %s reachable again", routingHostB)
-		}
+		awaitTake(t, f.keeper, f.agentClock, routingHostB)
+		awaitReach(t, f.keeper, f.agentClock, routingHostB, true)
 		sub, err := f.host.steps.Subscribe(t.Context(), steps)
 		if err != nil {
 			t.Fatalf("subscribe to the steps: %v", err)
@@ -683,6 +599,13 @@ func TestRemoteRestart(t *testing.T) {
 		for _, id := range steps {
 			if n := f.launches(id); n != 1 {
 				t.Errorf("step %s was launched %d times, want 1", id, n)
+			}
+		}
+		// A step's loop removes its worktree on b after the end is stored. Stop waits for each loop to end on an ended step,
+		// so the removal is done while b still answers, before the controller's relay stops.
+		for _, id := range steps {
+			if err = f.host.steps.Stop(t.Context(), id); err != nil {
+				t.Fatalf("stop ended step %s: %v", id, err)
 			}
 		}
 		// Each end is stored once: a restart after the ends leaves each ended step as it is.

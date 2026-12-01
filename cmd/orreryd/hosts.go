@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
@@ -53,10 +53,11 @@ func newHostKeeper(
 }
 
 // attachHostKeeper sets the Keeper of opts.fleet to the keeper of the hosts file that getenv locates, which records the
-// reports of the hosts in st, and its Work to the same keeper, which runs the hosts' pane work. A hosts file that does
-// not load is an error, and then no Keeper is set, so the Fleet service refuses its RPCs as unavailable.
+// reports of the hosts in st, and its Work to the same keeper, which runs the hosts' pane work. It sets opts.hostKeeper to
+// that keeper too, so startSessions routes the remote hosts through it (see remoteHosts). A hosts file that does not load
+// is an error, and then no Keeper is set, so the Fleet service refuses its RPCs as unavailable.
 func attachHostKeeper(
-	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
+	ctx context.Context, opts *options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
 ) error {
 	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv)
 	if err != nil {
@@ -64,6 +65,7 @@ func attachHostKeeper(
 	}
 	opts.fleet.Keeper = keeper
 	opts.fleet.Work = keeper
+	opts.hostKeeper = keeper
 	return nil
 }
 
@@ -99,49 +101,53 @@ func loadHostsFile(getenv func(string) string) (hosts.File, error) {
 	return file, nil
 }
 
-// hostClients returns one node.Client for each host of the hosts file that getenv locates, by the host's name. Each
-// client dials its host's agent with net.Dialer, and sends the fleet secret that the file at fleetSecretFile holds.
-// Each client times its waits on clock, which node.NewClient takes as holder.SystemClock{} when clock is nil.
-// startSessions routes each host's work through its client, and the caller-event delivery wakes panes through the same
-// clients (see paneWaiters and holderHosts). A hosts file that does not load, or a fleet secret that fleetSecretOf
-// refuses, is logged, and no client is returned. controllerHost has already refused the same file and flag.
-func hostClients(
-	ctx context.Context, getenv func(string) string, logger *slog.Logger, fleetSecretFile string, clock holder.Clock,
-) map[string]*node.Client {
+// remoteHosts returns one fleethost.Host for each host of the hosts file that getenv locates, by the host's name. Each
+// Host works through keeper, the Keeper that attachHostKeeper set up, and times its holder waits on clock. startSessions
+// routes each host's work through its Host, and the caller-event delivery wakes panes through the same Hosts (see
+// paneWaiters and holderHosts). A hosts file that does not load is logged, and no host is returned: controllerHost has
+// already refused the same file. A nil keeper, which a start with no store has, is logged the same way when the file
+// lists a host.
+func remoteHosts(
+	ctx context.Context, keeper fleethost.Keeper, getenv func(string) string, logger *slog.Logger, clock holder.Clock,
+) map[string]*fleethost.Host {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
 		logger.ErrorContext(ctx, "remote hosts: serving without their agents", "error", err)
 		return nil
 	}
-	secret, err := fleetSecretOf(file, fleetSecretFile)
-	if err != nil {
-		logger.ErrorContext(ctx, "remote hosts: serving without their agents", "error", err)
+	if len(file.Hosts) == 0 {
 		return nil
 	}
-	var dialer net.Dialer
-	clients := make(map[string]*node.Client, len(file.Hosts))
+	if keeper == nil {
+		logger.ErrorContext(ctx, "remote hosts: serving without their agents", "error", errNoHostKeeper)
+		return nil
+	}
+	hosts := make(map[string]*fleethost.Host, len(file.Hosts))
 	for _, host := range file.Hosts {
-		clients[host.Name] = node.NewClient(node.ClientConfig{
-			Name: host.Name, Address: host.Address, Dial: dialer.DialContext, Secret: secret, Logger: logger,
-			Clock: clock,
+		hosts[host.Name] = fleethost.New(fleethost.Config{
+			Name: host.Name, Keeper: keeper, Clock: clock, Logger: logger,
 		})
 	}
-	return clients
+	return hosts
 }
 
-// routedHosts returns the hostexec.Map that startSessions resolves each host's work through, and the node.Client of each
-// hosts.toml host by the host's name. The controller's own Local is under hostName, and each client's RemoteHost is under
-// its host's name, each passed through opts.wrapHost. A hosts file that does not load leaves the map with the controller
-// alone and no clients (see hostClients).
+// errNoHostKeeper is the error that remoteHosts logs when no Keeper of the hosts is set, which is when the store is not
+// open.
+var errNoHostKeeper = errors.New("no host keeper: the store is not open")
+
+// routedHosts returns the hostexec.Map that startSessions resolves each host's work through, and the fleethost.Host of
+// each hosts.toml host by the host's name. The controller's own Local is under hostName, and each host's Exec is under
+// its name, each passed through opts.wrapHost. The hosts are the Hosts of opts' Keeper (see remoteHosts): a hosts file
+// that does not load leaves the map with the controller alone and no hosts.
 func routedHosts(
 	ctx context.Context, opts options, hostName string, getenv func(string) string, logger *slog.Logger,
-) (hostexec.Map, map[string]*node.Client) {
-	clients := hostClients(ctx, getenv, logger, opts.fleetSecret, opts.nodeClock)
+) (hostexec.Map, map[string]*fleethost.Host) {
+	hosts := remoteHosts(ctx, opts.hostKeeper, getenv, logger, opts.nodeClock)
 	routed := hostexec.Map{hostName: opts.wrapHost(hostName, hostexec.NewLocal())}
-	for name, client := range clients {
-		routed[name] = opts.wrapHost(name, node.NewRemoteHost(client))
+	for name, host := range hosts {
+		routed[name] = opts.wrapHost(name, host.Exec())
 	}
-	return routed, clients
+	return routed, hosts
 }
 
 // listsHost reports whether file lists a remote host named name.
@@ -156,9 +162,10 @@ func listsHost(file hosts.File, name string) bool {
 
 // hostPlacement returns the enginehost.Placement that places work by the hosts file that getenv locates: the controller
 // is hostName, its alias is the file's top-level name when set, the default is the file's default, and the remote hosts
-// are clients, by their names. A hosts file that does not load is an error, which controllerHost has already refused.
+// are hosts, by their names, each of which reads its reach through the Keeper it works through. A hosts file that does
+// not load is an error, which controllerHost has already refused.
 func hostPlacement(
-	hostName string, getenv func(string) string, clients map[string]*node.Client,
+	hostName string, getenv func(string) string, hosts map[string]*fleethost.Host,
 ) (*enginehost.Placement, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
@@ -168,31 +175,31 @@ func hostPlacement(
 	if file.Name != "" {
 		aliases = []string{file.Name}
 	}
-	reachers := make(map[string]enginehost.Reacher, len(clients))
-	for name, client := range clients {
-		reachers[name] = client
+	reachers := make(map[string]enginehost.Reacher, len(hosts))
+	for name, host := range hosts {
+		reachers[name] = host
 	}
 	return enginehost.NewPlacement(enginehost.PlacementConfig{
 		Controller: hostName, Aliases: aliases, Default: file.Default, Hosts: reachers,
 	}), nil
 }
 
-// holderHosts returns the holderhost.Host of each client, by the host's name. The session manager starts a session on a
+// holderHosts returns the holderhost.Host of each host, by the host's name. The session manager starts a session on a
 // remote host through the holder host of that name.
-func holderHosts(clients map[string]*node.Client) map[string]holderhost.Host {
-	hosts := make(map[string]holderhost.Host, len(clients))
-	for name, client := range clients {
-		hosts[name] = client
+func holderHosts(hosts map[string]*fleethost.Host) map[string]holderhost.Host {
+	holders := make(map[string]holderhost.Host, len(hosts))
+	for name, host := range hosts {
+		holders[name] = host
 	}
-	return hosts
+	return holders
 }
 
-// paneWaiters returns the enginehost.PaneWaker of each client, by the host's name. HostPaneWake wakes a pane on that host
+// paneWaiters returns the enginehost.PaneWaker of each host, by the host's name. HostPaneWake wakes a pane on that host
 // through it.
-func paneWaiters(clients map[string]*node.Client) map[string]enginehost.PaneWaker {
-	agents := make(map[string]enginehost.PaneWaker, len(clients))
-	for name, client := range clients {
-		agents[name] = client
+func paneWaiters(hosts map[string]*fleethost.Host) map[string]enginehost.PaneWaker {
+	agents := make(map[string]enginehost.PaneWaker, len(hosts))
+	for name, host := range hosts {
+		agents[name] = host
 	}
 	return agents
 }
