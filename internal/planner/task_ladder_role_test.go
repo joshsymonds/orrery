@@ -9,9 +9,10 @@ import (
 // text no longer says it.
 const ladderRoleOldFailTaskSentence = "fails it, so a new turn replaces it"
 
-// ladderRoleFailTaskSentence is the sentence role.md gives the planner about fail_task, which climbs a task one rung.
-const ladderRoleFailTaskSentence = "fail_task names an open task by its number and climbs it one rung up its ladder, " +
-	"with the reason as the failure that moved it; from rung 5 it ends the task as a gap."
+// ladderRoleFailTaskSentence is the sentence role.md gives the planner about fail_task, which ends the task it names as a
+// gap and ends its current try with the reason as the cause.
+const ladderRoleFailTaskSentence = "fail_task names an open task by its number and ends it as a gap: its current try " +
+	"ends, with the reason as its cause."
 
 // ladderRoleArgsSentence is the change_approach form role.md gives in the list of action args after amend_evidence's.
 const ladderRoleArgsSentence = `change_approach {"task": <number>, "deliverable": "<the whole new deliverable>"}, ` +
@@ -19,32 +20,36 @@ const ladderRoleArgsSentence = `change_approach {"task": <number>, "deliverable"
 	`[<the repository-relative paths the approach adds>] and "remove": [<the paths of the task's own files it drops>] ` +
 	`when it changes the files.`
 
-// ladderRoleChangeApproachSentence is the sentence role.md gives the planner about the change_approach action.
-const ladderRoleChangeApproachSentence = "change_approach writes the one change of approach of a task on rung 4, its " +
-	"recarve: a version with source approach, which every agent on the task reads, holding deliverable, the whole new " +
-	"deliverable, and item, when given, the whole new evidence item, which red judges at the task's base; and files and " +
-	"remove, the files the version adds to the task and drops from it. Its reason states what changes and why."
+// ladderRoleChangeApproachSentence is the sentence role.md gives the planner about the change_approach action: it takes an
+// open task on whatever try the task is on, and the unit running on the task stops.
+const ladderRoleChangeApproachSentence = "change_approach writes the one change of approach of an open task, on whatever " +
+	"try the task is on, its recarve: a version with source approach, which every agent on the task reads, holding " +
+	"deliverable, the whole new deliverable, and item, when given, the whole new evidence item, which red judges at the " +
+	"task's base; and files and remove, the files the version adds to the task and drops from it. Its reason states what " +
+	"changes and why, and the unit running on the task stops."
 
-// ladderRoleNeverReplacedSentence is the first sentence of the paragraph on the ladder: a failing task is never
+// ladderRoleNeverReplacedSentence is the first sentence of the paragraph on failing tasks: a failing task is never
 // replaced.
-const ladderRoleNeverReplacedSentence = "A failing task is never replaced: it keeps its worktree and its work and " +
-	"climbs a ladder, one rung for each failure."
+const ladderRoleNeverReplacedSentence = "A failing task is never replaced: it keeps its worktree and its work, and its " +
+	"tries are the record of its failures."
 
-// ladderRoleRungsSentence is the sentence on what each rung of the ladder is.
-const ladderRoleRungsSentence = "Rungs 1 and 2 are its two attempts, rung 3 one writing attempt by the attempt role, " +
-	"rungs 4 and 5 the two attempts of one change of approach, and a failure on rung 5 ends the task as a gap."
+// ladderRoleTriesSentence is the sentence on what each failure records and what it gives the orchestrator: a try, and a
+// turn that reads every try of the task in order.
+const ladderRoleTriesSentence = "Every failure the work causes records a try, with its cause, its gate, its step and its " +
+	"tree, and gives the orchestrator a turn, which reads every try of the task in order."
 
-// ladderRoleApproachTriggerSentence is the sentence on the trigger a task climbing onto rung 4 wakes the planner with,
-// and on when it returns split in place of change_approach.
-const ladderRoleApproachTriggerSentence = "A task that climbs onto rung 4 wakes you with the trigger T<n>-approach: " +
-	"return split in place of change_approach when the task's failures show it is two or more separable behaviors " +
-	"whose files part cleanly, and otherwise return one change_approach action for it, written from its rungs, its " +
-	"versions and its failure, and plan no task in its place."
+// ladderRoleApproachTriggerSentence is the sentence on the task a park hands the planner for a change of approach, and on
+// when it returns split in place of change_approach.
+const ladderRoleApproachTriggerSentence = "A task that the orchestrator or a repeat hands you is judged from its tries, " +
+	"its versions and its failure: return split in place of change_approach when the task's failures show it is two or " +
+	"more separable behaviors whose files part cleanly, and otherwise return one change_approach action for it, and plan " +
+	"no task in its place."
 
-// ladderRoleSplitArgsSentence is the sentence role.md gives the planner about the split action's args and descendants.
-const ladderRoleSplitArgsSentence = `split {"task": <number>, "tasks": [<descendants>]} splits a task on rung 4 into ` +
-	`descendants in place of a change of approach, where each descendant is an object with title, deliverable, files, ` +
-	`test_changes, claims, contributes, gate and evidence.`
+// ladderRoleSplitArgsSentence is the sentence role.md gives the planner about the split action's args and descendants: it
+// splits an open task on whatever try it is on.
+const ladderRoleSplitArgsSentence = `split {"task": <number>, "tasks": [<descendants>]} splits an open task, on whatever ` +
+	`try the task is on, into descendants in place of a change of approach, where each descendant is an object with ` +
+	`title, deliverable, files, test_changes, claims, contributes, gate and evidence.`
 
 // ladderRoleSplitEndsSentence is the sentence role.md gives the planner about what a split leaves of its task.
 const ladderRoleSplitEndsSentence = "Between them the descendants take each of the task's files and claims once, " +
@@ -59,11 +64,12 @@ const ladderRoleGapTriggerSentence = "A task that ends as a gap wakes you with t
 	"planned again: it keeps the Requirements it claims, a plan whose only unbuilt Requirements are held by gaps ends " +
 	"without parking, and the epic ends ended_with_gaps, naming each gap."
 
-// ladderRoleClaimsSentence is the sentence on how a task on the ladder or ended as a gap holds its claims.
-const ladderRoleClaimsSentence = "A task on the ladder or ended as a gap holds its claims."
+// ladderRoleClaimsSentence is the sentence on how a task that is open or ended as a gap holds its claims.
+const ladderRoleClaimsSentence = "A task that is open or ended as a gap holds its claims."
 
-// TestTaskLadderPlannerRoleDescribesLadder asserts that the role text describes the task ladder the build runs: the
-// fail_task climb, change_approach and its T<n>-approach and T<n>-gap triggers, and the rungs.
+// TestTaskLadderPlannerRoleDescribesLadder asserts that the role text describes the tries the build runs: the fail_task
+// gap, change_approach, the failure that records each try and the orchestrator's turn on it, the task a park hands the
+// planner, and the gap trigger.
 func TestTaskLadderPlannerRoleDescribesLadder(t *testing.T) {
 	t.Parallel()
 	if strings.Contains(role, ladderRoleOldFailTaskSentence) {
@@ -74,7 +80,7 @@ func TestTaskLadderPlannerRoleDescribesLadder(t *testing.T) {
 		ladderRoleArgsSentence,
 		ladderRoleChangeApproachSentence,
 		ladderRoleNeverReplacedSentence,
-		ladderRoleRungsSentence,
+		ladderRoleTriesSentence,
 		ladderRoleApproachTriggerSentence,
 		ladderRoleGapTriggerSentence,
 		ladderRoleClaimsSentence,
