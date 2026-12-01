@@ -203,6 +203,15 @@ func (c *Client) hostLaunch(ctx context.Context, cfg hostexec.Launch) (hostexec.
 	if clearErr := c.hostClear(ctx, dir); clearErr != nil {
 		return nil, clearErr
 	}
+	if err = c.hostGateLaunch(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return c.attachLaunched(ctx, cfg.Session, dir, cfg.Scope)
+}
+
+// hostGateLaunch has the agent start the gate that cfg describes, under the holder the agent computes from cfg's state
+// directory and session. The agent leaves the gate detached, so the caller attaches to it.
+func (c *Client) hostGateLaunch(ctx context.Context, cfg hostexec.Launch) error {
 	spec := GateSpec{
 		Scope:    cfg.Scope,
 		StateDir: cfg.StateDir,
@@ -214,16 +223,21 @@ func (c *Client) hostLaunch(ctx context.Context, cfg hostexec.Launch) (hostexec.
 		Limit:    cfg.Limit,
 		Tail:     cfg.Tail,
 	}
-	if _, err = c.hostCall(ctx, Request{Version: Version, Op: OpGateLaunch, Gate: &spec}); err != nil {
-		return nil, err
-	}
-	process, err := c.attachGate(ctx, c.gateLink(dir, cfg.Scope))
+	_, err := c.hostCall(ctx, Request{Version: Version, Op: OpGateLaunch, Gate: &spec})
+	return err
+}
+
+// attachLaunched attaches to the gate holder that the agent launched in dir under scope, and returns the gate's process. A
+// failed attach stops the holder and leaves dir in place: a gate whose child ended before the attach has its exit record
+// in dir, and the engine reads the gate's outcome from that record when its launch fails, so clearing dir would turn a gate
+// that ran into a launch that never did. The engine clears dir itself when the record shows no outcome.
+func (c *Client) attachLaunched(ctx context.Context, session, dir, scope string) (hostexec.Held, error) {
+	process, err := c.attachGate(ctx, c.gateLink(dir, scope))
 	if err != nil {
-		// The gate runs with no controller now, so it is cleared, as Local's launch abandons its holder when the attach fails.
 		cleanCtx, cancel := c.bound(context.WithoutCancel(ctx))
 		defer cancel()
-		return nil, errors.Join(fmt.Errorf("node: attach %s on %s: %w", cfg.Session, c.cfg.Name, err),
-			c.hostClear(cleanCtx, dir))
+		return nil, errors.Join(fmt.Errorf("node: attach %s on %s: %w", session, c.cfg.Name, err),
+			c.hostStop(cleanCtx, dir))
 	}
 	return process, nil
 }
