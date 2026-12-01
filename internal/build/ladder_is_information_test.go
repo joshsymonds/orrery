@@ -97,15 +97,37 @@ func ladderInfoCheckTries(t *testing.T, prompt string, n int) {
 	}
 }
 
-// ladderInfoRunTries runs n failed tries of task 1 of a fresh fixture, each followed by its orchestrator turn, which
-// decides the next try as an implementer's rerun: every turn's prompt lists the tries so far, and the task is never
-// gapped or held for its try number.
-func ladderInfoRunTries(t *testing.T, n int) {
+// ladderInfoCheckFailure fails the test unless, after failure n, the Tries section of prompt lists tries 1 through n in
+// order, each with its cause, gate, step and tree; the task, as state read then, is open and not held; the pending
+// triggers, as read then, name no gap; and no try ended as a gap.
+func ladderInfoCheckFailure(t *testing.T, n int, prompt string, state store.EpicTask, pending []string) {
 	t.Helper()
+	ladderInfoCheckTries(t, prompt, n)
+	if state.Status != taskOpen || state.Build.Held != "" {
+		t.Fatalf("after failure %d the task is %q held %q, want open and not held: no try number ends it",
+			n, state.Status, state.Build.Held)
+	}
+	if slices.Contains(pending, "T1-gap") {
+		t.Fatalf("after failure %d the pending triggers %v name a gap, want none", n, pending)
+	}
+	for _, rung := range state.Rungs {
+		if rung.Outcome == store.RungGapped {
+			t.Errorf("after failure %d rung %d ended as a gap, want no try ended by a gap", n, rung.Rung)
+		}
+	}
+}
+
+// ladderInfoRunTries runs ten failed tries of task 1 of a fresh fixture, each with its own cause, gate, step and tree,
+// and each followed by its orchestrator turn, which decides the next try as an implementer's rerun. After every failure
+// the turn's Tries section, the task and the pending triggers are checked. The checks after failures 6, 8 and 10 run as
+// named subtests, one per checkpoint. They are not parallel: the subtests share the fixture, which runs in turn.
+func ladderInfoRunTries(t *testing.T) {
+	t.Helper()
+	const failures = 10
 	f := newPassFixture(t)
 	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
 	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
-	for i := 1; i <= n; i++ {
+	for i := 1; i <= failures; i++ {
 		stored := f.task().Build
 		stored.Step = passStep(StageImplement, int64(i), 0)
 		f.setBuild(stored)
@@ -119,43 +141,36 @@ func ladderInfoRunTries(t *testing.T, n int) {
 		}
 		ladderClimbEndedAt(f, int64(i))
 		prompt := ladderInfoTurn(f)
-		ladderInfoCheckTries(t, prompt, i)
-		if task := f.task(); task.Status != taskOpen || task.Build.Held != "" {
-			t.Fatalf("after failure %d the task is %q held %q, want open and not held: no try number ends it",
-				i, task.Status, task.Build.Held)
+		state, pending := f.task(), f.pendingTriggers()
+		check := func(t *testing.T) {
+			t.Helper()
+			ladderInfoCheckFailure(t, i, prompt, state, pending)
 		}
-		if got := f.pendingTriggers(); slices.Contains(got, "T1-gap") {
-			t.Fatalf("after failure %d the pending triggers %v name a gap, want none", i, got)
+		if slices.Contains([]int{6, 8, 10}, i) {
+			t.Run(fmt.Sprintf("after %d failures", i), check)
+		} else {
+			check(t)
 		}
-		if i < n {
+		if i < failures {
 			ladderInfoDecide(f, writerImplementer)
 			if build := f.task().Build; build.Attempt != int64(i+1) || build.Stage != StageImplement {
 				t.Fatalf("after the rerun the build is %+v, want implement on try %d", build, i+1)
 			}
 		}
 	}
-	for _, rung := range f.task().Rungs {
-		if rung.Outcome == store.RungGapped {
-			t.Errorf("rung %d ended as a gap, want no try ended by a gap", rung.Rung)
-		}
-	}
 }
 
-// TestLadderIsInformationSixEightAndTenFailures: six, eight and ten failures with different causes each end their try,
-// and each is followed by an orchestrator turn whose Tries section lists the earlier tries in order, with their causes,
-// gates, steps and trees, while the task stays open and unheld.
+// TestLadderIsInformationSixEightAndTenFailures: ten failures with different causes each end their try, and each is
+// followed by an orchestrator turn whose Tries section lists the earlier tries in order, with their causes, gates,
+// steps and trees, while the task stays open and unheld. The checkpoints at six, eight and ten are named subtests. The
+// test is not parallel: its subtests share one fixture and run in turn.
 func TestLadderIsInformationSixEightAndTenFailures(t *testing.T) {
-	t.Parallel()
-	for _, n := range []int{6, 8, 10} {
-		t.Run(fmt.Sprintf("%d failures", n), func(t *testing.T) {
-			t.Parallel()
-			ladderInfoRunTries(t, n)
-		})
-	}
+	ladderInfoRunTries(t)
 }
 
-// TestLadderIsInformationFailAndCannotMeetParkForThePlanner: a fail or a cannot_meet decision ends the try with its cause,
-// holds the task parked for the planner with that cause as the reason, and starts no try after it.
+// TestLadderIsInformationFailAndCannotMeetParkForThePlanner: a fail or a cannot_meet decision ends the try with its
+// cause, holds the task parked for the planner with that cause as the reason, and starts no try after it. A cannot_meet
+// also records its decision, with the reason it gives.
 func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 	t.Parallel()
 	for _, decision := range []string{"fail", "cannot_meet"} {
@@ -163,19 +178,35 @@ func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 			t.Parallel()
 			f := newRequestFixture(t)
 			const cause = "the invented spec asks for two fields that cannot both hold"
+			const reason = "the planner decides the task"
 			f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
-				"decision": decision, "failure": cause, "reason": "the planner decides the task",
+				"decision": decision, "failure": cause, "reason": reason,
 			}))
 			f.pass()
 			task := f.task()
-			if task.Build.Attempt != 1 || task.Build.Held != HeldParked || task.Build.Failure != cause {
-				t.Errorf("build = %+v, want try 1 ended and held parked with the cause", task.Build)
+			if task.Status != taskOpen || task.Build.Attempt != 1 || task.Build.Stage != StageOrchestrate ||
+				task.Build.Held != HeldParked || task.Build.Failure != cause {
+				t.Errorf("task status %q build = %+v, want open, try 1 ended at orchestrate and held parked "+
+					"with the cause", task.Status, task.Build)
 			}
 			if epic := f.epic(); epic.ParkClass != store.ParkClassTask || !strings.Contains(epic.Parked, cause) {
 				t.Errorf("epic park = %q class %q, want a task park with the cause", epic.Parked, epic.ParkClass)
 			}
-			if len(task.Rungs) != 1 || task.Rungs[0].Outcome != store.RungFailed {
-				t.Errorf("rungs = %+v, want only try 1, ended failed", task.Rungs)
+			if len(task.Rungs) != 1 {
+				t.Fatalf("rungs = %+v, want only try 1", task.Rungs)
+			}
+			if rung := task.Rungs[0]; rung.Kind != store.RungAttempt || rung.Outcome != store.RungFailed ||
+				rung.Reason != cause || rung.Tree == "" || !rung.Ended.Equal(passClock()) {
+				t.Errorf("rung = %+v, want try 1 as an attempt, ended failed with the cause as its reason "+
+					"on a tree, ended", rung)
+			}
+			if decision != "cannot_meet" {
+				return
+			}
+			decisions := f.epic().Decisions
+			wantText := "T1 cannot_meet: " + reason
+			if n := len(decisions); n == 0 || decisions[n-1].ID != "T1-request-1" || decisions[n-1].Text != wantText {
+				t.Errorf("decisions = %+v, want T1-request-1 recording %q last", decisions, wantText)
 			}
 		})
 	}

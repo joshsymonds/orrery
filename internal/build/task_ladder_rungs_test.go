@@ -210,24 +210,6 @@ func TestLadderRungReBriefOnAFailureAnEarlierReBriefAnsweredIsCarriedOut(t *test
 	}
 }
 
-// TestLadderRungCannotMeetParksForPlanner: an orchestrator's cannot_meet on the first try ends that try and parks the task
-// for the planner, which writes the recarve: no try after the first is started by the decision.
-func TestLadderRungCannotMeetParksForPlanner(t *testing.T) {
-	t.Parallel()
-	f := newRequestFixture(t)
-	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
-		"decision": "cannot_meet", "failure": "the spec asks for two fields that cannot both hold",
-	}))
-	f.pass()
-	build := f.task().Build
-	if build.Attempt != 1 || build.Stage != StageOrchestrate || build.Held != HeldParked {
-		t.Fatalf("build = %+v, want try 1 ended, held parked for the planner", build)
-	}
-	if rungs := f.task().Rungs; len(rungs) != 1 || rungs[0].Outcome != store.RungFailed {
-		t.Errorf("rungs = %+v, want only try 1, ended failed", rungs)
-	}
-}
-
 // TestLadderRungRecarveGrantsAHeldFile: a recarve that adds a file an open task owns, or an accepted task has not
 // integrated, is granted: the file joins the task's files, no refusal is recorded, and the task stays on its rung. The
 // planner's turn plans the holder and the recarve together, so the holder exists when the recarve is carried out.
