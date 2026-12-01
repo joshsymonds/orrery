@@ -29,8 +29,8 @@ import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
  * A conversation's title row, as round 8 draws it on touch (D7, D9, shell.js titleRow): the raised Back, then the project
  * line over the title, then the bare context meter when there is a figure, the usage readout when there is one, and the
  * raised More. The project line is the project in small regular type in the place colour, then " · on" and the [host]
- * while the head names it (it does not while the machine's band is drawn, which names the machine), with the unreachable
- * mark after it for a [unreachable] host, then a "·" in ink 4 and the conversation's [work] links. The title is bold
+ * while the head names it (it does not while the machine's band is drawn, which names the machine), with the words
+ * [presence] gives it at [nowSeconds] after it, then a "·" in ink 4 and the conversation's [work] links. The title is bold
  * body type, cut short at its second line. The bare meter names the context and its tokens of the window to the reader,
  * as the web's tooltip does. More opens a menu holding Find and then [items]. A non-empty [note] draws under the row, in
  * the crit colour.
@@ -50,7 +50,8 @@ internal fun HeadTitleRow(
     onDismissMore: () -> Unit,
     items: List<MenuEntry>,
     host: String = "",
-    unreachable: Boolean = false,
+    presence: HostPresence? = null,
+    nowSeconds: Long = 0L,
     onFind: () -> Unit = {},
     work: List<WorkLink> = emptyList(),
     workLit: String? = null,
@@ -89,7 +90,7 @@ internal fun HeadTitleRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (host.isNotEmpty() && unreachable) UnreachableMark()
+                    if (host.isNotEmpty() && presence != null) PresenceMarks(presence, nowSeconds)
                     if (work.isNotEmpty()) {
                         Text("·", modifier = Modifier.testTag("head-work-sep"), color = OrreryTokens.Ink.four, style = OrreryTokens.Type.small)
                         WorkLinks(links = work, lit = workLit, onOpen = onOpenWork, onAll = onAllWork)

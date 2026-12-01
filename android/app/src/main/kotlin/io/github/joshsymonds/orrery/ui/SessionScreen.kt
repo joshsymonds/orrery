@@ -88,8 +88,9 @@ data class StepMode(
 /**
  * A step's page title row: back, then, once the step's epic [detail] is read, the crumbs of its epic and of its task
  * (the task's [title], which opens the task at [phase]), then its own session's crumb. The step's host is labelled
- * inline; [StepMode.host] names it, and an empty one reads as [servingHost]. An [unreachable] host's label carries the
- * unreachable mark. [onFind] is the row's More's Find.
+ * inline; [StepMode.host] names it, and an empty one reads as [servingHost]. The label carries the words [presence] gives
+ * at [nowSeconds], an offline host's offline words and when it was last heard among them. [onFind] is the row's More's
+ * Find.
  */
 @Composable
 internal fun StepTitleRow(
@@ -102,7 +103,8 @@ internal fun StepTitleRow(
     onOpenEpic: (String) -> Unit,
     onOpenTask: (String, Phase) -> Unit,
     onFind: () -> Unit,
-    unreachable: Boolean = false,
+    presence: HostPresence? = null,
+    nowSeconds: Long = 0L,
 ) {
     TitleRow(
         crumbs = buildList {
@@ -115,7 +117,8 @@ internal fun StepTitleRow(
         onBack = onBack,
         onFind = onFind,
         host = step.host.ifEmpty { servingHost },
-        unreachable = unreachable,
+        presence = presence,
+        nowSeconds = nowSeconds,
     )
 }
 
@@ -317,6 +320,9 @@ internal fun SessionScreen(
     // it, or the host status says the host does not answer.
     val screenHost = if (step != null) step.host.ifEmpty { servingHost } else pane?.host.orEmpty().ifEmpty { servingHost }
     val unreachable = pane?.unreachable == true || !reachableOf(hosts, screenHost)
+    // The host's presence at the screen's clock, flagged by the pane's own unreachable flag. The title row and the head
+    // say its words.
+    val presence = presenceOf(hosts, screenHost, nowSeconds, flagged = pane?.unreachable == true)
     val unsent = held?.let { unsentTexts(sentTexts, it.conversation.items, it.queued) }.orEmpty()
     val entries = remember(held, unsent) {
         held?.let {
@@ -387,7 +393,7 @@ internal fun SessionScreen(
         onToggleMachine = { machineHidden.value = !machineHidden.value },
         onArchive = archive,
     )
-    val machine = pane?.let { machineOf(it.host, servingHost, hostStats, hosts, unreachable) }
+    val machine = pane?.let { machineOf(it.host, servingHost, hostStats, hosts, presence, nowSeconds) }
     // The work links of the conversation, and the phone sheet one of them opened: the link it lights is lit while it is open.
     val work = workLinksOf(sessionId, designs, headEpics, contracts)
     val stages = remember(client, sessionId) { DesignStages(client, scope) }
@@ -455,7 +461,8 @@ internal fun SessionScreen(
                 onOpenEpic = onOpenEpic,
                 onOpenTask = onOpenTask,
                 onFind = { finding = FindSession(query = "") },
-                unreachable = unreachable,
+                presence = presence,
+                nowSeconds = nowSeconds,
             )
             detail?.let { shown ->
                 ContextBand(
@@ -499,7 +506,8 @@ internal fun SessionScreen(
                         onAllWork = openAllWork,
                         usage = usage.readout,
                         onUsage = { usage.open = true },
-                        unreachable = unreachable,
+                        presence = presence,
+                        nowSeconds = nowSeconds,
                         modifier = Modifier.fillMaxWidth().background(OrreryTokens.Surface.page),
                     )
                 }

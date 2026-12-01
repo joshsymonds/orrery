@@ -459,6 +459,8 @@ internal fun PaneScreen(
     // Whether the pane draws unreachable, by the inbox's rule, and the host its title row and dock name.
     val unreachable = current?.let { paneUnreachable(it, servingHost, hosts) } == true
     val paneHost = current?.host.orEmpty().ifEmpty { host }.ifEmpty { servingHost }
+    // The host's presence at the screen's clock, flagged by the pane's own unreachable flag: the head's label says it.
+    val presence = presenceOf(hosts, paneHost, nowSeconds, flagged = current?.unreachable == true)
     // The head's More: the machine's band, and Archive while the inbox offers it for this pane. A landed archive shows its
     // toast with Undo; one that did not land leaves its note under the title row.
     val archive = headArchiveOf(current, client, scope, toast) { headNote = it }
@@ -467,7 +469,7 @@ internal fun PaneScreen(
         onToggleMachine = { machineHidden.value = !machineHidden.value },
         onArchive = archive,
     )
-    val machine = current?.let { machineOf(paneHost, servingHost, hostStats, hosts, unreachable) }
+    val machine = current?.let { machineOf(paneHost, servingHost, hostStats, hosts, presence, nowSeconds) }
 
     // A running thing's sheet stands over the conversation, its lines above the dock and the dock, which stay drawn under
     // it (design.css .sheet-scrim.rec.act); any other sheet covers the chat and takes the dock's place.
@@ -666,7 +668,8 @@ internal fun PaneScreen(
                             onAllWork = openAllWork,
                             usage = usage.readout,
                             onUsage = { usage.open = true },
-                            unreachable = unreachable,
+                            presence = presence,
+                            nowSeconds = nowSeconds,
                             modifier = Modifier.fillMaxWidth().background(OrreryTokens.Surface.page),
                         )
                         }

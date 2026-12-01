@@ -43,7 +43,6 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepCallResult
 import io.github.joshsymonds.orrery.api.StepRow
-import io.github.joshsymonds.orrery.api.reachableOf
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import kotlinx.coroutines.Dispatchers
@@ -81,8 +80,8 @@ class EpicOpening(val section: String)
 /**
  * The epic page's title row: back and the orrery crumb, then the epic's slug, state and blocker pills at [now] and its
  * host labelled inline, once [detail] is read. While the epic loads, [detail] is null and the slug, pills and host are
- * left out. An epic with no host of its own reads as [servingHost]. An [unreachable] host's label carries the
- * unreachable mark.
+ * left out. An epic with no host of its own reads as [servingHost]. The host's label carries the words [presence] gives at
+ * [now], an offline host's offline words and when it was last heard among them.
  */
 @Composable
 internal fun EpicTitleRow(
@@ -90,7 +89,7 @@ internal fun EpicTitleRow(
     now: Long,
     servingHost: String,
     onBack: () -> Unit,
-    unreachable: Boolean = false,
+    presence: HostPresence? = null,
 ) {
     val statePill = detail?.let { statePillOf(it, now) }
     val blockerPill = detail?.let { blockerPillOf(it, now) }
@@ -102,7 +101,8 @@ internal fun EpicTitleRow(
         blocker = blockerPill?.word.orEmpty(),
         blockerTone = blockerPill?.tone,
         host = detail?.let { it.epic.host.ifEmpty { servingHost } }.orEmpty(),
-        unreachable = unreachable,
+        presence = presence,
+        nowSeconds = now,
     )
 }
 
@@ -144,7 +144,7 @@ fun EpicScreen(
     // The serving host's name, which an epic or step with no host of its own reads as. Read whether or not the title row
     // is drawn, since the body's Now steps name it too.
     var servingHost by remember(client) { mutableStateOf("") }
-    // The hosts the status lists with their reach, so the title row marks an epic on a host that does not answer.
+    // The hosts the status lists with their reach and heard times, so the title row says an epic's host is offline or quiet.
     var hosts by remember(client) { mutableStateOf<List<HostEntry>>(emptyList()) }
     LaunchedEffect(client) {
         fetchHost(client)?.let {
@@ -254,8 +254,8 @@ fun EpicScreen(
         }
     }
     val nowAt = now()
-    // An epic on a host that does not answer draws unreachable in its title row, as the inbox draws it.
-    val unreachable = detail?.let { !reachableOf(hosts, it.epic.host.ifEmpty { servingHost }) } == true
+    // The epic's host's presence at nowAt, which its title row says: offline, quiet or live, as the inbox says it.
+    val presence = detail?.let { presenceOf(hosts, it.epic.host.ifEmpty { servingHost }, nowAt) }
     Column(modifier = modifier.fillMaxSize()) {
         if (titled) {
             EpicTitleRow(
@@ -263,7 +263,7 @@ fun EpicScreen(
                 now = nowAt,
                 servingHost = servingHost,
                 onBack = onBack,
-                unreachable = unreachable,
+                presence = presence,
             )
         }
         if (notice.isNotEmpty()) {
