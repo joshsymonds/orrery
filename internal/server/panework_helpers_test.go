@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
@@ -44,11 +46,35 @@ type paneWorkRig struct {
 	fleet  fleetv1connect.HostsClient
 	url    string
 	path   string
+	st     *store.Store
 	keeper *fleetctl.Keeper
 	agent  *node.Client
 	dials  *atomic.Int64
+	// watches counts the WatchConversation calls that the host's Panes serve, once startHostWith has run.
+	watches *watchCounter
 	// armed receives a signal each time the keeper arms a timer, which a call does only when it waits on a host.
 	armed chan struct{}
+}
+
+// watchCounter is the handler of a host's Panes, and counts the WatchConversation calls it is still serving. A call is
+// counted from the start of its handler to the handler's return, so a count of zero means the host holds no watch open.
+type watchCounter struct {
+	handler http.Handler
+	running atomic.Int64
+}
+
+// ServeHTTP serves req through the handler, and counts it while it runs when it is a WatchConversation call.
+func (c *watchCounter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if req.URL.Path == orreryv1connect.PanesWatchConversationProcedure {
+		c.running.Add(1)
+		defer c.running.Add(-1)
+	}
+	c.handler.ServeHTTP(w, req)
+}
+
+// hostWatches returns how many WatchConversation calls the host's Panes are still serving.
+func (r *paneWorkRig) hostWatches() int64 {
+	return r.watches.running.Load()
 }
 
 // newPaneWorkRig returns a paneWorkRig whose keeper never fires a timer. No host loop runs for routingHost until
@@ -87,6 +113,7 @@ func newPaneWorkRig(t *testing.T) *paneWorkRig {
 		fleet:  fleetv1connect.NewHostsClient(srv.Client(), srv.URL),
 		url:    srv.URL,
 		path:   path,
+		st:     st,
 		keeper: keeper,
 		agent:  agent,
 		dials:  dials,
@@ -99,13 +126,22 @@ func newPaneWorkRig(t *testing.T) *paneWorkRig {
 // out there, and its Result is reported back to the rig.
 func (r *paneWorkRig) startHost(t *testing.T, tmux *tmuxctl.Client) {
 	t.Helper()
-	_, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: routingHost, NewTimer: neverTimer})
+	r.startHostWith(t, tmux, neverTimer)
+}
+
+// startHostWith is startHost with the keepalive timers of the host's streams armed through newTimer.
+func (r *paneWorkRig) startHostWith(
+	t *testing.T, tmux *tmuxctl.Client, newTimer func(time.Duration) (<-chan time.Time, func() bool),
+) {
+	t.Helper()
+	_, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: routingHost, NewTimer: newTimer})
+	r.watches = &watchCounter{handler: handler}
 	cfg := fleetagent.Config{
 		Host: routingHost,
 		Fleet: fleetv1connect.NewFleetClient(
 			&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingHost}}, r.url,
 		),
-		Panes:    routingPanes{handler: handler},
+		Panes:    routingPanes{handler: r.watches},
 		Folders:  func() ([]string, []string) { return nil, nil },
 		StateDir: t.TempDir(),
 		Clock:    quietClock{},
@@ -140,6 +176,51 @@ func (r *paneWorkRig) awaitHost(t *testing.T) {
 		}
 		return true
 	})
+}
+
+// awaitTake waits until the open Take of routingHost takes the rig's calls: until a call of the host is no longer
+// refused as unavailable. Any other answer counts as taken, so the host need not hold the pane the probe names.
+func (r *paneWorkRig) awaitTake(t *testing.T) {
+	t.Helper()
+	waittest.Until(t, nil, "host "+routingHost+" takes its work", func() bool {
+		_, err := r.fleet.Call(t.Context(), connect.NewRequest(&fleetv1.HostsCallRequest{
+			Host: routingHost,
+			Work: &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: routingPane}}},
+		}))
+		return connect.CodeOf(err) != connect.CodeUnavailable
+	})
+}
+
+// openWatches returns the ids, in decimal, of the watch_conversation items of routingHost that no Result has settled
+// yet, in id order.
+func (r *paneWorkRig) openWatches(t *testing.T) []string {
+	t.Helper()
+	items, err := r.st.UnsettledWork(t.Context(), routingHost)
+	if err != nil {
+		t.Fatalf("read the unsettled work of %s: %v", routingHost, err)
+	}
+	var ids []string
+	for _, item := range items {
+		if item.Kind == "watch_conversation" {
+			ids = append(ids, strconv.FormatInt(item.ID, 10))
+		}
+	}
+	return ids
+}
+
+// pushDelta reports one delta of the watch id from routingHost, as the host's loop reports each delta it reads, and
+// returns the error the controller answers with.
+func (r *paneWorkRig) pushDelta(t *testing.T, watch string) error {
+	t.Helper()
+	host := fleetv1connect.NewFleetClient(
+		&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingHost}}, r.url,
+	)
+	_, err := host.Report(t.Context(), connect.NewRequest(&fleetv1.ReportRequest{
+		Body: &fleetv1.ReportRequest_PaneDelta{PaneDelta: &fleetv1.PaneDelta{
+			Watch: watch, Delta: &orreryv1.WatchConversationResponse{},
+		}},
+	}))
+	return err
 }
 
 // reportHeard stores a heartbeat from routingHost, which the controller hears at paneWorkHeard.

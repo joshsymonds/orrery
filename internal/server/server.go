@@ -166,8 +166,8 @@ type Config struct {
 	// HostName is the controller's orrery name. Each pane call that names it is served by this controller's own panes,
 	// and each pane it lists names it as its host. Empty takes os.Hostname.
 	HostName string
-	// Hosts holds the agent of each hosts.toml host, in file order. A pane call that names one of them is forwarded to
-	// that agent. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
+	// Hosts holds the agent of each hosts.toml host, in file order. A pane call that names one of them goes to that host
+	// through Fleet. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
 	Hosts []*node.Client
 	// Fleet is orreryd's Hosts client on sessions.sock, which remote pane calls and remote starts go through, or nil,
 	// which answers them unavailable.
