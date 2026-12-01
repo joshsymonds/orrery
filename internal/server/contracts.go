@@ -218,7 +218,7 @@ func contractRowWriteMessage(write store.ContractRowWrite) *orreryv1.ContractRow
 			Kind: write.Maker, Quote: write.Quote, Reason: write.MakerReason, Delegation: write.Delegation,
 			Session: write.Session,
 		},
-		Time: write.At,
+		Time: write.At, Step: write.Step,
 	}
 }
 
