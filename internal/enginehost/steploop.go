@@ -1126,7 +1126,7 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 // its Started stores that grant, holder and the gate stage before the gate launches.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
 	run := gateRun{
-		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Host: r.host,
+		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
 		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope,
 		Tail: stepGateLogTail, Ledger: gateLedger{ledger: r.store, logger: r.logger},
 	}
