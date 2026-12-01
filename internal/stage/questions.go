@@ -126,7 +126,7 @@ func (s *Service) checkFinding(ctx context.Context, design, finding string) erro
 	if finding == "" {
 		return nil
 	}
-	ledger, _, err := s.ledgerOf(ctx, design)
+	ledger, err := s.ledgerOf(ctx, design)
 	if err != nil {
 		return internalError(err)
 	}

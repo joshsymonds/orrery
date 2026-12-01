@@ -64,7 +64,7 @@ func (s *Service) checkAccept(ctx context.Context, contract string) (string, err
 			design,
 		))
 	}
-	ledger, _, err := s.ledgerOf(ctx, design)
+	ledger, err := s.ledgerOf(ctx, design)
 	if err != nil {
 		return "", internalError(err)
 	}

@@ -403,8 +403,8 @@ func TestStageSteelmanSkipClosureRecordsSkipAfterCountedDiscovery(t *testing.T) 
 	if reply.GetStep() != nil || len(fx.starter.starts) != 0 {
 		t.Fatalf("skip reply = %v with %d starts, want no step and no start", reply, len(fx.starter.starts))
 	}
-	if stage := ledgerStage(t, fx); !stage.GetClosureSkipped() || !stage.GetFrozen() {
-		t.Fatalf("stage = %v, want the closure recorded skipped and the ledger frozen", stage)
+	if stage := ledgerStage(t, fx); !stage.GetClosureSkipped() || stage.GetFrozen() {
+		t.Fatalf("stage = %v, want the closure recorded skipped and the ledger not frozen", stage)
 	}
 	_, err = steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "a delta"})
 	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "steelman: budget spent")
