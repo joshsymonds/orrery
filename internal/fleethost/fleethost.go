@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"time"
@@ -25,10 +24,13 @@ import (
 // Result, it takes the connection a host dials for a Work, and it reports each host's reachability and heartbeat. The
 // fleetctl Keeper is one.
 type Keeper interface {
-	// CallHost queues work in host's inbox, waits for the host to answer it, and returns the Result the host gives it.
+	// CallHost queues work in host's inbox, waits for the host to answer it, and returns the Result the host gives it. A host
+	// it cannot reach, or that does not answer in time, is an error that matches holderhost.ErrUnreachable and names host.
 	CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
 	// Link queues work in host's inbox for a host-work kind that needs a connection, and returns the connection the host
-	// dialed for it, and the Result the host gives the Work.
+	// dialed for it, and the Result the host gives the Work. The connection is nil unless the Result is ok, and it stays open
+	// after ctx ends. A host it cannot reach, or that does not answer in time, is an error that matches
+	// holderhost.ErrUnreachable and names host.
 	Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error)
 	// Reach reports whether host is reachable now, and returns a channel that closes at the next change in that.
 	Reach(host string) (bool, <-chan struct{})
@@ -55,8 +57,15 @@ type Host struct {
 	cfg Config
 }
 
-// New returns the Host that cfg describes.
+// New returns the Host that cfg describes. A nil cfg.Clock is holder.SystemClock{}, and a nil cfg.Logger discards what the
+// Host logs.
 func New(cfg Config) *Host {
+	if cfg.Clock == nil {
+		cfg.Clock = holder.SystemClock{}
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
 	return &Host{cfg: cfg}
 }
 
@@ -135,19 +144,62 @@ func (h *Host) Reach() (bool, <-chan struct{}) {
 	return false, nil
 }
 
-// ProcessAlive reports whether the process with pid lives on the host under the start time start. It is a stub.
-func (h *Host) ProcessAlive(_ context.Context, _ int, _ int64) (bool, error) {
-	return false, unsupported("Host.ProcessAlive")
+// ProcessAlive reports whether the process with pid lives on the host under the start time start, as the host answers it.
+func (h *Host) ProcessAlive(ctx context.Context, pid int, start int64) (bool, error) {
+	work := &fleetv1.Work{
+		Kind: &fleetv1.Work_ProcessAlive{ProcessAlive: &fleetv1.ProcessAlive{Pid: int64(pid), Start: start}},
+	}
+	res, err := h.call(ctx, "process alive", work)
+	if err != nil {
+		return false, err
+	}
+	return h.aliveOf("process alive", res.GetProcessAlive())
 }
 
-// HolderAlive reports whether the holder directory dir lives on the host. It is a stub.
-func (h *Host) HolderAlive(_ context.Context, _ string) (bool, error) {
-	return false, unsupported("Host.HolderAlive")
+// HolderAlive reports whether the holder directory dir lives on the host, as the host answers it.
+func (h *Host) HolderAlive(ctx context.Context, dir string) (bool, error) {
+	work := &fleetv1.Work{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{HolderDir: dir}}}
+	res, err := h.call(ctx, "holder alive", work)
+	if err != nil {
+		return false, err
+	}
+	return h.aliveOf("holder alive", res.GetHolderAlive())
 }
 
-// HostState returns the host's state, as its agent samples it. It is a stub.
-func (h *Host) HostState(_ context.Context) (grants.HostState, error) {
-	return grants.HostState{}, unsupported("Host.HostState")
+// aliveOf returns whether the answer of op says a process or holder lives, or the error of an answer that carries none.
+func (h *Host) aliveOf(op string, answer *fleetv1.AliveAnswer) (bool, error) {
+	if answer == nil {
+		return false, h.missing(op)
+	}
+	return answer.GetAlive(), nil
+}
+
+// HostState returns the host's state, as its agent samples it. It is asked once, without a retry, as node.Client asks it.
+func (h *Host) HostState(ctx context.Context) (grants.HostState, error) {
+	work := &fleetv1.Work{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
+	res, err := h.send(ctx, "host state", work)
+	if err != nil {
+		return grants.HostState{}, err
+	}
+	answer := res.GetHostState()
+	if answer == nil {
+		return grants.HostState{}, h.missing("host state")
+	}
+	return hostStateOf(answer), nil
+}
+
+// hostStateOf returns the grants.HostState that answer describes.
+func hostStateOf(answer *fleetv1.HostStateAnswer) grants.HostState {
+	return grants.HostState{
+		PressureSomeAvg10: answer.GetPressureSomeAvg10(),
+		PressureRead:      answer.GetPressureRead(),
+		MemTotal:          answer.GetMemTotal(),
+		MemAvailable:      answer.GetMemAvailable(),
+		CPUs:              int(answer.GetCpus()),
+		GateSliceCPUUsec:  answer.GetGateSliceCpuUsec(),
+		GateSliceMemory:   answer.GetGateSliceMemory(),
+		Scopes:            answer.GetScopes(),
+	}
 }
 
 // WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did. It is
@@ -190,116 +242,4 @@ func (h *Host) Name() string {
 // Exec returns the git, file-system and process operations of the host.
 func (h *Host) Exec() *Exec {
 	return &Exec{host: h}
-}
-
-// Exec is the git, file-system and process operations of one remote host. It has the methods of hostexec.Host, which
-// it runs through the host's inbox.
-type Exec struct {
-	host *Host
-}
-
-// Git runs one git run on the host, as hostexec.Host.Git does. It is a stub.
-func (e *Exec) Git(_ context.Context, _ hostexec.GitCall) ([]byte, error) {
-	return nil, unsupported("Exec.Git")
-}
-
-// Command runs one program on the host, as hostexec.Host.Command does. It is a stub.
-func (e *Exec) Command(_ context.Context, _ hostexec.CommandCall) ([]byte, error) {
-	return nil, unsupported("Exec.Command")
-}
-
-// ReadFile reads the file at path on the host. It is a stub.
-func (e *Exec) ReadFile(_ context.Context, _ string) ([]byte, error) {
-	return nil, unsupported("Exec.ReadFile")
-}
-
-// ReadRooted reads the regular file name inside root on the host. It is a stub.
-func (e *Exec) ReadRooted(_ context.Context, _, _ string) ([]byte, error) {
-	return nil, unsupported("Exec.ReadRooted")
-}
-
-// Stat describes the file at path on the host, following symlinks. It is a stub.
-func (e *Exec) Stat(_ context.Context, _ string) (fs.FileInfo, error) {
-	return nil, unsupported("Exec.Stat")
-}
-
-// Lstat describes the file at path on the host without following a final symlink. It is a stub.
-func (e *Exec) Lstat(_ context.Context, _ string) (fs.FileInfo, error) {
-	return nil, unsupported("Exec.Lstat")
-}
-
-// ReadDir lists the directory at path on the host. It is a stub.
-func (e *Exec) ReadDir(_ context.Context, _ string) ([]fs.DirEntry, error) {
-	return nil, unsupported("Exec.ReadDir")
-}
-
-// WriteFile writes data to the file at path on the host. It is a stub.
-func (e *Exec) WriteFile(_ context.Context, _ string, _ []byte, _ fs.FileMode) error {
-	return unsupported("Exec.WriteFile")
-}
-
-// Symlink makes link a symbolic link to target on the host. It is a stub.
-func (e *Exec) Symlink(_ context.Context, _, _ string) error {
-	return unsupported("Exec.Symlink")
-}
-
-// MkdirTemp makes a new directory in dir on the host. It is a stub.
-func (e *Exec) MkdirTemp(_ context.Context, _, _ string) (string, error) {
-	return "", unsupported("Exec.MkdirTemp")
-}
-
-// MkdirAll makes path and any missing parents of it on the host. It is a stub.
-func (e *Exec) MkdirAll(_ context.Context, _ string, _ fs.FileMode) error {
-	return unsupported("Exec.MkdirAll")
-}
-
-// Remove removes the file or empty directory at path on the host. It is a stub.
-func (e *Exec) Remove(_ context.Context, _ string) error {
-	return unsupported("Exec.Remove")
-}
-
-// RemoveAll removes path and everything under it on the host. It is a stub.
-func (e *Exec) RemoveAll(_ context.Context, _ string) error {
-	return unsupported("Exec.RemoveAll")
-}
-
-// EvalSymlinks returns path with every symlink in it resolved, on the host. It is a stub.
-func (e *Exec) EvalSymlinks(_ context.Context, _ string) (string, error) {
-	return "", unsupported("Exec.EvalSymlinks")
-}
-
-// SessionDir returns the directory of a session's holder files under holders on the host. It is a stub.
-func (e *Exec) SessionDir(_, _ string) (string, error) {
-	return "", unsupported("Exec.SessionDir")
-}
-
-// Launch starts the child cfg describes under a holder on the host. It is a stub.
-func (e *Exec) Launch(_ context.Context, _ hostexec.Launch) (hostexec.Held, error) {
-	return nil, unsupported("Exec.Launch")
-}
-
-// Reattach takes over the gate holder that serves dir on the host. It is a stub.
-func (e *Exec) Reattach(_ context.Context, _, _ string) (hostexec.Held, error) {
-	return nil, unsupported("Exec.Reattach")
-}
-
-// Stop ends the holder that serves dir on the host and leaves dir in place. It is a stub.
-func (e *Exec) Stop(_ context.Context, _ string) error {
-	return unsupported("Exec.Stop")
-}
-
-// Clear stops the holder that serves dir on the host and removes dir. It is a stub.
-func (e *Exec) Clear(_ context.Context, _ string) error {
-	return unsupported("Exec.Clear")
-}
-
-// ExitRecord returns the exit record that the holder of dir left on the host, and false when it left none. It is a stub
-// that reports none.
-func (e *Exec) ExitRecord(_ string) (hostexec.Exit, bool) {
-	return hostexec.Exit{}, false
-}
-
-// KillLeftovers kills the processes that a session's child left running on the host. It is a stub.
-func (e *Exec) KillLeftovers(_ string) error {
-	return unsupported("Exec.KillLeftovers")
 }
