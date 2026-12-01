@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083, 00085, 00157, 00161 and 00165 add to epic tables.
+// 00083, 00085, 00157, 00161, 00165 and 00175 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -116,7 +116,10 @@ func epicTableColumns() map[string][]string {
 		"epic_task_rungs": {
 			"epic", "task", "generation", "rung", "kind", "moved_by", "cause", "gate", "assertion", "step", "created",
 		},
-		"epic_task_rung_outcomes": {"epic", "task", "generation", "rung", "outcome", "reason", "ended"},
+		// The tree and signature a failed try's outcome records, from 00175_task_tries.sql.
+		"epic_task_rung_outcomes": {
+			"epic", "task", "generation", "rung", "outcome", "reason", "ended", "tree", "signature",
+		},
 		// The files orchestrator decisions refused per task, from 00074_task_repairs.sql.
 		"epic_task_refused": {"epic", "task", "path", "decision", "created"},
 		"epic_reviewers": {

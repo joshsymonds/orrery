@@ -247,6 +247,14 @@ type Store interface {
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
 		version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
 	) error
+	EndTry(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
+		at time.Time,
+	) error
+	StartTry(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, kind string,
+		version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
+	) error
 	GrantTaskFiles(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, grant store.TaskVersionInput,
 		at time.Time,

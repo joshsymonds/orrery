@@ -5410,22 +5410,24 @@ func (q *Queries) InsertEpicTaskRung(ctx context.Context, arg InsertEpicTaskRung
 }
 
 const insertEpicTaskRungOutcome = `-- name: InsertEpicTaskRungOutcome :execrows
-INSERT INTO epic_task_rung_outcomes (epic, task, generation, rung, outcome, reason, ended)
+INSERT INTO epic_task_rung_outcomes (epic, task, generation, rung, outcome, reason, ended, tree, signature)
 VALUES (
     ?1, ?2,
     (SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = ?1 AND tasks.seq = ?2),
-    ?3, ?4, ?5, ?6
+    ?3, ?4, ?5, ?6, ?7, ?8
 )
 ON CONFLICT (epic, task, generation, rung) DO NOTHING
 `
 
 type InsertEpicTaskRungOutcomeParams struct {
-	Epic    string
-	Task    int64
-	Rung    int64
-	Outcome string
-	Reason  string
-	Ended   int64
+	Epic      string
+	Task      int64
+	Rung      int64
+	Outcome   string
+	Reason    string
+	Ended     int64
+	Tree      string
+	Signature string
 }
 
 func (q *Queries) InsertEpicTaskRungOutcome(ctx context.Context, arg InsertEpicTaskRungOutcomeParams) (int64, error) {
@@ -5436,6 +5438,8 @@ func (q *Queries) InsertEpicTaskRungOutcome(ctx context.Context, arg InsertEpicT
 		arg.Outcome,
 		arg.Reason,
 		arg.Ended,
+		arg.Tree,
+		arg.Signature,
 	)
 	if err != nil {
 		return 0, err
@@ -10560,7 +10564,7 @@ func (q *Queries) ListEpicTaskReviews(ctx context.Context, epic string) ([]EpicT
 
 const listEpicTaskRungs = `-- name: ListEpicTaskRungs :many
 SELECT rungs.epic, rungs.task, rungs.rung, rungs.kind, rungs.moved_by, rungs.cause, rungs.gate, rungs.assertion,
-       rungs.step, rungs.created, outcomes.outcome, outcomes.reason, outcomes.ended
+       rungs.step, rungs.created, outcomes.outcome, outcomes.reason, outcomes.ended, outcomes.tree, outcomes.signature
 FROM epic_task_rungs AS rungs
 LEFT JOIN epic_task_rung_outcomes AS outcomes
     ON outcomes.epic = rungs.epic AND outcomes.task = rungs.task AND outcomes.generation = rungs.generation
@@ -10585,6 +10589,8 @@ type ListEpicTaskRungsRow struct {
 	Outcome   sql.NullString
 	Reason    sql.NullString
 	Ended     sql.NullInt64
+	Tree      sql.NullString
+	Signature sql.NullString
 }
 
 func (q *Queries) ListEpicTaskRungs(ctx context.Context, epic string) ([]ListEpicTaskRungsRow, error) {
@@ -10610,6 +10616,8 @@ func (q *Queries) ListEpicTaskRungs(ctx context.Context, epic string) ([]ListEpi
 			&i.Outcome,
 			&i.Reason,
 			&i.Ended,
+			&i.Tree,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
