@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,7 +119,7 @@ type world struct {
 // identity, which a pin's commit in its temporary worktree takes from the repository's configuration.
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, origin: t.TempDir(), repo: t.TempDir(), machine: &fakeMachine{}}
+	w := &world{t: t, origin: t.TempDir(), repo: t.TempDir(), machine: newFakeMachine()}
 	gitIn(t, w.origin, "init", "-q", "--bare", "-b", "main")
 	gitIn(t, w.repo, "init", "-q", "-b", "main")
 	gitIn(t, w.repo, "remote", "add", remote, w.origin)
@@ -330,22 +331,74 @@ type call struct {
 	argv []string
 }
 
-// fakeMachine is the machine a deploy runs commands on in a test. Every command it is asked to run is recorded, and
-// nix runs the handler a test sets.
-type fakeMachine struct {
-	calls []call
-	// nix runs `nix ...` in dir under the deploy's context, when a test sets it. A command with no handler fails.
-	nix func(ctx context.Context, dir string, argv []string) error
+// fakeUnit is a systemd user unit as the fake machine shows it: its active state and its main process.
+type fakeUnit struct {
+	state string
+	pid   int
 }
 
-// Run records the command and runs it through the handler of its program: nix runs the nix handler, and anything else
-// fails.
-func (m *fakeMachine) Run(ctx context.Context, dir string, argv []string, _, _ io.Writer) error {
+// fakeMachine is the machine a deploy runs commands on in a test. Every command it is asked to run is recorded.
+// systemctl shows the units it holds, the files and links it holds stand in for /proc and the store, and nix and any
+// other command run the handlers a test sets. A command with no handler fails.
+type fakeMachine struct {
+	calls []call
+	// units are the systemd user units systemctl shows, by name. A unit it does not hold is inactive.
+	units map[string]fakeUnit
+	// files are the files ReadFile reads, and links the links Readlink reads, by path.
+	files map[string]string
+	links map[string]string
+	// nix runs `nix ...` in dir under the deploy's context, when a test sets it.
+	nix func(ctx context.Context, dir string, argv []string) error
+	// update runs a command other than nix and systemctl in dir, such as an update's run argv, when a test sets it.
+	update func(dir string, argv []string) error
+}
+
+// newFakeMachine returns a machine with no unit, file, link or handler.
+func newFakeMachine() *fakeMachine {
+	return &fakeMachine{units: map[string]fakeUnit{}, files: map[string]string{}, links: map[string]string{}}
+}
+
+// Run records the command and runs it: systemctl show prints a unit's properties, nix runs the nix handler, and any
+// other command runs the update handler. A command with no handler fails.
+func (m *fakeMachine) Run(ctx context.Context, dir string, argv []string, stdout, _ io.Writer) error {
 	m.calls = append(m.calls, call{dir: dir, argv: slices.Clone(argv)})
-	if m.nix == nil || argv[0] != "nix" {
-		return fmt.Errorf("the fake machine runs no %q", strings.Join(argv, " "))
+	switch {
+	case argv[0] == "systemctl" && len(argv) > 2 && argv[2] == "show":
+		return m.show(argv[len(argv)-1], stdout)
+	case argv[0] == "nix" && m.nix != nil:
+		return m.nix(ctx, dir, argv)
+	case argv[0] != "nix" && argv[0] != "systemctl" && m.update != nil:
+		return m.update(dir, argv)
 	}
-	return m.nix(ctx, dir, argv)
+	return fmt.Errorf("the fake machine runs no %q", strings.Join(argv, " "))
+}
+
+// show prints the properties of the unit named name, as systemctl show does.
+func (m *fakeMachine) show(name string, stdout io.Writer) error {
+	u, found := m.units[name]
+	if !found {
+		u = fakeUnit{state: "inactive"}
+	}
+	fmt.Fprintf(stdout, "MainPID=%d\nActiveState=%s\n", u.pid, u.state)
+	return nil
+}
+
+// ReadFile returns the file the machine holds at path.
+func (m *fakeMachine) ReadFile(path string) ([]byte, error) {
+	text, found := m.files[path]
+	if !found {
+		return nil, fmt.Errorf("read %s: %w", path, fs.ErrNotExist)
+	}
+	return []byte(text), nil
+}
+
+// Readlink returns the target of the link the machine holds at path.
+func (m *fakeMachine) Readlink(path string) (string, error) {
+	target, found := m.links[path]
+	if !found {
+		return "", fmt.Errorf("readlink %s: %w", path, fs.ErrNotExist)
+	}
+	return target, nil
 }
 
 // errFake is the failure a fake handler returns.
