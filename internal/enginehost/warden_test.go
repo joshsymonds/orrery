@@ -1,0 +1,655 @@
+package enginehost
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// wardenTestTime is the time the warden tests read the board at and the wakes are stamped at.
+func wardenTestTime() time.Time {
+	return time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+}
+
+// wardenTestQueue returns the queue of the warden tests' host in order: the waiting request ids, as newWardenTest
+// queues them.
+func wardenTestQueue() []string {
+	return []string{"req-1", "req-2", "req-3"}
+}
+
+// wardenFakeBroker is the broker of the warden tests: a host's running and waiting requests, the queue in order, and
+// the checks the warden asks for. Reorder moves the waiting requests as the broker does.
+type wardenFakeBroker struct {
+	mu      sync.Mutex
+	running []grants.BoardRun
+	waiting []grants.BoardWait
+	checks  []time.Duration
+}
+
+// Board returns the board of host as the fake holds it.
+func (b *wardenFakeBroker) Board(host string) grants.Board {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return grants.Board{
+		Host: host, At: wardenTestTime(), Running: slices.Clone(b.running), Waiting: slices.Clone(b.waiting),
+	}
+}
+
+// Reorder moves the requests named to the front of the queue, in the order given, as the broker does, and fails for a
+// request that is not waiting.
+func (b *wardenFakeBroker) Reorder(_ string, requests []string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var front []grants.BoardWait
+	for _, id := range requests {
+		i := slices.IndexFunc(b.waiting, func(wait grants.BoardWait) bool { return wait.Request == id })
+		if i < 0 {
+			return fmt.Errorf("request %s is not waiting", id)
+		}
+		front = append(front, b.waiting[i])
+	}
+	rest := slices.DeleteFunc(slices.Clone(b.waiting), func(wait grants.BoardWait) bool {
+		return slices.ContainsFunc(front, func(moved grants.BoardWait) bool { return moved.Request == wait.Request })
+	})
+	b.waiting = slices.Concat(front, rest)
+	return nil
+}
+
+// WardenCheck records the check the warden asked for.
+func (b *wardenFakeBroker) WardenCheck(_ string, after time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.checks = append(b.checks, after)
+}
+
+// queue returns the ids of the waiting requests, in queue order.
+func (b *wardenFakeBroker) queue() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ids := make([]string, 0, len(b.waiting))
+	for _, wait := range b.waiting {
+		ids = append(ids, wait.Request)
+	}
+	return ids
+}
+
+// checked returns the checks the warden asked for, in order.
+func (b *wardenFakeBroker) checked() []time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.checks)
+}
+
+// wardenCancel is one capture the warden cancelled, with its reason.
+type wardenCancel struct {
+	capture string
+	reason  string
+}
+
+// wardenFakeCaptures records the captures the warden cancels.
+type wardenFakeCaptures struct {
+	mu      sync.Mutex
+	cancels []wardenCancel
+}
+
+// Cancel records the capture cancelled and its reason.
+func (c *wardenFakeCaptures) Cancel(_ context.Context, capture, reason string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cancels = append(c.cancels, wardenCancel{capture: capture, reason: reason})
+	return nil
+}
+
+// cancelled returns the captures cancelled, in order.
+func (c *wardenFakeCaptures) cancelled() []wardenCancel {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.cancels)
+}
+
+// wardenAsk is one question the warden sent to an epic's gatherer.
+type wardenAsk struct {
+	epic   string
+	briefs []string
+	text   string
+}
+
+// wardenFakeGatherers records the questions the warden asks.
+type wardenFakeGatherers struct {
+	mu   sync.Mutex
+	asks []wardenAsk
+}
+
+// Ask records the question asked of epic.
+func (g *wardenFakeGatherers) Ask(_ context.Context, epic string, briefs []string, text string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asks = append(g.asks, wardenAsk{epic: epic, briefs: briefs, text: text})
+	return nil
+}
+
+// asked returns the questions asked, in order.
+func (g *wardenFakeGatherers) asked() []wardenAsk {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.asks)
+}
+
+// wardenTell is one notice the owner was given: the host, the warden's words and the board.
+type wardenTell struct {
+	host  string
+	words string
+	board string
+}
+
+// wardenFakeOwner records the notices the owner is given.
+type wardenFakeOwner struct {
+	mu    sync.Mutex
+	tells []wardenTell
+}
+
+// Tell records the notice for host.
+func (o *wardenFakeOwner) Tell(_ context.Context, host, words, board string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.tells = append(o.tells, wardenTell{host: host, words: words, board: board})
+}
+
+// told returns the notices the owner was given, in order.
+func (o *wardenFakeOwner) told() []wardenTell {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.tells)
+}
+
+// wardenFakeStore is the store of the warden tests: each epic is in a repository at a stored base, on the host
+// epic-box, and holds no open step.
+type wardenFakeStore struct{}
+
+// Epic returns the row of epic id.
+func (wardenFakeStore) Epic(_ context.Context, id string) (store.EpicRow, error) {
+	return store.EpicRow{ID: id, Repository: "/repos/" + id, Base: "base-1", StoredBase: "stored-1"}, nil
+}
+
+// EpicHost returns the host every test epic is stored on.
+func (wardenFakeStore) EpicHost(context.Context, string) (string, error) {
+	return "epic-box", nil
+}
+
+// OpenSteps returns no open step.
+func (wardenFakeStore) OpenSteps(context.Context) ([]store.StepRow, error) {
+	return nil, nil
+}
+
+// wardenFakeSteps is the steps of the warden tests. A started step ends with the row queued for it, or with the row the
+// test ends it with, and a subscription is offered its row whenever the step ends.
+type wardenFakeSteps struct {
+	mu      sync.Mutex
+	started []StepStart
+	queued  []store.StepRow
+	ends    map[string]store.StepRow
+	subs    map[string]*StepSubscription
+	starts  chan string
+}
+
+// newWardenFakeSteps returns steps with none started.
+func newWardenFakeSteps() *wardenFakeSteps {
+	return &wardenFakeSteps{
+		ends: map[string]store.StepRow{}, subs: map[string]*StepSubscription{}, starts: make(chan string, 16),
+	}
+}
+
+// Start records the step started and gives it the next id. The next row queued ends it, if one is queued. Its id is
+// sent on starts.
+func (s *wardenFakeSteps) Start(_ context.Context, start StepStart) (string, error) {
+	s.mu.Lock()
+	s.started = append(s.started, start)
+	id := fmt.Sprintf("step-%d", len(s.started))
+	if len(s.queued) > 0 {
+		row := s.queued[0]
+		s.queued = s.queued[1:]
+		row.ID = id
+		s.ends[id] = row
+	}
+	s.mu.Unlock()
+	s.starts <- id
+	return id, nil
+}
+
+// Subscribe returns a subscription to the step, offered its row when the step has ended.
+func (s *wardenFakeSteps) Subscribe(_ context.Context, ids []string) (*StepSubscription, error) {
+	sub := NewStepSubscription(ids)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.subs[ids[0]] = sub
+	if row, ok := s.ends[ids[0]]; ok {
+		sub.Offer(row)
+	}
+	return sub, nil
+}
+
+// queue queues the row the next started step ends with.
+func (s *wardenFakeSteps) queue(row store.StepRow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queued = append(s.queued, row)
+}
+
+// end ends the step id with row, offering it to the subscription the step holds.
+func (s *wardenFakeSteps) end(id string, row store.StepRow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row.ID = id
+	s.ends[id] = row
+	if sub, ok := s.subs[id]; ok {
+		sub.Offer(row)
+	}
+}
+
+// stepStarts returns the steps started, in order.
+func (s *wardenFakeSteps) stepStarts() []StepStart {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.started)
+}
+
+// wardenDoneRow returns the row of a step that ended done with result as its return.
+func wardenDoneRow(result string) store.StepRow {
+	return store.StepRow{End: stepLoopEndDone, Result: result}
+}
+
+// wardenTestFakes are the fakes a warden under test acts on and reads from.
+type wardenTestFakes struct {
+	broker    *wardenFakeBroker
+	captures  *wardenFakeCaptures
+	gatherers *wardenFakeGatherers
+	owner     *wardenFakeOwner
+	steps     *wardenFakeSteps
+}
+
+// newWardenTest returns a warden over fakes whose host box has a capture running for epic-a, and requests req-1
+// (epic-a), req-2 and req-3 (epic-b) waiting in that order. Its agent is read from a role file of the test, its load is
+// fixed, and it reads no wall clock and waits on no timer.
+func newWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
+	t.Helper()
+	at := wardenTestTime()
+	f := &wardenTestFakes{
+		broker: &wardenFakeBroker{
+			running: []grants.BoardRun{{
+				Grant: "g1", Epic: "epic-a", Ref: "cap-1", Project: "/repos/epic-a", Kind: grants.KindCapture,
+				Command: []string{"gradle", "test"}, Since: at.Add(-150 * time.Second),
+			}},
+			waiting: []grants.BoardWait{
+				{
+					Request: "req-1", Epic: "epic-a", Ref: "cap-2", Project: "/repos/epic-a", Kind: grants.KindCapture,
+					Command: []string{"sleep", "9"}, Since: at.Add(-120 * time.Second), Reason: grants.WaitMemory,
+				},
+				{
+					Request: "req-2", Epic: "epic-b", Ref: "cap-3", Project: "/repos/epic-b", Kind: grants.KindCapture,
+					Command: []string{"sleep", "9"}, Since: at.Add(-90 * time.Second), Reason: grants.WaitMemory,
+				},
+				{
+					Request: "req-3", Epic: "epic-b", Ref: "cap-4", Project: "/repos/epic-b", Kind: grants.KindCapture,
+					Command: []string{"sleep", "9"}, Since: at.Add(-60 * time.Second), Reason: grants.WaitMemory,
+				},
+			},
+		},
+		captures:  &wardenFakeCaptures{},
+		gatherers: &wardenFakeGatherers{},
+		owner:     &wardenFakeOwner{},
+		steps:     newWardenFakeSteps(),
+	}
+	w := NewWarden(WardenConfig{
+		Broker:    f.broker,
+		Captures:  f.captures,
+		Gatherers: f.gatherers,
+		Owner:     f.owner,
+		Steps:     f.steps,
+		Store:     wardenFakeStore{},
+		HostLoad: func(context.Context, string) (node.Load, error) {
+			return node.Load{LoadPercent: 150, MemoryPercent: 50}, nil
+		},
+		Getenv: wardenTestGetenv(t),
+		Now:    wardenTestTime,
+		After:  func(time.Duration) <-chan time.Time { return make(chan time.Time) },
+	})
+	return w, f
+}
+
+// wardenTestGetenv writes a role file that names the warden's agent, in a fresh XDG_CONFIG_HOME, and returns the getenv
+// that names it.
+func wardenTestGetenv(t *testing.T) func(string) string {
+	t.Helper()
+	home := t.TempDir()
+	stepGateWriteFile(t, filepath.Join(home, "orrery", "roles.toml"), "warden = \"warden-agent\"\n")
+	return func(key string) string {
+		if key == "XDG_CONFIG_HOME" {
+			return home
+		}
+		return ""
+	}
+}
+
+// wardenTestWake returns a wake of host box for why, stamped at the test time.
+func wardenTestWake(reason grants.WakeReason, why string) grants.WardenWake {
+	return grants.WardenWake{
+		Host: "box", At: wardenTestTime(), Reasons: []grants.WakeReason{reason}, Why: []string{why},
+	}
+}
+
+// wardenEffects is what a warden's choices did to its fakes: the queue of the host in order, the captures cancelled,
+// the questions asked, the words the owner was told, and the checks the warden asked for.
+type wardenEffects struct {
+	queue   []string
+	cancels []wardenCancel
+	asks    []wardenAsk
+	tells   []string
+	checks  []time.Duration
+}
+
+// effects returns what the fakes hold.
+func (f *wardenTestFakes) effects() wardenEffects {
+	return wardenEffects{
+		queue:   f.broker.queue(),
+		cancels: f.captures.cancelled(),
+		asks:    f.gatherers.asked(),
+		tells:   wordsOf(f.owner.told()),
+		checks:  f.broker.checked(),
+	}
+}
+
+// wordsOf returns the words of the notices told, in order, and nil when there are none.
+func wordsOf(told []wardenTell) []string {
+	if len(told) == 0 {
+		return nil
+	}
+	words := make([]string, len(told))
+	for i, tell := range told {
+		words[i] = tell.words
+	}
+	return words
+}
+
+// expectWardenStart receives the id of the next step started, and fails the test when it is not want.
+func expectWardenStart(t *testing.T, steps *wardenFakeSteps, want string) {
+	t.Helper()
+	if got := <-steps.starts; got != want {
+		t.Fatalf("step started %s, want %s", got, want)
+	}
+}
+
+// checkWardenStart checks the step a wake starts: it is a read-only step on the epic's host, in the epic's repository
+// at its stored base, labeled with the host and with no epic, and it is judged by its return check and its schema
+// alone. Its prompt holds the board and the wake, and its return check accepts result.
+func checkWardenStart(t *testing.T, start StepStart, result string) {
+	t.Helper()
+	if !start.ReadOnly || start.Task != "warden:box" || start.Epic != "" || start.Host != "epic-box" {
+		t.Errorf("step runs as read-only %v, task %q, epic %q, host %q; want read-only, warden:box, no epic, epic-box",
+			start.ReadOnly, start.Task, start.Epic, start.Host)
+	}
+	if start.Workspace != "/repos/epic-a" || start.Revision != "stored-1" || start.Agent != "warden-agent" {
+		t.Errorf("step runs in %q at %q as agent %q; want /repos/epic-a at stored-1 as warden-agent",
+			start.Workspace, start.Revision, start.Agent)
+	}
+	if !start.Unjudged || start.ReturnCheck == nil {
+		t.Fatalf("step unjudged %v, return check set %v; want unjudged with a return check",
+			start.Unjudged, start.ReturnCheck != nil)
+	}
+	if failures := start.ReturnCheck(json.RawMessage(result)); len(failures) != 0 {
+		t.Errorf("return check refuses %s: %v", result, failures)
+	}
+	if err := validateReturn(start.Schema, json.RawMessage(result)); err != nil {
+		t.Errorf("schema refuses %s: %v", result, err)
+	}
+	if !strings.Contains(start.Prompt, "Board of host box, read at 2026-11-30T12:00:00Z.") {
+		t.Errorf("prompt lacks the board of host box:\n%s", start.Prompt)
+	}
+}
+
+// TestWardenChoiceCarriedOut has the warden return each choice, one per row, and checks its effect on the fakes.
+// Reorder moves the named waiting requests to the front in the order given. Cancel ends a queued capture as cancelled
+// by the warden with its reason; the broker's cancel, which gives its briefs back to waiting and wakes its epic's
+// gatherer, is checked by TestWardenChoiceCarriedOutCancelCapture. Ask sends the named epic's gatherer the briefs and
+// the question. Wait keeps the queue, and a choice may name the warden's next check. Tell gives the owner one notice
+// with the warden's words and the board. Each row also checks that its step is started as a read-only step on the
+// epic's host, and that its return passes the step's check and schema.
+func TestWardenChoiceCarriedOut(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		result string
+		want   wardenEffects
+	}{
+		{
+			name: "reorder",
+			result: `{"status":"done","choice":"reorder","requests":["req-3","req-1"],` +
+				`"reason":"epic-b's second capture can run first"}`,
+			want: wardenEffects{queue: []string{"req-3", "req-1", "req-2"}},
+		},
+		{
+			name: "cancel",
+			result: `{"status":"done","choice":"cancel","capture":"cap-3",` +
+				`"reason":"its gate waits behind a stalled run"}`,
+			want: wardenEffects{
+				queue:   wardenTestQueue(),
+				cancels: []wardenCancel{{capture: "cap-3", reason: "its gate waits behind a stalled run"}},
+			},
+		},
+		{
+			name: "ask",
+			result: `{"status":"done","choice":"ask","epic":"epic-b","briefs":["run-2","run-3"],` +
+				`"ask":"narrow these two briefs to the gate that failed","reason":"both wait on one gate"}`,
+			want: wardenEffects{
+				queue: wardenTestQueue(),
+				asks: []wardenAsk{{
+					epic:   "epic-b",
+					briefs: []string{"run-2", "run-3"},
+					text:   "narrow these two briefs to the gate that failed",
+				}},
+			},
+		},
+		{
+			name:   "wait",
+			result: `{"status":"done","choice":"wait","reason":"memory is settling","nextCheckSeconds":60}`,
+			want:   wardenEffects{queue: wardenTestQueue(), checks: []time.Duration{60 * time.Second}},
+		},
+		{
+			name: "tell",
+			result: `{"status":"done","choice":"tell","words":"cap-1 has run past its forecast; stopping it is the ` +
+				`owner's call","reason":"no choice of the engine's fixes it"}`,
+			want: wardenEffects{queue: wardenTestQueue(), tells: []string{
+				"cap-1 has run past its forecast; stopping it is the owner's call",
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w, f := newWardenTest(t)
+			f.steps.queue(wardenDoneRow(tt.result))
+			w.Wake(t.Context(), wardenTestWake(grants.WakeNothingRuns, "nothing runs on box: request req-1 waits"))
+			w.drives.Wait()
+			started := f.steps.stepStarts()
+			if len(started) != 1 {
+				t.Fatalf("%d steps started, want 1", len(started))
+			}
+			checkWardenStart(t, started[0], tt.result)
+			if got := f.effects(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("effects = %+v, want %+v", got, tt.want)
+			}
+			for _, tell := range f.owner.told() {
+				if !strings.Contains(tell.board, "Board of host box") {
+					t.Errorf("owner's notice holds no board of host box:\n%s", tell.board)
+				}
+			}
+		})
+	}
+}
+
+// TestWardenNoChoiceTellsOwner checks that a step that ends without a done return carries out no choice, and tells the
+// owner that the warden gave none, with how the step ended.
+func TestWardenNoChoiceTellsOwner(t *testing.T) {
+	t.Parallel()
+	w, f := newWardenTest(t)
+	f.steps.queue(store.StepRow{End: stepLoopEndFailed, Reason: "its session ended before it returned"})
+	w.Wake(t.Context(), wardenTestWake(grants.WakeNothingRuns, "nothing runs on box: request req-1 waits"))
+	w.drives.Wait()
+	want := wardenEffects{
+		queue: wardenTestQueue(),
+		tells: []string{"the warden gave no choice: its step ended failed: its session ended before it returned"},
+	}
+	if got := f.effects(); !reflect.DeepEqual(got, want) {
+		t.Errorf("effects = %+v, want %+v", got, want)
+	}
+	for _, tell := range f.owner.told() {
+		if !strings.Contains(tell.board, "Board of host box") {
+			t.Errorf("owner's notice holds no board of host box:\n%s", tell.board)
+		}
+	}
+}
+
+// TestWardenWakesOnNoProgressNextCheck checks the wakes of the warden. Each wake starts a new step, and the next check
+// a step returns reaches Broker.WardenCheck. A wake that arrives while a step runs is merged with the others that
+// arrive then, and starts one step after the running one ends. The steps are held and ended by the test, so no wall
+// clock is waited on.
+func TestWardenWakesOnNoProgressNextCheck(t *testing.T) {
+	t.Parallel()
+	w, f := newWardenTest(t)
+	ctx := t.Context()
+
+	f.steps.queue(wardenDoneRow(
+		`{"status":"done","choice":"wait","reason":"memory is settling","nextCheckSeconds":90}`))
+	w.Wake(ctx, wardenTestWake(grants.WakeNothingRuns, "nothing runs on box: request req-1 waits"))
+	w.drives.Wait()
+	expectWardenStart(t, f.steps, "step-1")
+	if got := f.broker.checked(); !reflect.DeepEqual(got, []time.Duration{90 * time.Second}) {
+		t.Fatalf("checks after the first step = %v, want [1m30s]", got)
+	}
+
+	f.steps.queue(wardenDoneRow(`{"status":"done","choice":"wait","reason":"still settling"}`))
+	w.Wake(ctx, wardenTestWake(grants.WakeBehindForecast, "behind forecast on box: request req-2 has waited 2m"))
+	w.drives.Wait()
+	expectWardenStart(t, f.steps, "step-2")
+
+	// step-3 is held: the test ends it after two more wakes have arrived while it runs.
+	w.Wake(ctx, wardenTestWake(grants.WakeCheck, "check on box: asked for after 45s"))
+	expectWardenStart(t, f.steps, "step-3")
+	w.Wake(ctx, wardenTestWake(grants.WakeNothingRuns, "nothing runs on box: request req-2 waits"))
+	w.Wake(ctx, wardenTestWake(grants.WakeCheck, "check on box: asked for after 30s"))
+	f.steps.queue(wardenDoneRow(`{"status":"done","choice":"wait","reason":"nothing changed"}`))
+	f.steps.end("step-3", wardenDoneRow(
+		`{"status":"done","choice":"wait","reason":"settled","nextCheckSeconds":45}`))
+	w.drives.Wait()
+
+	started := f.steps.stepStarts()
+	if len(started) != 4 {
+		t.Fatalf("%d steps started, want 4: one per wake, and one for the two merged while step-3 ran", len(started))
+	}
+	expectWardenStart(t, f.steps, "step-4")
+	merged := started[3].Prompt
+	for _, want := range []string{
+		"Woken at 2026-11-30T12:00:00Z by nothing runs, check.",
+		"- nothing runs on box: request req-2 waits",
+		"- check on box: asked for after 30s",
+	} {
+		if !strings.Contains(merged, want) {
+			t.Errorf("merged step's prompt lacks %q:\n%s", want, merged)
+		}
+	}
+	want := []time.Duration{90 * time.Second, 45 * time.Second}
+	if got := f.broker.checked(); !reflect.DeepEqual(got, want) {
+		t.Errorf("checks = %v, want %v", got, want)
+	}
+}
+
+// TestWardenReturnCheckRefuses checks the return check a warden step is run with: it refuses an id that names nothing
+// on the board it read, and a choice that lacks a field its choice needs, and accepts a sound choice.
+func TestWardenReturnCheckRefuses(t *testing.T) {
+	t.Parallel()
+	w, f := newWardenTest(t)
+	f.steps.queue(wardenDoneRow(`{"status":"done","choice":"wait","reason":"memory is settling"}`))
+	w.Wake(t.Context(), wardenTestWake(grants.WakeNothingRuns, "nothing runs on box: request req-1 waits"))
+	w.drives.Wait()
+	check := f.steps.stepStarts()[0].ReturnCheck
+	tests := []struct {
+		name   string
+		result string
+		want   string
+	}{
+		{
+			name:   "reorder names a request not waiting",
+			result: `{"status":"done","choice":"reorder","requests":["req-9"],"reason":"r"}`,
+			want:   "request req-9 is not waiting on host box",
+		},
+		{
+			name:   "reorder names no request",
+			result: `{"status":"done","choice":"reorder","reason":"r"}`,
+			want:   "reorder names no requests",
+		},
+		{
+			name:   "cancel names a capture not on the board",
+			result: `{"status":"done","choice":"cancel","capture":"cap-9","reason":"r"}`,
+			want:   "capture cap-9 is not queued or running on host box",
+		},
+		{
+			name:   "cancel gives no reason",
+			result: `{"status":"done","choice":"cancel","capture":"cap-3","reason":""}`,
+			want:   "cancel gives no reason",
+		},
+		{
+			name:   "ask names an epic with no request on the host",
+			result: `{"status":"done","choice":"ask","epic":"epic-z","briefs":["run-1"],"ask":"q","reason":"r"}`,
+			want:   "epic epic-z has no request on host box",
+		},
+		{
+			name:   "ask names no briefs",
+			result: `{"status":"done","choice":"ask","epic":"epic-b","ask":"q","reason":"r"}`,
+			want:   "ask names no briefs",
+		},
+		{
+			name:   "tell has no words",
+			result: `{"status":"done","choice":"tell","reason":"r"}`,
+			want:   "tell has no words",
+		},
+		{
+			name:   "next check is negative",
+			result: `{"status":"done","choice":"wait","reason":"r","nextCheckSeconds":-5}`,
+			want:   "nextCheckSeconds is negative",
+		},
+		{
+			name:   "next check is past a duration",
+			result: `{"status":"done","choice":"wait","reason":"r","nextCheckSeconds":9223372037}`,
+			want:   "is past the longest check",
+		},
+		{
+			name:   "sound wait is accepted",
+			result: `{"status":"done","choice":"wait","reason":"r","nextCheckSeconds":60}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			failures := check(json.RawMessage(tt.result))
+			if tt.want == "" {
+				if len(failures) != 0 {
+					t.Errorf("return check refuses %s: %v", tt.result, failures)
+				}
+				return
+			}
+			if !slices.ContainsFunc(failures, func(line string) bool { return strings.Contains(line, tt.want) }) {
+				t.Errorf("return check of %s = %v, want a line with %q", tt.result, failures, tt.want)
+			}
+		})
+	}
+}
