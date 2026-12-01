@@ -413,6 +413,76 @@ func TestUpdateOrreryPostconditionNamesWaitingHosts(t *testing.T) {
 		"host gamma: waiting on inbox item 2, an UpdateOrrery for candidate "+candidate)
 }
 
+// The texts of the files the import-graph test builds on. internal/lib's lib.go embeds data.txt, and the package has a
+// cgo file, cgo.go, and a test file, lib_test.go. Each changed text differs from the one its build holds.
+const (
+	libWithEmbed = "package lib\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar data string\n\n" +
+		"// Hello is called by the package.\nfunc Hello() {}\n"
+	libWithEmbedChanged = "package lib\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar data string\n\n" +
+		"// Hello changed.\nfunc Hello() {}\n"
+	cgoFile        = "package lib\n\nimport \"C\"\n\nfunc Cgo() {}\n"
+	cgoChanged     = "package lib\n\nimport \"C\"\n\n// Cgo changed.\nfunc Cgo() {}\n"
+	libTest        = "package lib\n\nimport \"testing\"\n\nfunc TestHello(t *testing.T) {}\n"
+	libTestChanged = "package lib\n\nimport \"testing\"\n\n// TestHello changed.\nfunc TestHello(t *testing.T) {}\n"
+)
+
+// importGraphRepo returns a world whose repository holds the fixture with internal/lib as the import-graph test reads
+// it: lib.go embeds data.txt, and the package has a cgo file and a test file. It returns that build.
+func importGraphRepo(t *testing.T) (*world, string) {
+	t.Helper()
+	w, _ := hostsRepo(t)
+	for _, file := range [][2]string{
+		{"internal/lib/lib.go", libWithEmbed},
+		{"internal/lib/data.txt", "data\n"},
+		{"internal/lib/cgo.go", cgoFile},
+		{"internal/lib/lib_test.go", libTest},
+	} {
+		writeFile(t, w.repo, file[0], file[1])
+	}
+	gitIn(t, w.repo, "add", "--all")
+	gitIn(t, w.repo, "commit", "-q", "-m", "import graph")
+	return w, gitIn(t, w.repo, "rev-parse", "HEAD")
+}
+
+// TestUpdateOrreryReadsImportGraphWithoutGoCommand: the step reads a package's file set in-process from the candidate's
+// import graph, so a machine that runs no go command still queues a host whose build differs from the candidate in a
+// file the package is built from. That file may be a Go file of a dependency, an embedded file or a cgo file. A file no
+// build of the package reads, such as another package's or a test file, queues none, and the step holds.
+func TestUpdateOrreryReadsImportGraphWithoutGoCommand(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, file, text string
+		queued           bool
+	}{
+		{name: "a change to a dependency", file: "internal/lib/lib.go", text: libWithEmbedChanged, queued: true},
+		{name: "a change to an embedded file", file: "internal/lib/data.txt", text: "changed\n", queued: true},
+		{name: "a change to a cgo file", file: "internal/lib/cgo.go", text: cgoChanged, queued: true},
+		{name: "a change to an unrelated package", file: "internal/other/other.go", text: otherChanged},
+		{name: "a change to a test file", file: "internal/lib/lib_test.go", text: libTestChanged},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w, build := importGraphRepo(t)
+			candidate := commitFile(t, w.repo, c.file, c.text)
+			machine := newFakeMachine(t)
+			hosts := newFakeHosts(hostRecord("alpha", protocol.FleetProtocolVersion, build))
+			res := runHostsStep(t, candidateWorktree(t, w, candidate), machine, hosts, candidate)
+			wantCode(t, res, exitHeld)
+			for _, run := range machine.runs() {
+				if run.argv[0] == "go" {
+					t.Errorf("the step ran %q, want no go command", run.argv)
+				}
+			}
+			if c.queued {
+				wantQueued(t, hosts, candidate, "alpha")
+			} else {
+				wantNone(t, hosts)
+			}
+		})
+	}
+}
+
 // TestUpdateOrreryHostsStepRunsNoSSH: the hosts step reaches its hosts through orreryd and runs no ssh. Its source
 // names no path of this repository, such as a flake, a unit or a package, which the project file names instead.
 func TestUpdateOrreryHostsStepRunsNoSSH(t *testing.T) {
