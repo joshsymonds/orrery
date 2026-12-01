@@ -47,6 +47,20 @@ func newHostKeeper(
 	}), nil
 }
 
+// attachHostKeeper sets the Keeper of opts.fleet to the keeper of the hosts file that getenv locates, which records the
+// reports of the hosts in st. A hosts file that does not load is an error, and then no Keeper is set, so the Fleet
+// service refuses its RPCs as unavailable.
+func attachHostKeeper(
+	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
+) error {
+	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv)
+	if err != nil {
+		return err
+	}
+	opts.fleet.Keeper = keeper
+	return nil
+}
+
 // fleetSecretOf returns the fleet secret that the file at path holds, which each client of a hosts file's agent sends.
 // A file that lists no host needs none, so it returns "" and no error. A file that lists a host needs one: an unset
 // path, or a file that node.ReadSecret refuses, is an error that names --fleet-secret.
