@@ -151,7 +151,7 @@ func (s *Service) openOfAccept(ctx context.Context, contract string) (acceptOpen
 	if err != nil {
 		return acceptOpen{}, internalError(err)
 	}
-	ledger, _, err := s.ledgerOf(ctx, design)
+	ledger, err := s.ledgerOf(ctx, design)
 	if err != nil {
 		return acceptOpen{}, internalError(err)
 	}

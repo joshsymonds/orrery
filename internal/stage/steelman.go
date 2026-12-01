@@ -104,8 +104,8 @@ func (s *Service) passesOf(ctx context.Context, design string) (passes, error) {
 }
 
 // passOf returns the verdict of a steelman step from the return it kept, "" while it keeps none, and whether its pass
-// counts. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, as countedSteelman counts
-// it. A kept return that does not decode is an error.
+// counts. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, as countedSteelmanPasses
+// counts it. A kept return that does not decode is an error.
 func passOf(step store.StepRow) (string, bool, error) {
 	if step.Result == "" {
 		return "", false, nil
@@ -169,7 +169,7 @@ func (s *Service) startClosure(
 	if err != nil {
 		return nil, err
 	}
-	ledger, _, err := s.ledgerOf(ctx, record.ID)
+	ledger, err := s.ledgerOf(ctx, record.ID)
 	if err != nil {
 		return nil, internalError(err)
 	}

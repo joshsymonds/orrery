@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -16,8 +17,9 @@ import (
 
 // The steps the ledger tests seed: a discovery step and a closure step, each with a steelman return as its kept return.
 const (
-	ledgerDiscovery = "step-discovery"
-	ledgerClosure   = "step-closure"
+	ledgerDiscovery    = "step-discovery"
+	ledgerClosure      = "step-closure"
+	ledgerLaterClosure = "step-closure-later"
 )
 
 // ledgerReturn returns the JSON text of a steelman return that holds fields.
@@ -66,10 +68,26 @@ func ledgerEntry(id, word, note string) map[string]string {
 	return map[string]string{"id": id, "word": word, "note": note}
 }
 
+// ledgerSeedLead is how long before the fake clock's time the steps a test seeds are created. A step the test starts
+// through the service is created at the fake clock's time, so a seeded step reads before it.
+const ledgerSeedLead = time.Minute
+
+// nextLedgerStepTime returns the time a step seeded on stageDesign now is created at: ledgerSeedLead before the fake
+// clock's time, a second on for each step already stored there, so the steps read in the order they are seeded.
+func nextLedgerStepTime(t *testing.T, fx stageResearchFixture) time.Time {
+	t.Helper()
+	stored, err := fx.store.DesignSteps(t.Context(), stageDesign)
+	if err != nil {
+		t.Fatalf("DesignSteps: %v", err)
+	}
+	return stageResearchNow().Add(-ledgerSeedLead + time.Duration(len(stored))*time.Second)
+}
+
 // seedLedgerStep stores step as a steelman step of kind that ended done, with result as its kept return, and stores its
-// design_steps row on stageDesign.
+// design_steps row on stageDesign, created after the steps already stored there.
 func seedLedgerStep(t *testing.T, fx stageResearchFixture, step, kind, result string) {
 	t.Helper()
+	created := nextLedgerStepTime(t, fx)
 	applyStageSteps(t, fx.store,
 		store.StepAdd{
 			ID: step, Agent: "steelman-agent", Prompt: "steelman packet", Workspace: "/repo", ReadOnly: true,
@@ -80,7 +98,24 @@ func seedLedgerStep(t *testing.T, fx stageResearchFixture, step, kind, result st
 	)
 	if err := fx.store.AddDesignStep(t.Context(), store.DesignStep{
 		Step: step, Design: stageDesign, Kind: kind, Subject: "steelman packet", Repository: "/repo",
-		Revision: "abc1234", Created: stageResearchNow(),
+		Revision: "abc1234", Created: created,
+	}); err != nil {
+		t.Fatalf("AddDesignStep: %v", err)
+	}
+}
+
+// startLedgerClosure stores step as a closure step on stageDesign that is running: it has its StepAdd and its
+// design_steps row, created after the steps already stored there, and no return and no end.
+func startLedgerClosure(t *testing.T, fx stageResearchFixture, step string) {
+	t.Helper()
+	created := nextLedgerStepTime(t, fx)
+	applyStageSteps(t, fx.store, store.StepAdd{
+		ID: step, Agent: "steelman-agent", Prompt: "steelman packet", Workspace: "/repo", ReadOnly: true,
+		DoneValue: "done",
+	})
+	if err := fx.store.AddDesignStep(t.Context(), store.DesignStep{
+		Step: step, Design: stageDesign, Kind: store.StepClosure, Subject: "steelman packet", Repository: "/repo",
+		Revision: "abc1234", Delta: "the revision", Created: created,
 	}); err != nil {
 		t.Fatalf("AddDesignStep: %v", err)
 	}
@@ -234,7 +269,7 @@ func TestStageLedgerStoresEachDispositionWithItsMaker(t *testing.T) {
 		}
 	}
 	if stage.GetFrozen() {
-		t.Fatal("ledger is frozen before any closure step or skip")
+		t.Fatal("ledger is frozen before any closure step")
 	}
 
 	stored, err := fx.store.DesignDispositions(t.Context(), stageDesign)
@@ -286,7 +321,7 @@ func TestStageLedgerChangesDispositionUntilClosure(t *testing.T) {
 		t.Fatalf("ledger item S1 = %v, want rejected for not needed", got)
 	}
 	if stage.GetFrozen() {
-		t.Fatal("ledger is frozen before any closure step or skip")
+		t.Fatal("ledger is frozen before any closure step")
 	}
 	stored, err := fx.store.DesignDispositions(t.Context(), stageDesign)
 	if err != nil {
@@ -325,27 +360,14 @@ func TestStageLedgerRefusesDispositionsOnceClosureIsSkipped(t *testing.T) {
 	t.Parallel()
 	fx := newStageResearchFixture(t)
 	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, ledgerDiscoveryReturn(t))
-	const reason = "the owner accepts the draft as it stands"
-	if err := fx.store.RecordClosureSkip(t.Context(), store.ClosureSkip{
-		Design: stageDesign, Reason: reason, Maker: store.StageMaker{Kind: store.StageMakerOwnerServe},
-		At: stageResearchNow(),
-	}); err != nil {
-		t.Fatalf("RecordClosureSkip: %v", err)
-	}
-	skip, err := fx.store.ClosureSkip(t.Context(), stageDesign)
-	if err != nil {
-		t.Fatalf("ClosureSkip: %v", err)
-	}
-	if skip.Reason != reason || skip.Maker.Kind != store.StageMakerOwnerServe {
-		t.Fatalf("ClosureSkip = %+v, want the recorded reason and maker", skip)
-	}
+	startLedgerClosure(t, fx, ledgerClosure)
 
-	_, err = disposeLedger(t, fx, "", &v1.DisposeRequest{
+	_, err := disposeLedger(t, fx, "", &v1.DisposeRequest{
 		Item: "S1", Disposition: store.DispositionAdopted, Maker: ownerServe(),
 	})
 	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "refused after closure")
 	if !ledgerStage(t, fx).GetFrozen() {
-		t.Fatal("ledger is not frozen once a closure skip is recorded")
+		t.Fatal("ledger is not frozen once a closure step starts")
 	}
 	requireNoStoredDispositions(t, fx)
 }
@@ -382,6 +404,7 @@ func TestStageLedgerReadsClosureWordsAndConcernsFromClosure(t *testing.T) {
 	s3.Disposed = stageResearchNow().Unix()
 	s4 := discoveredItem("S4", "D1")
 	s4.ClosureWord, s4.ClosureNote = "satisfied", "D1 is recorded"
+	s1.Frozen, s2.Frozen, s3.Frozen, s4.Frozen = true, true, true, true
 	c1 := &v1.StageLedgerItem{
 		Id: "C1", Contract: "P1", Origin: "closure", Impact: "the limit now bites the retry path",
 		Disposition: store.DispositionOpen,
@@ -396,8 +419,8 @@ func TestStageLedgerReadsClosureWordsAndConcernsFromClosure(t *testing.T) {
 			t.Fatalf("ledger item %d = %v, want %v", i, stage.GetLedger()[i], want[i])
 		}
 	}
-	if !stage.GetFrozen() {
-		t.Fatal("ledger is not frozen once a closure step exists")
+	if stage.GetFrozen() {
+		t.Fatal("ledger is frozen while concern C1, which no later closure has judged, is open")
 	}
 }
 
@@ -422,6 +445,7 @@ func TestStageLedgerClosesAnOpenItemAsRevisedAfterClosure(t *testing.T) {
 	}
 	want := discoveredItem("S2", "R2")
 	want.ClosureWord, want.ClosureNote = "not_satisfied", "R2 is unchanged"
+	want.Frozen = true
 	want.Disposition, want.Reason = store.DispositionRevisedAfterClosure, reason
 	want.Maker = &v1.StageMaker{
 		Kind: store.StageMakerConversation, Reason: "the owner left the call to me",
@@ -457,6 +481,7 @@ func TestStageLedgerClosesAnOpenConcernAsAcceptedAsRisk(t *testing.T) {
 	seedLedgerStep(t, fx, ledgerClosure, store.StepClosure, ledgerClosureReturn(t, nil,
 		[]map[string]string{{"id": "C1", "contract": "P1", "text": "the limit now bites the retry path"}},
 	))
+	seedLedgerStep(t, fx, ledgerLaterClosure, store.StepClosure, ledgerClosureReturn(t, nil, nil))
 
 	got, err := disposeLedger(t, fx, questionSession, &v1.DisposeRequest{
 		Item: "C1", Disposition: store.DispositionAcceptedAsRisk, Reason: "the retry path tolerates it",
@@ -475,6 +500,7 @@ func TestStageLedgerClosesAnOpenConcernAsAcceptedAsRisk(t *testing.T) {
 			At:    stageResearchNow().Unix(),
 		}},
 		Disposed: stageResearchNow().Unix(),
+		Frozen:   true,
 	}
 	if !proto.Equal(got, want) {
 		t.Fatalf("Dispose C1 = %v, want %v", got, want)
