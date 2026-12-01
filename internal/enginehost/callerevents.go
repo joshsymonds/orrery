@@ -107,26 +107,25 @@ func (s *CallerSender) Send(ctx context.Context, caller store.CallerSession, eve
 	}
 }
 
-// SendStepEnd sends text, the block of the end of a step with event, to caller, and reports whether the event is
-// finished. A step caller with a DeliverStep receives text as a prompt of the step it started, whose PromptID is event
-// (see DeliverStep): the event is marked once the prompt is sent, and also when the step has ended or is no step, where
-// nothing is sent. A step that is busy, running its gate, held or limited holds the event, with no error and no mark,
-// until a later send. Any other error is returned with no mark. Every other caller, and a step caller when DeliverStep is
-// nil, goes to Send as it does.
-func (s *CallerSender) SendStepEnd(ctx context.Context, caller store.CallerSession, event, text string) (bool, error) {
+// SendStepEnd sends text, the block of the end of a step with event, to caller. A step caller with a DeliverStep
+// receives text as a prompt of the step it started, whose PromptID is event (see DeliverStep): the event is marked once
+// the prompt is sent, and also when the step has ended or is no step, where nothing is sent. A step that is busy,
+// running its gate, held or limited holds the event, with no error and no mark, until a later send. Any other error is
+// returned with no mark. Every other caller, and a step caller when DeliverStep is nil, goes to Send as it does.
+func (s *CallerSender) SendStepEnd(ctx context.Context, caller store.CallerSession, event, text string) error {
 	if caller.Kind != store.KindStep || s.deliverStep == nil {
-		return s.Send(ctx, caller, event, text)
+		_, err := s.Send(ctx, caller, event, text)
+		return err
 	}
 	err := s.deliverStep(ctx, DeliverRequest{ID: caller.ID, Text: text, PromptID: event})
 	switch {
-	case err == nil:
-		return s.mark(ctx, caller.ID, event)
-	case errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
-		return s.mark(ctx, caller.ID, event)
+	case err == nil, errors.Is(err, ErrStepNotRunning), errors.Is(err, store.ErrNoStep):
+		_, markErr := s.mark(ctx, caller.ID, event)
+		return markErr
 	case errors.Is(err, ErrSessionBusy), errors.Is(err, ErrStepGating):
-		return false, nil
+		return nil
 	default:
-		return false, fmt.Errorf("deliver step end %s to step %s: %w", event, caller.ID, err)
+		return fmt.Errorf("deliver step end %s to step %s: %w", event, caller.ID, err)
 	}
 }
 
@@ -242,7 +241,7 @@ func (e *StepCallerEvents) Pass(ctx context.Context) error {
 func (e *StepCallerEvents) send(ctx context.Context, step store.CallerStep) error {
 	event := stepEventPrefix + step.Step.ID
 	text := store.StepEndBlock(step.Step)
-	if _, err := e.sender.SendStepEnd(ctx, step.Caller, event, text); err != nil {
+	if err := e.sender.SendStepEnd(ctx, step.Caller, event, text); err != nil {
 		return fmt.Errorf("send step end of %s to caller %s: %w", step.Step.ID, step.Caller.ID, err)
 	}
 	return nil

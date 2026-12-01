@@ -48,7 +48,7 @@ func (w *StepWakes) Pass(ctx context.Context) error {
 
 // send sends wake to its caller through SendStepEnd, and returns the error of the send.
 func (w *StepWakes) send(ctx context.Context, wake store.CallerWake) error {
-	if _, err := w.sender.SendStepEnd(ctx, wake.Caller, wake.Event, wake.Cause); err != nil {
+	if err := w.sender.SendStepEnd(ctx, wake.Caller, wake.Event, wake.Cause); err != nil {
 		return fmt.Errorf("send wake %s of step %s to caller %s: %w", wake.Event, wake.Step.ID, wake.Caller.ID, err)
 	}
 	return nil
