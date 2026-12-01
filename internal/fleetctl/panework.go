@@ -11,6 +11,7 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 )
 
 // CallTimeout is how long a Call or a Send waits for its host to answer. A Call that waits this long fails with an
@@ -31,6 +32,12 @@ func (e *UnavailableError) Error() string {
 		return fmt.Sprintf("host %s is unavailable: it has never been heard", e.Host)
 	}
 	return fmt.Sprintf("host %s is unavailable: it was last heard at %s", e.Host, e.Heard.Format(time.RFC3339))
+}
+
+// Is reports whether target is holderhost.ErrUnreachable. An unavailable host is the unreachable host that a host op of a
+// fleethost Host asks again after each retry wait, so the error matches it.
+func (e *UnavailableError) Is(target error) bool {
+	return target == holderhost.ErrUnreachable
 }
 
 // ErrNoWatch is the error a PaneDelta answers with when it names no open watch: the watch it belongs to is not one the

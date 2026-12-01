@@ -1,0 +1,955 @@
+package fleethost_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/holdertest"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
+)
+
+// gateScript is the child the gate tests run. It blocks until a line arrives on its release FIFO, then writes done and exits 3.
+const gateScript = `read -r _ < "$RELEASE"; echo done; exit 3`
+
+// gateLimit is how long a gate's child may run, as the holder tests give it. No test waits for it.
+const gateLimit = time.Minute
+
+// fifoMode is the mode the release FIFOs are made with.
+const fifoMode = 0o600
+
+// TestMain points git at no global or system config for the whole package, so the owner's git config never applies to the
+// repositories the tests make. It then runs the tests under holdertest.Main, which builds orrery for the holders they launch.
+func TestMain(m *testing.M) {
+	for _, kv := range [][2]string{{"GIT_CONFIG_GLOBAL", "/dev/null"}, {"GIT_CONFIG_NOSYSTEM", "1"}} {
+		if err := os.Setenv(kv[0], kv[1]); err != nil {
+			fmt.Fprintf(os.Stderr, "set %s: %v\n", kv[0], err)
+			os.Exit(1)
+		}
+	}
+	os.Exit(holdertest.Main(m))
+}
+
+// testClock is the clock of the Hosts in these tests. Every wait shorter than node.DefaultBound is a retry wait, which fires at
+// once, so a host op that cannot reach its host asks again without a pause. Every bound waits forever, so no call times out.
+type testClock struct{}
+
+// After returns a channel that has fired when d is a retry wait, and one that never fires otherwise.
+func (testClock) After(d time.Duration) <-chan time.Time {
+	ch := make(chan time.Time, 1)
+	if d < node.DefaultBound {
+		ch <- time.Time{}
+	}
+	return ch
+}
+
+// localKeeper is the Keeper of a host whose work runs on this machine. It answers each Work from a hostexec.Local, as the
+// host's agent answers the same op, and it dials a gate holder's socket for each gate_attach Work.
+type localKeeper struct {
+	local *hostexec.Local
+	state grants.HostState
+}
+
+// Compile-time check that *localKeeper is a fleethost.Keeper.
+var _ fleethost.Keeper = (*localKeeper)(nil)
+
+// CallHost answers work from the local machine, as the host's agent does.
+func (k *localKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	switch kind := work.GetKind().(type) {
+	case *fleetv1.Work_Git:
+		return k.git(ctx, kind.Git.GetGit()), nil
+	case *fleetv1.Work_Command:
+		return k.command(ctx, kind.Command.GetCommand()), nil
+	case *fleetv1.Work_File:
+		return k.file(ctx, kind.File.GetFile()), nil
+	case *fleetv1.Work_GateLaunch:
+		return k.gateLaunch(ctx, kind.GateLaunch.GetGate()), nil
+	case *fleetv1.Work_GateStop:
+		return gateResult(k.local.Stop(ctx, kind.GateStop.GetHolderDir())), nil
+	case *fleetv1.Work_GateClear:
+		return gateResult(k.local.Clear(ctx, kind.GateClear.GetHolderDir())), nil
+	case *fleetv1.Work_KillLeftovers:
+		return gateResult(k.local.KillLeftovers(kind.KillLeftovers.GetHolderDir())), nil
+	case *fleetv1.Work_ExitRecord:
+		return k.exitRecord(kind.ExitRecord.GetHolderDir()), nil
+	case *fleetv1.Work_HolderAlive:
+		return holderAlive(kind.HolderAlive.GetHolderDir()), nil
+	case *fleetv1.Work_ProcessAlive:
+		alive := processAlive(int(kind.ProcessAlive.GetPid()), kind.ProcessAlive.GetStart())
+		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_ProcessAlive{
+			ProcessAlive: &fleetv1.AliveAnswer{Alive: alive},
+		}}, nil
+	case *fleetv1.Work_HostState:
+		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_HostState{HostState: hostStateAnswer(k.state)}}, nil
+	}
+	return &fleetv1.Result{Detail: "fake host: unknown work"}, nil
+}
+
+// Link dials the holder socket of the gate directory that a gate_attach Work names. A holder that has ended is answered
+// gone, and the connection is returned only with an ok Result.
+func (k *localKeeper) Link(ctx context.Context, _ string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+	dir := work.GetGateAttach().GetHolderDir()
+	alive, err := holder.Live(dir)
+	switch {
+	case err != nil:
+		return nil, failed(err), nil
+	case !alive:
+		return nil, failed(holder.ErrGone), nil
+	}
+	sock, err := holder.SocketPath(dir)
+	if err != nil {
+		return nil, failed(err), nil
+	}
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "unix", sock)
+	if err != nil {
+		return nil, failed(err), nil
+	}
+	return conn, &fleetv1.Result{Ok: true}, nil
+}
+
+// Reach reports the host reachable, with a channel that never closes.
+func (*localKeeper) Reach(string) (bool, <-chan struct{}) {
+	return true, make(chan struct{})
+}
+
+// Heard returns the zero time, since the fake host is never heard from.
+func (*localKeeper) Heard(string) time.Time {
+	return time.Time{}
+}
+
+// Heartbeat has no heartbeat to return, since the fake host sends none.
+func (*localKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time.Time, error) {
+	return nil, time.Time{}, errors.New("fake host: no heartbeat")
+}
+
+// git answers a git Work with the run's result: a run that ended, with its exit code, is ok, and a run that could not start
+// says so in the answer and names its error in the Detail.
+func (k *localKeeper) git(ctx context.Context, spec *fleetv1.GitSpec) *fleetv1.Result {
+	out, err := k.local.Git(ctx, hostexec.GitCall{
+		Dir:       spec.GetDir(),
+		Args:      spec.GetArgs(),
+		Env:       spec.GetEnv(),
+		Stdin:     spec.GetStdin(),
+		Remote:    spec.GetRemote(),
+		WaitDelay: time.Duration(spec.GetWaitDelay()),
+	})
+	var gitErr *hostexec.GitError
+	switch {
+	case err == nil:
+		return runResult(
+			&fleetv1.Result{Answer: &fleetv1.Result_Git{Git: &fleetv1.GitAnswer{Started: true, Stdout: out}}},
+		)
+	case errors.As(err, &gitErr):
+		return runResult(&fleetv1.Result{Answer: &fleetv1.Result_Git{Git: &fleetv1.GitAnswer{
+			Started: true, ExitCode: int64(gitErr.ExitCode), Stdout: gitErr.Stdout, Stderr: gitErr.Stderr,
+		}}})
+	}
+	return runResult(&fleetv1.Result{Detail: err.Error(), Answer: &fleetv1.Result_Git{Git: &fleetv1.GitAnswer{}}})
+}
+
+// command answers a command Work the way git does: a program that ended is ok with its exit code, and one that could not
+// start says so with its error in the Detail.
+func (k *localKeeper) command(ctx context.Context, spec *fleetv1.CommandSpec) *fleetv1.Result {
+	out, err := k.local.Command(ctx, hostexec.CommandCall{Dir: spec.GetDir(), Argv: spec.GetArgv()})
+	var cmdErr *hostexec.CommandError
+	switch {
+	case err == nil:
+		return runResult(&fleetv1.Result{Answer: &fleetv1.Result_Command{
+			Command: &fleetv1.CommandAnswer{Started: true, Stdout: out},
+		}})
+	case errors.As(err, &cmdErr):
+		return runResult(&fleetv1.Result{Answer: &fleetv1.Result_Command{Command: &fleetv1.CommandAnswer{
+			Started: true, ExitCode: int64(cmdErr.ExitCode), Stdout: cmdErr.Stdout, Stderr: cmdErr.Stderr,
+		}}})
+	}
+	return runResult(
+		&fleetv1.Result{Detail: err.Error(), Answer: &fleetv1.Result_Command{Command: &fleetv1.CommandAnswer{}}},
+	)
+}
+
+// runResult returns res as the answer of a run, which is ok: the run answered, whether or not the program ran.
+func runResult(res *fleetv1.Result) *fleetv1.Result {
+	res.Ok = true
+	return res
+}
+
+// file answers a file Work with the method its op names. An fs error of a kind an errno names is answered in the Errno, and
+// any other error fails the Work.
+func (k *localKeeper) file(ctx context.Context, spec *fleetv1.FileSpec) *fleetv1.Result {
+	answer, err := k.fileAnswer(ctx, spec)
+	if err != nil {
+		errno := errnoOf(err)
+		if errno == "" {
+			return &fleetv1.Result{Detail: err.Error()}
+		}
+		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Errno: errno}}}
+	}
+	return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: answer}}
+}
+
+// fileAnswer calls the method of the Local that spec's op names, and returns what the method returned.
+func (k *localKeeper) fileAnswer(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.FileAnswer, error) {
+	path := spec.GetPath()
+	switch spec.GetOp() {
+	case string(node.FileRead):
+		data, err := k.local.ReadFile(ctx, path)
+		return &fleetv1.FileAnswer{Data: data}, err
+	case string(node.FileReadRooted):
+		data, err := k.local.ReadRooted(ctx, spec.GetRoot(), spec.GetName())
+		return &fleetv1.FileAnswer{Data: data}, err
+	case string(node.FileStat):
+		return describe(k.local.Stat(ctx, path))
+	case string(node.FileLstat):
+		return describe(k.local.Lstat(ctx, path))
+	case string(node.FileReadDir):
+		return listing(k.local.ReadDir(ctx, path))
+	case string(node.FileWrite):
+		return &fleetv1.FileAnswer{}, k.local.WriteFile(ctx, path, spec.GetData(), fs.FileMode(spec.GetPerm()))
+	case string(node.FileSymlink):
+		return &fleetv1.FileAnswer{}, k.local.Symlink(ctx, spec.GetTarget(), path)
+	case string(node.FileMkdirTemp):
+		made, err := k.local.MkdirTemp(ctx, path, spec.GetPattern())
+		return &fleetv1.FileAnswer{Path: made}, err
+	case string(node.FileMkdirAll):
+		return &fleetv1.FileAnswer{}, k.local.MkdirAll(ctx, path, fs.FileMode(spec.GetPerm()))
+	case string(node.FileRemove):
+		return &fleetv1.FileAnswer{}, k.local.Remove(ctx, path)
+	case string(node.FileRemoveAll):
+		return &fleetv1.FileAnswer{}, k.local.RemoveAll(ctx, path)
+	case string(node.FileEvalSymlinks):
+		resolved, err := k.local.EvalSymlinks(ctx, path)
+		return &fleetv1.FileAnswer{Path: resolved}, err
+	}
+	return nil, fmt.Errorf("fake host: unknown file op %q", spec.GetOp())
+}
+
+// describe returns the answer of a stat or lstat that returned info and err.
+func describe(info fs.FileInfo, err error) (*fleetv1.FileAnswer, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &fleetv1.FileAnswer{Info: infoOf(info)}, nil
+}
+
+// listing returns the answer of a read-dir that returned entries and err, with each entry's info.
+func listing(entries []fs.DirEntry, err error) (*fleetv1.FileAnswer, error) {
+	if err != nil {
+		return nil, err
+	}
+	answer := &fleetv1.FileAnswer{}
+	for _, entry := range entries {
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			return nil, infoErr
+		}
+		answer.Entries = append(answer.Entries, infoOf(info))
+	}
+	return answer, nil
+}
+
+// infoOf returns the FileInfo that describes info on the wire.
+func infoOf(info fs.FileInfo) *fleetv1.FileInfo {
+	return &fleetv1.FileInfo{
+		Name:    info.Name(),
+		Size:    info.Size(),
+		Mode:    uint32(info.Mode()),
+		ModTime: timestamppb.New(info.ModTime()),
+		IsDir:   info.IsDir(),
+	}
+}
+
+// errnoOf returns the errno that names the kind of fs error err is, or "" when it is none of the kinds an errno names.
+func errnoOf(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return string(node.ErrnoNotExist)
+	case errors.Is(err, fs.ErrExist):
+		return string(node.ErrnoExist)
+	case errors.Is(err, fs.ErrPermission):
+		return string(node.ErrnoPermission)
+	case errors.Is(err, hostexec.ErrNotRegular):
+		return string(node.ErrnoNotRegular)
+	}
+	return ""
+}
+
+// gateLaunch starts the gate's child under a holder, and detaches from it, as the host's agent does.
+func (k *localKeeper) gateLaunch(ctx context.Context, spec *fleetv1.GateSpec) *fleetv1.Result {
+	held, err := k.local.Launch(ctx, hostexec.Launch{
+		Scope:    spec.GetScope(),
+		StateDir: spec.GetStateDir(),
+		Session:  spec.GetSession(),
+		Path:     spec.GetPath(),
+		Args:     spec.GetArgs(),
+		Dir:      spec.GetDir(),
+		Env:      spec.GetEnv(),
+		Limit:    time.Duration(spec.GetLimit()),
+		Tail:     int(spec.GetTail()),
+	})
+	if err != nil {
+		return failed(err)
+	}
+	return gateResult(held.Detach())
+}
+
+// exitRecord answers an exit_record Work with the exit record that the holder of dir left, when it left one.
+func (k *localKeeper) exitRecord(dir string) *fleetv1.Result {
+	exit, found := k.local.ExitRecord(dir)
+	answer := &fleetv1.ExitAnswer{Written: found}
+	if found {
+		answer.Exit = protoExit(exit)
+	}
+	return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_ExitRecord{ExitRecord: answer}}
+}
+
+// protoExit returns exit as the host sends it on the wire.
+func protoExit(exit holder.Exit) *fleetv1.Exit {
+	out := &fleetv1.Exit{
+		Reason:      exit.Reason,
+		Code:        int64(exit.Code),
+		Signal:      exit.Signal,
+		StdoutEnd:   exit.StdoutEnd,
+		Stdout:      exit.Stdout,
+		Stderr:      exit.Stderr,
+		KeyLines:    exit.KeyLines,
+		MemoryKills: int64(exit.MemoryKills),
+		CostUnread:  exit.CostUnread,
+	}
+	if exit.Cost != nil {
+		out.Cost = &fleetv1.GateCost{CpuUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
+	}
+	return out
+}
+
+// holderAlive answers a holder_alive Work with whether the holder of dir lives.
+func holderAlive(dir string) *fleetv1.Result {
+	alive, err := holder.Live(dir)
+	if err != nil {
+		return failed(err)
+	}
+	return &fleetv1.Result{
+		Ok:     true,
+		Answer: &fleetv1.Result_HolderAlive{HolderAlive: &fleetv1.AliveAnswer{Alive: alive}},
+	}
+}
+
+// hostStateAnswer returns state as the host sends it on the wire.
+func hostStateAnswer(state grants.HostState) *fleetv1.HostStateAnswer {
+	return &fleetv1.HostStateAnswer{
+		PressureSomeAvg10: state.PressureSomeAvg10,
+		PressureRead:      state.PressureRead,
+		MemTotal:          state.MemTotal,
+		MemAvailable:      state.MemAvailable,
+		Cpus:              int64(state.CPUs),
+		GateSliceCpuUsec:  state.GateSliceCPUUsec,
+		GateSliceMemory:   state.GateSliceMemory,
+		Scopes:            state.Scopes,
+	}
+}
+
+// gateResult returns the Result of a gate op that answers with no value and failed with err, or was ok when err is nil.
+func gateResult(err error) *fleetv1.Result {
+	if err != nil {
+		return failed(err)
+	}
+	return &fleetv1.Result{Ok: true}
+}
+
+// failed returns the Result that reports err. Its Code names the holder class of err, as node.Code names it.
+func failed(err error) *fleetv1.Result {
+	res := &fleetv1.Result{Detail: err.Error()}
+	switch {
+	case errors.Is(err, holder.ErrGone):
+		res.Code = string(node.CodeGone)
+	case errors.Is(err, holder.ErrUnattachable):
+		res.Code = string(node.CodeUnattachable)
+	}
+	return res
+}
+
+// processAlive reports whether the process with pid lives under the start time start, as /proc reports it. A start of 0 asks
+// only whether pid lives.
+func processAlive(pid int, start int64) bool {
+	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return false
+	}
+	got, err := procStart(string(raw))
+	return err == nil && (start == 0 || got == start)
+}
+
+// procStart returns the start time, field 22, of a /proc/PID/stat line. The command name is in parentheses and may hold
+// spaces, so the fields are counted after its last closing parenthesis.
+func procStart(stat string) (int64, error) {
+	const startField = 22 - 3
+	end := strings.LastIndexByte(stat, ')')
+	if end < 0 {
+		return 0, fmt.Errorf("stat has no command name: %q", stat)
+	}
+	fields := strings.Fields(stat[end+1:])
+	if len(fields) <= startField {
+		return 0, fmt.Errorf("stat has %d fields after its command name", len(fields))
+	}
+	start, err := strconv.ParseInt(fields[startField], 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("start time of stat: %w", err)
+	}
+	return start, nil
+}
+
+// procStartOf returns the start time of the process with pid, as /proc reports it.
+func procStartOf(t *testing.T, pid int) int64 {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		t.Fatalf("read the stat of pid %d: %v", pid, err)
+	}
+	start, err := procStart(string(raw))
+	if err != nil {
+		t.Fatalf("start time of pid %d: %v", pid, err)
+	}
+	return start
+}
+
+// downKeeper is the Keeper of a host that no Take reaches. Each call answers the unavailable error that fleetctl gives, and
+// the first call cancels cancel, so a call that asks again ends with its ctx.
+type downKeeper struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+// Compile-time check that *downKeeper is a fleethost.Keeper.
+var _ fleethost.Keeper = (*downKeeper)(nil)
+
+// CallHost answers that the host is unavailable.
+func (k *downKeeper) CallHost(context.Context, string, *fleetv1.Work) (*fleetv1.Result, error) {
+	k.down()
+	return nil, &fleetctl.UnavailableError{Host: "h1"}
+}
+
+// Link answers that the host is unavailable.
+func (k *downKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+	k.down()
+	return nil, nil, &fleetctl.UnavailableError{Host: "h1"}
+}
+
+// down counts the call, and cancels the ctx of the first one.
+func (k *downKeeper) down() {
+	k.calls++
+	if k.calls == 1 {
+		k.cancel()
+	}
+}
+
+// Reach reports the host unreachable.
+func (*downKeeper) Reach(string) (bool, <-chan struct{}) {
+	return false, make(chan struct{})
+}
+
+// Heard returns the zero time, since the host is never heard from.
+func (*downKeeper) Heard(string) time.Time {
+	return time.Time{}
+}
+
+// Heartbeat has no heartbeat to return.
+func (*downKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time.Time, error) {
+	return nil, time.Time{}, errors.New("down host: no heartbeat")
+}
+
+// newHost returns the Host of a host named h1 that keeper answers, on the test clock.
+func newHost(keeper fleethost.Keeper) *fleethost.Host {
+	return fleethost.New(fleethost.Config{Name: "h1", Keeper: keeper, Clock: testClock{}})
+}
+
+// makeShortRoot returns a new state directory short enough that a holder's socket path fits in sun_path, which t.TempDir's
+// paths can overflow. The caller removes it.
+func makeShortRoot() (string, error) {
+	root, err := os.MkdirTemp("", "fleethost")
+	if err != nil {
+		return "", fmt.Errorf("make state dir: %w", err)
+	}
+	return root, nil
+}
+
+// shortStateDir returns a makeShortRoot directory that is removed when the test ends.
+func shortStateDir(t *testing.T) string {
+	t.Helper()
+	root, err := makeShortRoot()
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	t.Cleanup(func() {
+		if rmErr := os.RemoveAll(root); rmErr != nil {
+			t.Errorf("remove %s: %v", root, rmErr)
+		}
+	})
+	return root
+}
+
+// makeFIFO makes the release FIFO of a gate's child at a path in a new directory of the test, and returns the path.
+func makeFIFO(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "release")
+	if err := syscall.Mkfifo(path, fifoMode); err != nil {
+		t.Fatalf("mkfifo %s: %v", path, err)
+	}
+	return path
+}
+
+// release lets a gate's child run on: it writes a line to the release FIFO, which the child reads once it blocks on it.
+func release(t *testing.T, fifo string) {
+	t.Helper()
+	file, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", fifo, err)
+	}
+	if _, err = file.WriteString("go\n"); err != nil {
+		t.Fatalf("write %s: %v", fifo, err)
+	}
+	if err = file.Close(); err != nil {
+		t.Fatalf("close %s: %v", fifo, err)
+	}
+}
+
+// launchGate launches session as a gate under stateDir, with the child gateScript, which waits on fifo. The session is
+// cleared when the test ends. It returns the child's Held and the session's directory.
+func launchGate(t *testing.T, exec *fleethost.Exec, stateDir, session, fifo string) (hostexec.Held, string) {
+	t.Helper()
+	held, err := exec.Launch(t.Context(), hostexec.Launch{
+		StateDir: stateDir,
+		Session:  session,
+		Path:     "/bin/sh",
+		Args:     []string{"-c", gateScript},
+		Env:      []string{"RELEASE=" + fifo},
+		Limit:    gateLimit,
+	})
+	if err != nil {
+		t.Fatalf("Launch %s: %v", session, err)
+	}
+	dir, err := exec.SessionDir(filepath.Join(stateDir, "holders"), session)
+	if err != nil {
+		t.Fatalf("SessionDir %s: %v", session, err)
+	}
+	t.Cleanup(func() {
+		if clearErr := exec.Clear(context.WithoutCancel(t.Context()), dir); clearErr != nil {
+			t.Errorf("clear %s: %v", dir, clearErr)
+		}
+	})
+	return held, dir
+}
+
+// requireSame fails t unless got and gotErr match want and wantErr: both errors nil, or both non-nil, and the bytes equal.
+func requireSame(t *testing.T, what string, got []byte, gotErr error, want []byte, wantErr error) {
+	t.Helper()
+	if (gotErr == nil) != (wantErr == nil) {
+		t.Fatalf("%s: error = %v, want %v", what, gotErr, wantErr)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s = %q, want %q", what, got, want)
+	}
+}
+
+// requireUnreachable fails t unless err matches holderhost.ErrUnreachable and names the host h1.
+func requireUnreachable(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, holderhost.ErrUnreachable) {
+		t.Fatalf("err = %v, want one matching holderhost.ErrUnreachable", err)
+	}
+	if !strings.Contains(err.Error(), "h1") {
+		t.Fatalf("err = %v, want it to name host h1", err)
+	}
+}
+
+// TestExecGit runs git on the host and checks that its stdout, stdin and environment match what Local gives for the same run.
+func TestExecGit(t *testing.T) {
+	t.Parallel()
+	local := hostexec.NewLocal()
+	exec := newHost(&localKeeper{local: local}).Exec()
+	repo := t.TempDir()
+	if _, err := exec.Git(t.Context(), hostexec.GitCall{Dir: repo, Args: []string{"init", "-q"}}); err != nil {
+		t.Fatalf("Git init: %v", err)
+	}
+	cases := []struct {
+		name string
+		call hostexec.GitCall
+	}{
+		{"git dir", hostexec.GitCall{Dir: repo, Args: []string{"rev-parse", "--git-dir"}}},
+		{"stdin", hostexec.GitCall{Dir: repo, Args: []string{"hash-object", "--stdin"}, Stdin: []byte("hello\n")}},
+		{"env", hostexec.GitCall{Dir: repo, Args: []string{"config", "--get", "user.name"}, Env: []string{
+			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=orrery",
+		}}},
+	}
+	for _, tc := range cases {
+		got, gotErr := exec.Git(t.Context(), tc.call)
+		want, wantErr := local.Git(t.Context(), tc.call)
+		requireSame(t, tc.name, got, gotErr, want, wantErr)
+	}
+}
+
+// TestExecGitError checks that a git which exits non-zero returns a *hostexec.GitError with the args, exit code, stdout and
+// stderr that Local's run of the same git has.
+func TestExecGitError(t *testing.T) {
+	t.Parallel()
+	local := hostexec.NewLocal()
+	exec := newHost(&localKeeper{local: local}).Exec()
+	call := hostexec.GitCall{Dir: t.TempDir(), Args: []string{"rev-parse", "--verify", "no-such-ref"}}
+	_, gotErr := exec.Git(t.Context(), call)
+	_, wantErr := local.Git(t.Context(), call)
+	var got, want *hostexec.GitError
+	if !errors.As(gotErr, &got) {
+		t.Fatalf("Git error = %v, want a *hostexec.GitError", gotErr)
+	}
+	if !errors.As(wantErr, &want) {
+		t.Fatalf("Local error = %v, want a *hostexec.GitError", wantErr)
+	}
+	if !reflect.DeepEqual(got.Args, want.Args) || got.ExitCode != want.ExitCode {
+		t.Fatalf("GitError args %v exit %d, want %v exit %d", got.Args, got.ExitCode, want.Args, want.ExitCode)
+	}
+	if !bytes.Equal(got.Stdout, want.Stdout) || !bytes.Equal(got.Stderr, want.Stderr) {
+		t.Fatalf("GitError stdout %q stderr %q, want %q %q", got.Stdout, got.Stderr, want.Stdout, want.Stderr)
+	}
+	if got.Err == nil || got.Unwrap() == nil {
+		t.Fatalf("GitError cause = %v, want the cause the run reported", got.Err)
+	}
+}
+
+// TestExecCommandError checks that a program which exits non-zero returns a *hostexec.CommandError, as Local's does, and that
+// a program that cannot start returns an error that is not one.
+func TestExecCommandError(t *testing.T) {
+	t.Parallel()
+	local := hostexec.NewLocal()
+	exec := newHost(&localKeeper{local: local}).Exec()
+	failing := hostexec.CommandCall{Dir: t.TempDir(), Argv: []string{"/bin/sh", "-c", "echo out; echo err >&2; exit 3"}}
+	_, gotErr := exec.Command(t.Context(), failing)
+	_, wantErr := local.Command(t.Context(), failing)
+	var got, want *hostexec.CommandError
+	if !errors.As(gotErr, &got) {
+		t.Fatalf("Command error = %v, want a *hostexec.CommandError", gotErr)
+	}
+	if !errors.As(wantErr, &want) {
+		t.Fatalf("Local error = %v, want a *hostexec.CommandError", wantErr)
+	}
+	if got.ExitCode != want.ExitCode || !bytes.Equal(got.Stdout, want.Stdout) || !bytes.Equal(got.Stderr, want.Stderr) {
+		t.Fatalf("CommandError exit %d stdout %q stderr %q, want exit %d %q %q",
+			got.ExitCode, got.Stdout, got.Stderr, want.ExitCode, want.Stdout, want.Stderr)
+	}
+	missing := hostexec.CommandCall{Dir: filepath.Join(t.TempDir(), "missing"), Argv: []string{"/bin/true"}}
+	_, gotErr = exec.Command(t.Context(), missing)
+	var notRun *hostexec.CommandError
+	if gotErr == nil || errors.As(gotErr, &notRun) {
+		t.Fatalf("Command that cannot start error = %v, want an error that is not a *hostexec.CommandError", gotErr)
+	}
+}
+
+// TestExecFilesKeepFsErrors checks that each file op on the host returns the fs error of its kind, so errors.Is matches
+// fs.ErrNotExist, fs.ErrExist, fs.ErrPermission and hostexec.ErrNotRegular as it does for Local, and that the ops that
+// succeed answer as Local does.
+func TestExecFilesKeepFsErrors(t *testing.T) {
+	t.Parallel()
+	exec := newHost(&localKeeper{local: hostexec.NewLocal()}).Exec()
+	t.Run("missing paths are not-exist", func(t *testing.T) {
+		t.Parallel()
+		missing := filepath.Join(t.TempDir(), "missing")
+		_, err := exec.ReadFile(t.Context(), missing)
+		requireErrIs(t, err, fs.ErrNotExist)
+		_, err = exec.Stat(t.Context(), missing)
+		requireErrIs(t, err, fs.ErrNotExist)
+		_, err = exec.Lstat(t.Context(), missing)
+		requireErrIs(t, err, fs.ErrNotExist)
+		_, err = exec.ReadDir(t.Context(), missing)
+		requireErrIs(t, err, fs.ErrNotExist)
+		_, err = exec.EvalSymlinks(t.Context(), missing)
+		requireErrIs(t, err, fs.ErrNotExist)
+	})
+	t.Run("an existing link is exist", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		err := exec.Symlink(t.Context(), "target", filepath.Join(dir, "link"))
+		if err != nil {
+			t.Fatalf("Symlink: %v", err)
+		}
+		err = exec.Symlink(t.Context(), "target", filepath.Join(dir, "link"))
+		requireErrIs(t, err, fs.ErrExist)
+	})
+	t.Run("an unreadable file is permission", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "locked")
+		if err := os.WriteFile(path, []byte("secret"), 0o000); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		_, err := exec.ReadFile(t.Context(), path)
+		requireErrIs(t, err, fs.ErrPermission)
+	})
+	t.Run("a rooted read of what is not a regular file is not-regular", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "dir"), 0o700); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.Symlink("dir", filepath.Join(root, "link")); err != nil {
+			t.Fatalf("symlink: %v", err)
+		}
+		_, err := exec.ReadRooted(t.Context(), root, "dir")
+		requireErrIs(t, err, hostexec.ErrNotRegular)
+		_, err = exec.ReadRooted(t.Context(), root, "link")
+		requireErrIs(t, err, hostexec.ErrNotRegular)
+	})
+	t.Run("files and directories answer as Local does", func(t *testing.T) {
+		t.Parallel()
+		checkFilesAgainstLocal(t, exec)
+	})
+}
+
+// requireErrIs fails t unless err matches want under errors.Is.
+func requireErrIs(t *testing.T, err, want error) {
+	t.Helper()
+	if !errors.Is(err, want) {
+		t.Fatalf("err = %v, want one matching %v", err, want)
+	}
+}
+
+// checkFilesAgainstLocal runs the ops that succeed, on the host and on Local, and checks that each answers the same.
+func checkFilesAgainstLocal(t *testing.T, exec *fleethost.Exec) {
+	t.Helper()
+	local := hostexec.NewLocal()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file")
+	if err := exec.WriteFile(t.Context(), path, []byte("contents"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	data, err := exec.ReadFile(t.Context(), path)
+	requireSame(t, "ReadFile", data, err, []byte("contents"), nil)
+	want, wantErr := local.Stat(t.Context(), path)
+	got, err := exec.Stat(t.Context(), path)
+	if err != nil || wantErr != nil {
+		t.Fatalf("Stat errors = %v, %v, want none", err, wantErr)
+	}
+	if got.Name() != want.Name() || got.Size() != want.Size() || got.Mode() != want.Mode() ||
+		got.IsDir() != want.IsDir() {
+		t.Fatalf(
+			"Stat = %v %d %v, want %v %d %v",
+			got.Name(),
+			got.Size(),
+			got.Mode(),
+			want.Name(),
+			want.Size(),
+			want.Mode(),
+		)
+	}
+	if !got.ModTime().Equal(want.ModTime()) {
+		t.Fatalf("Stat mod time = %v, want %v", got.ModTime(), want.ModTime())
+	}
+	if err = exec.Symlink(t.Context(), path, filepath.Join(dir, "link")); err != nil {
+		t.Fatalf("Symlink: %v", err)
+	}
+	lstat, err := exec.Lstat(t.Context(), filepath.Join(dir, "link"))
+	if err != nil || lstat.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("Lstat of the link = %v, %v, want a symlink", lstat, err)
+	}
+	entries, err := exec.ReadDir(t.Context(), dir)
+	if err != nil || len(entries) != 2 || entries[0].Name() != "file" || entries[1].Name() != "link" {
+		t.Fatalf("ReadDir = %v, %v, want file and link", entries, err)
+	}
+	made, err := exec.MkdirTemp(t.Context(), dir, "made-")
+	if err != nil || filepath.Dir(made) != dir {
+		t.Fatalf("MkdirTemp = %q, %v, want a directory in %s", made, err, dir)
+	}
+	if err = exec.MkdirAll(t.Context(), filepath.Join(dir, "a", "b"), 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err = exec.RemoveAll(t.Context(), filepath.Join(dir, "absent")); err != nil {
+		t.Fatalf("RemoveAll of a missing path: %v", err)
+	}
+	if err = exec.Remove(t.Context(), path); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+}
+
+// TestExecGateLaunchAndEnd runs a gate on the host through a real holder: it launches the gate and reads its end, reattaches
+// to it, stops it and clears it, and reads an exit record. Each step matches what Local gives.
+func TestExecGateLaunchAndEnd(t *testing.T) {
+	t.Parallel()
+	exec := newHost(&localKeeper{local: hostexec.NewLocal()}).Exec()
+	stateDir := shortStateDir(t)
+	t.Run("launch waits for the child and reads its exit", func(t *testing.T) {
+		t.Parallel()
+		fifo := makeFIFO(t)
+		held, dir := launchGate(t, exec, stateDir, "end", fifo)
+		if _, ended := held.Exit(); ended {
+			t.Fatal("Exit reports the child ended before it was released")
+		}
+		release(t, fifo)
+		if err := held.Wait(); err == nil || err.Error() != "exit status 3" {
+			t.Fatalf("Wait = %v, want exit status 3", err)
+		}
+		requireExit(t, exec, dir)
+		if err := exec.Clear(t.Context(), dir); err != nil {
+			t.Fatalf("Clear: %v", err)
+		}
+		if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("Clear left %s: %v", dir, err)
+		}
+	})
+	t.Run("reattach takes over a detached gate", func(t *testing.T) {
+		t.Parallel()
+		fifo := makeFIFO(t)
+		held, dir := launchGate(t, exec, stateDir, "reattach", fifo)
+		if err := held.Detach(); err != nil {
+			t.Fatalf("Detach: %v", err)
+		}
+		reattached, err := exec.Reattach(t.Context(), dir, "")
+		if err != nil {
+			t.Fatalf("Reattach: %v", err)
+		}
+		release(t, fifo)
+		if err = reattached.Wait(); err == nil || err.Error() != "exit status 3" {
+			t.Fatalf("Wait of the reattached child = %v, want exit status 3", err)
+		}
+	})
+	t.Run("stop ends the holder and leaves its directory", func(t *testing.T) {
+		t.Parallel()
+		_, dir := launchGate(t, exec, stateDir, "stop", makeFIFO(t))
+		if err := exec.Stop(t.Context(), dir); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if _, err := os.Lstat(dir); err != nil {
+			t.Fatalf("Stop left no directory at %s: %v", dir, err)
+		}
+	})
+	t.Run("reattach to no holder is gone", func(t *testing.T) {
+		t.Parallel()
+		_, err := exec.Reattach(t.Context(), filepath.Join(stateDir, "holders", "nobody"), "")
+		requireErrIs(t, err, hostexec.ErrGone)
+	})
+}
+
+// requireExit fails t unless the exit record of dir on the host is the one the gate's child left: it exited with status 3 after
+// it wrote done, and the Local's exit record of dir is the same.
+func requireExit(t *testing.T, exec *fleethost.Exec, dir string) {
+	t.Helper()
+	exit, found := exec.ExitRecord(dir)
+	if !found || exit.Reason != hostexec.ReasonExited || exit.Code != 3 || exit.Stdout != "done\n" {
+		t.Fatalf("ExitRecord = %+v, %v, want the child's exit 3 with done", exit, found)
+	}
+	want, ok := hostexec.NewLocal().ExitRecord(dir)
+	if !ok || !reflect.DeepEqual(exit, want) {
+		t.Fatalf("ExitRecord = %+v, want the Local record %+v, %v", exit, want, ok)
+	}
+}
+
+// TestExecGrantChecks checks the process, holder and host-state answers of the host: a process is alive under its own start
+// time and not under another, a holder lives while its gate runs, and the host's state is the one it reports.
+func TestExecGrantChecks(t *testing.T) {
+	t.Parallel()
+	state := grants.HostState{
+		PressureSomeAvg10: 1.5,
+		PressureRead:      true,
+		MemTotal:          8 << 30,
+		MemAvailable:      4 << 30,
+		CPUs:              2,
+		GateSliceCPUUsec:  9,
+		GateSliceMemory:   7,
+		Scopes:            map[string]uint64{"unit": 3},
+	}
+	host := newHost(&localKeeper{local: hostexec.NewLocal(), state: state})
+	pid := os.Getpid()
+	start := procStartOf(t, pid)
+	t.Run("a process is alive under its own start time", func(t *testing.T) {
+		t.Parallel()
+		requireAlive(t, host, pid, start, true)
+		requireAlive(t, host, pid, 0, true)
+		requireAlive(t, host, pid, start+1, false)
+		requireAlive(t, host, 1<<30, 0, false)
+	})
+	t.Run("a holder lives while its gate runs", func(t *testing.T) {
+		t.Parallel()
+		exec := host.Exec()
+		stateDir := shortStateDir(t)
+		fifo := makeFIFO(t)
+		_, dir := launchGate(t, exec, stateDir, "grant", fifo)
+		alive, err := host.HolderAlive(t.Context(), dir)
+		if err != nil || !alive {
+			t.Fatalf("HolderAlive of a running gate = %v, %v, want true", alive, err)
+		}
+		if err = exec.Clear(t.Context(), dir); err != nil {
+			t.Fatalf("Clear: %v", err)
+		}
+		alive, err = host.HolderAlive(t.Context(), dir)
+		if err != nil || alive {
+			t.Fatalf("HolderAlive of a cleared gate = %v, %v, want false", alive, err)
+		}
+	})
+	t.Run("the host state is the one the host reports", func(t *testing.T) {
+		t.Parallel()
+		got, err := host.HostState(t.Context())
+		if err != nil {
+			t.Fatalf("HostState: %v", err)
+		}
+		if !reflect.DeepEqual(got, state) {
+			t.Fatalf("HostState = %+v, want %+v", got, state)
+		}
+	})
+}
+
+// requireAlive fails t unless ProcessAlive of pid under start on host is want.
+func requireAlive(t *testing.T, host *fleethost.Host, pid int, start int64, want bool) {
+	t.Helper()
+	got, err := host.ProcessAlive(t.Context(), pid, start)
+	if err != nil || got != want {
+		t.Fatalf("ProcessAlive(%d, %d) = %v, %v, want %v", pid, start, got, err, want)
+	}
+}
+
+// TestExecUnreachable checks that a host op whose Keeper cannot reach the host asks again until its ctx ends, and then fails
+// with an error that matches holderhost.ErrUnreachable and names the host, as node.Client's ops do. HostState asks once.
+func TestExecUnreachable(t *testing.T) {
+	t.Parallel()
+	t.Run("a call ends with its ctx", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		keeper := &downKeeper{cancel: cancel}
+		_, err := newHost(keeper).Exec().Git(ctx, hostexec.GitCall{Dir: t.TempDir(), Args: []string{"status"}})
+		requireUnreachable(t, err)
+	})
+	t.Run("an attach ends with its ctx", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		keeper := &downKeeper{cancel: cancel}
+		_, err := newHost(keeper).Exec().Reattach(ctx, filepath.Join(t.TempDir(), "holder"), "")
+		requireUnreachable(t, err)
+	})
+	t.Run("host state asks once", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		keeper := &downKeeper{cancel: cancel}
+		_, err := newHost(keeper).HostState(ctx)
+		requireUnreachable(t, err)
+		if keeper.calls != 1 {
+			t.Fatalf("HostState asked the host %d times, want once", keeper.calls)
+		}
+	})
+}
