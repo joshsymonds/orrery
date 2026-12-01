@@ -73,12 +73,14 @@ func TestUpdateUnitsRunNewerBuildHoldsAndRunsNothing(t *testing.T) {
 }
 
 // TestUpdateFastForwardsCheckoutAndRunsUpdate: the units run an older build and the owner's checkout is behind origin's
-// main, so the step fast-forwards the checkout, runs the update command in it, and finds both units run the candidate.
+// main, with only an untracked file beside its committed work, which no flake build reads, so the step fast-forwards
+// the checkout, runs the update command in it, and finds both units run the candidate.
 func TestUpdateFastForwardsCheckoutAndRunsUpdate(t *testing.T) {
 	t.Parallel()
 	w, candidate := updateWorld(t)
 	w.runBuild(100, "oldbuild", w.base)
 	ahead := cloneCommit(t, w.flakeOrigin, "host.nix")
+	writeFile(t, w.flake, "notes.txt", "the owner's untracked notes\n")
 	ran := w.fakeUpdate(candidate)
 
 	res := w.runStep(KindUpdate, w.updateStepParams(), candidate)
@@ -112,6 +114,66 @@ func TestUpdateDivergedCheckoutFailsWithoutRunning(t *testing.T) {
 	}
 	if got := gitIn(t, w.flake, "rev-parse", "HEAD"); got != local {
 		t.Errorf("the checkout's HEAD = %s, want it left at %s", got, local)
+	}
+}
+
+// TestUpdateCheckoutHoldingOtherWorkIsLeftUnbuilt: origin's main is ahead of the owner's checkout, which holds work that
+// is not committed on main: a change to a tracked file and a staged new file, or a branch another session checked out.
+// The step fails naming what is in the way, and neither fast-forwards, switches nor builds the checkout.
+func TestUpdateCheckoutHoldingOtherWorkIsLeftUnbuilt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, flake string)
+		want  string
+	}{
+		{
+			name: "uncommitted changes on main",
+			setup: func(t *testing.T, flake string) {
+				t.Helper()
+				writeFile(t, flake, flakeNix, flakeText("v9.9.9"))
+				writeFile(t, flake, "host.nix", "another session's host\n")
+				gitIn(t, flake, "add", "host.nix")
+			},
+			want: "has uncommitted changes to flake.nix, host.nix, which a fast-forward would carry and update " +
+				"--quiet would build",
+		},
+		{
+			name: "another branch",
+			setup: func(t *testing.T, flake string) {
+				t.Helper()
+				gitIn(t, flake, "switch", "-q", "-c", "feature")
+			},
+			want: "is on feature, not branch main, and the step switches no checkout",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w, candidate := updateWorld(t)
+			w.runBuild(100, "oldbuild", w.base)
+			cloneCommit(t, w.flakeOrigin, "host-2.nix")
+			tc.setup(t, w.flake)
+			head := gitIn(t, w.flake, "rev-parse", "HEAD")
+			branch := gitIn(t, w.flake, "symbolic-ref", "HEAD")
+			status := gitIn(t, w.flake, "status", "--porcelain")
+			ran := w.fakeUpdate(candidate)
+
+			res := w.runStep(KindUpdate, w.updateStepParams(), candidate)
+			wantCode(t, res, exitFailed)
+			wantOut(t, "stderr", res.stderr, "the checkout of "+w.flake+" ", tc.want, "then run the step again")
+			if len(*ran) != 0 {
+				t.Errorf("the update command ran %v, want not at all", *ran)
+			}
+			if got := gitIn(t, w.flake, "rev-parse", "HEAD"); got != head {
+				t.Errorf("the checkout's HEAD = %s, want it left at %s", got, head)
+			}
+			if got := gitIn(t, w.flake, "symbolic-ref", "HEAD"); got != branch {
+				t.Errorf("the checkout is on %s, want it left on %s", got, branch)
+			}
+			if got := gitIn(t, w.flake, "status", "--porcelain"); got != status {
+				t.Errorf("the checkout's status = %q, want it left as %q", got, status)
+			}
+		})
 	}
 }
 

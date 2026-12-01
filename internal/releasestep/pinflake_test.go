@@ -130,9 +130,12 @@ func TestPinFlakeNewerPinHoldsAndChangesNothing(t *testing.T) {
 	}
 }
 
-// TestPinFlakePinsNewestTagOnOriginWithoutTouchingCheckout: the flake pins an older tag, so the step pins the newest
-// tag that contains the candidate in a temporary worktree, commits only flake.nix and flake.lock, and pushes the
-// commit to the flake origin's main. The owner's checkout and its worktrees are as they were.
+// TestPinFlakePinsNewestTagOnOriginWithoutTouchingCheckout: the flake pins an older tag, and the owner's checkout is
+// on another session's branch with uncommitted work in it: a changed flake.nix and flake.lock, a staged new file and
+// an untracked one. The step pins the newest tag that contains the candidate in a temporary worktree at origin's main,
+// commits only flake.nix and flake.lock, and pushes the commit to the flake origin's main, so none of that work is in
+// the pin. The checkout's branch, its commits, its local main, its index and its files are as they were, and no
+// worktree is left.
 func TestPinFlakePinsNewestTagOnOriginWithoutTouchingCheckout(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -141,8 +144,17 @@ func TestPinFlakePinsNewestTagOnOriginWithoutTouchingCheckout(t *testing.T) {
 	w.pushMain()
 	w.originTag("v0.1.1", candidate)
 	w.withFlake("v0.1.0", w.base)
-	writeFile(t, w.flake, "notes.txt", "the owner's uncommitted work\n")
+	gitIn(t, w.flake, "switch", "-q", "-c", "feature")
+	commitFile(t, w.flake, "feature.nix", "another session's feature\n")
+	writeFile(t, w.flake, flakeNix, flakeText("v0.0.9"))
+	writeFile(t, w.flake, flakeLock, lockText("v0.0.9", w.base))
+	writeFile(t, w.flake, "staged.nix", "another session's staged file\n")
+	gitIn(t, w.flake, "add", "staged.nix")
+	writeFile(t, w.flake, "notes.txt", "the owner's untracked notes\n")
 	head := gitIn(t, w.flake, "rev-parse", "HEAD")
+	localMain := gitIn(t, w.flake, "rev-parse", "refs/heads/main")
+	status := gitIn(t, w.flake, "status", "--porcelain")
+	diff := gitIn(t, w.flake, "diff", "HEAD")
 	before := w.flakeMain()
 	w.fakeNixUpdate(nil)
 
@@ -162,11 +174,20 @@ func TestPinFlakePinsNewestTagOnOriginWithoutTouchingCheckout(t *testing.T) {
 		t.Errorf("the pinned flake.nix =\n%s\nwant only the url line changed", got)
 	}
 	wantOut(t, "stdout", res.stdout, "pushed "+pin+" (orrery: pin v0.1.1)", "locks orrery at "+candidate)
+	if got := gitIn(t, w.flake, "symbolic-ref", "HEAD"); got != "refs/heads/feature" {
+		t.Errorf("the checkout is on %s, want it left on refs/heads/feature", got)
+	}
 	if got := gitIn(t, w.flake, "rev-parse", "HEAD"); got != head {
 		t.Errorf("the checkout's HEAD = %s, want it left at %s", got, head)
 	}
-	if got := gitIn(t, w.flake, "status", "--porcelain"); got != "?? notes.txt" {
-		t.Errorf("the checkout's status = %q, want only the owner's notes.txt", got)
+	if got := gitIn(t, w.flake, "rev-parse", "refs/heads/main"); got != localMain {
+		t.Errorf("the checkout's main = %s, want it left at %s", got, localMain)
+	}
+	if got := gitIn(t, w.flake, "status", "--porcelain"); got != status {
+		t.Errorf("the checkout's status = %q, want it left as %q", got, status)
+	}
+	if got := gitIn(t, w.flake, "diff", "HEAD"); got != diff {
+		t.Errorf("the checkout's changes =\n%s\nwant them left as\n%s", got, diff)
 	}
 	if got := gitIn(t, w.flake, "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 1 {
 		t.Errorf("the flake has worktrees left:\n%s", got)
