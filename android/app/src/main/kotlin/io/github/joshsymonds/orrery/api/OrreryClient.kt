@@ -2425,7 +2425,6 @@ class OrreryClient(
             questions = questionsList.map { it.toDesignQuestionRow(designId) },
             ledger = ledgerList.map { it.toDesignLedgerItemRow() },
             frozen = frozen,
-            closureSkipped = closureSkipped,
             discoveryCounted = discoveryCounted,
             closureCounted = closureCounted,
         )
