@@ -111,7 +111,7 @@ message StageStep {
   // The verdict of a steelman pass, empty for the other kinds and until the pass returns.
   string verdict = 10;
 
-  // True when the step counts toward the design's budget of passes.
+  // True when the step is a steelman pass that counts: it returned, with a verdict other than BLOCKED.
   bool counted = 11;
 
   // When the step ended, in unix seconds; zero while it runs.
@@ -559,10 +559,10 @@ message DesignStage {
   // True when the design's closure pass was recorded as skipped.
   bool closure_skipped = 6;
 
-  // True when the design's discovery pass has counted toward its budget.
+  // True when the design has a counted discovery pass.
   bool discovery_counted = 7;
 
-  // True when the design's closure pass has counted toward its budget.
+  // True when the design has a counted closure pass.
   bool closure_counted = 8;
 
   // The approaches the design's stage weighs, oldest first.
@@ -628,14 +628,8 @@ message SteelmanRequest {
   // The delta a closure pass checks against the frozen ledger; empty for the discovery pass.
   string delta = 2;
 
-  // True when the closure pass is recorded as skipped rather than run.
-  bool skip_closure = 3;
-
-  // Why the closure pass is skipped; set when skip_closure is true.
-  string reason = 4;
-
-  // Who asked for the pass and the evidence it rests on.
-  StageMaker maker = 5;
+  reserved 3, 4, 5;
+  reserved "skip_closure", "reason", "maker";
 
   // When true, the pass is a new discovery pass whose findings join the ledger open.
   bool fresh = 6;
@@ -646,7 +640,7 @@ message SteelmanResponse {
   // The step, with its verdict once it returns.
   StageStep step = 1;
 
-  // True when the pass counted toward the design's budget.
+  // True when the pass counts: a pass just started has not returned, so it does not count yet.
   bool pass = 2;
 }
 
