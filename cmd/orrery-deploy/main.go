@@ -1,13 +1,14 @@
 // Command orrery-deploy is Orrery's own deploy commands: the steps that move the repositories Orrery deploys to, which
 // no other repository's configuration names. It owns the command line, the exit codes and the dispatch of each
-// subcommand. The pin subcommand pins a flake input of a flake repository to a version tag of this repository.
+// subcommand. The pin subcommand pins a flake input of a flake repository to a version tag of this repository. The
+// hosts subcommand queues an UpdateOrrery in the inbox of each host of the controller that needs the candidate.
 //
-// The command line is `orrery-deploy <pin|update> <check|run> -candidate SHA [flags]`: the first two words choose the
-// subcommand and its mode. check exits 0 only when the postcondition holds, and 1 when it does not, with why on stderr
-// and the facts that show what was found on stdout. run carries the step out unless the postcondition already holds,
-// checks again, and exits 0 when the postcondition holds after the step. A command line the program refuses exits 2.
-// The candidate is resolved to its full commit id in the working directory, a worktree of this repository at the
-// candidate.
+// The command line is `orrery-deploy <pin|update|hosts> <check|run> -candidate SHA [flags]`: the first two words
+// choose the subcommand and its mode. check exits 0 only when the postcondition holds, and 1 when it does not, with
+// why on stderr and the facts that show what was found on stdout. run carries the step out unless the postcondition
+// already holds, checks again, and exits 0 when the postcondition holds after the step. A command line the program
+// refuses exits 2. The candidate is resolved to its full commit id in the working directory, a worktree of this
+// repository at the candidate.
 package main
 
 import (
@@ -21,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -37,6 +39,7 @@ const (
 const (
 	subcommandPin    = "pin"
 	subcommandUpdate = "update"
+	subcommandHosts  = "hosts"
 	modeCheck        = "check"
 	modeRun          = "run"
 )
@@ -74,6 +77,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		machine: osMachine{},
 		repo:    repo,
 		home:    home,
+		hosts:   hostsDialer(os.Getenv),
 		stdout:  stdout,
 		stderr:  stderr,
 	}
@@ -93,6 +97,8 @@ type deploy struct {
 	home string
 	// tempDir is the directory a pin's temporary worktree is made under, or "" for the system's.
 	tempDir string
+	// hosts dials the Hosts service a hosts subcommand queues its updates through, on orreryd's session socket.
+	hosts func() (fleetv1connect.HostsClient, error)
 	// stdout takes the facts that show the postcondition, one short plain line each.
 	stdout io.Writer
 	// stderr takes failures and the output of the commands a deploy runs.
@@ -119,6 +125,8 @@ func (d *deploy) main(ctx context.Context, args []string) int {
 		return d.pinMain(ctx, args[1:])
 	case subcommandUpdate:
 		return d.updateMain(ctx, args[1:])
+	case subcommandHosts:
+		return d.hostsMain(ctx, args[1:])
 	default:
 		return d.refuse(fmt.Errorf("%w: unknown subcommand %q", errUsage, args[0]))
 	}
@@ -126,13 +134,28 @@ func (d *deploy) main(ctx context.Context, args []string) int {
 
 // refuse answers a command line it refuses with why and the usage lines, and returns exitUsage.
 func (d *deploy) refuse(why error) int {
-	fmt.Fprintf(d.stderr, "orrery-deploy: %v\n%s\n%s\n", why, usageLine, updateUsageLine)
+	fmt.Fprintf(d.stderr, "orrery-deploy: %v\n%s\n%s\n%s\n", why, usageLine, updateUsageLine, hostsUsageLine)
 	return exitUsage
 }
 
 // fail reports a failure of the command label, such as "pin run", on stderr, and returns exitFailed.
 func (d *deploy) fail(label string, err error) int {
 	fmt.Fprintf(d.stderr, "orrery-deploy %s: %v\n", label, err)
+	return exitFailed
+}
+
+// checkDeploy reports the postcondition of step, a check of a hosts command: its facts on stdout, and on stderr why it
+// does not hold.
+func (d *deploy) checkDeploy(ctx context.Context, step deployStep, label string) int {
+	outcome, err := step.check(ctx)
+	if err != nil {
+		return d.fail(label, err)
+	}
+	d.say(outcome.facts...)
+	if outcome.held {
+		return exitHeld
+	}
+	fmt.Fprintf(d.stderr, "orrery-deploy %s: %s\n", label, outcome.why)
 	return exitFailed
 }
 
