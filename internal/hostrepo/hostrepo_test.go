@@ -87,7 +87,7 @@ func TestRepoOnHostPrefersRepositoryPath(t *testing.T) {
 	preferred := cloneLocal(t, f.Origin, root, "pref")
 
 	req := Request{Host: "b", Origin: f.Origin, Preferred: preferred}
-	got, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"], req)
+	got, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"], req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRepoOnHostFirstByPath(t *testing.T) {
 	inner := cloneLocal(t, f.Origin, filepath.Join(root, "a"), "inner")
 	cloneLocal(t, f.Origin, root, "b")
 
-	got, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"], Request{Host: "b", Origin: f.Origin})
+	got, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"], Request{Host: "b", Origin: f.Origin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestRepoOnHostMatchesOriginSpelling(t *testing.T) {
 		{name: "without .git", origin: strings.TrimSuffix(f.Origin, ".git")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"], Request{Host: "b", Origin: tc.origin})
+			got, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"], Request{Host: "b", Origin: tc.origin})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,7 +161,7 @@ func TestRepoOnHostFetchesBase(t *testing.T) {
 	base := f.PushCommit(t, "second commit")
 
 	req := Request{Host: "b", Origin: f.Origin, Preferred: checkout, Base: base}
-	got, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"], req)
+	got, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"], req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestRepoOnHostLeavesCheckoutUntouched(t *testing.T) {
 	pushed := f.PushCommit(t, "second commit")
 
 	req := Request{Host: "b", Origin: f.Origin, Preferred: checkout}
-	got, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"], req)
+	got, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"], req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestRepoOnHostCloneFailureNamesHost(t *testing.T) {
 	f := fleettest.Start(t, "b")
 	missing := filepath.Join(t.TempDir(), "missing.git")
 
-	_, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"],
+	_, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"],
 		Request{Host: "b", Origin: missing, Preferred: filepath.Join(f.Roots["b"], "repo")})
 	wantGitStderr(t, err)
 }
@@ -222,7 +222,7 @@ func TestRepoOnHostFetchFailureNamesHost(t *testing.T) {
 	}
 
 	req := Request{Host: "b", Origin: f.Origin, Preferred: checkout}
-	_, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"], req)
+	_, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"], req)
 	wantGitStderr(t, err)
 }
 
@@ -232,7 +232,7 @@ func TestRepoOnHostMissingBaseNamesHost(t *testing.T) {
 	// No commit has this id, so the base is missing after the fetch.
 	missing := strings.Repeat("1", 40)
 
-	_, err := Ensure(t.Context(), f.Hosts["b"], f.Clients["b"],
+	_, err := Ensure(t.Context(), f.Hosts["b"], f.Holders["b"],
 		Request{Host: "b", Origin: f.Origin, Preferred: checkout, Base: missing})
 	wantHostError(t, err, "b")
 }
