@@ -29,9 +29,9 @@ func failedStep(id, check, stdout, reason string) store.StepRow {
 	}
 }
 
-// evidenceRun returns a run that was judged on capture and exited with exit.
-func evidenceRun(capture string, exit int) store.EvidenceRun {
-	return store.EvidenceRun{Verdict: "fails", Capture: capture, Exit: exit}
+// evidenceRun returns a run that was judged on capture-1 and exited with exit.
+func evidenceRun(exit int) store.EvidenceRun {
+	return store.EvidenceRun{Verdict: "fails", Capture: "capture-1", Exit: exit}
 }
 
 // rungsOf returns the rung numbers of tries, in order.
@@ -50,9 +50,9 @@ func TestFailureSignatureIgnoresNoisyText(t *testing.T) {
 	if a, b := signatureOf(checkFacts(first)), signatureOf(checkFacts(again)); a != b {
 		t.Errorf("check signatures %q and %q differ, want them equal", a, b)
 	}
-	firstRun := evidenceRun("capture-1", 1)
+	firstRun := evidenceRun(1)
 	firstRun.JudgeReason = "the judge's first wording"
-	againRun := evidenceRun("capture-1", 1)
+	againRun := evidenceRun(1)
 	againRun.JudgeReason = "the judge's second wording"
 	greenFirst := signatureOf(greenFacts(firstRun, testOutput("TestParse", "0.03")))
 	greenAgain := signatureOf(greenFacts(againRun, testOutput("TestParse", "7.41")))
@@ -79,14 +79,19 @@ func TestFailureSignatureDiffersForAnotherTestGateOrExit(t *testing.T) {
 			checkFacts(failedStep("s", "lint", log, "")),
 		},
 		{
+			"another finding gate",
+			findingFacts("security"),
+			findingFacts("tests"),
+		},
+		{
 			"another exit",
-			greenFacts(evidenceRun("capture-1", 1), log),
-			greenFacts(evidenceRun("capture-1", 2), log),
+			greenFacts(evidenceRun(1), log),
+			greenFacts(evidenceRun(2), log),
 		},
 		{
 			"another failing test in the capture",
-			greenFacts(evidenceRun("capture-1", 1), log),
-			greenFacts(evidenceRun("capture-1", 1), testOutput("TestB", "1")),
+			greenFacts(evidenceRun(1), log),
+			greenFacts(evidenceRun(1), testOutput("TestB", "1")),
 		},
 	}
 	for _, pair := range pairs {
