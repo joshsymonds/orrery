@@ -28,16 +28,6 @@ func (c *Client) Roots(ctx context.Context) ([]string, error) {
 	return resp.Roots, nil
 }
 
-// Folder asks the host's agent to check that dir is an existing directory under its Root, as OpFolder does, and returns
-// the resolved path of dir.
-func (c *Client) Folder(ctx context.Context, dir string) (string, error) {
-	resp, err := c.answer(ctx, Request{Version: Version, Op: OpFolder, Dir: dir})
-	if err != nil {
-		return "", err
-	}
-	return resp.Folder, nil
-}
-
 // WakePane asks the host's agent to type text into pane of the tmux server column server when the pane is idle, as
 // OpWakePane does, and reports whether it typed the text.
 func (c *Client) WakePane(ctx context.Context, server, pane, text string) (bool, error) {

@@ -383,23 +383,17 @@ func (a *Agent) folders() Response {
 	return Response{Folders: FoldersUnder(a.cfg.Roots), Roots: slices.Clone(a.cfg.Roots)}
 }
 
-// folder answers with the resolved path of req.Dir, when checkFolder admits it under any of the agent's Roots. A dir
+// folder answers with the resolved path of req.Dir, when CheckFolder admits it under any of the agent's Roots. A dir
 // that no root admits is answered with CodeFailed and the reason that the first root gave.
 func (a *Agent) folder(req Request) Response {
 	if len(a.cfg.Roots) == 0 {
 		return noRoot()
 	}
-	var refusal error
-	for _, root := range a.cfg.Roots {
-		resolved, err := checkFolder(root, req.Dir)
-		if err == nil {
-			return Response{Folder: resolved}
-		}
-		if refusal == nil {
-			refusal = err
-		}
+	resolved, err := CheckFolder(a.cfg.Roots, req.Dir)
+	if err != nil {
+		return Response{Code: CodeFailed, Message: err.Error()}
 	}
-	return Response{Code: CodeFailed, Message: refusal.Error()}
+	return Response{Folder: resolved}
 }
 
 // wakePane types req.Text into pane req.Pane of the tmux server req.Server, through the agent's WakePane, and answers

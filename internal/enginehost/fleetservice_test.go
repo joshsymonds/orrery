@@ -187,15 +187,16 @@ func TestFleetServiceWatchDesk(t *testing.T) {
 // fakeKeeper is a Keeper that keeps the calls it receives. The Fleet and Hosts handlers call it on the server's
 // goroutine, so the calls are kept under a lock. hosts is what Hosts returns, and queuedID what QueueUpdate returns.
 type fakeKeeper struct {
-	mu          sync.Mutex
-	takeHost    string
-	reportHost  string
-	report      *fleetv1.ReportRequest
-	queueHost   string
-	queueTarget string
-	queueArgv   []string
-	hosts       []*fleetv1.HostRecord
-	queuedID    string
+	mu              sync.Mutex
+	takeHost        string
+	reportHost      string
+	report          *fleetv1.ReportRequest
+	queueHost       string
+	queueTarget     string
+	queueArgv       []string
+	queueSupersedes []string
+	hosts           []*fleetv1.HostRecord
+	queuedID        string
 }
 
 func (k *fakeKeeper) Report(_ context.Context, host string, req *fleetv1.ReportRequest) error {
@@ -212,10 +213,14 @@ func (k *fakeKeeper) Take(_ context.Context, host string, send func(*fleetv1.Tak
 	return send(&fleetv1.TakeResponse{Work: &fleetv1.Work{Id: k.queuedID}})
 }
 
-func (k *fakeKeeper) QueueUpdate(_ context.Context, host, target string, argv []string) (string, bool, error) {
+func (k *fakeKeeper) QueueUpdate(
+	_ context.Context,
+	host, target string,
+	argv, supersedes []string,
+) (string, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.queueHost, k.queueTarget, k.queueArgv = host, target, argv
+	k.queueHost, k.queueTarget, k.queueArgv, k.queueSupersedes = host, target, argv, supersedes
 	return k.queuedID, true, nil
 }
 
@@ -330,6 +335,35 @@ func TestFleetServiceTakeReportAndHostsCallKeeper(t *testing.T) {
 	}
 }
 
+// TestUpdateSupersedesServiceForwardsIds checks that Hosts.QueueUpdate passes the request's supersedes to the keeper,
+// with the host, target and argv it passes too.
+func TestUpdateSupersedesServiceForwardsIds(t *testing.T) {
+	t.Parallel()
+	keeper := &fakeKeeper{queuedID: "8"}
+	srv := httptest.NewServer(NewHandler(ServeConfig{Fleet: &Fleet{Keeper: keeper}}))
+	t.Cleanup(srv.Close)
+	hosts := fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
+
+	supersedes := []string{"3", "5"}
+	queue := connect.NewRequest(&fleetv1.HostsQueueUpdateRequest{
+		Host: "b", TargetBuild: "abc123", Argv: []string{"install", "{host}"}, Supersedes: supersedes,
+	})
+	if _, err := hosts.QueueUpdate(t.Context(), queue); err != nil {
+		t.Fatalf("QueueUpdate: %v", err)
+	}
+
+	keeper.mu.Lock()
+	defer keeper.mu.Unlock()
+	if !reflect.DeepEqual(keeper.queueSupersedes, supersedes) {
+		t.Errorf("QueueUpdate passed supersedes %q to the keeper, want %q", keeper.queueSupersedes, supersedes)
+	}
+	wantArgv := []string{"install", "{host}"}
+	if keeper.queueHost != "b" || keeper.queueTarget != "abc123" || !reflect.DeepEqual(keeper.queueArgv, wantArgv) {
+		t.Errorf("QueueUpdate = host %q target %q argv %q, want b abc123 %q",
+			keeper.queueHost, keeper.queueTarget, keeper.queueArgv, wantArgv)
+	}
+}
+
 // TestHostTakesThroughFleetService checks the Fleet service over Connect with a real Keeper: the caller's host takes the
 // update queued for it, and the Result it reports settles that item.
 func TestHostTakesThroughFleetService(t *testing.T) {
@@ -351,7 +385,7 @@ func TestHostTakesThroughFleetService(t *testing.T) {
 	})
 	const target = "abc123"
 	argv := []string{"install", "{host}"}
-	id, queued, err := keeper.QueueUpdate(ctx, "b", target, argv)
+	id, queued, err := keeper.QueueUpdate(ctx, "b", target, argv, nil)
 	if err != nil || !queued {
 		t.Fatalf("QueueUpdate = %q, %v, %v, want queued", id, queued, err)
 	}

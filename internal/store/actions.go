@@ -226,12 +226,13 @@ func (s *Store) refuse(ctx context.Context, action PlannerAction, refusal Refusa
 // retries such a park, so the park, its class and its question stay as they are. A stopped release is not such a park: its
 // retry_epic replans it, whatever the class of its park (retryStoppedRelease). An action taken other than a wait ends the
 // epic's standing wait in the same write, before its control runs, so a refusal of the control leaves the wait standing.
+// A carried-out action that answers a planner park also ends that park in the same write (endAnsweredPark).
 func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) ([]string, error) {
 	head, err := epicHead(ctx, queries, action.Epic)
 	if err != nil {
 		return nil, err
 	}
-	park, err := actionPark(ctx, queries, action, head)
+	park, answersTaskPark, err := answeredPark(ctx, queries, action, head)
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +264,10 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 	if err != nil {
 		return nil, err
 	}
+	err = endAnsweredPark(ctx, queries, action, head, answersTaskPark)
+	if err != nil {
+		return nil, err
+	}
 	text := fmt.Sprintf("planner %s: %s", actionSummary(action), action.Reason)
 	if _, err = appendDecision(
 		ctx,
@@ -278,6 +283,38 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return nil, err
 	}
 	return stop, nil
+}
+
+// answeredPark returns the park action answers (actionPark) and whether that park is the one the task action names holds
+// (heldTaskPark). takeAction reads both before the control runs, since a control that moves a task on clears its park.
+func answeredPark(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic,
+) (int64, bool, error) {
+	park, err := actionPark(ctx, queries, action, head)
+	if err != nil {
+		return 0, false, err
+	}
+	_, answersTaskPark, err := heldTaskPark(ctx, queries, action.Epic, action.Task)
+	return park, answersTaskPark, err
+}
+
+// endAnsweredPark ends, in the caller's write, the planner park that head held when action was taken, once the action is
+// carried out: the action answers that park (actionPark), so a change_approach, split, fail_task, send_back or any other
+// action the planner returns for it settles it, as retry_epic does, and the epic's work runs again. A wait keeps the park
+// standing and a hand_over has handed it to the owner, so neither ends it. A park the owner holds (a question class) is
+// left with its question, and an epic that held no park is left as it is. An action that names a parked task answers that
+// task's park, not the epic's (actionPark), and its control clears the task's park, so answersTaskPark leaves the epic's
+// park slot as it is.
+func endAnsweredPark(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic, answersTaskPark bool,
+) error {
+	if answersTaskPark || head.Parked == "" || ParkClass(head.ParkClass).OpensQuestion() {
+		return nil
+	}
+	if action.Kind == ActionWait || action.Kind == ActionHandOver {
+		return nil
+	}
+	return endPark(ctx, queries, action.Epic)
 }
 
 // refuseOwnerStop returns the RefusalError of a retry_epic, send_back or reopen_design action on an epic whose release its

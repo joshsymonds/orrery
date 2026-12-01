@@ -28,6 +28,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/conversation"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -165,9 +166,12 @@ type Config struct {
 	// HostName is the controller's orrery name. Each pane call that names it is served by this controller's own panes,
 	// and each pane it lists names it as its host. Empty takes os.Hostname.
 	HostName string
-	// Hosts holds the agent of each hosts.toml host, in file order. A pane call that names one of them is forwarded to
-	// that agent. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
+	// Hosts holds the agent of each hosts.toml host, in file order. A pane call that names one of them goes to that host
+	// through Fleet. While Hosts is empty, a pane call that names no host is served by this controller's own panes.
 	Hosts []*node.Client
+	// Fleet is orreryd's Hosts client on sessions.sock, which remote pane calls and remote starts go through, or nil,
+	// which answers them unavailable.
+	Fleet fleetv1connect.HostsClient
 	// Tmux runs the tmux commands behind the phone services.
 	Tmux *tmuxctl.Client
 	// Push holds the push subscriptions Push.Register and Push.Unregister write.
@@ -293,7 +297,8 @@ func New(cfg Config) (http.Handler, error) {
 	eventsPath, events := newEventsHandler(cfg.Sessions, changes, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...)
 	mux.Handle(eventsPath, events)
 	controlPath, control := newControlHandler(
-		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Hosts, cfg.HandlerOptions...,
+		cfg.Engine, cfg.ControlTimeout, cfg.Home, cfg.Steps, cfg.HostName, cfg.Fleet, hostNames(cfg.Hosts),
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath := registerEpicServices(mux, cfg, now)
@@ -313,7 +318,7 @@ func New(cfg Config) (http.Handler, error) {
 		hostName, cfg.Tmux, cfg.Sessions, newest, goals, queues, textLocks, seenLocks, cfg.ReportSeen, cfg.ReportRead,
 		cfg.PaneSends, paneSendErrs, now, changes, cfg.NewTimer, conversationKeepalive, sendTimeout, cfg.Shutdown,
 	).withHosts(cfg.Hosts)
-	panesPath, panesService := newPanesRouter(local, hostName, cfg.Hosts, cfg.HandlerOptions...)
+	panesPath, panesService := newPanesRouter(local, hostName, hostNames(cfg.Hosts), cfg.Fleet, cfg.HandlerOptions...)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(
 		cfg.HostStatus, cfg.Web, hostName, cfg.Sessions, now, cfg.LocalLoad, cfg.Hosts, cfg.HandlerOptions...,
@@ -1035,6 +1040,15 @@ func (e routeError) Unwrap() error {
 // message, which is all the caller sees. cause is kept for serve's log.
 func internalError(cause error) routeError {
 	return routeError{status: http.StatusInternalServerError, message: "internal server error", cause: cause}
+}
+
+// hostNames returns the orrery name of each agent in hosts, in the order given.
+func hostNames(hosts []*node.Client) []string {
+	names := make([]string, 0, len(hosts))
+	for _, agent := range hosts {
+		names = append(names, agent.Name())
+	}
+	return names
 }
 
 // connectError returns the Connect error of err, carrying err's message. The code follows the routeError's status

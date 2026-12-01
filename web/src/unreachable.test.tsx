@@ -5,7 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
-import { App } from "./app";
+import { App, markOffline } from "./app";
 import { createClients, createTransport } from "./client";
 import { EpicRow } from "./epicrow";
 import { blockOf } from "./epics";
@@ -26,7 +26,7 @@ import {
   type Pane,
   PaneSchema,
 } from "./gen/orrery/v1/orrery_pb";
-import { type HostReach, reachOf } from "./hostreach";
+import { type HostSight, sightOf } from "./hostreach";
 import { InboxRow, type RowMore } from "./inboxrow";
 import { NowSection } from "./nowsection";
 import { type Row, rowsFrom } from "./rows";
@@ -53,8 +53,11 @@ const status: HostStatusResponse = create(HostStatusResponseSchema, {
   ],
 });
 
-// reach is the reach of each host the status lists, as the App holds it.
-const reach: HostReach = reachOf(status);
+// sight is each host the status lists, by name, as the App holds it.
+const sight: HostSight = sightOf(status);
+
+// den's entry names no heard time, so the page has never heard it: its offline words say so.
+const neverHeard = "offline · never heard";
 
 const noop = () => {};
 
@@ -145,19 +148,19 @@ function detailOf(listed: Epic): EpicsGetResponse {
 }
 
 // epicNode hangs the listed epic under its conversation as the tree does, with its block read from its detail and the
-// reach the tree gives it.
-function epicNode(listed: Epic, hostReach: HostReach): EpicNode {
-  return { kind: "epic", key: `epic:${listed.id}`, block: blockOf(listed, detailOf(listed)), listed, contract: null, reach: hostReach };
+// sight the tree gives it.
+function epicNode(listed: Epic, hostSight: HostSight): EpicNode {
+  return { kind: "epic", key: `epic:${listed.id}`, block: blockOf(listed, detailOf(listed)), listed, contract: null, sight: hostSight };
 }
 
-// sectionProps are the Now section's props for the detail, with no-op actions and the reach given.
-function sectionProps(detail: EpicsGetResponse, hostReach: HostReach): Parameters<typeof NowSection>[0] {
+// sectionProps are the Now section's props for the detail, with no-op actions and the sight given.
+function sectionProps(detail: EpicsGetResponse, hostSight: HostSight): Parameters<typeof NowSection>[0] {
   return {
     detail,
     now,
     narrow: false,
     numberKeys: false,
-    reach: hostReach,
+    sight: hostSight,
     onAnswer: async () => "",
     onRetry: noop,
     onStop: noop,
@@ -182,12 +185,12 @@ async function drawn(element: JSX.Element, check: (container: HTMLElement) => vo
   }
 }
 
-// assertUnreachable checks a row, an epic or a step says unreachable: it draws the unreachable glyph as a dashed ring, its
-// word is unreachable, and it never says stopped.
-function assertUnreachable(root: Element, what: string): void {
+// assertOffline checks a row, an epic or a step says offline: it draws the unreachable glyph as a dashed ring, its words
+// are words, and it never says stopped.
+function assertOffline(root: Element, what: string, words: string): void {
   assert.equal(root.querySelector(".glyph")?.getAttribute("data-state"), "unreachable", `${what} draws the unreachable glyph`);
   assert.notEqual(one(root, ".glyph circle").getAttribute("stroke-dasharray"), null, `${what} draws a dashed ring`);
-  assert.equal(root.querySelector(".unreach")?.textContent, "unreachable", `${what} says unreachable`);
+  assert.equal(root.querySelector(".unreach")?.textContent, words, `${what} says ${words}`);
   assertNone(root.querySelector('[data-state="stopped"]'), `${what} does not draw stopped's glyph`);
   assert.equal((root.textContent ?? "").includes("stopped"), false, `${what} does not say stopped`);
 }
@@ -245,38 +248,47 @@ async function withApp(rows: Row[], check: (container: HTMLElement) => Promise<v
   }
 }
 
-test("HostsWebUnreachable: a pane with Pane.unreachable, and a session, epic and step on the down host, draw unreachable with data-state unreachable and never stopped", async () => {
+test("HostsWebUnreachable: a pane with Pane.unreachable, and a session, epic and step on the down host, draw offline with data-state unreachable and never stopped", async () => {
   const epic = epicOn(den, [step("lamp", den, "lamp")]);
   await drawn(
     <>
-      {/* The pane is drawn with no reach, so its Pane.unreachable is the only word that its host does not answer. */}
+      {/* The pane is drawn unmarked, so its Pane.unreachable alone says its host does not answer, and it reads offline with no
+          words of when it was heard. */}
       <InboxRow row={paneRow("%5", den, true)} now={now} cursor={false} more={more} onOpen={noop} onSeen={noop} />
-      <InboxRow row={sessionRow("s-1", den)} now={now} cursor={false} more={more} onOpen={noop} onSeen={noop} reach={reach} />
-      <EpicRow hung={epicNode(epic, reach)} now={now} current={false} onSelect={noop} />
-      <NowSection {...sectionProps(detailOf(epic), reach)} />
+      {/* The session is marked as App marks a row on a host the page judges offline. */}
+      <InboxRow
+        row={rowOf(markOffline([sessionRow("s-1", den)], sight, now))}
+        now={now}
+        cursor={false}
+        more={more}
+        onOpen={noop}
+        onSeen={noop}
+      />
+      <EpicRow hung={epicNode(epic, sight)} now={now} current={false} onSelect={noop} />
+      <NowSection {...sectionProps(detailOf(epic), sight)} />
     </>,
     (container) => {
-      assertUnreachable(one(container, '[data-key="pane:den:%5"]'), "the pane");
-      assertUnreachable(one(container, '[data-key="session:s-1"]'), "the session");
-      assertUnreachable(one(container, ".row.epic"), "the epic");
-      assertUnreachable(one(container, ".row.step"), "the epic's step");
-      assertUnreachable(one(container, ".tbl.steps .tr"), "the Now step");
+      assertOffline(one(container, '[data-key="pane:den:%5"]'), "the pane", "offline");
+      assertOffline(one(container, '[data-key="session:s-1"]'), "the session", neverHeard);
+      assertOffline(one(container, ".row.epic"), "the epic", neverHeard);
+      assertOffline(one(container, ".row.step"), "the epic's step", neverHeard);
+      assertOffline(one(container, ".tbl.steps .tr"), "the Now step", neverHeard);
     },
   );
 });
 
-test("HostsWebUnreachable: the unreachable glyph and the word unreachable are in grey ink, not stopped's tone", () => {
+test("HostsWebUnreachable: the unreachable glyph and the offline words are in grey ink, not stopped's tone", () => {
   assert.equal(styleDeclaration('.glyph[data-state="unreachable"]', "color"), "var(--o-ink-3)", "the glyph is grey ink");
-  assert.equal(styleDeclaration(".unreach", "color"), "var(--o-ink-3)", "the word is grey ink");
+  assert.equal(styleDeclaration(".unreach", "color"), "var(--o-ink-3)", "the words are grey ink");
 });
 
-test("HostsWebUnreachable: a card whose host does not answer says unreachable beside its host in its head", async () => {
+test("HostsWebUnreachable: a card whose host does not answer says it is offline beside its host in its head", async () => {
   await withApp(rowsFrom([pane("%5", den, false)], []), (container) => {
     const head = one(container, 'section.dir[aria-label="app"] .dir-head');
     const label = one(head, ".host-label.heading");
     assert.equal(label.querySelector(".name")?.textContent, den, "the head names the host");
-    assert.equal(label.nextElementSibling?.textContent, "unreachable", "the word unreachable sits beside the host");
-    assert.equal(label.nextElementSibling?.classList.contains("unreach"), true);
+    assert.equal(label.nextElementSibling?.textContent, "offline · never heard", "the offline words sit beside the host");
+    assert.equal(label.nextElementSibling?.classList.contains("offline"), true);
   });
 });
 
@@ -284,8 +296,8 @@ test("HostsWebUnreachable: rows on the reachable host keep their own state and w
   const epic = epicOn(serving, [step("horn", serving, "horn")]);
   await drawn(
     <>
-      <InboxRow row={paneRow("%7", serving, false)} now={now} cursor={false} more={more} onOpen={noop} onSeen={noop} reach={reach} />
-      <EpicRow hung={epicNode(epic, reach)} now={now} current={false} onSelect={noop} />
+      <InboxRow row={paneRow("%7", serving, false)} now={now} cursor={false} more={more} onOpen={noop} onSeen={noop} />
+      <EpicRow hung={epicNode(epic, sight)} now={now} current={false} onSelect={noop} />
     </>,
     (container) => {
       const pane = one(container, '[data-key="pane:halyard:%7"]');

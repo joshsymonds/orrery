@@ -47,6 +47,12 @@ const (
 	HostsListProcedure = "/orrery.fleet.v1.Hosts/List"
 	// HostsQueueUpdateProcedure is the fully-qualified name of the Hosts's QueueUpdate RPC.
 	HostsQueueUpdateProcedure = "/orrery.fleet.v1.Hosts/QueueUpdate"
+	// HostsCallProcedure is the fully-qualified name of the Hosts's Call RPC.
+	HostsCallProcedure = "/orrery.fleet.v1.Hosts/Call"
+	// HostsSendProcedure is the fully-qualified name of the Hosts's Send RPC.
+	HostsSendProcedure = "/orrery.fleet.v1.Hosts/Send"
+	// HostsWatchProcedure is the fully-qualified name of the Hosts's Watch RPC.
+	HostsWatchProcedure = "/orrery.fleet.v1.Hosts/Watch"
 )
 
 // FleetClient is a client for the orrery.fleet.v1.Fleet service.
@@ -54,7 +60,8 @@ type FleetClient interface {
 	// Take streams the work the controller queues for the caller's host, one Work to each message, for the host to take
 	// from its inbox. The host holds the stream open while it is up.
 	Take(context.Context, *connect.Request[v1.TakeRequest]) (*connect.ServerStreamForClient[v1.TakeResponse], error)
-	// Report carries one report of the caller's host: its heartbeat, a pane report, or the Result of one Work.
+	// Report carries one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
+	// Result of one Work.
 	Report(context.Context, *connect.Request[v1.ReportRequest]) (*connect.Response[v1.ReportResponse], error)
 	// ReportSeen records that the caller's host saw the tmux pane at unix seconds seen. The pane is a tmux pane id, %
 	// followed by digits.
@@ -135,7 +142,8 @@ type FleetHandler interface {
 	// Take streams the work the controller queues for the caller's host, one Work to each message, for the host to take
 	// from its inbox. The host holds the stream open while it is up.
 	Take(context.Context, *connect.Request[v1.TakeRequest], *connect.ServerStream[v1.TakeResponse]) error
-	// Report carries one report of the caller's host: its heartbeat, a pane report, or the Result of one Work.
+	// Report carries one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
+	// Result of one Work.
 	Report(context.Context, *connect.Request[v1.ReportRequest]) (*connect.Response[v1.ReportResponse], error)
 	// ReportSeen records that the caller's host saw the tmux pane at unix seconds seen. The pane is a tmux pane id, %
 	// followed by digits.
@@ -217,6 +225,13 @@ type HostsClient interface {
 	List(context.Context, *connect.Request[v1.HostsListRequest]) (*connect.Response[v1.HostsListResponse], error)
 	// QueueUpdate queues an UpdateOrrery in a host's inbox.
 	QueueUpdate(context.Context, *connect.Request[v1.HostsQueueUpdateRequest]) (*connect.Response[v1.HostsQueueUpdateResponse], error)
+	// Call runs one Work on a host and answers with the Result the host gives it.
+	Call(context.Context, *connect.Request[v1.HostsCallRequest]) (*connect.Response[v1.HostsCallResponse], error)
+	// Send queues one Work in a host's inbox and answers with its id. The answer's queued is true when the host was not
+	// connected or did not answer in time, so the Work waits in the host's inbox to land.
+	Send(context.Context, *connect.Request[v1.HostsSendRequest]) (*connect.Response[v1.HostsSendResponse], error)
+	// Watch streams the deltas of one orrery.v1.Panes.WatchConversation request for a pane on a host.
+	Watch(context.Context, *connect.Request[v1.HostsWatchRequest]) (*connect.ServerStreamForClient[v1.HostsWatchResponse], error)
 }
 
 // NewHostsClient constructs a client for the orrery.fleet.v1.Hosts service. By default, it uses the
@@ -242,6 +257,24 @@ func NewHostsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(hostsMethods.ByName("QueueUpdate")),
 			connect.WithClientOptions(opts...),
 		),
+		call: connect.NewClient[v1.HostsCallRequest, v1.HostsCallResponse](
+			httpClient,
+			baseURL+HostsCallProcedure,
+			connect.WithSchema(hostsMethods.ByName("Call")),
+			connect.WithClientOptions(opts...),
+		),
+		send: connect.NewClient[v1.HostsSendRequest, v1.HostsSendResponse](
+			httpClient,
+			baseURL+HostsSendProcedure,
+			connect.WithSchema(hostsMethods.ByName("Send")),
+			connect.WithClientOptions(opts...),
+		),
+		watch: connect.NewClient[v1.HostsWatchRequest, v1.HostsWatchResponse](
+			httpClient,
+			baseURL+HostsWatchProcedure,
+			connect.WithSchema(hostsMethods.ByName("Watch")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -249,6 +282,9 @@ func NewHostsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 type hostsClient struct {
 	list        *connect.Client[v1.HostsListRequest, v1.HostsListResponse]
 	queueUpdate *connect.Client[v1.HostsQueueUpdateRequest, v1.HostsQueueUpdateResponse]
+	call        *connect.Client[v1.HostsCallRequest, v1.HostsCallResponse]
+	send        *connect.Client[v1.HostsSendRequest, v1.HostsSendResponse]
+	watch       *connect.Client[v1.HostsWatchRequest, v1.HostsWatchResponse]
 }
 
 // List calls orrery.fleet.v1.Hosts.List.
@@ -261,12 +297,34 @@ func (c *hostsClient) QueueUpdate(ctx context.Context, req *connect.Request[v1.H
 	return c.queueUpdate.CallUnary(ctx, req)
 }
 
+// Call calls orrery.fleet.v1.Hosts.Call.
+func (c *hostsClient) Call(ctx context.Context, req *connect.Request[v1.HostsCallRequest]) (*connect.Response[v1.HostsCallResponse], error) {
+	return c.call.CallUnary(ctx, req)
+}
+
+// Send calls orrery.fleet.v1.Hosts.Send.
+func (c *hostsClient) Send(ctx context.Context, req *connect.Request[v1.HostsSendRequest]) (*connect.Response[v1.HostsSendResponse], error) {
+	return c.send.CallUnary(ctx, req)
+}
+
+// Watch calls orrery.fleet.v1.Hosts.Watch.
+func (c *hostsClient) Watch(ctx context.Context, req *connect.Request[v1.HostsWatchRequest]) (*connect.ServerStreamForClient[v1.HostsWatchResponse], error) {
+	return c.watch.CallServerStream(ctx, req)
+}
+
 // HostsHandler is an implementation of the orrery.fleet.v1.Hosts service.
 type HostsHandler interface {
 	// List returns every hosts.toml host, with the state it last reported and its unsettled UpdateOrrery items.
 	List(context.Context, *connect.Request[v1.HostsListRequest]) (*connect.Response[v1.HostsListResponse], error)
 	// QueueUpdate queues an UpdateOrrery in a host's inbox.
 	QueueUpdate(context.Context, *connect.Request[v1.HostsQueueUpdateRequest]) (*connect.Response[v1.HostsQueueUpdateResponse], error)
+	// Call runs one Work on a host and answers with the Result the host gives it.
+	Call(context.Context, *connect.Request[v1.HostsCallRequest]) (*connect.Response[v1.HostsCallResponse], error)
+	// Send queues one Work in a host's inbox and answers with its id. The answer's queued is true when the host was not
+	// connected or did not answer in time, so the Work waits in the host's inbox to land.
+	Send(context.Context, *connect.Request[v1.HostsSendRequest]) (*connect.Response[v1.HostsSendResponse], error)
+	// Watch streams the deltas of one orrery.v1.Panes.WatchConversation request for a pane on a host.
+	Watch(context.Context, *connect.Request[v1.HostsWatchRequest], *connect.ServerStream[v1.HostsWatchResponse]) error
 }
 
 // NewHostsHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -288,12 +346,36 @@ func NewHostsHandler(svc HostsHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(hostsMethods.ByName("QueueUpdate")),
 		connect.WithHandlerOptions(opts...),
 	)
+	hostsCallHandler := connect.NewUnaryHandler(
+		HostsCallProcedure,
+		svc.Call,
+		connect.WithSchema(hostsMethods.ByName("Call")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hostsSendHandler := connect.NewUnaryHandler(
+		HostsSendProcedure,
+		svc.Send,
+		connect.WithSchema(hostsMethods.ByName("Send")),
+		connect.WithHandlerOptions(opts...),
+	)
+	hostsWatchHandler := connect.NewServerStreamHandler(
+		HostsWatchProcedure,
+		svc.Watch,
+		connect.WithSchema(hostsMethods.ByName("Watch")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.fleet.v1.Hosts/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HostsListProcedure:
 			hostsListHandler.ServeHTTP(w, r)
 		case HostsQueueUpdateProcedure:
 			hostsQueueUpdateHandler.ServeHTTP(w, r)
+		case HostsCallProcedure:
+			hostsCallHandler.ServeHTTP(w, r)
+		case HostsSendProcedure:
+			hostsSendHandler.ServeHTTP(w, r)
+		case HostsWatchProcedure:
+			hostsWatchHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -309,4 +391,16 @@ func (UnimplementedHostsHandler) List(context.Context, *connect.Request[v1.Hosts
 
 func (UnimplementedHostsHandler) QueueUpdate(context.Context, *connect.Request[v1.HostsQueueUpdateRequest]) (*connect.Response[v1.HostsQueueUpdateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Hosts.QueueUpdate is not implemented"))
+}
+
+func (UnimplementedHostsHandler) Call(context.Context, *connect.Request[v1.HostsCallRequest]) (*connect.Response[v1.HostsCallResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Hosts.Call is not implemented"))
+}
+
+func (UnimplementedHostsHandler) Send(context.Context, *connect.Request[v1.HostsSendRequest]) (*connect.Response[v1.HostsSendResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Hosts.Send is not implemented"))
+}
+
+func (UnimplementedHostsHandler) Watch(context.Context, *connect.Request[v1.HostsWatchRequest], *connect.ServerStream[v1.HostsWatchResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Hosts.Watch is not implemented"))
 }

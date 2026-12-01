@@ -53,6 +53,26 @@ func childFolders(parent string) []string {
 	return children
 }
 
+// CheckFolder returns the resolved path of dir, when dir is an absolute path to an existing directory that is one of
+// roots or lies under one of them. A dir that no root admits is refused with the reason the first root gives, and with
+// an error that names no root when roots is empty.
+func CheckFolder(roots []string, dir string) (string, error) {
+	var refusal error
+	for _, root := range roots {
+		resolved, err := checkFolder(root, dir)
+		if err == nil {
+			return resolved, nil
+		}
+		if refusal == nil {
+			refusal = err
+		}
+	}
+	if refusal == nil {
+		return "", fmt.Errorf("node: folder %s is under no root", dir)
+	}
+	return "", refusal
+}
+
 // checkFolder returns the resolved path of dir, when dir is an absolute path to an existing directory that is root or lies
 // under it. Both are resolved with their symlinks followed, so a symlink that leads out of root is refused. Any other dir is
 // refused with the reason it fails.

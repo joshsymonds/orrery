@@ -54,6 +54,46 @@ func (s *Store) QueueWork(ctx context.Context, host, kind string, work []byte, n
 	return id, nil
 }
 
+// QueueWorkSettling adds work of kind to the inbox of host, queued at now, and settles each item of supersedes in the
+// same write, so the queued item and the settles land together or not at all. It returns the id of the new item. Each
+// superseded item is settled with the bytes resultOf returns for it, given the new item's id and its own; an item host
+// does not hold unsettled is left as it is, as SettleWork leaves it.
+func (s *Store) QueueWorkSettling(
+	ctx context.Context,
+	host, kind string,
+	work []byte,
+	now time.Time,
+	supersedes []int64,
+	resultOf func(queued, superseded int64) ([]byte, error),
+) (int64, error) {
+	var id int64
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var insertErr error
+		id, insertErr = queries.InsertInboxItem(ctx, sqlcgen.InsertInboxItemParams{
+			Host: host, Kind: kind, Work: work, Queued: now.Unix(),
+		})
+		if insertErr != nil {
+			return fmt.Errorf("insert inbox item: %w", insertErr)
+		}
+		for _, superseded := range supersedes {
+			result, resultErr := resultOf(id, superseded)
+			if resultErr != nil {
+				return fmt.Errorf("result of superseded item %d: %w", superseded, resultErr)
+			}
+			if _, settleErr := queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
+				Settled: now.Unix(), Result: result, Host: host, ID: superseded,
+			}); settleErr != nil {
+				return fmt.Errorf("settle superseded item %d: %w", superseded, settleErr)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("queue work for %s superseding %v: %w", host, supersedes, err)
+	}
+	return id, nil
+}
+
 // UnsettledWork returns the items of host's inbox that no Result has settled, in id order, taken or not.
 func (s *Store) UnsettledWork(ctx context.Context, host string) ([]InboxItem, error) {
 	rows, err := sqlcgen.New(s.read).ListUnsettledInbox(ctx, host)

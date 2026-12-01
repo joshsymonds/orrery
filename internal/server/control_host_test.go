@@ -2,8 +2,7 @@ package server_test
 
 import (
 	"context"
-	"errors"
-	"net"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,60 +10,57 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleetagent"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
 )
 
-// startHostAgent serves an agent for routingHost whose Root is root, on a loopback listener until the test ends. It
-// returns the client that a controller reaches the agent through.
-func startHostAgent(t *testing.T, root string) *node.Client {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: routingController,
-		WhoIs:      routingWhoIs{own: ln.Addr().String(), host: routingHost},
-		Holders:    routingHolders{},
-		Roots:      []string{root},
-		Secret:     routingSecret,
-	})
-	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if serveErr := <-served; serveErr != nil {
-			t.Errorf("serve the agent of %s: %v", routingHost, serveErr)
-		}
-	})
-	return node.NewClient(node.ClientConfig{
-		Name:    routingHost,
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   quietClock{},
-		Secret:  routingSecret,
-	})
-}
-
 // routingSecret is the fleet secret that the routing tests' agents admit, and that their clients send.
 const routingSecret = "fleet-secret-for-server-tests"
 
-// hostStartHandler returns the guarded handler of a Start test over the controller routingController. Its home is home,
-// its engine is engine, and its hosts.toml hosts are hosts.
-func hostStartHandler(
+// startRootedHost runs the host loop of routingHost for rig until the test ends. It is rig.startHost, except that the
+// host's folder checks admit a folder under roots, which each check_folder Work of a start resolves against.
+func startRootedHost(t *testing.T, rig *paneWorkRig, roots ...string) {
+	t.Helper()
+	_, handler := server.HostPanesHandler(server.HostPanesConfig{
+		Tmux: newTmuxClient(t), Host: routingHost, NewTimer: neverTimer,
+	})
+	cfg := fleetagent.Config{
+		Host: routingHost,
+		Fleet: fleetv1connect.NewFleetClient(
+			&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingHost}}, rig.url,
+		),
+		Panes:    routingPanes{handler: handler},
+		Folders:  func() ([]string, []string) { return nil, roots },
+		StateDir: t.TempDir(),
+		Clock:    quietClock{},
+		Logger:   slog.New(slog.DiscardHandler),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("take of %s: %v", routingHost, err)
+		}
+	})
+}
+
+// rigStartHandler returns the guarded handler of a Start test over the controller routingController. Its Fleet is the
+// Hosts client of rig, and its hosts.toml host is the agent of routingHost that rig holds, so a start on that host is
+// one call of the host's inbox and dials no agent. Its home is home and its engine is engine.
+func rigStartHandler(
 	t *testing.T,
 	home string,
 	engine enginev1connect.EngineClient,
-	hosts ...*node.Client,
+	rig *paneWorkRig,
 ) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
@@ -74,7 +70,8 @@ func hostStartHandler(
 		Engine:   engine,
 		Home:     home,
 		HostName: routingController,
-		Hosts:    hosts,
+		Hosts:    []*node.Client{rig.agent},
+		Fleet:    rig.fleet,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -128,7 +125,7 @@ func makeHostFolder(t *testing.T, dir string) {
 }
 
 // TestPublicHostsStartOnHost starts a session on host b in a folder under b's root, reached through a symlink, so the
-// start must forward the resolved folder the agent answers, not the path it was sent.
+// start must forward the resolved folder that b's check answers, not the path it was sent.
 func TestPublicHostsStartOnHost(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -138,8 +135,11 @@ func TestPublicHostsStartOnHost(t *testing.T) {
 	if err := os.Symlink(project, link); err != nil {
 		t.Fatalf("symlink: %v", err)
 	}
+	rig := newPaneWorkRig(t)
+	startRootedHost(t, rig, root)
+	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, hostStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), startHostAgent(t, root)))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
 
 	resp, err := startOnHost(t, control, routingHost, link)
 	if err != nil {
@@ -155,7 +155,7 @@ func TestPublicHostsStartWithoutHost(t *testing.T) {
 	home := t.TempDir()
 	dir, resolved := sessionUnder(t, home)
 	fake := &fakeEngine{}
-	control := controlClient(t, hostStartHandler(t, home, newFakeOrreryd(t, fake), startHostAgent(t, t.TempDir())))
+	control := controlClient(t, rigStartHandler(t, home, newFakeOrreryd(t, fake), newPaneWorkRig(t)))
 
 	resp, err := startOnHost(t, control, "", dir)
 	if err != nil {
@@ -165,14 +165,17 @@ func TestPublicHostsStartWithoutHost(t *testing.T) {
 }
 
 // TestPublicHostsStartFolderOnlyOnHost starts a session on host b in a folder that exists only under b's root. The
-// folder is not under the controller's home, so the start is admitted by the agent's check alone.
+// folder is not under the controller's home, so the start is admitted by b's check alone.
 func TestPublicHostsStartFolderOnlyOnHost(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	project := filepath.Join(root, "project")
 	makeHostFolder(t, project)
+	rig := newPaneWorkRig(t)
+	startRootedHost(t, rig, root)
+	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, hostStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), startHostAgent(t, root)))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
 
 	resp, err := startOnHost(t, control, routingHost, project)
 	if err != nil {
@@ -181,14 +184,17 @@ func TestPublicHostsStartFolderOnlyOnHost(t *testing.T) {
 	assertOnlyStart(t, fake, resp, routingHost, resolvedPath(t, project))
 }
 
-// TestPublicHostsStartRefusesFolderAbsentOnHost starts a session on host b in a folder that b's root does not hold. The
-// agent refuses it, so the start answers invalid_argument and forwards nothing.
+// TestPublicHostsStartRefusesFolderAbsentOnHost starts a session on host b in a folder that b's root does not hold. b's
+// check refuses it, so the start answers invalid_argument and forwards nothing.
 func TestPublicHostsStartRefusesFolderAbsentOnHost(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	missing := filepath.Join(root, "missing")
+	rig := newPaneWorkRig(t)
+	startRootedHost(t, rig, root)
+	rig.awaitHost(t)
 	fake := &fakeEngine{}
-	control := controlClient(t, hostStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), startHostAgent(t, root)))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
 
 	_, err := startOnHost(t, control, routingHost, missing)
 	assertConnectError(t, err, connect.CodeInvalidArgument,
@@ -206,7 +212,7 @@ func TestPublicHostsStartUnknownHost(t *testing.T) {
 	project := filepath.Join(root, "project")
 	makeHostFolder(t, project)
 	fake := &fakeEngine{}
-	control := controlClient(t, hostStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), startHostAgent(t, root)))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), newPaneWorkRig(t)))
 
 	_, err := startOnHost(t, control, "c", project)
 	assertConnectError(t, err, connect.CodeInvalidArgument, "unknown host c")
@@ -215,25 +221,18 @@ func TestPublicHostsStartUnknownHost(t *testing.T) {
 	}
 }
 
-// TestPublicHostsStartUnreachableHost starts a session on host b whose agent cannot be dialed. The dial fails at once
-// with an error that is not a refusal, so the start answers unavailable naming the host, and forwards nothing.
+// TestPublicHostsStartUnreachableHost starts a session on host b, which holds no open Take and has never been heard.
+// Its check cannot run, so the start answers unavailable naming b and that it has never been heard, and forwards
+// nothing.
 func TestPublicHostsStartUnreachableHost(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "project")
+	makeHostFolder(t, dir)
 	fake := &fakeEngine{}
-	down := node.NewClient(node.ClientConfig{
-		Name:    routingHost,
-		Address: "127.0.0.1:1",
-		Dial: func(context.Context, string, string) (net.Conn, error) {
-			return nil, errors.New("synthetic dial failure")
-		},
-		Clock:  quietClock{},
-		Secret: routingSecret,
-	})
-	control := controlClient(t, hostStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), down))
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), newPaneWorkRig(t)))
 
 	_, err := startOnHost(t, control, routingHost, dir)
-	assertConnectError(t, err, connect.CodeUnavailable, "host b is unreachable")
+	assertConnectError(t, err, connect.CodeUnavailable, (&fleetctl.UnavailableError{Host: routingHost}).Error())
 	if calls := fake.recorded(); len(calls) != 0 {
 		t.Fatalf("engine recorded %d calls for an unreachable host, want none", len(calls))
 	}

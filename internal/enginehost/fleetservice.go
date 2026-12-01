@@ -9,19 +9,24 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 // Fleet is what the Fleet and Hosts services serve on a host. Router is the notice router that ReportSeen records each
 // seen pane on, and Desk is the desk hub that WatchDesk streams the desk's lines from. Keeper is the controller's
-// record that Take, Report and the Hosts RPCs answer from. A nil Router refuses ReportSeen as unavailable, a nil Desk
-// refuses WatchDesk as unavailable, and a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable.
+// record that Take, Report and the Hosts RPCs answer from, and Work is the controller's pane work that the Hosts Call,
+// Send and Watch RPCs run through. A nil Router refuses ReportSeen as unavailable, a nil Desk refuses WatchDesk as
+// unavailable, a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable, and a nil Work refuses the Hosts
+// Call, Send and Watch RPCs as unavailable.
 type Fleet struct {
 	Router Router
 	Desk   *deskstream.Hub
 	Keeper Keeper
+	Work   PaneWork
 }
 
 // Keeper is what the Take and Report RPCs and the Hosts RPCs call: the controller's record of its hosts and of the
@@ -31,11 +36,32 @@ type Keeper interface {
 	Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error
 	// Take streams the work queued for host to send, one Work to each call, until ctx ends or send fails.
 	Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error
-	// QueueUpdate queues an UpdateOrrery that installs target on host by running argv, and returns the item's id.
-	QueueUpdate(ctx context.Context, host, target string, argv []string) (id string, queued bool, err error)
+	// QueueUpdate queues an UpdateOrrery that installs target on host by running argv, and returns the item's id. It also
+	// settles each of supersedes that names an unsettled UpdateOrrery of host.
+	QueueUpdate(ctx context.Context, host, target string, argv, supersedes []string) (id string, queued bool, err error)
 	// Hosts returns the record of each host the hosts file lists, heard or not, and of each other host with a stored
 	// report or an unsettled item, with the state it last reported and its unsettled items.
 	Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error)
+}
+
+// PaneWork is what the Hosts Call, Send and Watch RPCs run a host's pane work through, such as fleetctl.Keeper.
+type PaneWork interface {
+	// Call runs work on host and answers with the Result the host gives it.
+	Call(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
+	// Send queues work in host's inbox and answers with its id. queued is true when the host was not connected or did
+	// not answer in time, so the work waits in the host's inbox to land.
+	Send(
+		ctx context.Context,
+		host string,
+		work *fleetv1.Work,
+	) (id string, queued bool, result *fleetv1.Result, err error)
+	// Watch streams the deltas of req for a pane on host to send, until ctx ends, the host's stream ends or send fails.
+	Watch(
+		ctx context.Context,
+		host string,
+		req *orreryv1.WatchConversationRequest,
+		send func(*orreryv1.WatchConversationResponse) error,
+	) error
 }
 
 // routerUnavailableMessage is the message ReportSeen is refused with when there is no notice router.
@@ -53,7 +79,8 @@ type fleetService struct {
 	fleet *Fleet
 }
 
-// hostsService implements the Hosts RPCs over fleet. A nil fleet or fleet.Keeper refuses every RPC as unavailable.
+// hostsService implements the Hosts RPCs over fleet. A nil fleet or fleet.Keeper refuses List and QueueUpdate as
+// unavailable, and a nil fleet or fleet.Work refuses Call, Send and Watch as unavailable.
 type hostsService struct {
 	fleet *Fleet
 }
@@ -110,6 +137,9 @@ func (s *fleetService) Report(
 		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	if err := s.fleet.Keeper.Report(ctx, host, req.Msg); err != nil {
+		if errors.Is(err, fleetctl.ErrNoWatch) {
+			return nil, refuseFleet(connect.CodeNotFound, err.Error())
+		}
 		return nil, fmt.Errorf("report from %s: %w", host, err)
 	}
 	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
@@ -178,11 +208,77 @@ func (s *hostsService) QueueUpdate(
 		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
 	}
 	host := req.Msg.GetHost()
-	id, queued, err := s.fleet.Keeper.QueueUpdate(ctx, host, req.Msg.GetTargetBuild(), req.Msg.GetArgv())
+	id, queued, err := s.fleet.Keeper.QueueUpdate(
+		ctx, host, req.Msg.GetTargetBuild(), req.Msg.GetArgv(), req.Msg.GetSupersedes(),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("queue update on %s: %w", host, err)
 	}
 	return connect.NewResponse(&fleetv1.HostsQueueUpdateResponse{Id: id, Queued: queued}), nil
+}
+
+// Call runs the request's Work on the host the request names, and answers with the Result the host gives it.
+func (s *hostsService) Call(
+	ctx context.Context,
+	req *connect.Request[fleetv1.HostsCallRequest],
+) (*connect.Response[fleetv1.HostsCallResponse], error) {
+	if s.fleet == nil || s.fleet.Work == nil {
+		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+	}
+	host := req.Msg.GetHost()
+	result, err := s.fleet.Work.Call(ctx, host, req.Msg.GetWork())
+	if err != nil {
+		return nil, paneWorkErr(err, "call on "+host)
+	}
+	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: result}), nil
+}
+
+// Send queues the request's Work in the inbox of the host the request names, and answers with the item's id, and
+// whether the host was not connected or did not answer in time so the Work waits to land.
+func (s *hostsService) Send(
+	ctx context.Context,
+	req *connect.Request[fleetv1.HostsSendRequest],
+) (*connect.Response[fleetv1.HostsSendResponse], error) {
+	if s.fleet == nil || s.fleet.Work == nil {
+		return nil, refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+	}
+	host := req.Msg.GetHost()
+	id, queued, result, err := s.fleet.Work.Send(ctx, host, req.Msg.GetWork())
+	if err != nil {
+		return nil, paneWorkErr(err, "send to "+host)
+	}
+	return connect.NewResponse(&fleetv1.HostsSendResponse{Id: id, Queued: queued, Result: result}), nil
+}
+
+// Watch streams the deltas of the request's watch to the caller, one HostsWatchResponse to each delta the host gives,
+// until the caller goes or the host's stream ends.
+func (s *hostsService) Watch(
+	ctx context.Context,
+	req *connect.Request[fleetv1.HostsWatchRequest],
+	stream *connect.ServerStream[fleetv1.HostsWatchResponse],
+) error {
+	if s.fleet == nil || s.fleet.Work == nil {
+		return refuseFleet(connect.CodeUnavailable, keeperUnavailableMessage)
+	}
+	host := req.Msg.GetHost()
+	send := func(delta *orreryv1.WatchConversationResponse) error {
+		return stream.Send(&fleetv1.HostsWatchResponse{Delta: delta})
+	}
+	if err := s.fleet.Work.Watch(ctx, host, req.Msg.GetRequest(), send); err != nil {
+		return paneWorkErr(err, "watch on "+host)
+	}
+	return nil
+}
+
+// paneWorkErr returns the error that a Hosts pane RPC answers with when its work on a host failed with err. An
+// *fleetctl.UnavailableError is refused as connect unavailable with its message, and any other error is wrapped with what
+// the RPC was doing.
+func paneWorkErr(err error, doing string) error {
+	var unavailable *fleetctl.UnavailableError
+	if errors.As(err, &unavailable) {
+		return refuseFleet(connect.CodeUnavailable, unavailable.Error())
+	}
+	return fmt.Errorf("%s: %w", doing, err)
 }
 
 // refuseFleet returns the Connect error with code and message that a Fleet RPC is refused with.

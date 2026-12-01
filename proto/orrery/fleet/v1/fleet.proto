@@ -13,7 +13,8 @@ service Fleet {
   // from its inbox. The host holds the stream open while it is up.
   rpc Take(TakeRequest) returns (stream TakeResponse);
 
-  // Report carries one report of the caller's host: its heartbeat, a pane report, or the Result of one Work.
+  // Report carries one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
+  // Result of one Work.
   rpc Report(ReportRequest) returns (ReportResponse);
 
   // ReportSeen records that the caller's host saw the tmux pane at unix seconds seen. The pane is a tmux pane id, %
@@ -33,6 +34,16 @@ service Hosts {
 
   // QueueUpdate queues an UpdateOrrery in a host's inbox.
   rpc QueueUpdate(HostsQueueUpdateRequest) returns (HostsQueueUpdateResponse);
+
+  // Call runs one Work on a host and answers with the Result the host gives it.
+  rpc Call(HostsCallRequest) returns (HostsCallResponse);
+
+  // Send queues one Work in a host's inbox and answers with its id. The answer's queued is true when the host was not
+  // connected or did not answer in time, so the Work waits in the host's inbox to land.
+  rpc Send(HostsSendRequest) returns (HostsSendResponse);
+
+  // Watch streams the deltas of one orrery.v1.Panes.WatchConversation request for a pane on a host.
+  rpc Watch(HostsWatchRequest) returns (stream HostsWatchResponse);
 }
 
 // TakeRequest asks for the caller's host's work. It has no fields.
@@ -53,6 +64,39 @@ message Work {
   oneof kind {
     // UpdateOrrery asks the host to install the build of orrery that a commit names.
     UpdateOrrery update_orrery = 2;
+
+    // Screen asks the host for the text of one of its panes, as orrery.v1.Panes.Screen answers it.
+    orrery.v1.ScreenRequest screen = 3;
+
+    // Conversation asks the host for the newest items of one of its panes, as orrery.v1.Panes.Conversation answers it.
+    orrery.v1.ConversationRequest conversation = 4;
+
+    // SendText asks the host to send text to one of its panes, as orrery.v1.Panes.SendText does.
+    orrery.v1.SendTextRequest send_text = 5;
+
+    // SendKeys asks the host to send keys to one of its panes, as orrery.v1.Panes.SendKeys does.
+    orrery.v1.SendKeysRequest send_keys = 6;
+
+    // MarkSeen asks the host to mark one of its panes seen, as orrery.v1.Panes.MarkSeen does.
+    orrery.v1.MarkSeenRequest mark_seen = 7;
+
+    // Rename asks the host to rename one of its panes, as orrery.v1.Panes.Rename does.
+    orrery.v1.PanesRenameRequest rename = 8;
+
+    // PullQueued asks the host to take back the queued messages of one of its panes, as orrery.v1.Panes.PullQueued
+    // does.
+    orrery.v1.PullQueuedRequest pull_queued = 9;
+
+    // Older asks the host for one older page of the conversation of one of its panes, as orrery.v1.Panes.Older answers
+    // it.
+    orrery.v1.OlderRequest older = 10;
+
+    // WatchConversation asks the host to stream the deltas of one pane's conversation. Each delta the host reads for it
+    // comes back as a PaneDelta of a ReportRequest, named by this Work's id.
+    orrery.v1.WatchConversationRequest watch_conversation = 11;
+
+    // CheckFolder asks the host to resolve a directory, and its Result answers with the resolved directory in folder.
+    CheckFolder check_folder = 12;
   }
 }
 
@@ -65,7 +109,14 @@ message UpdateOrrery {
   repeated string argv = 2;
 }
 
-// ReportRequest is one report of the caller's host: its heartbeat, a pane report, or the Result of one Work.
+// CheckFolder names a directory a check_folder Work resolves on the host.
+message CheckFolder {
+  // The directory to resolve.
+  string dir = 1;
+}
+
+// ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
+// Result of one Work.
 message ReportRequest {
   // The report. Exactly one of its messages is set.
   oneof body {
@@ -78,6 +129,9 @@ message ReportRequest {
 
     // Result is the outcome of one Work, named by its id.
     Result result = 3;
+
+    // PaneDelta is one delta of an open watch_conversation Work, named by the watch it belongs to.
+    PaneDelta pane_delta = 4;
   }
 }
 
@@ -157,6 +211,15 @@ message PaneTransition {
   string api_error = 8;
 }
 
+// PaneDelta is one delta of an open watch_conversation Work, as orrery.v1.Panes.WatchConversation streams it.
+message PaneDelta {
+  // The id of the watch_conversation Work the delta belongs to, in decimal.
+  string watch = 1;
+
+  // The delta itself.
+  orrery.v1.WatchConversationResponse delta = 2;
+}
+
 // Result is the outcome of one Work, named by the Work's id.
 message Result {
   // The id of the Work the result answers, in decimal.
@@ -171,6 +234,39 @@ message Result {
   // The full commit the host's running orrery was built from once the Work ran, or empty when the host does not know
   // it.
   string build = 4;
+
+  // The Connect code name of a failed call, such as unavailable or not_found, or empty when ok is true.
+  string code = 5;
+
+  // The resolved directory a check_folder Work answers with.
+  string folder = 6;
+
+  // The answer of a pane call that succeeded: the orrery.v1 response of the call's kind.
+  oneof answer {
+    // Screen answers a screen Work.
+    orrery.v1.ScreenResponse screen = 7;
+
+    // Conversation answers a conversation Work.
+    orrery.v1.ConversationResponse conversation = 8;
+
+    // SendText answers a send_text Work.
+    orrery.v1.SendTextResponse send_text = 9;
+
+    // SendKeys answers a send_keys Work.
+    orrery.v1.SendKeysResponse send_keys = 10;
+
+    // MarkSeen answers a mark_seen Work.
+    orrery.v1.MarkSeenResponse mark_seen = 11;
+
+    // Rename answers a rename Work.
+    orrery.v1.PanesRenameResponse rename = 12;
+
+    // PullQueued answers a pull_queued Work.
+    orrery.v1.PullQueuedResponse pull_queued = 13;
+
+    // Older answers an older Work.
+    orrery.v1.OlderResponse older = 14;
+  }
 }
 
 // ReportSeenRequest names the tmux pane the caller's host saw, and when.
@@ -256,6 +352,10 @@ message HostsQueueUpdateRequest {
 
   // The install argv the host runs on itself, as UpdateOrrery.argv gives it.
   repeated string argv = 3;
+
+  // The decimal inbox ids of the host's unsettled UpdateOrrery items the queued item supersedes. Each one that names an
+  // unsettled UpdateOrrery of the host is settled when the item is queued.
+  repeated string supersedes = 4;
 }
 
 // HostsQueueUpdateResponse is the reply to a QueueUpdate.
@@ -265,4 +365,56 @@ message HostsQueueUpdateResponse {
 
   // Whether the item was queued in the host's inbox.
   bool queued = 2;
+}
+
+// HostsCallRequest asks for one Work to run on a host.
+message HostsCallRequest {
+  // The orrery name of the host the Work runs on.
+  string host = 1;
+
+  // The Work to run.
+  Work work = 2;
+}
+
+// HostsCallResponse is the reply to a Call.
+message HostsCallResponse {
+  // The Result the host gave the Work.
+  Result result = 1;
+}
+
+// HostsSendRequest asks for one Work to be queued in a host's inbox.
+message HostsSendRequest {
+  // The orrery name of the host whose inbox takes the Work.
+  string host = 1;
+
+  // The Work to queue.
+  Work work = 2;
+}
+
+// HostsSendResponse is the reply to a Send.
+message HostsSendResponse {
+  // The controller's inbox id of the Work, in decimal.
+  string id = 1;
+
+  // Whether the host was not connected or did not answer in time, so the Work was accepted and waits in the host's
+  // inbox to land.
+  bool queued = 2;
+
+  // The Result the host gave the Work, or unset when the Work was queued without an answer from the host.
+  Result result = 3;
+}
+
+// HostsWatchRequest asks for the deltas of one orrery.v1.Panes.WatchConversation request on a host.
+message HostsWatchRequest {
+  // The orrery name of the host the pane runs on.
+  string host = 1;
+
+  // The request to stream, as orrery.v1.Panes.WatchConversation takes it.
+  orrery.v1.WatchConversationRequest request = 2;
+}
+
+// HostsWatchResponse is one delta of a Watch stream.
+message HostsWatchResponse {
+  // The delta, as orrery.v1.Panes.WatchConversation streams it.
+  orrery.v1.WatchConversationResponse delta = 1;
 }

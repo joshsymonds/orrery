@@ -37,13 +37,17 @@ func Online(heard, now time.Time) bool {
 
 // Config is what a Keeper works with. Store holds the host reports and inboxes. Hosts names the remote hosts that
 // hosts.toml lists, so Hosts answers each of them even when it has never heard from it. Now is the clock, and
-// Transitions receives each pane event a host reports a transition in, keyed by the host. Logger receives what the
-// Keeper logs.
+// Transitions receives each pane event a host reports a transition in, keyed by the host. Undelivered receives each
+// send whose landing failed after its caller was answered queued: the host, the Work and the Result the host gave it.
+// A nil Undelivered calls nothing. After is the timer of CallTimeout, and a nil After is time.After. Logger receives
+// what the Keeper logs.
 type Config struct {
 	Store       *store.Store
 	Hosts       []string
 	Now         func() time.Time
 	Transitions func(host string, event node.PaneEvent)
+	Undelivered func(host string, work *fleetv1.Work, result *fleetv1.Result)
+	After       func(time.Duration) <-chan time.Time
 	Logger      *slog.Logger
 }
 
@@ -51,9 +55,12 @@ type Config struct {
 // queued for it. Its methods answer the Fleet RPCs a host calls and the Hosts RPCs the controller's clients call.
 type Keeper struct {
 	cfg Config
-	// mu guards takes, the open Take of each host.
-	mu    sync.Mutex
-	takes map[string]*take
+	// mu guards takes, the open Take of each host, and waiters, the caller waiting on each item of an inbox. It is held
+	// across the store writes that queue, settle and withdraw items, and across the reads a Take sends from, so an item's
+	// waiter is in place before any Take can send the item.
+	mu      sync.Mutex
+	takes   map[string]*take
+	waiters map[int64]*waiter
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
@@ -62,12 +69,16 @@ type Keeper struct {
 	reports sync.Mutex
 }
 
-// New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs.
+// New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs, and a nil cfg.After is
+// time.After.
 func New(cfg Config) *Keeper {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Keeper{cfg: cfg, takes: make(map[string]*take)}
+	if cfg.After == nil {
+		cfg.After = time.After
+	}
+	return &Keeper{cfg: cfg, takes: make(map[string]*take), waiters: make(map[int64]*waiter)}
 }
 
 // Hosts returns a record for each of Config.Hosts, heard or not, and for each other host with a stored report or an

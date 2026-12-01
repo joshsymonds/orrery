@@ -25,9 +25,12 @@ func TestNoticeHostRemoteReads(t *testing.T) {
 	setRoutedOptions(t, b, bPane, liveOptions(writeNewestTranscript(t, routedPrompt("b newer prompt"))))
 
 	reports := &reportCalls{}
-	agent := startRoutingAgent(t, b)
+	rig := newPaneWorkRig(t)
+	rig.startHost(t, b)
+	rig.awaitHost(t)
 	client := routingClient(t, a, server.Config{
-		Hosts:      []*node.Client{agent},
+		Hosts:      []*node.Client{rig.agent},
+		Fleet:      rig.fleet,
 		ReportSeen: func(pane string, _ int64) error { reports.note("seen " + pane); return nil },
 		ReportRead: func(pane string, _ int64) { reports.note("read " + pane) },
 	})

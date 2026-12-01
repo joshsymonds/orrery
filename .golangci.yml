@@ -556,6 +556,12 @@ linters:
         linters:
           - forbidigo
 
+      # The Older kind of the fleet protocol's Work is named by the wire, as the Work's oneof field Older is in the
+      # generated code, so the Old-prefix rule cannot reach its name from the module's own source.
+      - source: 'fleetv1\.Work_Older\{'
+        linters:
+          - forbidigo
+
       # The tmuxctl adapter runs the tmux binary from PATH with argv and no shell, so the
       # G204 subprocess-with-variable-args finding is the intended design (orchestrator decision E1-D2).
       - path: 'internal/tmuxctl/tmuxctl\.go'
