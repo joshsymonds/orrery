@@ -156,7 +156,7 @@ func TestFleetSecretServe(t *testing.T) {
 
 		select {
 		case got := <-agent.requests:
-			t.Errorf("the agent received a request %+v, want none: serve dials no agent", got.req)
+			t.Errorf("the agent received %+v, want no request: serve dials no agent", got)
 		default:
 		}
 		cancel()
