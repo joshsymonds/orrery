@@ -39,8 +39,14 @@ func Project(ctx context.Context, host hostexec.Host, dir string, getenv func(st
 	if err != nil {
 		return nil, err
 	}
+	return withPromptFiles(ctx, host, files.Project, entries)
+}
+
+// withPromptFiles reads the prompt_file of each entry with readPromptFile. It returns entries, or nil and the first
+// refusal.
+func withPromptFiles(ctx context.Context, host hostexec.Host, root string, entries []Entry) ([]Entry, error) {
 	for i := range entries {
-		if err = readPromptFile(ctx, host, files.Project, &entries[i]); err != nil {
+		if err := readPromptFile(ctx, host, root, &entries[i]); err != nil {
 			return nil, err
 		}
 	}
