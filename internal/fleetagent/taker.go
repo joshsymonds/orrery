@@ -156,13 +156,19 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, recv *streamReceiv
 	}
 }
 
-// answerDelivered answers work, which the stream delivered. A watch starts on its own goroutine, which answers it when
-// it ends, so answerDelivered returns at once. An install that work starts when it is carried out waits in waiting, for
-// startNext. Any other Work is answered by takeWork, and it is recorded in started when its install has started and
-// yields no Result yet, and removed from started otherwise. Only a Work that keeps a done file has its file read.
+// answerDelivered answers work, which the stream delivered. A link Work, an attach, gate_attach or gone, starts over its
+// holder link on its own goroutine, and keeps no done file: its id is a host-work id, which donePath does not take. A
+// watch starts on its own goroutine, which answers it when it ends, so answerDelivered returns at once. An install that
+// work starts when it is carried out waits in waiting, for startNext. Any other Work is answered by takeWork, and it is
+// recorded in started when its install has started and yields no Result yet, and removed from started otherwise. Only a
+// Work that keeps a done file has its file read.
 func answerDelivered(
 	ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started, waiting map[string]*fleetv1.Work,
 ) error {
+	if isLink(work) {
+		startLink(ctx, cfg, work)
+		return nil
+	}
 	id := work.GetId()
 	path, err := donePath(cfg.StateDir, id)
 	if err != nil {
