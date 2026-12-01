@@ -93,9 +93,27 @@ func TestTakeHostWorkConcurrent(t *testing.T) {
 // TestTakeHostWorkUnimplemented delivers a launch to a host whose Take has no HostWork. The launch is answered failed with
 // code unimplemented, its detail names the kind, and the Result carries the host's build.
 func TestTakeHostWorkUnimplemented(t *testing.T) {
+	// The host-work goroutine may log after the test has cancelled Take, so this run keeps the default discard logger:
+	// a shared buffer read here would race with that log.
+	server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
 	launch := &fleetv1.Work{Id: launchWorkID, Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{Session: "s"}}}
-	results, _ := takeWorks(t, t.TempDir(), 1, launch)
-	got := results[0]
+	server.streams <- takeStream{works: []*fleetv1.Work{launch}, hold: true}
+	cfg := fleetagent.Config{
+		Host:     testHost,
+		Fleet:    newTakeClient(t, server),
+		Build:    testBuild,
+		StateDir: t.TempDir(),
+		Clock:    newFakeClock(),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	got := (<-server.reports).GetResult()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Take: %v", err)
+	}
 	if got.GetId() != launchWorkID || got.GetOk() || got.GetCode() != connect.CodeUnimplemented.String() ||
 		!strings.Contains(got.GetDetail(), "launch") || got.GetBuild() != testBuild {
 		t.Errorf("answer = %v, want a failed unimplemented Result of work %s that names the launch kind",
