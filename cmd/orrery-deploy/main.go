@@ -2,7 +2,7 @@
 // no other repository's configuration names. It owns the command line, the exit codes and the dispatch of each
 // subcommand. The pin subcommand pins a flake input of a flake repository to a version tag of this repository.
 //
-// The command line is `orrery-deploy <pin> <check|run> -candidate SHA [flags]`: the first two words choose the
+// The command line is `orrery-deploy <pin|update> <check|run> -candidate SHA [flags]`: the first two words choose the
 // subcommand and its mode. check exits 0 only when the postcondition holds, and 1 when it does not, with why on stderr
 // and the facts that show what was found on stdout. run carries the step out unless the postcondition already holds,
 // checks again, and exits 0 when the postcondition holds after the step. A command line the program refuses exits 2.
@@ -35,14 +35,19 @@ const (
 
 // The subcommands and the modes they take.
 const (
-	subcommandPin = "pin"
-	modeCheck     = "check"
-	modeRun       = "run"
+	subcommandPin    = "pin"
+	subcommandUpdate = "update"
+	modeCheck        = "check"
+	modeRun          = "run"
 )
 
-// usageLine is the form of the command line, which a refused one is answered with.
-const usageLine = "usage: orrery-deploy pin check|run -candidate SHA -branch BRANCH -prefix PREFIX -flake PATH " +
-	"-input INPUT -url URL"
+// usageLine and updateUsageLine are the forms of the command line, which a refused one is answered with.
+const (
+	usageLine = "usage: orrery-deploy pin check|run -candidate SHA -branch BRANCH -prefix PREFIX -flake PATH " +
+		"-input INPUT -url URL"
+	updateUsageLine = "usage: orrery-deploy update check|run -candidate SHA -branch BRANCH -flake PATH -unit UNIT... " +
+		"-- RUN..."
+)
 
 // errUsage marks a command line the program refuses before any work.
 var errUsage = errors.New("usage")
@@ -112,14 +117,16 @@ func (d *deploy) main(ctx context.Context, args []string) int {
 	switch args[0] {
 	case subcommandPin:
 		return d.pinMain(ctx, args[1:])
+	case subcommandUpdate:
+		return d.updateMain(ctx, args[1:])
 	default:
 		return d.refuse(fmt.Errorf("%w: unknown subcommand %q", errUsage, args[0]))
 	}
 }
 
-// refuse answers a command line it refuses with why and the usage line, and returns exitUsage.
+// refuse answers a command line it refuses with why and the usage lines, and returns exitUsage.
 func (d *deploy) refuse(why error) int {
-	fmt.Fprintf(d.stderr, "orrery-deploy: %v\n%s\n", why, usageLine)
+	fmt.Fprintf(d.stderr, "orrery-deploy: %v\n%s\n%s\n", why, usageLine, updateUsageLine)
 	return exitUsage
 }
 
