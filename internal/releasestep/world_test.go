@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,7 +70,7 @@ func commitFile(t *testing.T, dir, file, text string) string {
 }
 
 // world is the scratch machine a step runs against: a bare origin of the epic's repository, a clone of it the command
-// runs in, and the machine fake. A flake world adds a bare flake origin and a clone of it as the owner's checkout.
+// runs in, and the machine fake.
 type world struct {
 	t *testing.T
 	// origin is the bare origin of the epic's repository.
@@ -79,13 +78,7 @@ type world struct {
 	// repo is the epic's repository, the working directory of the command, with origin as its origin remote.
 	repo string
 	// base is the first commit of main, on origin.
-	base string
-	// signers is the allowed signers file that verifies the repository's tag signatures.
-	signers string
-	// flakeOrigin is the bare origin of the flake repository, in a flake world.
-	flakeOrigin string
-	// flake is the owner's checkout of the flake repository, in a flake world.
-	flake   string
+	base    string
 	machine *fakeMachine
 }
 
@@ -107,7 +100,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatalf("read the public key: %v", err)
 	}
-	w.signers = filepath.Join(keys, "allowed_signers")
+	signers := filepath.Join(keys, "allowed_signers")
 	writeFile(t, keys, "allowed_signers", "test@example.invalid "+string(public))
 	for _, pair := range [][2]string{
 		{"user.name", "Test"},
@@ -115,7 +108,7 @@ func newWorld(t *testing.T) *world {
 		{"commit.gpgsign", "false"},
 		{"gpg.format", "ssh"},
 		{"user.signingkey", key},
-		{"gpg.ssh.allowedSignersFile", w.signers},
+		{"gpg.ssh.allowedSignersFile", signers},
 	} {
 		gitIn(t, w.repo, "config", pair[0], pair[1])
 	}
@@ -192,31 +185,10 @@ func (w *world) runWith(ctx context.Context, git gitHost, args ...string) result
 		git:     git,
 		machine: w.machine,
 		repo:    w.repo,
-		home:    filepath.Dir(w.flake),
-		tempDir: w.t.TempDir(),
 		stdout:  &stdout,
 		stderr:  &stderr,
 	}
 	code := s.main(ctx, args)
-	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
-}
-
-// runOnSignals runs a step of kind with params from candidate as Main does, under a context SIGTERM and SIGINT end
-// (mainOnSignals).
-func (w *world) runOnSignals(kind string, params Params, candidate string) result {
-	w.t.Helper()
-	var stdout, stderr bytes.Buffer
-	s := &step{
-		git:     hostexec.NewLocal(),
-		machine: w.machine,
-		repo:    w.repo,
-		home:    filepath.Dir(w.flake),
-		tempDir: w.t.TempDir(),
-		stdout:  &stdout,
-		stderr:  &stderr,
-	}
-	argv := Argv("orrery", kind, params, candidate, "the change")
-	code := s.mainOnSignals(context.Background(), argv[2:])
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
@@ -300,30 +272,14 @@ func wantOut(t *testing.T, name, text string, wants ...string) {
 	}
 }
 
-// unit is a systemd user unit as the fake machine shows it.
-type unit struct {
-	state string
-	pid   int
-}
-
-// fakeMachine is the machine a step runs commands on in a test. systemctl shows the units it holds, the files and
-// links it holds stand in for /proc and the store, and nix and the update command run the handlers a test sets. Every
-// command it is asked to run is recorded.
+// fakeMachine is the machine a step runs commands on in a test. A test sets the handler that runs the command a step
+// runs, and every command it is asked to run is recorded.
 type fakeMachine struct {
 	t     *testing.T
 	mu    sync.Mutex
 	calls []call
-	units map[string]unit
-	files map[string]string
-	links map[string]string
-	// nix runs `nix ...` in dir, when a test sets it.
-	nix func(dir string, argv []string) error
-	// nixCtx runs `nix ...` in dir under the step's context, in place of nix, when a test sets it.
-	nixCtx func(ctx context.Context, dir string, argv []string) error
-	// update runs a step's run argv in dir, when a test sets it.
-	update func(dir string, argv []string) error
-	// command runs every command other than systemctl show, in place of the handlers above, when a test sets it. It
-	// writes the command's output to stdout and stderr, and returns the error that stands for its exit.
+	// command runs every command the step runs, when a test sets it. It writes the command's output to stdout and
+	// stderr, and returns the error that stands for its exit.
 	command func(ctx context.Context, dir string, argv []string, stdout, stderr io.Writer) error
 }
 
@@ -333,90 +289,29 @@ type call struct {
 	argv []string
 }
 
-// newFakeMachine returns a machine with no unit, file, link or handler.
+// newFakeMachine returns a machine with no handler.
 func newFakeMachine(t *testing.T) *fakeMachine {
 	t.Helper()
-	return &fakeMachine{t: t, units: map[string]unit{}, files: map[string]string{}, links: map[string]string{}}
+	return &fakeMachine{t: t}
 }
 
-// Run records the command and runs it: systemctl show prints a unit's properties, a command handler, when set, runs
-// every other command, nix and anything else run their handlers, and a command with no handler fails.
+// Run records the command and runs it with the handler a test sets, and a command with no handler fails.
 func (m *fakeMachine) Run(ctx context.Context, dir string, argv []string, stdout, stderr io.Writer) error {
 	m.mu.Lock()
 	m.calls = append(m.calls, call{dir: dir, argv: slices.Clone(argv)})
-	nix, nixCtx, update, command := m.nix, m.nixCtx, m.update, m.command
+	command := m.command
 	m.mu.Unlock()
-	switch {
-	case len(argv) > 3 && argv[0] == "systemctl" && argv[1] == "--user" && argv[2] == "show":
-		return m.show(argv[len(argv)-1], stdout)
-	case command != nil:
+	if command != nil {
 		return command(ctx, dir, argv, stdout, stderr)
-	case argv[0] == "nix" && nixCtx != nil:
-		return nixCtx(ctx, dir, argv)
-	case argv[0] == "nix" && nix != nil:
-		return nix(dir, argv)
-	case argv[0] != "nix" && argv[0] != "systemctl" && update != nil:
-		return update(dir, argv)
 	}
 	return fmt.Errorf("the fake machine runs no %q", strings.Join(argv, " "))
 }
 
-// show prints the properties of the unit named name, as systemctl show does for a unit it does not know when there is
-// none.
-func (m *fakeMachine) show(name string, stdout io.Writer) error {
-	m.mu.Lock()
-	u, found := m.units[name]
-	m.mu.Unlock()
-	if !found {
-		u = unit{state: "inactive"}
-	}
-	fmt.Fprintf(stdout, "MainPID=%d\nActiveState=%s\n", u.pid, u.state)
-	return nil
-}
-
-// ReadFile returns the file the machine holds at path.
-func (m *fakeMachine) ReadFile(path string) ([]byte, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	text, found := m.files[path]
-	if !found {
-		return nil, fmt.Errorf("read %s: %w", path, fs.ErrNotExist)
-	}
-	return []byte(text), nil
-}
-
-// Readlink returns the target of the link the machine holds at path.
-func (m *fakeMachine) Readlink(path string) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	target, found := m.links[path]
-	if !found {
-		return "", fmt.Errorf("readlink %s: %w", path, fs.ErrNotExist)
-	}
-	return target, nil
-}
-
-// runs returns the commands the machine ran other than systemctl.
+// runs returns the commands the machine ran.
 func (m *fakeMachine) runs() []call {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var runs []call
-	for _, c := range m.calls {
-		if c.argv[0] != "systemctl" {
-			runs = append(runs, c)
-		}
-	}
-	return runs
-}
-
-// runUnit makes name an active unit whose main process pid runs the orreryd of a build from commit, at store path hash.
-func (m *fakeMachine) runUnit(name string, pid int, hash, commit string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := "/nix/store/" + hash + "-orrery-0.0.0"
-	m.units[name] = unit{state: "active", pid: pid}
-	m.links[fmt.Sprintf("/proc/%d/exe", pid)] = out + "/bin/" + name
-	m.files[out+"/"+BuildCommitFile] = commit + "\n"
+	return slices.Clone(m.calls)
 }
 
 // errFake is the failure a fake handler returns.

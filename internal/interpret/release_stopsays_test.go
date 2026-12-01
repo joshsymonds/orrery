@@ -34,7 +34,8 @@ const (
 const stopSaysLabel = "release-stop"
 
 // stopSaysSteps returns the four release steps of the stop tests, with the step texts, targets and undos of orrery's
-// own project file: steps 1 and 2 are a push and a tag, step 3 pins a flake, and step 4 updates the machine.
+// own project file: steps 1 and 2 are a push and a tag, and steps 3 and 4 are command steps that run the project's own
+// deploy commands, one pinning the flake and one updating the machine.
 func stopSaysSteps() []store.EpicReleaseStep {
 	return []store.EpicReleaseStep{
 		{
@@ -57,10 +58,11 @@ func stopSaysSteps() []store.EpicReleaseStep {
 				"and flake.lock, and push the pin to nix-config's origin main; never force-push.",
 			Target: "~/nix-config, branch main on its origin",
 			Undo:   "Commit flake.nix and flake.lock back to the previous tag.",
-			Kind:   releasestep.KindPinFlake,
+			Kind:   releasestep.KindCommand,
 			Params: releasestep.Params{
-				Branch: "main", Prefix: "v", Flake: "~/nix-config", Input: "orrery",
-				URL: "github:joshsymonds/orrery/{tag}",
+				Check: []string{"pin-check", releasestep.CandidateSlot},
+				Run:   []string{"pin-run", releasestep.CandidateSlot},
+				Limit: 1800,
 			},
 		},
 		{
@@ -69,10 +71,12 @@ func stopSaysSteps() []store.EpicReleaseStep {
 			Target: "vermissian user services and the orrery store",
 			Undo: "Undo step 3, then run `update`; when the tag added a store migration, fix forward with a new " +
 				"release instead, since an older orreryd refuses the migrated store.",
-			Kind: releasestep.KindUpdate,
+			Kind: releasestep.KindCommand,
 			Params: releasestep.Params{
-				Branch: "main", Flake: "~/nix-config", Run: []string{"update"},
-				Units: []string{"orreryd", "orrery-serve"},
+				Check: []string{"update-check", releasestep.CandidateSlot},
+				Run:   []string{"update-run", releasestep.CandidateSlot},
+				On:    releasestep.OnControllerValue,
+				Limit: 7200,
 			},
 		},
 	}

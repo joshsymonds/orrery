@@ -101,8 +101,8 @@ func releaseStepTables(value any) ([]map[string]any, error) {
 }
 
 // parseReleaseStep reads the table of the step at index i. It holds step, target and undo, each a string, and
-// optionally the step's kind and the parameters of that kind: branch, prefix, flake, input, url, package and on, each a
-// string, run, units, nix and check, each an array of strings, and limit, an integer (see releasestep.Params). The step
+// optionally the step's kind and the parameters of that kind: branch, prefix and on, each a string, run and check, each
+// an array of strings, and limit, an integer (see releasestep.Params). The step
 // and the undo must not be blank after trimming, and a missing one counts as blank. A table that holds any key the step
 // does not define is refused before any value is read, with every such key named in name order, as
 // release.steps[0].when, and release.steps[0].alpha, release.steps[0].zeta when there are two. The other keys are read
@@ -114,13 +114,10 @@ func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) 
 	texts := map[string]*string{
 		"step": &step.Step, "target": &step.Target, "undo": &step.Undo, "kind": &step.Kind,
 		releasestep.ParamBranch: &step.Params.Branch, releasestep.ParamPrefix: &step.Params.Prefix,
-		releasestep.ParamFlake: &step.Params.Flake, releasestep.ParamInput: &step.Params.Input,
-		releasestep.ParamURL: &step.Params.Url, releasestep.ParamPackage: &step.Params.Package,
 		releasestep.ParamOn: &step.Params.On,
 	}
 	lists := map[string]*[]string{
-		releasestep.ParamRun: &step.Params.Run, releasestep.ParamUnits: &step.Params.Units,
-		releasestep.ParamNix: &step.Params.Nix, releasestep.ParamCheck: &step.Params.Check,
+		releasestep.ParamRun: &step.Params.Run, releasestep.ParamCheck: &step.Params.Check,
 	}
 	if unknown := unknownStepKeys(path, table, texts, lists); len(unknown) > 0 {
 		return nil, &epicFieldError{field: strings.Join(unknown, ", "), reason: reasonUnknownKey}
