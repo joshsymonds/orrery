@@ -100,7 +100,10 @@ class DockWaitsTest {
                     nowSeconds = NOW,
                     client = OrreryClient("http://127.0.0.1:1"),
                     draft = draft,
-                    send = { sent += it },
+                    send = {
+                        sent += it
+                        false
+                    },
                     sessionId = SESSION_ID,
                     pending = events,
                 )
@@ -176,7 +179,7 @@ class DockWaitsTest {
                     nowSeconds = NOW,
                     client = OrreryClient("http://127.0.0.1:1"),
                     draft = DockDraft(),
-                    send = {},
+                    send = { false },
                     sessionId = SESSION_ID,
                     pending = pending,
                 )

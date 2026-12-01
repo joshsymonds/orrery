@@ -89,7 +89,10 @@ class DockSendTest {
                     nowSeconds = NOW,
                     client = OrreryClient(server.baseUrl),
                     draft = draft,
-                    send = { sent += it },
+                    send = {
+                        sent += it
+                        false
+                    },
                     sessionId = sessionId,
                     paneId = paneId,
                     about = about,

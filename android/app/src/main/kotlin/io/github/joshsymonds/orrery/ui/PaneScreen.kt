@@ -48,7 +48,6 @@ import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
-import io.github.joshsymonds.orrery.api.reachableOf
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
@@ -140,13 +139,6 @@ internal suspend fun fetchHost(client: OrreryClient): HostRead? =
             null
         }
     }
-
-/**
- * Whether a pane draws unreachable, as the inbox draws it: the pane's own flag, or, for a headless session, a host
- * [hosts] says does not answer. A pane with no host of its own reads as [serving].
- */
-internal fun paneUnreachable(pane: Pane, serving: String, hosts: List<HostEntry>): Boolean =
-    pane.unreachable || (pane.headless && !reachableOf(hosts, pane.host.ifEmpty { serving }))
 
 /** The last element of a pane's cwd, which the head names as its directory; "/" for the root. */
 internal fun lastPathElement(path: String): String = path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
@@ -456,8 +448,7 @@ internal fun PaneScreen(
         },
     )
     val animated = animationsOn()
-    // Whether the pane draws unreachable, by the inbox's rule, and the host its title row and dock name.
-    val unreachable = current?.let { paneUnreachable(it, servingHost, hosts) } == true
+    // The host the title row and the dock name.
     val paneHost = current?.host.orEmpty().ifEmpty { host }.ifEmpty { servingHost }
     // The host's presence at the screen's clock, flagged by the pane's own unreachable flag: the head's label says it.
     val presence = presenceOf(hosts, paneHost, nowSeconds, flagged = current?.unreachable == true)
@@ -591,9 +582,10 @@ internal fun PaneScreen(
                         send = { text ->
                             val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
                             val after = conversation?.items?.lastOrNull()
-                            client.sendComposed(paneId, paneHost, sent)
+                            val queued = client.sendComposed(paneId, paneHost, sent)
                             scope.launch { sentTexts = sentTexts + SentText(sent, after) }
                             if (about != null) onClearAbout()
+                            queued
                         },
                         paneId = paneId,
                         paneHost = paneHost,
@@ -603,19 +595,15 @@ internal fun PaneScreen(
                         maxFieldHeight = composeCap,
                         onDraftPresent = { draftPresent = it },
                         onSend = { endRequests++ },
-                        unreachableHost = paneHost.takeIf { unreachable },
                     )
-                    // A host that does not answer takes no keys, so its quick keys are not offered.
-                    if (!unreachable) {
-                        QuickKeys(
-                            paneId,
-                            paneHost,
-                            client,
-                            state = current?.state.orEmpty(),
-                            changed = current?.changed ?: 0L,
-                            draftPresent = draftPresent,
-                        )
-                    }
+                    QuickKeys(
+                        paneId,
+                        paneHost,
+                        client,
+                        state = current?.state.orEmpty(),
+                        changed = current?.changed ?: 0L,
+                        draftPresent = draftPresent,
+                    )
                 }
             }
             // The sheet sits under the head, from the head's bottom down over the chat, and the head draws over it.

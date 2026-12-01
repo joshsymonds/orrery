@@ -41,7 +41,6 @@ import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
-import io.github.joshsymonds.orrery.api.reachableOf
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.animationsOn
@@ -316,10 +315,8 @@ internal fun SessionScreen(
     val stepTitle = stepRecord?.title ?: step?.label.orEmpty()
     val stepPhase = stepRecord?.let { phaseOfPlace(it.place, it.integrated) } ?: Phase.IMPLEMENTING
     val stepDock = step?.let { DockStep(stepTitle, stepRow?.held ?: it.held, stepRow?.doing ?: it.doing) }
-    // The host the screen's title row and dock name: a step's own, else the session's. Unreachable when its pane flags
-    // it, or the host status says the host does not answer.
+    // The host the screen's title row and dock name: a step's own, else the session's.
     val screenHost = if (step != null) step.host.ifEmpty { servingHost } else pane?.host.orEmpty().ifEmpty { servingHost }
-    val unreachable = pane?.unreachable == true || !reachableOf(hosts, screenHost)
     // The host's presence at the screen's clock, flagged by the pane's own unreachable flag. The title row and the head
     // say its words.
     val presence = presenceOf(hosts, screenHost, nowSeconds, flagged = pane?.unreachable == true)
@@ -630,6 +627,7 @@ internal fun SessionScreen(
                                 }
                                 scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
                                 if (about != null) onClearAbout()
+                                false
                             },
                             sessionId = sessionId,
                             queued = held?.queued.orEmpty(),
@@ -637,7 +635,6 @@ internal fun SessionScreen(
                             stepCalls = if (step != null) stepCalls else null,
                             about = about?.let { "${it.id} ${it.text}" },
                             onClearAbout = onClearAbout,
-                            unreachableHost = screenHost.takeIf { unreachable },
                         )
                     }
                 }
