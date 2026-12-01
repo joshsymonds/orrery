@@ -13,9 +13,8 @@ func storeReleaseStep(step *v1.EpicReleaseStep) store.EpicReleaseStep {
 	return store.EpicReleaseStep{
 		Step: step.GetStep(), Target: step.GetTarget(), Undo: step.GetUndo(), Kind: step.GetKind(),
 		Params: releasestep.Params{
-			Branch: params.GetBranch(), Prefix: params.GetPrefix(), Flake: params.GetFlake(), Input: params.GetInput(),
-			URL: params.GetUrl(), Run: params.GetRun(), Units: params.GetUnits(), Package: params.GetPackage(),
-			Nix: params.GetNix(), Check: params.GetCheck(), On: params.GetOn(), Limit: params.GetLimit(),
+			Branch: params.GetBranch(), Prefix: params.GetPrefix(), Run: params.GetRun(), Check: params.GetCheck(),
+			On: params.GetOn(), Limit: params.GetLimit(),
 		},
 	}
 }
@@ -25,13 +24,11 @@ func storeReleaseStep(step *v1.EpicReleaseStep) store.EpicReleaseStep {
 func releaseStepMessage(step store.EpicReleaseStep) *v1.EpicReleaseStep {
 	message := &v1.EpicReleaseStep{Step: step.Step, Target: step.Target, Undo: step.Undo, Kind: step.Kind}
 	params := step.Params
-	if params.Branch != "" || params.Prefix != "" || params.Flake != "" || params.Input != "" || params.URL != "" ||
-		len(params.Run) > 0 || len(params.Units) > 0 || params.Package != "" || len(params.Nix) > 0 ||
-		len(params.Check) > 0 || params.On != "" || params.Limit != 0 {
+	if params.Branch != "" || params.Prefix != "" || len(params.Run) > 0 || len(params.Check) > 0 || params.On != "" ||
+		params.Limit != 0 {
 		message.Params = &v1.EpicReleaseParams{
-			Branch: params.Branch, Prefix: params.Prefix, Flake: params.Flake, Input: params.Input, Url: params.URL,
-			Run: params.Run, Units: params.Units, Package: params.Package, Nix: params.Nix, Check: params.Check,
-			On: params.On, Limit: params.Limit,
+			Branch: params.Branch, Prefix: params.Prefix, Run: params.Run, Check: params.Check, On: params.On,
+			Limit: params.Limit,
 		}
 	}
 	return message

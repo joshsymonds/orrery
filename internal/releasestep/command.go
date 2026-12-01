@@ -8,12 +8,9 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
-	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -30,8 +27,7 @@ const (
 var errUsage = errors.New("usage")
 
 // usageLine is the form of the command line, which a refused one is answered with.
-const usageLine = "usage: orrery release-step push-main|tag|pin-flake|update|hosts|command -candidate SHA [FLAGS] " +
-	"[-- RUN...]"
+const usageLine = "usage: orrery release-step push-main|tag|command -candidate SHA [FLAGS] [-- RUN...]"
 
 // gitHost is the git a step runs: hostexec.Host's Git, which hostexec.Local carries out on this machine.
 type gitHost interface {
@@ -47,12 +43,6 @@ type step struct {
 	machine machine
 	// repo is the working directory, a worktree of the epic's repository at the candidate.
 	repo string
-	// home is the home directory a flake path that starts with ~/ is read from, or "" when there is none.
-	home string
-	// tempDir is the directory a pin's temporary worktree is made under, or "" for the system's.
-	tempDir string
-	// hosts dials the Hosts service a hosts step queues its updates through, on orreryd's session socket.
-	hosts func() (fleetv1connect.HostsClient, error)
 	// stdout takes the facts that show the postcondition, one short plain line each.
 	stdout io.Writer
 	// stderr takes failures and the output of the commands a step runs.
@@ -69,17 +59,10 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "release-step: working directory: %v\n", err)
 		return exitFailed
 	}
-	// A home directory that cannot be read matters only to a flake path that starts with ~/, which then fails.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = ""
-	}
 	release := &step{
 		git:     hostexec.NewLocal(),
 		machine: osMachine{},
 		repo:    repo,
-		home:    home,
-		hosts:   hostsDialer(os.Getenv),
 		stdout:  stdout,
 		stderr:  stderr,
 	}
@@ -88,8 +71,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 // mainOnSignals runs main under a context that SIGTERM and SIGINT end. The step's holder stops it with SIGTERM when its
 // limit passes, so the step ends as a done context ends it: its git and machine commands are stopped, its deferred
-// cleanup runs, such as the removal of a pin's temporary worktree, and its end says it was stopped. Without it the
-// signal would end the process with no cleanup.
+// cleanup runs, and its end says it was stopped. Without it the signal would end the process with no cleanup.
 func (s *step) mainOnSignals(ctx context.Context, args []string) int {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -118,7 +100,7 @@ type invocation struct {
 	params    Params
 }
 
-// repeatedFlag is the value of a repeatable flag, such as -unit or -nix: each use adds one value.
+// repeatedFlag is the value of a repeatable flag, such as -check: each use adds one value.
 type repeatedFlag []string
 
 // String returns the values joined by commas.
@@ -132,15 +114,9 @@ func (r *repeatedFlag) Set(value string) error {
 	return nil
 }
 
-// takesRun reports whether a step of kind takes a run argv after `--`.
-func takesRun(kind string) bool {
-	return slices.Contains([]string{KindUpdate, KindHosts, KindCommand}, kind)
-}
-
-// parseArgs reads `<kind> -candidate SHA <flags>` from args, with an update, hosts or command step's run argv after
-// `--`. Each kind takes only the flags of its own parameters, and Problem checks them as it checks a step's params. A
-// tag step also takes -title, and a command step takes -check once for each element of its check. Any refusal wraps
-// errUsage.
+// parseArgs reads `<kind> -candidate SHA <flags>` from args, with a command step's run argv after `--`. Each kind takes
+// only the flags of its own parameters, and Problem checks them as it checks a step's params. A tag step also takes
+// -title, and a command step takes -check once for each element of its check. Any refusal wraps errUsage.
 func parseArgs(args []string) (invocation, error) {
 	if len(args) == 0 {
 		return invocation{}, fmt.Errorf("%w: no kind", errUsage)
@@ -153,37 +129,22 @@ func parseArgs(args []string) (invocation, error) {
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&inv.candidate, flagCandidate, "", "the commit the release carries")
 	params := &inv.params
-	var units, nix, check repeatedFlag
+	var check repeatedFlag
 	switch inv.kind {
 	case KindPushMain:
 		flags.StringVar(&params.Branch, flagBranch, "", "origin's branch to fast-forward")
 	case KindTag:
 		flags.StringVar(&params.Prefix, flagPrefix, "", "what every version tag starts with")
 		flags.StringVar(&inv.title, flagTitle, "", "the change the tag's message names")
-	case KindPinFlake:
-		flags.StringVar(&params.Branch, flagBranch, "", "the flake origin's branch to pin on")
-		flags.StringVar(&params.Prefix, flagPrefix, "", "what every version tag starts with")
-		flags.StringVar(&params.Flake, flagFlake, "", "the flake repository")
-		flags.StringVar(&params.Input, flagInput, "", "the flake input to pin")
-		flags.StringVar(&params.URL, flagURL, "", "the input's url, with "+TagSlot+" where the tag goes")
-	case KindUpdate:
-		flags.StringVar(&params.Branch, flagBranch, "", "the flake origin's branch to build")
-		flags.StringVar(&params.Flake, flagFlake, "", "the flake repository")
-		flags.Var(&units, flagUnit, "a systemd user unit that must run the candidate's build")
-	case KindHosts:
-		flags.StringVar(&params.Package, flagPackage, "", "the Go package whose build each host must run")
-		flags.Var(&nix, flagNix, "a repository-relative file the package's nix build reads")
 	case KindCommand:
 		flags.Var(&check, flagCheck, "an element of the argv whose exit 0 means the postcondition holds")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return invocation{}, fmt.Errorf("%w: %w", errUsage, err)
 	}
-	params.Units = units
-	params.Nix = nix
 	params.Check = check
 	rest := flags.Args()
-	if takesRun(inv.kind) {
+	if inv.kind == KindCommand {
 		params.Run = rest
 	} else if len(rest) > 0 {
 		return invocation{}, fmt.Errorf("%w: unexpected argument %q", errUsage, rest[0])
@@ -213,8 +174,8 @@ type kindRun interface {
 	act(ctx context.Context) error
 }
 
-// run carries out the step inv names with the mechanics of its kind (carry), from the candidate's full commit id. A
-// flake path that starts with ~/ is read from the home directory.
+// run carries out the step inv names with the mechanics of its kind (carry), from the candidate's full commit id. The
+// kind that is left once push-main and tag are handled is command, the only other kind parseArgs admits.
 func (s *step) run(ctx context.Context, inv invocation) error {
 	candidate, err := s.resolveCandidate(ctx, inv.candidate)
 	if err != nil {
@@ -226,30 +187,8 @@ func (s *step) run(ctx context.Context, inv invocation) error {
 		return s.carry(ctx, &pushMain{s: s, candidate: candidate, branch: params.Branch})
 	case KindTag:
 		return s.carry(ctx, &tagStep{s: s, candidate: candidate, prefix: params.Prefix, title: inv.title})
-	case KindHosts:
-		hosts, hostsErr := s.hosts()
-		if hostsErr != nil {
-			return hostsErr
-		}
-		return s.carry(ctx, &updateHosts{
-			s: s, candidate: candidate, pkg: params.Package, nix: params.Nix, run: params.Run, hosts: hosts,
-		})
-	case KindCommand:
-		return s.carryCommand(ctx, candidate, params)
 	}
-	flake, err := s.flakePath(params.Flake)
-	if err != nil {
-		return err
-	}
-	if inv.kind == KindPinFlake {
-		return s.carry(ctx, &pinFlake{
-			s: s, candidate: candidate, branch: params.Branch, prefix: params.Prefix, flake: flake, input: params.Input,
-			url: params.URL,
-		})
-	}
-	return s.carry(ctx, &update{
-		s: s, candidate: candidate, branch: params.Branch, flake: flake, units: params.Units, argv: params.Run,
-	})
+	return s.carryCommand(ctx, candidate, params)
 }
 
 // carry checks runner's postcondition, and when it already holds does nothing more. Otherwise it carries out the step,
@@ -285,19 +224,6 @@ func (s *step) resolveCandidate(ctx context.Context, candidate string) (string, 
 		return "", fmt.Errorf("candidate %s is not a commit of the repository: %w", candidate, err)
 	}
 	return full, nil
-}
-
-// flakePath returns the flake repository's path: flake itself when it is absolute, or flake under the home directory
-// when it starts with ~/.
-func (s *step) flakePath(flake string) (string, error) {
-	rest, home := strings.CutPrefix(flake, "~/")
-	if !home {
-		return filepath.Clean(flake), nil
-	}
-	if s.home == "" {
-		return "", fmt.Errorf("flake %s starts with ~/ and there is no home directory", flake)
-	}
-	return filepath.Join(s.home, rest), nil
 }
 
 // say writes each fact to stdout as a line of its own.
