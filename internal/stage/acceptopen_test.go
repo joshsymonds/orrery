@@ -22,21 +22,22 @@ func requireAcceptingRefusal(
 	open, err := fx.service.AcceptCheck(t.Context(), contract, accepting)
 	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, message)
 	if !open.IsZero() {
-		t.Fatalf("AcceptCheck of %s accepting %v refused with %+v, want the zero AcceptedOpen", contract, accepting, open)
+		t.Fatalf("AcceptCheck of %s accepting %v refused with %+v, want the zero AcceptedOpen",
+			contract, accepting, open)
 	}
 }
 
-// requireAcceptedOpen fails the test unless AcceptCheck of contract with accepting returns want and no error.
+// requireAcceptedOpen fails the test unless AcceptCheck of acceptContract with accepting returns want and no error.
 func requireAcceptedOpen(
-	t *testing.T, fx stageResearchFixture, contract string, accepting []string, want store.AcceptedOpen,
+	t *testing.T, fx stageResearchFixture, accepting []string, want store.AcceptedOpen,
 ) {
 	t.Helper()
-	got, err := fx.service.AcceptCheck(t.Context(), contract, accepting)
+	got, err := fx.service.AcceptCheck(t.Context(), acceptContract, accepting)
 	if err != nil {
-		t.Fatalf("AcceptCheck of %s accepting %v: %v, want accepted", contract, accepting, err)
+		t.Fatalf("AcceptCheck of %s accepting %v: %v, want accepted", acceptContract, accepting, err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("AcceptCheck of %s accepting %v = %+v, want %+v", contract, accepting, got, want)
+		t.Fatalf("AcceptCheck of %s accepting %v = %+v, want %+v", acceptContract, accepting, got, want)
 	}
 }
 
@@ -102,7 +103,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 		askAcceptQuestion(t, fx, acceptOther)
 
 		// A repeated id counts once, and the open items come back in ledger order.
-		requireAcceptedOpen(t, fx, acceptContract,
+		requireAcceptedOpen(t, fx,
 			[]string{"S2", "S1", fmt.Sprintf("Q%d", first), fmt.Sprintf("Q%d", second), "S1"},
 			store.AcceptedOpen{
 				Design: stageDesign, Items: []string{"S1", "S2"}, Questions: []int64{first, second},
@@ -111,7 +112,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 		// With no counted discovery, the discovery is open too, and accepting it names it as discovery.
 		pending, _ := newStageAcceptFixture(t)
 		seq := askAcceptQuestion(t, pending, acceptContract)
-		requireAcceptedOpen(t, pending, acceptContract, []string{"discovery", fmt.Sprintf("Q%d", seq)},
+		requireAcceptedOpen(t, pending, []string{"discovery", fmt.Sprintf("Q%d", seq)},
 			store.AcceptedOpen{Design: stageDesign, Questions: []int64{seq}, Discovery: true})
 	})
 
@@ -148,7 +149,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 			t.Fatalf("refusal %v lists S1, which the accept names", err)
 		}
 
-		requireAcceptedOpen(t, fx, acceptContract, []string{"S1", "S2", fmt.Sprintf("Q%d", seq)},
+		requireAcceptedOpen(t, fx, []string{"S1", "S2", fmt.Sprintf("Q%d", seq)},
 			store.AcceptedOpen{Design: stageDesign, Items: []string{"S1", "S2"}, Questions: []int64{seq}})
 	})
 
@@ -159,7 +160,7 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 			ledgerFinding("S1", acceptOther)))
 		askAcceptQuestion(t, fx, acceptOther)
 
-		requireAcceptedOpen(t, fx, acceptContract, nil, store.AcceptedOpen{Design: stageDesign})
+		requireAcceptedOpen(t, fx, nil, store.AcceptedOpen{Design: stageDesign})
 		requireAcceptingRefusal(t, fx, acceptContract, []string{"S1"}, "not open for contract "+acceptContract+": S1")
 		requireAcceptingRefusal(t, fx, acceptContract, []string{"Q1"}, "not open for contract "+acceptContract+": Q1")
 	})
@@ -193,6 +194,6 @@ func TestAcceptCheckAcceptNamesWhatIsOpen(t *testing.T) {
 			t.Fatalf("refusal %v lists Q%d, which the accept closed", err, closed)
 		}
 		answerAcceptQuestion(t, fx, open)
-		requireAcceptedOpen(t, fx, acceptContract, nil, store.AcceptedOpen{Design: stageDesign})
+		requireAcceptedOpen(t, fx, nil, store.AcceptedOpen{Design: stageDesign})
 	})
 }
