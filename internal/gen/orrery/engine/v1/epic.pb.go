@@ -1501,7 +1501,14 @@ type EpicReleaseParams struct {
 	// The package a hosts step installs on each host.
 	Package string `protobuf:"bytes,8,opt,name=package,proto3" json:"package,omitempty"`
 	// The nix argv a hosts step runs to build the package on each host.
-	Nix           []string `protobuf:"bytes,9,rep,name=nix,proto3" json:"nix,omitempty"`
+	Nix []string `protobuf:"bytes,9,rep,name=nix,proto3" json:"nix,omitempty"`
+	// The argv a command step runs whose exit 0 means the step's postcondition holds, with {candidate} where the
+	// candidate commit goes.
+	Check []string `protobuf:"bytes,10,rep,name=check,proto3" json:"check,omitempty"`
+	// Where a command step runs: "controller" for the controller's own host, or empty for the epic's host.
+	On string `protobuf:"bytes,11,opt,name=on,proto3" json:"on,omitempty"`
+	// How many seconds a command step may run before its holder stops it, or the default when 0.
+	Limit         int64 `protobuf:"varint,12,opt,name=limit,proto3" json:"limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1597,6 +1604,27 @@ func (x *EpicReleaseParams) GetNix() []string {
 		return x.Nix
 	}
 	return nil
+}
+
+func (x *EpicReleaseParams) GetCheck() []string {
+	if x != nil {
+		return x.Check
+	}
+	return nil
+}
+
+func (x *EpicReleaseParams) GetOn() string {
+	if x != nil {
+		return x.On
+	}
+	return ""
+}
+
+func (x *EpicReleaseParams) GetLimit() int64 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
 }
 
 // EpicDecisionInput is a decision the owner made before the contract was created.
@@ -8035,7 +8063,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x12\n" +
 	"\x04undo\x18\x03 \x01(\tR\x04undo\x12\x12\n" +
 	"\x04kind\x18\x04 \x01(\tR\x04kind\x12;\n" +
-	"\x06params\x18\x05 \x01(\v2#.orrery.engine.v1.EpicReleaseParamsR\x06params\"\xd5\x01\n" +
+	"\x06params\x18\x05 \x01(\v2#.orrery.engine.v1.EpicReleaseParamsR\x06params\"\x91\x02\n" +
 	"\x11EpicReleaseParams\x12\x16\n" +
 	"\x06branch\x18\x01 \x01(\tR\x06branch\x12\x16\n" +
 	"\x06prefix\x18\x02 \x01(\tR\x06prefix\x12\x14\n" +
@@ -8045,7 +8073,11 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x03run\x18\x06 \x03(\tR\x03run\x12\x14\n" +
 	"\x05units\x18\a \x03(\tR\x05units\x12\x18\n" +
 	"\apackage\x18\b \x01(\tR\apackage\x12\x10\n" +
-	"\x03nix\x18\t \x03(\tR\x03nix\"7\n" +
+	"\x03nix\x18\t \x03(\tR\x03nix\x12\x14\n" +
+	"\x05check\x18\n" +
+	" \x03(\tR\x05check\x12\x0e\n" +
+	"\x02on\x18\v \x01(\tR\x02on\x12\x14\n" +
+	"\x05limit\x18\f \x01(\x03R\x05limit\"7\n" +
 	"\x11EpicDecisionInput\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"\x9e\x01\n" +

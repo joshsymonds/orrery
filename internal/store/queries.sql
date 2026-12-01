@@ -806,10 +806,13 @@ INSERT INTO epic_alternatives (epic, position, alternative, why_not, reconsider)
 SELECT * FROM epic_alternatives WHERE epic = ? ORDER BY position;
 
 -- name: InsertEpicReleaseStep :exec
-INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicReleaseSteps :many
 SELECT * FROM epic_release_steps WHERE epic = ? ORDER BY position;
+
+-- name: DeleteEpicReleaseSteps :exec
+DELETE FROM epic_release_steps WHERE epic = ?;
 
 -- name: InsertEpicReleaseRun :exec
 INSERT INTO epic_release_runs (epic, part, position, attempt, step, start, head, finish, commits, evidence, passed,

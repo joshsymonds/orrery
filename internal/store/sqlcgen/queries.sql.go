@@ -1023,6 +1023,15 @@ func (q *Queries) DeleteEpicLedgerOfReviewer(ctx context.Context, arg DeleteEpic
 	return err
 }
 
+const deleteEpicReleaseSteps = `-- name: DeleteEpicReleaseSteps :exec
+DELETE FROM epic_release_steps WHERE epic = ?
+`
+
+func (q *Queries) DeleteEpicReleaseSteps(ctx context.Context, epic string) error {
+	_, err := q.db.ExecContext(ctx, deleteEpicReleaseSteps, epic)
+	return err
+}
+
 const deleteEpicReviewVerdictOf = `-- name: DeleteEpicReviewVerdictOf :execrows
 DELETE FROM epic_review_verdicts WHERE epic = ? AND reviewer = ?
 `
@@ -4926,7 +4935,7 @@ func (q *Queries) InsertEpicReleaseRun(ctx context.Context, arg InsertEpicReleas
 }
 
 const insertEpicReleaseStep = `-- name: InsertEpicReleaseStep :exec
-INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicReleaseStepParams struct {
@@ -4937,6 +4946,7 @@ type InsertEpicReleaseStepParams struct {
 	Undo     string
 	Kind     string
 	Params   string
+	Source   string
 }
 
 func (q *Queries) InsertEpicReleaseStep(ctx context.Context, arg InsertEpicReleaseStepParams) error {
@@ -4948,6 +4958,7 @@ func (q *Queries) InsertEpicReleaseStep(ctx context.Context, arg InsertEpicRelea
 		arg.Undo,
 		arg.Kind,
 		arg.Params,
+		arg.Source,
 	)
 	return err
 }
@@ -9687,7 +9698,7 @@ func (q *Queries) ListEpicReleaseRuns(ctx context.Context, epic string) ([]EpicR
 }
 
 const listEpicReleaseSteps = `-- name: ListEpicReleaseSteps :many
-SELECT epic, position, step, target, undo, kind, params FROM epic_release_steps WHERE epic = ? ORDER BY position
+SELECT epic, position, step, target, undo, kind, params, source FROM epic_release_steps WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicReleaseSteps(ctx context.Context, epic string) ([]EpicReleaseStep, error) {
@@ -9707,6 +9718,7 @@ func (q *Queries) ListEpicReleaseSteps(ctx context.Context, epic string) ([]Epic
 			&i.Undo,
 			&i.Kind,
 			&i.Params,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}

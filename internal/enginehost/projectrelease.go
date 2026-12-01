@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/releasestep"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // projectReleaseKey is the top-level key of a project file's release table.
@@ -165,6 +167,18 @@ func stringList(field string, value any) ([]string, error) {
 		list = append(list, text)
 	}
 	return list, nil
+}
+
+// errProjectReleaseStepsNotImplemented is what ProjectReleaseSteps returns until it is built.
+var errProjectReleaseStepsNotImplemented = errors.New(
+	"enginehost: reading project release steps is not implemented yet")
+
+// ProjectReleaseSteps reads .orrery/project.toml at commit, never the working tree, and returns its release steps with
+// Source project, and its then. found reports whether the file has a release table.
+func ProjectReleaseSteps(
+	_ context.Context, _ hostexec.Host, _, _ string,
+) (steps []store.EpicReleaseStep, then string, found bool, err error) {
+	return nil, "", false, errProjectReleaseStepsNotImplemented
 }
 
 // applyProjectRelease gives a contract that names no release step the project's release at the contract's base. It

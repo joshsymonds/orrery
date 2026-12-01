@@ -43,14 +43,26 @@ const (
 	// a file the step's package is built from. Its postcondition is that every host needs no update to the candidate or
 	// has an UpdateOrrery for it unsettled in its inbox.
 	KindHosts = "hosts"
+	// KindCommand is a step whose work is the command its parameters name, rather than one of the built-in mechanics: its
+	// Check is the argv whose exit 0 means the step's postcondition holds. It is not yet in Kinds or kindParams, so a
+	// step that names it is refused until its mechanics exist.
+	KindCommand = "command"
 )
 
-// OnController reports whether a step of kind does the controller's work, and so runs on the controller's own host rather
-// than on the host its epic lives on: an update switches the machine it runs on, which is the controller whose services
-// the release names, and a hosts step reads the controller's hosts and queues their updates in their inboxes. The other
-// kinds push the candidate, which until it is pushed lies only in the epic's host's repository.
-func OnController(kind string) bool {
-	return kind == KindUpdate || kind == KindHosts
+// OnController reports whether a step of kind with params does the controller's work, and so runs on the controller's
+// own host rather than on the host its epic lives on: an update switches the machine it runs on, which is the
+// controller whose services the release names, and a hosts step reads the controller's hosts and queues their updates
+// in their inboxes. A command step does the controller's work when its On is OnControllerValue. The other kinds push
+// the candidate, which until it is pushed lies only in the epic's host's repository.
+func OnController(kind string, params Params) bool {
+	switch kind {
+	case KindUpdate, KindHosts:
+		return true
+	case KindCommand:
+		return params.On == OnControllerValue
+	default:
+		return false
+	}
 }
 
 // Kinds returns every kind, in the order a release runs them.
@@ -64,6 +76,12 @@ const Remote = "origin"
 // TagSlot is the placeholder a pin-flake url holds where the tag goes.
 const TagSlot = "{tag}"
 
+// CandidateSlot is the placeholder a command step's check holds where the candidate commit goes.
+const CandidateSlot = "{candidate}"
+
+// OnControllerValue is the On of a command step that runs on the controller's own host.
+const OnControllerValue = "controller"
+
 // Command is the subcommand of orrery that carries out a step of a kind: `orrery release-step <kind> <flags>`.
 const Command = "release-step"
 
@@ -75,6 +93,9 @@ const (
 	pinLimit    = 30 * time.Minute
 	updateLimit = 2 * time.Hour
 )
+
+// DefaultCommandLimit is how long a command step runs when its Limit is 0.
+const DefaultCommandLimit = 1800 * time.Second
 
 // Params are the parameters of a release step's kind. Each kind reads only its own, and Problem refuses any other one
 // a step sets.
@@ -103,6 +124,13 @@ type Params struct {
 	// Nix are the repository-relative files the package's nix build reads, which a hosts step counts with the package's
 	// own files.
 	Nix []string `json:"nix,omitempty"`
+	// Check is the argv of a command step whose exit 0 means the step's postcondition holds, with CandidateSlot where the
+	// candidate commit goes.
+	Check []string `json:"check,omitempty"`
+	// On is where a command step runs: OnControllerValue for the controller's own host, or empty for the epic's host.
+	On string `json:"on,omitempty"`
+	// Limit is how many seconds a command step may run before its holder stops it, or DefaultCommandLimit when 0.
+	Limit int64 `json:"limit,omitempty"`
 }
 
 // The names of the parameters, as a project file and a contract's params name them.
@@ -116,6 +144,9 @@ const (
 	ParamUnits   = "units"
 	ParamPackage = "package"
 	ParamNix     = "nix"
+	ParamCheck   = "check"
+	ParamOn      = "on"
+	ParamLimit   = "limit"
 )
 
 // kindParams names the parameters kind needs, in the order Problem checks them, and reports whether kind is a kind. A
@@ -140,7 +171,7 @@ func kindParams(kind string) ([]string, bool) {
 // allParams names every parameter, in the order Problem checks them.
 func allParams() []string {
 	return []string{ParamBranch, ParamPrefix, ParamFlake, ParamInput, ParamURL, ParamRun, ParamUnits, ParamPackage,
-		ParamNix}
+		ParamNix, ParamCheck, ParamOn, ParamLimit}
 }
 
 // prefixPattern is the form of a tag prefix: letters, digits, dots, dashes, underscores and slashes, so a prefix never
@@ -206,6 +237,9 @@ func setParams(params Params) []string {
 		ParamUnits:   len(params.Units) > 0,
 		ParamPackage: strings.TrimSpace(params.Package) != "",
 		ParamNix:     len(params.Nix) > 0,
+		ParamCheck:   len(params.Check) > 0,
+		ParamOn:      strings.TrimSpace(params.On) != "",
+		ParamLimit:   params.Limit != 0,
 	}
 	var set []string
 	for _, name := range allParams() {
@@ -296,8 +330,9 @@ func appendRun(argv, run []string) []string {
 	return append(append(argv, "--"), run...)
 }
 
-// Limit returns how long a step of kind may run before its holder stops it.
-func Limit(kind string) time.Duration {
+// Limit returns how long a step of kind with params may run before its holder stops it. A command step runs for its
+// Limit seconds, or DefaultCommandLimit when that is 0.
+func Limit(kind string, params Params) time.Duration {
 	switch kind {
 	case KindPushMain:
 		return pushLimit
@@ -305,6 +340,11 @@ func Limit(kind string) time.Duration {
 		return tagLimit
 	case KindPinFlake:
 		return pinLimit
+	case KindCommand:
+		if params.Limit == 0 {
+			return DefaultCommandLimit
+		}
+		return time.Duration(params.Limit) * time.Second
 	default:
 		return updateLimit
 	}

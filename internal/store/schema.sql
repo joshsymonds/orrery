@@ -159,7 +159,7 @@ CREATE TABLE epic_release_steps (
     position INTEGER NOT NULL,
     step TEXT NOT NULL,
     target TEXT NOT NULL,
-    undo TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '', params TEXT NOT NULL DEFAULT '{}',
+    undo TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '', params TEXT NOT NULL DEFAULT '{}', source TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_decisions (
@@ -1456,6 +1456,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (159,17
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (160,172,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (161,173,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (162,175,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
