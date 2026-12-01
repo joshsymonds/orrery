@@ -1,0 +1,213 @@
+package io.github.joshsymonds.orrery.ui
+
+import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.api.HostEntry
+import io.github.joshsymonds.orrery.api.KeysResult
+import io.github.joshsymonds.orrery.api.OrreryClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HostsDroidOfflinePresenceTest {
+    @Test
+    fun `host() maps heard, inboxQueued, inboxOldestAge and waiting as served`() {
+        FakeOrreryServer().use { server ->
+            server.respond(
+                HOST_STATUS,
+                HostStatusResponse.newBuilder()
+                    .setHost("example-controller")
+                    .addHosts(
+                        HostEntryProto.newBuilder()
+                            .setName(HOST)
+                            .setReachable(true)
+                            .setHeard(NOW - 5)
+                            .setInboxQueued(4)
+                            .setInboxOldestAge(130)
+                            .setWaiting(true),
+                    )
+                    .build(),
+            )
+
+            val entry = OrreryClient(server.baseUrl).host()?.hosts?.single()
+
+            assertEquals(
+                HostEntry(HOST, 0.0, 0.0, true, heard = NOW - 5, inboxQueued = 4, inboxOldestAge = 130, waiting = true),
+                entry,
+            )
+        }
+    }
+
+    @Test
+    fun `sendText answered queued returns true`() {
+        FakeOrreryServer().use { server ->
+            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(true).build())
+
+            assertTrue(OrreryClient(server.baseUrl).sendText("%3", HOST, "echo hi"))
+        }
+    }
+
+    @Test
+    fun `sendText answered not queued returns false`() {
+        FakeOrreryServer().use { server ->
+            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(false).build())
+
+            assertFalse(OrreryClient(server.baseUrl).sendText("%3", HOST, "echo hi"))
+        }
+    }
+
+    @Test
+    fun `sendComposed answered queued returns true`() {
+        FakeOrreryServer().use { server ->
+            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(true).build())
+
+            assertTrue(OrreryClient(server.baseUrl).sendComposed("%3", HOST, "echo hi"))
+        }
+    }
+
+    @Test
+    fun `sendComposed answered not queued returns false`() {
+        FakeOrreryServer().use { server ->
+            server.respond(SEND_TEXT, SendTextResponse.newBuilder().setQueued(false).build())
+
+            assertFalse(OrreryClient(server.baseUrl).sendComposed("%3", HOST, "echo hi"))
+        }
+    }
+
+    @Test
+    fun `sendKeys answered queued returns Queued`() {
+        FakeOrreryServer().use { server ->
+            server.respond(SEND_KEYS, SendKeysResponse.newBuilder().setQueued(true).build())
+
+            val result = OrreryClient(server.baseUrl).sendKeys("%3", HOST, listOf("1"), null)
+
+            assertEquals(KeysResult.Queued, result)
+        }
+    }
+
+    @Test
+    fun `live host heard 5 s ago reads no words`() {
+        val presence = presenceOf(listOf(entry(heard = NOW - 5)), HOST, NOW)
+
+        assertFalse(presence.offline)
+        assertFalse(presence.quiet)
+        assertNull(presenceWords(presence, NOW))
+    }
+
+    @Test
+    fun `quiet host heard 30 s ago reads 'last heard 30 s ago'`() {
+        val presence = presenceOf(listOf(entry(heard = NOW - 30)), HOST, NOW)
+
+        assertTrue(presence.quiet)
+        assertFalse(presence.offline)
+        assertEquals("last heard 30 s ago", presenceWords(presence, NOW))
+    }
+
+    @Test
+    fun `offline host heard 3 min ago reads 'offline · last heard 3 min ago'`() {
+        val presence = presenceOf(listOf(entry(heard = NOW - 180)), HOST, NOW)
+
+        assertTrue(presence.offline)
+        assertEquals("offline · last heard 3 min ago", presenceWords(presence, NOW))
+    }
+
+    @Test
+    fun `unreachable entry heard 10 s ago is offline`() {
+        val presence = presenceOf(listOf(entry(heard = NOW - 10, reachable = false)), HOST, NOW)
+
+        assertTrue(presence.offline)
+        assertEquals("offline · last heard 10 s ago", presenceWords(presence, NOW))
+    }
+
+    @Test
+    fun `unreachable entry never heard reads 'offline · never heard'`() {
+        val presence = presenceOf(listOf(entry(heard = 0L, reachable = false)), HOST, NOW)
+
+        assertTrue(presence.offline)
+        assertEquals("offline · never heard", presenceWords(presence, NOW))
+    }
+
+    @Test
+    fun `reachable entry never heard is live`() {
+        val presence = presenceOf(listOf(entry(heard = 0L)), HOST, NOW)
+
+        assertFalse(presence.offline)
+        assertFalse(presence.quiet)
+        assertNull(presenceWords(presence, NOW))
+    }
+
+    @Test
+    fun `flagged pane is offline even when its host was heard recently`() {
+        val presence = presenceOf(listOf(entry(heard = NOW - 5)), HOST, NOW, flagged = true)
+
+        assertTrue(presence.offline)
+        assertEquals("offline · last heard 5 s ago", presenceWords(presence, NOW))
+    }
+
+    @Test
+    fun `waiting host reads 'inbox 4 · oldest 2 min'`() {
+        val presence = presenceOf(
+            listOf(entry(heard = NOW - 5, inboxQueued = 4, inboxOldestAge = 130, waiting = true)),
+            HOST,
+            NOW,
+        )
+
+        assertTrue(presence.waiting)
+        assertEquals("inbox 4 · oldest 2 min", inboxWords(presence))
+    }
+
+    @Test
+    fun `host not waiting reads no inbox words`() {
+        val presence = presenceOf(
+            listOf(entry(heard = NOW - 5, inboxQueued = 4, inboxOldestAge = 130, waiting = false)),
+            HOST,
+            NOW,
+        )
+
+        assertFalse(presence.waiting)
+        assertNull(inboxWords(presence))
+    }
+
+    @Test
+    fun `offline host is never waiting even when its entry is`() {
+        val presence = presenceOf(
+            listOf(entry(heard = NOW - 180, inboxQueued = 4, inboxOldestAge = 130, waiting = true)),
+            HOST,
+            NOW,
+        )
+
+        assertTrue(presence.offline)
+        assertFalse(presence.waiting)
+        assertNull(inboxWords(presence))
+    }
+
+    private fun entry(
+        heard: Long,
+        reachable: Boolean = true,
+        inboxQueued: Int = 0,
+        inboxOldestAge: Long = 0L,
+        waiting: Boolean = false,
+    ): HostEntry = HostEntry(
+        name = HOST,
+        loadPercent = 0.0,
+        memoryPercent = 0.0,
+        reachable = reachable,
+        heard = heard,
+        inboxQueued = inboxQueued,
+        inboxOldestAge = inboxOldestAge,
+        waiting = waiting,
+    )
+
+    private companion object {
+        const val NOW = 1_000L
+        const val HOST = "example-remote"
+        const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val SEND_TEXT = "/orrery.v1.Panes/SendText"
+        const val SEND_KEYS = "/orrery.v1.Panes/SendKeys"
+    }
+}

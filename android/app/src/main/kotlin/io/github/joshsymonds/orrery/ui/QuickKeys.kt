@@ -194,7 +194,7 @@ private suspend fun sendKey(client: OrreryClient, paneId: String, paneHost: Stri
     withContext(Dispatchers.IO) {
         try {
             when (client.sendKeys(paneId, paneHost, listOf(key), expectQuestion = null)) {
-                KeysResult.Sent -> null
+                KeysResult.Sent, KeysResult.Queued -> null
                 KeysResult.PromptChanged -> NotSent.Refused
             }
         } catch (e: OrreryCallException) {
