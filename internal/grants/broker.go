@@ -74,7 +74,8 @@ type HostProcesses interface {
 // broker asks for no expectation. Sample reads the state of host, which the broker reads for each host a request with a Kind
 // waits on or a settling run is on; nil means the broker reads no host state, and then it admits by the pool rules alone.
 // Hosts holds the hosts other than Host whose pools and processes the broker follows, by host name: a request from one of
-// them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf).
+// them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf). Wake is called
+// with each warden wake, outside the broker's lock, and nil means there is no warden.
 type Config struct {
 	Host        string
 	Hosts       map[string]HostProcesses
@@ -89,6 +90,7 @@ type Config struct {
 	AfterFunc   func(d time.Duration, f func()) (stop func() bool)
 	Expect      func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
 	Sample      func(ctx context.Context, host string) (HostState, error)
+	Wake        func(WardenWake)
 }
 
 // storeRetry is how long the broker waits before it settles again after the store refused a write.
@@ -118,7 +120,9 @@ const remoteAskBound = 15 * time.Second
 // names a grant to reclaim. Command is the argv of the command the grant is for, stored with the grant. Host is the host
 // the request's processes run on, stored with the grant, and empty or the broker's own host for a local request. A
 // request from another host may use the pools that name that host, and its grant follows that host's processes. Kind is
-// what the request runs for, and empty for a request orreryd did not launch.
+// what the request runs for, and empty for a request orreryd did not launch. Epic is the epic the request runs for, and
+// Ref is its unit: a capture id, a step id or a node check id. Epic and Ref are empty for a request orreryd did not
+// launch.
 type Request struct {
 	Project   string
 	Pools     []pools.Pool
@@ -129,6 +133,8 @@ type Request struct {
 	Command   []string
 	Host      string
 	Kind      Kind
+	Epic      string
+	Ref       string
 }
 
 // Grant holds Members until the Acquire that granted it returns. Expected is what the request's command was expected to
@@ -173,7 +179,7 @@ type Broker struct {
 	// sampleHost reads the state of a host, and nil means the broker reads no host state (see admitKind).
 	sampleHost func(ctx context.Context, host string) (HostState, error)
 
-	// commands counts the member commands and host samples in flight, which Close waits for.
+	// commands counts the member commands, host samples and warden wakes in flight, which Close waits for.
 	commands sync.WaitGroup
 	// done is closed by Close.
 	done chan struct{}
@@ -214,6 +220,10 @@ type Broker struct {
 	// ended, when set, runs under mu after each member command or host sample ends and the broker settles. Production
 	// leaves it nil; the tests set it to wait for a command or a sample to end.
 	ended func()
+	// wake is called with each warden wake, outside mu, and nil means there is no warden (see wardenwake.go).
+	wake func(WardenWake)
+	// warden holds the facts the warden is woken for, and the timers armed for them (see wardenwake.go).
+	warden wardenState
 }
 
 // sampleArm is one armed sample of the host states. stop ends it, as the stop of the timer it was armed on does.
@@ -373,6 +383,8 @@ func NewBroker(cfg Config) *Broker {
 		cancels:    make(map[uint64]context.CancelFunc),
 		samples:    make(map[string]hostSample),
 		sampling:   make(map[string]bool),
+		wake:       cfg.Wake,
+		warden:     newWardenState(),
 	}
 	if broker.now == nil {
 		broker.now = time.Now
@@ -1029,7 +1041,8 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 
 // Close stops the broker: calls still blocked return ErrClosed, stored grants stay for the next broker, the exit
 // watches of detached grants and requeued requests stop, an armed store retry, every armed status deadline and the armed
-// sample stop, and Close waits for the member commands and host samples in flight to end.
+// sample and the armed warden timers stop, and Close waits for the member commands, host samples and warden wakes in
+// flight to end.
 func (b *Broker) Close() {
 	b.mu.Lock()
 	if b.closed {
@@ -1043,6 +1056,7 @@ func (b *Broker) Close() {
 		b.retryArmed = false
 	}
 	b.stopSampleLocked()
+	b.stopWardenLocked()
 	for _, use := range b.pools {
 		for _, member := range use.members {
 			stopDeadlineLocked(member)
@@ -1214,8 +1228,8 @@ func (b *Broker) useLocked(def pools.Pool) {
 // settleLocked runs after every change to the broker: it removes the ended grants the store still holds, starts the
 // statuses that waiting requests need, then grants the requests Plan grants, prepares the members Plan reserves, sets
 // the status deadlines the waiting requests need, and forgets the pools nothing uses. Plan judges the requests on the
-// host samples and the settling runs. It arms a retry when a grant is left ending, and then samples the hosts (see
-// sampleLocked). It does nothing once the broker is closed.
+// host samples and the settling runs. It arms a retry when a grant is left ending, then wakes the warden for the facts
+// that hold (see wardenLocked), and then samples the hosts (see sampleLocked). It does nothing once the broker is closed.
 func (b *Broker) settleLocked(ctx context.Context) {
 	if b.closed {
 		return
@@ -1233,6 +1247,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	b.deadlinesLocked(ctx)
 	b.forgetLocked()
 	b.armEndingRetryLocked()
+	b.wardenLocked()
 	b.sampleLocked(ctx)
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import io.github.joshsymonds.orrery.api.DesignDraftRow
 import io.github.joshsymonds.orrery.api.DesignRow
+import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /** Where a child's mark begins: under the first letter of the design's name, past the tab's start and the mark's cell. */
@@ -264,7 +265,8 @@ private fun DesignStateLine(id: String, parts: List<StatePart>) {
 
 /**
  * A running step of a design as a small row in its well, before its children (D11, D13, D18): the working glyph, who it
- * is (scout, reproduce or steelman) and what it looks into, on one line. A press calls [onOpen] with its running:<id> key.
+ * is (scout, reproduce or steelman), what it looks into, and what it is doing now, its current tool call in machine text,
+ * on one line. A press calls [onOpen] with its running:<id> key.
  */
 @Composable
 internal fun RunRow(step: RunningStep, onOpen: (String) -> Unit) {
@@ -293,5 +295,18 @@ internal fun RunRow(step: RunningStep, onOpen: (String) -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (step.doing.isNotEmpty()) {
+            Text(
+                step.doing,
+                modifier = Modifier.weight(1f, fill = false).testTag(RUN_ROW_DOING_TAG_PREFIX + step.id),
+                style = OrreryTokens.Type.small.copy(fontFamily = OrreryMono),
+                color = OrreryTokens.Ink.three,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
+
+/** The tag prefix of what a design's running step is doing, on its row in the tree, followed by the step's id. */
+internal const val RUN_ROW_DOING_TAG_PREFIX = "run-row-doing:"

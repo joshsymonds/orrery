@@ -182,24 +182,37 @@ func (s *Store) FreezeReview(
 	at time.Time,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		frozen, err := frozenRevision(ctx, queries, epic, revision)
-		if err != nil {
+		froze, err := freezeReview(ctx, queries, epic, path, attempt, revision)
+		if err != nil || !froze {
 			return err
-		}
-		frozeRun, err := queries.FreezeEpicNodeRun(ctx, sqlcgen.FreezeEpicNodeRunParams{
-			Revision: frozen, Epic: epic, Path: path, Attempt: attempt,
-		})
-		if err != nil {
-			return fmt.Errorf("freeze node run %s of epic %s: %w", path, epic, err)
-		}
-		if frozeRun == 0 {
-			return nil
-		}
-		if err = queries.InsertEpicReview(ctx, sqlcgen.InsertEpicReviewParams{Epic: epic, Frozen: frozen}); err != nil {
-			return fmt.Errorf("insert review of epic %s: %w", epic, err)
 		}
 		return setEpicPhase(ctx, queries, epic, phaseReviewing, at)
 	})
+}
+
+// freezeReview freezes the review of epic at revision, gives the running run at path of epic at attempt the frozen
+// revision and inserts the review, in the caller's write, without setting the epic's phase. It reports whether the run
+// froze: a run at another attempt, a run that is not running and a run that has a revision change nothing.
+func freezeReview(
+	ctx context.Context, queries *sqlcgen.Queries, epic, path string, attempt int64, revision string,
+) (bool, error) {
+	frozen, err := frozenRevision(ctx, queries, epic, revision)
+	if err != nil {
+		return false, err
+	}
+	frozeRun, err := queries.FreezeEpicNodeRun(ctx, sqlcgen.FreezeEpicNodeRunParams{
+		Revision: frozen, Epic: epic, Path: path, Attempt: attempt,
+	})
+	if err != nil {
+		return false, fmt.Errorf("freeze node run %s of epic %s: %w", path, epic, err)
+	}
+	if frozeRun == 0 {
+		return false, nil
+	}
+	if err = queries.InsertEpicReview(ctx, sqlcgen.InsertEpicReviewParams{Epic: epic, Frozen: frozen}); err != nil {
+		return false, fmt.Errorf("insert review of epic %s: %w", epic, err)
+	}
+	return true, nil
 }
 
 // frozenRevision returns the revision the review of epic froze at, or revision when the review has not frozen yet.

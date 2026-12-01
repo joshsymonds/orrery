@@ -595,6 +595,19 @@ DELETE FROM pushed_account_notices WHERE account_key = ?;
 -- name: ListPushedAccountNotices :many
 SELECT * FROM pushed_account_notices ORDER BY account_key;
 
+-- name: UpsertPushedDesignNotice :exec
+INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time;
+
+-- name: DeletePushedDesignNotice :exec
+DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
+    AND design_question = ? AND design_step = ?;
+
+-- name: ListPushedDesignNotices :many
+SELECT * FROM pushed_design_notices
+ORDER BY design, design_epic, design_contract, design_question, design_step;
+
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (
@@ -2658,6 +2671,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 -- name: GetDesignStep :one
 SELECT * FROM design_steps WHERE step = ?;
 
+-- name: SetDesignStepDoing :exec
+UPDATE design_steps SET doing = ? WHERE step = ?;
+
 -- name: ListDesignSteps :many
 SELECT * FROM design_steps WHERE design = ? ORDER BY created, step;
 
@@ -2772,8 +2788,8 @@ DELETE FROM contract_working WHERE contract = ?;
 
 -- name: InsertContractRowWrite :exec
 INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                 delegation, session, at, step, value, rated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListContractRowWrites :many
 SELECT * FROM contract_row_writes WHERE contract = ? ORDER BY seq;
@@ -2843,10 +2859,10 @@ INSERT INTO design_notices_told (design, epic, contract, question, step, told) V
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 
 -- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes FROM gate_costs
+SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
 WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1;

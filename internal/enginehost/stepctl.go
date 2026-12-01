@@ -184,6 +184,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		if err != nil {
 			return nil, err
 		}
+		cfg.grant.Epic, cfg.grant.Ref = row.Epic, row.ID
 	}
 	if s.readoptCheck != nil {
 		cfg.returnCheck, err = s.readoptCheck(ctx, row)

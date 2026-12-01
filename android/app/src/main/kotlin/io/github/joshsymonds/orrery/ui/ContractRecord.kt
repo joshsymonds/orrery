@@ -133,6 +133,7 @@ internal data class BandChip(
  * written. [watch] is the version and the release steps, by the ids the server leaves them under, to mark shown once the
  * irreversible section is on screen; null when the server leaves none or the newest version is not drawn. [older] is the
  * version drawn and the newest while an older one is drawn. [conversation] is the conversation that wrote the contract.
+ * [rated] is who set each failure row's rating, by the row's id: the newest of the ratings the record holds for it.
  */
 internal data class ContractView(
     val id: String,
@@ -157,6 +158,7 @@ internal data class ContractView(
     val canReopen: Boolean,
     val band: List<BandChip>,
     val delegated: DelegatedView?,
+    val rated: Map<String, MadeBy>,
 )
 
 /**
@@ -479,6 +481,7 @@ internal fun contractViewOf(input: ContractInput): ContractView {
         canReopen = isNewest && contract.state == "set_aside",
         band = bandOf(input.listed, contract.id, record, input.siblings, input.rimOf, releaseTagOf),
         delegated = delegatedOf(input.design, contract.id, zone),
+        rated = record.stage.rated.associate { it.row to ratedMarkOf(it, zone) },
     )
 }
 
@@ -560,7 +563,9 @@ internal class RecordWays(
  * its id, and is called off the main thread. [now], in unix seconds, is what a held requirement's wait reads. [missing],
  * when given, is drawn in place of the not-proposed note for a contract Contracts.Get does not hold. [onRead] is given each
  * Get as it lands, so what holds the contract's head reads the same one. [rimOf] is the rim of an epic, by its id, that
- * a band chip leads with, when the caller holds its detail, and [releaseTagOf] the release tag that epic holds.
+ * a band chip leads with, when the caller holds its detail, and [releaseTagOf] the release tag that epic holds. [reveal]
+ * is the row the page opens at, brought into view once drawn in place of an accepted contract's work; null opens it as it
+ * always opens.
  *
  * Accept re-reads the contract at the press and sends one Accept only while it is still proposed at the version drawn; a
  * newer version sends nothing and says so. Set aside, Reopen, Keep, Strike and an answer to one of its own decisions each
@@ -585,6 +590,7 @@ internal fun ContractRecord(
     onRead: (ContractRecordRow) -> Unit = {},
     rimOf: (String) -> EpicMarkModel? = { null },
     releaseTagOf: (String) -> String = { "" },
+    reveal: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     var read by remember(id) { mutableStateOf<RecordRead>(RecordRead.Loading) }
@@ -837,7 +843,7 @@ internal fun ContractRecord(
             ways = ways,
             work = if (record.contract.state == "accepted" && record.stage.work.isNotEmpty()) {
                 {
-                    OpensHere {
+                    val work: @Composable () -> Unit = {
                         ContractWork(
                             work = record.stage.work,
                             epic = epic?.let { WorkEpic(name, statePillOf(it, now()), onOpen = actions.onOpenEpic) },
@@ -845,6 +851,7 @@ internal fun ContractRecord(
                             now = now(),
                         )
                     }
+                    if (reveal == null) OpensHere(work) else work()
                 }
             } else {
                 null
@@ -857,6 +864,7 @@ internal fun ContractRecord(
                     aside = if (asideOpen) AsideForm(name, asideSentence(id, listed), words, sending) else null,
                 )
             },
+            reveal = reveal,
         ),
         modifier = modifier,
     )

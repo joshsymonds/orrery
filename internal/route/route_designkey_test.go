@@ -108,19 +108,25 @@ func TestDesignNoticeKeyAtDeskShowsOnPagesAndRecordsHistoryWithoutPhone(t *testi
 	r.Wait()
 
 	f.check(t, []route.Line{designLine(route.Desk, "at the desk")}, []deskstream.Notice{designPost(stateWaiting)}, nil)
-	f.checkActiveTimers(t, 0)
+	// The phone is not pushed until the notice is unseen after the desk window: that escalation is the one wait armed.
+	f.checkActiveTimers(t, 1)
 	pages.check(t, showOf(key, designPost(stateWaiting)))
 	checkHistory(t, s, designHistory(key, designPost(stateWaiting)))
 }
 
-func TestDesignNoticeKeyAwayReachesDeskAndPagesNeverPhone(t *testing.T) {
+func TestDesignNoticeKeyAwayReachesDeskAndPhone(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name       string
 		subscribed bool
+		line       route.Line
+		pushes     []push.Notification
 	}{
-		{name: "subscribed", subscribed: true},
-		{name: "not subscribed", subscribed: false},
+		{
+			name: "subscribed", subscribed: true, line: designLine(route.DeskPhone, "away"),
+			pushes: []push.Notification{{Summary: testSummary, State: protocol.StateWaiting}},
+		},
+		{name: "not subscribed", subscribed: false, line: designLine(route.Desk, "away; no push subscription")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -136,15 +142,15 @@ func TestDesignNoticeKeyAwayReachesDeskAndPagesNeverPhone(t *testing.T) {
 			r.Notify(t.Context(), designNotice(key, stateWaiting))
 			r.Wait()
 
-			f.check(t, []route.Line{designLine(route.Desk, "away")}, []deskstream.Notice{designPost(stateWaiting)}, nil)
+			f.check(t, []route.Line{tc.line}, []deskstream.Notice{designPost(stateWaiting)}, tc.pushes)
 			f.checkActiveTimers(t, 0)
-			pages.check(t, showOf(key, designPost(stateWaiting)))
+			pages.check(t)
 			checkHistory(t, s, designHistory(key, designPost(stateWaiting)))
 		})
 	}
 }
 
-func TestDesignNoticeKeySeenEndsNoticeMarksHistoryReadAndSkipsPhone(t *testing.T) {
+func TestDesignNoticeKeySeenEndsNoticeMarksHistoryReadAndClearsPhone(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
@@ -160,7 +166,7 @@ func TestDesignNoticeKeySeenEndsNoticeMarksHistoryReadAndSkipsPhone(t *testing.T
 
 	f.check(t, []route.Line{designLine(route.Desk, "at the desk"), designLine(route.None, "seen")},
 		[]deskstream.Notice{designPost(stateWaiting)}, nil)
-	f.checkSeen(t)
+	f.checkSeen(t, seenCall{key: key, seen: clockStart})
 	pages.check(t, showOf(key, designPost(stateWaiting)), endOf(key))
 	checkHistory(t, s, markedRead(designHistory(key, designPost(stateWaiting))))
 }
@@ -206,7 +212,7 @@ func TestDesignNoticeKeyLeavesEpicNoticeOfTheSameEpicAlone(t *testing.T) {
 	r.Seen(ctx, key, clockStart)
 
 	pages.check(t, showOf(epicKey, deskPost(stateWaiting)), showOf(key, designPost(stateWaiting)), endOf(key))
-	f.checkSeen(t)
+	f.checkSeen(t, seenCall{key: key, seen: clockStart})
 	checkHistory(t, s,
 		markedRead(designHistory(key, designPost(stateWaiting))),
 		epicRow)
@@ -215,7 +221,7 @@ func TestDesignNoticeKeyLeavesEpicNoticeOfTheSameEpicAlone(t *testing.T) {
 
 	pages.check(t, showOf(epicKey, deskPost(stateWaiting)), showOf(key, designPost(stateWaiting)), endOf(key),
 		endOf(epicKey))
-	f.checkSeen(t, seenCall{key: epicKey, seen: clockStart})
+	f.checkSeen(t, seenCall{key: key, seen: clockStart}, seenCall{key: epicKey, seen: clockStart})
 	checkHistory(t, s,
 		markedRead(designHistory(key, designPost(stateWaiting))),
 		markedRead(epicRow))
@@ -267,7 +273,8 @@ func TestDesignNoticeKeyStoredRowRestoresUnderItsKeyAtDesk(t *testing.T) {
 	r2.Wait()
 
 	restarted.check(t, nil, nil, nil)
-	restarted.checkActiveTimers(t, 0)
+	// The restored notice resumes its escalation, the one wait armed.
+	restarted.checkActiveTimers(t, 1)
 	pages.check(t, showOf(key, designPost(stateWaiting)))
 	rows, err := reopened.Notices(ctx)
 	if err != nil {
@@ -280,11 +287,11 @@ func TestDesignNoticeKeyStoredRowRestoresUnderItsKeyAtDesk(t *testing.T) {
 	r2.Seen(ctx, key, clockStart+60)
 
 	pages.check(t, showOf(key, designPost(stateWaiting)), endOf(key))
-	restarted.checkSeen(t)
+	restarted.checkSeen(t, seenCall{key: key, seen: clockStart + 60})
 	checkHistory(t, reopened, markedRead(designHistory(key, designPost(stateWaiting))))
 }
 
-func TestDesignNoticeKeyUnneededGoesQuietlyToDeskAndNeverPhone(t *testing.T) {
+func TestDesignNoticeKeyUnneededGoesQuietlyToDeskAndPhone(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openStore(t, filepath.Join(t.TempDir(), "orrery.db"))
@@ -316,9 +323,10 @@ func TestDesignNoticeKeyUnneededGoesQuietlyToDeskAndNeverPhone(t *testing.T) {
 
 	quiet := designPost(stateWaiting)
 	quiet.Quiet = true
-	f.check(t, []route.Line{designLine(route.Desk, "unneeded")}, []deskstream.Notice{quiet}, nil)
+	f.check(t, []route.Line{designLine(route.DeskPhone, "unneeded")}, []deskstream.Notice{quiet},
+		[]push.Notification{{Summary: testSummary, State: protocol.StateWaiting, Silent: true}})
 	f.checkActiveTimers(t, 0)
-	pages.check(t, showOf(key, quiet))
+	pages.check(t)
 	checkHistory(t, s, designHistory(key, quiet))
 }
 

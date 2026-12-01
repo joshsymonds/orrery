@@ -1582,6 +1582,10 @@
           "description": "the F, R or P row the write concerns",
           "type": "string"
         },
+        "step": {
+          "description": "the research or reproduce step the row came from, if any",
+          "type": "string"
+        },
         "value": {
           "description": "the row's value the write sets, empty with remove",
           "type": "string"

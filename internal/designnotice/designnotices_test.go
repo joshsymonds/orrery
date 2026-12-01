@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -662,10 +663,11 @@ func TestDesignNoticesListServesDesignPartAndAskingMessage(t *testing.T) {
 	}
 }
 
-// TestDesignNoticesKeysSetNoEngineFieldAndPhoneHearsNone checks that a design notice's key sets only its design and one
-// design part, so no pane, session, epic or alert field, that no line the Router writes names one of those
-// fields, and that the phone is sent neither a push nor a clear for any of the five.
-func TestDesignNoticesKeysSetNoEngineFieldAndPhoneHearsNone(t *testing.T) {
+// TestDesignNoticesKeysSetNoEngineFieldAndPhoneClearsSeen checks that a design notice's key sets only its design and one
+// design part, so no pane, session, epic or alert field, that no line the Router writes names one of those fields, that
+// the phone is pushed none of the five while they are at the desk, and that the phone is cleared of each one the owner
+// sees.
+func TestDesignNoticesKeysSetNoEngineFieldAndPhoneClearsSeen(t *testing.T) {
 	t.Parallel()
 	f := newNotesFixture(t)
 	f.seedAllFive()
@@ -696,14 +698,29 @@ func TestDesignNoticesKeysSetNoEngineFieldAndPhoneHearsNone(t *testing.T) {
 	}
 	f.log.mu.Unlock()
 	f.phone.mu.Lock()
+	notified := len(f.phone.notified)
+	f.phone.mu.Unlock()
+	if notified != 0 {
+		t.Fatalf("phone notified %d pushes while the notices are at the desk, want none before they escalate", notified)
+	}
+	for _, row := range rows {
+		f.router.Seen(t.Context(), notice.Key(row.Key), f.now.Unix())
+	}
+	f.phone.mu.Lock()
 	defer f.phone.mu.Unlock()
-	if len(f.phone.notified) != 0 || len(f.phone.seen) != 0 {
-		t.Fatalf("phone notified %+v and cleared %+v, want neither for a design notice", f.phone.notified, f.phone.seen)
+	if len(f.phone.seen) != len(rows) {
+		t.Fatalf("phone cleared %+v, want a clear for each of the %d design notices", f.phone.seen, len(rows))
+	}
+	for _, row := range rows {
+		if !slices.Contains(f.phone.seen, notice.Key(row.Key)) {
+			t.Fatalf("phone cleared %+v, want the clear of %+v", f.phone.seen, row.Key)
+		}
 	}
 }
 
 // TestDesignNoticesClearLeavesTheEpicsOwnNotice checks that the design notice of a held epic that cannot start clears
-// when the epic starts, and that the epic's own notice, keyed by the epic alone, is left showing.
+// when the epic starts, and that the epic's own notice, keyed by the epic alone, is left showing. The phone is cleared of
+// the design notice alone.
 func TestDesignNoticesClearLeavesTheEpicsOwnNotice(t *testing.T) {
 	t.Parallel()
 	f := newNotesFixture(t)
@@ -720,7 +737,7 @@ func TestDesignNoticesClearLeavesTheEpicsOwnNotice(t *testing.T) {
 	f.requireShown(own)
 	f.phone.mu.Lock()
 	defer f.phone.mu.Unlock()
-	if len(f.phone.seen) != 0 {
-		t.Fatalf("phone cleared %+v, want nothing: a design notice's clear never reaches the phone", f.phone.seen)
+	if want := []notice.Key{notesEpicKey(notesStarts)}; !slices.Equal(f.phone.seen, want) {
+		t.Fatalf("phone cleared %+v, want %+v: the design notice's clear and not the epic's own", f.phone.seen, want)
 	}
 }

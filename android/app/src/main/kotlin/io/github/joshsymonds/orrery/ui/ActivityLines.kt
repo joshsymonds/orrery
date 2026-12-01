@@ -124,8 +124,9 @@ internal data class RunningThing(
  * record is held, its conversation's stream says nothing of it), with the [items] of its conversation. An agent's brief is
  * the input of the Agent call that started it, read from the transcript by the tool use's id, and a shell's the call's
  * input the same way; else the brief is what the line says it is for. A step's brief is what it looks into, and a pass
- * that looks into nothing past its design is briefed by who it is and its design. An agent or a shell was started by the
- * conversation's turn, and a step by its design. Its sub-agent's own calls are the tool items whose parent is the tool use
+ * that looks into nothing past its design is briefed by who it is and its design, and it is doing what its line says,
+ * else what its record says it is doing. An agent or a shell was started by the conversation's turn, and a step by its
+ * design. Its sub-agent's own calls are the tool items whose parent is the tool use
  * that started it, in the order the items hold them, as the web's runningcard reads them. Null when there is neither.
  */
 internal fun runningThingOf(
@@ -145,7 +146,7 @@ internal fun runningThingOf(
             what = what,
             brief = stepSubject(record, design).ifEmpty { "$who $what on $name" },
             started = line?.started ?: record.created,
-            doing = line?.doing.orEmpty(),
+            doing = line?.doing?.ifEmpty { null } ?: record.doing,
             starter = "the design $name",
             design = design,
         )

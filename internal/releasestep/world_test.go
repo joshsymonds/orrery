@@ -215,7 +215,7 @@ func (w *world) runOnSignals(kind string, params Params, candidate string) resul
 		stdout:  &stdout,
 		stderr:  &stderr,
 	}
-	argv := Argv("orrery", kind, params, candidate, "the change")
+	argv := Argv(kind, params, candidate, "the change")
 	code := s.mainOnSignals(context.Background(), argv[2:])
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
@@ -229,7 +229,7 @@ func (w *world) runStep(kind string, params Params, candidate string) result {
 // runStepWith runs a step as runStep does, under ctx and with git as the git it runs.
 func (w *world) runStepWith(ctx context.Context, git gitHost, kind string, params Params, candidate string) result {
 	w.t.Helper()
-	argv := Argv("orrery", kind, params, candidate, "the change")
+	argv := Argv(kind, params, candidate, "the change")
 	if argv[1] != Command {
 		w.t.Fatalf("Argv = %q, want the subcommand %q second", argv, Command)
 	}

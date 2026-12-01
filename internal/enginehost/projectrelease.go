@@ -200,3 +200,44 @@ func applyProjectRelease(ctx context.Context, host hostexec.Host, contract *v1.E
 	contract.ReleaseThen = then
 	return nil
 }
+
+// ReadProjectReleaseStep returns the parameters of the release step of kind in the project file at commit of repo,
+// read through host, never the working tree. The step at the 1-based position is taken when it names kind; otherwise
+// the only step in the file that names kind is. found is false, with a nil error, when commit holds no project file,
+// the file has no release table, no step names kind, or more than one step names kind and the one at position does
+// not. A file that does not parse is returned as its parse error.
+func ReadProjectReleaseStep(
+	ctx context.Context, host hostexec.Host, repo, commit string, position int64, kind string,
+) (releasestep.Params, bool, error) {
+	resolved, err := stepGitResolve(ctx, host, repo, commit)
+	if err != nil {
+		return releasestep.Params{}, false, fmt.Errorf("resolve commit: %w", err)
+	}
+	data, found, err := baseReader(ctx, host, repo, resolved)(projectFileRel)
+	if err != nil {
+		return releasestep.Params{}, false, err
+	}
+	if !found {
+		return releasestep.Params{}, false, nil
+	}
+	steps, _, hasRelease, err := parseProjectRelease(data)
+	if err != nil {
+		return releasestep.Params{}, false, err
+	}
+	if !hasRelease {
+		return releasestep.Params{}, false, nil
+	}
+	if position >= 1 && position <= int64(len(steps)) && steps[position-1].GetKind() == kind {
+		return storeReleaseStep(steps[position-1]).Params, true, nil
+	}
+	var named []*v1.EpicReleaseStep
+	for _, step := range steps {
+		if step.GetKind() == kind {
+			named = append(named, step)
+		}
+	}
+	if len(named) != 1 {
+		return releasestep.Params{}, false, nil
+	}
+	return storeReleaseStep(named[0]).Params, true, nil
+}

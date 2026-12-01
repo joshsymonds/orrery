@@ -25,33 +25,44 @@ func (s *Store) EndReview(
 	at time.Time,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		ended, err := queries.EndEpicNodeRunAttempt(ctx, sqlcgen.EndEpicNodeRunAttemptParams{
-			Outcome: "passed", Ended: at.Unix(), Output: capNodeOutput(output),
-			Epic: epic, Path: path, Attempt: attempt,
-		})
-		if err != nil {
-			return fmt.Errorf("end node run %s of epic %s: %w", path, epic, err)
+		ended, err := endReview(ctx, queries, epic, path, attempt, output, verdicts, ledger, at)
+		if err != nil || !ended {
+			return err
 		}
-		if ended == 0 {
-			return nil
-		}
-		return storeEndedReview(ctx, queries, epic, verdicts, ledger, at)
+		return setEpicPhase(ctx, queries, epic, phaseCorrecting, at)
 	})
 }
 
-// storeEndedReview stores verdicts and ledger as the verdicts and ledger of the review of epic, and sets the phase of
-// epic to correcting at at, in the caller's write.
+// endReview ends the running run at path of epic at attempt as passed with output and, when it ends, stores verdicts and
+// ledger as the verdicts and ledger of the review of epic, in the caller's write. It reports whether the run ended: a run
+// at another attempt and a run that is not running change nothing, and report false. The error is the error of storing
+// the review, which only a run that ended stores. It sets no phase.
+func endReview(
+	ctx context.Context, queries *sqlcgen.Queries, epic, path string, attempt int64, output string,
+	verdicts []ReviewVerdict, ledger []LedgerFinding, at time.Time,
+) (bool, error) {
+	ended, err := queries.EndEpicNodeRunAttempt(ctx, sqlcgen.EndEpicNodeRunAttemptParams{
+		Outcome: "passed", Ended: at.Unix(), Output: capNodeOutput(output),
+		Epic: epic, Path: path, Attempt: attempt,
+	})
+	if err != nil {
+		return false, fmt.Errorf("end node run %s of epic %s: %w", path, epic, err)
+	}
+	if ended == 0 {
+		return false, nil
+	}
+	return true, storeEndedReview(ctx, queries, epic, verdicts, ledger)
+}
+
+// storeEndedReview stores verdicts and ledger as the verdicts and ledger of the review of epic, in the caller's write.
+// It sets no phase.
 func storeEndedReview(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, verdicts []ReviewVerdict, ledger []LedgerFinding,
-	at time.Time,
 ) error {
 	if err := insertVerdicts(ctx, queries, epic, verdicts); err != nil {
 		return err
 	}
-	if err := insertLedger(ctx, queries, epic, ledger); err != nil {
-		return err
-	}
-	return setEpicPhase(ctx, queries, epic, phaseCorrecting, at)
+	return insertLedger(ctx, queries, epic, ledger)
 }
 
 // insertVerdicts stores verdicts as verdicts of the review of epic, each at its Position, in the caller's write.

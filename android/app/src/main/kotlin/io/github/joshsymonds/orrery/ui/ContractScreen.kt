@@ -34,7 +34,8 @@ internal const val CONTRACT_SCREEN_TAG = "contract-screen"
  * the contract of an epic made before contracts had records, is drawn from Epics.Get, frozen. The orrery crumb calls
  * [onHome]; back and the name crumb call [onBack]. [live] is whether the conversation that works it is live; [onAbout] and
  * [onTalk] go to that conversation, [onOpenEpic] to the epic, [onOpenContract] to another contract of its design and
- * [onOpenWriter] to the conversation that wrote it, which [writerOf] names off the main thread.
+ * [onOpenWriter] to the conversation that wrote it, which [writerOf] names off the main thread. [row] is the row the page
+ * opens at, null for its top.
  */
 @Composable
 fun ContractScreen(
@@ -50,6 +51,7 @@ fun ContractScreen(
     onOpenContract: ((String) -> Unit)? = null,
     onOpenWriter: ((String) -> Unit)? = null,
     writerOf: (String) -> String? = { null },
+    row: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     val stages = remember(client) { DesignStages(client, scope) }
@@ -91,6 +93,7 @@ fun ContractScreen(
             modifier = Modifier.weight(1f),
             stamp = load,
             missing = { EpicContract(client, epicId, onOpenEpic) },
+            reveal = row,
         )
     }
 }
