@@ -394,18 +394,30 @@ const kindStepReasonLines = 20
 
 // kindStepReason returns why the check of a release step that names a kind did not pass, or "" when it did: the reason
 // it did not run, its limit when it ran past it, or the status it exited with, then the newest lines it wrote to its
-// stdout and to its stderr, where the command says why the step failed. A stream with no line to show is left out.
+// stdout and to its stderr, where the command says why the step failed. A check that ran past its limit also names the
+// command it ran, its argv, which for a command step holds its check and its run, under a line that starts command:. A
+// stream with no line to show is left out.
 func kindStepReason(check store.NodeCheck) string {
 	switch {
 	case check.NotRun != "":
 		return "the step did not run: " + check.NotRun
 	case check.TimedOut:
-		return fmt.Sprintf("the step ran past its limit of %ds", check.Limit)
+		return fmt.Sprintf("the step ran past its limit of %ds", check.Limit) + commandLine(check.Argv) +
+			outputBlock("stdout", check.Stdout) + outputBlock("stderr", check.Stderr)
 	case check.Exit != 0:
 		return fmt.Sprintf("the step exited %d", check.Exit) +
 			outputBlock("stdout", check.Stdout) + outputBlock("stderr", check.Stderr)
 	}
 	return ""
+}
+
+// commandLine returns the line that names the command a check ran: argv as one line, each element separated by a space,
+// under a newline. It is "" when argv is empty.
+func commandLine(argv []string) string {
+	if len(argv) == 0 {
+		return ""
+	}
+	return "\ncommand: " + strings.Join(argv, " ")
 }
 
 // outputBlock returns the block of a failed check's reason that shows the newest kindStepReasonLines non-blank lines of

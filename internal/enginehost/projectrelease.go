@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	"google.golang.org/protobuf/proto"
@@ -22,12 +23,14 @@ const projectReleaseKey = "release"
 // projectFileRel is the path of the project file in a repository, relative to its root.
 const projectFileRel = ".orrery/project.toml"
 
-// reasonNotString, reasonNotStrings, reasonNotTable and reasonUnknownKey are the reasons a project file refuses a value
-// that is not a string where one is due, one that is not an array of strings where one is due, a key that is not a
-// table where one is due, and a key the format does not define.
+// reasonNotString, reasonNotStrings, reasonNotInteger, reasonNotTable and reasonUnknownKey are the reasons a project file
+// refuses a value that is not a string where one is due, one that is not an array of strings where one is due, one
+// that is not an integer where one is due, a key that is not a table where one is due, and a key the format does not
+// define.
 const (
 	reasonNotString  = "not a string"
 	reasonNotStrings = "not an array of strings"
+	reasonNotInteger = "not an integer"
 	reasonNotTable   = "not a table"
 	reasonUnknownKey = "unknown key"
 )
@@ -98,11 +101,13 @@ func releaseStepTables(value any) ([]map[string]any, error) {
 }
 
 // parseReleaseStep reads the table of the step at index i. It holds step, target and undo, each a string, and
-// optionally the step's kind and the parameters of that kind: branch, prefix, flake, input, url and package, each a
-// string, and run, units and nix, each an array of strings (see releasestep.Params). The step and the undo must not be
-// blank after trimming, and a missing one counts as blank. The keys are checked in name order. The kind and its
-// parameters must fit together as releasestep.Problem says, and a parameter is named by its key, as
-// release.steps[0].branch.
+// optionally the step's kind and the parameters of that kind: branch, prefix, flake, input, url, package and on, each a
+// string, run, units, nix and check, each an array of strings, and limit, an integer (see releasestep.Params). The step
+// and the undo must not be blank after trimming, and a missing one counts as blank. A table that holds any key the step
+// does not define is refused before any value is read, with every such key named in name order, as
+// release.steps[0].when, and release.steps[0].alpha, release.steps[0].zeta when there are two. The other keys are read
+// in name order. The kind and its parameters must fit together as releasestep.Problem says, and a parameter is named by
+// its key, as release.steps[0].branch.
 func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) {
 	step := &v1.EpicReleaseStep{Params: &v1.EpicReleaseParams{}}
 	path := fmt.Sprintf("%s.steps[%d]", projectReleaseKey, i)
@@ -111,10 +116,14 @@ func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) 
 		releasestep.ParamBranch: &step.Params.Branch, releasestep.ParamPrefix: &step.Params.Prefix,
 		releasestep.ParamFlake: &step.Params.Flake, releasestep.ParamInput: &step.Params.Input,
 		releasestep.ParamURL: &step.Params.Url, releasestep.ParamPackage: &step.Params.Package,
+		releasestep.ParamOn: &step.Params.On,
 	}
 	lists := map[string]*[]string{
 		releasestep.ParamRun: &step.Params.Run, releasestep.ParamUnits: &step.Params.Units,
-		releasestep.ParamNix: &step.Params.Nix,
+		releasestep.ParamNix: &step.Params.Nix, releasestep.ParamCheck: &step.Params.Check,
+	}
+	if unknown := unknownStepKeys(path, table, texts, lists); len(unknown) > 0 {
+		return nil, &epicFieldError{field: strings.Join(unknown, ", "), reason: reasonUnknownKey}
 	}
 	for _, key := range slices.Sorted(maps.Keys(table)) {
 		field := path + "." + key
@@ -126,15 +135,19 @@ func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) 
 			*dst = text
 			continue
 		}
-		dst, isList := lists[key]
-		if !isList {
-			return nil, &epicFieldError{field: field, reason: reasonUnknownKey}
+		if key == releasestep.ParamLimit {
+			limit, err := stepLimit(field, table[key])
+			if err != nil {
+				return nil, err
+			}
+			step.Params.Limit = limit
+			continue
 		}
 		list, err := stringList(field, table[key])
 		if err != nil {
 			return nil, err
 		}
-		*dst = list
+		*lists[key] = list
 	}
 	if isBlank(step.Step) {
 		return nil, &epicFieldError{field: path + ".step", reason: epicReasonEmpty}
@@ -149,6 +162,32 @@ func parseReleaseStep(i int, table map[string]any) (*v1.EpicReleaseStep, error) 
 		step.Params = nil
 	}
 	return step, nil
+}
+
+// unknownStepKeys returns each key of a step's table that the step does not define, as path.key, in name order. A key the
+// step defines is one of texts or lists, or limit.
+func unknownStepKeys(
+	path string, table map[string]any, texts map[string]*string, lists map[string]*[]string,
+) []string {
+	var unknown []string
+	for _, key := range slices.Sorted(maps.Keys(table)) {
+		_, isText := texts[key]
+		_, isList := lists[key]
+		if !isText && !isList && key != releasestep.ParamLimit {
+			unknown = append(unknown, path+"."+key)
+		}
+	}
+	return unknown
+}
+
+// stepLimit returns value, the value of field, as a command step's limit in seconds. It must be a TOML integer, and is
+// refused naming the field otherwise.
+func stepLimit(field string, value any) (int64, error) {
+	limit, isInteger := value.(int64)
+	if !isInteger {
+		return 0, &epicFieldError{field: field, reason: reasonNotInteger}
+	}
+	return limit, nil
 }
 
 // stringList returns value, the value of field, as a list of strings. It must be an array whose every element is a
