@@ -34,7 +34,7 @@ type hostServer struct {
 	pageBuild string
 	name      string
 	localLoad func() (node.Load, error)
-	hosts     []*node.Client
+	hosts     []string
 	reader    *store.Reader
 	now       func() time.Time
 }
@@ -56,7 +56,7 @@ func newHostHandler(
 	reader *store.Reader,
 	now func() time.Time,
 	localLoad func() (node.Load, error),
-	hosts []*node.Client,
+	hosts []string,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	if localLoad == nil {
@@ -127,8 +127,8 @@ func (s hostServer) hostEntries(ctx context.Context) ([]*v1.HostEntry, error) {
 	now := s.now()
 	entries := make([]*v1.HostEntry, 0, len(s.hosts)+1)
 	entries = append(entries, s.controllerEntry())
-	for _, client := range s.hosts {
-		entries = append(entries, remoteEntry(client.Name(), reports, inbox, now))
+	for _, host := range s.hosts {
+		entries = append(entries, remoteEntry(host, reports, inbox, now))
 	}
 	return entries, nil
 }

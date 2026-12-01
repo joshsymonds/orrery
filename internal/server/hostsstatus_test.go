@@ -19,7 +19,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/exectest"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -64,12 +63,6 @@ func statusLocal() func() (node.Load, error) {
 	return func() (node.Load, error) {
 		return node.Load{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory}, nil
 	}
-}
-
-// instantClocks gives every host of a Host.Status test the instantClock, so a call that reached a host would give up at
-// once. No status answer asks a host, so none does.
-func instantClocks(string) holder.Clock {
-	return instantClock{}
 }
 
 // storedReport is one hosts.toml host's report as a test stores it: when the controller heard the host, and the
@@ -184,21 +177,13 @@ func loadHostsFile(t *testing.T, controller string, entries []hosts.Host) hosts.
 	return file
 }
 
-// statusClients returns the agent client of each host of file, in file order, as serve builds them: each dials its
-// agent with net.Dialer. clockOf gives the clock of the client of the host it names.
-func statusClients(file hosts.File, clockOf func(host string) holder.Clock) []*node.Client {
-	var dialer net.Dialer
-	clients := make([]*node.Client, 0, len(file.Hosts))
+// statusHostNames returns the orrery name of each host of file, in file order, as serve names them in Config.Hosts.
+func statusHostNames(file hosts.File) []string {
+	names := make([]string, 0, len(file.Hosts))
 	for _, host := range file.Hosts {
-		clients = append(clients, node.NewClient(node.ClientConfig{
-			Name:    host.Name,
-			Address: host.Address,
-			Dial:    dialer.DialContext,
-			Clock:   clockOf(host.Name),
-			Secret:  routingSecret,
-		}))
+		names = append(names, host.Name)
 	}
-	return clients
+	return names
 }
 
 // statusHandler returns the guarded handler of a Host.Status test over cfg. It admits allowedLogin, and runs over the
@@ -330,7 +315,7 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
 		LocalLoad:  statusLocal(),
-		Hosts:      statusClients(file, instantClocks),
+		Hosts:      statusHostNames(file),
 		Sessions:   store.NewReader(path),
 		Now:        reportNow,
 	})
@@ -361,7 +346,7 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
 		LocalLoad:  statusLocal(),
-		Hosts:      statusClients(file, instantClocks),
+		Hosts:      statusHostNames(file),
 		Sessions:   store.NewReader(path),
 		Now:        reportNow,
 	})

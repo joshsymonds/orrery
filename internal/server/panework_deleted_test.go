@@ -178,8 +178,8 @@ func receiverTypeName(expr ast.Expr) string {
 }
 
 // TestPaneWorkSourceHoldsNoAgentCalls parses the source of panehosts.go and of the node package with go/parser. It
-// requires that panehosts.go imports no internal/node and names no agents map, and that node.Client declares no Panes,
-// HTTPClient or Folder method. Each check that passes is logged.
+// requires that panehosts.go imports no internal/node and names no agents map, and that the Client of internal/node
+// declares no Panes, HTTPClient or Folder method. Each check that passes is logged.
 func TestPaneWorkSourceHoldsNoAgentCalls(t *testing.T) {
 	t.Parallel()
 	router, err := parser.ParseFile(token.NewFileSet(), "panehosts.go", nil, parser.SkipObjectResolution)
@@ -204,8 +204,8 @@ func TestPaneWorkSourceHoldsNoAgentCalls(t *testing.T) {
 	methods := clientMethodNames(t, "../node")
 	for _, name := range []string{"Panes", "HTTPClient", "Folder"} {
 		if methods[name] {
-			t.Fatalf("node.Client declares a %s method, want none", name)
+			t.Fatalf("internal/node's Client declares a %s method, want none", name)
 		}
-		t.Logf("node.Client declares no %s method", name)
+		t.Logf("internal/node's Client declares no %s method", name)
 	}
 }

@@ -22,7 +22,6 @@ import (
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -39,16 +38,15 @@ func paneWorkHeard() time.Time {
 
 // paneWorkRig is the controller side of the pane work tests. It is a real fleetctl.Keeper over a new store in a
 // temporary directory, served through enginehost's Hosts and Fleet handlers on a test server. fleet is the Hosts client
-// that a controller's Config.Fleet is set to. agent is the fake agent of routingHost that a controller's Config.Hosts
-// holds: a node.Client whose address is a listener that counts each connection it accepts, in dials. A call that reached
-// the agent would dial it, so a test that counts zero dials has sent no call to the agent.
+// that a controller's Config.Fleet is set to. A controller's Config.Hosts names routingHost. dials counts the
+// connections that reach the fake agent of routingHost, which a controller holds no address of, so a test that counts
+// zero dials has sent no call to the agent.
 type paneWorkRig struct {
 	fleet  fleetv1connect.HostsClient
 	url    string
 	path   string
 	st     *store.Store
 	keeper *fleetctl.Keeper
-	agent  *node.Client
 	dials  *atomic.Int64
 	// watches counts the WatchConversation calls that the host's Panes serve, once startHostWith has run.
 	watches *watchCounter
@@ -108,15 +106,13 @@ func newPaneWorkRig(t *testing.T) *paneWorkRig {
 		Fleet: &enginehost.Fleet{Keeper: keeper, Work: keeper},
 	}))
 	t.Cleanup(srv.Close)
-	agent, dials := dialCountingAgent(t)
 	return &paneWorkRig{
 		fleet:  fleetv1connect.NewHostsClient(srv.Client(), srv.URL),
 		url:    srv.URL,
 		path:   path,
 		st:     st,
 		keeper: keeper,
-		agent:  agent,
-		dials:  dials,
+		dials:  dialCounter(t),
 		armed:  armed,
 	}
 }
@@ -283,9 +279,10 @@ func inboxQueued(before, after map[string]int) map[string]int {
 	return gained
 }
 
-// dialCountingAgent serves a listener that counts and closes each connection it accepts, and returns the node.Client of
-// routingHost that dials it, with the count of the connections it accepted. The listener is closed at the test's end.
-func dialCountingAgent(t *testing.T) (*node.Client, *atomic.Int64) {
+// dialCounter serves a loopback listener for the fake agent of routingHost, which counts and closes each connection it
+// accepts, and returns the count of the connections it accepted. A controller holds no address of the agent, so no call
+// of a controller dials it. The listener is closed at the test's end.
+func dialCounter(t *testing.T) *atomic.Int64 {
 	t.Helper()
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -312,14 +309,7 @@ func dialCountingAgent(t *testing.T) (*node.Client, *atomic.Int64) {
 		}
 		<-served
 	})
-	agent := node.NewClient(node.ClientConfig{
-		Name:    routingHost,
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   quietClock{},
-		Secret:  routingSecret,
-	})
-	return agent, dials
+	return dials
 }
 
 // hostTransport is the http.RoundTripper of a host loop's client. It sets Orrery-Host to host on each request, as the

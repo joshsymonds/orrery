@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,14 +16,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"tailscale.com/client/tailscale/apitype"
-	"tailscale.com/tailcfg"
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
@@ -63,25 +59,6 @@ func (quietClock) After(time.Duration) <-chan time.Time {
 	return make(chan time.Time)
 }
 
-// routingWhoIs names the agent's own address as host, and every other address as the controller. Both are signed in as
-// the login the controller and the agent share.
-type routingWhoIs struct {
-	own  string
-	host string
-}
-
-// WhoIs names addr's node as its peer.
-func (w routingWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
-	name := routingController
-	if addr == w.own {
-		name = w.host
-	}
-	return &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{ComputedName: name},
-		UserProfile: &tailcfg.UserProfile{LoginName: allowedLogin},
-	}, nil
-}
-
 // routingPanes is the node.HostPanes of a routing test's agent, which serves its machine's panes through handler. No
 // routing test watches the agent's panes or asks it for its load.
 type routingPanes struct {
@@ -107,49 +84,6 @@ func (routingPanes) Load(context.Context) (node.Load, error) {
 // DeclinePane refuses, since no routing test declines a pane's question.
 func (routingPanes) DeclinePane(context.Context, string, string) error {
 	return errors.New("no routing test declines a pane")
-}
-
-// routingHolders is the holderhost.Host of a routing test's agent. No Panes call reaches a holder, so it has no
-// methods.
-type routingHolders struct {
-	holderhost.Host
-}
-
-// startRoutingAgent serves an agent for routingHost, whose panes are the panes of the tmux server tmux, on a loopback
-// listener until the test ends. It returns the client that a controller reaches the agent through.
-func startRoutingAgent(t *testing.T, tmux *tmuxctl.Client) *node.Client {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	_, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: routingHost, NewTimer: neverTimer})
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: routingController,
-		WhoIs:      routingWhoIs{own: ln.Addr().String(), host: routingHost},
-		Holders:    routingHolders{},
-		Panes:      routingPanes{handler: handler},
-		Secret:     routingSecret,
-	})
-	if err != nil {
-		t.Fatalf("NewAgent: %v", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if serveErr := <-served; serveErr != nil {
-			t.Errorf("serve the agent of %s: %v", routingHost, serveErr)
-		}
-	})
-	return node.NewClient(node.ClientConfig{
-		Name:    routingHost,
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   quietClock{},
-		Secret:  routingSecret,
-	})
 }
 
 // routingClient serves a controller over the tmux server tmux, with the settings of cfg, which the routing tests name
@@ -417,12 +351,11 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	aScreen := routedScreenOf(t, a, aPane)
 
 	reports := &reportCalls{}
-	agent := startRoutingAgent(t, b)
 	rig := newPaneWorkRig(t)
 	rig.startHost(t, b)
 	rig.awaitHost(t)
 	client := routingClient(t, a, server.Config{
-		Hosts:      []*node.Client{agent},
+		Hosts:      []string{routingHost},
 		Fleet:      rig.fleet,
 		ReportSeen: func(pane string, _ int64) error { reports.note("seen " + pane); return nil },
 		ReportRead: func(pane string, _ int64) { reports.note("read " + pane) },
@@ -530,19 +463,21 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 		t.Fatalf("the controller reports %v for calls to host %s, want none", calls, routingHost)
 	}
 
-	listed, err := agent.ListPanes(ctx)
+	_, hostHandler := server.HostPanesHandler(server.HostPanesConfig{Tmux: b, Host: routingHost, NewTimer: neverTimer})
+	listed, err := panesClient(t, hostHandler).List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
 	if err != nil {
-		t.Fatalf("List of the agent of %s: %v", routingHost, err)
+		t.Fatalf("List of the panes of %s: %v", routingHost, err)
 	}
-	for _, pane := range listed {
+	for _, pane := range listed.Msg.GetPanes() {
 		if pane.GetId() == routingPane {
 			if pane.GetHost() != routingHost {
-				t.Fatalf("the agent lists %s with host %q, want %q", routingPane, pane.GetHost(), routingHost)
+				t.Fatalf("the panes of %s list %s with host %q, want %q", routingHost, routingPane, pane.GetHost(),
+					routingHost)
 			}
 			return
 		}
 	}
-	t.Fatalf("the agent of %s does not list %s", routingHost, routingPane)
+	t.Fatalf("the panes of %s do not list %s", routingHost, routingPane)
 }
 
 // pullCall runs Panes.PullQueued of routingPane that names host in a goroutine, and returns the channel its result
@@ -574,13 +509,13 @@ func TestPaneRoutingUnknownHost(t *testing.T) {
 	const unknown = "c"
 
 	for _, hosts := range []struct {
-		name  string
-		agent []*node.Client
+		name       string
+		configured []string
 	}{
-		{"hosts configured", []*node.Client{rig.agent}},
+		{"hosts configured", []string{routingHost}},
 		{"no hosts configured", nil},
 	} {
-		client := routingClient(t, a, server.Config{Hosts: hosts.agent, Fleet: rig.fleet})
+		client := routingClient(t, a, server.Config{Hosts: hosts.configured, Fleet: rig.fleet})
 		for _, call := range routedCalls() {
 			err := call.call(t.Context(), client, unknown)
 			requireRoutedError(t, fmt.Sprintf("%s: %s naming %s", hosts.name, call.name, unknown), err,
@@ -602,7 +537,7 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 	a := newTmuxServer(t)
 	startRoutingPane(t, a, routingController)
 	rig := newPaneWorkRig(t)
-	client := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet})
+	client := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	_, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
 		Pane: routingPane, Host: routingHost,
@@ -613,7 +548,7 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 		routedWatchError(t.Context(), client, routingHost), connect.CodeUnavailable,
 		"host "+routingHost+" is unavailable: it has never been heard")
 
-	noFleet := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}})
+	noFleet := routingClient(t, a, server.Config{Hosts: []string{routingHost}})
 	_, err = noFleet.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
 		Pane: routingPane, Host: routingHost,
 	}))
@@ -652,7 +587,7 @@ func TestPaneRoutingNoHost(t *testing.T) {
 		}
 	}
 
-	withAgent := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet})
+	withAgent := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 	for _, call := range routedCalls() {
 		err := call.call(ctx, withAgent, "")
 		requireRoutedError(t, call.name+" naming no host", err, connect.CodeInvalidArgument, "pane call names no host")

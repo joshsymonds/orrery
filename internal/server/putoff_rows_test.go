@@ -13,7 +13,6 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -347,7 +346,7 @@ func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 	rig.startHost(t, b)
 	rig.awaitTake(t)
 	client := routingClient(t, a, server.Config{
-		Hosts:    []*node.Client{rig.agent},
+		Hosts:    []string{routingHost},
 		Fleet:    rig.fleet,
 		Sessions: store.NewReader(path),
 		Now:      reportNow,

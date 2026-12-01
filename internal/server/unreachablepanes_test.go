@@ -14,7 +14,6 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -109,10 +108,10 @@ func startHungAddress(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// unreachableHandler serves a controller over the tmux server tmux, whose hosts are clients, whose Hosts client is
-// fleet, whose store is at storePath, and whose clock is reportNow, and returns its handler.
+// unreachableHandler serves a controller over the tmux server tmux, whose hosts.toml hosts are named by names, whose
+// Hosts client is fleet, whose store is at storePath, and whose clock is reportNow, and returns its handler.
 func unreachableHandler(
-	t *testing.T, tmux *tmuxctl.Client, storePath string, clients []*node.Client, fleet fleetv1connect.HostsClient,
+	t *testing.T, tmux *tmuxctl.Client, storePath string, names []string, fleet fleetv1connect.HostsClient,
 ) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
@@ -125,7 +124,7 @@ func unreachableHandler(
 			return node.Load{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory}, nil
 		},
 		Sessions: store.NewReader(storePath),
-		Hosts:    clients,
+		Hosts:    names,
 		Fleet:    fleet,
 		NewTimer: neverTimer,
 		Now:      reportNow,
@@ -203,9 +202,7 @@ func requireUnreachableAnswers(
 	file := loadHostsFile(t, routingController, []hosts.Host{{Name: routingHost, Address: addr}})
 	clock := newStatusClock()
 	rig := newPaneWorkRig(t)
-	handler := unreachableHandler(
-		t, tmux, storePath, statusClients(file, func(string) holder.Clock { return clock }), rig.fleet,
-	)
+	handler := unreachableHandler(t, tmux, storePath, statusHostNames(file), rig.fleet)
 
 	listed := startList(t, handler)
 	select {
