@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,10 +35,13 @@ func Online(heard, now time.Time) bool {
 	return !heard.IsZero() && now.Sub(heard) <= OfflineAfter
 }
 
-// Config is what a Keeper works with. Store holds the host reports and inboxes. Now is the clock, and Transitions
-// receives each pane event a host reports a transition in, keyed by the host. Logger receives what the Keeper logs.
+// Config is what a Keeper works with. Store holds the host reports and inboxes. Hosts names the remote hosts that
+// hosts.toml lists, so Hosts answers each of them even when it has never heard from it. Now is the clock, and
+// Transitions receives each pane event a host reports a transition in, keyed by the host. Logger receives what the
+// Keeper logs.
 type Config struct {
 	Store       *store.Store
+	Hosts       []string
 	Now         func() time.Time
 	Transitions func(host string, event node.PaneEvent)
 	Logger      *slog.Logger
@@ -66,15 +70,28 @@ func New(cfg Config) *Keeper {
 	return &Keeper{cfg: cfg, takes: make(map[string]*take)}
 }
 
-// Hosts returns each host with a stored report or an unsettled inbox item, in host order, with the state it last
-// reported and its unsettled UpdateOrrery items.
+// Hosts returns a record for each of Config.Hosts, heard or not, and for each other host with a stored report or an
+// unsettled inbox item, in host order. Each record carries the state the host last reported and its unsettled
+// UpdateOrrery items. A host that has never reported has heard 0 and no build or protocol.
 func (k *Keeper) Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error) {
 	states, err := k.cfg.Store.HostStates(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list hosts: %w", err)
 	}
-	records := make([]*fleetv1.HostRecord, 0, len(states))
+	byName := make(map[string]store.HostState, len(states))
+	names := slices.Clone(k.cfg.Hosts)
 	for _, state := range states {
+		byName[state.Host] = state
+		names = append(names, state.Host)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	records := make([]*fleetv1.HostRecord, 0, len(names))
+	for _, name := range names {
+		state, ok := byName[name]
+		if !ok {
+			state = store.HostState{Host: name}
+		}
 		record, recordErr := hostRecordOf(state)
 		if recordErr != nil {
 			return nil, recordErr
