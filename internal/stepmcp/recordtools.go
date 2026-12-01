@@ -49,6 +49,7 @@ type contractRowArgs struct {
 	Value      string `json:"value,omitempty"      jsonschema:"the row's value the write sets, empty with remove"`
 	Remove     bool   `json:"remove,omitempty"     jsonschema:"true to remove the row rather than set it"`
 	Depends    string `json:"depends,omitempty"    jsonschema:"the row the written row depends on"`
+	Step       string `json:"step,omitempty"       jsonschema:"the research or reproduce step the row came from, if any"`
 	Words      string `json:"words"                jsonschema:"the owner's words the write is made with"`
 	Maker      string `json:"maker"                jsonschema:"owner_serve, owner_conversation or conversation"`
 	Quote      string `json:"quote,omitempty"      jsonschema:"the owner's words, for owner_conversation"`
@@ -255,7 +256,7 @@ func contractRowHandler(stage enginev1connect.StageClient) ToolHandler {
 		}
 		written, err := stage.WriteRow(ctx, connect.NewRequest(&v1.WriteRowRequest{
 			Contract: args.Contract, Design: args.Design, Row: args.Row, Value: args.Value, Remove: args.Remove,
-			Depends: args.Depends, Words: args.Words,
+			Depends: args.Depends, Step: args.Step, Words: args.Words,
 			Maker: &v1.StageMaker{
 				Kind: args.Maker, Quote: args.Quote, Reason: args.Reason, Delegation: args.Delegation,
 			},

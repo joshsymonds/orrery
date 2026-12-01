@@ -565,7 +565,7 @@ func stageRowWriteMessage(write store.ContractRowWrite) *v1.StageRowWrite {
 		Maker: &v1.StageMaker{
 			Kind: write.Maker, Quote: write.Quote, Reason: write.MakerReason, Delegation: write.Delegation,
 		},
-		Session: write.Session, At: write.At,
+		Session: write.Session, At: write.At, Step: write.Step,
 	}
 }
 

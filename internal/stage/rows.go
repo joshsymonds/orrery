@@ -54,10 +54,14 @@ func (s *Service) WriteRow(
 	if guardErr := s.requireContractConversation(ctx, session, contract, design); guardErr != nil {
 		return nil, guardErr
 	}
+	step := req.Msg.GetStep()
+	if err = s.checkRowStep(ctx, contract, design, step); err != nil {
+		return nil, err
+	}
 	value, remove, words := req.Msg.GetValue(), req.Msg.GetRemove(), req.Msg.GetWords()
 	change := store.ContractRowChange{
 		Contract: contract, Design: design, Row: row, Action: store.RowActionWrite, Depends: req.Msg.GetDepends(),
-		Words: words, Maker: maker, Session: session, At: s.cfg.Now().Unix(),
+		Words: words, Step: step, Maker: maker, Session: session, At: s.cfg.Now().Unix(),
 	}
 	what := "row written"
 	if remove {
@@ -95,6 +99,76 @@ func (s *Service) rowMaker(
 	return store.StageMaker{}, session, err
 }
 
+// checkRowStep returns the refusal of a row write to contract that names step when step is not a research or reproduce
+// step of the design the contract is in, and nil when it is one or when the write names none. A refusal names the steps
+// that may be named, or says that none may be; requested is the design the write names, which a new draft joins.
+func (s *Service) checkRowStep(ctx context.Context, contract, requested, step string) error {
+	if step == "" {
+		return nil
+	}
+	design, err := s.rowStepDesign(ctx, contract, requested)
+	if err != nil {
+		return err
+	}
+	if design == "" {
+		return refuse(connect.CodeInvalidArgument, fmt.Sprintf(
+			"step %s: is not a research or reproduce step, and contract %s is in no design, so none may be named",
+			step, contract))
+	}
+	steps, err := s.cfg.Store.DesignSteps(ctx, design)
+	if err != nil {
+		return internalError(fmt.Errorf("list steps of design %s: %w", design, err))
+	}
+	var named []string
+	for _, candidate := range steps {
+		if candidate.Kind != store.StepResearch && candidate.Kind != store.StepReproduce {
+			continue
+		}
+		if candidate.Step == step {
+			return nil
+		}
+		named = append(named, candidate.Step)
+	}
+	if len(named) == 0 {
+		return refuse(connect.CodeInvalidArgument, fmt.Sprintf(
+			"step %s: is not a research or reproduce step of design %s, so none may be named", step, design))
+	}
+	return refuse(connect.CodeInvalidArgument, fmt.Sprintf(
+		"step %s: is not a research or reproduce step of design %s; the steps that may be named are %s",
+		step, design, strings.Join(named, ", ")))
+}
+
+// rowStepDesign returns the design a row write to contract names steps of: the design that holds the contract, or the
+// design of its draft, or "" for a stored contract in no design. A contract no one holds is a new draft, which joins
+// requested.
+func (s *Service) rowStepDesign(ctx context.Context, contract, requested string) (string, error) {
+	designs, err := s.cfg.Store.Designs(ctx)
+	if err != nil {
+		return "", internalError(fmt.Errorf("list designs: %w", err))
+	}
+	for _, record := range designs {
+		if designHolds(record, contract) {
+			return record.ID, nil
+		}
+	}
+	draft, err := s.cfg.Store.ContractDraft(ctx, contract)
+	if err == nil {
+		return draft.Design, nil
+	}
+	if !errors.Is(err, store.ErrNoDraft) {
+		return "", internalError(fmt.Errorf("read draft %s: %w", contract, err))
+	}
+	_, err = s.cfg.Store.Contract(ctx, contract)
+	switch {
+	case err == nil:
+		return "", nil
+	case errors.Is(err, store.ErrNoContract):
+		return requested, nil
+	default:
+		return "", internalError(fmt.Errorf("read contract %s: %w", contract, err))
+	}
+}
+
 // rowWriteError returns the error a row write answers with for err, which the store returned for a write to contract in
 // design. A refused row is an invalid argument naming the row, a contract that is not proposed is a failed precondition
 // with enginehost.NotProposedRefusal's message for its state, a design no record holds is not found, and an id an epic
@@ -119,7 +193,8 @@ func rowWriteError(err error, contract, design string) error {
 // applyRow applies the write of row to the body current holds, and returns the body the write leaves. A write sets the row
 // to value: the row's own message in protobuf JSON for a numbered row, and the section's value in JSON for a section. A
 // remove takes the row out, and value is unused. A row no section or numbered row names is refused, as is a value the row
-// cannot hold, and a removal of a row the body does not hold.
+// cannot hold, and a removal of a row the body does not hold. The returned body's RowValue is the row's value the write
+// leaves: the row's message in protobuf JSON for a numbered row, the value for a section, and "" for a remove.
 func applyRow(current store.ContractBody, row, value string, remove bool) (store.ContractBody, error) {
 	contract, err := decodeBody(current.Body)
 	if err != nil {
@@ -127,13 +202,14 @@ func applyRow(current store.ContractBody, row, value string, remove bool) (store
 	}
 	decisions := current.Decisions
 	kind, number, numbered := parseRow(row)
+	var rowValue string
 	switch {
 	case numbered && kind == 'D':
-		decisions, err = editDecision(decisions, row, value, remove)
+		decisions, rowValue, err = editDecision(decisions, row, value, remove)
 	case numbered:
-		err = editListRow(contract, kind, number, row, value, remove)
+		rowValue, err = editListRow(contract, kind, number, row, value, remove)
 	default:
-		err = editSection(contract, row, value, remove)
+		rowValue, err = editSection(contract, row, value, remove)
 	}
 	if err != nil {
 		return store.ContractBody{}, err
@@ -144,6 +220,7 @@ func applyRow(current store.ContractBody, row, value string, remove bool) (store
 	}
 	return store.ContractBody{
 		Body: string(body), Repository: contract.GetRepository(), Title: contract.GetTitle(), Decisions: decisions,
+		RowValue: rowValue,
 	}, nil
 }
 
@@ -193,32 +270,34 @@ func rowListName(kind byte) string {
 }
 
 // editSection sets the section named row, by its protobuf JSON name, to value, or clears it on a remove. A row that names
-// no section of the contract is refused.
-func editSection(contract *v1.EpicContract, row, value string, remove bool) error {
+// no section of the contract is refused. It returns value as the section is set, and "" for a remove.
+func editSection(contract *v1.EpicContract, row, value string, remove bool) (string, error) {
 	message := contract.ProtoReflect()
 	field := message.Descriptor().Fields().ByJSONName(row)
 	if field == nil {
-		return &rowError{row: row, reason: "is neither a row nor a section of the contract"}
+		return "", &rowError{row: row, reason: "is neither a row nor a section of the contract"}
 	}
 	if remove {
 		message.Clear(field)
-		return nil
+		return "", nil
 	}
 	decoded, err := decodeField(row, value, false)
 	if err != nil {
-		return malformed(row, err)
+		return "", malformed(row, err)
 	}
 	message.Set(field, decoded.ProtoReflect().Get(field))
-	return nil
+	return value, nil
 }
 
 // editListRow sets or removes the row of kind and number in the list of contract that kind names. An F, R or P row is the
 // element whose id is the row, and a write of one that is absent appends it. An A, N, L or S row is the element at its
-// number, counted from 1: a write past the end appends, and a removal shifts the later elements down.
-func editListRow(contract *v1.EpicContract, kind byte, number int, row, value string, remove bool) error {
+// number, counted from 1: a write past the end appends, and a removal shifts the later elements down. It returns the
+// element's message in protobuf JSON as the write leaves it, or "" for a remove.
+func editListRow(contract *v1.EpicContract, kind byte, number int, row, value string, remove bool) (string, error) {
 	name := rowListName(kind)
 	message := contract.ProtoReflect()
-	list := message.Mutable(message.Descriptor().Fields().ByJSONName(name)).List()
+	field := message.Descriptor().Fields().ByJSONName(name)
+	list := message.Mutable(field).List()
 	keyed := kind == 'F' || kind == 'R' || kind == 'P'
 	index := number - 1
 	if keyed {
@@ -226,21 +305,38 @@ func editListRow(contract *v1.EpicContract, kind byte, number int, row, value st
 	}
 	if remove {
 		if index < 0 || index >= list.Len() {
-			return &rowError{row: row, reason: "is not in the contract, so it cannot be removed"}
+			return "", &rowError{row: row, reason: "is not in the contract, so it cannot be removed"}
 		}
 		removeListElement(list, index)
-		return nil
+		return "", nil
 	}
 	element, err := decodeListElement(name, row, value, keyed)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if index >= 0 && index < list.Len() {
 		list.Set(index, element)
 	} else {
 		list.Append(element)
 	}
-	return nil
+	return listElementValue(field, element)
+}
+
+// listElementValue returns the row value of element, an element of the list field: the element's message in protobuf
+// JSON, or a JSON string when the list holds strings.
+func listElementValue(field protoreflect.FieldDescriptor, element protoreflect.Value) (string, error) {
+	if field.Kind() == protoreflect.StringKind {
+		encoded, err := json.Marshal(element.String())
+		if err != nil {
+			return "", fmt.Errorf("encode element of %s: %w", field.JSONName(), err)
+		}
+		return string(encoded), nil
+	}
+	encoded, err := protojson.Marshal(element.Message().Interface())
+	if err != nil {
+		return "", fmt.Errorf("encode element of %s: %w", field.JSONName(), err)
+	}
+	return string(encoded), nil
 }
 
 // listIndexOf returns the index of the element of list whose id is id, or -1 when no element has it.
@@ -312,45 +408,50 @@ func decodeField(name, value string, element bool) (*v1.EpicContract, error) {
 }
 
 // editDecision sets or removes the decision of row among decisions. A decision matches by its id, and a value is the
-// ContractDecision's own message in protobuf JSON. It returns the decisions the write leaves, and leaves decisions alone.
+// ContractDecision's own message in protobuf JSON. It returns the decisions the write leaves, and the decision's message in
+// protobuf JSON as the write leaves it, or "" for a remove, and leaves decisions alone.
 func editDecision(
 	decisions []store.ContractDecision,
 	row, value string,
 	remove bool,
-) ([]store.ContractDecision, error) {
+) ([]store.ContractDecision, string, error) {
 	index := slices.IndexFunc(decisions, func(decision store.ContractDecision) bool { return decision.ID == row })
 	if remove {
 		if index < 0 {
-			return nil, &rowError{row: row, reason: "is not in the contract, so it cannot be removed"}
+			return nil, "", &rowError{row: row, reason: "is not in the contract, so it cannot be removed"}
 		}
-		return slices.Delete(slices.Clone(decisions), index, index+1), nil
+		return slices.Delete(slices.Clone(decisions), index, index+1), "", nil
 	}
-	decision, err := decodeDecision(row, value)
+	decision, encoded, err := decodeDecision(row, value)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	out := slices.Clone(decisions)
 	if index < 0 {
-		return append(out, decision), nil
+		return append(out, decision), encoded, nil
 	}
 	out[index] = decision
-	return out, nil
+	return out, encoded, nil
 }
 
-// decodeDecision returns the decision value holds as the decision of row. Its id is the row's when it names none, and a
-// decision naming another id is refused.
-func decodeDecision(row, value string) (store.ContractDecision, error) {
+// decodeDecision returns the decision value holds as the decision of row, and the decision's message in protobuf JSON. Its
+// id is the row's when it names none, and a decision naming another id is refused.
+func decodeDecision(row, value string) (store.ContractDecision, string, error) {
 	var message v1.ContractDecision
 	if err := protojson.Unmarshal([]byte(value), &message); err != nil {
-		return store.ContractDecision{}, malformed(row, err)
+		return store.ContractDecision{}, "", malformed(row, err)
 	}
 	switch id := message.GetId(); {
 	case id == "":
 		message.Id = row
 	case id != row:
-		return store.ContractDecision{}, &rowError{row: row, reason: "value's id is " + id}
+		return store.ContractDecision{}, "", &rowError{row: row, reason: "value's id is " + id}
 	}
-	return storeDecisionOf(&message), nil
+	encoded, err := protojson.Marshal(&message)
+	if err != nil {
+		return store.ContractDecision{}, "", fmt.Errorf("encode decision %s: %w", row, err)
+	}
+	return storeDecisionOf(&message), string(encoded), nil
 }
 
 // malformed returns the refusal of a value row cannot hold, for the reason err gives.
@@ -375,6 +476,6 @@ func stageRowWriteOf(write store.ContractRowWrite) *v1.StageRowWrite {
 		Maker: &v1.StageMaker{
 			Kind: write.Maker, Quote: write.Quote, Reason: write.MakerReason, Delegation: write.Delegation,
 		},
-		Session: write.Session, At: write.At,
+		Session: write.Session, At: write.At, Step: write.Step,
 	}
 }
