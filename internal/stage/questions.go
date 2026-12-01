@@ -243,12 +243,14 @@ func designHolds(record store.DesignRecord, contract string) bool {
 }
 
 // stageQuestionOf returns the StageQuestion of question as the store holds it. Its answer, accepted flag, maker, place
-// and answered time are set once it is answered, and empty or zero while it is open.
+// and answered time are set once it is answered, and empty or zero while it is open. ClosedByAccept is set when the
+// owner accepted the question open, closing it without an answer.
 func stageQuestionOf(question store.DesignQuestion) *v1.StageQuestion {
 	message := &v1.StageQuestion{
 		Id: question.Seq, Contract: question.Contract, Text: question.Text, Options: question.Options,
 		Choices: stageOptionsOf(question.Choices), Reason: question.Reason, Concerns: stageRowRefsOf(question.Concerns),
 		Recommendation: question.Recommendation, Asked: question.Asked.Unix(), Finding: question.Finding,
+		ClosedByAccept: question.ClosedBy == store.QuestionClosedByAccept,
 	}
 	if question.Answered.IsZero() {
 		return message
