@@ -176,7 +176,7 @@ var errProjectReleaseStepsNotImplemented = errors.New(
 // ProjectReleaseSteps reads .orrery/project.toml at commit, never the working tree, and returns its release steps with
 // Source project, and its then. found reports whether the file has a release table.
 func ProjectReleaseSteps(
-	ctx context.Context, host hostexec.Host, repository, commit string,
+	_ context.Context, _ hostexec.Host, _, _ string,
 ) (steps []store.EpicReleaseStep, then string, found bool, err error) {
 	return nil, "", false, errProjectReleaseStepsNotImplemented
 }

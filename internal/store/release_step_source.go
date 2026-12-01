@@ -9,6 +9,6 @@ import (
 var errReplaceReleaseStepsNotImplemented = errors.New("store: replacing release steps is not implemented yet")
 
 // ReplaceReleaseSteps replaces the epic's release steps and its release then in one write.
-func (s *Store) ReplaceReleaseSteps(ctx context.Context, epic string, steps []EpicReleaseStep, then string) error {
+func (s *Store) ReplaceReleaseSteps(_ context.Context, _ string, _ []EpicReleaseStep, _ string) error {
 	return errReplaceReleaseStepsNotImplemented
 }
