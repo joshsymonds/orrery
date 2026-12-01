@@ -392,17 +392,8 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 	}); err != nil {
 		return fmt.Errorf("alternatives: %w", err)
 	}
-	if err := insertInOrder(row.ReleaseSteps, func(position int64, step EpicReleaseStep) error {
-		params, err := json.Marshal(step.Params)
-		if err != nil {
-			return fmt.Errorf("encode params of release step %d: %w", position, err)
-		}
-		return queries.InsertEpicReleaseStep(ctx, sqlcgen.InsertEpicReleaseStepParams{
-			Epic: row.ID, Position: position, Step: step.Step, Target: step.Target, Undo: step.Undo, Kind: step.Kind,
-			Params: string(params), Source: step.Source,
-		})
-	}); err != nil {
-		return fmt.Errorf("release steps: %w", err)
+	if err := insertReleaseSteps(ctx, queries, row.ID, row.ReleaseSteps); err != nil {
+		return err
 	}
 	if err := insertInOrder(row.Decisions, func(position int64, d EpicDecision) error {
 		return queries.InsertEpicDecision(ctx, sqlcgen.InsertEpicDecisionParams{
