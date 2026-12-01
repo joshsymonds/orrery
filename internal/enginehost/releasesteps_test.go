@@ -30,8 +30,12 @@ func TestProjectRelease_RepoStepsAllNameKinds(t *testing.T) {
 	for _, step := range steps {
 		kinds = append(kinds, step.GetKind())
 	}
-	if !slices.Equal(kinds, releasestep.Kinds()) {
-		t.Errorf("kinds of the repo's release steps = %q, want %q", kinds, releasestep.Kinds())
+	want := []string{
+		releasestep.KindPushMain, releasestep.KindTag, releasestep.KindPinFlake, releasestep.KindUpdate,
+		releasestep.KindHosts,
+	}
+	if !slices.Equal(kinds, want) {
+		t.Errorf("kinds of the repo's release steps = %q, want %q", kinds, want)
 	}
 	if err = checkEpicReleaseSteps(steps); err != nil {
 		t.Errorf("checkEpicReleaseSteps of the repo's release steps = %v, want nil", err)
@@ -153,7 +157,7 @@ func TestProjectRelease_RefusesMalformedKind(t *testing.T) {
 			text:  head + "kind = \"deploy\"\n",
 			field: "release.steps[0].kind",
 			reason: `unknown kind "deploy": a release step's kind is one of push-main, tag, pin-flake, update, hosts, ` +
-				"or empty for an agent step",
+				"command, or empty for an agent step",
 		},
 		{
 			name:   "a parameter the kind needs is missing",
@@ -233,7 +237,7 @@ func TestCreateEpic_ContractReleaseStepKindIsChecked(t *testing.T) {
 			name: "unknown kind",
 			step: &v1.EpicReleaseStep{Step: "Synthetic.", Undo: "Synthetic undo.", Kind: "deploy"},
 			want: `release_steps[0].kind: unknown kind "deploy": a release step's kind is one of push-main, tag, ` +
-				"pin-flake, update, hosts, or empty for an agent step",
+				"pin-flake, update, hosts, command, or empty for an agent step",
 		},
 		{
 			name: "a parameter the kind needs is missing",

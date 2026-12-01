@@ -29,7 +29,8 @@ const (
 var errUsage = errors.New("usage")
 
 // usageLine is the form of the command line, which a refused one is answered with.
-const usageLine = "usage: orrery release-step push-main|tag|pin-flake|update|hosts -candidate SHA [FLAGS] [-- RUN...]"
+const usageLine = "usage: orrery release-step push-main|tag|pin-flake|update|hosts|command -candidate SHA [FLAGS] " +
+	"[-- RUN...]"
 
 // gitHost is the git a step runs: hostexec.Host's Git, which hostexec.Local carries out on this machine.
 type gitHost interface {
@@ -130,22 +131,23 @@ func (r *repeatedFlag) Set(value string) error {
 	return nil
 }
 
-// parseArgs reads `<kind> -candidate SHA <flags>` from args, with an update step's run argv after `--`. Each kind
-// takes only the flags of its own parameters, and Problem checks them as it checks a step's params. A tag step also
-// takes -title. Any refusal wraps errUsage.
+// parseArgs reads `<kind> -candidate SHA <flags>` from args, with an update, hosts or command step's run argv after
+// `--`. Each kind takes only the flags of its own parameters, and Problem checks them as it checks a step's params. A
+// tag step also takes -title, and a command step takes -check once for each element of its check. Any refusal wraps
+// errUsage.
 func parseArgs(args []string) (invocation, error) {
 	if len(args) == 0 {
 		return invocation{}, fmt.Errorf("%w: no kind", errUsage)
 	}
 	inv := invocation{kind: args[0]}
-	if _, known := kindParams(inv.kind); !known {
+	if _, _, known := kindParams(inv.kind); !known {
 		return invocation{}, fmt.Errorf("%w: unknown kind %q", errUsage, inv.kind)
 	}
 	flags := flag.NewFlagSet(Command+" "+inv.kind, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&inv.candidate, flagCandidate, "", "the commit the release carries")
 	params := &inv.params
-	var units, nix repeatedFlag
+	var units, nix, check repeatedFlag
 	switch inv.kind {
 	case KindPushMain:
 		flags.StringVar(&params.Branch, flagBranch, "", "origin's branch to fast-forward")
@@ -165,14 +167,17 @@ func parseArgs(args []string) (invocation, error) {
 	case KindHosts:
 		flags.StringVar(&params.Package, flagPackage, "", "the Go package whose build each host must run")
 		flags.Var(&nix, flagNix, "a repository-relative file the package's nix build reads")
+	case KindCommand:
+		flags.Var(&check, flagCheck, "an element of the argv whose exit 0 means the postcondition holds")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return invocation{}, fmt.Errorf("%w: %w", errUsage, err)
 	}
 	params.Units = units
 	params.Nix = nix
+	params.Check = check
 	rest := flags.Args()
-	if inv.kind == KindUpdate || inv.kind == KindHosts {
+	if inv.kind == KindUpdate || inv.kind == KindHosts || inv.kind == KindCommand {
 		params.Run = rest
 	} else if len(rest) > 0 {
 		return invocation{}, fmt.Errorf("%w: unexpected argument %q", errUsage, rest[0])
@@ -223,6 +228,8 @@ func (s *step) run(ctx context.Context, inv invocation) error {
 		return s.carry(ctx, &updateHosts{
 			s: s, candidate: candidate, pkg: params.Package, nix: params.Nix, run: params.Run, hosts: hosts,
 		})
+	case KindCommand:
+		return s.carryCommand(ctx, candidate, params)
 	}
 	flake, err := s.flakePath(params.Flake)
 	if err != nil {

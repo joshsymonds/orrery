@@ -322,6 +322,9 @@ type fakeMachine struct {
 	nixCtx func(ctx context.Context, dir string, argv []string) error
 	// update runs a step's run argv in dir, when a test sets it.
 	update func(dir string, argv []string) error
+	// command runs every command other than systemctl show, in place of the handlers above, when a test sets it. It
+	// writes the command's output to stdout and stderr, and returns the error that stands for its exit.
+	command func(ctx context.Context, dir string, argv []string, stdout, stderr io.Writer) error
 }
 
 // call is one command the fake machine was asked to run.
@@ -336,16 +339,18 @@ func newFakeMachine(t *testing.T) *fakeMachine {
 	return &fakeMachine{t: t, units: map[string]unit{}, files: map[string]string{}, links: map[string]string{}}
 }
 
-// Run records the command and runs it: systemctl show prints a unit's properties, nix and anything else run their
-// handlers, and a command with no handler fails.
-func (m *fakeMachine) Run(ctx context.Context, dir string, argv []string, stdout, _ io.Writer) error {
+// Run records the command and runs it: systemctl show prints a unit's properties, a command handler, when set, runs
+// every other command, nix and anything else run their handlers, and a command with no handler fails.
+func (m *fakeMachine) Run(ctx context.Context, dir string, argv []string, stdout, stderr io.Writer) error {
 	m.mu.Lock()
 	m.calls = append(m.calls, call{dir: dir, argv: slices.Clone(argv)})
-	nix, nixCtx, update := m.nix, m.nixCtx, m.update
+	nix, nixCtx, update, command := m.nix, m.nixCtx, m.update, m.command
 	m.mu.Unlock()
 	switch {
 	case len(argv) > 3 && argv[0] == "systemctl" && argv[1] == "--user" && argv[2] == "show":
 		return m.show(argv[len(argv)-1], stdout)
+	case command != nil:
+		return command(ctx, dir, argv, stdout, stderr)
 	case argv[0] == "nix" && nixCtx != nil:
 		return nixCtx(ctx, dir, argv)
 	case argv[0] == "nix" && nix != nil:
