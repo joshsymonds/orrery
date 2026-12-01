@@ -152,12 +152,27 @@ func runWithBinaries(m *testing.M) int {
 // isolateFromHost keeps every process a test starts away from the developer's own claude and orreryd. It runs before
 // any test, so it may set the process environment. XDG_RUNTIME_DIR becomes a directory under dir, where no orreryd
 // listens, and the ORRERY_ variables and NOTIFY_SOCKET are unset, so no orrery or orreryd finds the live daemon's
-// socket. PATH starts with a directory under dir whose claude records its arguments in the returned log and exits 97,
-// so a process that looks claude up on PATH, rather than running a test's fake, reaches the guard and not the real
-// claude. A test's own fake leads PATH ahead of it where the test puts it there.
+// socket. XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_DATA_HOME become empty directories under dir, so a process whose test
+// names none of its own reads no hosts.toml, roles or store of the machine. PATH starts with a directory under dir whose
+// claude records its arguments in the returned log and exits 97, so a process that looks claude up on PATH, rather than
+// running a test's fake, reaches the guard and not the real claude. A test's own fake leads PATH ahead of it where the
+// test puts it there.
 func isolateFromHost(dir string) (string, error) {
 	runtime := filepath.Join(dir, "runtime")
 	guard := filepath.Join(dir, "guard")
+	homes := map[string]string{
+		"XDG_CONFIG_HOME": filepath.Join(dir, "config"),
+		"XDG_STATE_HOME":  filepath.Join(dir, "state"),
+		"XDG_DATA_HOME":   filepath.Join(dir, "data"),
+	}
+	for name, d := range homes {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			return "", fmt.Errorf("make %s: %w", d, err)
+		}
+		if err := os.Setenv(name, d); err != nil {
+			return "", fmt.Errorf("set %s: %w", name, err)
+		}
+	}
 	for _, d := range []string{runtime, guard} {
 		if err := os.Mkdir(d, 0o700); err != nil {
 			return "", fmt.Errorf("make %s: %w", d, err)
@@ -3757,7 +3772,8 @@ func TestServeRefusesNonLoopbackListen(t *testing.T) {
 	for _, listen := range []string{"0.0.0.0:0", "192.0.2.1:0", "localhost:0", ":0"} {
 		t.Run(listen, func(t *testing.T) {
 			t.Parallel()
-			env := scrubbedEnv("XDG_STATE_HOME=" + t.TempDir())
+			// The config is the test's own, so a hosts.toml on the machine cannot refuse serve before Listen does.
+			env := scrubbedEnv("XDG_STATE_HOME="+t.TempDir(), "XDG_CONFIG_HOME="+t.TempDir())
 			out := runCommand(t, "orrery", "", env, "-L", unusedServer, "serve",
 				"--listen", listen, "--allow-login", exampleLogin)
 			wantExit(t, out, 1)
