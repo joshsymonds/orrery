@@ -12,7 +12,6 @@ import (
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // panesRouter answers orrery.v1.Panes by the host that each call names. A call that names the controller's own host
@@ -32,15 +31,16 @@ type panesRouter struct {
 }
 
 // newPanesRouter returns the path and handler that serve orrery.v1.Panes by host, as panesRouter describes, with local
-// serving the controller's own host and each of hosts serving its own. fleet is the Hosts client the calls of a
-// hosts.toml host go through. The handler runs under withResponseWriter, so a stream reaches its connection.
+// serving the controller's own host and each of the hosts.toml hosts named by hosts serving its own. fleet is the Hosts
+// client the calls of a hosts.toml host go through. The handler runs under withResponseWriter, so a stream reaches its
+// connection.
 func newPanesRouter(
-	local panesServer, hostName string, hosts []*node.Client, fleet fleetv1connect.HostsClient,
+	local panesServer, hostName string, hosts []string, fleet fleetv1connect.HostsClient,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	names := make(map[string]bool, len(hosts))
-	for _, agent := range hosts {
-		names[agent.Name()] = true
+	for _, host := range hosts {
+		names[host] = true
 	}
 	router := panesRouter{local: local, hostName: hostName, hosts: names, fleet: fleet}
 	path, handler := orreryv1connect.NewPanesHandler(router, opts...)

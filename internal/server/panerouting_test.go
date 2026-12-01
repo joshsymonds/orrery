@@ -530,11 +530,11 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 		t.Fatalf("the controller reports %v for calls to host %s, want none", calls, routingHost)
 	}
 
-	listed, err := agent.Panes().List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
+	listed, err := agent.ListPanes(ctx)
 	if err != nil {
 		t.Fatalf("List of the agent of %s: %v", routingHost, err)
 	}
-	for _, pane := range listed.Msg.GetPanes() {
+	for _, pane := range listed {
 		if pane.GetId() == routingPane {
 			if pane.GetHost() != routingHost {
 				t.Fatalf("the agent lists %s with host %q, want %q", routingPane, pane.GetHost(), routingHost)

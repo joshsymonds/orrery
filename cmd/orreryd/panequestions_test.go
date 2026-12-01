@@ -8,30 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/route"
 )
 
-// listedPanes is a Panes client that answers List with its panes. A call of any other method panics, since the pane
-// questions make none.
-type listedPanes struct {
-	orreryv1connect.PanesClient
-	panes []*v1.Pane
-}
-
-func (l listedPanes) List(
-	context.Context, *connect.Request[v1.PanesListRequest],
-) (*connect.Response[v1.PanesListResponse], error) {
-	return connect.NewResponse(&v1.PanesListResponse{Panes: l.panes}), nil
-}
-
-// fakePaneAgent is the agent of one host: its Panes lists panes, and DeclinePane records each call and answers
+// fakePaneAgent is the agent of one host: its ListPanes lists panes, and DeclinePane records each call and answers
 // declineErr.
 type fakePaneAgent struct {
 	panes      []*v1.Pane
@@ -39,8 +23,9 @@ type fakePaneAgent struct {
 	declined   []string
 }
 
-func (a *fakePaneAgent) Panes() orreryv1connect.PanesClient {
-	return listedPanes{panes: a.panes}
+// ListPanes lists the agent's panes.
+func (a *fakePaneAgent) ListPanes(context.Context) ([]*v1.Pane, error) {
+	return a.panes, nil
 }
 
 func (a *fakePaneAgent) DeclinePane(_ context.Context, pane, questionHash string) error {

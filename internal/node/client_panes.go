@@ -10,6 +10,9 @@ import (
 	"net"
 	"net/http"
 
+	"connectrpc.com/connect"
+
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 )
@@ -19,19 +22,17 @@ func (c *Client) Name() string {
 	return c.cfg.Name
 }
 
-// HTTPClient returns an http.Client whose transport reaches the agent's Panes handler through an OpPanes connection.
-// Each request takes a connection of its own. Its dial and its OpPanes Request with the Response that answers it come
-// within Bound on the client's Clock, and so do its response headers. A request that misses either bound fails with an
-// error that matches holderhost.ErrUnreachable.
-func (c *Client) HTTPClient() *http.Client {
-	return &http.Client{Transport: panesTransport{c: c}}
-}
-
-// Panes returns the orrery.v1.Panes client of the host's agent, over HTTPClient.
-//
-//nolint:ireturn // The generated Connect client is an interface, and the pane seam names it as its return.
-func (c *Client) Panes() orreryv1connect.PanesClient {
-	return orreryv1connect.NewPanesClient(c.HTTPClient(), "http://"+c.cfg.Name)
+// ListPanes returns the panes the host's agent lists, as its Panes List answers them. The call reaches the agent's
+// Panes handler through an OpPanes connection, which takes its dial, its OpPanes Request and the Response that answers
+// it within Bound on the client's Clock, and its response headers within Bound too. A call that misses either bound
+// fails with an error that matches holderhost.ErrUnreachable.
+func (c *Client) ListPanes(ctx context.Context) ([]*orreryv1.Pane, error) {
+	panes := orreryv1connect.NewPanesClient(&http.Client{Transport: panesTransport{c: c}}, "http://"+c.cfg.Name)
+	resp, err := panes.List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
+	if err != nil {
+		return nil, fmt.Errorf("node: panes of %s: %w", c.cfg.Name, err)
+	}
+	return resp.Msg.GetPanes(), nil
 }
 
 // WatchPanes opens the agent's pane watch, and returns once the agent's Response arrives within Bound. Each Next of
@@ -126,7 +127,7 @@ func (w *PaneWatch) Close() error {
 	return nil
 }
 
-// panesTransport is the http.RoundTripper of HTTPClient. Each request takes a connection to the agent, on which it
+// panesTransport is the http.RoundTripper of ListPanes. Each request takes a connection to the agent, on which it
 // sends the OpPanes Request. Once the agent answers with no Code, the request runs as HTTP/1.1 on that connection.
 type panesTransport struct {
 	c *Client
