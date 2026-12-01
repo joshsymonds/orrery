@@ -418,8 +418,9 @@ func TestTaskSplitRefusesActionsOnSplitTask(t *testing.T) {
 	}
 	const split = "task 1 of epic " + climbEpic + " was split into its descendants"
 	const notOpen = "task 1 of epic " + climbEpic + " is not open"
+	const failNotOpen = notOpen + "; send_back reopens a done or gap task"
 	const splitActOn = split + "; act on those instead"
-	refusals := []string{split, notOpen, splitActOn, split}
+	refusals := []string{split, failNotOpen, splitActOn, split}
 	for i, refusal := range refusals {
 		splitRefusedAlone(t, s, pending[i+1], refusal)
 	}

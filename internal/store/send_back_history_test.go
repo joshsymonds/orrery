@@ -53,10 +53,10 @@ func sendBackHistoryVerify() TaskBuild {
 }
 
 // TestSendBackHistoryKeepsEarlierRowsAndStoresTheReopenedReview checks that a send_back deletes nothing from a task's
-// history. Task 1 is reviewed at attempt 1 position 0 with finding F1, climbs to rung 2 on a fail_task, and is sent
-// back. Its reopened build is reviewed again at attempt 1 position 0, with finding F2, and F2 is verified. Every review,
-// finding, rung and rung outcome stays stored, the earlier ones at generation 0 and the reopen's at generation 1; the
-// result lands on F2 alone; and the epic read gives the task only its generation 1 review and ladder.
+// history. Task 1 is reviewed at attempt 1 position 0 with finding F1, ends its try as a gap on a fail_task, and is
+// sent back. Its reopened build is reviewed again at attempt 1 position 0, with finding F2, and F2 is verified. Every
+// review, finding, rung and rung outcome stays stored, the earlier ones at generation 0 and the reopen's at generation
+// 1; the result lands on F2 alone; and the epic read gives the task only its generation 1 review and ladder.
 func TestSendBackHistoryKeepsEarlierRowsAndStoresTheReopenedReview(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -98,13 +98,13 @@ func TestSendBackHistoryKeepsEarlierRowsAndStoresTheReopenedReview(t *testing.T)
 	}
 	rungs := sendBackHistoryRows(t, s, `SELECT generation, rung || '/' || moved_by
 		FROM epic_task_rungs WHERE epic = ? AND task = 1 ORDER BY generation, rung`)
-	wantRungs := []sendBackHistoryRow{{0, "1/"}, {0, "2/fail_task"}, {1, "1/send_back"}}
+	wantRungs := []sendBackHistoryRow{{0, "1/"}, {1, "1/send_back"}}
 	if !reflect.DeepEqual(rungs, wantRungs) {
 		t.Errorf("stored rungs = %+v, want %+v", rungs, wantRungs)
 	}
 	outcomes := sendBackHistoryRows(t, s, `SELECT generation, rung || '/' || outcome || '/' || reason
 		FROM epic_task_rung_outcomes WHERE epic = ? AND task = 1 ORDER BY generation, rung`)
-	wantOutcomes := []sendBackHistoryRow{{0, "1/failed/" + first}}
+	wantOutcomes := []sendBackHistoryRow{{0, "1/gap/" + first}}
 	if !reflect.DeepEqual(outcomes, wantOutcomes) {
 		t.Errorf("stored rung outcomes = %+v, want %+v", outcomes, wantOutcomes)
 	}

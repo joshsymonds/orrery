@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -37,6 +39,10 @@ const (
 
 // TaskGap is the status of a task that ended as a gap.
 const TaskGap = "gap"
+
+// heldParked is the Held of a build that parked for the planner or the owner to answer, the value build.HeldParked
+// names. The store holds the value itself, since the build package imports the store.
+const heldParked = "parked"
 
 // The statuses of a task that is open, the only status a planner's fail_task acts on, and of a task that is accepted.
 const (
@@ -237,6 +243,21 @@ func climbTask(
 	if err := insertClimbEnd(ctx, queries, epic, seq, to.Attempt, move.Cause, at); err != nil {
 		return err
 	}
+	return storeVersionAndDecision(ctx, queries, epic, seq, version, decision, at)
+}
+
+// storeVersionAndDecision stores version, when not nil, as the task's next version, applied by decision's id, and
+// decision, when not nil, as an epic decision with its refused files stored by its id, in the caller's write. It is the
+// tail a climb writes (climbTask) and a try starts with (startTry).
+func storeVersionAndDecision(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	seq int64,
+	version *TaskVersionInput,
+	decision *TaskDecision,
+	at time.Time,
+) error {
 	decisionID := ""
 	if decision != nil {
 		decisionID = decision.ID
@@ -263,40 +284,165 @@ func climbTask(
 }
 
 // EndTry ends the current try of task seq of epic, RungOf(from), as failed, and stores to as the task's build, in one
-// write, when the stored build is from. The failed try records move's Cause, Gate, Assertion, Step, Tree and Signature.
-// When park is not empty, to holds HeldParked, and the epic parks for the planner as ParkClassTask, with park as its
-// reason, in the same write. A task that is not open, or whose stored build is not from, is ErrTaskMoved and writes
-// nothing.
+// write, when the stored build is from. The failed try records move's Cause, Gate, Assertion, Step, Tree and Signature,
+// and move's MovedBy, the failure the next try starts from (StartTry). Its rung's row is written when none is, and an
+// outcome already stored for the rung is left alone, as a climb leaves it. When park is not empty, to is stored held
+// parked, and the epic parks for the planner as ParkClassTask, with park as its reason, in the same write. A move whose
+// MovedBy is not a MovedBy value is an error that writes nothing. A task that is not open, or whose stored build is not
+// from, is ErrTaskMoved and writes nothing.
 func (s *Store) EndTry(
-	_ context.Context,
+	ctx context.Context,
 	epic string,
 	seq int64,
-	_, _ TaskBuild,
-	_ RungMove,
-	_ string,
-	_ time.Time,
+	from, to TaskBuild,
+	move RungMove,
+	park string,
+	at time.Time,
 ) error {
-	return fmt.Errorf("end try of task %d of epic %s: not implemented", seq, epic)
+	if !knownMovedBy(move.MovedBy) {
+		return fmt.Errorf("end try of task %d of epic %s: unknown moved_by %q", seq, epic, move.MovedBy)
+	}
+	if park != "" {
+		to.Held = heldParked
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return endTry(ctx, queries, epic, seq, from, to, move, park, at)
+	})
 }
 
-// StartTry starts the try of task seq of epic that to.Attempt names, in one write, when the stored build is from. The
-// try is the row of rung to.Attempt, which must be RungOf(from)+1, and it is written with kind as its kind, one of
-// RungAttempt, RungOrchestrator and RungApproach, and with the moved_by, cause, gate and step of the try that ended. to
-// is stored as the task's build. version and decision, when not nil, are stored as ClimbTask stores them: version as
-// the task's next version, and decision appended to the epic's decisions with its refused files. A to.Attempt that is
-// not RungOf(from)+1, and a kind that is not one of those three, write nothing. A task that is not open, or whose
-// stored build is not from, is ErrTaskMoved and writes nothing.
-func (s *Store) StartTry(
-	_ context.Context,
+// endTry writes what EndTry describes in the caller's write: the stored build moves from from to to, the try of
+// RungOf(from) ends as failed, the open question from holds is overtaken when to does not hold it, and the epic parks
+// for the planner when park is not empty.
+func endTry(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
 	epic string,
 	seq int64,
-	_, _ TaskBuild,
-	_ string,
-	_ *TaskVersionInput,
-	_ *TaskDecision,
-	_ time.Time,
+	from, to TaskBuild,
+	move RungMove,
+	park string,
+	at time.Time,
 ) error {
-	return fmt.Errorf("start try of task %d of epic %s: not implemented", seq, epic)
+	if err := moveTask(ctx, queries, epic, seq, from, to); err != nil {
+		return err
+	}
+	rung := RungOf(from)
+	if err := insertTryRung(ctx, queries, epic, seq, rung, at); err != nil {
+		return err
+	}
+	if _, err := queries.InsertEpicTaskRungOutcome(ctx, sqlcgen.InsertEpicTaskRungOutcomeParams{
+		Epic: epic, Task: seq, Rung: rung, Outcome: RungFailed, Reason: move.Cause, Ended: at.Unix(),
+		Tree: move.Tree, Signature: move.Signature, MovedBy: move.MovedBy, Gate: move.Gate,
+		Assertion: move.Assertion, Step: move.Step,
+	}); err != nil {
+		return fmt.Errorf("insert outcome of rung %d of task %d of epic %s: %w", rung, seq, epic, err)
+	}
+	if to.Question != from.Question {
+		if err := overtakeAsk(ctx, queries, epic, seq, from, fmt.Sprintf("it ended its try %d", rung), at); err != nil {
+			return err
+		}
+	}
+	if park == "" {
+		return nil
+	}
+	return parkEpicAs(ctx, queries, epic, ParkClassTask, taskSubject(seq), park, at)
+}
+
+// StartTry starts the next try of task seq of epic in one write, when the stored build is from. The try is the row of
+// rung to.Attempt, which must be RungOf(from)+1, and it is written with kind as its kind, one of RungAttempt,
+// RungOrchestrator and RungApproach, and with the moved_by, cause, gate and step that the try RungOf(from) ended with,
+// as EndTry recorded them. to is stored as the task's build, and version and decision, when not nil, are stored as
+// ClimbTask stores them: version as the task's next version, and decision appended to the epic's decisions with its
+// refused files. A to.Attempt that is not RungOf(from)+1, a kind that is not one of those three, and a try that has not
+// ended are errors that write nothing. A task that is not open, or whose stored build is not from, is ErrTaskMoved and
+// writes nothing.
+func (s *Store) StartTry(
+	ctx context.Context,
+	epic string,
+	seq int64,
+	from, to TaskBuild,
+	kind string,
+	version *TaskVersionInput,
+	decision *TaskDecision,
+	at time.Time,
+) error {
+	if !startableKind(kind) {
+		return fmt.Errorf("start try of task %d of epic %s: kind %q is not attempt, orchestrator or approach",
+			seq, epic, kind)
+	}
+	if want := RungOf(from) + 1; to.Attempt != want {
+		return fmt.Errorf("start try of task %d of epic %s: build on try %d, want try %d", seq, epic, to.Attempt, want)
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return startTry(ctx, queries, epic, seq, from, to, kind, version, decision, at)
+	})
+}
+
+// startTry writes what StartTry describes in the caller's write: the stored build moves from from to to, the row of
+// to.Attempt is written from the failure the try of RungOf(from) ended with, the open question from holds is overtaken
+// when to does not hold it, and version and decision are stored.
+func startTry(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	seq int64,
+	from, to TaskBuild,
+	kind string,
+	version *TaskVersionInput,
+	decision *TaskDecision,
+	at time.Time,
+) error {
+	if err := moveTask(ctx, queries, epic, seq, from, to); err != nil {
+		return err
+	}
+	ended := RungOf(from)
+	failure, err := queries.GetEpicTaskRungOutcome(ctx, sqlcgen.GetEpicTaskRungOutcomeParams{
+		Epic: epic, Task: seq, Rung: ended,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("start try %d of task %d of epic %s: try %d has not ended", to.Attempt, seq, epic, ended)
+	}
+	if err != nil {
+		return fmt.Errorf("read try %d of task %d of epic %s: %w", ended, seq, epic, err)
+	}
+	if _, err = queries.InsertEpicTaskRung(ctx, sqlcgen.InsertEpicTaskRungParams{
+		Epic: epic, Task: seq, Rung: to.Attempt, Kind: kind, MovedBy: failure.MovedBy, Cause: failure.Reason,
+		Gate: failure.Gate, Step: failure.Step, Created: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("insert rung %d of task %d of epic %s: %w", to.Attempt, seq, epic, err)
+	}
+	if to.Question != from.Question {
+		how := fmt.Sprintf("it started its try %d", to.Attempt)
+		err = overtakeAsk(ctx, queries, epic, seq, from, how, at)
+		if err != nil {
+			return err
+		}
+	}
+	return storeVersionAndDecision(ctx, queries, epic, seq, version, decision, at)
+}
+
+// startableKind reports whether kind is a kind a try starts with: RungAttempt, RungOrchestrator or RungApproach. A try
+// never starts as a gap: a task ends as one by fail_task or a climb onto GapRung.
+func startableKind(kind string) bool {
+	switch kind {
+	case RungAttempt, RungOrchestrator, RungApproach:
+		return true
+	}
+	return false
+}
+
+// insertTryRung writes, in the caller's write, the row of rung of task seq, of the kind RungKind gives it, when none is
+// stored, with no failure that moved the task onto it. A task's first try has no row of its own, so the try it ends
+// gets one here.
+func insertTryRung(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, seq, rung int64, at time.Time,
+) error {
+	if _, err := queries.InsertEpicTaskRung(ctx, sqlcgen.InsertEpicTaskRungParams{
+		Epic: epic, Task: seq, Rung: rung, Kind: RungKind(rung), Created: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("insert rung %d of task %d of epic %s: %w", rung, seq, epic, err)
+	}
+	return nil
 }
 
 // climbedHow says how a climb onto rung moved its task on, for the question it overtakes: it ended as a gap on
@@ -417,22 +563,32 @@ func insertClimbEnd(
 ) error {
 	switch rung {
 	case GapRung:
-		if _, err := queries.InsertEpicTaskRungOutcome(ctx, sqlcgen.InsertEpicTaskRungOutcomeParams{
-			Epic: epic, Task: seq, Rung: rung, Outcome: RungGapped, Reason: cause, Ended: at.Unix(),
-		}); err != nil {
-			return fmt.Errorf("insert outcome of rung %d of task %d of epic %s: %w", rung, seq, epic, err)
-		}
-		if err := setTaskStatus(ctx, queries, epic, seq, TaskGap); err != nil {
-			return err
-		}
-		return insertClimbTrigger(ctx, queries, epic, fmt.Sprintf("T%d-gap", seq),
-			fmt.Sprintf("task T%d ended as a gap: %s", seq, cause), at)
+		return endTaskAsGap(ctx, queries, epic, seq, rung, cause, at)
 	case ApproachRung:
 		return insertClimbTrigger(ctx, queries, epic, fmt.Sprintf("T%d-approach", seq),
 			fmt.Sprintf("task T%d needs a change of approach: %s", seq, cause), at)
 	default:
 		return nil
 	}
+}
+
+// endTaskAsGap ends task seq of epic as a gap on rung, the try it is on, in the caller's write: the rung's outcome is
+// gap for cause, replacing a failed outcome the try already holds when an EndTry ended it and the task stayed open, the
+// task's status is TaskGap, and the trigger `T<seq>-gap` (or the next free id) wakes the planner with
+// `task T<seq> ended as a gap: <cause>`. The rung's row must be stored already.
+func endTaskAsGap(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, seq, rung int64, cause string, at time.Time,
+) error {
+	if _, err := queries.SetEpicTaskRungGap(ctx, sqlcgen.SetEpicTaskRungGapParams{
+		Epic: epic, Task: seq, Rung: rung, Reason: cause, Ended: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("insert outcome of rung %d of task %d of epic %s: %w", rung, seq, epic, err)
+	}
+	if err := setTaskStatus(ctx, queries, epic, seq, TaskGap); err != nil {
+		return err
+	}
+	return insertClimbTrigger(ctx, queries, epic, fmt.Sprintf("T%d-gap", seq),
+		fmt.Sprintf("task T%d ended as a gap: %s", seq, cause), at)
 }
 
 // insertClimbTrigger adds a pending trigger with cause to epic, in the caller's write, under id, or under the first of
