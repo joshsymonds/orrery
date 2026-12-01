@@ -492,7 +492,9 @@ func TestUpdateEndedSettlesFailedUnitAsToday(t *testing.T) {
 	watch.ch <- time.Time{}
 	got := nextResult(t, run)
 	run.stop(t)
-	want := &fleetv1.Result{Id: updateID, Build: preBuild, Detail: fmt.Sprintf("unit %s is %s", unitName, unitFailedState)}
+	want := &fleetv1.Result{
+		Id: updateID, Build: preBuild, Detail: fmt.Sprintf("unit %s is %s", unitName, unitFailedState),
+	}
 	if !proto.Equal(got, want) {
 		t.Errorf("answer = %v, want %v", got, want)
 	}

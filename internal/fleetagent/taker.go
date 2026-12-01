@@ -59,8 +59,9 @@ func Take(ctx context.Context, cfg Config) error {
 // takeStream holds one Take stream open and answers each Work it delivers, in order, until the stream ends, a Work cannot
 // be answered, or ctx ends. It returns the error that ended the attempt, or nil when the controller ended the stream.
 // The stream is received on its own goroutine, so that while it waits for its next Work, the started installs the
-// stream delivered are checked every unitWatch and answered once their units have ended. Every Work is answered on this
-// goroutine, so a Work is never answered twice at once, and a done file is never written by two answers at once.
+// stream delivered are checked every unitWatch and answered once their units have ended. Every Work is answered on the
+// goroutine that serves the stream, so a Work is never answered twice at once, and a done file is never written by two
+// answers at once.
 func takeStream(ctx context.Context, cfg Config) error {
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -68,64 +69,96 @@ func takeStream(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("fleetagent: open the take stream: %w", err)
 	}
-	works := make(chan *fleetv1.Work)
-	stop := make(chan struct{})
-	finished := make(chan struct{})
-	var recvErr error
-	go func() {
-		defer close(finished)
-		for stream.Receive() {
-			select {
-			case works <- stream.Msg().GetWork():
-			case <-stop:
-				return
-			}
-		}
-		recvErr = stream.Err()
-	}()
+	recv := receiveStream(stream)
 	defer func() {
-		close(stop)
 		cancel()
-		<-finished
+		recv.halt()
 		if closeErr := stream.Close(); closeErr != nil {
 			cfg.Logger.DebugContext(ctx, "fleetagent: close the take stream", "error", closeErr)
 		}
 	}()
+	return serveWorks(ctx, cfg, recv)
+}
 
+// streamReceiver receives one Take stream on its own goroutine. Each Work the stream delivers is sent on works. finished
+// closes once the receive has ended, and err is then the error that ended the stream, or nil when the controller ended it.
+type streamReceiver struct {
+	works    chan *fleetv1.Work
+	stop     chan struct{}
+	finished chan struct{}
+	err      error
+}
+
+// receiveStream starts receiving stream on its own goroutine, and returns the receiver of its Works.
+func receiveStream(stream *connect.ServerStreamForClient[fleetv1.TakeResponse]) *streamReceiver {
+	recv := &streamReceiver{works: make(chan *fleetv1.Work), stop: make(chan struct{}), finished: make(chan struct{})}
+	go func() {
+		defer close(recv.finished)
+		for stream.Receive() {
+			select {
+			case recv.works <- stream.Msg().GetWork():
+			case <-recv.stop:
+				return
+			}
+		}
+		recv.err = stream.Err()
+	}()
+	return recv
+}
+
+// halt stops the receiver and waits for its goroutine to return. The stream must be cancelled first, so that a Receive
+// that waits on the controller returns.
+func (r *streamReceiver) halt() {
+	close(r.stop)
+	<-r.finished
+}
+
+// serveWorks answers the Works that recv delivers, in order, and checks the units of the installs they started every
+// unitWatch on cfg.Clock while any is pending. It returns once the stream has ended, or with the error that ended it.
+func serveWorks(ctx context.Context, cfg Config, recv *streamReceiver) error {
 	// pending holds the Works this stream delivered whose installs have started and have no Result yet, by id. tick fires
 	// the next check of their units, and is nil while nothing is pending.
 	pending := map[string]*fleetv1.Work{}
 	var tick <-chan time.Time
 	for {
 		select {
-		case work := <-works:
-			unanswered, workErr := takeWork(ctx, cfg, work)
-			if workErr != nil {
-				return workErr
-			}
-			if unanswered {
-				pending[work.GetId()] = work
-			} else {
-				delete(pending, work.GetId())
+		case work := <-recv.works:
+			if err := answerDelivered(ctx, cfg, work, pending); err != nil {
+				return err
 			}
 			if tick == nil && len(pending) > 0 {
 				tick = cfg.Clock.After(unitWatch)
 			}
 		case <-tick:
 			tick = nil
-			if err = checkUnits(ctx, cfg, pending); err != nil {
+			if err := checkUnits(ctx, cfg, pending); err != nil {
 				return err
 			}
 			if len(pending) > 0 {
 				tick = cfg.Clock.After(unitWatch)
 			}
-		case <-finished:
-			if recvErr != nil {
-				return fmt.Errorf("fleetagent: take stream: %w", recvErr)
+		case <-recv.finished:
+			if recv.err != nil {
+				return fmt.Errorf("fleetagent: take stream: %w", recv.err)
 			}
 			return nil
 		}
 	}
+}
+
+// answerDelivered answers work, which the stream delivered. It records work in pending when its install has started and
+// yields no Result yet, and removes it from pending otherwise.
+func answerDelivered(ctx context.Context, cfg Config, work *fleetv1.Work, pending map[string]*fleetv1.Work) error {
+	unanswered, err := takeWork(ctx, cfg, work)
+	if err != nil {
+		return err
+	}
+	if unanswered {
+		pending[work.GetId()] = work
+	} else {
+		delete(pending, work.GetId())
+	}
+	return nil
 }
 
 // checkUnits checks the unit of each pending Work, whose install has started. A Work whose unit has stopped running is
@@ -181,8 +214,8 @@ func settleWork(ctx context.Context, cfg Config, work *fleetv1.Work, path string
 	if !answered {
 		return true, nil
 	}
-	if err = storeResult(path, result); err != nil {
-		return false, err
+	if storeErr := storeResult(path, result); storeErr != nil {
+		return false, storeErr
 	}
 	return false, sendResult(ctx, cfg, result)
 }
