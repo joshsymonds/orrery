@@ -23,6 +23,9 @@ import (
 // through. *store.Store satisfies it.
 type Store interface {
 	Epics(ctx context.Context) ([]store.EpicRow, error)
+	Epic(ctx context.Context, id string) (store.EpicRow, error)
+	PlanStates(ctx context.Context) ([]store.EpicPlanState, error)
+	EpicHistory(ctx context.Context, id string) (store.EpicHistory, error)
 	OpenNodeRunStates(ctx context.Context) (map[string][]store.NodeRun, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
 	TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error)
@@ -449,6 +452,7 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	if statesErr != nil {
 		r.logger.ErrorContext(ctx, "list node run states", "err", statesErr)
 	}
+	taskWoken := r.taskParkWakes(ctx)
 	planned := make(map[string]bool)
 	var candidates []stallable
 	for _, epic := range epics {
@@ -461,7 +465,8 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 			continue
 		}
 		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
-		plannerParked := epic.Parked != "" && !epic.ParkClass.OpensQuestion()
+		// So does a task park whose wake trigger is pending (see taskParkWakes).
+		plannerParked := (epic.Parked != "" && !epic.ParkClass.OpensQuestion()) || taskWoken[epic.ID]
 		resting := statesErr == nil && Rests(flow, kinds.Rows{Epic: epic, Runs: states[epic.ID]}, r.kinds)
 		var walked flowWalk
 		if !resting {
@@ -478,6 +483,47 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	}
 	r.planner.PassOnly(ctx, func(epic string) bool { return planned[epic] })
 	r.passStalls(ctx, candidates)
+}
+
+// taskParkWakes returns the ids of the epics that hold a task park whose wake trigger is pending, so the planner has
+// not yet claimed the trigger the park added to wake it. A task park is kept on its task, which store.Epics does not
+// read, so the epics read are the ones PlanStates lists: an epic with no pending trigger has no pending wake. Each is
+// read for its tasks, and for its triggers when one of its tasks holds a park. A read that fails is logged, and its
+// epic is not woken this pass.
+func (r *Runner) taskParkWakes(ctx context.Context) map[string]bool {
+	woken := make(map[string]bool)
+	states, err := r.store.PlanStates(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "list plan states", "err", err)
+		return woken
+	}
+	for _, state := range states {
+		epic, readErr := r.store.Epic(ctx, state.Epic)
+		if readErr != nil {
+			r.logger.ErrorContext(ctx, "read epic for its task parks", "epic", state.Epic, "err", readErr)
+			continue
+		}
+		var wakes []string
+		for _, task := range epic.Tasks {
+			if task.Park.Parked() {
+				wakes = append(wakes, task.Park.Wake)
+			}
+		}
+		if len(wakes) == 0 {
+			continue
+		}
+		history, historyErr := r.store.EpicHistory(ctx, state.Epic)
+		if historyErr != nil {
+			r.logger.ErrorContext(ctx, "read triggers for task parks", "epic", state.Epic, "err", historyErr)
+			continue
+		}
+		if slices.ContainsFunc(history.Triggers, func(trigger store.EpicTrigger) bool {
+			return trigger.State == triggerPending && slices.Contains(wakes, trigger.ID)
+		}) {
+			woken[state.Epic] = true
+		}
+	}
+	return woken
 }
 
 // parkUnloaded parks epic as an orchestrator park with the reason its flow did not load, unless it is parked already, so
