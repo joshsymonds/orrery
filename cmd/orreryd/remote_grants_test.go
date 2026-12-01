@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -41,12 +41,11 @@ import (
 )
 
 // Synthetic names and secrets only. remoteGrantHostName is the controller's own host, the broker's Host, and
-// remoteGrantAgent is host b, whose agent listens on loopback. remoteGrantPool is the pool both of b's pool files and the
-// grants name.
+// remoteGrantAgent is host b, whose agent takes its work through the controller's relay. remoteGrantPool is the pool both
+// of b's pool files and the grants name.
 const (
 	remoteGrantHostName = "a"
 	remoteGrantAgent    = "b"
-	remoteGrantNode     = "synthetic-controller"
 	remoteGrantLogin    = "synthetic-owner"
 	remoteGrantSecret   = "fleet-secret-for-remote-grants-test"
 	remoteGrantPool     = "p"
@@ -61,11 +60,11 @@ const (
 	remoteGrantSchema = `{"type":"object","properties":{"status":{"type":"string"},"commit":{"type":"string"}}}`
 	// remoteGrantFires bounds the timers a wait fires before it fails, so a broker that never frees a grant fails the test.
 	remoteGrantFires = 50
-	// remoteGrantRetries bounds the node client's retry waits a wait fires before it fails, so a gate-end watch that never
-	// reads its end fails the test rather than polls forever.
+	// remoteGrantRetries bounds the host's retry waits a wait fires before it fails, so a gate-end watch that never reads
+	// its end fails the test rather than polls forever.
 	remoteGrantRetries = 10000
-	// remoteGrantRetry is the node client's retry wait, Bound/retriesPerBound of its default Bound. The gate-end watch waits
-	// it between asks of b, and it is the only wait of the client that fakeClock fires.
+	// remoteGrantRetry is the retry wait of a host op, node.DefaultBound divided by five. The gate-end watch waits it between
+	// asks of b, and it is the only wait of the host's clock that fakeClock fires.
 	remoteGrantRetry = node.DefaultBound / 5
 )
 
@@ -75,26 +74,8 @@ func remoteGrantTime() time.Time {
 	return time.Unix(1_800_000_000, 0)
 }
 
-// remoteGrantWhoIs names each peer of the agent of b: the controller's node for every address but the agent's own, which
-// names b. Every peer is signed in as remoteGrantLogin, the login the agent admits.
-type remoteGrantWhoIs struct {
-	own string
-}
-
-// WhoIs implements node.WhoIs.
-func (w remoteGrantWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
-	name := remoteGrantNode
-	if addr == w.own {
-		name = remoteGrantAgent
-	}
-	return &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{ComputedName: name},
-		UserProfile: &tailcfg.UserProfile{LoginName: remoteGrantLogin},
-	}, nil
-}
-
-// remoteGrantRelayWhoIs names every peer of the relay b, signed in as remoteGrantLogin, so the relay admits each connection of the
-// test as host b.
+// remoteGrantRelayWhoIs names every peer of the relay b, signed in as remoteGrantLogin, so the relay admits each connection
+// of the test as host b. The agent of b names the same node, so its WhoIs of the relay's own address admits it too.
 type remoteGrantRelayWhoIs struct{}
 
 // WhoIs implements node.WhoIs.
@@ -105,14 +86,14 @@ func (remoteGrantRelayWhoIs) WhoIs(context.Context, string) (*apitype.WhoIsRespo
 	}, nil
 }
 
-// fakeClock is the clock of this test, for the broker's AfterFunc and for the node client of b. Each timer the broker arms
-// is handed to armed, and runs only when the test fires it, so the test decides when each poll of b happens.
+// fakeClock is the clock of this test, for the broker's AfterFunc and for the host of b. Each timer the broker arms is handed
+// to armed, and runs only when the test fires it, so the test decides when each poll of b happens.
 //
-// The node client's clock is its After. Its waits other than the retry wait never fire, so no wait of the client is cut
-// short by a time of the test's making: each call ends when the agent answers, or when its connection fails. The retry
-// wait, which a watch of a gate's end takes between its asks of b, is armed and kept until awaitValue fires it. A watch
-// that found a holder alive while the holder released its lock is then asked again, so the watch reads the end however
-// the holder orders its stream close and its lock release.
+// The host's clock is its After, and so are the Keeper's and the agent's. Their waits other than the retry wait never fire,
+// so no wait is cut short by a time of the test's making: each call ends when the agent answers, or when its connection
+// fails. The retry wait, which a watch of a gate's end takes between its asks of b, is armed and kept until awaitValue fires
+// it. A watch that found a holder alive while the holder released its lock is then asked again, so the watch reads the end
+// however the holder orders its stream close and its lock release.
 type fakeClock struct {
 	armed chan *fakeTimer
 	// retried receives a value when a retry wait is armed, so a wait that is blocked on a signal notices it.
@@ -196,19 +177,22 @@ func (t *fakeTimer) stop() bool {
 	return true
 }
 
-// remoteGrantRig is the controller's view of host b: an agent of b served in this process over a real listener, the node
-// client that dials it, and the directories b's agent and its gates live under.
+// remoteGrantRig is the controller's view of host b: an agent of b in this process, which takes its work through a relay of
+// the controller, the fleethost.Host of b that the controller works through, and the directories b's agent and its gates
+// live under.
 type remoteGrantRig struct {
 	sh     string
 	root   string
 	stateB string
-	host   hostexec.Host
-	client *node.Client
+	// host is b's Exec, which runs b's git, file and gate operations.
+	host hostexec.Host
+	// remote is b's fleethost.Host, which the grants broker follows b's processes through.
+	remote *fleethost.Host
 	clock  *fakeClock
 }
 
-// newRemoteGrantRig serves the agent of b until the test's cleanup, and returns the rig. The agent admits the rig's root,
-// where b's state and files live, and the controller's node client sends the fleet secret.
+// newRemoteGrantRig starts the agent of b, which takes its work through a relay of the controller until the test's cleanup,
+// and returns the rig once b takes the controller's calls. The agent admits the rig's root, where b's state and files live.
 func newRemoteGrantRig(t *testing.T) remoteGrantRig {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
@@ -232,52 +216,28 @@ func newRemoteGrantRig(t *testing.T) remoteGrantRig {
 	if err := os.Mkdir(stateB, 0o700); err != nil {
 		t.Fatalf("make state directory of b: %v", err)
 	}
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen for the agent of b: %v", err)
-	}
+	clock := newFakeClock()
+	keeper := newTestKeeper(remoteGrantStore(t), []string{remoteGrantAgent}, remoteGrantNow, clock.After)
+	relay, _ := serveGrantRelay(t, enginehost.NewHandler(enginehost.ServeConfig{
+		Fleet: &enginehost.Fleet{Keeper: keeper, Work: keeper},
+	}))
+	remote := fleethost.New(fleethost.Config{
+		Name: remoteGrantAgent, Keeper: keeper, Clock: clock, Logger: slog.New(slog.DiscardHandler),
+	})
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root}
-	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: remoteGrantNode,
-		WhoIs:      remoteGrantWhoIs{own: ln.Addr().String()},
-		Holders: holderhost.NewLocal(holderhost.LocalConfig{
+	agent := &relayAgent{cfg: relayAgentConfig{
+		name: remoteGrantAgent, relay: relay, secret: remoteGrantSecret,
+		holders: holderhost.NewLocal(holderhost.LocalConfig{
 			Shell: sh, Claude: sh, Environ: environ, StateDir: stateB,
 		}),
-		StateDir: stateB,
-		Roots:    []string{root},
-		Secret:   remoteGrantSecret,
-	})
-	if err != nil {
-		t.Fatalf("new agent of b: %v", err)
-	}
-	serveRemoteGrantAgent(t, agent, ln)
-	clock := newFakeClock()
-	client := node.NewClient(node.ClientConfig{
-		Name:    remoteGrantAgent,
-		Address: ln.Addr().String(),
-		Dial:    (&net.Dialer{}).DialContext,
-		Clock:   clock,
-		Secret:  remoteGrantSecret,
-		Logger:  slog.New(slog.DiscardHandler),
-	})
-	return remoteGrantRig{
-		sh: sh, root: root, stateB: stateB, host: node.NewRemoteHost(client), client: client, clock: clock,
-	}
-}
-
-// serveRemoteGrantAgent serves agent on ln until the test's cleanup, and waits for Serve to return then. The context is
-// detached from the test's, which ends before the cleanups run, so the agent serves until the broker that uses it closes.
-func serveRemoteGrantAgent(t *testing.T, agent *node.Agent, ln net.Listener) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-served; err != nil {
-			t.Errorf("serve agent of b: %v", err)
-		}
-	})
+		stateDir: stateB,
+		roots:    []string{root},
+		clock:    clock,
+	}}
+	agent.start(t)
+	t.Cleanup(func() { agent.stop(t) })
+	awaitTakeOpen(t, keeper, remoteGrantAgent, nil)
+	return remoteGrantRig{sh: sh, root: root, stateB: stateB, host: remote.Exec(), remote: remote, clock: clock}
 }
 
 // remoteGrantBootSkew is how many clock ticks later than the controller's the start times of b's processes read, as they
@@ -331,7 +291,7 @@ func remoteGrantBroker(t *testing.T, rig remoteGrantRig, st *store.Store, follow
 	t.Helper()
 	var named map[string]grants.HostProcesses
 	if follow {
-		named = map[string]grants.HostProcesses{remoteGrantAgent: otherMachine{rig.client}}
+		named = map[string]grants.HostProcesses{remoteGrantAgent: otherMachine{rig.remote}}
 	}
 	b := grants.NewBroker(grants.Config{
 		Host:        remoteGrantHostName,
@@ -411,7 +371,7 @@ func startAcquire(t *testing.T, b *grants.Broker, req grants.Request) *acquireCa
 	return call
 }
 
-// fireUntil fires the timers b's watches arm, each as it is armed, and the retry waits of the node client, until granted
+// fireUntil fires the timers b's watches arm, each as it is armed, and the retry waits of b's host, until granted
 // receives a value, and returns it. It waits only for a timer or a retry to be armed, for the value, or for ended to
 // close, which is what says the call that would send the value has returned without one, so the test fails rather than
 // waits. It fails too once remoteGrantFires timers have fired without one, or remoteGrantRetries retries have.
@@ -425,7 +385,7 @@ func fireUntil[T any](t *testing.T, clock *fakeClock, granted <-chan T, ended <-
 }
 
 // awaitValue is the wait of fireUntil: it returns the value granted sends, or the reason the wait ends without one, which
-// is empty when it has a value. Each retry wait the node client arms fires as the wait sees it, so the client's watch
+// is empty when it has a value. Each retry wait the host arms fires as the wait sees it, so the host's watch
 // asks b again, and a watch that reads a holder alive while the holder releases its lock gets to read the end.
 func awaitValue[T any](clock *fakeClock, granted <-chan T, ended <-chan struct{}) (T, string) {
 	var zero T
@@ -451,7 +411,7 @@ func awaitValue[T any](clock *fakeClock, granted <-chan T, ended <-chan struct{}
 		case <-clock.retried:
 			retried += clock.fireRetries()
 			if retried >= remoteGrantRetries {
-				return zero, fmt.Sprintf("no grant after %d retries of the node client", remoteGrantRetries)
+				return zero, fmt.Sprintf("no grant after %d retries of the host", remoteGrantRetries)
 			}
 		}
 	}
@@ -802,12 +762,20 @@ func poolDefinitionOf(pool pools.Pool) *v1.PoolDefinition {
 // broker. It returns the relay's address and its stop, which waits for the relay to end and may be called twice.
 func startRelay(t *testing.T, broker *grants.Broker) (string, func()) {
 	t.Helper()
+	return serveGrantRelay(t, enginehost.NewHandler(enginehost.ServeConfig{Pools: broker}))
+}
+
+// serveGrantRelay serves handler over a relay of the controller until the stop it returns or the test's cleanup. The
+// relay admits every connection of the test as host b. It returns the relay's address and its stop, which waits for the
+// relay to end and may be called twice.
+func serveGrantRelay(t *testing.T, handler http.Handler) (string, func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	relay, err := hostrelay.Listen(ctx, hostrelay.Config{
 		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: remoteGrantAgent, Address: remoteGrantAgent + ":0"}},
 		WhoIs:   remoteGrantRelayWhoIs{},
-		Handler: enginehost.NewHandler(enginehost.ServeConfig{Pools: broker}),
+		Handler: handler,
 		Secret:  remoteGrantSecret,
 		Logger:  slog.New(slog.DiscardHandler),
 	})
