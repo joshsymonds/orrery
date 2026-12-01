@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -108,9 +109,11 @@ func startHungAddress(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// unreachableHandler serves a controller over the tmux server tmux, whose hosts are clients, whose store is at
-// storePath, and whose clock is reportNow, and returns its handler.
-func unreachableHandler(t *testing.T, tmux *tmuxctl.Client, storePath string, clients []*node.Client) http.Handler {
+// unreachableHandler serves a controller over the tmux server tmux, whose hosts are clients, whose Hosts client is
+// fleet, whose store is at storePath, and whose clock is reportNow, and returns its handler.
+func unreachableHandler(
+	t *testing.T, tmux *tmuxctl.Client, storePath string, clients []*node.Client, fleet fleetv1connect.HostsClient,
+) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
 		Logins:     []string{allowedLogin},
@@ -123,6 +126,7 @@ func unreachableHandler(t *testing.T, tmux *tmuxctl.Client, storePath string, cl
 		},
 		Sessions: store.NewReader(storePath),
 		Hosts:    clients,
+		Fleet:    fleet,
 		NewTimer: neverTimer,
 		Now:      reportNow,
 	})
@@ -153,31 +157,6 @@ func startList(t *testing.T, handler http.Handler) <-chan listResult {
 		done <- listResult{panes: got.Msg.GetPanes()}
 	}()
 	return done
-}
-
-// startSendText calls Panes.SendText of routingPane on routingHost through handler on a goroutine, and returns the
-// channel its error arrives on.
-func startSendText(t *testing.T, handler http.Handler) <-chan error {
-	t.Helper()
-	panes := panesClient(t, handler)
-	done := make(chan error, 1)
-	go func() {
-		_, err := panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
-			Pane: routingPane, Text: routedText, Host: routingHost,
-		}))
-		done <- err
-	}()
-	return done
-}
-
-// awaitBound waits until the clock has armed a timer of the client bound, so a call waiting on the clock is waiting on
-// its bound. A timer of another duration, such as a refused dial's retry, is read past.
-func awaitBound(clock *statusClock) {
-	for d := range clock.armed {
-		if d == node.DefaultBound {
-			return
-		}
-	}
 }
 
 // requireListedPanes requires listed to hold the controller's panes, each naming the controller and reachable, with
@@ -214,7 +193,7 @@ func requireListedPanes(t *testing.T, listed []*orreryv1.Pane, aPane string, wan
 // requireUnreachableAnswers runs a controller whose host b is at addr and whose store is at storePath. Panes.List and
 // Host.Status answer at once from b's stored report, and neither waits on b: the clock is never moved for them, and a
 // timer armed for b fails the test. b's panes list as wantRemote says, and b's entry is wantHost. A SendText of a b
-// pane still goes to b, so it fails unavailable once the clock passes b's bound.
+// pane is queued in b's inbox, since no host loop runs for b, and answers queued at once without waiting on b.
 func requireUnreachableAnswers(
 	t *testing.T, addr, storePath string, wantRemote []*orreryv1.Pane, wantHost *orreryv1.HostEntry,
 ) {
@@ -223,7 +202,10 @@ func requireUnreachableAnswers(
 	aPane, _ := startRoutingPane(t, tmux, routingController)
 	file := loadHostsFile(t, routingController, []hosts.Host{{Name: routingHost, Address: addr}})
 	clock := newStatusClock()
-	handler := unreachableHandler(t, tmux, storePath, statusClients(file, func(string) holder.Clock { return clock }))
+	rig := newPaneWorkRig(t)
+	handler := unreachableHandler(
+		t, tmux, storePath, statusClients(file, func(string) holder.Clock { return clock }), rig.fleet,
+	)
 
 	listed := startList(t, handler)
 	select {
@@ -250,17 +232,29 @@ func requireUnreachableAnswers(
 		t.Fatalf("Host.Status waits on host %s", routingHost)
 	}
 
-	sent := startSendText(t, handler)
-	awaitBound(clock)
-	clock.Advance(node.DefaultBound)
-	requireRoutedError(t, "SendText to "+routingPane+" on "+routingHost, <-sent, connect.CodeUnavailable,
-		"host unreachable")
+	panes := panesClient(t, handler)
+	queued, err := answerAtOnce(t, rig.armed, "SendText to "+routingPane+" on "+routingHost,
+		func() (bool, error) {
+			resp, sendErr := panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
+				Pane: routingPane, Text: routedText, Host: routingHost,
+			}))
+			if sendErr != nil {
+				return false, sendErr
+			}
+			return resp.Msg.GetQueued(), nil
+		})
+	if err != nil {
+		t.Fatalf("SendText to %s on %s: %v", routingPane, routingHost, err)
+	}
+	if !queued {
+		t.Fatalf("SendText to %s on %s answered queued false, want queued true", routingPane, routingHost)
+	}
 }
 
 // TestUnreachablePanesRefused answers over a controller whose host b refuses connections, with b's report stored 61 s
 // before the controller's clock. Panes.List and Host.Status answer at once for the controller and b: b's panes list
 // from its stored report as unreachable, and b reads offline with the percents it last reported. A SendText for a b
-// pane fails unavailable once the clock passes b's bound.
+// pane answers queued at once.
 func TestUnreachablePanesRefused(t *testing.T) {
 	t.Parallel()
 	requireUnreachableAnswers(t, refusedAddress(t), seedUnreachableStore(t), unreachablePanes(), unreachableEntry())

@@ -58,8 +58,8 @@ type panesServer struct {
 	// sets it to count the reads of its streams. It is nil in production.
 	stepped func(pane string)
 	// hosts holds the agent of each hosts.toml host, in file order. List lists each host's panes from its stored report,
-	// and the other pane calls of a host go to its agent. It is nil for a server that lists its own panes alone, such as
-	// an agent's.
+	// and the WatchConversation of a host goes to its agent. It is nil for a server that lists its own panes alone, such
+	// as an agent's.
 	hosts []*node.Client
 }
 

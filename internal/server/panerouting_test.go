@@ -390,9 +390,10 @@ func (p routingPaneSends) Record(
 // Compile-time check that routingPaneSends is the PaneSends client a controller takes.
 var _ enginev1connect.PaneSendsClient = routingPaneSends{}
 
-// TestPaneRoutingReachesHost names host b in each routed Panes call on %3. Each call acts on b's %3 through b's agent,
-// and the controller's own %3 keeps its screen, options and seen time. The controller reports no read and no seen time,
-// and records no send, for a call to a remote host.
+// TestPaneRoutingReachesHost names host b in each routed Panes call on %3. Each unary call acts on b's %3 through b's
+// host loop, which takes it from the controller's inbox, and WatchConversation reaches it through b's agent. The
+// controller's own %3 keeps its screen, options and seen time. The controller reports no read and no seen time, and
+// records no send, for a call to a remote host.
 func TestPaneRoutingReachesHost(t *testing.T) {
 	t.Parallel()
 
@@ -417,8 +418,12 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 
 	reports := &reportCalls{}
 	agent := startRoutingAgent(t, b)
+	rig := newPaneWorkRig(t)
+	rig.startHost(t, b)
+	rig.awaitHost(t)
 	client := routingClient(t, a, server.Config{
 		Hosts:      []*node.Client{agent},
+		Fleet:      rig.fleet,
 		ReportSeen: func(pane string, _ int64) error { reports.note("seen " + pane); return nil },
 		ReportRead: func(pane string, _ int64) { reports.note("read " + pane) },
 		PaneSends:  routingPaneSends{calls: reports},
@@ -558,55 +563,58 @@ func pullCall(ctx context.Context, panes orreryv1connect.PanesClient, host strin
 }
 
 // TestPaneRoutingUnknownHost names a host that no agent serves, in each routed Panes call, with the controller's hosts
-// set to one agent and to none. Each call fails not_found, and sends nothing.
+// set to one agent and to none, and with a Hosts client set. Each call fails not_found, and queues nothing in the
+// controller's inbox.
 func TestPaneRoutingUnknownHost(t *testing.T) {
 	t.Parallel()
 
 	a := newTmuxServer(t)
-	b := newTmuxServer(t)
 	startRoutingPane(t, a, routingController)
-	startRoutingPane(t, b, routingHost)
-	agent := startRoutingAgent(t, b)
+	rig := newPaneWorkRig(t)
 	const unknown = "c"
 
 	for _, hosts := range []struct {
 		name  string
 		agent []*node.Client
 	}{
-		{"hosts configured", []*node.Client{agent}},
+		{"hosts configured", []*node.Client{rig.agent}},
 		{"no hosts configured", nil},
 	} {
-		client := routingClient(t, a, server.Config{Hosts: hosts.agent})
+		client := routingClient(t, a, server.Config{Hosts: hosts.agent, Fleet: rig.fleet})
 		for _, call := range routedCalls() {
 			err := call.call(t.Context(), client, unknown)
 			requireRoutedError(t, fmt.Sprintf("%s: %s naming %s", hosts.name, call.name, unknown), err,
 				connect.CodeNotFound, "no agent for host "+unknown)
 		}
 	}
+	if queued := rig.inboxKinds(t, unknown); len(queued) != 0 {
+		t.Fatalf("calls naming %s queued %v in its inbox, want none", unknown, queued)
+	}
 }
 
-// TestPaneRoutingUnreachableHost names a host whose agent cannot be dialed. Its call fails unavailable, since the host
-// did not answer, and the dial failure is what the controller reports.
+// TestPaneRoutingUnreachableHost names a host that holds no Take, so no host loop answers its calls. Its call fails
+// unavailable, naming the host and that it has never been heard. A controller with no Hosts client fails the same call
+// unavailable too, since it has no way to run the call on the host.
 func TestPaneRoutingUnreachableHost(t *testing.T) {
 	t.Parallel()
 
 	a := newTmuxServer(t)
 	startRoutingPane(t, a, routingController)
-	down := node.NewClient(node.ClientConfig{
-		Name:    routingHost,
-		Address: "127.0.0.1:1",
-		Dial: func(context.Context, string, string) (net.Conn, error) {
-			return nil, errors.New("synthetic dial failure")
-		},
-		Clock:  quietClock{},
-		Secret: routingSecret,
-	})
-	client := routingClient(t, a, server.Config{Hosts: []*node.Client{down}})
+	rig := newPaneWorkRig(t)
+	client := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet})
 
 	_, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
 		Pane: routingPane, Host: routingHost,
 	}))
-	requireRoutedError(t, "Screen naming an unreachable host", err, connect.CodeUnavailable, "host unreachable")
+	requireRoutedError(t, "Screen naming an unreachable host", err, connect.CodeUnavailable,
+		"host "+routingHost+" is unavailable: it has never been heard")
+
+	noFleet := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}})
+	_, err = noFleet.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
+		Pane: routingPane, Host: routingHost,
+	}))
+	requireRoutedError(t, "Screen naming a host with no Hosts client", err, connect.CodeUnavailable,
+		"no fleet client")
 }
 
 // TestPaneRoutingNoHost makes each routed Panes call without naming a host. With no other host configured, the
@@ -617,9 +625,8 @@ func TestPaneRoutingNoHost(t *testing.T) {
 
 	ctx := t.Context()
 	a := newTmuxServer(t)
-	b := newTmuxServer(t)
 	aPane, aFile := startRoutingPane(t, a, routingController)
-	startRoutingPane(t, b, routingHost)
+	rig := newPaneWorkRig(t)
 
 	alone := routingClient(t, a, server.Config{})
 	screen, err := alone.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{Pane: routingPane}))
@@ -639,8 +646,7 @@ func TestPaneRoutingNoHost(t *testing.T) {
 		}
 	}
 
-	agent := startRoutingAgent(t, b)
-	withAgent := routingClient(t, a, server.Config{Hosts: []*node.Client{agent}})
+	withAgent := routingClient(t, a, server.Config{Hosts: []*node.Client{rig.agent}, Fleet: rig.fleet})
 	for _, call := range routedCalls() {
 		err := call.call(ctx, withAgent, "")
 		requireRoutedError(t, call.name+" naming no host", err, connect.CodeInvalidArgument, "pane call names no host")

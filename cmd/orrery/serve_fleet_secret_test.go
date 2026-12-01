@@ -151,15 +151,22 @@ func TestFleetSecretServe(t *testing.T) {
 			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText),
 			"--host-status-cmd", fleetSecretStatus(t))
 
-		// Panes.Screen of a pane that the listed agent serves is forwarded to that agent, which is the call that still
-		// reaches it, since Host.Status answers from stored reports. The fake agent answers with a failure, so the call
-		// fails.
+		// Panes.WatchConversation of a pane that the listed agent serves is forwarded to that agent, which is the call
+		// that still reaches it: the other pane calls of a host are work items of its inbox, and Host.Status answers
+		// from stored reports. The fake agent answers with a failure, so the stream fails.
 		panesClient := orreryv1connect.NewPanesClient(
 			&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-		if _, err := panesClient.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
+		stream, err := panesClient.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{
 			Pane: "%1", Host: fleetSecretAgentName,
-		})); err == nil {
-			t.Fatal("Panes.Screen of the agent answered, want the failure that the fake agent sends")
+		}))
+		if err == nil {
+			if stream.Receive() {
+				t.Fatal("Panes.WatchConversation of the agent streamed, want the fake agent's failure")
+			}
+			err = stream.Err()
+		}
+		if err == nil {
+			t.Fatal("Panes.WatchConversation of the agent answered, want the fake agent's failure")
 		}
 
 		req := agent.receive(t)
