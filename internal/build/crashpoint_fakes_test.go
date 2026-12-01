@@ -717,6 +717,24 @@ func (s crashStore) ClimbTask(
 	})
 }
 
+func (s crashStore) EndTry(
+	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
+	at time.Time,
+) error {
+	return s.w.act("EndTry", func() error {
+		return wrapErr("end try", s.Store.EndTry(ctx, epic, seq, from, to, move, park, at))
+	})
+}
+
+func (s crashStore) StartTry(
+	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, kind string,
+	version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
+) error {
+	return s.w.act("StartTry", func() error {
+		return wrapErr("start try", s.Store.StartTry(ctx, epic, seq, from, to, kind, version, decision, at))
+	})
+}
+
 func (s crashStore) GrantTaskFiles(
 	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, grant store.TaskVersionInput,
 	at time.Time,

@@ -60,16 +60,19 @@ const GapRung = 6
 // RungMove is the failure that moves a task off its rung: MovedBy is the kind of failure, Cause its text, and Step the
 // step it came from. To is the rung to move to, and 0 means the next rung. Gate and Assertion are the review gate and
 // the claim of the confirmed finding that moved the task, and are empty when no finding did. NeedsFiles are the files
-// the failure named as needed beyond the task's owned list, which a climb stores as the task's needs files.
+// the failure named as needed beyond the task's owned list, which a climb stores as the task's needs files. Tree and
+// Signature are the tree the failed try ran against and the signature of its failure, which a climb stores on the
+// outcome of the rung it ends, and are empty when the failure names none.
 type RungMove struct {
-	MovedBy, Cause, Gate, Assertion, Step string
-	To                                    int64
-	NeedsFiles                            []string
+	MovedBy, Cause, Gate, Assertion, Step, Tree, Signature string
+	To                                                     int64
+	NeedsFiles                                             []string
 }
 
 // TaskRung is one rung of a task's ladder: its number, its kind, the failure that moved the task onto it, and when the
 // rung was written. Outcome and Reason are the rung's outcome, and Ended when it was written. Outcome and Reason are
-// empty and Ended is zero while the rung has no outcome. The failure fields are empty for rung 1.
+// empty and Ended is zero while the rung has no outcome. Tree and Signature are the tree and failure signature the
+// rung's outcome records, empty while it has none. The failure fields are empty for rung 1.
 type TaskRung struct {
 	Rung      int64
 	Kind      string
@@ -82,6 +85,8 @@ type TaskRung struct {
 	Outcome   string
 	Reason    string
 	Ended     time.Time
+	Tree      string
+	Signature string
 }
 
 // taskRungsOf returns the rungs each task holds, keyed by task, each task's in the rung order of rows. A task with no
@@ -99,7 +104,7 @@ func taskRungOf(row sqlcgen.ListEpicTaskRungsRow) TaskRung {
 	rung := TaskRung{
 		Rung: row.Rung, Kind: row.Kind, MovedBy: row.MovedBy, Cause: row.Cause, Gate: row.Gate,
 		Assertion: row.Assertion, Step: row.Step, Created: time.Unix(row.Created, 0),
-		Outcome: row.Outcome.String, Reason: row.Reason.String,
+		Outcome: row.Outcome.String, Reason: row.Reason.String, Tree: row.Tree.String, Signature: row.Signature.String,
 	}
 	if row.Ended.Valid {
 		rung.Ended = time.Unix(row.Ended.Int64, 0)
@@ -257,6 +262,43 @@ func climbTask(
 	return err
 }
 
+// EndTry ends the current try of task seq of epic, RungOf(from), as failed, and stores to as the task's build, in one
+// write, when the stored build is from. The failed try records move's Cause, Gate, Assertion, Step, Tree and Signature.
+// When park is not empty, to holds HeldParked, and the epic parks for the planner as ParkClassTask, with park as its
+// reason, in the same write. A task that is not open, or whose stored build is not from, is ErrTaskMoved and writes
+// nothing.
+func (s *Store) EndTry(
+	_ context.Context,
+	epic string,
+	seq int64,
+	_, _ TaskBuild,
+	_ RungMove,
+	_ string,
+	_ time.Time,
+) error {
+	return fmt.Errorf("end try of task %d of epic %s: not implemented", seq, epic)
+}
+
+// StartTry starts the try of task seq of epic that to.Attempt names, in one write, when the stored build is from. The
+// try is the row of rung to.Attempt, which must be RungOf(from)+1, and it is written with kind as its kind, one of
+// RungAttempt, RungOrchestrator and RungApproach, and with the moved_by, cause, gate and step of the try that ended. to
+// is stored as the task's build. version and decision, when not nil, are stored as ClimbTask stores them: version as
+// the task's next version, and decision appended to the epic's decisions with its refused files. A to.Attempt that is
+// not RungOf(from)+1, and a kind that is not one of those three, write nothing. A task that is not open, or whose
+// stored build is not from, is ErrTaskMoved and writes nothing.
+func (s *Store) StartTry(
+	_ context.Context,
+	epic string,
+	seq int64,
+	_, _ TaskBuild,
+	_ string,
+	_ *TaskVersionInput,
+	_ *TaskDecision,
+	_ time.Time,
+) error {
+	return fmt.Errorf("start try of task %d of epic %s: not implemented", seq, epic)
+}
+
 // climbedHow says how a climb onto rung moved its task on, for the question it overtakes: it ended as a gap on
 // GapRung, and it climbed to the rung otherwise.
 func climbedHow(rung int64) string {
@@ -332,7 +374,8 @@ func restartLadder(
 }
 
 // insertClimbRungs writes, in the caller's write, the row of rung from of task seq with its outcome failed for move's
-// cause, and the row of rung to that move moved the task onto. A row or outcome already stored is left alone.
+// cause, tree and signature, and the row of rung to that move moved the task onto. A row or outcome already stored is
+// left alone.
 func insertClimbRungs(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -348,6 +391,7 @@ func insertClimbRungs(
 	}
 	if _, err := queries.InsertEpicTaskRungOutcome(ctx, sqlcgen.InsertEpicTaskRungOutcomeParams{
 		Epic: epic, Task: seq, Rung: from, Outcome: RungFailed, Reason: move.Cause, Ended: at.Unix(),
+		Tree: move.Tree, Signature: move.Signature,
 	}); err != nil {
 		return fmt.Errorf("insert outcome of rung %d of task %d of epic %s: %w", from, seq, epic, err)
 	}

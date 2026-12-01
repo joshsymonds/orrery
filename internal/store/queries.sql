@@ -1277,17 +1277,17 @@ VALUES (
 ON CONFLICT (epic, task, generation, rung) DO NOTHING;
 
 -- name: InsertEpicTaskRungOutcome :execrows
-INSERT INTO epic_task_rung_outcomes (epic, task, generation, rung, outcome, reason, ended)
+INSERT INTO epic_task_rung_outcomes (epic, task, generation, rung, outcome, reason, ended, tree, signature)
 VALUES (
     sqlc.arg(epic), sqlc.arg(task),
     (SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = sqlc.arg(epic) AND tasks.seq = sqlc.arg(task)),
-    sqlc.arg(rung), sqlc.arg(outcome), sqlc.arg(reason), sqlc.arg(ended)
+    sqlc.arg(rung), sqlc.arg(outcome), sqlc.arg(reason), sqlc.arg(ended), sqlc.arg(tree), sqlc.arg(signature)
 )
 ON CONFLICT (epic, task, generation, rung) DO NOTHING;
 
 -- name: ListEpicTaskRungs :many
 SELECT rungs.epic, rungs.task, rungs.rung, rungs.kind, rungs.moved_by, rungs.cause, rungs.gate, rungs.assertion,
-       rungs.step, rungs.created, outcomes.outcome, outcomes.reason, outcomes.ended
+       rungs.step, rungs.created, outcomes.outcome, outcomes.reason, outcomes.ended, outcomes.tree, outcomes.signature
 FROM epic_task_rungs AS rungs
 LEFT JOIN epic_task_rung_outcomes AS outcomes
     ON outcomes.epic = rungs.epic AND outcomes.task = rungs.task AND outcomes.generation = rungs.generation
