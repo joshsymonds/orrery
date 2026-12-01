@@ -186,7 +186,8 @@ func steelmanRowRefsOf(refs []SteelmanRowRef) []*v1.StageRowRef {
 
 // stageStepOf returns the StageStep of the design step row and its step row. The step is running while it has not
 // ended, and its status is then its own status. Its report is empty until it returns. An ended step carries when it
-// ended and why, and a running step carries neither.
+// ended and why, and a running step carries neither. A running step carries its doing line, which is empty until it
+// runs a tool call; an ended step carries no doing line.
 func stageStepOf(row store.DesignStep, step store.StepRow) *v1.StageStep {
 	message := &v1.StageStep{
 		Step:       row.Step,
@@ -203,7 +204,9 @@ func stageStepOf(row store.DesignStep, step store.StepRow) *v1.StageStep {
 		message.Status = step.Status
 		message.Ended = step.Ended.Unix()
 		message.Reason = endReasonOf(step)
+		return message
 	}
+	message.Doing = row.Doing
 	return message
 }
 

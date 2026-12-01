@@ -298,6 +298,7 @@ func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 			Created:  step.GetCreated(),
 			Ended:    step.GetEnded(),
 			Reason:   step.GetReason(),
+			Doing:    step.GetDoing(),
 			Reads:    designStepReadMessages(step.GetReads()),
 			Steelman: designSteelmanMessage(step.GetSteelman()),
 		})

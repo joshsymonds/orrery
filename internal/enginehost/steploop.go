@@ -263,6 +263,20 @@ type stepRun struct {
 	held atomic.Bool
 	// wakes is a one-slot channel Event signals after it hands an event to the watch, so the loop re-arms its deadline.
 	wakes chan struct{}
+	// doingWake is a one-slot channel Event signals once it has noted a top-level tool call's doing line, so the loop
+	// writes it. It is its own channel, since arm drains wakes.
+	doingWake chan struct{}
+	// doingMu guards doing and doingPending: doing is the doing line of the latest top-level tool call, and doingPending
+	// says it is not yet written. Event takes it alone, so it never waits on a store write.
+	doingMu      sync.Mutex
+	doing        string
+	doingPending bool
+	// doingWriteMu serializes the writes of the doing line with the step's end (see writeDoing and endDoing). It guards
+	// doingStored, which says a design step's doing line was stored, and doingClosed, which says the step's end has been
+	// decided, so no doing line is stored after it.
+	doingWriteMu sync.Mutex
+	doingStored  bool
+	doingClosed  bool
 	// deadline is the channel of the armed deadline timer, nil while none is armed. stopDeadline stops that timer, and
 	// deadlineAt is the moment it is armed for.
 	deadline     <-chan time.Time
@@ -313,15 +327,20 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 		calls:         make(chan stepOwnerCall),
 		gateStart:     make(chan struct{}),
 		wakes:         make(chan struct{}, 1),
+		doingWake:     make(chan struct{}, 1),
 	}
 }
 
 // Event hands an event the session recorded to the watch, with the clock's reading now, and notes an assistant message
-// that carries the rate limit error for the next turn end. It signals the loop to re-arm its deadline, since the event
-// may bring a check earlier. It never blocks.
+// that carries the rate limit error for the next turn end. A top-level tool call's doing line is noted for the loop to
+// write (see noteDoing). It signals the loop to re-arm its deadline, since the event may bring a check earlier. It
+// never blocks.
 func (r *stepRun) Event(event session.Event) {
 	if ev, ok := event.(session.AssistantError); ok && ev.Error == apiErrorRateLimit {
 		r.rateLimit.Store(true)
+	}
+	if block, ok := event.(session.Block); ok && block.Kind == session.BlockToolCall && block.ParentToolUseID == "" {
+		r.noteDoing(stepDoingWords(block, r.dir))
 	}
 	r.watch.event(r.now(), event)
 	select {
@@ -394,6 +413,8 @@ func (r *stepRun) run(ctx context.Context) {
 				return
 			}
 		case <-r.wakes:
+		case <-r.doingWake:
+			r.writeDoing(ctx)
 		case ended := <-r.returns:
 			if !r.turnEnded(ctx, ended) {
 				return
@@ -1318,7 +1339,9 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 	r.once.Do(func() {
 		acted = true
 		defer close(r.ended)
-		if err := r.writer.Commit(ctx, r.id, stepEnd); err != nil {
+		// The end clears a design step's doing line in the same ordered batch, ahead of the end itself.
+		ops := append(r.endDoing(), stepEnd)
+		if err := r.writer.Commit(ctx, r.id, ops...); err != nil {
 			r.logger.ErrorContext(ctx, "record step end", "step", r.id, "err", err)
 		} else {
 			r.publish(ctx, r.id)
