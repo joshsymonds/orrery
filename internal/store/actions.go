@@ -32,6 +32,8 @@ const (
 	ActionSplit          = "split"
 	ActionWait           = "wait"
 	ActionHandOver       = "hand_over"
+	// ActionRetryTask names a task and releases that task's park, as retryTask does.
+	ActionRetryTask = "retry_task"
 )
 
 // The states a planner action leaves its pending state in, once: taken, or refused. The state is stored as text, so
@@ -164,8 +166,9 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 // reopen_design adds the design
 // task that revises the action's task, as reopenDesign does, which also replans a stopped release, split divides the
 // action's task into its descendants, as splitTask does, and hand_over hands the planner park its epic holds to the
-// owner, as handOver does. wait stores the epic's standing wait as takeWait does. Any other action taken ends the
-// epic's standing wait in this write.
+// owner, as handOver does. retry_task releases the park of the task it names, as retryTask does. wait stores the epic's
+// standing wait as takeWait does. Any other action taken ends the epic's standing wait in this write. A fail_task, a
+// send_back, a change_approach or a split also clears the park of the task it names, in the same write.
 //
 // A close returns the step of the turn it ended and each step of the epic with no end. A fail_task, a send_back, a
 // change_approach and a split return the open steps of the task they move. Every other action returns none.
@@ -223,12 +226,13 @@ func (s *Store) refuse(ctx context.Context, action PlannerAction, refusal Refusa
 // retries such a park, so the park, its class and its question stay as they are. A stopped release is not such a park: its
 // retry_epic replans it, whatever the class of its park (retryStoppedRelease). An action taken other than a wait ends the
 // epic's standing wait in the same write, before its control runs, so a refusal of the control leaves the wait standing.
+// A carried-out action that answers a planner park also ends that park in the same write (endAnsweredPark).
 func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) ([]string, error) {
 	head, err := epicHead(ctx, queries, action.Epic)
 	if err != nil {
 		return nil, err
 	}
-	park, err := actionPark(ctx, queries, action, head)
+	park, answersTaskPark, err := answeredPark(ctx, queries, action, head)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +264,10 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 	if err != nil {
 		return nil, err
 	}
+	err = endAnsweredPark(ctx, queries, action, head, answersTaskPark)
+	if err != nil {
+		return nil, err
+	}
 	text := fmt.Sprintf("planner %s: %s", actionSummary(action), action.Reason)
 	if _, err = appendDecision(
 		ctx,
@@ -275,6 +283,38 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return nil, err
 	}
 	return stop, nil
+}
+
+// answeredPark returns the park action answers (actionPark) and whether that park is the one the task action names holds
+// (heldTaskPark). takeAction reads both before the control runs, since a control that moves a task on clears its park.
+func answeredPark(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic,
+) (int64, bool, error) {
+	park, err := actionPark(ctx, queries, action, head)
+	if err != nil {
+		return 0, false, err
+	}
+	_, answersTaskPark, err := heldTaskPark(ctx, queries, action.Epic, action.Task)
+	return park, answersTaskPark, err
+}
+
+// endAnsweredPark ends, in the caller's write, the planner park that head held when action was taken, once the action is
+// carried out: the action answers that park (actionPark), so a change_approach, split, fail_task, send_back or any other
+// action the planner returns for it settles it, as retry_epic does, and the epic's work runs again. A wait keeps the park
+// standing and a hand_over has handed it to the owner, so neither ends it. A park the owner holds (a question class) is
+// left with its question, and an epic that held no park is left as it is. An action that names a parked task answers that
+// task's park, not the epic's (actionPark), and its control clears the task's park, so answersTaskPark leaves the epic's
+// park slot as it is.
+func endAnsweredPark(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic, answersTaskPark bool,
+) error {
+	if answersTaskPark || head.Parked == "" || ParkClass(head.ParkClass).OpensQuestion() {
+		return nil
+	}
+	if action.Kind == ActionWait || action.Kind == ActionHandOver {
+		return nil
+	}
+	return endPark(ctx, queries, action.Epic)
 }
 
 // refuseOwnerStop returns the RefusalError of a retry_epic, send_back or reopen_design action on an epic whose release its
@@ -407,9 +447,37 @@ func reopenTask(
 	return insertSendBackVersion(ctx, queries, epic, task.Seq, decision, reason, at)
 }
 
+// movesTaskOn reports whether an action of kind moves the task it names on, so that its control clears the task's park in
+// the same write. A fail_task, send_back, change_approach or split answers a parked task's park by moving the task on,
+// and a task that is moved on holds no park.
+func movesTaskOn(kind string) bool {
+	return slices.Contains([]string{ActionFailTask, ActionSendBack, ActionChangeApproach, ActionSplit}, kind)
+}
+
+// clearMovedTaskPark clears the park of the task action names when action moves that task on (movesTaskOn), in the
+// caller's write.
+func clearMovedTaskPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction) error {
+	if !movesTaskOn(action.Kind) {
+		return nil
+	}
+	return clearTaskPark(ctx, queries, action.Epic, action.Task)
+}
+
 // carryOutAction runs the control of action's kind in the caller's write, with the action's fields as given, and returns
-// the steps the runner must stop.
+// the steps the runner must stop. The park of the task action names is cleared first for an action that moves the task on
+// (clearMovedTaskPark), in the same write as its control, so a refused control rolls the clear back with it.
 func carryOutAction(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
+) ([]string, error) {
+	if err := clearMovedTaskPark(ctx, queries, action); err != nil {
+		return nil, err
+	}
+	return runControl(ctx, queries, action, at)
+}
+
+// runControl runs the control of action's kind in the caller's write, as carryOutAction describes, and returns the steps
+// the runner must stop.
+func runControl(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
 ) ([]string, error) {
 	switch action.Kind {
@@ -417,6 +485,8 @@ func carryOutAction(
 		return nil, rerunNodeIn(ctx, queries, action.Epic, action.Node)
 	case ActionRetryEpic:
 		return nil, retryEpicIn(ctx, queries, action.Epic, at)
+	case ActionRetryTask:
+		return nil, retryTask(ctx, queries, action)
 	case ActionFailTask:
 		return failPlannedTask(ctx, queries, action, at)
 	case ActionResumeRelease:
@@ -439,6 +509,32 @@ func carryOutAction(
 		return nil, takeWait(ctx, queries, action, at)
 	}
 	return nil, RefusalError(fmt.Sprintf("%q is not a planner action", action.Kind))
+}
+
+// retryTask releases the park of the task action names, in the caller's write. The task's build stays held parked, so its
+// own Decide releases the hold on its next pass, and nothing else of the epic or of its other tasks changes. A task that
+// does not exist, or holds no park, is refused by retryTaskRefusal, and writes nothing.
+func retryTask(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction) error {
+	task, err := queries.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: action.Epic, Seq: action.Task})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return retryTaskRefusal(ctx, queries, action, "does not exist")
+	case err != nil:
+		return fmt.Errorf("read task %d of epic %s: %w", action.Task, action.Epic, err)
+	case task.ParkClass != "":
+		return clearTaskPark(ctx, queries, action.Epic, action.Task)
+	}
+	return retryTaskRefusal(ctx, queries, action, "is not parked")
+}
+
+// retryTaskRefusal returns the RefusalError of a retry_task that names a task which state says does not exist or is not
+// parked. The refusal names the epic's parked tasks, or says none is parked.
+func retryTaskRefusal(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, state string) error {
+	parked, err := parkedTasksOf(ctx, queries, action.Epic)
+	if err != nil {
+		return err
+	}
+	return RefusalError(fmt.Sprintf("task %d of epic %s %s; %s", action.Task, action.Epic, state, parkedClause(parked)))
 }
 
 // taskFailed is the status of a task whose build failed. A reopen refuses a failed task, as it refuses a gap.
@@ -861,6 +957,8 @@ func actionSummary(action PlannerAction) string {
 		return fmt.Sprintf("send back task %d", action.Task)
 	case ActionReopenDesign:
 		return fmt.Sprintf("reopen design of task %d", action.Task)
+	case ActionRetryTask:
+		return fmt.Sprintf("retry task %d", action.Task)
 	}
 	return strings.ReplaceAll(action.Kind, "_", " ")
 }

@@ -80,7 +80,8 @@ type EpicTurn struct {
 // an orchestrator decision refused on the task, which no rule grant gives the task again until a decision adds them.
 // Kind is the task's kind, "" for an ordinary task or TaskKindDesign. Revises is the seq of the design task the task
 // revises, 0 for none. SplitFrom is the seq of the task this task was split from, 0 for none. Fault is the
-// infrastructure failure its build last reran its unit for, free, the zero TaskFault for none.
+// infrastructure failure its build last reran its unit for, free, the zero TaskFault for none. Park is the task's park,
+// the zero TaskPark for a task that is not parked.
 type EpicTask struct {
 	Seq          int64
 	Turn         int64
@@ -118,6 +119,7 @@ type EpicTask struct {
 	Revises   int64
 	SplitFrom int64
 	Fault     TaskFault
+	Park      TaskPark
 }
 
 // EpicQuestion is one question a planner turn asked, with its state. Turn is the seq of the turn that asked it. Label,
@@ -424,6 +426,7 @@ func taskOf(
 		NeedsFiles: needsFiles, GateChanges: gateChanges, Notes: notes,
 		Refused: refused, Version: 1, Versions: versions, Generation: stored.Generation, DependsOn: dependsOn,
 		Kind: stored.Kind, Revises: stored.Revises, SplitFrom: stored.SplitFrom, Fault: fault,
+		Park: TaskPark{Class: ParkClass(stored.ParkClass), Reason: stored.Park, Wake: stored.ParkWake},
 	}
 	overlayVersions(&task)
 	if task.Build.RedRun != "" {
@@ -1257,12 +1260,13 @@ func setPark(ctx context.Context, queries *sqlcgen.Queries, epic, park string, c
 	return nil
 }
 
-// parkEpicAs parks epic with reason as class of subject, in the caller's write. A question class opens the park
-// question and adds reason as a tell that carries it, and the epic's steerer is told of the question. A
-// release_owner_stop park opens no question and adds reason as a tell with no question, and no trigger. A planner class
-// opens no question: it adds the pending trigger that wakes the planner, which carries the whole of reason as its
-// cause. A release_step park also adds reason as a tell for the steerer (TellSteerer), since the planner answers it;
-// any other planner park adds no tell.
+// parkEpicAs parks epic with reason as class of subject, in the caller's write, in the epic's park slot. A question
+// class opens the park question and adds reason as a tell that carries it, and the epic's steerer is told of the
+// question. A release_owner_stop park opens no question and adds reason as a tell with no question, and no trigger. A
+// planner class opens no question: it adds the pending trigger that wakes the planner, which carries the whole of
+// reason as its cause. A release_step park also adds reason as a tell for the steerer (TellSteerer), since the planner
+// answers it; any other planner park adds no tell. A task park (ParkClass.HoldsTask) is not kept here: parkTaskAs keeps
+// it on its task, and the epic's park slot is left as it was.
 func parkEpicAs(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1306,18 +1310,62 @@ func parkEpicQuestion(
 	case class.OpensQuestion():
 		return question, insertQuestionTell(ctx, queries, epic, park, question, at)
 	}
-	return 0, insertParkTrigger(ctx, queries, epic, reason, at)
+	_, err = insertParkTrigger(ctx, queries, epic, reason, at)
+	return 0, err
 }
 
-// insertParkTrigger adds to epic the pending trigger of a planner park with reason as its cause, in the caller's write.
-// Its id is numbered one past the triggers epic has stored, and triggers are never removed, so each park has an id of its
-// own.
-func insertParkTrigger(ctx context.Context, queries *sqlcgen.Queries, epic, reason string, at time.Time) error {
+// insertParkTrigger adds to epic the pending trigger of a planner park with reason as its cause, in the caller's write,
+// and returns its id. Its id is numbered one past the triggers epic has stored, and triggers are never removed, so each
+// park has an id of its own.
+func insertParkTrigger(
+	ctx context.Context, queries *sqlcgen.Queries, epic, reason string, at time.Time,
+) (string, error) {
 	stored, err := queries.CountEpicTriggers(ctx, epic)
 	if err != nil {
-		return fmt.Errorf("count triggers of epic %s: %w", epic, err)
+		return "", fmt.Errorf("count triggers of epic %s: %w", epic, err)
 	}
-	return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("%s%d", parkTriggerPrefix, stored+1), reason, at)
+	id := fmt.Sprintf("%s%d", parkTriggerPrefix, stored+1)
+	return id, insertTriggerOnce(ctx, queries, epic, id, reason, at)
+}
+
+// parkTaskAs parks task seq of epic with reason as class, in the caller's write, for a class that holds its task
+// (ParkClass.HoldsTask). The park is kept on the task, not in the epic's park slot: the epic's parked and park class
+// are left as they were, so the epic holds no planner park and every other task keeps running. The park row joins the
+// chain parkChainOf gives the task. The planner's park trigger is added with the whole of reason as its cause, and the
+// task stores the class, the reason cut to TurnReasonMax bytes and the trigger's id. A second park of a task already
+// parked replaces its class, reason and wake, and joins the same chain.
+func parkTaskAs(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	seq int64,
+	class ParkClass,
+	reason string,
+	at time.Time,
+) error {
+	park := CapTurnText(reason)
+	if err := insertPlannerPark(ctx, queries, epic, class, taskSubject(seq), park, at); err != nil {
+		return err
+	}
+	wake, err := insertParkTrigger(ctx, queries, epic, reason, at)
+	if err != nil {
+		return err
+	}
+	if err = queries.SetEpicTaskPark(ctx, sqlcgen.SetEpicTaskParkParams{
+		ParkClass: string(class), Park: park, ParkWake: wake, Epic: epic, Seq: seq,
+	}); err != nil {
+		return fmt.Errorf("park task %d of epic %s: %w", seq, epic, err)
+	}
+	return nil
+}
+
+// clearTaskPark empties the park of task seq of epic, in the caller's write, so the task holds no park. The planner
+// controls of a later task call it to release the task's park.
+func clearTaskPark(ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64) error {
+	if err := queries.ClearEpicTaskPark(ctx, sqlcgen.ClearEpicTaskParkParams{Epic: epic, Seq: seq}); err != nil {
+		return fmt.Errorf("clear park of task %d of epic %s: %w", seq, epic, err)
+	}
+	return nil
 }
 
 // CapTurnText cuts text to at most TurnReasonMax bytes, keeping its head, the lines before the stream it quotes, and its

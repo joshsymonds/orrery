@@ -99,19 +99,19 @@ func repeatTurnStarted(f *passFixture, before int) {
 	}
 }
 
-// repeatParkedFor fails the test unless task 1 is open on try attempt, held parked, and its epic is parked for the
-// planner as a task park, and returns the epic's park reason.
+// repeatParkedFor fails the test unless task 1 is open on try attempt, held parked, and holds a task park for the
+// planner, and returns the task's park reason.
 func repeatParkedFor(f *passFixture, attempt int64) string {
 	f.t.Helper()
 	task := f.task()
 	if task.Status != taskOpen || task.Build.Attempt != attempt || task.Build.Held != HeldParked {
 		f.t.Fatalf("build %+v status %q, want try %d open and held parked", task.Build, task.Status, attempt)
 	}
-	epic := f.epic()
-	if epic.ParkClass != store.ParkClassTask || epic.Parked == "" {
-		f.t.Fatalf("epic park %q class %q, want a task park for the planner", epic.Parked, epic.ParkClass)
+	park := task.Park
+	if park.Class != store.ParkClassTask || park.Reason == "" {
+		f.t.Fatalf("task park %q class %q, want a task park for the planner", park.Reason, park.Class)
 	}
-	return epic.Parked
+	return park.Reason
 }
 
 // repeatNoTurn fails the test unless the runner started no step since before.
@@ -171,8 +171,8 @@ func TestFailureRepeatHandsOffSameFailureAtAnotherTreeGoesToOrchestrator(t *test
 		t.Fatalf("rungs = %+v, want the tries at two trees", rungs)
 	}
 	repeatTurnStarted(f, before)
-	if got := f.epic().ParkClass; got == store.ParkClassTask {
-		t.Errorf("epic park class %q, want no task park for a failure at another tree", got)
+	if got := f.task().Park; got.Class == store.ParkClassTask {
+		t.Errorf("task park %q class %q, want no task park for a failure at another tree", got.Reason, got.Class)
 	}
 }
 

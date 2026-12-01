@@ -875,6 +875,9 @@ type EpicTask struct {
 	SplitFrom   int64
 	NoVerdicts  string
 	Fault       string
+	ParkClass   string
+	Park        string
+	ParkWake    string
 }
 
 type EpicTaskContribute struct {
@@ -1558,6 +1561,13 @@ type Step struct {
 	LoopJudged      string
 	Unjudged        int64
 	Fault           string
+}
+
+type StepCallerWake struct {
+	Step    string
+	WakeID  string
+	Cause   string
+	Created int64
 }
 
 type StepListing struct {

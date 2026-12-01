@@ -63,7 +63,7 @@ async function drawnHosts(check: (container: HTMLElement) => void): Promise<void
   const window = installTestDom();
   const container = document.createElement("div");
   try {
-    render(<HostsView status={status} />, container);
+    render(<HostsView status={status} now={now} />, container);
     check(container);
   } finally {
     render(null, container);
@@ -158,11 +158,12 @@ test("HostsWebHostsView: each reachable host's row draws its load and memory per
     assert.equal(textOf(rows[2], ".reach"), "reachable", "sextant says it is reachable");
   }));
 
-test("HostsWebHostsView: the unreachable host's row draws the unreachable glyph and word, and no numbers", () =>
+test("HostsWebHostsView: the unreachable host's row draws the unreachable glyph and its offline words, and no numbers", () =>
   drawnHosts((container) => {
     const brine = rowsOf(container)[1];
     assert.ok(brine.querySelector('svg.glyph[data-state="unreachable"]') !== null, "the row draws the unreachable glyph");
-    assert.equal(textOf(brine, ".unreach"), "unreachable", "the word unreachable sits beside its name");
+    assert.equal(textOf(brine, ".heard"), "offline · never heard", "the offline words sit beside its name");
+    assert.equal(brine.querySelector(".heard")?.classList.contains("offline"), true, "the words are marked offline");
     assertNone(brine.querySelector(".meter"), "the row draws no meters");
     assertNone(brine.querySelector(".reach"), "the row does not say reachable");
     assert.doesNotMatch(brine.textContent ?? "", /[0-9%]/, "the row shows no numbers");

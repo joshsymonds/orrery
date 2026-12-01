@@ -441,13 +441,13 @@ func TestPassRepeatedStartErrorParksForThePlanner(t *testing.T) {
 	if got := f.task().Build.Held; got != HeldParked {
 		t.Errorf("build held %q, want %q", got, HeldParked)
 	}
-	epic := f.epic()
-	if !strings.Contains(epic.Parked, "failed on its free rerun as it failed before free rerun 1 of the 1") ||
-		!strings.HasSuffix(epic.Parked, "red did not start: refused: evidence run is refused") {
-		t.Errorf("epic parked %q, want the repeated failure named", epic.Parked)
+	park := f.task().Park
+	if !strings.Contains(park.Reason, "failed on its free rerun as it failed before free rerun 1 of the 1") ||
+		!strings.HasSuffix(park.Reason, "red did not start: refused: evidence run is refused") {
+		t.Errorf("task park %q, want the repeated failure named", park.Reason)
 	}
-	if epic.ParkClass != store.ParkClassTask {
-		t.Errorf("park class %q, want %q", epic.ParkClass, store.ParkClassTask)
+	if park.Class != store.ParkClassTask {
+		t.Errorf("park class %q, want %q", park.Class, store.ParkClassTask)
 	}
 	if !slices.ContainsFunc(f.pendingTriggers(), func(id string) bool { return strings.HasPrefix(id, "park:") }) {
 		t.Errorf("pending triggers %v, want the park's trigger that wakes the planner", f.pendingTriggers())

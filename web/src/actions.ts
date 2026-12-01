@@ -118,13 +118,21 @@ export function decline(clients: Clients, target: AskTarget): Promise<string> {
   );
 }
 
-// send sends text to the row's Claude Code: SendText for a pane, Say for a session with the given prompt id.
-export async function send(clients: Clients, row: Row, text: string, promptId: string): Promise<void> {
+// SendOutcome is what a send resolves with: queued when the host was not connected, so the text waits in its inbox to
+// land.
+export interface SendOutcome {
+  queued: boolean;
+}
+
+// send sends text to the row's Claude Code: SendText for a pane, Say for a session with the given prompt id. It
+// resolves the pane's SendTextResponse.queued, and false for a session's Say.
+export async function send(clients: Clients, row: Row, text: string, promptId: string): Promise<SendOutcome> {
   if (row.kind === "pane") {
-    await clients.panes.sendText({ pane: row.id, host: row.host, text });
-  } else {
-    await clients.control.say({ id: row.id, text, promptId });
+    const reply = await clients.panes.sendText({ pane: row.id, host: row.host, text });
+    return { queued: reply.queued };
   }
+  await clients.control.say({ id: row.id, text, promptId });
+  return { queued: false };
 }
 
 // pullQueued takes back a pane's queued messages and resolves their text. A session stream carries no queue, so a

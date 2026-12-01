@@ -11,7 +11,7 @@ import { ActivityLines } from "./activitylines";
 import { type AskTarget, conversationAsk } from "./askmodel";
 import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
-import { type DockHandle, UnreachableDock } from "./dock";
+import { type DockHandle } from "./dock";
 import { ContractBody, type ContractDesign } from "./contract";
 import { ContractBand } from "./contractband";
 import { type ContractEpic, ContractRecord } from "./contractrecord";
@@ -53,9 +53,9 @@ import { HeldCard, type HeldHead, HeldSheet } from "./heldcard";
 import { contractPills, contractTone, designDots, designPills, epicPills } from "./heldhead";
 import { KeyList } from "./helppanel";
 import { HostLabel } from "./hostlabel";
-import { reachableHosts } from "./hostreach";
+import { liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
-import { type HostReach, hostDown, reachOf } from "./hostreach";
+import { type HostSight, heardWords, hostOffline, sightOf } from "./hostreach";
 import { Inbox } from "./inbox";
 import { InboxRail } from "./inboxrail";
 import { ageText, InboxRow, type RowMore } from "./inboxrow";
@@ -357,10 +357,10 @@ export function App({
   // usage is the usage the page holds: the band under the inbox head draws it once it has answered with an account.
   usage?: UsageData;
 }) {
-  // reach is each listed host's reach, as Host.Status gives it. rows are the listed rows, with each row on a host that does
-  // not answer marked unreachable.
-  const reach = useMemo(() => reachOf(host), [host]);
-  const rows = useMemo(() => markUnreachable(listedRows, reach), [listedRows, reach]);
+  // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
+  const sight = useMemo(() => sightOf(host), [host]);
+  // rows are the listed rows, with each row on a host the page judges offline at now marked so. Judged again as the clock moves.
+  const rows = useMemo(() => markOffline(listedRows, sight, now), [listedRows, sight, now]);
   const [view, setView] = useState<View>("inbox");
   const [cursor, setCursor] = useState<Cursor>({ key: "", index: 0 });
   // The search text while the search field is open, and null while it is shut.
@@ -693,7 +693,7 @@ export function App({
       designs,
       records: heldRecords,
       host: host?.host ?? "",
-      reach,
+      sight,
       view: shown,
     });
   // Each design that is not finished is read once, and again when its listing or its conversation's row changes, which is
@@ -1570,10 +1570,6 @@ export function App({
   // leaves it, as Escape does.
   const escapeRow = async (target: EscapeTarget, box: HTMLElement | null): Promise<void> => {
     const { row, state } = target;
-    // A row whose host does not answer takes nothing back and interrupts nothing: it has no input to take back from.
-    if (row.unreachable === true) {
-      return;
-    }
     const interrupting = state === stateWorking;
     const marked = interrupting && row.kind === "session";
     const failures: string[] = [];
@@ -2329,8 +2325,10 @@ export function App({
   // project's page. More's Open in a new window opens the row's address in a new window, in the view the page shows, as the
   // row's own More does.
   const headOf = (row: Row, conversation: Conversation | null, middle = false): ColumnHead => {
+    const strip = stripHost(row, host);
     return {
-      host: stripHost(row, host),
+      host: strip,
+      entry: strip === null ? undefined : sight.get(strip.host),
       showStrip: stripsShown,
       onProject: projectKeyOf(row) === "" ? undefined : () => openProject(projectKeyOf(row)),
       usage: middle ? usageReadout : undefined,
@@ -3251,10 +3249,6 @@ export function App({
     return epic === undefined ? null : steeredBar(epic, epic.steering, endedLead(epic.slug));
   };
 
-  // unreachableDockOf is the line a row whose host does not answer draws in place of its dock, and null for a row that
-  // answers. The line is the whole dock, so no send, queue or interrupt is offered for the row.
-  const unreachableDockOf = (row: Row) => (row.unreachable === true ? <UnreachableDock host={row.host} /> : null);
-  // dockStandInOf is what stands in place of the cursor's kept row's dock: the unreachable line, else the ended bar.
   // designEndedBarOf is the bar in place of an ended conversation's dock while a design it works is still open (round 8,
   // design-convo-ended): it continues the design in a new conversation.
   const designEndedBarOf = (row: Row) => {
@@ -3272,7 +3266,8 @@ export function App({
       />
     );
   };
-  const dockStandInOf = (row: Row) => unreachableDockOf(row) ?? endedBarOf(row) ?? designEndedBarOf(row);
+  // dockStandInOf is what stands in place of the cursor's kept row's dock: the ended bar, else the design's ended bar.
+  const dockStandInOf = (row: Row) => endedBarOf(row) ?? designEndedBarOf(row);
 
   // unsteeredBar is the ended bar of an epic entry whose steerer has no listed row, when the epic is live: its lead
   // names the epic's steering, unsteered when it has none, else its conversation ended. An ended epic has none.
@@ -3385,7 +3380,7 @@ export function App({
         loadArtifact={loadArtifact}
         commands={epicCommands(clients, entry.id, setEpicCommandLine, () => rereadEpic(entry.id))}
         numberKeys={!epicPage.closed}
-        reach={reach}
+        sight={sight}
         commandError={epicCommandLine}
         onOpenContract={openContract}
         onOpenSession={openSession}
@@ -3455,7 +3450,6 @@ export function App({
             now={now}
             cursor={row.key === cursorRowKey}
             moving={markedRows.has(row.key)}
-            reach={reach}
             more={rowMore(row)}
             onOpen={() => {
               selectItem(row);
@@ -3826,6 +3820,7 @@ export function App({
       bare={sheeted}
       clients={clients}
       now={now}
+      sight={sight}
       row={readerRow}
       conversation={cursorConversation}
       refused={refusals.get(readerKey) ?? ""}
@@ -3855,7 +3850,7 @@ export function App({
       retractSending={retractSending}
       open={open}
       onToggleOpen={toggleOpen}
-      ask={readerRow?.unreachable === true ? undefined : askCalls}
+      ask={askCalls}
       onInterrupt={(row) =>
         void escapeRow({ row, column: "cursor", state: headState(row, cursorConversation) }, null)
       }
@@ -4017,7 +4012,8 @@ export function App({
             moving={markedLines}
             notes={notes}
             band={usageBand}
-            reach={reach}
+            sight={sight}
+            now={now}
           />
         </div>
         {shownProject !== null && !noticesPage && projectSection(shownProject)}
@@ -4029,7 +4025,7 @@ export function App({
         {hostsOpen && !noticesPage && (
           <section class="read hosts-read" aria-label="Hosts">
             <TitleRow crumbs={[{ label: "Hosts" }]} onBack={wide ? undefined : closeHosts} />
-            <HostsView status={host} />
+            <HostsView status={host} now={now} />
           </section>
         )}
         <Sheet open={sheeted} title={contractLiveRow?.label ?? ""} onClose={() => setTalking(false)}>
@@ -4069,6 +4065,7 @@ export function App({
             column="pinned"
             clients={clients}
             now={now}
+            sight={sight}
             row={pinned}
             conversation={pinnedConversation}
             refused={pinned === null ? "" : (refusals.get(pinned.key) ?? "")}
@@ -4098,7 +4095,6 @@ export function App({
             onInterrupt={(row) =>
               void escapeRow({ row, column: "pinned", state: headState(row, pinnedConversation) }, null)
             }
-            ended={unreachableDockOf}
           />,
         )}
         {epicEntry !== null && panelOpen && !wide && !noticesPage && !sheetHeld && (
@@ -4160,7 +4156,7 @@ export function App({
       {starter !== null && (
         <Starter
           clients={clients}
-          hosts={reachableHosts(host)}
+          hosts={liveHosts(host, now)}
           folder={starter.folder}
           host={starter.host}
           sheet={!wide}
@@ -4485,10 +4481,14 @@ export function stepStrip(step: EpicStep): JSX.Element | null {
   );
 }
 
-// markUnreachable marks each row on a host that does not answer, as Host.Status lists it, unreachable: its conversation says
-// so and takes no input. Every other row is given as it is.
-function markUnreachable(rows: Row[], reach: HostReach): Row[] {
-  return rows.map((row) => (hostDown(reach, row.host) ? { ...row, unreachable: true } : row));
+// markOffline marks each row on a host the page judges offline at now, as the host's entry in sight gives it: the row is
+// unreachable, so it draws offline and takes no input, and it carries the words that say when its host was last heard. A
+// row on a host that is live, or not listed, is given as it is.
+export function markOffline(rows: Row[], sight: HostSight, now: number): Row[] {
+  return rows.map((row) => {
+    const entry = sight.get(row.host);
+    return hostOffline(entry, now) ? { ...row, unreachable: true, heard: heardWords(entry, now) } : row;
+  });
 }
 
 // stripHost is the host a page's strip names, with the meters the head's machine band draws for it (round 8, D7). A pane or

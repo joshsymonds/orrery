@@ -95,10 +95,12 @@ func (s *Store) StopTask(ctx context.Context, epic string, seq int64, from, to T
 	})
 }
 
-// ParkTask stores to as the build of task seq of epic and parks the epic with reason as class, in one write, when the
-// stored build is from. A question class also adds reason as a tell and each of tells after it, for its audience. A
-// planner class adds neither, so its tells are dropped, and wakes the planner instead. Reason is cut to TurnReasonMax
-// bytes. A task that is not open, or whose stored build is not from, is ErrTaskMoved and parks nothing.
+// ParkTask stores to as the build of task seq of epic and parks with reason as class, in one write, when the stored
+// build is from. A task class (ParkClass.HoldsTask) is kept on task seq: it holds only that task, and the epic's park
+// slot is left as it was. Any other class parks the epic in its park slot, which stops every task: a question class
+// also adds reason as a tell and each of tells after it, for its audience, while a planner class adds neither, so its
+// tells are dropped, and wakes the planner instead. Reason is cut to TurnReasonMax bytes. A task that is not open, or
+// whose stored build is not from, is ErrTaskMoved and parks nothing.
 func (s *Store) ParkTask(
 	ctx context.Context,
 	epic string,
@@ -112,6 +114,9 @@ func (s *Store) ParkTask(
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := moveTask(ctx, queries, epic, seq, from, to); err != nil {
 			return err
+		}
+		if class.HoldsTask() {
+			return parkTaskAs(ctx, queries, epic, seq, class, reason, at)
 		}
 		if err := parkEpicAs(ctx, queries, epic, class, taskSubject(seq), reason, at); err != nil {
 			return err
@@ -145,7 +150,9 @@ func (s *Store) SetEpicBranch(ctx context.Context, epic, state string) error {
 }
 
 // moveTask stores to as the build of task seq of epic when the stored build is from, as SetTaskBuild does, and is
-// ErrTaskMoved when the task is not open or its build differs from from.
+// ErrTaskMoved when the task is not open or its build differs from from. A move that leaves the build not held parked
+// clears the task's park in the same write, so a task holds a park only while its build is held parked: a planner's
+// action that answers the park moves the build off the hold this way.
 func moveTask(ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64, from, to TaskBuild) error {
 	rows, err := queries.SetEpicTaskBuild(ctx, setEpicTaskBuildParams(epic, seq, from, to))
 	if err != nil {
@@ -154,7 +161,10 @@ func moveTask(ctx context.Context, queries *sqlcgen.Queries, epic string, seq in
 	if rows == 0 {
 		return fmt.Errorf("task %d of epic %s: %w", seq, epic, ErrTaskMoved)
 	}
-	return nil
+	if to.Held == heldParked {
+		return nil
+	}
+	return clearTaskPark(ctx, queries, epic, seq)
 }
 
 // setTaskStatus stores status as the status of task seq of epic.

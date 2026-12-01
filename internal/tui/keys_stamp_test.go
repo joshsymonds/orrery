@@ -24,7 +24,7 @@ func recordingClaude(t *testing.T, src *waitSource) string {
 	t.Helper()
 	bin := t.TempDir()
 	marker := filepath.Join(src.dir, "argv")
-	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > '" + marker + "'\nexec sleep 300\n"
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > '" + marker + "'\nexec sleep infinity\n"
 	exectest.WriteFile(t, filepath.Join(bin, "claude"), []byte(script), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return marker

@@ -93,7 +93,15 @@ func TestOrchestratorParkNonCatastropheParksWakeThePlanner(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Epic: %v", err)
 			}
-			if epic.Parked != row.reason || epic.ParkClass != row.class {
+			if row.class.HoldsTask() {
+				if got := taskParkOf(t, s, claimEpic, 1); got.Class != row.class || got.Reason != row.reason {
+					t.Errorf("park of task 1 = %q %q, want %q %q", got.Class, got.Reason, row.class, row.reason)
+				}
+				if epic.Parked != "" || epic.ParkClass != "" {
+					t.Errorf("park of epic = %q %q, want none: a task park is kept on its task",
+						epic.ParkClass, epic.Parked)
+				}
+			} else if epic.Parked != row.reason || epic.ParkClass != row.class {
 				t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, row.class, row.reason)
 			}
 			if got := questionsOf(t, s); !reflect.DeepEqual(got, questions) {

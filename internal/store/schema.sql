@@ -765,7 +765,7 @@ CREATE TABLE epic_tasks (
     generation INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'design')),
-    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '',
+    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', park TEXT NOT NULL DEFAULT '', park_wake TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE llm_accounts (
@@ -1386,6 +1386,13 @@ CREATE TABLE pushed_design_notices (
     PRIMARY KEY (design, design_epic, design_contract, design_question, design_step)
 );
 CREATE INDEX evidence_capture_briefs_run ON evidence_capture_briefs (run);
+CREATE TABLE step_caller_wakes (
+    step TEXT NOT NULL,
+    wake_id TEXT NOT NULL,
+    cause TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (step, wake_id)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1467,6 +1474,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (169,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (170,182,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (171,183,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (172,184,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (173,185,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

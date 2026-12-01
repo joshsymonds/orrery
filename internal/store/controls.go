@@ -176,7 +176,9 @@ func (s *Store) RetryEpic(ctx context.Context, epic string, maker Maker, at time
 }
 
 // retryEpicIn ends the park of epic in the caller's write, as RetryEpic does. A stopped epic's release is replanned
-// instead (retryStoppedRelease), whoever stopped it.
+// instead (retryStoppedRelease), whoever stopped it. The park it ends is the epic's slot only: a task park is released
+// by retry_task, so an epic whose slot is empty is refused, and the refusal names its parked tasks
+// (epicNotParkedRefusal).
 func retryEpicIn(ctx context.Context, queries *sqlcgen.Queries, epic string, at time.Time) error {
 	head, err := epicHead(ctx, queries, epic)
 	if err != nil {
@@ -186,7 +188,7 @@ func retryEpicIn(ctx context.Context, queries *sqlcgen.Queries, epic string, at 
 		return retryStoppedRelease(ctx, queries, head, at)
 	}
 	if head.Parked == "" {
-		return RefusalError(fmt.Sprintf("epic %s is not parked", epic))
+		return epicNotParkedRefusal(ctx, queries, epic)
 	}
 	err = rerunOpenParkRuns(ctx, queries, epic)
 	if err != nil {
@@ -197,6 +199,20 @@ func retryEpicIn(ctx context.Context, queries *sqlcgen.Queries, epic string, at 
 		return err
 	}
 	return endPark(ctx, queries, epic)
+}
+
+// epicNotParkedRefusal returns the RefusalError of a retry_epic on epic whose slot is empty. When tasks of epic are
+// parked, it names them and says retry_task releases each one; otherwise it says only that epic is not parked.
+func epicNotParkedRefusal(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
+	parked, err := parkedTasksOf(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	if parked == "" {
+		return RefusalError(fmt.Sprintf("epic %s is not parked", epic))
+	}
+	return RefusalError(fmt.Sprintf(
+		"epic %s is not parked; its parked tasks are %s, and retry_task releases each one", epic, parked))
 }
 
 // rerunOpenParkRuns turns each parked node run that an open park question of epic names running at its next attempt,

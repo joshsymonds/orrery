@@ -884,7 +884,7 @@ func decideOrchestrate(view View) Action {
 	build := view.Task.Build
 	step := view.Step
 	if step == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return Action{
@@ -957,7 +957,7 @@ func orchestratorNoDecisionKey(view View, end string, refusals []string) string 
 // noDecisionPark returns the action for the orchestrator step of view that decided nothing, ending end or with its
 // decision refused for refusals, as earlier, an orchestrator step of the same request did on the same state: the build
 // holds parked and the epic parks for the planner, with that fact and the request. No try is ended. The park's release
-// clears the unit's no verdicts, so the planner's retry_epic runs the orchestrator again.
+// clears the unit's no verdicts, so the planner's retry_task naming the task runs the orchestrator again.
 func noDecisionPark(view View, earlier, end string, refusals []string) Action {
 	next := view.Task.Build
 	next.Held = HeldParked
@@ -968,27 +968,30 @@ func noDecisionPark(view View, earlier, end string, refusals []string) Action {
 	if len(refusals) > 0 {
 		what = "returned a decision orreryd refused when it carried it out: " + strings.Join(refusals, "; ")
 	}
+	label := taskLabel(view.Task.Seq)
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s orchestrator %s %s, as %s did on the same request and state, so the request is undecided, orreryd does "+
-			"not run the orchestrator again until the park is retried, and no try was ended; retry_epic runs the "+
+			"not run the orchestrator again until the park is retried, and no try was ended; retry_task %s runs the "+
 			"orchestrator again, and fail_task ends the task as a gap. The request: %s",
-		taskLabel(view.Task.Seq), view.Step.ID, what, earlier, requestText(view),
+		label, view.Step.ID, what, earlier, label, requestText(view),
 	)}
 }
 
 // blockedPark returns the action for an orchestrator's blocked return, ret, which reached no decision because its prompt
 // lacks something a decision needs: the build holds parked and the epic parks for the planner, with what the
 // orchestrator lacks and the request it could not decide. No try is ended. The planner answers in its decisions, which
-// the orchestrator's next prompt holds: its retry_epic ends the hold and the orchestrator runs again, and its fail_task
-// ends the task as a gap. The park's release clears the decisions carried out, so the planner's answer counts as a change.
+// the orchestrator's next prompt holds: its retry_task naming the task ends the hold and the orchestrator runs again,
+// and its fail_task ends the task as a gap. The park's release clears the decisions carried out, so the planner's
+// answer counts as a change.
 func blockedPark(view View, ret orchestratorReturn) Action {
 	next := view.Task.Build
 	next.Held = HeldParked
+	label := taskLabel(view.Task.Seq)
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s orchestrator %s returned blocked, so the implementer's request is undecided and no try was ended; "+
-			"retry_epic runs the orchestrator again with this turn's decisions in its prompt, and fail_task ends "+
+			"retry_task %s runs the orchestrator again with this turn's decisions in its prompt, and fail_task ends "+
 			"the task as a gap. It lacks: %s. The request: %s",
-		taskLabel(view.Task.Seq), view.Step.ID, strings.TrimSpace(ret.Evidence), requestText(view),
+		label, view.Step.ID, label, strings.TrimSpace(ret.Evidence), requestText(view),
 	)}
 }
 
@@ -996,18 +999,19 @@ func blockedPark(view View, ret orchestratorReturn) Action {
 // carried out on the task since the build last parked or asked (decisionKey, TaskBuild.Decided): carried out, it would
 // send the implementer back under the same spec at the same tree, after the same request, as that decision did. It is
 // not carried out: the build holds parked and the epic parks for the planner, with that fact. No try is ended and no
-// decision is counted. The park's release clears the decisions carried out, so once the planner's retry_epic runs the
-// orchestrator again, its decision is carried out even when it repeats.
+// decision is counted. The park's release clears the decisions carried out, so once the planner's retry_task naming the
+// task runs the orchestrator again, its decision is carried out even when it repeats.
 func repeatPark(view View, ret orchestratorReturn, earlier string) Action {
 	next := view.Task.Build
 	next.Held = HeldParked
 	commit := "the same tree " + decisionTree(view)
+	label := taskLabel(view.Task.Seq)
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s orchestrator %s returned %s on the same state as %s, the %s orreryd carried out since the task last "+
 			"parked, so it was not carried out: the implementer would run again under the same spec, at %s, after "+
-			"the same request. retry_epic runs the orchestrator again with this turn's decisions in its prompt and "+
+			"the same request. retry_task %s runs the orchestrator again with this turn's decisions in its prompt and "+
 			"carries out its decision even when it repeats, and fail_task ends the task as a gap. The request: %s",
-		taskLabel(view.Task.Seq), view.Step.ID, ret.Decision, earlier, ret.Decision, commit, requestText(view),
+		label, view.Step.ID, ret.Decision, earlier, ret.Decision, commit, label, requestText(view),
 	)}
 }
 
@@ -1017,12 +1021,17 @@ func requestText(view View) string {
 }
 
 // handOffText returns the reason a fail or cannot_meet decision of view hands the task to the planner with: the
-// decision, the failure it names, and what the planner can do next. The epic parks with it, and the build holds parked.
+// decision, the failure it names, and what the planner can do next. The task parks with it, and the build holds parked.
 func handOffText(view View, ret orchestratorReturn) string {
+	label := taskLabel(view.Task.Seq)
 	return fmt.Sprintf(
-		"%s orchestrator %s decided %s, which ends the task's try and hands the task to the planner: retry_epic runs "+
+		"%s orchestrator %s decided %s, which ends the task's try and hands the task to the planner: retry_task %s runs "+
 			"the orchestrator again with this decision in its prompt, and fail_task ends the task as a gap. The failure: %s",
-		taskLabel(view.Task.Seq), view.Step.ID, ret.Decision, ret.Failure,
+		label,
+		view.Step.ID,
+		ret.Decision,
+		label,
+		ret.Failure,
 	)
 }
 
@@ -1326,7 +1335,7 @@ func decisionText(seq int64, ret orchestratorReturn) string {
 // is pending or lost. Once every one is integrated, the build resumes on NewBase: its worktree moves there, and the build is stored
 // with that base and no hold. Its After stays, the record of the tasks it waited for.
 func decideWait(view View) Action {
-	if view.Paused || view.Parked {
+	if unitStopped(view) {
 		return Action{Kind: ActNone}
 	}
 	build := view.Task.Build

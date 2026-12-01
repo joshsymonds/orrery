@@ -20,11 +20,13 @@ const (
 // The kinds of infrastructure failure a free rerun follows, which a fault's key holds: a unit whose step or run the
 // engine did not start (a start error of the build's own call, or a step ended failed naming store.StepFaultStart),
 // one whose step's next prompt could not be sent (store.StepFaultContinue), one whose gate's pool grant ended
-// (store.StepFaultGrant), and one whose step or run the engine ended when orreryd restarted.
+// (store.StepFaultGrant), one whose step's failed round could not be compared because its worktree's tree could not be
+// read (store.StepFaultTree), and one whose step or run the engine ended when orreryd restarted.
 const (
 	faultStart     = store.StepFaultStart
 	faultContinue  = store.StepFaultContinue
 	faultGrant     = store.StepFaultGrant
+	faultTree      = store.StepFaultTree
 	faultRestarted = "restarted"
 )
 
@@ -44,8 +46,9 @@ func startFault(view View, err error) Action {
 }
 
 // stepFault returns the action for the unit of view's build whose step the engine ended failed naming a fault
-// (store.StepFaultStart, store.StepFaultContinue or store.StepFaultGrant): what kept the step from its work was the
-// engine's, not the work's, so faultRerun decides it by that fault, with the step's reason as its detail.
+// (store.StepFaultStart, store.StepFaultContinue, store.StepFaultGrant or store.StepFaultTree): what kept the step from
+// its work was the engine's, not the work's, so faultRerun decides it by that fault, with the step's reason as its
+// detail.
 func stepFault(view View, step *store.StepRow) Action {
 	return faultRerun(view, step.Fault, step.Reason)
 }
@@ -63,6 +66,7 @@ func faultText(stage, kind, detail string) string {
 		faultStart:     "did not start",
 		faultContinue:  "could not be sent its next prompt",
 		faultGrant:     "lost its gate's pool grant",
+		faultTree:      "could not read its worktree's tree",
 		faultRestarted: "was ended by a restart",
 	}[kind]
 	if what == "" {
@@ -132,10 +136,10 @@ func faultRerun(view View, kind, detail string) Action {
 // faultWaiting returns the action for a build that a free rerun moved after a fault, while its unit has not begun and
 // the rerun's wait has not passed: it waits out the rest, and the pass arms a wake for when it ends (ActBackoff). It
 // reports false once the wait has passed, once the unit has begun, for a build the rerun did not move or that has moved
-// since, and while the epic is paused or parked, whose units start nothing anyway.
+// since, and while the epic is paused or parked or the task's own park stands, whose units start nothing anyway.
 func faultWaiting(view View) (Action, bool) {
 	fault := view.Task.Fault
-	if view.Paused || view.Parked || fault.Position == "" {
+	if unitStopped(view) || fault.Position == "" {
 		return Action{}, false
 	}
 	if fault.Position != buildPosition(view.Task, view.Task.Build) {

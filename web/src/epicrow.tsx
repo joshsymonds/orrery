@@ -9,7 +9,7 @@ import { type EpicBlock, epicLine, type StepItem } from "./epics";
 import { Icon, StateGlyph } from "./glyphs";
 import type { HeldMove } from "./held";
 import { HostLabel } from "./hostlabel";
-import { type HostReach, hostDown } from "./hostreach";
+import { heardWords, type HostSight, hostOffline } from "./hostreach";
 import { epicNeeds } from "./needs";
 import { Pips } from "./pips";
 import { durationText } from "./phases";
@@ -195,11 +195,12 @@ function stepState(step: StepItem): string {
 // epicRowWords'. The row's first line is the name, with a contract's version at its end, so the name has the row's width;
 // its second the epic's host, inline, then the words; and its third the blocker, else the newest sentence in quiet ink.
 // The host is drawn only when it is not cardHost, the host its project's card already names (hosts-web R1: once on a card
-// heading, inline elsewhere). An epic whose host does not answer draws its host, the unreachable glyph and the word
-// unreachable in place of its words. An epic's row draws each running step, with its host under it when that is not
-// cardHost, then a line for the steps past the shown ones and the block's tail. A step whose host does not answer draws
-// the unreachable glyph and the word in place of its state. A press on the row calls onSelect with its key, and a press
-// on a step with the step's key. currentStep is the key of the step the cursor is on. held is whether this row's thing is
+// heading, inline elsewhere). An epic whose host the page judges offline at now draws its host, the dashed glyph and, in
+// place of its words, the words that say when the host was last heard. An epic's row draws each running step, with its
+// host under it when that is not cardHost, then a line for the steps past the shown ones and the block's tail. A step
+// whose host is offline draws the dashed glyph and the same words in place of its state. A press on the row calls
+// onSelect with its key, and a press on a step with the step's key. currentStep is the key of the step the cursor is on.
+// held is whether this row's thing is
 // the one held open, which the row marks open, and move is the motion of the change that holds it, which a held row
 // carries as data-move. The row draws no command.
 // Under a design (round 8, section 4) a row reads two things more of its design. orderWait is what the design's start order
@@ -236,8 +237,9 @@ export function EpicRow({
   const epic = hung.kind === "epic" && contract === null ? hung : null;
   const ended = hung.kind === "epic" && !hung.listed.live;
   const host = hung.kind === "epic" ? hung.listed.host : "";
-  const reach = hung.kind === "epic" ? hung.reach : undefined;
-  const down = reach !== undefined && hostDown(reach, host);
+  const sight = hung.kind === "epic" ? hung.sight : undefined;
+  const entry = sight?.get(host);
+  const down = hostOffline(entry, now);
   const shownHost = down || host !== cardHost ? host : "";
   const ordered = epic !== null && orderWait !== "";
   const line = ordered ? orderWait : [words.words, words.count].filter((part) => part !== "").join(" · ");
@@ -274,7 +276,7 @@ export function EpicRow({
             <>
               {" · "}
               <StateGlyph state="unreachable" />
-              <span class="unreach">unreachable</span>
+              <span class="unreach">{heardWords(entry, now)}</span>
             </>
           ) : (
             <>
@@ -293,23 +295,26 @@ export function EpicRow({
         )}
       </div>
       {epic !== null && (
-        <EpicSteps block={epic.block} reach={reach} cardHost={cardHost} currentStep={currentStep} onSelect={onSelect} />
+        <EpicSteps block={epic.block} sight={sight} now={now} cardHost={cardHost} currentStep={currentStep} onSelect={onSelect} />
       )}
     </>
   );
 }
 
 // EpicSteps draws a block's running steps, each on a row of its own, and the line for the steps past the shown ones and
-// the block's tail. A step whose host reach marks down draws the unreachable glyph and the word in place of its state.
+// the block's tail. A step whose host the page judges offline at now draws the dashed glyph and the words that say when
+// that host was last heard, in place of its state.
 function EpicSteps({
   block,
-  reach,
+  sight,
+  now,
   cardHost,
   currentStep,
   onSelect,
 }: {
   block: EpicBlock;
-  reach: HostReach | undefined;
+  sight: HostSight | undefined;
+  now: number;
   cardHost: string | undefined;
   currentStep?: string;
   onSelect: (key: string) => void;
@@ -318,7 +323,8 @@ function EpicSteps({
   return (
     <>
       {block.steps.map((step) => {
-        const down = reach !== undefined && hostDown(reach, step.step.host);
+        const entry = sight?.get(step.step.host);
+        const down = hostOffline(entry, now);
         const state = down ? "unreachable" : stepState(step);
         const current = currentStep === step.key;
         const classes = ["row", "step"];
@@ -335,7 +341,7 @@ function EpicSteps({
             <StateGlyph state={state} />
             <span class="label">{step.label}</span>
             {step.step.task !== "" && <Pips cells={step.pips} />}
-            {down ? <span class="doing unreach">unreachable</span> : <span class="doing">{step.doing}</span>}
+            {down ? <span class="doing unreach">{heardWords(entry, now)}</span> : <span class="doing">{step.doing}</span>}
             {step.step.host !== "" && (down || step.step.host !== cardHost) && (
               <span class="l2 host-line">
                 <HostLabel name={step.step.host} />

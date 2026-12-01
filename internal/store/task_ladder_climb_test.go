@@ -144,9 +144,11 @@ func TestTaskLadderClimbCannotMeetParksForPlanner(t *testing.T) {
 	if !reflect.DeepEqual(got.Build, ended) {
 		t.Errorf("build = %+v, want %+v", got.Build, ended)
 	}
-	epic := closeRow(t, s, climbEpic)
-	if epic.Parked != park || epic.ParkClass != ParkClassTask {
-		t.Errorf("park = %q class %q, want %q of class %q", epic.Parked, epic.ParkClass, park, ParkClassTask)
+	if epic := closeRow(t, s, climbEpic); epic.Parked != "" || epic.ParkClass != "" {
+		t.Errorf("epic park = %q class %q, want none: a task park is kept on its task", epic.Parked, epic.ParkClass)
+	}
+	if got.Park.Class != ParkClassTask || got.Park.Reason != park {
+		t.Errorf("task park = %q class %q, want %q of class %q", got.Park.Reason, got.Park.Class, park, ParkClassTask)
 	}
 	history, err := s.EpicHistory(ctx, climbEpic)
 	if err != nil {

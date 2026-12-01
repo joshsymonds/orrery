@@ -2251,7 +2251,7 @@ func (h *sessionHost) storedWake() {
 }
 
 // newCallerEvents builds the caller-event delivery over st as h.callerEvents. Its wake is the trigger of every caller
-// event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and the pane observer. Both passes send
+// event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and the pane observer. The passes send
 // through one CallerSender: a headless caller gets its event as a prompt through the manager, a pane caller gets it
 // through the pane of its host (see enginehost.HostPaneWake): this machine's pane through cli.WakePane, a remote host's
 // through its agent in opts.paneAgents. A step caller gets the end of its step as a prompt while that step is open (see
@@ -2279,6 +2279,7 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 	})
 	passes := []enginehost.CallerPass{
 		enginehost.NewStepCallerEvents(enginehost.StepCallerEventsConfig{Store: st, Sender: sender}),
+		enginehost.NewStepWakes(enginehost.StepWakesConfig{Store: st, Sender: sender}),
 		planner.NewEpicCallerEvents(planner.EpicCallerEventsConfig{Store: st, Sender: sender}),
 	}
 	if opts.callerEventPassed != nil {

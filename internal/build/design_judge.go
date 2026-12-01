@@ -98,7 +98,7 @@ func decideDesign(view View) Action {
 	}
 	step := view.Step
 	if step == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return Action{

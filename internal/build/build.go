@@ -55,8 +55,9 @@ const (
 	ReviewReviewed   = "reviewed"
 )
 
-// View is what Decide reads of one open task: the epic and whether it is paused or parked, its review gates, whether
-// the reviewer at its gate position has verify off, the task, its branch, the epic's candidate, the step and evidence
+// View is what Decide reads of one open task: the epic and whether it is paused or parked, whether the task's own park
+// stands (TaskParked, where Parked is the epic's park slot), its review gates, whether the reviewer at its gate
+// position has verify off, the task, its branch, the epic's candidate, the step and evidence
 // run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the HEAD
 // of the worktree an ended implementer step ran in (read for an implement unit whose step ended, and for an
 // orchestrate unit whose step ended done) and Tree, the tree that HEAD holds, which the no-progress keys compare, since
@@ -76,6 +77,7 @@ type View struct {
 	Epic         string
 	Paused       bool
 	Parked       bool
+	TaskParked   bool
 	ReviewGates  []string
 	NoVerify     bool
 	Task         store.EpicTask
@@ -97,6 +99,12 @@ type View struct {
 	ReproJudges  []store.StepRow
 	RunJudge     *store.StepRow
 	Now          time.Time
+}
+
+// unitStopped reports whether a unit of the task of view may not start: the epic is paused, or its park slot or the
+// task's own park stands, so the unit waits for the owner or the planner.
+func unitStopped(view View) bool {
+	return view.Paused || view.Parked || view.TaskParked
 }
 
 // ActionKind is what a pass does for a task.
@@ -204,7 +212,7 @@ func noted(view View, next store.TaskBuild, note string) Action {
 // between the two, so the task parks held parked as a planner park, with a reason that names the capture and the
 // earlier run, says so, and ends with failed, what the run left: a capture's reason, which holds the newest lines of
 // its stderr (store.EnvironmentNotCaptured), or a reproduction's newest stderr lines. The planner then decides: its
-// retry_epic runs the unit again, and fail_task, send_back or change_approach move the task on.
+// retry_task naming the task runs the unit again, and fail_task, send_back or change_approach move the task on.
 func environmentRerun(view View, unit, earlier, failed string) Action {
 	next := view.Task.Build
 	if earlier == "" {
