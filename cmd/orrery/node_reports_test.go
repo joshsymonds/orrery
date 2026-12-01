@@ -27,7 +27,8 @@ type nodeReport struct {
 }
 
 // nodeReportKeeper is the controller's record of its hosts' reports, as the Fleet service calls it. Report hands each
-// report to reports. The other Keeper methods are not reached by these tests.
+// report to reports. Take holds the stream open with no work, so the Take loop arms no reconnect timer on the shared
+// clock. The other Keeper methods are not reached by these tests.
 type nodeReportKeeper struct {
 	enginehost.Keeper
 	reports chan nodeReport
@@ -36,6 +37,12 @@ type nodeReportKeeper struct {
 // Report hands the report of host to reports.
 func (k *nodeReportKeeper) Report(_ context.Context, host string, req *fleetv1.ReportRequest) error {
 	k.reports <- nodeReport{host: host, req: req}
+	return nil
+}
+
+// Take sends no work to host and returns nil once ctx ends, so the node's stream stays open for the whole test.
+func (k *nodeReportKeeper) Take(ctx context.Context, _ string, _ func(*fleetv1.TakeResponse) error) error {
+	<-ctx.Done()
 	return nil
 }
 
