@@ -55,7 +55,7 @@ import { KeyList } from "./helppanel";
 import { HostLabel } from "./hostlabel";
 import { liveHosts } from "./hostreach";
 import { HostsView } from "./hostsview";
-import { type HostReach, hostDown, reachOf } from "./hostreach";
+import { type HostReach, hostDown, reachOf, sightOf } from "./hostreach";
 import { Inbox } from "./inbox";
 import { InboxRail } from "./inboxrail";
 import { ageText, InboxRow, type RowMore } from "./inboxrow";
@@ -360,6 +360,8 @@ export function App({
   // reach is each listed host's reach, as Host.Status gives it. rows are the listed rows, with each row on a host that does
   // not answer marked unreachable.
   const reach = useMemo(() => reachOf(host), [host]);
+  // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
+  const sight = useMemo(() => sightOf(host), [host]);
   const rows = useMemo(() => markUnreachable(listedRows, reach), [listedRows, reach]);
   const [view, setView] = useState<View>("inbox");
   const [cursor, setCursor] = useState<Cursor>({ key: "", index: 0 });
@@ -2325,8 +2327,10 @@ export function App({
   // project's page. More's Open in a new window opens the row's address in a new window, in the view the page shows, as the
   // row's own More does.
   const headOf = (row: Row, conversation: Conversation | null, middle = false): ColumnHead => {
+    const strip = stripHost(row, host);
     return {
-      host: stripHost(row, host),
+      host: strip,
+      entry: strip === null ? undefined : sight.get(strip.host),
       showStrip: stripsShown,
       onProject: projectKeyOf(row) === "" ? undefined : () => openProject(projectKeyOf(row)),
       usage: middle ? usageReadout : undefined,
@@ -4011,6 +4015,8 @@ export function App({
             notes={notes}
             band={usageBand}
             reach={reach}
+            sight={sight}
+            now={now}
           />
         </div>
         {shownProject !== null && !noticesPage && projectSection(shownProject)}
@@ -4022,7 +4028,7 @@ export function App({
         {hostsOpen && !noticesPage && (
           <section class="read hosts-read" aria-label="Hosts">
             <TitleRow crumbs={[{ label: "Hosts" }]} onBack={wide ? undefined : closeHosts} />
-            <HostsView status={host} />
+            <HostsView status={host} now={now} />
           </section>
         )}
         <Sheet open={sheeted} title={contractLiveRow?.label ?? ""} onClose={() => setTalking(false)}>

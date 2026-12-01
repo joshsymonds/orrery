@@ -104,7 +104,7 @@ const STATE_WORDS: Readonly<Record<string, string>> = {
   failed: "failed",
   broken: "broken",
   stopped: "stopped",
-  unreachable: "unreachable",
+  unreachable: "offline",
   idle: "idle",
 };
 

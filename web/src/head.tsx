@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 
 import type { Conversation } from "./conversation";
+import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
 import { Icon } from "./glyphs";
 import type { Fold } from "./headfold";
 import type { HeldMove } from "./held";
@@ -44,6 +45,11 @@ export interface HeadProps {
   // usage is the conversation's usage readout, drawn in the title row after the context meter's place and before Find, open
   // or folded, whether or not the meters are shown. Absent, the title row draws none.
   usage?: JSX.Element;
+  // entry is the band's host as the status lists it, and now the page's clock: the band's label says when that host was
+  // last heard, offline once the page judges it so, and a band of an offline host draws no meters. Absent, the label names
+  // the host alone.
+  entry?: HostEntry;
+  now?: number;
 }
 
 // HeadWorkLinks is what the title row's work links draw: the things the conversation works on, what a link opens, and what
@@ -102,6 +108,8 @@ export function Head({
   sheetKey,
   sheetMove,
   usage,
+  entry,
+  now,
 }: HeadProps): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   // choose runs a More menu item and closes the menu.
@@ -120,14 +128,14 @@ export function Head({
   ];
   // The machine band is the strip's host and its meters, a row of its own under the title row led by the word machine,
   // drawn with the open header only. The context stays in the title row. A row whose host does not answer draws its host
-  // down in its band, whether or not the strip is shown.
+  // in its band with the host's words, whether or not the strip is shown.
   const unreachable = row.unreachable === true;
   const band = unreachable
     ? fold === "open"
-      ? <PaneStrip host={{ host: row.host }} band down />
+      ? <PaneStrip host={{ host: row.host }} band entry={entry} now={now} />
       : null
     : showStrip && fold === "open" && host !== null
-      ? <PaneStrip host={host} band />
+      ? <PaneStrip host={host} band entry={entry} now={now} />
       : null;
   const dirName = lastPathElement(row.project);
   // The context is the conversation's, so it sits in the title row before Find and More, open or folded. The phone

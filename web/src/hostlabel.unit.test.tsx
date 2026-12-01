@@ -41,6 +41,11 @@ const status: HostStatusResponse = create(HostStatusResponseSchema, {
   ],
 });
 
+// now is the page's clock in unix seconds, and brine is the entry of the host that does not answer, never heard: the page
+// judges it offline at now.
+const now = 1_790_000_000;
+const brine = create(HostEntrySchema, { name: "brine", reachable: false });
+
 test("HostLabel seam: an inline host draws its icon and its name in a host-label span, with neither a heading class nor the word unreachable", () =>
   drawn(<HostLabel name="halyard" />, (container) => {
     const label = one(container, "span.host-label");
@@ -58,21 +63,22 @@ test("HostLabel seam: a heading host carries the heading class on the same icon 
     assert.equal(one(label, "span.name").textContent, "halyard");
   }));
 
-test("HostLabel seam: a down host draws the word unreachable as the sibling after its host-label span", () =>
-  drawn(<HostLabel name="brine" down />, (container) => {
+test("HostLabel seam: a host the page judges offline draws its offline words as the sibling after its host-label span, marked offline", () =>
+  drawn(<HostLabel name="brine" entry={brine} now={now} />, (container) => {
     const label = one(container, "span.host-label");
-    const word = one(container, "span.unreach");
-    assert.equal(word.textContent, "unreachable");
-    assertSame(word.parentElement, label.parentElement, "the word is a sibling of the label");
-    assertSame(label.nextElementSibling, word, "the word follows the label");
+    const words = one(container, "span.heard");
+    assert.equal(words.textContent, "offline · never heard");
+    assert.equal(words.classList.contains("offline"), true, "the words are marked offline");
+    assertSame(words.parentElement, label.parentElement, "the words are a sibling of the label");
+    assertSame(label.nextElementSibling, words, "the words follow the label");
   }));
 
-test("HostLabel seam: an empty name draws nothing, down or not", async () => {
+test("HostLabel seam: an empty name draws nothing, with its entry or not", async () => {
   await drawn(<HostLabel name="" />, (container) => {
     assert.equal(container.childNodes.length, 0, "an empty name draws no node");
   });
-  await drawn(<HostLabel name="" down />, (container) => {
-    assert.equal(container.childNodes.length, 0, "an empty down name draws no node");
+  await drawn(<HostLabel name="" entry={brine} now={now} />, (container) => {
+    assert.equal(container.childNodes.length, 0, "an empty name with an entry draws no node");
   });
 });
 
@@ -102,8 +108,8 @@ test("HostLabel seam: StateGlyph unreachable names its word, carries data-state 
   drawn(<StateGlyph state="unreachable" />, (container) => {
     const glyph = one(container, "svg.glyph");
     assert.equal(glyph.getAttribute("data-state"), "unreachable");
-    assert.equal(glyph.getAttribute("aria-label"), "unreachable");
-    assert.equal(one(glyph, "title").textContent, "unreachable");
+    assert.equal(glyph.getAttribute("aria-label"), "offline");
+    assert.equal(one(glyph, "title").textContent, "offline");
     assert.equal(one(glyph, "circle").getAttribute("stroke-dasharray"), "2.45 2.45", "the ring is dashed");
     assertNone(glyph.querySelector("rect"), "unreachable is not stopped's square");
   }));
