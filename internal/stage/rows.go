@@ -195,7 +195,9 @@ func rowWriteError(err error, contract, design string) error {
 // to value: the row's own message in protobuf JSON for a numbered row, and the section's value in JSON for a section. A
 // remove takes the row out, and value is unused. A row no section or numbered row names is refused, as is a value the row
 // cannot hold, and a removal of a row the body does not hold. The returned body's RowValue is the row's value the write
-// leaves: the row's message in protobuf JSON for a numbered row, the value for a section, and "" for a remove.
+// leaves: the row's message in protobuf JSON for a numbered row, the value for a section, and "" for a remove. Its
+// SetsRating is true when the write sets an F row's rating: the write adds the row, or changes its rating, verb or
+// response. A write that changes only the failure's text, and a remove, do not set it.
 func applyRow(current store.ContractBody, row, value string, remove bool) (store.ContractBody, error) {
 	contract, err := decodeBody(current.Body)
 	if err != nil {
@@ -203,6 +205,12 @@ func applyRow(current store.ContractBody, row, value string, remove bool) (store
 	}
 	decisions := current.Decisions
 	kind, number, numbered := parseRow(row)
+	failureRow := numbered && kind == 'F'
+	var before failureRating
+	var held bool
+	if failureRow {
+		before, held = failureRatingOf(contract, row)
+	}
 	var rowValue string
 	switch {
 	case numbered && kind == 'D':
@@ -215,14 +223,37 @@ func applyRow(current store.ContractBody, row, value string, remove bool) (store
 	if err != nil {
 		return store.ContractBody{}, err
 	}
+	var setsRating bool
+	if failureRow && !remove {
+		after, _ := failureRatingOf(contract, row)
+		setsRating = !held || after != before
+	}
 	body, err := protojson.Marshal(contract)
 	if err != nil {
 		return store.ContractBody{}, fmt.Errorf("encode body: %w", err)
 	}
 	return store.ContractBody{
 		Body: string(body), Repository: contract.GetRepository(), Title: contract.GetTitle(), Decisions: decisions,
-		RowValue: rowValue,
+		RowValue: rowValue, SetsRating: setsRating,
 	}, nil
+}
+
+// failureRating is what an F row's write rates: the failure's rating, its verb and its response.
+type failureRating struct {
+	rating, verb, response string
+}
+
+// failureRatingOf returns the rating, verb and response of the failure of contract whose id is row, and whether contract
+// holds one.
+func failureRatingOf(contract *v1.EpicContract, row string) (failureRating, bool) {
+	for _, failure := range contract.GetFailures() {
+		if failure.GetId() == row {
+			return failureRating{
+				rating: failure.GetRating(), verb: failure.GetVerb(), response: failure.GetResponse(),
+			}, true
+		}
+	}
+	return failureRating{}, false
 }
 
 // decodeBody returns the EpicContract body holds, which is an empty contract when the body is "".

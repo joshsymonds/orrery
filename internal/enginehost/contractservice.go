@@ -534,9 +534,9 @@ func contractShownMessage(mark store.ContractShown) *v1.ContractShown {
 	return &v1.ContractShown{Version: mark.Version, Row: mark.Row, Time: mark.At}
 }
 
-// attachProvenance sets the steps that read each version of stored on that version, oldest first, and the row writes of
-// the contract id on stored, oldest first, each with its maker. A failed read is answered as the store's other errors
-// are.
+// attachProvenance sets the steps that read each version of stored on that version, oldest first, the row writes of the
+// contract id on stored, oldest first, each with its maker, and the failure rows of its current body that were rated on
+// stored. A failed read is answered as the store's other errors are.
 func (s *contractService) attachProvenance(ctx context.Context, id string, stored *v1.StoredContract) error {
 	reads, err := s.contracts.Store.ContractStepReads(ctx, id)
 	if err != nil {
@@ -554,6 +554,31 @@ func (s *contractService) attachProvenance(ctx context.Context, id string, store
 		version.ReadBy = readBy[version.GetVersion()]
 	}
 	stored.Rows = epicMap(writes, stageRowWriteMessage)
+	return s.attachRated(ctx, id, writes, stored)
+}
+
+// attachRated sets on stored the StageFailureRated of each failure row of the contract id's current body, as RatedFailures
+// gives them, from the writes the contract's row writes hold. A failed read or a body that does not decode is answered as
+// the store's other errors are.
+func (s *contractService) attachRated(
+	ctx context.Context,
+	id string,
+	writes []store.ContractRowWrite,
+	stored *v1.StoredContract,
+) error {
+	record, err := s.contracts.Store.Contract(ctx, id)
+	if err != nil {
+		return epicStoreError(err)
+	}
+	working, err := s.contracts.Store.ContractWorkingCopy(ctx, id)
+	hasWorking := err == nil
+	if err != nil && !errors.Is(err, store.ErrNoWorking) {
+		return epicStoreError(err)
+	}
+	stored.Rated, err = RatedFailures(record, working, hasWorking, writes)
+	if err != nil {
+		return epicStoreError(err)
+	}
 	return nil
 }
 

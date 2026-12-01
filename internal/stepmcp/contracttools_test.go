@@ -400,6 +400,11 @@ func TestContractRecordProposeStoresAndReadsBack(t *testing.T) {
 		{Kind: store.LeftAddition, Ref: "A1", Text: "addition neither kept nor struck"},
 		{Kind: store.LeftAddition, Ref: "A2", Text: "addition neither kept nor struck"},
 	}
+	// Version 1 first holds both failures, and no row write rated them, so version 1 names the proposal as the rating.
+	want.Rated = []*v1.StageFailureRated{
+		{Row: "F1", Version: 1, Writer: contractTestSession, Words: contractTestWords, At: at},
+		{Row: "F2", Version: 1, Writer: contractTestSession, Words: contractTestWords, At: at},
+	}
 	if !proto.Equal(read.GetContract(), want) {
 		t.Errorf("contract_get = %v, want the proposed contract %v", read.GetContract(), want)
 	}
