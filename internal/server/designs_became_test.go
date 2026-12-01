@@ -179,3 +179,24 @@ func TestRowBecameFromStepContractsGetServesStepOnRowWrite(t *testing.T) {
 		t.Fatalf("rows = %v, want F1 from step %s and R1 from no step", rows, becameServeResearch)
 	}
 }
+
+func TestRowBecameFromStepDesignsGetServesRowsBodyHeldBeforeWrites(t *testing.T) {
+	t.Parallel()
+	st, path := openContractStore(t)
+	seedStepEndsDesign(t, st, becameServeDesign)
+	seedStepEndsStep(t, st, becameServeDesign, stepEndsStep{id: becameServeResearch, kind: store.StepResearch})
+	seedStepEndsStep(t, st, becameServeDesign, stepEndsStep{id: becameServeReproduce, kind: store.StepReproduce})
+	additions := []*enginev1.EpicAddition{
+		{Location: "internal/stage", What: "first", Why: "Needed", Cost: "None"},
+		{Location: "internal/store", What: "second", Why: "Needed", Cost: "None"},
+	}
+	proposeBecameContract(t, st, becameServeBody(additions))
+	grown := append(slices.Clone(additions), &enginev1.EpicAddition{
+		Location: "internal/server", What: "third", Why: "Needed", Cost: "None",
+	})
+	storeBecameRow(t, st, "A3", becameServeValue(t, grown[2]), becameServeResearch, becameServeBody(grown), 1)
+
+	requireBecameServed(t, becameServeGet(t, st, path, becameServeDesign), map[string][]string{
+		becameServeResearch: {becameServeContract + " A3 third"},
+	})
+}

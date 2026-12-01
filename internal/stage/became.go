@@ -17,23 +17,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// bodyListKinds are the letters of the rows that are elements of a list the body holds, in the order their lists are read.
-const bodyListKinds = "FRPANLS"
+// keyedKinds are the letters of the rows that are elements of a list the body holds and that a write names by their own
+// id. The other elements are positional rows, named by their position in their list.
+const keyedKinds = "FRP"
 
-// becameRow is a row as the contract's row writes left it: the seq of the write that stored it, the research or reproduce
-// step that write names, and the value it stored.
+// becameRow is a row as a contract_row write left it: the seq of the write, the research or reproduce step it names, and
+// the value it stored.
 type becameRow struct {
 	seq         int64
 	step, value string
 }
 
-// becameState is the rows of one contract as its row writes left them. Keyed holds the rows an id names: the F, R, P and D
-// rows, and each section by its name. Lists holds the A, N, L and S rows of each list in the order the body holds them,
-// so that a positional row's id is its position.
-type becameState struct {
-	keyed map[string]becameRow
-	lists map[byte][]becameRow
-}
+// becameLists are the positional rows of a contract as its row writes left them, by the letter of their list. Entry p of a
+// list is the row at position p, or nil for a position no write stored a row at.
+type becameLists map[byte][]*becameRow
 
 // heldRow is a row a contract body holds: the value the body encodes it as, and its text.
 type heldRow struct {
@@ -48,10 +45,9 @@ type listedRow struct {
 }
 
 // becameByStep returns the contract rows each research and reproduce step of design became, keyed by the step's id. A row
-// belongs to the step its newest contract_row write names, and is listed only while the body its contract holds now
-// still holds it as that write left it; see listedRows. The contracts are the design's contracts, in position order,
-// and then its drafts, and the rows of each contract are in the order they were written. A design no record holds has
-// none.
+// belongs to the step its newest contract_row write names, and is listed only while the body its contract holds now still
+// holds it as that write left it; see listedRows. The contracts are the design's contracts, in position order, and then its
+// drafts, and the rows of each contract are in the order they were written. A design no record holds has none.
 func (s *Service) becameByStep(
 	ctx context.Context,
 	design string,
@@ -113,16 +109,28 @@ func (s *Service) contractBecame(ctx context.Context, contract string) ([]listed
 	if len(writes) == 0 {
 		return nil, nil
 	}
-	body, err := s.currentBody(ctx, contract)
+	record, err := s.cfg.Store.Contract(ctx, contract)
+	if err != nil && !errors.Is(err, store.ErrNoContract) {
+		return nil, fmt.Errorf("read contract %s: %w", contract, err)
+	}
+	body, err := s.currentBody(ctx, contract, record)
 	if err != nil {
 		return nil, err
 	}
-	return listedRows(writes, body)
+	versions := make(map[int64]string, len(record.Versions))
+	for _, version := range record.Versions {
+		versions[version.Version] = version.Body
+	}
+	return listedRows(writes, body, versions)
 }
 
-// currentBody returns the body contract holds now: its draft, else its working copy, else its newest version. A contract
-// that holds none of them has an empty body.
-func (s *Service) currentBody(ctx context.Context, contract string) (store.ContractBody, error) {
+// currentBody returns the body contract holds now: its draft, else its working copy, else its newest version of record. A
+// contract that holds none of them has an empty body.
+func (s *Service) currentBody(
+	ctx context.Context,
+	contract string,
+	record store.ContractRecord,
+) (store.ContractBody, error) {
 	draft, err := s.cfg.Store.ContractDraft(ctx, contract)
 	if err == nil {
 		return store.ContractBody{Body: draft.Body, Decisions: draft.Decisions}, nil
@@ -137,13 +145,6 @@ func (s *Service) currentBody(ctx context.Context, contract string) (store.Contr
 	if !errors.Is(err, store.ErrNoWorking) {
 		return store.ContractBody{}, fmt.Errorf("read working copy of %s: %w", contract, err)
 	}
-	record, err := s.cfg.Store.Contract(ctx, contract)
-	if errors.Is(err, store.ErrNoContract) {
-		return store.ContractBody{}, nil
-	}
-	if err != nil {
-		return store.ContractBody{}, fmt.Errorf("read contract %s: %w", contract, err)
-	}
 	newest, ok := newestVersion(record.Versions)
 	if !ok {
 		return store.ContractBody{}, nil
@@ -151,65 +152,79 @@ func (s *Service) currentBody(ctx context.Context, contract string) (store.Contr
 	return store.ContractBody{Body: newest.Body, Decisions: newest.Decisions}, nil
 }
 
-// listedRows returns the rows of one contract that its writes name a research or reproduce step for and that body still
-// holds with the value the write stored, oldest first by seq. A row the body holds at another value, or does not hold,
-// is not listed, and neither is a row whose newest write names no step.
-func listedRows(writes []store.ContractRowWrite, body store.ContractBody) ([]listedRow, error) {
-	held, err := heldRows(body)
+// listedRows returns the rows of one contract that its writes name a research or reproduce step for and that current still
+// holds with the value the write stored, oldest first by seq. versions holds the body of each version of the contract, by
+// its number. A keyed row is held where current holds its id with its value. A positional row is held where the lists
+// rebased onto current hold it, so a row current holds at another position or with another value is not listed, and
+// neither is a row whose newest write names no step.
+func listedRows(
+	writes []store.ContractRowWrite,
+	current store.ContractBody,
+	versions map[int64]string,
+) ([]listedRow, error) {
+	ops := rowOps(writes)
+	held, err := heldRows(current)
 	if err != nil {
 		return nil, err
 	}
-	state := replayBecame(writes)
 	var listed []listedRow
-	consider := func(id string, row becameRow) {
-		if row.step == "" {
-			return
+	for id, row := range replayKeyed(ops) {
+		now, ok := held[id]
+		if row.step == "" || !ok || !sameValue(row.value, now.value) {
+			continue
 		}
-		current, ok := held[id]
-		if !ok || !sameValue(row.value, current.value) {
-			return
-		}
-		listed = append(listed, listedRow{seq: row.seq, step: row.step, row: id, text: current.text})
+		listed = append(listed, listedRow{seq: row.seq, step: row.step, row: id, text: now.text})
 	}
-	for id, row := range state.keyed {
-		consider(id, row)
+	lists, err := replayLists(ops, versions)
+	if err != nil {
+		return nil, err
 	}
-	for kind, list := range state.lists {
-		for index, row := range list {
-			consider(rowID(kind, index), row)
+	rows, err := positionalRows(current.Body)
+	if err != nil {
+		return nil, err
+	}
+	for kind, body := range rows {
+		for index, row := range rebaseRows(lists[kind], body) {
+			if row == nil || row.step == "" {
+				continue
+			}
+			listed = append(listed, listedRow{
+				seq: row.seq, step: row.step, row: rowID(kind, index), text: body[index].text,
+			})
 		}
 	}
 	slices.SortFunc(listed, func(a, b listedRow) int { return cmp.Compare(a.seq, b.seq) })
 	return listed, nil
 }
 
-// replayBecame replays the row writes of one contract, oldest first, as the body applied them, and returns the rows they
-// leave. A strike is replayed with the removals it made, as strikeRows gives them.
-func replayBecame(writes []store.ContractRowWrite) becameState {
-	state := becameState{keyed: make(map[string]becameRow), lists: make(map[byte][]becameRow)}
+// rowOps returns the writes that change a contract's rows, oldest first, as its body applied them: a strike is replaced by
+// the removals it made, as strikeRows gives them, and a keep is left out, since a keep changes no row.
+func rowOps(writes []store.ContractRowWrite) []store.ContractRowWrite {
+	var ops []store.ContractRowWrite
 	for len(writes) > 0 {
 		switch writes[0].Action {
 		case store.RowActionStrike:
 			rows, used := strikeRows(writes)
 			for _, row := range rows {
-				state.apply(store.ContractRowWrite{Row: row, Action: store.RowActionRemove})
+				ops = append(ops, store.ContractRowWrite{
+					Seq: writes[0].Seq, Version: writes[0].Version, Row: row, Action: store.RowActionRemove,
+				})
 			}
 			writes = writes[used:]
 		case store.RowActionWrite, store.RowActionRemove:
-			state.apply(writes[0])
+			ops = append(ops, writes[0])
 			writes = writes[1:]
 		default:
-			// A keep is not a contract_row write: it leaves the row, its step and its value as they are.
 			writes = writes[1:]
 		}
 	}
-	return state
+	return ops
 }
 
 // strikeRows returns the rows the strike at the head of writes removes, in the order the body removes them, and how many
-// writes the strike takes. The strike removes its addition and each row a remove write names it in depends for: the
-// store writes those removals right after the strike, over the same version. The body removes the highest numbered row
-// of a list first, so each removal's number still names the row it removed, and the replay does the same.
+// writes the strike takes. The strike removes its addition and each row a remove write names it in depends for: the store
+// writes those removals right after the strike, over the same version. The body removes the highest numbered row of a list
+// first, so each removal's number still names the row it removed, and the replay does the same.
 func strikeRows(writes []store.ContractRowWrite) ([]string, int) {
 	struck := writes[0].Row
 	rows := []string{struck}
@@ -222,52 +237,181 @@ func strikeRows(writes []store.ContractRowWrite) ([]string, int) {
 	return rows, used
 }
 
-// apply applies one write of a row, or a removal of one, to the state as the body applies it. A positional row is a
-// position in its list, and a removal takes the position out, moving the later rows down one place. Any other row is
-// keyed by its id.
-func (s *becameState) apply(write store.ContractRowWrite) {
-	kind, number, numbered := parseRow(write.Row)
-	removal := write.Action == store.RowActionRemove
-	if numbered && strings.IndexByte(positionalKinds, kind) >= 0 {
-		row := becameRow{seq: write.Seq, step: write.Step, value: write.Value}
-		s.lists[kind] = applyPositional(s.lists[kind], number-1, row, removal)
-		return
+// versionGroups splits ops into runs of consecutive ops made over the same version, oldest first. A draft's writes are made
+// over version 0, and each working copy's writes over the version it was copied from.
+func versionGroups(ops []store.ContractRowWrite) [][]store.ContractRowWrite {
+	var groups [][]store.ContractRowWrite
+	for _, op := range ops {
+		last := len(groups) - 1
+		if last >= 0 && groups[last][0].Version == op.Version {
+			groups[last] = append(groups[last], op)
+			continue
+		}
+		groups = append(groups, []store.ContractRowWrite{op})
 	}
-	if removal {
-		delete(s.keyed, write.Row)
-		return
-	}
-	s.keyed[write.Row] = becameRow{seq: write.Seq, step: write.Step, value: write.Value}
+	return groups
 }
 
-// applyPositional returns list with the row at index set to row, or with row appended when index is past its end. A
-// removal takes the row at index out of list instead, and returns list as it is when index is past its end.
-func applyPositional(list []becameRow, index int, row becameRow, removal bool) []becameRow {
-	switch {
-	case removal:
+// replayKeyed returns the rows ops leave that a write names by their own id: the F, R, P and D rows and each section. A
+// removal takes its row out, and a later write of an id names its row.
+func replayKeyed(ops []store.ContractRowWrite) map[string]becameRow {
+	keyed := make(map[string]becameRow)
+	for _, op := range ops {
+		if _, _, positional := positionalRow(op.Row); positional {
+			continue
+		}
+		if op.Action == store.RowActionRemove {
+			delete(keyed, op.Row)
+			continue
+		}
+		keyed[op.Row] = becameRow{seq: op.Seq, step: op.Step, value: op.Value}
+	}
+	return keyed
+}
+
+// replayLists replays the positional writes of ops and returns the lists they leave. A version's writes apply to that
+// version's body, so each version's body the replay reaches is the base its lists are rebased onto before its writes.
+// A draft's writes apply to the draft as it was before its first write, which no record holds, so they are replayed with
+// padding: see applyRows.
+func replayLists(ops []store.ContractRowWrite, versions map[int64]string) (becameLists, error) {
+	lists := make(becameLists)
+	for _, group := range versionGroups(ops) {
+		version := group[0].Version
+		if version == 0 {
+			applyRows(lists, group, true)
+			continue
+		}
+		if body, known := versions[version]; known {
+			bases, err := positionalRows(body)
+			if err != nil {
+				return nil, err
+			}
+			for kind, rows := range bases {
+				lists[kind] = rebaseRows(lists[kind], rows)
+			}
+		}
+		applyRows(lists, group, false)
+	}
+	return lists, nil
+}
+
+// applyRows applies the positional writes of group to lists, each to the list its row is in. A write past the end of its
+// list appends its row, as the body does, and a removal takes its row out and moves the later rows down one place. When pad
+// is set, a list is first padded with rows no write stored, up to the position the write names: the body held those rows
+// before the group's first write, and a write names the position its row has in the body.
+func applyRows(lists becameLists, group []store.ContractRowWrite, pad bool) {
+	for _, op := range group {
+		kind, index, positional := positionalRow(op.Row)
+		if !positional {
+			continue
+		}
+		list := lists[kind]
+		if pad {
+			need := index
+			if op.Action == store.RowActionRemove {
+				need = index + 1
+			}
+			list = padRows(list, need)
+		}
+		lists[kind] = applyPositionalRow(list, index, op)
+	}
+}
+
+// padRows returns list padded with nil rows up to n entries.
+func padRows(list []*becameRow, n int) []*becameRow {
+	for len(list) < n {
+		list = append(list, nil)
+	}
+	return list
+}
+
+// applyPositionalRow returns list with the write op applied to the row at index: a write sets the row there, or appends it
+// when index is past the end, and a removal takes the row out, moving the later rows down one place. A removal past the end
+// leaves list as it is.
+func applyPositionalRow(list []*becameRow, index int, op store.ContractRowWrite) []*becameRow {
+	if op.Action == store.RowActionRemove {
 		if index < len(list) {
 			return slices.Delete(list, index, index+1)
 		}
 		return list
-	case index < len(list):
+	}
+	row := &becameRow{seq: op.Seq, step: op.Step, value: op.Value}
+	if index < len(list) {
 		list[index] = row
 		return list
-	default:
-		return append(list, row)
 	}
+	return append(list, row)
 }
 
-// heldRows returns the rows body holds, by id: each element of the F, R, P, A, N, L and S lists, where a positional row is
-// named by its position, each decision by its id, and each top-level section of the contract by its JSON name. Each holds
-// the value the body encodes it as, which a write stores, and its text.
+// rebaseRows returns the rows a list holds as a body holds the positional rows rows: position p keeps the row a write left
+// there when the body holds the value that write stored at p, and holds none otherwise.
+func rebaseRows(list []*becameRow, rows []heldRow) []*becameRow {
+	kept := make([]*becameRow, len(rows))
+	for index, row := range rows {
+		if index < len(list) && list[index] != nil && sameValue(list[index].value, row.value) {
+			kept[index] = list[index]
+		}
+	}
+	return kept
+}
+
+// positionalRow returns the letter of the list a positional row is in and its index in that list, counted from 0, and false
+// for any other row.
+func positionalRow(row string) (byte, int, bool) {
+	kind, number, numbered := parseRow(row)
+	if !numbered || strings.IndexByte(positionalKinds, kind) < 0 {
+		return 0, 0, false
+	}
+	return kind, number - 1, true
+}
+
+// positionalRows returns the rows of each A, N, L and S list body holds, in the order the list holds them, by the list's
+// letter.
+func positionalRows(body string) (map[byte][]heldRow, error) {
+	contract, err := decodeBody(body)
+	if err != nil {
+		return nil, err
+	}
+	rows := make(map[byte][]heldRow, len(positionalKinds))
+	for index := range len(positionalKinds) {
+		kind := positionalKinds[index]
+		list, listErr := listRowsOf(contract, kind)
+		if listErr != nil {
+			return nil, listErr
+		}
+		rows[kind] = list
+	}
+	return rows, nil
+}
+
+// listRowsOf returns the rows of the list of kind in contract, in the order the list holds them.
+func listRowsOf(contract *v1.EpicContract, kind byte) ([]heldRow, error) {
+	message := contract.ProtoReflect()
+	field := message.Descriptor().Fields().ByJSONName(rowListName(kind))
+	list := message.Get(field).List()
+	rows := make([]heldRow, 0, list.Len())
+	for index := range list.Len() {
+		element := list.Get(index)
+		value, err := listElementValue(field, element)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, heldRow{value: value, text: listElementText(kind, element)})
+	}
+	return rows, nil
+}
+
+// heldRows returns the rows body holds that a write names by their own id: each F, R and P element by its id, each
+// decision by its id, and each top-level section of the contract by its JSON name. Each holds the value the body encodes it
+// as, which a write stores, and its text.
 func heldRows(body store.ContractBody) (map[string]heldRow, error) {
 	contract, err := decodeBody(body.Body)
 	if err != nil {
 		return nil, err
 	}
 	held := make(map[string]heldRow)
-	for position := range len(bodyListKinds) {
-		err = heldListRows(held, contract, bodyListKinds[position])
+	for index := range len(keyedKinds) {
+		err = heldKeyedRows(held, contract, keyedKinds[index])
 		if err != nil {
 			return nil, err
 		}
@@ -286,24 +430,18 @@ func heldRows(body store.ContractBody) (map[string]heldRow, error) {
 	return held, nil
 }
 
-// heldListRows adds each element of the list of kind to held: an F, R or P element by its own id, and any other element
-// by its position.
-func heldListRows(held map[string]heldRow, contract *v1.EpicContract, kind byte) error {
+// heldKeyedRows adds each element of the list of kind to held by the element's own id.
+func heldKeyedRows(held map[string]heldRow, contract *v1.EpicContract, kind byte) error {
 	message := contract.ProtoReflect()
 	field := message.Descriptor().Fields().ByJSONName(rowListName(kind))
 	list := message.Get(field).List()
-	keyed := kind == 'F' || kind == 'R' || kind == 'P'
 	for index := range list.Len() {
 		element := list.Get(index)
 		value, err := listElementValue(field, element)
 		if err != nil {
 			return err
 		}
-		id := rowID(kind, index)
-		if keyed {
-			id = messageID(element.Message())
-		}
-		held[id] = heldRow{value: value, text: listElementText(kind, element)}
+		held[messageID(element.Message())] = heldRow{value: value, text: listElementText(kind, element)}
 	}
 	return nil
 }
@@ -358,8 +496,8 @@ func sectionText(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// sameValue reports whether the JSON values a and b are the same value, whatever their spacing and key order. A value
-// that is not JSON is the same as none.
+// sameValue reports whether the JSON values a and b are the same value, whatever their spacing and key order. A value that
+// is not JSON is the same as none.
 func sameValue(a, b string) bool {
 	var x, y any
 	if json.Unmarshal([]byte(a), &x) != nil || json.Unmarshal([]byte(b), &y) != nil {

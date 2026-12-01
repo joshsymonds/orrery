@@ -273,3 +273,126 @@ func TestRowBecameFromStepGetStageListsRowsInWriteOrder(t *testing.T) {
 		rowStepReproduce: {"contract-rows F2 Second failure"},
 	})
 }
+
+// rowBecameAdditions returns the additions of rowsContract whose whats are given, in order, as a body holds them.
+func rowBecameAdditions(whats ...string) []*v1.EpicAddition {
+	additions := make([]*v1.EpicAddition, 0, len(whats))
+	for _, what := range whats {
+		additions = append(additions, &v1.EpicAddition{
+			Location: "internal/stage", What: what, Why: "Needed", Cost: "None",
+		})
+	}
+	return additions
+}
+
+// rowBecameBodyWith returns the body the became tests propose, with the additions whats name in it.
+func rowBecameBodyWith(whats ...string) *v1.EpicContract {
+	body := rowBecameBody()
+	body.Additions = rowBecameAdditions(whats...)
+	return body
+}
+
+// rowBecameDraft stores a draft of rowsContract under stageDesign in the store of fx, with body as its body, the way a
+// maker's draft of a contract that already holds rows is stored.
+func rowBecameDraft(t *testing.T, fx stageResearchFixture, body *v1.EpicContract) {
+	t.Helper()
+	encoded, err := protojson.Marshal(body)
+	if err != nil {
+		t.Fatalf("Marshal draft body: %v", err)
+	}
+	if err = fx.store.DraftContract(t.Context(), store.ContractDraft{
+		ID: rowsContract, Design: stageDesign, Repository: "/repo", Title: body.GetTitle(), Body: string(encoded),
+		Words: "Draft the contract", Writer: rowsSession, Created: stageResearchNow(),
+	}); err != nil {
+		t.Fatalf("DraftContract: %v", err)
+	}
+}
+
+func TestRowBecameFromStepAppendAfterHeldAdditionsNamesItsPosition(t *testing.T) {
+	t.Parallel()
+	fx := rowBecameSetup(t)
+	proposeRowsContract(t, fx, rowBecameBodyWith("first", "second"))
+
+	rowBecameWrite(t, fx, "A3", additionValue("third"), rowStepResearch)
+	requireRowBecame(t, fx, map[string][]string{rowStepResearch: {"contract-rows A3 third"}})
+}
+
+func TestRowBecameFromStepSetOverHeldAdditionNamesItsStep(t *testing.T) {
+	t.Parallel()
+	fx := rowBecameSetup(t)
+	proposeRowsContract(t, fx, rowBecameBodyWith("first", "second"))
+
+	rowBecameWrite(t, fx, "A2", additionValue("second again"), rowStepReproduce)
+	requireRowBecame(t, fx, map[string][]string{rowStepReproduce: {"contract-rows A2 second again"}})
+}
+
+func TestRowBecameFromStepRemoveOfHeldAdditionMovesLaterRowDown(t *testing.T) {
+	t.Parallel()
+	fx := rowBecameSetup(t)
+	proposeRowsContract(t, fx, rowBecameBodyWith("first", "second"))
+
+	mustWriteRow(t, fx, &v1.WriteRowRequest{
+		Row: "A1", Remove: true, Words: "Remove the first", Maker: conversationMaker(),
+	})
+	rowBecameWrite(t, fx, "A2", additionValue("third"), rowStepReproduce)
+	requireRowBecame(t, fx, map[string][]string{rowStepReproduce: {"contract-rows A2 third"}})
+}
+
+func TestRowBecameFromStepDraftWritesOverHeldBodyKeepTheirPositions(t *testing.T) {
+	t.Parallel()
+	fx := rowBecameSetup(t)
+	rowBecameDraft(t, fx, rowBecameBodyWith("first", "second"))
+
+	rowBecameWrite(t, fx, "A3", additionValue("third"), rowStepResearch)
+	requireRowBecame(t, fx, map[string][]string{rowStepResearch: {"contract-rows A3 third"}})
+}
+
+func TestRowBecameFromStepProposalKeepsDraftRowAtItsPosition(t *testing.T) {
+	t.Parallel()
+	fx := rowBecameSetup(t)
+	rowBecameDraft(t, fx, rowBecameBodyWith("first", "second"))
+	rowBecameWrite(t, fx, "A3", additionValue("third"), rowStepResearch)
+
+	proposeRowsContract(t, fx, rowBecameBodyWith("first", "second", "third"))
+	requireRowBecame(t, fx, map[string][]string{rowStepResearch: {"contract-rows A3 third"}})
+}
+
+func TestRowBecameFromStepRevisionKeepingRowAtItsPositionListsIt(t *testing.T) {
+	t.Parallel()
+	fx := rowBecameSetup(t)
+	proposeRowsContract(t, fx, rowBecameBodyWith("first", "second"))
+	rowBecameWrite(t, fx, "A3", additionValue("third"), rowStepResearch)
+
+	revised := rowBecameBodyWith("first", "second", "third")
+	encoded, err := protojson.Marshal(revised)
+	if err != nil {
+		t.Fatalf("Marshal revised body: %v", err)
+	}
+	if err = fx.store.ReviseContract(t.Context(), rowsContract, store.ContractVersion{
+		Version: 2, Repository: "/repo", Title: revised.GetTitle(), Care: revised.GetCare(), Body: string(encoded),
+		Words: "Revise the contract", Writer: rowsSession, At: stageResearchNow().Unix(),
+	}); err != nil {
+		t.Fatalf("ReviseContract: %v", err)
+	}
+	requireRowBecame(t, fx, map[string][]string{rowStepResearch: {"contract-rows A3 third"}})
+}
+
+func TestRowBecameFromStepRevisionMovingRowDropsIt(t *testing.T) {
+	t.Parallel()
+	fx := rowBecameSetup(t)
+	proposeRowsContract(t, fx, rowBecameBodyWith("first", "second"))
+	rowBecameWrite(t, fx, "A3", additionValue("third"), rowStepResearch)
+
+	revised := rowBecameBodyWith("third", "first", "second")
+	encoded, err := protojson.Marshal(revised)
+	if err != nil {
+		t.Fatalf("Marshal revised body: %v", err)
+	}
+	if err = fx.store.ReviseContract(t.Context(), rowsContract, store.ContractVersion{
+		Version: 2, Repository: "/repo", Title: revised.GetTitle(), Care: revised.GetCare(), Body: string(encoded),
+		Words: "Revise the contract", Writer: rowsSession, At: stageResearchNow().Unix(),
+	}); err != nil {
+		t.Fatalf("ReviseContract: %v", err)
+	}
+	requireRowBecame(t, fx, nil)
+}
