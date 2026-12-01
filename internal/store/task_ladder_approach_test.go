@@ -14,18 +14,25 @@ const (
 	ladderApproachDeliverable = "the change made another way"
 )
 
-// ladderApproachOnRung5 creates climbEpic with task 1 climbed from rung 3 onto rung 4, the approach rung, by the
-// orchestrator's fail decision. version, when not nil, is stored with the climb as the task's version.
+// ladderApproachOnRung5 creates climbEpic with task 1 ended on its third try by a fail decision, and its fourth try
+// started under the approach kind, as a change of approach starts a try. version, when not nil, is stored with the start
+// as the task's version.
 func ladderApproachOnRung5(t *testing.T, s *Store, version *TaskVersionInput) {
 	t.Helper()
 	ctx := context.Background()
 	from := climbFrom()
-	from.Attempt = OrchestratorRung
+	from.Attempt = 3
 	seedClimbTask(t, s, from)
 	move := RungMove{MovedBy: MovedByFailDecision, Cause: climbCause, Step: "step-9"}
-	to := ClimbedBuild(from, ApproachRung, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, version, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask onto rung %d: %v", ApproachRung, err)
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = move.Cause
+	if err := s.EndTry(ctx, climbEpic, 1, from, ended, move, "", nil, climbedAt()); err != nil {
+		t.Fatalf("EndTry of try 3: %v", err)
+	}
+	to := ClimbedBuild(ended, 4, move.Cause)
+	if err := s.StartTry(ctx, climbEpic, 1, ended, to, RungApproach, version, nil, climbedAt()); err != nil {
+		t.Fatalf("StartTry of try 4 under approach: %v", err)
 	}
 }
 

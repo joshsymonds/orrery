@@ -56,10 +56,16 @@ func TestSendBackHistoryPromptShowsOnlyTheCurrentLadder(t *testing.T) {
 		}
 	}
 	reopened := epicOf(t, s).Tasks[0].Build
-	climbed := store.ClimbedBuild(reopened, store.RungOf(reopened)+1, second)
+	ended := reopened
+	ended.Stage = "orchestrate"
+	ended.Failure = second
 	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: second, Step: reopened.Step}
-	if err = s.ClimbTask(ctx, runnerEpicID, 1, reopened, climbed, move, nil, nil, claimedAt()); err != nil {
-		t.Fatalf("ClimbTask of the reopened task: %v", err)
+	if err = s.EndTry(ctx, runnerEpicID, 1, reopened, ended, move, "", nil, claimedAt()); err != nil {
+		t.Fatalf("EndTry of the reopened task: %v", err)
+	}
+	climbed := store.ClimbedBuild(ended, store.RungOf(ended)+1, second)
+	if err = s.StartTry(ctx, runnerEpicID, 1, ended, climbed, store.RungAttempt, nil, nil, claimedAt()); err != nil {
+		t.Fatalf("StartTry of the reopened task: %v", err)
 	}
 
 	prompt, err := Prompt(epicOf(t, s), 2, nil, nil, nil, Held{}, store.ParkHistory{})

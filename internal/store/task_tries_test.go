@@ -70,7 +70,7 @@ func triesEndFirstTry(t *testing.T, s *Store, from TaskBuild) TaskBuild {
 	t.Helper()
 	move := triesMove()
 	to := triesEnded(from, move.Cause)
-	if err := s.EndTry(context.Background(), triesEpic, 1, from, to, move, "", triesAt()); err != nil {
+	if err := s.EndTry(context.Background(), triesEpic, 1, from, to, move, "", nil, triesAt()); err != nil {
 		t.Fatalf("EndTry: %v", err)
 	}
 	return triesTask(t, s).Build
@@ -86,7 +86,7 @@ func TestTriesStoreEndTryStoresTheFailedTry(t *testing.T) {
 	s := triesStore(t, from)
 	move := triesMove()
 	to := triesEnded(from, move.Cause)
-	if err := s.EndTry(ctx, triesEpic, 1, from, to, move, "", triesAt()); err != nil {
+	if err := s.EndTry(ctx, triesEpic, 1, from, to, move, "", nil, triesAt()); err != nil {
 		t.Fatalf("EndTry: %v", err)
 	}
 
@@ -120,7 +120,7 @@ func TestTriesStoreEndTryWithAParkParksTheEpicForThePlanner(t *testing.T) {
 	move := triesMove()
 	const park = "the same tree fails the same gate again"
 	to := triesEnded(from, move.Cause)
-	if err := s.EndTry(ctx, triesEpic, 1, from, to, move, park, triesAt()); err != nil {
+	if err := s.EndTry(ctx, triesEpic, 1, from, to, move, park, nil, triesAt()); err != nil {
 		t.Fatalf("EndTry with a park: %v", err)
 	}
 
@@ -162,7 +162,7 @@ func TestTriesStoreEndTryWritesNothingForAMovedTask(t *testing.T) {
 		before := triesTask(t, s)
 		stale := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 2, Step: "step-2"}
 		err := s.EndTry(
-			context.Background(), triesEpic, 1, stale, triesEnded(stale, "stale"), triesMove(), "", triesAt(),
+			context.Background(), triesEpic, 1, stale, triesEnded(stale, "stale"), triesMove(), "", nil, triesAt(),
 		)
 		if !errors.Is(err, ErrTaskMoved) {
 			t.Fatalf("EndTry from a stale build err = %v, want ErrTaskMoved", err)
@@ -183,7 +183,7 @@ func TestTriesStoreEndTryWritesNothingForAMovedTask(t *testing.T) {
 		before := triesTask(t, s)
 		gapped := before.Build
 		err := s.EndTry(
-			context.Background(), triesEpic, 1, gapped, triesEnded(gapped, "gapped"), triesMove(), "", triesAt(),
+			context.Background(), triesEpic, 1, gapped, triesEnded(gapped, "gapped"), triesMove(), "", nil, triesAt(),
 		)
 		if !errors.Is(err, ErrTaskMoved) {
 			t.Fatalf("EndTry of a gap task err = %v, want ErrTaskMoved", err)
@@ -316,7 +316,7 @@ func TestTriesStoreFailTaskEndsAGapFromTheFirstAndFourthTry(t *testing.T) {
 				t.Errorf("build = %+v, want %+v", task.Build, want)
 			}
 			wantRungs := []TaskRung{{
-				Rung: rung, Kind: RungKind(rung), Created: triesNextAt(), Outcome: RungGapped, Reason: reason,
+				Rung: rung, Kind: RungAttempt, Created: triesNextAt(), Outcome: RungGapped, Reason: reason,
 				Ended: triesNextAt(),
 			}}
 			if !reflect.DeepEqual(task.Rungs, wantRungs) {
@@ -343,7 +343,7 @@ func TestTriesStoreFailTaskAfterAFailedTryGapsIt(t *testing.T) {
 	move := triesMove()
 	ended := triesEnded(from, move.Cause)
 	const park = "the same tree fails the same gate again"
-	if err := s.EndTry(ctx, triesEpic, 1, from, ended, move, park, triesAt()); err != nil {
+	if err := s.EndTry(ctx, triesEpic, 1, from, ended, move, park, nil, triesAt()); err != nil {
 		t.Fatalf("EndTry with a park: %v", err)
 	}
 	actions := storeActions(t, s, triesEpic, EpicActionInput{Kind: ActionFailTask, Task: 1, Reason: reason})

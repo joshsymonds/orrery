@@ -67,7 +67,7 @@ func TestTaskRepairsGrantClimbStoresTheRefusedFilesWithItsDecision(t *testing.T)
 	move := RungMove{MovedBy: MovedByFailDecision, Cause: climbCause, NeedsFiles: []string{"c.go"}}
 	decision := TaskDecision{ID: "T1-request-2", Text: "T1 fail", Refused: []string{"c.go"}}
 	to := ClimbedBuild(from, RungOf(from)+1, climbCause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, &decision, climbedAt()); err != nil {
+	if err := climbOnce(ctx, s, climbEpic, from, to, move, &decision, climbedAt()); err != nil {
 		t.Fatalf("ClimbTask: %v", err)
 	}
 	task := climbTaskOf(ctx, t, s, 1)

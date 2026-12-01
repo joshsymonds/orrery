@@ -100,7 +100,7 @@ func sendBackClimb(t *testing.T, s *Store, cause string) {
 	from := sendBackTask(t, s, 1).Build
 	to := ClimbedBuild(from, RungOf(from)+1, cause)
 	move := RungMove{MovedBy: MovedByUnit, Cause: cause, Step: from.Step}
-	if err := s.ClimbTask(context.Background(), sendBackEpic, 1, from, to, move, nil, nil, sendBackAt()); err != nil {
+	if err := climbOnce(context.Background(), s, sendBackEpic, from, to, move, nil, sendBackAt()); err != nil {
 		t.Fatalf("ClimbTask of task 1 onto rung %d: %v", to.Attempt, err)
 	}
 }
@@ -421,13 +421,13 @@ func TestSendBackRestartsTheLadderAtRungOne(t *testing.T) {
 func TestSendBackFromAGapClimbsAgainAndWakesThePlannerAgain(t *testing.T) {
 	t.Parallel()
 	s := sendBackStore(t)
-	sendBackOpen(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: LastRung, Step: "step-6"})
+	sendBackOpen(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 5, Step: "step-6"})
 	sendBackFail(t, s, 1, "the first gap")
 	if task := sendBackTask(t, s, 1); task.Status != TaskGap {
 		t.Fatalf("status after the gap = %q, want %q", task.Status, TaskGap)
 	}
 	sendBackCarry(t, s, sendBackAction(t, s, 2, sendBackInput()))
-	for range LastRung - 1 {
+	for range 5 - 1 {
 		sendBackClimb(t, s, "climb again")
 	}
 	sendBackFail(t, s, 3, "climb again")
@@ -451,7 +451,7 @@ func TestSendBackStandingApproachEndsAtTheReopen(t *testing.T) {
 	s := sendBackStore(t)
 	sendBackDone(t, s, 1, TaskBuild{Stage: "implement", Base: sendBackBase, Attempt: 1, Revision: "rev-1"})
 	sendBackCarry(t, s, sendBackAction(t, s, 2, sendBackInput()))
-	for range ApproachRung - 1 {
+	for range 4 - 1 {
 		sendBackClimb(t, s, "climb to the approach")
 	}
 	approach := sendBackAction(t, s, 6, EpicActionInput{
@@ -462,7 +462,7 @@ func TestSendBackStandingApproachEndsAtTheReopen(t *testing.T) {
 		t.Fatalf("first change of approach = %q, want taken", state)
 	}
 	sendBackCarry(t, s, sendBackAction(t, s, 7, sendBackInput()))
-	for range ApproachRung - 1 {
+	for range 4 - 1 {
 		sendBackClimb(t, s, "climb to the approach again")
 	}
 

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -23,14 +22,36 @@ const ladderConcludePasses = 4
 // that holds R1 and R2. It returns the store.
 func ladderConcludePlanned(t *testing.T) *store.Store {
 	t.Helper()
+	return ladderConcludePlannedWith(t, nil)
+}
+
+// ladderConcludePlannedWith is ladderConcludePlanned with the actions its planner turn names.
+func ladderConcludePlannedWith(t *testing.T, actions []store.EpicActionInput) *store.Store {
+	t.Helper()
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
 	task := runTask("gapped", "internal/interpret/runner.go")
 	task.Requirements = []string{"R1", "R2"}
 	completeTurn(t, s, store.EpicPlan{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{task}, Outline: "one task", Outcome: "complete",
+		Actions: actions,
 	})
 	return s
+}
+
+// ladderConcludeCarryOut carries out the pending actions of the test epic, as the planner's turn leaves them.
+func ladderConcludeCarryOut(t *testing.T, s *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	actions, err := s.PendingActions(ctx)
+	if err != nil {
+		t.Fatalf("PendingActions: %v", err)
+	}
+	for _, action := range actions {
+		if _, err := s.CarryOutAction(ctx, action, runClock()); err != nil {
+			t.Fatalf("CarryOutAction %s: %v", action.Kind, err)
+		}
+	}
 }
 
 // ladderConcludeReview returns the action of a review that leaves no gap of its own: its verdicts all hold, and its
@@ -80,19 +101,15 @@ func ladderConcludeFinish(t *testing.T, s *store.Store) {
 // so the same review ends the epic clean and tells no gap.
 func TestTaskLadderConcludeStoresGapEnding(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	s := ladderConcludePlanned(t)
+	s := ladderConcludePlannedWith(t, []store.EpicActionInput{
+		{Kind: store.ActionFailTask, Task: 1, Reason: ladderConcludeFailure},
+	})
+	ladderConcludeCarryOut(t, s)
 	tasks := epicOf(t, s).Tasks
 	if len(tasks) != 1 {
 		t.Fatalf("epic has %d tasks, want 1", len(tasks))
 	}
 	task := tasks[0]
-	from := task.Build
-	move := store.RungMove{MovedBy: store.MovedByUnit, Cause: ladderConcludeFailure, To: store.GapRung}
-	to := store.ClimbedBuild(from, store.GapRung, ladderConcludeFailure)
-	if err := s.ClimbTask(ctx, runEpic, task.Seq, from, to, move, nil, nil, time.Unix(1700003000, 0)); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
-	}
 	if status := epicOf(t, s).Tasks[0].Status; status != store.TaskGap {
 		t.Fatalf("task status = %q, want %q", status, store.TaskGap)
 	}

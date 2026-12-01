@@ -38,10 +38,6 @@ type Store interface {
 	) error
 	NextRound(ctx context.Context, epic, path string, from int64) error
 	RebuildTask(ctx context.Context, epic, path string, attempt int64) error
-	ClimbTask(
-		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
-		version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
-	) error
 	ParkLoop(ctx context.Context, epic, path string, round int64, reason string, at time.Time) error
 	ParkEpic(ctx context.Context, epic string, class store.ParkClass, reason string, at time.Time) error
 	ParkNode(

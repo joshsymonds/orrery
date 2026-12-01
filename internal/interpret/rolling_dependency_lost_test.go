@@ -145,8 +145,8 @@ func TestRollingIntegrateLostDependencyWakeCarried(t *testing.T) {
 		t.Errorf("task = %+v, want T2 still open at attempt 0", waiting)
 	}
 	for _, rung := range waiting.Rungs {
-		if rung.Rung == store.GapRung {
-			t.Errorf("task rungs = %+v, want no gap rung", waiting.Rungs)
+		if rung.Outcome == store.RungGapped {
+			t.Errorf("task rungs = %+v, want no rung ended as a gap", waiting.Rungs)
 		}
 	}
 	if got := lostTriggerCauses(t, s, id); !reflect.DeepEqual(got, []string{"T2 lost dependency T1: it failed"}) {

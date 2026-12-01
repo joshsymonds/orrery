@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -78,39 +79,42 @@ func TestTaskLadderCannotMeetShape(t *testing.T) {
 	}
 }
 
-// TestTaskLadderCannotMeetSkipsToRecarve: a cannot_meet on attempt 1, 2 or 3 climbs the task to the recarve rung, and on
-// attempt 4 to the next rung. On attempt 1 the action is a fail that names the cannot_meet move, its failure, its needs
-// files and its decision. A fail decision on attempt 1 still moves the task to the next rung.
+// TestTaskLadderCannotMeetSkipsToRecarve: a cannot_meet on any try is a fail that ends the try and hands the task to the
+// planner, with no approach try to climb to: the action names the cannot_meet move, its failure, its needs files and its
+// decision, and parks the task with the cause. A fail decision names fail_decision and parks the same way.
 func TestTaskLadderCannotMeetSkipsToRecarve(t *testing.T) {
 	t.Parallel()
 	got := Decide(ladderCannotMeetView(t, 1, 0))
+	if !strings.Contains(got.Park, ladderCannotMeetFailure) {
+		t.Fatalf("cannot_meet park = %q, want the failure it names", got.Park)
+	}
+	got.Park = ""
 	want := Action{
 		Kind: ActFail, Reason: ladderCannotMeetFailure, NeedsFiles: []string{"b.go"},
 		Decision: &store.TaskDecision{ID: "T3-request-1", Text: "T3 cannot_meet: " + ladderCannotMeetReason},
-		Move:     store.RungMove{MovedBy: store.MovedByCannotMeet, To: store.ApproachRung},
+		Move:     store.RungMove{MovedBy: store.MovedByCannotMeet},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("cannot_meet on attempt 1 = %+v, want %+v", got, want)
 	}
-	for _, c := range []struct{ attempt, to int64 }{{2, store.ApproachRung}, {3, store.ApproachRung}, {4, 0}} {
-		move := Decide(ladderCannotMeetView(t, c.attempt, 0)).Move
-		wantMove := store.RungMove{MovedBy: store.MovedByCannotMeet, To: c.to}
-		if !reflect.DeepEqual(move, wantMove) {
-			t.Errorf("cannot_meet on attempt %d moves %+v, want %+v", c.attempt, move, wantMove)
+	for _, attempt := range []int64{2, 3, 4} {
+		if move := Decide(ladderCannotMeetView(t, attempt, 0)).Move; !reflect.DeepEqual(move,
+			store.RungMove{MovedBy: store.MovedByCannotMeet}) {
+			t.Errorf("cannot_meet on attempt %d moves %+v, want cannot_meet", attempt, move)
 		}
 	}
 	fail := orchView(0, orchDone(orchReturn(t, map[string]any{
 		"decision": "fail", "failure": ladderCannotMeetFailure,
 	})))
 	if move := Decide(fail).Move; !reflect.DeepEqual(move, store.RungMove{MovedBy: store.MovedByFailDecision}) {
-		t.Errorf("fail decision on attempt 1 moves %+v, want fail_decision to the next rung", move)
+		t.Errorf("fail decision on attempt 1 moves %+v, want fail_decision", move)
 	}
 }
 
-// TestTaskLadderCannotMeetPassClimbsToRecarve: an orchestrator's cannot_meet on task 1 at attempt 1 ends the pass with
-// the task open at rung 4, the recarve. Rung 1 ends failed with the stored failure as its reason, rung 4 is an approach
-// rung moved by cannot_meet, no rung 2 is written, and the decision is appended to the epic's decisions.
-func TestTaskLadderCannotMeetPassClimbsToRecarve(t *testing.T) {
+// TestTaskLadderCannotMeetPassParksForPlanner: an orchestrator's cannot_meet on task 1 at attempt 1 ends the try, with
+// the decision recorded, and parks the task for the planner: the try's row ends failed with the stored failure as its
+// reason, no try after it is written, the build holds parked, and the epic parks with the cause.
+func TestTaskLadderCannotMeetPassParksForPlanner(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
@@ -119,22 +123,25 @@ func TestTaskLadderCannotMeetPassClimbsToRecarve(t *testing.T) {
 	ladderClimbBefore(f, 1)
 	f.pass()
 	task := f.task()
-	if task.Status != taskOpen || task.Build.Attempt != store.ApproachRung {
-		t.Fatalf("task status %q attempt %d, want open at attempt %d", task.Status, task.Build.Attempt,
-			store.ApproachRung)
+	if task.Status != taskOpen || task.Build.Attempt != 1 || task.Build.Held != HeldParked {
+		t.Fatalf("task status %q build %+v, want open on attempt 1, held parked", task.Status, task.Build)
 	}
 	want := []store.TaskRung{
 		{
 			Rung: 1, Kind: store.RungAttempt, Created: passClock(), Outcome: store.RungFailed,
 			Reason: ladderCannotMeetFailure, Ended: passClock(),
 		},
-		{
-			Rung: store.ApproachRung, Kind: store.RungApproach, MovedBy: store.MovedByCannotMeet,
-			Cause: ladderCannotMeetFailure, Step: passStep(StageImplement, 1, 0), Created: passClock(),
-		},
 	}
+	if len(task.Rungs) != 1 || task.Rungs[0].Tree == "" {
+		t.Fatalf("rungs = %+v, want try 1 with the tree it ended on", task.Rungs)
+	}
+	want[0].Tree = task.Rungs[0].Tree
 	if !reflect.DeepEqual(task.Rungs, want) {
 		t.Errorf("rungs:\n got %+v\nwant %+v", task.Rungs, want)
+	}
+	if park := f.epic(); park.Parked == "" || park.ParkClass != store.ParkClassTask ||
+		!strings.Contains(park.Parked, ladderCannotMeetFailure) {
+		t.Errorf("epic park = %q class %q, want a task park with the cause", park.Parked, park.ParkClass)
 	}
 	decisions := f.epic().Decisions
 	wantText := "T1 cannot_meet: " + ladderCannotMeetReason

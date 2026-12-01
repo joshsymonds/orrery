@@ -345,7 +345,7 @@ func movedWrites() []movedWrite {
 	return []movedWrite{
 		{name: "ClimbTask", run: func(s *store.Store, from store.TaskBuild) error {
 			to := store.ClimbedBuild(from, store.RungOf(from)+1, "late failure")
-			return s.ClimbTask(ctx, buildEpic, 1, from, to,
+			return climbOnce(ctx, s, buildEpic, 1, from, to,
 				store.RungMove{MovedBy: store.MovedByUnit, Cause: "late failure"}, nil, nil, writtenAt())
 		}},
 		{name: "AcceptTask", run: func(s *store.Store, from store.TaskBuild) error {

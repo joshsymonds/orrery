@@ -954,15 +954,20 @@ func TestPassDroppedFindingAcceptsReviewed(t *testing.T) {
 	}
 }
 
-// TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer: a confirmed finding spends attempt one,
-// keeps its claim as the failure, and starts the implementer of attempt two fresh.
+// TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer: a confirmed finding ends attempt one with its claim as
+// the failure, the orchestrator decides the next try, and the implementer of attempt two starts fresh.
 func TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer(t *testing.T) {
 	t.Parallel()
 	f := newVerifyingFixture(t)
+	f.writeRoles("orchestrator = \"" + orchAgent + "\"\nplanner = \"" + plannerAgent + "\"\n")
 	f.setStep(passStep(StageVerify, 1, 0), "done",
 		`{"results":[{"evidence":"the claim holds","result":"confirmed"}]}`)
 	f.pass()
 	const failure = "confirmed: F1 the thing is wrong"
+	if build := f.task().Build; build.Attempt != 1 || build.Stage != StageOrchestrate || build.Failure != failure {
+		t.Fatalf("build = %+v, want orchestrate on attempt 1 with failure %q", build, failure)
+	}
+	ladderNextTry(f, writerImplementer)
 	id := passStep(StageImplement, 2, 0)
 	build := f.task().Build
 	if build.Attempt != 2 || build.Stage != StageImplement || build.Failure != failure || build.Step != id {
@@ -971,15 +976,15 @@ func TestPassConfirmedFindingSpendsAttemptAndStartsSecondImplementer(t *testing.
 	if got := len(f.task().Reviews); got != 1 {
 		t.Errorf("reviews = %d, want the review kept", got)
 	}
-	if len(f.steps.starts) != 1 || f.lastStart().ID != id {
-		t.Errorf("Start calls = %d, want one start of %s", len(f.steps.starts), id)
+	if f.lastStart().ID != id {
+		t.Errorf("last start = %s, want %s", f.lastStart().ID, id)
 	}
 }
 
-// TestPassSecondAttemptGreenNotMetClimbsTaskAndKeepsWorktrees: a green run that is not met at attempt two climbs the
-// task to rung 3, the orchestrator's own attempt, with its reason and the judge's, adds no trigger, and keeps its
-// worktrees.
-func TestPassSecondAttemptGreenNotMetClimbsTaskAndKeepsWorktrees(t *testing.T) {
+// TestPassSecondAttemptGreenNotMetEndsTheTryAndKeepsWorktrees: a green run that is not met at attempt two ends the try
+// with its reason and the judge's, and the orchestrator's rerun, written by the orchestrator, starts attempt three as
+// the orchestrator's own try, adding no trigger and keeping its worktrees.
+func TestPassSecondAttemptGreenNotMetEndsTheTryAndKeepsWorktrees(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
@@ -989,12 +994,14 @@ func TestPassSecondAttemptGreenNotMetClimbsTaskAndKeepsWorktrees(t *testing.T) {
 	f.writeRoles("planner = \"claude-planner\"\n")
 	f.pass()
 	const failure = "green not met: exit 0, verdict fails: the judge read the log"
-	if task := f.task(); task.Build.Failure != failure {
-		t.Errorf("task failure %q, want %q", task.Build.Failure, failure)
+	if task := f.task(); task.Build.Failure != failure || task.Build.Stage != StageOrchestrate {
+		t.Errorf("task build %+v, want orchestrate with failure %q", task.Build, failure)
 	}
+	ladderClimbCheckEnded(f, store.RungOf(before), failure)
+	ladderNextTry(f, writerOrchestrator)
 	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
 	if got := f.pendingTriggers(); len(got) != 0 {
-		t.Errorf("pending triggers = %v, want none: a climb to rung 3 adds no trigger", got)
+		t.Errorf("pending triggers = %v, want none: a try that ends adds no trigger", got)
 	}
 	ladderClimbKeepsWorktrees(f, worktree)
 }

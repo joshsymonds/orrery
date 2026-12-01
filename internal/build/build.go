@@ -106,14 +106,15 @@ type ActionKind string
 // implementer's commit before Next, the green build, is stored. ActSnapshot takes the refs snapshot the implementer's
 // step is checked against, and ActRefs checks the step's ref moves. ActStartRun starts the evidence run of Phase, and
 // ActStartStep the step of Unit. ActRepro starts the reproduction check of a test item's green unit under ID at
-// Revision. ActFail climbs the task one rung off its failure, and ActAccept, ActPause and ActPark end the task's build
-// or hold it. ActReview stores a review and ActFinding a finding's verification. ActGrant grants an implementer the
-// files it asked for. ActDecide carries out an
-// orchestrator's rerun or grant, and ActAsk its question to the owner. ActResume moves a waiting build's worktree onto
-// Revision, the new base, before Next is stored. ActSettleVersion applies the checking version a red run judged, with
-// Settle, and moves the build to implement as Next. ActFault stores Next, a free rerun of a unit an infrastructure
-// failure kept from its work, with Fault as the task's fault. ActBackoff waits, as ActNone does, while that rerun waits
-// out Wait, and arms a wake of the epic for when the wait ends.
+// Revision. ActFail ends the try a unit failed in, with its failure, and moves the build to the orchestrate unit that
+// decides the next try, or hands the task to the planner when its Park is set. ActTry starts the next try an
+// orchestrator's failed-try decision names, as Next. ActAccept, ActPause and ActPark end the task's build or hold it.
+// ActReview stores a review and ActFinding a finding's verification. ActGrant grants an implementer the files it asked
+// for. ActDecide carries out an orchestrator's rerun or grant on a request, and ActAsk its question to the owner.
+// ActResume moves a waiting build's worktree onto Revision, the new base, before Next is stored. ActSettleVersion
+// applies the checking version a red run judged, with Settle, and moves the build to implement as Next. ActFault stores
+// Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault as the task's fault. ActBackoff
+// waits, as ActNone does, while that rerun waits out Wait, and arms a wake of the epic for when the wait ends.
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -124,6 +125,7 @@ const (
 	ActStartStep     ActionKind = "start_step"
 	ActRepro         ActionKind = "repro"
 	ActFail          ActionKind = "fail"
+	ActTry           ActionKind = "try"
 	ActAccept        ActionKind = "accept"
 	ActPause         ActionKind = "pause"
 	ActPark          ActionKind = "park"
@@ -139,10 +141,12 @@ const (
 )
 
 // Action is one thing a pass does for a task. Next is the build the task moves to. Reason is what a fail or a park
-// carries, the text of a parking move, or the review an accept stores. A fail climbs the task one rung, as its Move
-// says: Move is the failure that moves the task off its rung, where an empty MovedBy means a unit failed
-// (store.MovedByUnit), and To 0 means the next rung. NeedsFiles is what a fail carries as the files a later task may
-// need: the paths an implementer that returned needs_context named. Phase and ID name the evidence
+// carries, the text of a parking move, or the review an accept stores. A fail ends the try its unit failed in, as its
+// Move says: Move is the failure that ends the try, where an empty MovedBy means a unit failed (store.MovedByUnit).
+// NeedsFiles is what a fail carries as the files a later task may need: the paths an implementer that returned
+// needs_context named. Park is the reason a fail hands the task to the planner, empty when the fail hands it to the
+// orchestrator, and Writer is the kind of try an ActTry starts, the value the orchestrator's writer names. Phase and ID
+// name the evidence
 // run or step to start, Revision the revision it runs at, and Unit the step's unit. Review and Finding are what a
 // review or finding action stores, and Tells are the texts the owner is told. Decision is the epic decision that
 // records an orchestrator's decision, written with the action. Version is the task spec version a decided rerun or
@@ -167,9 +171,11 @@ type Action struct {
 	Tells       []string
 	Decision    *store.TaskDecision
 	Version     store.TaskVersionInput
+	Writer      string
 	Question    *store.EpicQuestionInput
 	Settle      *store.TaskVersionSettle
 	Move        store.RungMove
+	Park        string
 	GateChanges []store.GateChange
 	Notes       []string
 	Triggers    []store.NodeTrigger
@@ -177,9 +183,9 @@ type Action struct {
 	Wait        time.Duration
 }
 
-// spend returns the action for a unit of the build that failed with failure. On every rung the failure climbs the task
-// one rung, as fail carries it out: the action is a fail with no Move, so the failure is a unit's, and the task moves
-// to the next rung.
+// spend returns the action for a unit of the build that failed with failure. The failure ends the try the unit ran in,
+// as fail carries it out: the action is a fail with no Move, so the failure is a unit's, and the orchestrator decides the
+// next try.
 func spend(_ View, failure string) Action {
 	return Action{Kind: ActFail, Reason: failure}
 }
@@ -243,13 +249,9 @@ type Store interface {
 		at time.Time,
 	) error
 	TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error)
-	ClimbTask(
-		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
-		version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
-	) error
 	EndTry(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove, park string,
-		at time.Time,
+		decision *store.TaskDecision, at time.Time,
 	) error
 	StartTry(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, kind string,
@@ -273,6 +275,7 @@ type Store interface {
 	) error
 	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	LabelledSteps(ctx context.Context, epic, task string) ([]store.StepRow, error)
+	TryFailureOf(ctx context.Context, epic string, seq, rung int64) (store.TryFailure, error)
 	AcceptTask(ctx context.Context, epic string, seq int64, from store.TaskBuild, review string) error
 	StopTask(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
 	ParkTask(

@@ -82,8 +82,9 @@ func ladderWaitClimbed(t *testing.T, setBase func(*passFixture, string)) ladderW
 	git := &ladderWaitGit{}
 	action := Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"}
 	if !f.gitRunner(git).execute(f.ctx, f.epic(), View{Epic: passEpic, Task: f.task()}, action) {
-		t.Fatal("execute = false, want the climb written")
+		t.Fatal("execute = false, want the try ended")
 	}
+	ladderNextTryWith(f, f.gitRunner(git), writerImplementer)
 	return ladderWaitCase{f: f, worktree: worktree, base: ahead, git: git}
 }
 
@@ -149,6 +150,7 @@ func TestTaskLadderCarryRefUnderRefsOrrery(t *testing.T) {
 	ladderCarryWork(t, worktree, "thing.go", "package thing // mine\n")
 	ladderCarryCandidate(f, commitOff(t, f.repo, f.base, "thing.go", "package thing // theirs\n"))
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"})
+	ladderNextTry(f, writerImplementer)
 
 	refs := strings.Split(buildRun(t, f.repo, "for-each-ref", "--format=%(refname)", "refs/orrery/"), "\n")
 	if !slices.Contains(refs, ref) {
@@ -159,10 +161,7 @@ func TestTaskLadderCarryRefUnderRefsOrrery(t *testing.T) {
 		t.Fatalf("task has %d versions, want one carry version", n)
 	}
 	version := task.Versions[0]
-	if version.Source != store.SourceCarry {
-		t.Errorf("version source %q, want %q", version.Source, store.SourceCarry)
-	}
-	if !strings.Contains(version.Reason, ref) {
-		t.Errorf("version reason %q, want it to name %s", version.Reason, ref)
+	if version.Deliverable == nil || !strings.Contains(*version.Deliverable, ref) {
+		t.Errorf("version deliverable %v, want it to name %s", version.Deliverable, ref)
 	}
 }

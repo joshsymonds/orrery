@@ -40,7 +40,7 @@ func TestDecisionByBuildTaskIsOrreryd(t *testing.T) {
 	move := RungMove{MovedBy: MovedByFinding, Cause: climbCause, Gate: "review", Assertion: "the claim", Step: "step-3"}
 	decision := TaskDecision{ID: "T1-climb-1", Text: "T1 climbed: the claim is not met"}
 	to := ClimbedBuild(from, 2, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, &decision, climbedAt()); err != nil {
+	if err := climbOnce(ctx, s, climbEpic, from, to, move, &decision, climbedAt()); err != nil {
 		t.Fatalf("ClimbTask: %v", err)
 	}
 

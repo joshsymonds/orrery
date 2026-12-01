@@ -604,7 +604,7 @@ func startApproachTry(
 	to := ClimbedBuild(from, rung+1, cause)
 	to.Stage = stageImplement
 	if _, err := queries.InsertEpicTaskRung(ctx, sqlcgen.InsertEpicTaskRungParams{
-		Epic: action.Epic, Task: seq, Rung: rung, Kind: RungKind(rung), Created: at.Unix(),
+		Epic: action.Epic, Task: seq, Rung: rung, Kind: RungAttempt, Created: at.Unix(),
 	}); err != nil {
 		return fmt.Errorf("insert rung %d of task %d of epic %s: %w", rung, seq, action.Epic, err)
 	}
@@ -710,7 +710,7 @@ func failPlannedTask(
 		return nil, err
 	}
 	if to.Question != from.Question {
-		err = overtakeAsk(ctx, queries, action.Epic, action.Task, from, climbedHow(GapRung), at)
+		err = overtakeAsk(ctx, queries, action.Epic, action.Task, from, "it ended as a gap", at)
 		if err != nil {
 			return nil, err
 		}

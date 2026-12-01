@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,6 +42,27 @@ func seedClimbTask(t *testing.T, s *Store, from TaskBuild) {
 	}
 }
 
+// climbOnce writes what a fail and the decision that reruns the task write: it ends the try of task 1 of epic that from
+// is as move fails it, with decision, and starts the try after it as to. to is the build on the try after from's. Each
+// write refuses as its own call does, and writes nothing when it refuses.
+func climbOnce(
+	ctx context.Context,
+	s *Store,
+	epic string,
+	from, to TaskBuild,
+	move RungMove,
+	decision *TaskDecision,
+	at time.Time,
+) error {
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = move.Cause
+	if err := s.EndTry(ctx, epic, 1, from, ended, move, "", decision, at); err != nil {
+		return err
+	}
+	return s.StartTry(ctx, epic, 1, ended, to, RungAttempt, nil, nil, at)
+}
+
 // climbTaskOf reads task seq of climbEpic, and fails the test when the epic has no such task.
 func climbTaskOf(ctx context.Context, t *testing.T, s *Store, seq int64) EpicTask {
 	t.Helper()
@@ -70,8 +92,8 @@ func TestTaskLadderClimbMovesOneRung(t *testing.T) {
 		MovedBy: MovedByFinding, Cause: climbCause, Gate: "review", Assertion: "the claim", Step: "step-3",
 	}
 	to := ClimbedBuild(from, 2, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
+	if err := climbOnce(ctx, s, climbEpic, from, to, move, nil, climbedAt()); err != nil {
+		t.Fatalf("climbOnce: %v", err)
 	}
 
 	got := climbTaskOf(ctx, t, s, 1)
@@ -79,7 +101,7 @@ func TestTaskLadderClimbMovesOneRung(t *testing.T) {
 		{Rung: 1, Kind: RungAttempt, Created: climbedAt(), Outcome: RungFailed, Reason: climbCause, Ended: climbedAt()},
 		{
 			Rung: 2, Kind: RungAttempt, MovedBy: MovedByFinding, Cause: climbCause, Gate: "review",
-			Assertion: "the claim", Step: "step-3", Created: climbedAt(),
+			Step: "step-3", Created: climbedAt(),
 		},
 	}
 	if !reflect.DeepEqual(got.Rungs, wantRungs) {
@@ -93,124 +115,128 @@ func TestTaskLadderClimbMovesOneRung(t *testing.T) {
 	}
 }
 
-// TestTaskLadderClimbCannotMeetSkipsToRecarve checks that a cannot-meet move climbs a task from rung 1 straight to the
-// recarve rung, ApproachRung, leaving no rung 2 and storing no version: the planner writes the recarve when the
-// trigger wakes it.
-func TestTaskLadderClimbCannotMeetSkipsToRecarve(t *testing.T) {
+// TestTaskLadderClimbCannotMeetParksForPlanner checks that a cannot_meet decision ends the try with its cause, parks the
+// task for the planner with the reason, and stores no rung past the try: the planner writes the change of approach, or
+// ends the task, and no approach trigger is added.
+func TestTaskLadderClimbCannotMeetParksForPlanner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
 	from := climbFrom()
 	seedClimbTask(t, s, from)
-	move := RungMove{MovedBy: MovedByCannotMeet, Cause: climbCause, To: ApproachRung}
-	to := ClimbedBuild(from, ApproachRung, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
+	move := RungMove{MovedBy: MovedByCannotMeet, Cause: climbCause}
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = move.Cause
+	ended.Held = "parked"
+	const park = "the task's spec cannot be met as written: " + climbCause
+	if err := s.EndTry(ctx, climbEpic, 1, from, ended, move, park, nil, climbedAt()); err != nil {
+		t.Fatalf("EndTry: %v", err)
 	}
 
 	got := climbTaskOf(ctx, t, s, 1)
 	wantRungs := []TaskRung{
 		{Rung: 1, Kind: RungAttempt, Created: climbedAt(), Outcome: RungFailed, Reason: climbCause, Ended: climbedAt()},
-		{Rung: ApproachRung, Kind: RungApproach, MovedBy: MovedByCannotMeet, Cause: climbCause, Created: climbedAt()},
 	}
 	if !reflect.DeepEqual(got.Rungs, wantRungs) {
 		t.Errorf("rungs:\n got %+v\nwant %+v", got.Rungs, wantRungs)
 	}
-	if len(got.Versions) != 0 {
-		t.Errorf("versions = %+v, want none: the planner writes the recarve", got.Versions)
+	if !reflect.DeepEqual(got.Build, ended) {
+		t.Errorf("build = %+v, want %+v", got.Build, ended)
 	}
-}
-
-// TestTaskLadderClimbToApproachAddsTrigger checks that a climb from rung 3 to rung 4 adds the pending approach trigger
-// with its cause, and that rung 3 ends failed as an orchestrator rung while rung 4 is an approach rung.
-func TestTaskLadderClimbToApproachAddsTrigger(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openEpicStore(t)
-	from := climbFrom()
-	from.Attempt = OrchestratorRung
-	seedClimbTask(t, s, from)
-	move := RungMove{MovedBy: MovedByFailDecision, Cause: climbCause, Step: "step-9"}
-	to := ClimbedBuild(from, ApproachRung, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
+	epic := closeRow(t, s, climbEpic)
+	if epic.Parked != park || epic.ParkClass != ParkClassTask {
+		t.Errorf("park = %q class %q, want %q of class %q", epic.Parked, epic.ParkClass, park, ParkClassTask)
 	}
-
-	got := climbTaskOf(ctx, t, s, 1)
-	wantRungs := []TaskRung{
-		{
-			Rung: OrchestratorRung, Kind: RungOrchestrator, Created: climbedAt(),
-			Outcome: RungFailed, Reason: climbCause, Ended: climbedAt(),
-		},
-		{
-			Rung: ApproachRung, Kind: RungApproach, MovedBy: MovedByFailDecision, Cause: climbCause, Step: "step-9",
-			Created: climbedAt(),
-		},
-	}
-	if !reflect.DeepEqual(got.Rungs, wantRungs) {
-		t.Errorf("rungs:\n got %+v\nwant %+v", got.Rungs, wantRungs)
-	}
-
 	history, err := s.EpicHistory(ctx, climbEpic)
 	if err != nil {
 		t.Fatalf("EpicHistory: %v", err)
 	}
-	wantTriggers := []EpicTrigger{
-		{ID: "created", Cause: "epic created", State: triggerPending, Created: epicCreated()},
+	for _, trigger := range history.Triggers {
+		if strings.HasSuffix(trigger.ID, "-approach") {
+			t.Errorf("trigger %s = %+v, want no approach trigger", trigger.ID, trigger)
+		}
+	}
+}
+
+// TestTaskLadderOrchestratorTryIsStoredAsOrchestrator checks that a try the orchestrator writes is stored under its kind,
+// whatever its number: a fail decision ends the third try, and the try started after it is stored as an orchestrator's
+// try, with the decision's cause and moved_by on its row, and no approach trigger is added.
+func TestTaskLadderOrchestratorTryIsStoredAsOrchestrator(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	from := climbFrom()
+	from.Attempt = 3
+	seedClimbTask(t, s, from)
+	move := RungMove{MovedBy: MovedByFailDecision, Cause: climbCause, Step: "step-9"}
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = move.Cause
+	if err := s.EndTry(ctx, climbEpic, 1, from, ended, move, "", nil, climbedAt()); err != nil {
+		t.Fatalf("EndTry: %v", err)
+	}
+	to := ClimbedBuild(ended, 4, move.Cause)
+	if err := s.StartTry(ctx, climbEpic, 1, ended, to, RungOrchestrator, nil, nil, climbedAt()); err != nil {
+		t.Fatalf("StartTry: %v", err)
+	}
+
+	got := climbTaskOf(ctx, t, s, 1)
+	wantRungs := []TaskRung{
+		{Rung: 3, Kind: RungAttempt, Created: climbedAt(), Outcome: RungFailed, Reason: climbCause, Ended: climbedAt()},
 		{
-			ID: "T1-approach", Cause: "task T1 needs a change of approach: " + climbCause, State: triggerPending,
+			Rung: 4, Kind: RungOrchestrator, MovedBy: MovedByFailDecision, Cause: climbCause, Step: "step-9",
 			Created: climbedAt(),
 		},
 	}
+	if !reflect.DeepEqual(got.Rungs, wantRungs) {
+		t.Errorf("rungs:\n got %+v\nwant %+v", got.Rungs, wantRungs)
+	}
+	history, err := s.EpicHistory(ctx, climbEpic)
+	if err != nil {
+		t.Fatalf("EpicHistory: %v", err)
+	}
+	wantTriggers := []EpicTrigger{{ID: "created", Cause: "epic created", State: triggerPending, Created: epicCreated()}}
 	if !reflect.DeepEqual(history.Triggers, wantTriggers) {
 		t.Errorf("triggers:\n got %+v\nwant %+v", history.Triggers, wantTriggers)
 	}
 }
 
-// TestTaskLadderClimbFromLastRungEndsAsGap checks that a climb from the last rung past it ends the task as a gap: rung 5
-// ends failed, rung 6 is a gap rung that ends gapped, the status is gap, and the gap trigger is pending.
-func TestTaskLadderClimbFromLastRungEndsAsGap(t *testing.T) {
+// TestTaskLadderFifthTryFailureEndsNoTask checks that a failure of the fifth try ends that try alone: no try is numbered
+// past it, no gap is written, the task stays open on its build, and no gap trigger is added. A task ends as a gap only by
+// a planner's fail_task.
+func TestTaskLadderFifthTryFailureEndsNoTask(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
 	from := climbFrom()
-	from.Attempt = LastRung
+	from.Attempt = 5
 	seedClimbTask(t, s, from)
 	move := RungMove{
 		MovedBy: MovedByFinding, Cause: climbCause, Gate: "review", Assertion: "the claim", Step: "step-12",
 	}
-	to := ClimbedBuild(from, GapRung, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
+	ended := from
+	ended.Stage = "orchestrate"
+	ended.Failure = move.Cause
+	if err := s.EndTry(ctx, climbEpic, 1, from, ended, move, "", nil, climbedAt()); err != nil {
+		t.Fatalf("EndTry: %v", err)
 	}
 
 	got := climbTaskOf(ctx, t, s, 1)
-	if got.Status != TaskGap {
-		t.Errorf("status = %q, want %q", got.Status, TaskGap)
+	if got.Status != "open" || !reflect.DeepEqual(got.Build, ended) {
+		t.Errorf("task status %q build %+v, want open on %+v", got.Status, got.Build, ended)
 	}
 	wantRungs := []TaskRung{
-		{
-			Rung: LastRung, Kind: RungApproach, Created: climbedAt(),
-			Outcome: RungFailed, Reason: climbCause, Ended: climbedAt(),
-		},
-		{
-			Rung: GapRung, Kind: RungGap, MovedBy: MovedByFinding, Cause: climbCause, Gate: "review",
-			Assertion: "the claim", Step: "step-12", Created: climbedAt(),
-			Outcome: RungGapped, Reason: climbCause, Ended: climbedAt(),
-		},
+		{Rung: 5, Kind: RungAttempt, Created: climbedAt(), Outcome: RungFailed, Reason: climbCause, Ended: climbedAt()},
 	}
 	if !reflect.DeepEqual(got.Rungs, wantRungs) {
 		t.Errorf("rungs:\n got %+v\nwant %+v", got.Rungs, wantRungs)
 	}
-
 	history, err := s.EpicHistory(ctx, climbEpic)
 	if err != nil {
 		t.Fatalf("EpicHistory: %v", err)
 	}
-	wantTriggers := []EpicTrigger{
-		{ID: "created", Cause: "epic created", State: triggerPending, Created: epicCreated()},
-		{ID: "T1-gap", Cause: "task T1 ended as a gap: " + climbCause, State: triggerPending, Created: climbedAt()},
-	}
+	wantTriggers := []EpicTrigger{{ID: "created", Cause: "epic created", State: triggerPending, Created: epicCreated()}}
 	if !reflect.DeepEqual(history.Triggers, wantTriggers) {
 		t.Errorf("triggers:\n got %+v\nwant %+v", history.Triggers, wantTriggers)
 	}
@@ -236,7 +262,6 @@ func TestTaskLadderClimbRefusesAndWritesNothing(t *testing.T) {
 		moved bool
 	}{
 		{name: "stale build", from: stale, to: ClimbedBuild(stale, 2, climbCause), move: move, moved: true},
-		{name: "to off the target", from: from, to: ClimbedBuild(from, 3, climbCause), move: move},
 		{
 			name: "unknown moved_by", from: from, to: ClimbedBuild(from, 2, climbCause),
 			move: RungMove{MovedBy: "guess", Cause: climbCause},
@@ -245,12 +270,12 @@ func TestTaskLadderClimbRefusesAndWritesNothing(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := s.ClimbTask(ctx, climbEpic, 1, tc.from, tc.to, tc.move, nil, nil, climbedAt())
+			err := climbOnce(ctx, s, climbEpic, tc.from, tc.to, tc.move, nil, climbedAt())
 			if err == nil {
-				t.Fatal("ClimbTask = nil, want an error")
+				t.Fatal("climbOnce = nil, want an error")
 			}
 			if moved := errors.Is(err, ErrTaskMoved); moved != tc.moved {
-				t.Errorf("ClimbTask error %v: ErrTaskMoved = %t, want %t", err, moved, tc.moved)
+				t.Errorf("climbOnce error %v: ErrTaskMoved = %t, want %t", err, moved, tc.moved)
 			}
 			got := climbTaskOf(ctx, t, s, 1)
 			if got.Rungs != nil {
@@ -273,8 +298,8 @@ func TestTaskLadderAcceptEndsTheRung(t *testing.T) {
 	seedClimbTask(t, s, from)
 	move := RungMove{MovedBy: MovedByFinding, Cause: climbCause, Gate: "review", Assertion: "the claim", Step: "step-3"}
 	climbed := ClimbedBuild(from, 2, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, climbed, move, nil, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
+	if err := climbOnce(ctx, s, climbEpic, from, climbed, move, nil, climbedAt()); err != nil {
+		t.Fatalf("climbOnce: %v", err)
 	}
 	if err := s.AcceptTask(ctx, climbEpic, 1, climbed, "reviewed"); err != nil {
 		t.Fatalf("AcceptTask of climbed task: %v", err)
@@ -285,7 +310,7 @@ func TestTaskLadderAcceptEndsTheRung(t *testing.T) {
 		{Rung: 1, Kind: RungAttempt, Created: climbedAt(), Outcome: RungFailed, Reason: climbCause, Ended: climbedAt()},
 		{
 			Rung: 2, Kind: RungAttempt, MovedBy: MovedByFinding, Cause: climbCause, Gate: "review",
-			Assertion: "the claim", Step: "step-3", Created: climbedAt(), Outcome: RungAccepted, Ended: climbedAt(),
+			Step: "step-3", Created: climbedAt(), Outcome: RungAccepted, Ended: climbedAt(),
 		},
 	}
 	if !reflect.DeepEqual(got.Rungs, wantRungs) {
