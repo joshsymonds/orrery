@@ -159,21 +159,32 @@ func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result
 
 // QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the
 // id of the queued item, and queued is false when the host already has an unsettled UpdateOrrery for target, in which
-// case it returns that item's id and queues nothing.
-func (k *Keeper) QueueUpdate(ctx context.Context, host, target string, argv []string) (string, bool, error) {
+// case it returns that item's id and queues nothing. When it queues the item, it also settles each of supersedes that
+// names an unsettled UpdateOrrery of host, in the same write, with a Result that says it was superseded by the new
+// item. An id in supersedes that names no such item is left alone.
+func (k *Keeper) QueueUpdate(
+	ctx context.Context,
+	host, target string,
+	argv []string,
+	supersedes []string,
+) (string, bool, error) {
 	k.queueMu.Lock()
 	defer k.queueMu.Unlock()
 	items, err := k.cfg.Store.UnsettledWork(ctx, host)
 	if err != nil {
 		return "", false, fmt.Errorf("list work of %s: %w", host, err)
 	}
+	unsettledUpdates := make(map[int64]bool)
 	for _, item := range items {
 		work, workErr := workOf(item)
 		if workErr != nil {
 			return "", false, workErr
 		}
-		if update := work.GetUpdateOrrery(); update != nil && update.GetTargetBuild() == target {
-			return strconv.FormatInt(item.ID, 10), false, nil
+		if update := work.GetUpdateOrrery(); update != nil {
+			if update.GetTargetBuild() == target {
+				return strconv.FormatInt(item.ID, 10), false, nil
+			}
+			unsettledUpdates[item.ID] = true
 		}
 	}
 	body, err := proto.Marshal(&fleetv1.Work{Kind: &fleetv1.Work_UpdateOrrery{
@@ -182,12 +193,43 @@ func (k *Keeper) QueueUpdate(ctx context.Context, host, target string, argv []st
 	if err != nil {
 		return "", false, fmt.Errorf("marshal update of %s: %w", host, err)
 	}
-	id, err := k.cfg.Store.QueueWork(ctx, host, kindUpdateOrrery, body, k.cfg.Now())
+	superseded := supersededIDs(supersedes, unsettledUpdates)
+	id, err := k.cfg.Store.QueueWorkSettling(ctx, host, kindUpdateOrrery, body, k.cfg.Now(), superseded,
+		func(queued, old int64) ([]byte, error) {
+			return supersededResult(old, queued, target)
+		})
 	if err != nil {
 		return "", false, fmt.Errorf("queue update on %s: %w", host, err)
 	}
 	k.wakeHost(host)
 	return strconv.FormatInt(id, 10), true, nil
+}
+
+// supersededIDs returns the ids that supersedes names and that unsettled holds, in the order given. An id that is not
+// decimal, or that names no unsettled item, is left out.
+func supersededIDs(supersedes []string, unsettled map[int64]bool) []int64 {
+	var ids []int64
+	for _, raw := range supersedes {
+		id, ok := workID(raw)
+		if ok && unsettled[id] {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// supersededResult returns the marshaled Result that settles item old as superseded by the queued item, an UpdateOrrery
+// for target.
+func supersededResult(old, queued int64, target string) ([]byte, error) {
+	result := &fleetv1.Result{
+		Id:     strconv.FormatInt(old, 10),
+		Detail: fmt.Sprintf("superseded by inbox item %d, an UpdateOrrery for %s", queued, target),
+	}
+	body, err := proto.Marshal(result)
+	if err != nil {
+		return nil, fmt.Errorf("marshal superseded result %d: %w", old, err)
+	}
+	return body, nil
 }
 
 // hostRecordOf returns the HostRecord of state: the heard time, build and protocol of the host's stored heartbeat, and

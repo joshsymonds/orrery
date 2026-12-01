@@ -3,6 +3,7 @@ package fleetctl_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"log/slog"
@@ -14,6 +15,9 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+
+	// The blank import registers the "sqlite3" driver the stored Results are read with.
+	_ "github.com/mattn/go-sqlite3"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -57,7 +61,7 @@ func testKeeper(t *testing.T, logs io.Writer) (*fleetctl.Keeper, *store.Store, s
 // the update was queued.
 func queueUpdate(t *testing.T, keeper *fleetctl.Keeper, host, target string) string {
 	t.Helper()
-	id, queued, err := keeper.QueueUpdate(t.Context(), host, target, testArgv())
+	id, queued, err := keeper.QueueUpdate(t.Context(), host, target, testArgv(), nil)
 	if err != nil {
 		t.Fatalf("QueueUpdate %s %s: %v", host, target, err)
 	}
@@ -326,7 +330,7 @@ func TestHostTakesQueueUpdateOnce(t *testing.T) {
 	ctx := t.Context()
 	first := queueUpdate(t, keeper, "b", "1111")
 
-	again, queued, err := keeper.QueueUpdate(ctx, "b", "1111", testArgv())
+	again, queued, err := keeper.QueueUpdate(ctx, "b", "1111", testArgv(), nil)
 	if err != nil {
 		t.Fatalf("QueueUpdate again: %v", err)
 	}
@@ -351,7 +355,7 @@ func TestHostTakesQueueUpdateOnce(t *testing.T) {
 	if err := keeper.Report(ctx, "b", resultReport(first)); err != nil {
 		t.Fatalf("Report: %v", err)
 	}
-	requeued, queued, err := keeper.QueueUpdate(ctx, "b", "1111", testArgv())
+	requeued, queued, err := keeper.QueueUpdate(ctx, "b", "1111", testArgv(), nil)
 	if err != nil {
 		t.Fatalf("QueueUpdate after Result: %v", err)
 	}
@@ -399,4 +403,80 @@ func TestHostTakesListsUnsettledUpdates(t *testing.T) {
 	}
 	want[0].Updates = want[0].Updates[1:]
 	checkHosts("after a Result settles the first", want)
+}
+
+// storedResult returns the Result the store at path holds for inbox item id, read on a connection of its own. It fails
+// the test when the item holds none.
+func storedResult(t *testing.T, path, id string) *fleetv1.Result {
+	t.Helper()
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close store connection: %v", err)
+		}
+	}()
+	var raw []byte
+	if err := db.QueryRow("SELECT result FROM host_inbox WHERE id = ?", id).Scan(&raw); err != nil {
+		t.Fatalf("read result of item %s: %v", id, err)
+	}
+	if raw == nil {
+		t.Fatalf("item %s holds no Result, want one", id)
+	}
+	result := &fleetv1.Result{}
+	if err := proto.Unmarshal(raw, result); err != nil {
+		t.Fatalf("decode result of item %s: %v", id, err)
+	}
+	return result
+}
+
+// TestUpdateSupersedesInboxSettlesNamedItems checks that a queued update settles each item it supersedes that names an
+// unsettled UpdateOrrery of its host, with a Result that names the new item, and leaves alone the item of another host
+// and an id that names nothing. A Take of the host then sends only the items still unsettled.
+func TestUpdateSupersedesInboxSettlesNamedItems(t *testing.T) {
+	t.Parallel()
+	keeper, st, path := testKeeper(t, io.Discard)
+	ctx := t.Context()
+	oldA := queueUpdate(t, keeper, "b", "1111")
+	oldB := queueUpdate(t, keeper, "b", "2222")
+	keptC := queueUpdate(t, keeper, "b", "3333")
+	elsewhere := queueUpdate(t, keeper, "c", "4444")
+
+	newD, queued, err := keeper.QueueUpdate(ctx, "b", "5555", testArgv(), []string{oldA, oldB, elsewhere, "not-an-id"})
+	if err != nil {
+		t.Fatalf("QueueUpdate superseding: %v", err)
+	}
+	if !queued {
+		t.Fatalf("QueueUpdate superseding: queued = false, want the update queued")
+	}
+
+	for _, old := range []string{oldA, oldB} {
+		want := &fleetv1.Result{
+			Id:     old,
+			Detail: "superseded by inbox item " + newD + ", an UpdateOrrery for 5555",
+		}
+		if got := storedResult(t, path, old); !proto.Equal(got, want) {
+			t.Errorf("settled result of %s = %v, want %v", old, got, want)
+		}
+	}
+
+	items, err := st.UnsettledWork(ctx, "b")
+	if err != nil {
+		t.Fatalf("UnsettledWork b: %v", err)
+	}
+	if want := []string{keptC, newD}; !reflect.DeepEqual(idsOf(items), want) {
+		t.Fatalf("host b unsettled = %v, want %v", idsOf(items), want)
+	}
+	elsewhereItems, err := st.UnsettledWork(ctx, "c")
+	if err != nil || !reflect.DeepEqual(idsOf(elsewhereItems), []string{elsewhere}) {
+		t.Fatalf("host c unsettled = %v, %v, want only %s", idsOf(elsewhereItems), err, elsewhere)
+	}
+
+	sent := takeWorks(t, keeper, "b", 2)
+	if len(sent) != 2 || !proto.Equal(sent[0], updateWork(keptC, "3333")) ||
+		!proto.Equal(sent[1], updateWork(newD, "5555")) {
+		t.Fatalf("Take of b sent %v, want %s then %s", sent, keptC, newD)
+	}
 }

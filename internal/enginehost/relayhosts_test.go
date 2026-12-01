@@ -32,11 +32,15 @@ func (k *relayKeeper) Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error) 
 }
 
 // QueueUpdate counts the call and returns what fakeKeeper returns.
-func (k *relayKeeper) QueueUpdate(ctx context.Context, host, target string, argv []string) (string, bool, error) {
+func (k *relayKeeper) QueueUpdate(
+	ctx context.Context,
+	host, target string,
+	argv, supersedes []string,
+) (string, bool, error) {
 	k.callsMu.Lock()
 	k.queueCalls++
 	k.callsMu.Unlock()
-	return k.fakeKeeper.QueueUpdate(ctx, host, target, argv)
+	return k.fakeKeeper.QueueUpdate(ctx, host, target, argv, supersedes)
 }
 
 // calls returns how many Hosts and how many QueueUpdate calls the keeper has received.
