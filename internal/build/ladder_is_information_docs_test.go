@@ -188,7 +188,8 @@ func TestLadderIsInformationPlannerFailTaskEndsAGapThatStaysOne(t *testing.T) {
 		f.pass()
 	}
 	if got := f.task(); got.Status != store.TaskGap || !reflect.DeepEqual(got.Build, before) {
-		t.Errorf("task %q build %+v after the passes, want it still a gap with build %+v", got.Status, got.Build, before)
+		t.Errorf("task %q build %+v after the passes, want it still a gap with build %+v",
+			got.Status, got.Build, before)
 	}
 	if got := len(f.steps.starts); got != started {
 		t.Errorf("the runner started %d steps for a gap, want none", got-started)
