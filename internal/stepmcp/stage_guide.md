@@ -102,10 +102,13 @@ contract_accept accepts a stored contract by id, with the owner's words, which a
 - no contract holds the id;
 - the contract is not proposed;
 - a decision has no answer, and the refusal names the open decision ids;
-- the design has no counted discovery: its steelman discovery has not returned, or returned BLOCKED. design_steelman runs the discovery pass;
-- a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
-- a question that names the contract, or names no contract, is unanswered. design_answer answers it;
-- origin's default branch cannot be fetched, so the base cannot be stored.
+- origin's default branch cannot be fetched, so the base cannot be stored;
+- something is open for the contract and accepting does not name exactly what is open. The refusal lists everything open together, each with the tool that settles it:
+  - the design has no counted discovery: its steelman discovery has not returned, or returned BLOCKED. design_steelman runs the discovery pass;
+  - a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
+  - a question that names the contract, or names no contract, is unanswered. design_answer answers it.
+
+The owner accepts past what is open by naming the ids in accepting: each open ledger item id, each unanswered question as Q<n>, and discovery when the design has no counted discovery. Only the owner names them, as owner_conversation with the owner's quote, or as the owner through serve or the CLI. A conversation that gives accepting is refused, and so is a caller that names no maker and gives accepting; the refusal says the owner names them, or that design_dispose and design_answer settle each first. An owner accept goes through when accepting names exactly what is open, and an id that is not open for the contract is refused, naming it. Each named item is recorded accepted_as_risk, each named question closed by the accept, and an absent discovery recorded on the contract's state, each with the owner's words and maker. design_stage and the contract's record show what was accepted open. A refused accept, for any reason, records nothing: every item stays open and every question unanswered.
 
 Items and questions that name another contract of the design do not refuse this one. A contract that the contract stage did not propose is checked by none of the steelman, ledger and question rules.
 

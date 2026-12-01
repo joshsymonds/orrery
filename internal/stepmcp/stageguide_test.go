@@ -86,8 +86,8 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 // TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the questions with
 // their recommendations, the steelman's passes and their refusal, the approach, choice, delegation
 // and row tools, the working conversation and Continue, the accept refusals with the tools that settle them, the
-// dispositions and the contract's sections in their order, and that it says the engine writes the Quality Bar and
-// shows the bar's text verbatim.
+// dispositions, accepting past what is open and the contract's sections in their order, and that it says the engine
+// writes the Quality Bar and shows the bar's text verbatim.
 func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 	t.Parallel()
 	server, err := NewServer(nil, nil, nil, nil)
@@ -157,10 +157,18 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"epic_close closes the epic",
 		}},
 		{name: "accept refusals", phrases: []string{
+			"The refusal lists everything open together, each with the tool that settles it",
 			"no counted discovery",
 			"design_steelman runs the discovery pass",
 			"design_dispose stores its disposition",
 			"design_answer answers it",
+		}},
+		{name: "accepting past what is open", phrases: []string{
+			"The owner accepts past what is open by naming the ids in accepting",
+			"Only the owner names them",
+			"Each named item is recorded accepted_as_risk",
+			"A refused accept, for any reason, records nothing",
+			"design_stage and the contract's record show what was accepted open",
 		}},
 		{name: "the Quality Bar", phrases: []string{
 			"You do not write it: the engine writes its line into every contract's checks, verbatim",
