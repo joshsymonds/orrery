@@ -43,14 +43,15 @@ type unitRun struct {
 }
 
 // fakeSystemd stands in for systemd's transient units. RunUnit records each call on runs, and fails with runErr when it
-// is set. UnitState records the unit it is asked about on asked, and answers state. The fields are set before a run
-// starts.
+// is set. UnitState records the unit it is asked about on asked, and answers the state that units gives the unit, or
+// state when units does not name it. The fields are set before a run starts.
 type fakeSystemd struct {
 	stateDir string
 	runs     chan unitRun
 	asked    chan string
 	runErr   error
 	state    string
+	units    map[string]string
 }
 
 // newFakeSystemd returns a fakeSystemd whose done files are in stateDir.
@@ -58,22 +59,58 @@ func newFakeSystemd(stateDir string) *fakeSystemd {
 	return &fakeSystemd{stateDir: stateDir, runs: make(chan unitRun, 8), asked: make(chan string, 8)}
 }
 
-// RunUnit records the call, with whether the Work's done file is an empty started marker, and returns runErr.
+// RunUnit records the call, with whether the done file of the Work that the unit names is an empty started marker, and
+// returns runErr.
 func (s *fakeSystemd) RunUnit(_ context.Context, unit string, argv []string) error {
-	data, err := os.ReadFile(doneFileOf(s.stateDir))
+	data, err := os.ReadFile(doneFileFor(s.stateDir, strings.TrimPrefix(unit, "orrery-update-")))
 	s.runs <- unitRun{unit: unit, argv: argv, started: err == nil && len(data) == 0}
 	return s.runErr
 }
 
-// UnitState records the unit it is asked about, and answers the state the test set.
+// UnitState answers the state of unit. The state is read before the unit is recorded on asked, so a test that is told
+// of the call may then set the state.
 func (s *fakeSystemd) UnitState(_ context.Context, unit string) (string, error) {
+	state, ok := s.units[unit]
+	if !ok {
+		state = s.state
+	}
 	s.asked <- unit
-	return s.state, nil
+	return state, nil
 }
 
 // doneFileOf returns the done file of updateID under stateDir.
 func doneFileOf(stateDir string) string {
-	return filepath.Join(stateDir, "fleet", "done", updateID)
+	return doneFileFor(stateDir, updateID)
+}
+
+// doneFileFor returns the done file of the Work that id names under stateDir.
+func doneFileFor(stateDir, id string) string {
+	return filepath.Join(stateDir, "fleet", "done", id)
+}
+
+// unitFor returns the transient unit that the install of the Work that id names runs in.
+func unitFor(id string) string {
+	return "orrery-update-" + id
+}
+
+// updateWorkID is the UpdateOrrery Work with id, which installs testBuild.
+func updateWorkID(id string) *fleetv1.Work {
+	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_UpdateOrrery{UpdateOrrery: &fleetv1.UpdateOrrery{
+		TargetBuild: testBuild,
+		Argv:        installArgv(),
+	}}}
+}
+
+// nextStart waits for the next RunUnit call, and checks that it runs the install of the Work that id names.
+func nextStart(t *testing.T, run *agentRun, sys *fakeSystemd, id string) {
+	t.Helper()
+	call := recv(t, run, sys.runs)
+	if call.unit != unitFor(id) {
+		t.Errorf("RunUnit ran unit %q, want %q", call.unit, unitFor(id))
+	}
+	if !slices.Equal(call.argv, installArgv()) {
+		t.Errorf("RunUnit ran argv %v, want %v", call.argv, installArgv())
+	}
 }
 
 // agentRun is one run of the host's agent, which holds one Take stream against a controller that delivers works on it.
@@ -500,5 +537,90 @@ func TestUpdateEndedSettlesFailedUnitAsToday(t *testing.T) {
 	}
 	if n := len(sys.runs); n != 0 {
 		t.Errorf("RunUnit was called again %d times, want none", n)
+	}
+}
+
+// TestUpdateOneAtATimeThreeItems checks that three installs delivered together run one at a time, in id order. The
+// first starts at once, and the others wait while its unit is active. Each time the running unit is set inactive and the
+// watch fires, its Work is answered and the next waiting install starts, so RunUnit is called once for each item, and no
+// install starts while another's unit is active.
+func TestUpdateOneAtATimeThreeItems(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	sys := newFakeSystemd(stateDir)
+	// Each unit reads active. A unit is started only when its turn comes, and the test ends a unit by setting it inactive
+	// before the watch fires.
+	sys.units = map[string]string{
+		unitFor("7"): unitActiveState, unitFor("8"): unitActiveState, unitFor("9"): unitActiveState,
+	}
+	clock := newFakeClock()
+	cfg := fleetagent.Config{
+		Build: preBuild, StateDir: stateDir, RunUnit: sys.RunUnit, UnitState: sys.UnitState, Clock: clock,
+	}
+	ids := []string{"7", "8", "9"}
+	run := startAgent(t, cfg, updateWorkID(ids[0]), updateWorkID(ids[1]), updateWorkID(ids[2]))
+	nextStart(t, run, sys, ids[0])
+	// Each of the next two Works is read against the unit of 7 when it is delivered, so two reads mean both are delivered.
+	recv(t, run, sys.asked)
+	recv(t, run, sys.asked)
+	for i, id := range ids {
+		if n := len(sys.runs); n != 0 {
+			t.Errorf("RunUnit was called %d more times while unit %s runs, want none", n, unitFor(id))
+		}
+		sys.units[unitFor(id)] = "inactive"
+		watch := recv(t, run, clock.waits)
+		watch.ch <- time.Time{}
+		if got := nextResult(t, run); got.GetId() != id || got.GetOk() {
+			t.Errorf("answer %d = %v, want a failed Result of work %s", i, got, id)
+		}
+		if i+1 < len(ids) {
+			nextStart(t, run, sys, ids[i+1])
+		}
+	}
+	if extra := run.stop(t); len(extra) != 0 {
+		t.Errorf("host reported %v after the last install, want none", extra)
+	}
+	if n := len(sys.runs); n != 0 {
+		t.Errorf("RunUnit was called %d more times than the three installs, want none", n)
+	}
+}
+
+// TestUpdateOneAtATimeAcrossRestart checks that an install an earlier agent started holds back the install of a new
+// agent while its unit is active. The new agent is delivered only a different item, so the earlier item is not
+// delivered and is never answered. RunUnit is not called until the earlier unit is set inactive and the watch fires,
+// and then it is called once, for the new item.
+func TestUpdateOneAtATimeAcrossRestart(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	sys := newFakeSystemd(stateDir)
+	sys.state = unitActiveState
+	cfg := fleetagent.Config{Build: preBuild, StateDir: stateDir, RunUnit: sys.RunUnit, UnitState: sys.UnitState}
+
+	first := startAgent(t, cfg, updateWork())
+	recv(t, first, sys.runs)
+	first.stop(t)
+
+	clock := newFakeClock()
+	cfg.Clock = clock
+	second := startAgent(t, cfg, updateWorkID("8"))
+	if asked := recv(t, second, sys.asked); asked != unitName {
+		t.Errorf("UnitState was asked about %q, want %q", asked, unitName)
+	}
+	// The watch is set once the agent has decided about the new install, so RunUnit has been called by then if it was.
+	watch := recv(t, second, clock.waits)
+	if n := len(sys.runs); n != 0 {
+		t.Errorf("RunUnit was called %d times while unit %s is active, want none", n, unitName)
+	}
+	sys.state = "inactive"
+	watch.ch <- time.Time{}
+	nextStart(t, second, sys, "8")
+	if got := second.stop(t); len(got) != 0 {
+		t.Errorf("host reported %v, want no Result while the new install runs", got)
+	}
+	if n := len(sys.runs); n != 0 {
+		t.Errorf("RunUnit was called %d more times after the new install, want none", n)
+	}
+	if !doneFileIsStarted(t, stateDir) {
+		t.Errorf("the earlier install's done file no longer marks it as started, want it kept")
 	}
 }
