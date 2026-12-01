@@ -15,17 +15,24 @@ import (
 )
 
 // The facts a hosts step names: each host on the candidate or needing none, each host waiting on its inbox item, each
-// host never heard on the fleet protocol waiting on its item, and each host that needs an update and has none queued.
+// host never heard on the fleet protocol waiting on its item, each host waiting on an inbox item for a commit that
+// contains the candidate, each such host never heard, and each host that needs an update and has none queued.
 const (
 	factNoHosts     = "no hosts.toml hosts: nothing to switch"
 	factOnCandidate = "host %s: on candidate %s"
 	factNeedsNone   = "host %s: needs no update to candidate %s"
 	factWaiting     = "host %s: waiting on inbox item %s, an UpdateOrrery for candidate %s"
 	factNeverHeard  = "host %s: never heard on the fleet protocol, waiting on inbox item %s, an UpdateOrrery for " +
-		"candidate %s: the item waits until the host's agent runs a build that speaks the fleet protocol, and an " +
-		"agent older than the protocol takes no work and must be switched to it once outside the release"
+		"candidate %s: " + neverHeardTail
+	factWaitingContains    = "host %s: waiting on inbox item %s, an UpdateOrrery for %s, which contains candidate %s"
+	factNeverHeardContains = "host %s: never heard on the fleet protocol, waiting on inbox item %s, an UpdateOrrery " +
+		"for %s, which contains candidate %s: " + neverHeardTail
 	factNeedsUpdate = "host %s: needs an update to candidate %s and has none queued: %s"
 )
+
+// neverHeardTail says what a never-heard host's waiting item needs before the host takes it.
+const neverHeardTail = "the item waits until the host's agent runs a build that speaks the fleet protocol, and an " +
+	"agent older than the protocol takes no work and must be switched to it once outside the release"
 
 // hostSlot is the placeholder the run argv holds where a host's name goes.
 const hostSlot = "{host}"
@@ -44,12 +51,21 @@ type updateHosts struct {
 	nix       []string
 	run       []string
 	hosts     fleetv1connect.HostsClient
-	// queue names the hosts that need an update to the candidate and have none queued, which act queues. check sets it.
-	queue []string
+	// queue names the hosts that need an update to the candidate and have none queued, each with the ids of the
+	// unsettled updates its queued one supersedes, which act queues. check sets it.
+	queue []hostQueue
+}
+
+// hostQueue is a host the step queues an update on: its name, and the ids of its unsettled updates the queued one
+// supersedes.
+type hostQueue struct {
+	name       string
+	supersedes []string
 }
 
 // check reads each host the controller lists. It holds when every host needs no update to the candidate or has an
-// UpdateOrrery for it unsettled in its inbox. With no host listed it holds with factNoHosts, and reads no file.
+// UpdateOrrery for it, or for a commit that contains it, unsettled in its inbox. With no host listed it holds with
+// factNoHosts, and reads no file.
 func (h *updateHosts) check(ctx context.Context) (verdict, error) {
 	list, err := h.hosts.List(ctx, connect.NewRequest(&fleetv1.HostsListRequest{}))
 	if err != nil {
@@ -66,7 +82,10 @@ func (h *updateHosts) check(ctx context.Context) (verdict, error) {
 	h.queue = nil
 	var facts, whys []string
 	for _, record := range records {
-		fact, why := h.checkHost(ctx, record, files)
+		fact, why, hostErr := h.checkHost(ctx, record, files)
+		if hostErr != nil {
+			return verdict{}, hostErr
+		}
 		facts = append(facts, fact)
 		if why != "" {
 			whys = append(whys, why)
@@ -76,29 +95,80 @@ func (h *updateHosts) check(ctx context.Context) (verdict, error) {
 }
 
 // checkHost returns the fact that names the host of record, and why the host needs an update that its inbox does not
-// hold, or "" when it needs none or has one waiting. A host that needs an update and has none is added to the queue.
+// hold, or "" when it needs none or has one waiting. A host that needs an update and has none that holds the candidate
+// or a commit containing it is added to the queue, with the ids of the updates a queued one supersedes. It returns an
+// error when git cannot read the ancestry of the commits its inbox names.
 func (h *updateHosts) checkHost(
 	ctx context.Context,
 	record *fleetv1.HostRecord,
 	files map[string]bool,
-) (fact, why string) {
+) (fact, why string, err error) {
 	name := record.GetName()
 	need := h.needOf(ctx, record, files)
 	if need == "" {
 		if record.GetBuild() == h.candidate {
-			return fmt.Sprintf(factOnCandidate, name, h.candidate), ""
+			return fmt.Sprintf(factOnCandidate, name, h.candidate), "", nil
 		}
-		return fmt.Sprintf(factNeedsNone, name, h.candidate), ""
+		return fmt.Sprintf(factNeedsNone, name, h.candidate), "", nil
 	}
 	if id, waiting := queuedFor(record, h.candidate); waiting {
 		if record.GetHeard() == 0 {
-			return fmt.Sprintf(factNeverHeard, name, id, h.candidate), ""
+			return fmt.Sprintf(factNeverHeard, name, id, h.candidate), "", nil
 		}
-		return fmt.Sprintf(factWaiting, name, id, h.candidate), ""
+		return fmt.Sprintf(factWaiting, name, id, h.candidate), "", nil
 	}
-	h.queue = append(h.queue, name)
+	containing, superseded, err := h.readUpdates(ctx, record)
+	if err != nil {
+		return "", "", fmt.Errorf("read the updates of host %s: %w", name, err)
+	}
+	if containing != nil {
+		target := containing.GetTargetBuild()
+		if record.GetHeard() == 0 {
+			return fmt.Sprintf(factNeverHeardContains, name, containing.GetId(), target, h.candidate), "", nil
+		}
+		return fmt.Sprintf(factWaitingContains, name, containing.GetId(), target, h.candidate), "", nil
+	}
+	h.queue = append(h.queue, hostQueue{name: name, supersedes: superseded})
 	return fmt.Sprintf(factNeedsUpdate, name, h.candidate, need),
-		fmt.Sprintf("host %s needs an update to candidate %s and has none queued: %s", name, h.candidate, need)
+		fmt.Sprintf("host %s needs an update to candidate %s and has none queued: %s", name, h.candidate, need), nil
+}
+
+// readUpdates reads the unsettled updates of record that the candidate bears on. It returns the first whose target is
+// a descendant of the candidate, which contains it, or nil when none is, and otherwise the ids of those whose target is
+// a proper ancestor of the candidate, which a queued update supersedes. An update whose target is not a full commit, or
+// is not a commit the repository holds, bears on neither. A git failure reading ancestry is returned.
+func (h *updateHosts) readUpdates(
+	ctx context.Context,
+	record *fleetv1.HostRecord,
+) (containing *fleetv1.QueuedUpdate, superseded []string, err error) {
+	for _, update := range record.GetUpdates() {
+		target := update.GetTargetBuild()
+		if !commitPattern.MatchString(target) {
+			continue
+		}
+		held, holdErr := h.s.hasCommit(ctx, h.s.repo, target)
+		if holdErr != nil {
+			return nil, nil, fmt.Errorf("read whether the repository holds %s: %w", target, holdErr)
+		}
+		if !held {
+			continue
+		}
+		descends, descErr := h.s.isAncestor(ctx, h.s.repo, h.candidate, target)
+		if descErr != nil {
+			return nil, nil, fmt.Errorf("read whether %s contains the candidate: %w", target, descErr)
+		}
+		if descends {
+			return update, nil, nil
+		}
+		ancestor, ancErr := h.s.isAncestor(ctx, h.s.repo, target, h.candidate)
+		if ancErr != nil {
+			return nil, nil, fmt.Errorf("read whether %s is an ancestor of the candidate: %w", target, ancErr)
+		}
+		if ancestor {
+			superseded = append(superseded, update.GetId())
+		}
+	}
+	return nil, superseded, nil
 }
 
 // needOf returns why the host of record needs an update to the candidate, or "" when it needs none. A host needs one
@@ -162,13 +232,19 @@ func (h *updateHosts) packageFiles() (map[string]bool, error) {
 }
 
 // act queues an UpdateOrrery that installs the candidate in the inbox of each host check named as needing one. The run
-// argv is the install argv of each, with {host} replaced by its name. QueueUpdate answers with the item a host already
-// has for the candidate, so a host is never queued twice for it.
+// argv is the install argv of each, with {host} replaced by its name, and the request names the unsettled updates the
+// host's queued one supersedes. QueueUpdate answers with the item a host already has for the candidate, so a host is
+// never queued twice for it.
 func (h *updateHosts) act(ctx context.Context) error {
-	for _, name := range h.queue {
-		req := &fleetv1.HostsQueueUpdateRequest{Host: name, TargetBuild: h.candidate, Argv: hostArgv(h.run, name)}
+	for _, queued := range h.queue {
+		req := &fleetv1.HostsQueueUpdateRequest{
+			Host:        queued.name,
+			TargetBuild: h.candidate,
+			Argv:        hostArgv(h.run, queued.name),
+			Supersedes:  queued.supersedes,
+		}
 		if _, err := h.hosts.QueueUpdate(ctx, connect.NewRequest(req)); err != nil {
-			return fmt.Errorf("queue an update on host %s: %w", name, err)
+			return fmt.Errorf("queue an update on host %s: %w", queued.name, err)
 		}
 	}
 	return nil
