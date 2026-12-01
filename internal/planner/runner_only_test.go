@@ -145,12 +145,12 @@ func TestPassOnlyCarriesOutTheActionsOfAnEpicItDoesNotDecide(t *testing.T) {
 
 	epic := storedEpicOf(t, s, runnerEpicID)
 	task := epic.Tasks[0]
-	if task.Status != "open" || task.Build.Attempt != store.RungOf(before)+1 {
-		t.Errorf("task 1 = status %q attempt %d, want open at attempt %d: the pending action is carried out",
-			task.Status, task.Build.Attempt, store.RungOf(before)+1)
+	if task.Status != store.TaskGap || task.Build.Attempt != store.RungOf(before) {
+		t.Errorf("task 1 = status %q attempt %d, want gap at attempt %d: the pending action is carried out",
+			task.Status, task.Build.Attempt, store.RungOf(before))
 	}
-	if n := len(task.Rungs); n == 0 || task.Rungs[n-1].MovedBy != store.MovedByFailTask {
-		t.Errorf("rungs of task 1 = %+v, want a rung moved by fail_task", task.Rungs)
+	if n := len(task.Rungs); n == 0 || task.Rungs[n-1].Outcome != store.RungGapped {
+		t.Errorf("rungs of task 1 = %+v, want the try it was on ended as a gap", task.Rungs)
 	}
 	if len(epic.Turns) != 1 || len(steps.started()) != 0 {
 		t.Errorf("turns = %d and steps started = %d, want 1 and 0: an epic the pass does not decide gets no turn",

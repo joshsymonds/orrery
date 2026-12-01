@@ -305,11 +305,11 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 	}
 }
 
-// TestOrchestratorActionFailTaskClimbsTheOpenTask checks that a fail_task action climbs the open task its turn planned
-// one rung, with the planner's reason as the cause: the task stays open on the rung after the one it was on, the rung it
-// left ends failed with the reason, and the rung it climbs to is moved by fail_task. No T1-failed trigger is added. The
-// open steps of that task, and no others, are returned to stop.
-func TestOrchestratorActionFailTaskClimbsTheOpenTask(t *testing.T) {
+// TestOrchestratorActionFailTaskEndsTheOpenTaskAsAGap checks that a fail_task action ends the open task its turn
+// planned as a gap on the try it is on, with the planner's reason as the cause: the task's status is gap, the try it
+// was on ends gap with the reason, and no rung above it is written. No T1-failed trigger is added. The open steps of
+// that task, and no others, are returned to stop.
+func TestOrchestratorActionFailTaskEndsTheOpenTaskAsAGap(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
@@ -346,18 +346,15 @@ func TestOrchestratorActionFailTaskClimbsTheOpenTask(t *testing.T) {
 		t.Errorf("steps to stop = %v, want %v", stop, want)
 	}
 	task := closeRow(t, s, claimEpic).Tasks[0]
-	if task.Status != "open" || task.Build.Attempt != rung+1 {
-		t.Errorf("task 1 after fail_task = status %q attempt %d, want open at attempt %d",
-			task.Status, task.Build.Attempt, rung+1)
+	if task.Status != TaskGap || task.Build.Attempt != rung {
+		t.Errorf("task 1 after fail_task = status %q attempt %d, want gap at attempt %d",
+			task.Status, task.Build.Attempt, rung)
 	}
-	if len(task.Rungs) != 2 {
-		t.Fatalf("rungs of task 1 = %+v, want the rung left and the rung climbed to", task.Rungs)
+	if len(task.Rungs) != 1 {
+		t.Fatalf("rungs of task 1 = %+v, want the try it was on and nothing above it", task.Rungs)
 	}
-	if left := task.Rungs[0]; left.Rung != rung || left.Outcome != RungFailed || left.Reason != reason {
-		t.Errorf("left rung = %+v, want rung %d ended failed with the reason", left, rung)
-	}
-	if climbed := task.Rungs[1]; climbed.Rung != rung+1 || climbed.MovedBy != MovedByFailTask {
-		t.Errorf("climbed rung = %+v, want rung %d moved by fail_task", climbed, rung+1)
+	if ended := task.Rungs[0]; ended.Rung != rung || ended.Outcome != RungGapped || ended.Reason != reason {
+		t.Errorf("rung = %+v, want rung %d ended as a gap with the reason", ended, rung)
 	}
 	var failed int64
 	if err = s.db.QueryRowContext(ctx,
@@ -365,7 +362,7 @@ func TestOrchestratorActionFailTaskClimbsTheOpenTask(t *testing.T) {
 		t.Fatalf("count T1-failed triggers: %v", err)
 	}
 	if failed != 0 {
-		t.Errorf("T1-failed triggers = %d, want none: a climb adds no failure trigger", failed)
+		t.Errorf("T1-failed triggers = %d, want none: a fail_task adds no failure trigger", failed)
 	}
 	if got, want := decisionNamed(t, s, claimEpic, "action-1-1").Text,
 		"planner fail task 1: the build cannot reach the store"; got != want {

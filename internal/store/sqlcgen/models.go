@@ -964,6 +964,10 @@ type EpicTaskRungOutcome struct {
 	Ended      int64
 	Tree       string
 	Signature  string
+	MovedBy    string
+	Gate       string
+	Assertion  string
+	Step       string
 }
 
 type EpicTaskTestChange struct {
