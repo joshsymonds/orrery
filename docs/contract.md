@@ -2665,12 +2665,16 @@ A reviewer is one `[[reviewers]]` entry: a named check that runs at the task sta
 | `must` | array of strings | statements its return must show hold |
 | `must_not` | array of strings | statements its return must show do not hold |
 | `prompt` | string | the role it runs under. Required when `model` is set, and not empty |
+| `prompt_file` | string | a project-file key only: a file the role is read from, relative to the project directory. `reviewers.Project` reads it and sets `prompt` to its text. Not empty, never set beside `prompt`, and not an absolute path or one outside the project directory |
 | `agent` | string | an agent claude already has. Not empty. Never set beside `model`, `tools` or `effort` |
 | `model` | string | the model of its inline agent. Not empty |
 | `tools` | array of strings | the tools of its inline agent. No element is empty |
 | `effort` | string | `low`, `medium`, `high`, `xhigh` or `max` |
 | `limit` | integer seconds | how long its review may run, from 1 to 9223372036. Default 1800 |
 | `verify` | boolean | whether its findings go to a verifier. Default `true` |
+| `gate_output` | boolean | whether the reviewer is given the gate output its stage keeps. Default `false`, unlike `verify` |
+
+The project file's `prompt_file` is read relative to the project directory, the directory `pools.Discover` names as the project, and only from the project file: `reviewers.Merge` never reads it. `gate_output` gives the reviewer the gate output its stage keeps.
 
 An enabled reviewer needs a `stage`, an `agent` or a `model`, a `prompt` when it has a `model`, and a `must` or a `must_not`, once the layers merge (`reviewers.incomplete`).
 
@@ -2692,7 +2696,16 @@ An enabled reviewer needs a `stage`, an `agent` or a `model`, a `prompt` when it
 - `effort`: `"<x>" is not low, medium, high, xhigh or max`.
 - `limit`: `must be at least 1 second`, or `must be at most 9223372036 seconds`.
 
-A project file that does not read gives its own reasons (`reviewers.ParseProject`, `reviewers.toEntry`). A key that is not a key of a reviewer is refused with `is not a key of a reviewer`, a value of the wrong type with `has the wrong type`, and a `reviewers` that is not an array of tables with `must be an array of tables`. A file TOML cannot parse is refused with its parse error. An enabled reviewer the layers leave incomplete is refused with `needs a stage`, `needs an agent or a model`, `is required when model is set` on `prompt`, or `needs a must or must_not` (`reviewers.incomplete`).
+A project file that does not read gives its own reasons (`reviewers.ParseProject`, `reviewers.toEntry`). A key that is not a key of a reviewer is refused with `is not a key of a reviewer`, a value of the wrong type with `has the wrong type` (`gate_output` and `prompt_file` included), and a `reviewers` that is not an array of tables with `must be an array of tables`. A file TOML cannot parse is refused with its parse error. An enabled reviewer the layers leave incomplete is refused with `needs a stage`, `needs an agent or a model`, `is required when model is set` on `prompt`, or `needs a must or must_not` (`reviewers.incomplete`).
+
+`reviewers.Project` reads each `prompt_file` the project file sets, and refuses it with a `reviewers.Error` on `prompt_file` (`reviewers.readPromptFile`):
+
+- `cannot sit beside prompt`, when the entry also sets `prompt`.
+- `is empty`.
+- `"<path>" must be a path inside the project`, for an absolute path or one that leaves the project directory. The file is not read.
+- `"<path>" cannot be read: <read error>`, when the file does not read.
+
+A file that reads with empty text is not refused by `Project`. `Merge` refuses its empty prompt as `prompt: is empty`, as it does a `prompt` that is empty.
 
 **Defaults.** orrery's six defaults are the first layer (`reviewers.Defaults`): floor, conformance, integration, security, test_parsimony and release. Each is enabled, has a limit of 1800 seconds, and may use the tools `Read` and `Bash`. Each but `release` verifies its findings, and `release`'s refusal is taken as its verdict. Each runs on the model its entry names, and its prompt is its role text, embedded from `internal/reviewers/roles`. Each role text says the reviewer never edits.
 

@@ -634,3 +634,89 @@ func TestReleaseReviewerStageIsAccepted(t *testing.T) {
 		t.Errorf("ForStage(epic) = %v, want none", names(got))
 	}
 }
+
+// withGateOutput returns entry with gate_output set to v.
+func withGateOutput(entry Entry, v bool) Entry {
+	entry.GateOutput = &v
+	return entry
+}
+
+func TestReviewersHaveNoRepository_KeyGateOutputMergesAndDefaultsFalse(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		layers [][]Entry
+		want   bool
+	}{
+		{
+			name:   "unset is false",
+			layers: [][]Entry{{base(project, 0, "alpha")}},
+			want:   false,
+		},
+		{
+			name:   "set true in one layer",
+			layers: [][]Entry{{withGateOutput(base(project, 0, "alpha"), true)}},
+			want:   true,
+		},
+		{
+			name: "a later layer sets it true over unset",
+			layers: [][]Entry{
+				{base(project, 0, "alpha")},
+				{{Source: "epic_create", Index: 0, Name: "alpha", GateOutput: on(true)}},
+			},
+			want: true,
+		},
+		{
+			name: "a later layer sets it false over true",
+			layers: [][]Entry{
+				{withGateOutput(base(project, 0, "alpha"), true)},
+				{{Source: "epic_create", Index: 0, Name: "alpha", GateOutput: on(false)}},
+			},
+			want: false,
+		},
+		{
+			name: "a later layer that leaves it unset keeps true",
+			layers: [][]Entry{
+				{withGateOutput(base(project, 0, "alpha"), true)},
+				{{Source: "epic_create", Index: 0, Name: "alpha", Limit: secs(60)}},
+			},
+			want: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := Merge(tc.layers...)
+			if err != nil {
+				t.Fatalf("Merge: %v", err)
+			}
+			if len(got) != 1 || got[0].GateOutput != tc.want {
+				t.Errorf("Merge = %+v, want one reviewer with GateOutput %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReviewersHaveNoRepository_KeyMergeNeverReadsPromptFile(t *testing.T) {
+	t.Parallel()
+	// A model reviewer whose only prompt is a prompt_file has no prompt at merge time, so it is refused for one.
+	checkRefusals(t, []refusal{{
+		name: "a model reviewer with only a prompt_file has no prompt",
+		layers: [][]Entry{{{
+			Source: project, Index: 0, Name: "alpha", Stage: []string{StageTask}, Must: []string{"x"},
+			Model: str("m"), PromptFile: str("prompts/alpha.md"),
+		}}},
+		want: "project.toml: reviewers[0] alpha: prompt: is required when model is set",
+	}})
+	// An agent reviewer keeps an empty prompt: the file is Project's to read, and Merge does not open it.
+	rs, err := Merge([]Entry{{
+		Source: project, Index: 0, Name: "alpha", Stage: []string{StageTask}, Must: []string{"x"},
+		Agent: str("a"), PromptFile: str("prompts/alpha.md"),
+	}})
+	if err != nil {
+		t.Fatalf("Merge: %v", err)
+	}
+	if len(rs) != 1 || rs[0].Prompt != "" {
+		t.Errorf("Merge = %+v, want one reviewer with no prompt", rs)
+	}
+}
