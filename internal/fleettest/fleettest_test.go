@@ -82,7 +82,8 @@ func TestFleetAgentsServeNoListener(t *testing.T) {
 		if err := f.Hosts[name].MkdirAll(t.Context(), repo, 0o750); err != nil {
 			t.Fatalf("make the repository of agent %s: %v", name, err)
 		}
-		if _, err := f.Hosts[name].Git(t.Context(), hostexec.GitCall{Dir: repo, Args: []string{"init", "-q"}}); err != nil {
+		gitInit := hostexec.GitCall{Dir: repo, Args: []string{"init", "-q"}}
+		if _, err := f.Hosts[name].Git(t.Context(), gitInit); err != nil {
 			t.Fatalf("git init through agent %s: %v", name, err)
 		}
 		if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {

@@ -51,11 +51,15 @@ const (
 	// fleetBuild is the build that every agent runs. It is the target of the update that marks an agent ready, which an
 	// agent answers without an install since the target is its own build.
 	fleetBuild = "fleettest-build"
+	// fleetEpochUnix is the unix second the fleet's clocks start at.
+	fleetEpochUnix = 1700000000
 )
 
 // fleetEpoch is the time the fleet's clocks start at. The clocks only move when a test moves them, so no wait of a test
 // runs on the wall clock.
-var fleetEpoch = time.Unix(1700000000, 0)
+func fleetEpoch() time.Time {
+	return time.Unix(fleetEpochUnix, 0)
+}
 
 // Fleet is a controller and the agents that a test runs its work over.
 type Fleet struct {
@@ -102,7 +106,7 @@ type agentRig struct {
 func Start(tb testing.TB, agents ...string) *Fleet {
 	tb.Helper()
 	base := tb.TempDir()
-	clock := newFakeClock(fleetEpoch)
+	clock := newFakeClock(fleetEpoch())
 	st, err := store.Open(tb.Context(), filepath.Join(base, "orrery.db"), storetest.NoSync())
 	if err != nil {
 		tb.Fatalf("open the controller's store: %v", err)
@@ -160,7 +164,11 @@ type fleetService struct {
 func (s *fleetService) Take(
 	ctx context.Context, req *connect.Request[fleetv1.TakeRequest], stream *connect.ServerStream[fleetv1.TakeResponse],
 ) error {
-	return s.keeper.Take(ctx, req.Header().Get(protocol.HeaderHost), stream.Send)
+	host := req.Header().Get(protocol.HeaderHost)
+	if err := s.keeper.Take(ctx, host, stream.Send); err != nil {
+		return fmt.Errorf("fleettest: take for %s: %w", host, err)
+	}
+	return nil
 }
 
 // Report stores one report of the caller's host with the Keeper, and records it once stored.
@@ -169,7 +177,7 @@ func (s *fleetService) Report(
 ) (*connect.Response[fleetv1.ReportResponse], error) {
 	host := req.Header().Get(protocol.HeaderHost)
 	if err := s.keeper.Report(ctx, host, req.Msg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fleettest: report from %s: %w", host, err)
 	}
 	s.acks.record(host, req.Msg)
 	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
@@ -213,7 +221,7 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 	client := fleetv1connect.NewFleetClient(
 		&http.Client{Transport: secretTransport{base: transport}}, "http://"+relayAddr,
 	)
-	clock := newFakeClock(fleetEpoch)
+	clock := newFakeClock(fleetEpoch())
 	ctx, cancel := context.WithCancel(tb.Context())
 	rig := &agentRig{
 		relay:       relay,
@@ -410,7 +418,11 @@ type secretTransport struct {
 func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set(protocol.HeaderSecret, fleetSecret)
-	return t.base.RoundTrip(req)
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("fleettest: round trip: %w", err)
+	}
+	return resp, nil
 }
 
 // dialLink dials the holder link of the Work whose id is id through the relay at relayAddr. It sends the upgrade of
@@ -431,7 +443,9 @@ func dialLink(ctx context.Context, relayAddr, id string) (net.Conn, error) {
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", protocol.LinkUpgrade)
 	req.Header.Set(protocol.HeaderSecret, fleetSecret)
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	// closed receives the error of the close that ctx's end starts, so the close is never dropped.
+	closed := make(chan error, 1)
+	stop := context.AfterFunc(ctx, func() { closed <- conn.Close() })
 	reader := bufio.NewReader(conn)
 	err = req.Write(conn)
 	var resp *http.Response
@@ -439,7 +453,7 @@ func dialLink(ctx context.Context, relayAddr, id string) (net.Conn, error) {
 		resp, err = http.ReadResponse(reader, req)
 	}
 	if !stop() {
-		return nil, fmt.Errorf("fleettest: holder link %s: %w", id, ctx.Err())
+		return nil, errors.Join(fmt.Errorf("fleettest: holder link %s: %w", id, ctx.Err()), <-closed)
 	}
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("fleettest: holder link %s: %w", id, err), conn.Close())
@@ -447,7 +461,12 @@ func dialLink(ctx context.Context, relayAddr, id string) (net.Conn, error) {
 	if resp.StatusCode != http.StatusSwitchingProtocols {
 		return nil, errors.Join(
 			fmt.Errorf("fleettest: holder link %s answered %s, not 101 Switching Protocols", id, resp.Status),
-			conn.Close(),
+			resp.Body.Close(), conn.Close(),
+		)
+	}
+	if closeErr := resp.Body.Close(); closeErr != nil {
+		return nil, errors.Join(
+			fmt.Errorf("fleettest: holder link %s: close the answer: %w", id, closeErr), conn.Close(),
 		)
 	}
 	// The controller speaks the holder wire only once the host has answered, so the reader holds no bytes of the link.
@@ -500,7 +519,7 @@ func (fakePanes) Watch(ctx context.Context, send func(node.PaneEvent) error) err
 		return err
 	}
 	<-ctx.Done()
-	return ctx.Err()
+	return fmt.Errorf("fleettest: pane watch: %w", ctx.Err())
 }
 
 // Load reports no load.
