@@ -261,23 +261,17 @@ func TestDesignHeldEpicNotAskedAgainWhenAPredecessorUnderWayMoves(t *testing.T) 
 	}
 }
 
-// TestDesignHeldEpicAskedAgainAfterAnAnswer asserts that a held question answered other is not asked again while the
-// predecessor stays as it was, nor while it is under way again, and that the predecessor's stopping anew, in the phase
-// it stopped in before, gets the epic a new held question.
-func TestDesignHeldEpicAskedAgainAfterAnAnswer(t *testing.T) {
+// TestDesignHeldEpicAskedAgainAfterAnOvertake asserts that a held question is not asked again while the predecessor stays
+// as it was, that once the predecessor is under way again the question is overtaken and no new one is asked, and that the
+// predecessor's stopping anew, in the phase it stopped in before, gets the epic a new held question. A held question
+// offers no other, and its other choices start or close the epic, so the question here is overtaken, not answered.
+func TestDesignHeldEpicAskedAgainAfterAnOvertake(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	s := openRunStore(t)
 	heldStartWorld(t, s, heldStartPredecessor)
 	heldPredecessorAt(t, s, store.PhaseStopped, runClock().Add(time.Minute))
 	run := startHeldRun(t, s, &heldOrigin{commit: heldStartCommit}, make(chan time.Time))
 	first := heldOpenQuestion(t, s)
-	if _, err := s.AnswerQuestion(
-		ctx, heldStartEpic, "owner-wait", "wait for the fix", first.Seq, store.ChoiceOther,
-		store.Maker{By: store.MakerOwner}, runClock(),
-	); err != nil {
-		t.Fatalf("AnswerQuestion other: %v", err)
-	}
 	run.pass()
 	if got := len(heldQuestions(t, s)); got != 1 {
 		t.Errorf("held questions after a pass that read the same state = %d, want 1", got)
@@ -299,8 +293,8 @@ func TestDesignHeldEpicAskedAgainAfterAnAnswer(t *testing.T) {
 		t.Errorf("new held question text = %q, want it to say %s", second.Text, want)
 	}
 	held := heldQuestions(t, s)
-	if len(held) != 2 || held[0].State != store.QuestionAnswered || held[0].Choice != store.ChoiceOther {
-		t.Errorf("held questions = %+v, want the first answered other and the second open", held)
+	if len(held) != 2 || held[0].Seq != first.Seq || held[0].State != store.QuestionOvertaken {
+		t.Errorf("held questions = %+v, want Q%d overtaken and the second open", held, first.Seq)
 	}
 }
 
@@ -380,4 +374,58 @@ func TestDesignHeldEpicAnswerStart(t *testing.T) {
 	}) {
 		t.Errorf("decisions = %+v, want a held-start decision saying it started %s", row.Decisions, wantWhy)
 	}
+}
+
+// TestDesignHeldEpicPredecessorSetAside asserts that when a predecessor's contract is set aside, the held epic is asked
+// one held question over two passes and stays held.
+func TestDesignHeldEpicPredecessorSetAside(t *testing.T) {
+	t.Parallel()
+	s := openRunStore(t)
+	heldNoEpicWorld(t, s, true, true)
+	run := startHeldRun(t, s, &heldOrigin{commit: heldStartCommit}, make(chan time.Time))
+	run.pass()
+	run.pass()
+	run.stop()
+
+	heldOpenQuestion(t, s)
+}
+
+// TestDesignHeldEpicPredecessorClosedUnshipped asserts that when a predecessor's epic is closed abandoned, the held
+// epic is asked one held question over two passes and stays held.
+func TestDesignHeldEpicPredecessorClosedUnshipped(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openRunStore(t)
+	heldStartWorld(t, s, heldStartPredecessor)
+	if _, err := s.CloseEpic(
+		ctx, heldStartPredecessor, "abandoned", "", store.CloserOwner, store.Maker{By: store.MakerOwner}, runClock(),
+	); err != nil {
+		t.Fatalf("CloseEpic %s: %v", heldStartPredecessor, err)
+	}
+	run := startHeldRun(t, s, &heldOrigin{commit: heldStartCommit}, make(chan time.Time))
+	run.pass()
+	run.pass()
+	run.stop()
+
+	heldOpenQuestion(t, s)
+}
+
+// TestDesignHeldEpicPredecessorEndedWithGaps asserts that when a predecessor's epic ends with gaps, the held epic is
+// asked one held question over two passes and stays held.
+func TestDesignHeldEpicPredecessorEndedWithGaps(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openRunStore(t)
+	heldStartWorld(t, s, heldStartPredecessor)
+	if err := s.EndEpicWithGaps(ctx, heldStartPredecessor, "Ended with gaps.", store.GapsQuestion{
+		Gaps: []string{"R2: no check ran"}, Recommended: store.ChoiceRelease, Why: "the check covers docs only",
+	}, nil, runClock()); err != nil {
+		t.Fatalf("EndEpicWithGaps %s: %v", heldStartPredecessor, err)
+	}
+	run := startHeldRun(t, s, &heldOrigin{commit: heldStartCommit}, make(chan time.Time))
+	run.pass()
+	run.pass()
+	run.stop()
+
+	heldOpenQuestion(t, s)
 }

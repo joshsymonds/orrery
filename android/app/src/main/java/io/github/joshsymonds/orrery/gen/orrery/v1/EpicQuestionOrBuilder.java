@@ -92,7 +92,7 @@ public interface EpicQuestionOrBuilder extends
 
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -101,7 +101,7 @@ public interface EpicQuestionOrBuilder extends
       getChoicesList();
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -109,7 +109,7 @@ public interface EpicQuestionOrBuilder extends
   io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestionChoice getChoices(int index);
   /**
    * <pre>
-   * The choices the question declares. The owner may also answer with other, which every question offers.
+   * The choices the question declares. The owner may also answer with other when offers_other is set.
    * </pre>
    *
    * <code>repeated .orrery.v1.EpicQuestionChoice choices = 6 [json_name = "choices"];</code>
@@ -216,4 +216,14 @@ public interface EpicQuestionOrBuilder extends
    * @return The steererHeld.
    */
   boolean getSteererHeld();
+
+  /**
+   * <pre>
+   * Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+   * </pre>
+   *
+   * <code>bool offers_other = 13 [json_name = "offersOther"];</code>
+   * @return The offersOther.
+   */
+  boolean getOffersOther();
 }

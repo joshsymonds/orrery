@@ -35,4 +35,50 @@ public interface AccountsListResponseOrBuilder extends
    * <code>repeated .orrery.v1.Account accounts = 1 [json_name = "accounts"];</code>
    */
   int getAccountsCount();
+
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup> 
+      getGroupsList();
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup getGroups(int index);
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  int getGroupsCount();
+
+  /**
+   * <pre>
+   * The id of the default account; empty means the caller's own login.
+   * </pre>
+   *
+   * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+   * @return The defaultAccount.
+   */
+  java.lang.String getDefaultAccount();
+  /**
+   * <pre>
+   * The id of the default account; empty means the caller's own login.
+   * </pre>
+   *
+   * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+   * @return The bytes for defaultAccount.
+   */
+  com.google.protobuf.ByteString
+      getDefaultAccountBytes();
 }

@@ -25,6 +25,8 @@ const (
 	AccountsName = "orrery.v1.Accounts"
 	// RoutesName is the fully-qualified name of the Routes service.
 	RoutesName = "orrery.v1.Routes"
+	// PinsName is the fully-qualified name of the Pins service.
+	PinsName = "orrery.v1.Pins"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -43,25 +45,70 @@ const (
 	AccountsRenameProcedure = "/orrery.v1.Accounts/Rename"
 	// AccountsRemoveProcedure is the fully-qualified name of the Accounts's Remove RPC.
 	AccountsRemoveProcedure = "/orrery.v1.Accounts/Remove"
+	// AccountsAddGroupProcedure is the fully-qualified name of the Accounts's AddGroup RPC.
+	AccountsAddGroupProcedure = "/orrery.v1.Accounts/AddGroup"
+	// AccountsRenameGroupProcedure is the fully-qualified name of the Accounts's RenameGroup RPC.
+	AccountsRenameGroupProcedure = "/orrery.v1.Accounts/RenameGroup"
+	// AccountsRecolourGroupProcedure is the fully-qualified name of the Accounts's RecolourGroup RPC.
+	AccountsRecolourGroupProcedure = "/orrery.v1.Accounts/RecolourGroup"
+	// AccountsOrderGroupsProcedure is the fully-qualified name of the Accounts's OrderGroups RPC.
+	AccountsOrderGroupsProcedure = "/orrery.v1.Accounts/OrderGroups"
+	// AccountsRemoveGroupProcedure is the fully-qualified name of the Accounts's RemoveGroup RPC.
+	AccountsRemoveGroupProcedure = "/orrery.v1.Accounts/RemoveGroup"
+	// AccountsSetGroupProcedure is the fully-qualified name of the Accounts's SetGroup RPC.
+	AccountsSetGroupProcedure = "/orrery.v1.Accounts/SetGroup"
+	// AccountsSetDefaultProcedure is the fully-qualified name of the Accounts's SetDefault RPC.
+	AccountsSetDefaultProcedure = "/orrery.v1.Accounts/SetDefault"
+	// AccountsLimitQuestionsProcedure is the fully-qualified name of the Accounts's LimitQuestions RPC.
+	AccountsLimitQuestionsProcedure = "/orrery.v1.Accounts/LimitQuestions"
+	// AccountsAnswerLimitProcedure is the fully-qualified name of the Accounts's AnswerLimit RPC.
+	AccountsAnswerLimitProcedure = "/orrery.v1.Accounts/AnswerLimit"
 	// RoutesGetProcedure is the fully-qualified name of the Routes's Get RPC.
 	RoutesGetProcedure = "/orrery.v1.Routes/Get"
 	// RoutesReplaceProcedure is the fully-qualified name of the Routes's Replace RPC.
 	RoutesReplaceProcedure = "/orrery.v1.Routes/Replace"
-	// RoutesSetContextAccountProcedure is the fully-qualified name of the Routes's SetContextAccount
-	// RPC.
-	RoutesSetContextAccountProcedure = "/orrery.v1.Routes/SetContextAccount"
+	// PinsListProcedure is the fully-qualified name of the Pins's List RPC.
+	PinsListProcedure = "/orrery.v1.Pins/List"
+	// PinsPutProcedure is the fully-qualified name of the Pins's Put RPC.
+	PinsPutProcedure = "/orrery.v1.Pins/Put"
+	// PinsRemoveProcedure is the fully-qualified name of the Pins's Remove RPC.
+	PinsRemoveProcedure = "/orrery.v1.Pins/Remove"
+	// PinsResolveProcedure is the fully-qualified name of the Pins's Resolve RPC.
+	PinsResolveProcedure = "/orrery.v1.Pins/Resolve"
 )
 
 // AccountsClient is a client for the orrery.v1.Accounts service.
 type AccountsClient interface {
-	// Add stores a new account from the name, provider, plan and token given, and returns it.
+	// Add stores a new account from the name, provider, plan and token given, or from the name, provider, plan and seat
+	// given for a billed account, and returns it.
 	Add(context.Context, *connect.Request[v1.AccountsAddRequest]) (*connect.Response[v1.AccountsAddResponse], error)
-	// List returns every stored account, created ascending, then by id.
+	// List returns every stored account, created ascending, then by id, with the groups in their order and the default
+	// account.
 	List(context.Context, *connect.Request[v1.AccountsListRequest]) (*connect.Response[v1.AccountsListResponse], error)
 	// Rename gives the account named by id a new name and returns it.
 	Rename(context.Context, *connect.Request[v1.AccountsRenameRequest]) (*connect.Response[v1.AccountsRenameResponse], error)
 	// Remove deletes the account named by id.
 	Remove(context.Context, *connect.Request[v1.AccountsRemoveRequest]) (*connect.Response[v1.AccountsRemoveResponse], error)
+	// AddGroup stores a new group from the name and colour given, placed last in the order, and returns it.
+	AddGroup(context.Context, *connect.Request[v1.AccountsAddGroupRequest]) (*connect.Response[v1.AccountsAddGroupResponse], error)
+	// RenameGroup gives the group named by id a new name and returns it.
+	RenameGroup(context.Context, *connect.Request[v1.AccountsRenameGroupRequest]) (*connect.Response[v1.AccountsRenameGroupResponse], error)
+	// RecolourGroup gives the group named by id a new colour and returns it.
+	RecolourGroup(context.Context, *connect.Request[v1.AccountsRecolourGroupRequest]) (*connect.Response[v1.AccountsRecolourGroupResponse], error)
+	// OrderGroups puts the groups in the order of the ids given, and returns them in that order.
+	OrderGroups(context.Context, *connect.Request[v1.AccountsOrderGroupsRequest]) (*connect.Response[v1.AccountsOrderGroupsResponse], error)
+	// RemoveGroup deletes the group named by id.
+	RemoveGroup(context.Context, *connect.Request[v1.AccountsRemoveGroupRequest]) (*connect.Response[v1.AccountsRemoveGroupResponse], error)
+	// SetGroup puts the account named in the group named, or in no group when the group is empty, and returns the account.
+	SetGroup(context.Context, *connect.Request[v1.AccountsSetGroupRequest]) (*connect.Response[v1.AccountsSetGroupResponse], error)
+	// SetDefault makes the account named the default account, or unsets the default when the account is empty.
+	SetDefault(context.Context, *connect.Request[v1.AccountsSetDefaultRequest]) (*connect.Response[v1.AccountsSetDefaultResponse], error)
+	// LimitQuestions returns the open questions about limited accounts, one for each limit that has no failover target
+	// and no answer yet.
+	LimitQuestions(context.Context, *connect.Request[v1.AccountsLimitQuestionsRequest]) (*connect.Response[v1.AccountsLimitQuestionsResponse], error)
+	// AnswerLimit answers the question about the account's limit at reset: its requests run on the choice account while
+	// the limit holds, or wait when the choice is empty.
+	AnswerLimit(context.Context, *connect.Request[v1.AccountsAnswerLimitRequest]) (*connect.Response[v1.AccountsAnswerLimitResponse], error)
 }
 
 // NewAccountsClient constructs a client for the orrery.v1.Accounts service. By default, it uses the
@@ -99,15 +146,78 @@ func NewAccountsClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 			connect.WithSchema(accountsMethods.ByName("Remove")),
 			connect.WithClientOptions(opts...),
 		),
+		addGroup: connect.NewClient[v1.AccountsAddGroupRequest, v1.AccountsAddGroupResponse](
+			httpClient,
+			baseURL+AccountsAddGroupProcedure,
+			connect.WithSchema(accountsMethods.ByName("AddGroup")),
+			connect.WithClientOptions(opts...),
+		),
+		renameGroup: connect.NewClient[v1.AccountsRenameGroupRequest, v1.AccountsRenameGroupResponse](
+			httpClient,
+			baseURL+AccountsRenameGroupProcedure,
+			connect.WithSchema(accountsMethods.ByName("RenameGroup")),
+			connect.WithClientOptions(opts...),
+		),
+		recolourGroup: connect.NewClient[v1.AccountsRecolourGroupRequest, v1.AccountsRecolourGroupResponse](
+			httpClient,
+			baseURL+AccountsRecolourGroupProcedure,
+			connect.WithSchema(accountsMethods.ByName("RecolourGroup")),
+			connect.WithClientOptions(opts...),
+		),
+		orderGroups: connect.NewClient[v1.AccountsOrderGroupsRequest, v1.AccountsOrderGroupsResponse](
+			httpClient,
+			baseURL+AccountsOrderGroupsProcedure,
+			connect.WithSchema(accountsMethods.ByName("OrderGroups")),
+			connect.WithClientOptions(opts...),
+		),
+		removeGroup: connect.NewClient[v1.AccountsRemoveGroupRequest, v1.AccountsRemoveGroupResponse](
+			httpClient,
+			baseURL+AccountsRemoveGroupProcedure,
+			connect.WithSchema(accountsMethods.ByName("RemoveGroup")),
+			connect.WithClientOptions(opts...),
+		),
+		setGroup: connect.NewClient[v1.AccountsSetGroupRequest, v1.AccountsSetGroupResponse](
+			httpClient,
+			baseURL+AccountsSetGroupProcedure,
+			connect.WithSchema(accountsMethods.ByName("SetGroup")),
+			connect.WithClientOptions(opts...),
+		),
+		setDefault: connect.NewClient[v1.AccountsSetDefaultRequest, v1.AccountsSetDefaultResponse](
+			httpClient,
+			baseURL+AccountsSetDefaultProcedure,
+			connect.WithSchema(accountsMethods.ByName("SetDefault")),
+			connect.WithClientOptions(opts...),
+		),
+		limitQuestions: connect.NewClient[v1.AccountsLimitQuestionsRequest, v1.AccountsLimitQuestionsResponse](
+			httpClient,
+			baseURL+AccountsLimitQuestionsProcedure,
+			connect.WithSchema(accountsMethods.ByName("LimitQuestions")),
+			connect.WithClientOptions(opts...),
+		),
+		answerLimit: connect.NewClient[v1.AccountsAnswerLimitRequest, v1.AccountsAnswerLimitResponse](
+			httpClient,
+			baseURL+AccountsAnswerLimitProcedure,
+			connect.WithSchema(accountsMethods.ByName("AnswerLimit")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // accountsClient implements AccountsClient.
 type accountsClient struct {
-	add    *connect.Client[v1.AccountsAddRequest, v1.AccountsAddResponse]
-	list   *connect.Client[v1.AccountsListRequest, v1.AccountsListResponse]
-	rename *connect.Client[v1.AccountsRenameRequest, v1.AccountsRenameResponse]
-	remove *connect.Client[v1.AccountsRemoveRequest, v1.AccountsRemoveResponse]
+	add            *connect.Client[v1.AccountsAddRequest, v1.AccountsAddResponse]
+	list           *connect.Client[v1.AccountsListRequest, v1.AccountsListResponse]
+	rename         *connect.Client[v1.AccountsRenameRequest, v1.AccountsRenameResponse]
+	remove         *connect.Client[v1.AccountsRemoveRequest, v1.AccountsRemoveResponse]
+	addGroup       *connect.Client[v1.AccountsAddGroupRequest, v1.AccountsAddGroupResponse]
+	renameGroup    *connect.Client[v1.AccountsRenameGroupRequest, v1.AccountsRenameGroupResponse]
+	recolourGroup  *connect.Client[v1.AccountsRecolourGroupRequest, v1.AccountsRecolourGroupResponse]
+	orderGroups    *connect.Client[v1.AccountsOrderGroupsRequest, v1.AccountsOrderGroupsResponse]
+	removeGroup    *connect.Client[v1.AccountsRemoveGroupRequest, v1.AccountsRemoveGroupResponse]
+	setGroup       *connect.Client[v1.AccountsSetGroupRequest, v1.AccountsSetGroupResponse]
+	setDefault     *connect.Client[v1.AccountsSetDefaultRequest, v1.AccountsSetDefaultResponse]
+	limitQuestions *connect.Client[v1.AccountsLimitQuestionsRequest, v1.AccountsLimitQuestionsResponse]
+	answerLimit    *connect.Client[v1.AccountsAnswerLimitRequest, v1.AccountsAnswerLimitResponse]
 }
 
 // Add calls orrery.v1.Accounts.Add.
@@ -130,16 +240,83 @@ func (c *accountsClient) Remove(ctx context.Context, req *connect.Request[v1.Acc
 	return c.remove.CallUnary(ctx, req)
 }
 
+// AddGroup calls orrery.v1.Accounts.AddGroup.
+func (c *accountsClient) AddGroup(ctx context.Context, req *connect.Request[v1.AccountsAddGroupRequest]) (*connect.Response[v1.AccountsAddGroupResponse], error) {
+	return c.addGroup.CallUnary(ctx, req)
+}
+
+// RenameGroup calls orrery.v1.Accounts.RenameGroup.
+func (c *accountsClient) RenameGroup(ctx context.Context, req *connect.Request[v1.AccountsRenameGroupRequest]) (*connect.Response[v1.AccountsRenameGroupResponse], error) {
+	return c.renameGroup.CallUnary(ctx, req)
+}
+
+// RecolourGroup calls orrery.v1.Accounts.RecolourGroup.
+func (c *accountsClient) RecolourGroup(ctx context.Context, req *connect.Request[v1.AccountsRecolourGroupRequest]) (*connect.Response[v1.AccountsRecolourGroupResponse], error) {
+	return c.recolourGroup.CallUnary(ctx, req)
+}
+
+// OrderGroups calls orrery.v1.Accounts.OrderGroups.
+func (c *accountsClient) OrderGroups(ctx context.Context, req *connect.Request[v1.AccountsOrderGroupsRequest]) (*connect.Response[v1.AccountsOrderGroupsResponse], error) {
+	return c.orderGroups.CallUnary(ctx, req)
+}
+
+// RemoveGroup calls orrery.v1.Accounts.RemoveGroup.
+func (c *accountsClient) RemoveGroup(ctx context.Context, req *connect.Request[v1.AccountsRemoveGroupRequest]) (*connect.Response[v1.AccountsRemoveGroupResponse], error) {
+	return c.removeGroup.CallUnary(ctx, req)
+}
+
+// SetGroup calls orrery.v1.Accounts.SetGroup.
+func (c *accountsClient) SetGroup(ctx context.Context, req *connect.Request[v1.AccountsSetGroupRequest]) (*connect.Response[v1.AccountsSetGroupResponse], error) {
+	return c.setGroup.CallUnary(ctx, req)
+}
+
+// SetDefault calls orrery.v1.Accounts.SetDefault.
+func (c *accountsClient) SetDefault(ctx context.Context, req *connect.Request[v1.AccountsSetDefaultRequest]) (*connect.Response[v1.AccountsSetDefaultResponse], error) {
+	return c.setDefault.CallUnary(ctx, req)
+}
+
+// LimitQuestions calls orrery.v1.Accounts.LimitQuestions.
+func (c *accountsClient) LimitQuestions(ctx context.Context, req *connect.Request[v1.AccountsLimitQuestionsRequest]) (*connect.Response[v1.AccountsLimitQuestionsResponse], error) {
+	return c.limitQuestions.CallUnary(ctx, req)
+}
+
+// AnswerLimit calls orrery.v1.Accounts.AnswerLimit.
+func (c *accountsClient) AnswerLimit(ctx context.Context, req *connect.Request[v1.AccountsAnswerLimitRequest]) (*connect.Response[v1.AccountsAnswerLimitResponse], error) {
+	return c.answerLimit.CallUnary(ctx, req)
+}
+
 // AccountsHandler is an implementation of the orrery.v1.Accounts service.
 type AccountsHandler interface {
-	// Add stores a new account from the name, provider, plan and token given, and returns it.
+	// Add stores a new account from the name, provider, plan and token given, or from the name, provider, plan and seat
+	// given for a billed account, and returns it.
 	Add(context.Context, *connect.Request[v1.AccountsAddRequest]) (*connect.Response[v1.AccountsAddResponse], error)
-	// List returns every stored account, created ascending, then by id.
+	// List returns every stored account, created ascending, then by id, with the groups in their order and the default
+	// account.
 	List(context.Context, *connect.Request[v1.AccountsListRequest]) (*connect.Response[v1.AccountsListResponse], error)
 	// Rename gives the account named by id a new name and returns it.
 	Rename(context.Context, *connect.Request[v1.AccountsRenameRequest]) (*connect.Response[v1.AccountsRenameResponse], error)
 	// Remove deletes the account named by id.
 	Remove(context.Context, *connect.Request[v1.AccountsRemoveRequest]) (*connect.Response[v1.AccountsRemoveResponse], error)
+	// AddGroup stores a new group from the name and colour given, placed last in the order, and returns it.
+	AddGroup(context.Context, *connect.Request[v1.AccountsAddGroupRequest]) (*connect.Response[v1.AccountsAddGroupResponse], error)
+	// RenameGroup gives the group named by id a new name and returns it.
+	RenameGroup(context.Context, *connect.Request[v1.AccountsRenameGroupRequest]) (*connect.Response[v1.AccountsRenameGroupResponse], error)
+	// RecolourGroup gives the group named by id a new colour and returns it.
+	RecolourGroup(context.Context, *connect.Request[v1.AccountsRecolourGroupRequest]) (*connect.Response[v1.AccountsRecolourGroupResponse], error)
+	// OrderGroups puts the groups in the order of the ids given, and returns them in that order.
+	OrderGroups(context.Context, *connect.Request[v1.AccountsOrderGroupsRequest]) (*connect.Response[v1.AccountsOrderGroupsResponse], error)
+	// RemoveGroup deletes the group named by id.
+	RemoveGroup(context.Context, *connect.Request[v1.AccountsRemoveGroupRequest]) (*connect.Response[v1.AccountsRemoveGroupResponse], error)
+	// SetGroup puts the account named in the group named, or in no group when the group is empty, and returns the account.
+	SetGroup(context.Context, *connect.Request[v1.AccountsSetGroupRequest]) (*connect.Response[v1.AccountsSetGroupResponse], error)
+	// SetDefault makes the account named the default account, or unsets the default when the account is empty.
+	SetDefault(context.Context, *connect.Request[v1.AccountsSetDefaultRequest]) (*connect.Response[v1.AccountsSetDefaultResponse], error)
+	// LimitQuestions returns the open questions about limited accounts, one for each limit that has no failover target
+	// and no answer yet.
+	LimitQuestions(context.Context, *connect.Request[v1.AccountsLimitQuestionsRequest]) (*connect.Response[v1.AccountsLimitQuestionsResponse], error)
+	// AnswerLimit answers the question about the account's limit at reset: its requests run on the choice account while
+	// the limit holds, or wait when the choice is empty.
+	AnswerLimit(context.Context, *connect.Request[v1.AccountsAnswerLimitRequest]) (*connect.Response[v1.AccountsAnswerLimitResponse], error)
 }
 
 // NewAccountsHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -173,6 +350,60 @@ func NewAccountsHandler(svc AccountsHandler, opts ...connect.HandlerOption) (str
 		connect.WithSchema(accountsMethods.ByName("Remove")),
 		connect.WithHandlerOptions(opts...),
 	)
+	accountsAddGroupHandler := connect.NewUnaryHandler(
+		AccountsAddGroupProcedure,
+		svc.AddGroup,
+		connect.WithSchema(accountsMethods.ByName("AddGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsRenameGroupHandler := connect.NewUnaryHandler(
+		AccountsRenameGroupProcedure,
+		svc.RenameGroup,
+		connect.WithSchema(accountsMethods.ByName("RenameGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsRecolourGroupHandler := connect.NewUnaryHandler(
+		AccountsRecolourGroupProcedure,
+		svc.RecolourGroup,
+		connect.WithSchema(accountsMethods.ByName("RecolourGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsOrderGroupsHandler := connect.NewUnaryHandler(
+		AccountsOrderGroupsProcedure,
+		svc.OrderGroups,
+		connect.WithSchema(accountsMethods.ByName("OrderGroups")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsRemoveGroupHandler := connect.NewUnaryHandler(
+		AccountsRemoveGroupProcedure,
+		svc.RemoveGroup,
+		connect.WithSchema(accountsMethods.ByName("RemoveGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsSetGroupHandler := connect.NewUnaryHandler(
+		AccountsSetGroupProcedure,
+		svc.SetGroup,
+		connect.WithSchema(accountsMethods.ByName("SetGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsSetDefaultHandler := connect.NewUnaryHandler(
+		AccountsSetDefaultProcedure,
+		svc.SetDefault,
+		connect.WithSchema(accountsMethods.ByName("SetDefault")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsLimitQuestionsHandler := connect.NewUnaryHandler(
+		AccountsLimitQuestionsProcedure,
+		svc.LimitQuestions,
+		connect.WithSchema(accountsMethods.ByName("LimitQuestions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	accountsAnswerLimitHandler := connect.NewUnaryHandler(
+		AccountsAnswerLimitProcedure,
+		svc.AnswerLimit,
+		connect.WithSchema(accountsMethods.ByName("AnswerLimit")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.v1.Accounts/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AccountsAddProcedure:
@@ -183,6 +414,24 @@ func NewAccountsHandler(svc AccountsHandler, opts ...connect.HandlerOption) (str
 			accountsRenameHandler.ServeHTTP(w, r)
 		case AccountsRemoveProcedure:
 			accountsRemoveHandler.ServeHTTP(w, r)
+		case AccountsAddGroupProcedure:
+			accountsAddGroupHandler.ServeHTTP(w, r)
+		case AccountsRenameGroupProcedure:
+			accountsRenameGroupHandler.ServeHTTP(w, r)
+		case AccountsRecolourGroupProcedure:
+			accountsRecolourGroupHandler.ServeHTTP(w, r)
+		case AccountsOrderGroupsProcedure:
+			accountsOrderGroupsHandler.ServeHTTP(w, r)
+		case AccountsRemoveGroupProcedure:
+			accountsRemoveGroupHandler.ServeHTTP(w, r)
+		case AccountsSetGroupProcedure:
+			accountsSetGroupHandler.ServeHTTP(w, r)
+		case AccountsSetDefaultProcedure:
+			accountsSetDefaultHandler.ServeHTTP(w, r)
+		case AccountsLimitQuestionsProcedure:
+			accountsLimitQuestionsHandler.ServeHTTP(w, r)
+		case AccountsAnswerLimitProcedure:
+			accountsAnswerLimitHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -208,14 +457,48 @@ func (UnimplementedAccountsHandler) Remove(context.Context, *connect.Request[v1.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.Remove is not implemented"))
 }
 
+func (UnimplementedAccountsHandler) AddGroup(context.Context, *connect.Request[v1.AccountsAddGroupRequest]) (*connect.Response[v1.AccountsAddGroupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.AddGroup is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) RenameGroup(context.Context, *connect.Request[v1.AccountsRenameGroupRequest]) (*connect.Response[v1.AccountsRenameGroupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.RenameGroup is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) RecolourGroup(context.Context, *connect.Request[v1.AccountsRecolourGroupRequest]) (*connect.Response[v1.AccountsRecolourGroupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.RecolourGroup is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) OrderGroups(context.Context, *connect.Request[v1.AccountsOrderGroupsRequest]) (*connect.Response[v1.AccountsOrderGroupsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.OrderGroups is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) RemoveGroup(context.Context, *connect.Request[v1.AccountsRemoveGroupRequest]) (*connect.Response[v1.AccountsRemoveGroupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.RemoveGroup is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) SetGroup(context.Context, *connect.Request[v1.AccountsSetGroupRequest]) (*connect.Response[v1.AccountsSetGroupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.SetGroup is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) SetDefault(context.Context, *connect.Request[v1.AccountsSetDefaultRequest]) (*connect.Response[v1.AccountsSetDefaultResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.SetDefault is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) LimitQuestions(context.Context, *connect.Request[v1.AccountsLimitQuestionsRequest]) (*connect.Response[v1.AccountsLimitQuestionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.LimitQuestions is not implemented"))
+}
+
+func (UnimplementedAccountsHandler) AnswerLimit(context.Context, *connect.Request[v1.AccountsAnswerLimitRequest]) (*connect.Response[v1.AccountsAnswerLimitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Accounts.AnswerLimit is not implemented"))
+}
+
 // RoutesClient is a client for the orrery.v1.Routes service.
 type RoutesClient interface {
 	// Get returns the route registry as it stands.
 	Get(context.Context, *connect.Request[v1.RoutesGetRequest]) (*connect.Response[v1.RoutesGetResponse], error)
 	// Replace stores the route registry given in place of the one stored and returns it as stored.
 	Replace(context.Context, *connect.Request[v1.RoutesReplaceRequest]) (*connect.Response[v1.RoutesReplaceResponse], error)
-	// SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-	SetContextAccount(context.Context, *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error)
 }
 
 // NewRoutesClient constructs a client for the orrery.v1.Routes service. By default, it uses the
@@ -241,20 +524,13 @@ func NewRoutesClient(httpClient connect.HTTPClient, baseURL string, opts ...conn
 			connect.WithSchema(routesMethods.ByName("Replace")),
 			connect.WithClientOptions(opts...),
 		),
-		setContextAccount: connect.NewClient[v1.RoutesSetContextAccountRequest, v1.RoutesSetContextAccountResponse](
-			httpClient,
-			baseURL+RoutesSetContextAccountProcedure,
-			connect.WithSchema(routesMethods.ByName("SetContextAccount")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
 // routesClient implements RoutesClient.
 type routesClient struct {
-	get               *connect.Client[v1.RoutesGetRequest, v1.RoutesGetResponse]
-	replace           *connect.Client[v1.RoutesReplaceRequest, v1.RoutesReplaceResponse]
-	setContextAccount *connect.Client[v1.RoutesSetContextAccountRequest, v1.RoutesSetContextAccountResponse]
+	get     *connect.Client[v1.RoutesGetRequest, v1.RoutesGetResponse]
+	replace *connect.Client[v1.RoutesReplaceRequest, v1.RoutesReplaceResponse]
 }
 
 // Get calls orrery.v1.Routes.Get.
@@ -267,19 +543,12 @@ func (c *routesClient) Replace(ctx context.Context, req *connect.Request[v1.Rout
 	return c.replace.CallUnary(ctx, req)
 }
 
-// SetContextAccount calls orrery.v1.Routes.SetContextAccount.
-func (c *routesClient) SetContextAccount(ctx context.Context, req *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error) {
-	return c.setContextAccount.CallUnary(ctx, req)
-}
-
 // RoutesHandler is an implementation of the orrery.v1.Routes service.
 type RoutesHandler interface {
 	// Get returns the route registry as it stands.
 	Get(context.Context, *connect.Request[v1.RoutesGetRequest]) (*connect.Response[v1.RoutesGetResponse], error)
 	// Replace stores the route registry given in place of the one stored and returns it as stored.
 	Replace(context.Context, *connect.Request[v1.RoutesReplaceRequest]) (*connect.Response[v1.RoutesReplaceResponse], error)
-	// SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-	SetContextAccount(context.Context, *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error)
 }
 
 // NewRoutesHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -301,20 +570,12 @@ func NewRoutesHandler(svc RoutesHandler, opts ...connect.HandlerOption) (string,
 		connect.WithSchema(routesMethods.ByName("Replace")),
 		connect.WithHandlerOptions(opts...),
 	)
-	routesSetContextAccountHandler := connect.NewUnaryHandler(
-		RoutesSetContextAccountProcedure,
-		svc.SetContextAccount,
-		connect.WithSchema(routesMethods.ByName("SetContextAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/orrery.v1.Routes/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RoutesGetProcedure:
 			routesGetHandler.ServeHTTP(w, r)
 		case RoutesReplaceProcedure:
 			routesReplaceHandler.ServeHTTP(w, r)
-		case RoutesSetContextAccountProcedure:
-			routesSetContextAccountHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -332,6 +593,160 @@ func (UnimplementedRoutesHandler) Replace(context.Context, *connect.Request[v1.R
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Routes.Replace is not implemented"))
 }
 
-func (UnimplementedRoutesHandler) SetContextAccount(context.Context, *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Routes.SetContextAccount is not implemented"))
+// PinsClient is a client for the orrery.v1.Pins service.
+type PinsClient interface {
+	// List returns every pin, ordered by directory, and the number of conversations the default account holds.
+	List(context.Context, *connect.Request[v1.PinsListRequest]) (*connect.Response[v1.PinsListResponse], error)
+	// Put pins the directory given to the account given, and returns the pin. It applies only while the directory's pin
+	// still names the account given as from, and is refused otherwise.
+	Put(context.Context, *connect.Request[v1.PinsPutRequest]) (*connect.Response[v1.PinsPutResponse], error)
+	// Remove deletes the pin of the directory given, so the directory falls back to the next holding pin or the default.
+	Remove(context.Context, *connect.Request[v1.PinsRemoveRequest]) (*connect.Response[v1.PinsRemoveResponse], error)
+	// Resolve answers, for each directory given, the account its requests use and why.
+	Resolve(context.Context, *connect.Request[v1.PinsResolveRequest]) (*connect.Response[v1.PinsResolveResponse], error)
+}
+
+// NewPinsClient constructs a client for the orrery.v1.Pins service. By default, it uses the Connect
+// protocol with the binary Protobuf Codec, asks for gzipped responses, and sends uncompressed
+// requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
+// connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewPinsClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) PinsClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	pinsMethods := v1.File_orrery_v1_accounts_proto.Services().ByName("Pins").Methods()
+	return &pinsClient{
+		list: connect.NewClient[v1.PinsListRequest, v1.PinsListResponse](
+			httpClient,
+			baseURL+PinsListProcedure,
+			connect.WithSchema(pinsMethods.ByName("List")),
+			connect.WithClientOptions(opts...),
+		),
+		put: connect.NewClient[v1.PinsPutRequest, v1.PinsPutResponse](
+			httpClient,
+			baseURL+PinsPutProcedure,
+			connect.WithSchema(pinsMethods.ByName("Put")),
+			connect.WithClientOptions(opts...),
+		),
+		remove: connect.NewClient[v1.PinsRemoveRequest, v1.PinsRemoveResponse](
+			httpClient,
+			baseURL+PinsRemoveProcedure,
+			connect.WithSchema(pinsMethods.ByName("Remove")),
+			connect.WithClientOptions(opts...),
+		),
+		resolve: connect.NewClient[v1.PinsResolveRequest, v1.PinsResolveResponse](
+			httpClient,
+			baseURL+PinsResolveProcedure,
+			connect.WithSchema(pinsMethods.ByName("Resolve")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// pinsClient implements PinsClient.
+type pinsClient struct {
+	list    *connect.Client[v1.PinsListRequest, v1.PinsListResponse]
+	put     *connect.Client[v1.PinsPutRequest, v1.PinsPutResponse]
+	remove  *connect.Client[v1.PinsRemoveRequest, v1.PinsRemoveResponse]
+	resolve *connect.Client[v1.PinsResolveRequest, v1.PinsResolveResponse]
+}
+
+// List calls orrery.v1.Pins.List.
+func (c *pinsClient) List(ctx context.Context, req *connect.Request[v1.PinsListRequest]) (*connect.Response[v1.PinsListResponse], error) {
+	return c.list.CallUnary(ctx, req)
+}
+
+// Put calls orrery.v1.Pins.Put.
+func (c *pinsClient) Put(ctx context.Context, req *connect.Request[v1.PinsPutRequest]) (*connect.Response[v1.PinsPutResponse], error) {
+	return c.put.CallUnary(ctx, req)
+}
+
+// Remove calls orrery.v1.Pins.Remove.
+func (c *pinsClient) Remove(ctx context.Context, req *connect.Request[v1.PinsRemoveRequest]) (*connect.Response[v1.PinsRemoveResponse], error) {
+	return c.remove.CallUnary(ctx, req)
+}
+
+// Resolve calls orrery.v1.Pins.Resolve.
+func (c *pinsClient) Resolve(ctx context.Context, req *connect.Request[v1.PinsResolveRequest]) (*connect.Response[v1.PinsResolveResponse], error) {
+	return c.resolve.CallUnary(ctx, req)
+}
+
+// PinsHandler is an implementation of the orrery.v1.Pins service.
+type PinsHandler interface {
+	// List returns every pin, ordered by directory, and the number of conversations the default account holds.
+	List(context.Context, *connect.Request[v1.PinsListRequest]) (*connect.Response[v1.PinsListResponse], error)
+	// Put pins the directory given to the account given, and returns the pin. It applies only while the directory's pin
+	// still names the account given as from, and is refused otherwise.
+	Put(context.Context, *connect.Request[v1.PinsPutRequest]) (*connect.Response[v1.PinsPutResponse], error)
+	// Remove deletes the pin of the directory given, so the directory falls back to the next holding pin or the default.
+	Remove(context.Context, *connect.Request[v1.PinsRemoveRequest]) (*connect.Response[v1.PinsRemoveResponse], error)
+	// Resolve answers, for each directory given, the account its requests use and why.
+	Resolve(context.Context, *connect.Request[v1.PinsResolveRequest]) (*connect.Response[v1.PinsResolveResponse], error)
+}
+
+// NewPinsHandler builds an HTTP handler from the service implementation. It returns the path on
+// which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewPinsHandler(svc PinsHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	pinsMethods := v1.File_orrery_v1_accounts_proto.Services().ByName("Pins").Methods()
+	pinsListHandler := connect.NewUnaryHandler(
+		PinsListProcedure,
+		svc.List,
+		connect.WithSchema(pinsMethods.ByName("List")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pinsPutHandler := connect.NewUnaryHandler(
+		PinsPutProcedure,
+		svc.Put,
+		connect.WithSchema(pinsMethods.ByName("Put")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pinsRemoveHandler := connect.NewUnaryHandler(
+		PinsRemoveProcedure,
+		svc.Remove,
+		connect.WithSchema(pinsMethods.ByName("Remove")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pinsResolveHandler := connect.NewUnaryHandler(
+		PinsResolveProcedure,
+		svc.Resolve,
+		connect.WithSchema(pinsMethods.ByName("Resolve")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/orrery.v1.Pins/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case PinsListProcedure:
+			pinsListHandler.ServeHTTP(w, r)
+		case PinsPutProcedure:
+			pinsPutHandler.ServeHTTP(w, r)
+		case PinsRemoveProcedure:
+			pinsRemoveHandler.ServeHTTP(w, r)
+		case PinsResolveProcedure:
+			pinsResolveHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedPinsHandler returns CodeUnimplemented from all methods.
+type UnimplementedPinsHandler struct{}
+
+func (UnimplementedPinsHandler) List(context.Context, *connect.Request[v1.PinsListRequest]) (*connect.Response[v1.PinsListResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Pins.List is not implemented"))
+}
+
+func (UnimplementedPinsHandler) Put(context.Context, *connect.Request[v1.PinsPutRequest]) (*connect.Response[v1.PinsPutResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Pins.Put is not implemented"))
+}
+
+func (UnimplementedPinsHandler) Remove(context.Context, *connect.Request[v1.PinsRemoveRequest]) (*connect.Response[v1.PinsRemoveResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Pins.Remove is not implemented"))
+}
+
+func (UnimplementedPinsHandler) Resolve(context.Context, *connect.Request[v1.PinsResolveRequest]) (*connect.Response[v1.PinsResolveResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Pins.Resolve is not implemented"))
 }

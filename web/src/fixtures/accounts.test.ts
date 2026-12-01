@@ -79,11 +79,13 @@ test("AccountsFixture: Rename changes the name the next List answers", async () 
   assert.equal((await accounts.list({})).accounts.find((listed) => listed.id === "max-2")?.name, "team-max");
 });
 
-test("AccountsFixture: SetContextAccount changes the account the next Routes.Get answers for its context", async () => {
-  const { routes } = served();
-  await routes.setContextAccount({ context: "work", account: "pro-1" });
-  const { registry } = await routes.get({});
-  assert.equal(registry?.contexts.find((context) => context.id === "work")?.account, "pro-1");
+test("AccountsFixture: SetDefault changes the default account the next List answers, and an empty account unsets it", async () => {
+  const { accounts } = served();
+  assert.equal((await accounts.list({})).defaultAccount, "");
+  await accounts.setDefault({ account: "max-2" });
+  assert.equal((await accounts.list({})).defaultAccount, "max-2");
+  await accounts.setDefault({ account: "" });
+  assert.equal((await accounts.list({})).defaultAccount, "");
 });
 
 test("AccountsFixture: Replace stores the registry given, which the next Routes.Get answers", async () => {
@@ -109,24 +111,15 @@ test("AccountsFixture: Remove deletes an account no context uses, which the next
   assert.deepEqual(await listedIds(accounts), ["max-1", "max-2", "pro-1"]);
 });
 
-test("AccountsFixture: Remove refuses an account a context uses with FailedPrecondition, naming the context, and changes nothing", async () => {
+test("AccountsFixture: Rename, Remove and SetDefault refuse an unknown id with NotFound, and change nothing", async () => {
   const { accounts } = served();
-  const error = await rejection(accounts.remove({ id: "max-1" }));
-  assert.equal(error.code, Code.FailedPrecondition);
-  assert.equal(error.rawMessage, "account: in use by context personal");
-  assert.deepEqual(await listedIds(accounts), ["max-1", "max-2", "max-3", "pro-1"]);
-});
-
-test("AccountsFixture: Rename, Remove and SetContextAccount refuse an unknown id with NotFound, and change nothing", async () => {
-  const { accounts, routes } = served();
   assert.equal((await rejection(accounts.rename({ id: "max-9", name: "x" }))).code, Code.NotFound);
   assert.equal((await rejection(accounts.remove({ id: "max-9" }))).code, Code.NotFound);
-  const noContext = await rejection(routes.setContextAccount({ context: "lab", account: "pro-1" }));
-  assert.equal(noContext.rawMessage, "context: unknown id");
-  const noAccount = await rejection(routes.setContextAccount({ context: "work", account: "max-9" }));
+  const noAccount = await rejection(accounts.setDefault({ account: "max-9" }));
+  assert.equal(noAccount.code, Code.NotFound);
   assert.equal(noAccount.rawMessage, "account: unknown id");
   assert.deepEqual(await listedIds(accounts), ["max-1", "max-2", "max-3", "pro-1"]);
-  assert.equal((await routes.get({})).registry?.contexts.find((context) => context.id === "work")?.account, "");
+  assert.equal((await accounts.list({})).defaultAccount, "");
 });
 
 test("AccountsFixture: refuseNext refuses each next call of its method in turn, changing nothing, and then serves", async () => {

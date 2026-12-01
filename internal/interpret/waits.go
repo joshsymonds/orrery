@@ -1,0 +1,211 @@
+package interpret
+
+import (
+	"context"
+	"slices"
+	"sync"
+
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// The phases an epic condition of a standing wait holds at, besides the closed phases (waitHolds).
+const (
+	phaseReleased = "released"
+	phaseDone     = "done"
+)
+
+// waitHolds reports whether an epic condition of a standing wait holds once the epic it names is in phase: the epic is
+// released, done, ended_with_gaps, or closed.
+func waitHolds(phase string) bool {
+	switch phase {
+	case phaseReleased, phaseDone, phaseEndedWithGaps:
+		return true
+	}
+	return store.IsClosedPhase(phase)
+}
+
+// passWaits judges the standing wait of every epic, whatever epics the pass names (see passEpics). Each epic condition
+// of a wait names an epic, and the condition holds once that epic's phase holds it (waitHolds). When a condition holds
+// at a sight the wait has not woken the planner for, the store adds the wait's pending trigger and records the sight
+// (Store.WakeWait), so the same sight wakes the planner no second time. A read that fails is logged, and the next pass
+// judges the waits again. The ref conditions of the waits are read on their own moments, without a pass waiting on them
+// (see passRefs).
+func (r *Runner) passWaits(ctx context.Context) {
+	waits, err := r.store.StandingWaits(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "list standing waits", "err", err)
+		return
+	}
+	if len(waits) == 0 {
+		return
+	}
+	epics, err := r.store.Epics(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "list epics", "err", err)
+		return
+	}
+	phases := make(map[string]string, len(epics))
+	for _, epic := range epics {
+		phases[epic.ID] = epic.Phase
+	}
+	for _, wait := range waits {
+		for i, condition := range wait.Until {
+			phase, known := phases[condition.Epic]
+			if !known || !waitHolds(phase) || wait.SawPhase(i, phase) {
+				continue
+			}
+			if err = r.store.WakeWait(ctx, wait.Epic, wait.Seq, i, phase, true, r.now()); err != nil {
+				r.logger.ErrorContext(ctx, "wake the planner for a standing wait", "epic", wait.Epic, "err", err)
+			}
+		}
+	}
+	r.passRefs(ctx, waits, epics, r.refMoment(ctx, phases))
+}
+
+// refMoment reports whether a moment has passed since the pass before this one, a moment that reads the ref conditions
+// of every standing wait: a release step has passed on any epic, or an epic has moved into a phase that holds a wait
+// (waitHolds). The first pass that judges the waits is a moment as well, and so is one whose count the store cannot give,
+// so no moment is missed. The pass then records what it saw, for the next pass to compare with.
+func (r *Runner) refMoment(ctx context.Context, phases map[string]string) bool {
+	released, err := r.store.PassedReleaseRuns(ctx)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "count passed release runs", "err", err)
+		return true
+	}
+	moment := !r.refJudged || released != r.refReleased
+	for epic, phase := range phases {
+		if prev, known := r.refPhases[epic]; waitHolds(phase) && (!known || prev != phase) {
+			moment = true
+		}
+	}
+	r.refPhases, r.refReleased, r.refJudged = phases, released, true
+	return moment
+}
+
+// refKey names a standing wait, by its epic and its seq, for the checks its ref conditions were last read at.
+type refKey struct {
+	epic string
+	seq  int64
+}
+
+// passRefs starts a read of the ref conditions of each wait a read is due for, each on a goroutine of its own (readWait),
+// so the pass never waits on origin. A read is due when a wait is judged for the first time, which covers its store and
+// orreryd's start, when its check count has moved since the read last made for it, and at a moment (refMoment). A wait
+// with a condition that could not be read is read no more (waitUnread).
+func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store.EpicRow, moment bool) {
+	rows := make(map[string]store.EpicRow, len(epics))
+	for _, epic := range epics {
+		rows[epic.ID] = epic
+	}
+	standing := make(map[refKey]bool, len(waits))
+	for _, wait := range waits {
+		key := refKey{epic: wait.Epic, seq: wait.Seq}
+		standing[key] = true
+		epic, ok := rows[wait.Epic]
+		if !ok || !hasRefCondition(wait) {
+			continue
+		}
+		checks, read := r.refChecks[key]
+		if read && !moment && checks == wait.Checks {
+			continue
+		}
+		r.refChecks[key] = wait.Checks
+		if waitUnread(wait) {
+			continue
+		}
+		// The read's context is not cancelled with the pass's, so a shutdown does not cut a read short and record the cut as
+		// the condition's failure, which would stop the reads of that wait for good.
+		go r.readWait(context.WithoutCancel(ctx), epic, wait)
+	}
+	for key := range r.refChecks {
+		if !standing[key] {
+			delete(r.refChecks, key)
+		}
+	}
+}
+
+// readWait reads each ref condition of wait, in order, for the epic that holds it. It runs on its own goroutine.
+func (r *Runner) readWait(ctx context.Context, epic store.EpicRow, wait store.Wait) {
+	for i, condition := range wait.Until {
+		if condition.Epic == "" {
+			r.readRef(ctx, epic, wait.Seq, i, condition)
+		}
+	}
+}
+
+// readRef reads the ref condition at index i of the wait seq of epic, and records what the read saw (Store.WakeWait).
+// The read holds the lock of its checkout, so two reads of one checkout run one after the other, and it takes the wait as
+// the store holds it then: a wait that is no longer standing, or that a read made unreadable, is not read. A reading that
+// holds the condition, or says it could not be read, wakes the planner when the wait's last reading was neither.
+func (r *Runner) readRef(ctx context.Context, epic store.EpicRow, seq int64, i int, condition store.WaitCondition) {
+	unlock := r.refLocks.lock(epic.Host + "\x00" + condition.Repository)
+	defer unlock()
+	wait, found, err := r.store.StandingWait(ctx, epic.ID)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read standing wait for a ref condition", "epic", epic.ID, "err", err)
+		return
+	}
+	if !found || wait.Seq != seq || i >= len(wait.Until) || wait.Until[i].Epic != "" || waitUnread(wait) {
+		return
+	}
+	prev := ""
+	if i < len(wait.Seen) {
+		prev = wait.Seen[i]
+	}
+	sight, readErr := r.waitRefs.Read(ctx, epic, condition)
+	reading, holdsOrUnread := refReadingOf(sight, readErr)
+	wake := holdsOrUnread && !store.ReadingWakes(prev)
+	if err = r.store.WakeWait(ctx, epic.ID, seq, i, reading, wake, r.now()); err != nil {
+		r.logger.ErrorContext(ctx, "record the reading of a ref condition", "epic", epic.ID, "seq", seq, "err", err)
+	}
+}
+
+// refReadingOf returns the reading a read of a ref condition makes, as its wait keeps it, and whether that reading is one
+// that may wake the planner: a reading that holds the condition, and one that says it could not be read, are, and a reading
+// that does not hold is not.
+func refReadingOf(sight RefSight, err error) (string, bool) {
+	switch {
+	case err != nil:
+		return store.UnreadReading(err.Error()), true
+	case sight.Holds:
+		return store.HeldReading(sight.Detail), true
+	default:
+		return store.NotHeldReading(sight.Detail), false
+	}
+}
+
+// hasRefCondition reports whether one of wait's conditions is a ref condition.
+func hasRefCondition(wait store.Wait) bool {
+	return slices.ContainsFunc(wait.Until, func(condition store.WaitCondition) bool {
+		return condition.Epic == ""
+	})
+}
+
+// waitUnread reports whether a read left one of wait's ref conditions unreadable, after which no further read of the wait
+// runs.
+func waitUnread(wait store.Wait) bool {
+	return slices.ContainsFunc(wait.Seen, store.ReadingUnread)
+}
+
+// refLocks holds one lock per checkout that a read reads, so the reads of one checkout run one after another, as git's
+// ref locks need. The zero value is ready to use.
+type refLocks struct {
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+// lock takes the lock of key, and returns the func that releases it.
+func (l *refLocks) lock(key string) func() {
+	l.mu.Lock()
+	if l.locks == nil {
+		l.locks = make(map[string]*sync.Mutex)
+	}
+	lock, ok := l.locks[key]
+	if !ok {
+		lock = &sync.Mutex{}
+		l.locks[key] = lock
+	}
+	l.mu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}

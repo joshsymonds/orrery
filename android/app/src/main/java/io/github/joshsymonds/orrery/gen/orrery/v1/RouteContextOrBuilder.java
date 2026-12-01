@@ -124,24 +124,4 @@ java.lang.String defaultValue);
    * @return The subagents.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.RouteSubagents getSubagents();
-
-  /**
-   * <pre>
-   * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-   * </pre>
-   *
-   * <code>string account = 5 [json_name = "account"];</code>
-   * @return The account.
-   */
-  java.lang.String getAccount();
-  /**
-   * <pre>
-   * The id of the account whose token the context's forward seats send; empty means the caller's own login.
-   * </pre>
-   *
-   * <code>string account = 5 [json_name = "account"];</code>
-   * @return The bytes for account.
-   */
-  com.google.protobuf.ByteString
-      getAccountBytes();
 }

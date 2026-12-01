@@ -24,6 +24,9 @@ public  final class Account extends
     provider_ = "";
     plan_ = "";
     fingerprint_ = "";
+    kind_ = "";
+    seat_ = "";
+    group_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -297,7 +300,8 @@ public  final class Account extends
   private java.lang.String fingerprint_;
   /**
    * <pre>
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    * </pre>
    *
    * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -309,7 +313,8 @@ public  final class Account extends
   }
   /**
    * <pre>
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    * </pre>
    *
    * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -322,7 +327,8 @@ public  final class Account extends
   }
   /**
    * <pre>
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    * </pre>
    *
    * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -336,7 +342,8 @@ public  final class Account extends
   }
   /**
    * <pre>
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    * </pre>
    *
    * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -347,7 +354,8 @@ public  final class Account extends
   }
   /**
    * <pre>
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    * </pre>
    *
    * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -396,6 +404,207 @@ public  final class Account extends
   private void clearCreated() {
 
     created_ = 0L;
+  }
+
+  public static final int KIND_FIELD_NUMBER = 7;
+  private java.lang.String kind_;
+  /**
+   * <pre>
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   * </pre>
+   *
+   * <code>string kind = 7 [json_name = "kind"];</code>
+   * @return The kind.
+   */
+  @java.lang.Override
+  public java.lang.String getKind() {
+    return kind_;
+  }
+  /**
+   * <pre>
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   * </pre>
+   *
+   * <code>string kind = 7 [json_name = "kind"];</code>
+   * @return The bytes for kind.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getKindBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(kind_);
+  }
+  /**
+   * <pre>
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   * </pre>
+   *
+   * <code>string kind = 7 [json_name = "kind"];</code>
+   * @param value The kind to set.
+   */
+  private void setKind(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    kind_ = value;
+  }
+  /**
+   * <pre>
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   * </pre>
+   *
+   * <code>string kind = 7 [json_name = "kind"];</code>
+   */
+  private void clearKind() {
+
+    kind_ = getDefaultInstance().getKind();
+  }
+  /**
+   * <pre>
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   * </pre>
+   *
+   * <code>string kind = 7 [json_name = "kind"];</code>
+   * @param value The bytes for kind to set.
+   */
+  private void setKindBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    kind_ = value.toStringUtf8();
+
+  }
+
+  public static final int SEAT_FIELD_NUMBER = 8;
+  private java.lang.String seat_;
+  /**
+   * <pre>
+   * The seat a billed account names; empty on a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 8 [json_name = "seat"];</code>
+   * @return The seat.
+   */
+  @java.lang.Override
+  public java.lang.String getSeat() {
+    return seat_;
+  }
+  /**
+   * <pre>
+   * The seat a billed account names; empty on a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 8 [json_name = "seat"];</code>
+   * @return The bytes for seat.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSeatBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(seat_);
+  }
+  /**
+   * <pre>
+   * The seat a billed account names; empty on a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 8 [json_name = "seat"];</code>
+   * @param value The seat to set.
+   */
+  private void setSeat(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    seat_ = value;
+  }
+  /**
+   * <pre>
+   * The seat a billed account names; empty on a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 8 [json_name = "seat"];</code>
+   */
+  private void clearSeat() {
+
+    seat_ = getDefaultInstance().getSeat();
+  }
+  /**
+   * <pre>
+   * The seat a billed account names; empty on a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 8 [json_name = "seat"];</code>
+   * @param value The bytes for seat to set.
+   */
+  private void setSeatBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    seat_ = value.toStringUtf8();
+
+  }
+
+  public static final int GROUP_FIELD_NUMBER = 9;
+  private java.lang.String group_;
+  /**
+   * <pre>
+   * The id of the group the account is in; empty when it is in none.
+   * </pre>
+   *
+   * <code>string group = 9 [json_name = "group"];</code>
+   * @return The group.
+   */
+  @java.lang.Override
+  public java.lang.String getGroup() {
+    return group_;
+  }
+  /**
+   * <pre>
+   * The id of the group the account is in; empty when it is in none.
+   * </pre>
+   *
+   * <code>string group = 9 [json_name = "group"];</code>
+   * @return The bytes for group.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGroupBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(group_);
+  }
+  /**
+   * <pre>
+   * The id of the group the account is in; empty when it is in none.
+   * </pre>
+   *
+   * <code>string group = 9 [json_name = "group"];</code>
+   * @param value The group to set.
+   */
+  private void setGroup(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    group_ = value;
+  }
+  /**
+   * <pre>
+   * The id of the group the account is in; empty when it is in none.
+   * </pre>
+   *
+   * <code>string group = 9 [json_name = "group"];</code>
+   */
+  private void clearGroup() {
+
+    group_ = getDefaultInstance().getGroup();
+  }
+  /**
+   * <pre>
+   * The id of the group the account is in; empty when it is in none.
+   * </pre>
+   *
+   * <code>string group = 9 [json_name = "group"];</code>
+   * @param value The bytes for group to set.
+   */
+  private void setGroupBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    group_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Account parseFrom(
@@ -777,7 +986,8 @@ public  final class Account extends
 
     /**
      * <pre>
-     * The fingerprint of the account's token, which tells the token apart without showing it.
+     * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+     * without showing it, and is empty for a billed account until its seat's key has been read.
      * </pre>
      *
      * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -789,7 +999,8 @@ public  final class Account extends
     }
     /**
      * <pre>
-     * The fingerprint of the account's token, which tells the token apart without showing it.
+     * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+     * without showing it, and is empty for a billed account until its seat's key has been read.
      * </pre>
      *
      * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -802,7 +1013,8 @@ public  final class Account extends
     }
     /**
      * <pre>
-     * The fingerprint of the account's token, which tells the token apart without showing it.
+     * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+     * without showing it, and is empty for a billed account until its seat's key has been read.
      * </pre>
      *
      * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -817,7 +1029,8 @@ public  final class Account extends
     }
     /**
      * <pre>
-     * The fingerprint of the account's token, which tells the token apart without showing it.
+     * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+     * without showing it, and is empty for a billed account until its seat's key has been read.
      * </pre>
      *
      * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -830,7 +1043,8 @@ public  final class Account extends
     }
     /**
      * <pre>
-     * The fingerprint of the account's token, which tells the token apart without showing it.
+     * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+     * without showing it, and is empty for a billed account until its seat's key has been read.
      * </pre>
      *
      * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -884,6 +1098,213 @@ public  final class Account extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+     * </pre>
+     *
+     * <code>string kind = 7 [json_name = "kind"];</code>
+     * @return The kind.
+     */
+    @java.lang.Override
+    public java.lang.String getKind() {
+      return instance.getKind();
+    }
+    /**
+     * <pre>
+     * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+     * </pre>
+     *
+     * <code>string kind = 7 [json_name = "kind"];</code>
+     * @return The bytes for kind.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getKindBytes() {
+      return instance.getKindBytes();
+    }
+    /**
+     * <pre>
+     * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+     * </pre>
+     *
+     * <code>string kind = 7 [json_name = "kind"];</code>
+     * @param value The kind to set.
+     * @return This builder for chaining.
+     */
+    public Builder setKind(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setKind(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+     * </pre>
+     *
+     * <code>string kind = 7 [json_name = "kind"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearKind() {
+      copyOnWrite();
+      instance.clearKind();
+      return this;
+    }
+    /**
+     * <pre>
+     * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+     * </pre>
+     *
+     * <code>string kind = 7 [json_name = "kind"];</code>
+     * @param value The bytes for kind to set.
+     * @return This builder for chaining.
+     */
+    public Builder setKindBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setKindBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The seat a billed account names; empty on a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 8 [json_name = "seat"];</code>
+     * @return The seat.
+     */
+    @java.lang.Override
+    public java.lang.String getSeat() {
+      return instance.getSeat();
+    }
+    /**
+     * <pre>
+     * The seat a billed account names; empty on a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 8 [json_name = "seat"];</code>
+     * @return The bytes for seat.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSeatBytes() {
+      return instance.getSeatBytes();
+    }
+    /**
+     * <pre>
+     * The seat a billed account names; empty on a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 8 [json_name = "seat"];</code>
+     * @param value The seat to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSeat(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSeat(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The seat a billed account names; empty on a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 8 [json_name = "seat"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSeat() {
+      copyOnWrite();
+      instance.clearSeat();
+      return this;
+    }
+    /**
+     * <pre>
+     * The seat a billed account names; empty on a subscription account.
+     * </pre>
+     *
+     * <code>string seat = 8 [json_name = "seat"];</code>
+     * @param value The bytes for seat to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSeatBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSeatBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The id of the group the account is in; empty when it is in none.
+     * </pre>
+     *
+     * <code>string group = 9 [json_name = "group"];</code>
+     * @return The group.
+     */
+    @java.lang.Override
+    public java.lang.String getGroup() {
+      return instance.getGroup();
+    }
+    /**
+     * <pre>
+     * The id of the group the account is in; empty when it is in none.
+     * </pre>
+     *
+     * <code>string group = 9 [json_name = "group"];</code>
+     * @return The bytes for group.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGroupBytes() {
+      return instance.getGroupBytes();
+    }
+    /**
+     * <pre>
+     * The id of the group the account is in; empty when it is in none.
+     * </pre>
+     *
+     * <code>string group = 9 [json_name = "group"];</code>
+     * @param value The group to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGroup(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGroup(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the group the account is in; empty when it is in none.
+     * </pre>
+     *
+     * <code>string group = 9 [json_name = "group"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGroup() {
+      copyOnWrite();
+      instance.clearGroup();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the group the account is in; empty when it is in none.
+     * </pre>
+     *
+     * <code>string group = 9 [json_name = "group"];</code>
+     * @param value The bytes for group to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGroupBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGroupBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Account)
   }
   @java.lang.Override
@@ -906,10 +1327,13 @@ public  final class Account extends
             "plan_",
             "fingerprint_",
             "created_",
+            "kind_",
+            "seat_",
+            "group_",
           };
           java.lang.String info =
-              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0002";
+              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u0002\u0007\u0208\b\u0208\t\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

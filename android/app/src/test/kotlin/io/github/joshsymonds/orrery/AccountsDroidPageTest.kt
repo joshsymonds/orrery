@@ -2,6 +2,9 @@ package io.github.joshsymonds.orrery
 
 import android.content.Context
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -84,7 +87,7 @@ class AccountsDroidPageTest {
         .setQuestionHash("")
         .build()
 
-    /** Three invented accounts: two on the same plan as each other, one on another; only max-1 is used by contexts. */
+    /** Three invented accounts: two on the same plan as each other, one on another. */
     private fun accountsProto(): AccountsListResponse = AccountsListResponse.newBuilder()
         .addAccounts(account("example-account-1", "max-1", "Claude Max", "3f9a1c0d7e55"))
         .addAccounts(account("example-account-2", "pro-1", "Claude Pro", "e81f05aa9c10"))
@@ -99,10 +102,7 @@ class AccountsDroidPageTest {
         .setFingerprint(fingerprint)
         .build()
 
-    /**
-     * Five invented seats (two forward, two inject, one sigv4) and three contexts: two that send max-1's token and one
-     * that uses the session's own login (an empty account).
-     */
+    /** Five invented seats (two forward, two inject, one sigv4) and three contexts, each with its default seat. */
     private fun routesProto(): RoutesGetResponse = RoutesGetResponse.newBuilder()
         .setRegistry(
             RouteRegistry.newBuilder()
@@ -112,9 +112,9 @@ class AccountsDroidPageTest {
                 .addSeats(seat("relay", "inject"))
                 .addSeats(seat("relay-alt", "inject"))
                 .addSeats(seat("work-bedrock", "sigv4"))
-                .addContexts(routeContext("personal", "anthropic", "example-account-1"))
-                .addContexts(routeContext("tiltyard", "relay", "example-account-1"))
-                .addContexts(routeContext("work", "work-bedrock", "")),
+                .addContexts(routeContext("personal", "anthropic"))
+                .addContexts(routeContext("tiltyard", "relay"))
+                .addContexts(routeContext("work", "work-bedrock")),
         )
         .build()
 
@@ -123,10 +123,9 @@ class AccountsDroidPageTest {
         .setAuthMode(authMode)
         .build()
 
-    private fun routeContext(id: String, defaultSeat: String, account: String): RouteContext = RouteContext.newBuilder()
+    private fun routeContext(id: String, defaultSeat: String): RouteContext = RouteContext.newBuilder()
         .setId(id)
         .setDefaultSeat(defaultSeat)
-        .setAccount(account)
         .build()
 
     private fun launch(): ActivityController<MainActivity> =
@@ -154,19 +153,30 @@ class AccountsDroidPageTest {
         openAccounts()
 
         composeRule.awaitExactlyOne(hasText("max-1"))
-        composeRule.awaitExactlyOne(hasText("Claude Max · #3f9a1c · personal, tiltyard"))
+        composeRule.awaitExactlyOne(hasText("Claude Max · #3f9a1c"))
         composeRule.awaitExactlyOne(hasText("pro-1"))
         composeRule.awaitExactlyOne(hasText("Claude Pro · #e81f05"))
         composeRule.awaitExactlyOne(hasText("max-2"))
         composeRule.awaitExactlyOne(hasText("Claude Max · #b0217e"))
         composeRule.awaitExactlyOne(hasText("personal"))
-        composeRule.awaitExactlyOne(hasText("max-1 · default seat anthropic"))
+        composeRule.awaitExactlyOne(hasText("default seat anthropic"))
         composeRule.awaitExactlyOne(hasText("tiltyard"))
-        composeRule.awaitExactlyOne(hasText("max-1 · default seat relay"))
+        composeRule.awaitExactlyOne(hasText("default seat relay"))
         composeRule.awaitExactlyOne(hasText("work"))
-        composeRule.awaitExactlyOne(hasText("the session's own login · default seat work-bedrock"))
+        composeRule.awaitExactlyOne(hasText("default seat work-bedrock"))
         composeRule.awaitExactlyOne(hasText("5 seats"))
         composeRule.awaitExactlyOne(hasText("forward 2 · inject 2 · sigv4 1"))
+    }
+
+    @Test
+    fun `a context row shows no account select and no chevron`() {
+        launch()
+        openAccounts()
+        composeRule.awaitExactlyOne(hasText("default seat anthropic"))
+
+        composeRule.onNodeWithTag("context-personal").assertHasNoClickAction()
+        composeRule.onAllNodes(hasText("›") and hasAnyAncestor(hasTestTag("context-personal")), useUnmergedTree = true)
+            .assertCountEquals(0)
     }
 
     @Test

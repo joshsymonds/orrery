@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/gateway"
 	"github.com/joshsymonds/orrery/internal/haikuprompt"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
@@ -45,15 +46,26 @@ func New(caller Caller, models map[string]string) *Judge {
 }
 
 // Done returns the verdict on message, the final message of a pane. The call runs against baseURL, with env in its
-// --settings value, and its model is the one baseURL maps to.
+// --settings value, and its model is the one baseURL maps to. It names no directory; see DoneIn.
 func (j *Judge) Done(
 	ctx context.Context, baseURL string, env map[string]string, message string,
+) (route.Verdict, error) {
+	return j.DoneIn(ctx, "", baseURL, env, message)
+}
+
+// DoneIn returns the verdict on message, the final message of a conversation in dir. The call runs against baseURL
+// with dir named in it, as gateway.NameDirectory names it, so the gateway sends the call from dir's account. Its model
+// is the one baseURL maps to, read before dir is named in it. An empty dir, or a baseURL that cannot name one, runs the
+// call as Done does.
+func (j *Judge) DoneIn(
+	ctx context.Context, dir, baseURL string, env map[string]string, message string,
 ) (route.Verdict, error) {
 	if strings.TrimSpace(message) == "" {
 		return route.Verdict{}, errors.New("done judge: empty message")
 	}
 	model := protocol.SummaryModel(baseURL, j.models)
-	raw, err := j.caller.CallVia(ctx, baseURL, model, env, schema,
+	named, namedEnv := gateway.NameDirectory(baseURL, env, dir)
+	raw, err := j.caller.CallVia(ctx, named, model, namedEnv, schema,
 		haikuprompt.Input(instruction, haikuprompt.Part{Tag: "final_message", Text: message}))
 	if err != nil {
 		return route.Verdict{}, fmt.Errorf("done judge: %w", err)

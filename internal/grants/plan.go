@@ -2,11 +2,15 @@
 // hold members, the state of each member, the owner holds, and the store that Restore reloads them from. A member's
 // status runs while a request waits on its pool, RunCommand runs the member commands without a shell, and Status
 // reports the pools in use and the holds. Plan decides which waiting requests are granted members of pools, and which
-// members to wake for the requests that are not yet covered. Plan is a pure function: it reads the pools and the
-// waiting requests and returns a Decision, with no I/O, goroutines, or clock.
+// members to wake for the requests that are not yet covered. Plan is a pure function: it reads the pools, the hosts,
+// the settling runs and the waiting requests and returns a Decision, with no I/O, goroutines, or clock.
 package grants
 
-import "slices"
+import (
+	"maps"
+	"math"
+	"slices"
+)
 
 // MemberState is the state of a pool member as the broker last recorded it.
 type MemberState int
@@ -56,11 +60,16 @@ type Need struct {
 	Count int
 }
 
-// Waiting is a request for members from Project, made of Needs in order.
+// Waiting is a request for members from Project, made of Needs in order. Kind is what the request runs for, and Host is
+// the host its processes run on, empty or the broker's own host for a local request. Expected is what it is expected to
+// cost.
 type Waiting struct {
-	ID      string
-	Project string
-	Needs   []Need
+	ID       string
+	Project  string
+	Needs    []Need
+	Kind     Kind
+	Host     string
+	Expected Expectation
 }
 
 // Assignment grants Members to the request named Request.
@@ -69,10 +78,88 @@ type Assignment struct {
 	Members []Member
 }
 
-// Decision is the outcome of Plan: the requests granted members, and the members to wake for the rest.
+// Kind is what a request runs for. The empty Kind is a request orreryd did not launch, such as orrery run or orrery
+// gate from a shell; admission leaves it to the pool rules alone.
+type Kind string
+
+// KindCapture is a request for a capture.
+const KindCapture Kind = "capture"
+
+// KindNodeCheck is a request for a node check.
+const KindNodeCheck Kind = "node check"
+
+// KindStepGate is a request for a step gate.
+const KindStepGate Kind = "step gate"
+
+// Expectation is what a request's command is expected to cost: its peak memory in bytes, its CPU time in microseconds and
+// its wall-clock run time in microseconds. Measured reports whether PeakBytes and CPUUsec were measured. RunUsec is the
+// measured wall-clock run time, and it is zero when the run time was not measured.
+type Expectation struct {
+	PeakBytes int64
+	CPUUsec   int64
+	RunUsec   int64
+	Measured  bool
+}
+
+// HostState is a host's state as its node agent samples it. PressureRead is false when the host has no
+// /proc/pressure/memory. MemTotal and MemAvailable are in bytes. GateSliceCPUUsec and GateSliceMemory are the gate
+// slice's cpu.stat usage_usec and memory.current, and Scopes holds each scope unit under the slice by name, with its
+// memory.current.
+type HostState struct {
+	PressureSomeAvg10 float64           `json:"pressureSomeAvg10"`
+	PressureRead      bool              `json:"pressureRead"`
+	MemTotal          uint64            `json:"memTotal"`
+	MemAvailable      uint64            `json:"memAvailable"`
+	CPUs              int               `json:"cpus"`
+	GateSliceCPUUsec  uint64            `json:"gateSliceCpuUsec"`
+	GateSliceMemory   uint64            `json:"gateSliceMemory"`
+	Scopes            map[string]uint64 `json:"scopes"`
+}
+
+// HostView is a host's state as the broker holds it. Read reports whether State was read, and Unread says why it was
+// not.
+type HostView struct {
+	Host   string
+	State  HostState
+	Read   bool
+	Unread string
+}
+
+// Settling is a grant whose memory is still settling on Host. Current is its memory now, Expected is what its command
+// is expected to cost, and Seen reports whether Current has been read.
+type Settling struct {
+	Host     string
+	Grant    string
+	Expected Expectation
+	Current  uint64
+	Seen     bool
+}
+
+// WaitReason is why a waiting request is not granted yet.
+type WaitReason string
+
+// Reasons a request waits.
+const (
+	WaitMemory      WaitReason = "memory"
+	WaitMemoryStall WaitReason = "memory stall"
+	WaitCap         WaitReason = "cap"
+	WaitSettling    WaitReason = "settling"
+	WaitMembers     WaitReason = "members"
+	WaitHostUnread  WaitReason = "host unread"
+)
+
+// Wait says why the request named Request waits.
+type Wait struct {
+	Request string
+	Reason  WaitReason
+}
+
+// Decision is the outcome of Plan: the requests granted members, the members to wake for the rest, and why requests
+// wait.
 type Decision struct {
 	Grants  []Assignment
 	Prepare []Member
+	Waits   []Wait
 }
 
 // poolProject keys the members one project has reserved from one pool during a Plan call.
@@ -88,58 +175,219 @@ type poolKey struct {
 	name string
 }
 
-// Plan decides which waiting requests are granted members and which members to prepare, given the pools and the
-// waiting requests in arrival order. A request is taken in turn. If its project, counting the members it holds and
-// the members reserved for it earlier in the call, would pass a pool's cap with the request's needs, the request
-// reserves nothing. Otherwise each need reserves free members not reserved by an earlier request, in the order
-// admitted, then waking or admitting, then awake, then asleep, declared order within each. A request whose every need
-// is covered by admitted members is granted all its members at once, in need order. Any other request prepares its
-// reserved awake and asleep members. Unknown and unavailable members are never reserved, and a pool absent from pools
-// has no members and a cap of zero.
-func Plan(pools []PoolView, waiting []Waiting) Decision {
+// Plan decides which waiting requests are granted members and which members to prepare, given the pools, the hosts,
+// the settling runs and the waiting requests in arrival order. A request is taken in turn. If its project, counting the
+// members it holds and the members reserved for it earlier in the call, would pass a pool's cap with the request's
+// needs, the request reserves nothing. Otherwise each need reserves free members not reserved by an earlier request, in
+// the order admitted, then waking or admitting, then awake, then asleep, declared order within each. A request whose
+// every need is covered by admitted members is granted all its members at once, in need order, unless it is a request
+// with a Kind that does not fit on its host (see admit), in which case it reserves nothing. Any other request prepares
+// its reserved awake and asleep members. Unknown and unavailable members are never reserved, and a pool absent from
+// pools has no members and a cap of zero. Each request with a Kind that waits gets one Wait with its reason, in arrival
+// order; a request with no Kind is planned as it always was, with no Wait.
+func Plan(pools []PoolView, waiting []Waiting, hosts []HostView, settling []Settling) Decision {
 	byKey := make(map[poolKey]PoolView, len(pools))
 	for _, p := range pools {
 		byKey[poolKey{host: p.Host, name: p.Name}] = p
 	}
+	ledgers := newAdmission(hosts, settling)
 	reserved := make(map[Member]bool)
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
 		if overCap(byKey, request, reservedFor) {
+			decision.waitFor(request, WaitCap)
 			continue
 		}
-		var members, prepare []Member
-		granted := true
-		for _, needed := range request.Needs {
-			pool := poolKey{host: needed.Host, name: needed.Pool}
-			picked := pick(byKey[pool], size(needed), reserved)
-			admitted := 0
-			for _, mv := range picked {
-				member := Member{Host: needed.Host, Pool: needed.Pool, Name: mv.Name}
-				members = append(members, member)
-				switch mv.State {
-				case Admitted:
-					admitted++
-				case Awake, Asleep:
-					prepare = append(prepare, member)
-				case Unknown, Waking, Admitting, Unavailable:
-					// Waking and admitting members are already on their way, so they are reserved but not prepared.
-					// Unknown and unavailable members are never reserved.
-				}
+		// The needs are picked on a copy, so a request that does not fit on its host reserves nothing.
+		trial := maps.Clone(reserved)
+		taken := planNeeds(byKey, request, trial)
+		if taken.granted && request.Kind != "" {
+			if reason := ledgers.admit(request); reason != "" {
+				decision.waitFor(request, reason)
+				continue
 			}
-			if admitted < size(needed) {
-				granted = false
-			}
-			key := poolProject{pool: pool, project: request.Project}
-			reservedFor[key] += len(picked)
 		}
-		if granted {
-			decision.Grants = append(decision.Grants, Assignment{Request: request.ID, Members: members})
+		if !taken.granted {
+			decision.waitFor(request, WaitMembers)
+		}
+		reserved = trial
+		for key, n := range taken.counts {
+			reservedFor[key] += n
+		}
+		if taken.granted {
+			decision.Grants = append(decision.Grants, Assignment{Request: request.ID, Members: taken.members})
 			continue
 		}
-		decision.Prepare = append(decision.Prepare, prepare...)
+		decision.Prepare = append(decision.Prepare, taken.prepare...)
 	}
 	return decision
+}
+
+// waitFor records that request waits for reason. Only a request with a Kind waits: a request with no Kind is planned as
+// it always was, with no Wait.
+func (d *Decision) waitFor(request Waiting, reason WaitReason) {
+	if request.Kind != "" {
+		d.Waits = append(d.Waits, Wait{Request: request.ID, Reason: reason})
+	}
+}
+
+// needsTaken is what the needs of one request take in a Plan call: its members in need order, the awake and asleep
+// members to prepare, the members reserved per pool and project, and whether admitted members cover every need.
+type needsTaken struct {
+	members []Member
+	prepare []Member
+	counts  map[poolProject]int
+	granted bool
+}
+
+// planNeeds picks, need by need in order, the members the request reserves from reserved, which it marks as it goes.
+func planNeeds(byKey map[poolKey]PoolView, request Waiting, reserved map[Member]bool) needsTaken {
+	taken := needsTaken{counts: make(map[poolProject]int, len(request.Needs)), granted: true}
+	for _, needed := range request.Needs {
+		pool := poolKey{host: needed.Host, name: needed.Pool}
+		picked := pick(byKey[pool], size(needed), reserved)
+		admitted := 0
+		for _, mv := range picked {
+			member := Member{Host: needed.Host, Pool: needed.Pool, Name: mv.Name}
+			taken.members = append(taken.members, member)
+			switch mv.State {
+			case Admitted:
+				admitted++
+			case Awake, Asleep:
+				taken.prepare = append(taken.prepare, member)
+			case Unknown, Waking, Admitting, Unavailable:
+				// Waking and admitting members are already on their way, so they are reserved but not prepared.
+				// Unknown and unavailable members are never reserved.
+			}
+		}
+		if admitted < size(needed) {
+			taken.granted = false
+		}
+		taken.counts[poolProject{pool: pool, project: request.Project}] += len(picked)
+	}
+	return taken
+}
+
+// admission is the admission state of every host a Plan call names, by host name.
+type admission map[string]*hostLedger
+
+// hostLedger is one host's admission state: its view, the memory its settling runs still need, the peaks granted on it
+// during the call, and the reason it holds the requests behind the first one that did not fit.
+type hostLedger struct {
+	view               HostView
+	settlingRest       int64
+	settlingUnmeasured bool
+	granted            int64
+	grantedUnmeasured  bool
+	held               WaitReason
+}
+
+// newAdmission returns the admission state of the hosts and the settling runs. A host with no view has none read.
+func newAdmission(hosts []HostView, settling []Settling) admission {
+	ledgers := make(admission)
+	for _, h := range hosts {
+		ledgers.of(h.Host).view = h
+	}
+	for _, s := range settling {
+		l := ledgers.of(s.Host)
+		l.settlingRest += restOf(s)
+		if !s.Expected.Measured {
+			l.settlingUnmeasured = true
+		}
+	}
+	return ledgers
+}
+
+// of returns the ledger of host, making an empty one when the host has none yet.
+func (a admission) of(host string) *hostLedger {
+	l, ok := a[host]
+	if !ok {
+		l = &hostLedger{}
+		a[host] = l
+	}
+	return l
+}
+
+// admit judges a request with a Kind that its pools cover, on each host its needs name. It returns why the request does
+// not fit, or the empty reason when it does, and when it does it records the request's peak on each of those hosts. A
+// request that does not fit holds every later request on its host, which then waits for the same reason.
+func (a admission) admit(request Waiting) WaitReason {
+	hosts := hostsOf(request.Needs)
+	for _, host := range hosts {
+		if reason := a.of(host).fits(request.Expected); reason != "" {
+			a.of(host).held = reason
+			return reason
+		}
+	}
+	for _, host := range hosts {
+		a.of(host).grant(request.Expected)
+	}
+	return ""
+}
+
+// fits reports why a request with the expectation exp does not fit on the host, or the empty reason when it does. A
+// host whose state was not read holds every request. A host whose memory pressure was read and is above zero holds
+// every request. A measured request fits when the host's available memory holds its peak after the settling runs and
+// the peaks granted this call. An unmeasured request fits when no unmeasured run is settling on the host and no other
+// unmeasured request was granted on it this call.
+func (l *hostLedger) fits(exp Expectation) WaitReason {
+	if l.held != "" {
+		return l.held
+	}
+	if !l.view.Read {
+		return WaitHostUnread
+	}
+	if l.view.State.PressureRead && l.view.State.PressureSomeAvg10 > 0 {
+		return WaitMemoryStall
+	}
+	if !exp.Measured {
+		if l.settlingUnmeasured || l.grantedUnmeasured {
+			return WaitSettling
+		}
+		return ""
+	}
+	if bytesOf(l.view.State.MemAvailable)-l.settlingRest-l.granted < exp.PeakBytes {
+		return WaitMemory
+	}
+	return ""
+}
+
+// grant records a request with the expectation exp as granted on the host.
+func (l *hostLedger) grant(exp Expectation) {
+	l.granted += exp.PeakBytes
+	if !exp.Measured {
+		l.grantedUnmeasured = true
+	}
+}
+
+// restOf is the memory a settling run still needs: its expected peak less its current memory, never below zero. A
+// measured run whose memory has not been read yet needs its whole peak.
+func restOf(s Settling) int64 {
+	if s.Expected.Measured && !s.Seen {
+		return s.Expected.PeakBytes
+	}
+	return max(s.Expected.PeakBytes-bytesOf(s.Current), 0)
+}
+
+// bytesOf is a byte count the host reported, as an int64, capped at the largest int64.
+func bytesOf(n uint64) int64 {
+	return int64(min(n, math.MaxInt64))
+}
+
+// hostsOf returns the hosts the needs name, each once, in need order. A request with no needs names no host, so it is
+// judged on the empty host, which a view names only if the host state says so.
+func hostsOf(needs []Need) []string {
+	var hosts []string
+	for _, n := range needs {
+		if !slices.Contains(hosts, n.Host) {
+			hosts = append(hosts, n.Host)
+		}
+	}
+	if hosts == nil {
+		return []string{""}
+	}
+	return hosts
 }
 
 // overCap reports whether the project of request, counting the members it holds from each pool and the members

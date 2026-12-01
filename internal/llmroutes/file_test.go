@@ -113,6 +113,12 @@ func TestRoutesImportParseRefuses(t *testing.T) {
 			want: "extra_body",
 		},
 		{
+			name: "context account, which is not stored",
+			doc: routesDoc(seatA,
+				`{"ctx-main":{"default_seat":"seat-a","models":{},"account":"acct-example"}}`),
+			want: "account",
+		},
+		{
 			name: "unknown root member",
 			doc:  `{"default_context":"ctx-main","seats":{},"contexts":{},"version":1}`,
 			want: "version",

@@ -18,6 +18,11 @@ type StallMark struct {
 	Base                 string
 }
 
+// Counts returns m with only its tasks, node runs and actions, the counts a gap turn's mark holds (see GapTurn).
+func (m StallMark) Counts() StallMark {
+	return StallMark{Tasks: m.Tasks, Runs: m.Runs, Actions: m.Actions}
+}
+
 // SameStructure reports whether m and other hold the same structure: the same tasks, node runs with their attempts,
 // park and stored base. Planner actions are left out, since an action, taken or refused, that moves none of them moves
 // the epic nowhere.

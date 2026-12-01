@@ -23,10 +23,9 @@ const implementerMoveText = "T1 implementer moved internal/planner/runner.go (a1
 const nodeMoveText = "workflow node build/T1/check moved internal/planner/runner.go (a1b2c3 to d4e5f6)"
 
 // retryAdvice is the advice of the park question of the runner epic's park that is not final: its head and its advice
-// lines, which a park's notice body leads with.
+// lines, which a park's notice body leads with. The runner epic holds no plan run, so the question offers no other.
 const retryAdvice = `Q1 park:
   retry: end the park and start a turn on the waiting triggers, as orrery epic retry does
-  other: answer in your own words
   recommended: retry (low): no model judges a park; retry runs the epic again on its waiting triggers`
 
 // settledRunner ends the planned work of the runner epic and passes once, so its turn is told and no notice is out.

@@ -151,7 +151,10 @@ func TestMetAtBaseParkMigration(t *testing.T) {
 	if !open.ParkClass.OpensQuestion() {
 		t.Errorf("the open epic's park class %q opens no question, want a question park", open.ParkClass)
 	}
+	// The question was stored before offers_other, so it offers other as every question stored before that column did
+	// (00167_epic_waits.sql): parkQuestionOf is the question a park with no plan run opens, which offers none.
 	wantQuestion := parkQuestionOf(1, "workflow node red: R1 met at the epic's base")
+	wantQuestion.OffersOther = true
 	if !reflect.DeepEqual(open.Questions, []EpicQuestion{wantQuestion}) {
 		t.Errorf("open epic's questions after Open = %+v, want %+v", open.Questions, []EpicQuestion{wantQuestion})
 	}

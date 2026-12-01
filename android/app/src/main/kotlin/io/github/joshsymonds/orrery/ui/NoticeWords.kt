@@ -54,6 +54,8 @@ private val DAY_HEAD: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MM
 internal fun noticeWordsOf(row: NoticeRow, tree: TreeData?, now: Long): NoticeWords {
     val body = row.body.substringBefore('\n')
     return when {
+        // An account's question about its limit leads with the clock and says its title, untoned.
+        row.account.isNotEmpty() -> NoticeWords(NoticeLead.Icon(Glyph.CLOCK), "", row.title, NoticeTone.NONE, body)
         row.alert.isNotEmpty() -> NoticeWords(NoticeLead.Icon(Glyph.BELL), "", row.title, NoticeTone.BAD, body)
         row.epic.isNotEmpty() -> epicNoticeWords(row, tree, now, body)
         row.design.isNotEmpty() -> designNoticeWords(row, tree, body)

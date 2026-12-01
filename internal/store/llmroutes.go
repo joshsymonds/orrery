@@ -19,49 +19,39 @@ const (
 	scopeSubagentModel = "subagent_model"
 )
 
-// ReplaceRoutes stores reg as the route registry, replacing every stored route. In one write transaction it reads the
-// ids of the stored accounts and holds reg to llmroutes.Validate with them. When Validate refuses reg, ReplaceRoutes
-// returns an error that matches ErrRoutesRefused and the validation error, and changes nothing.
+// ReplaceRoutes stores reg as the route registry, replacing every stored route. When llmroutes.Validate refuses reg, or
+// reg drops a seat a billed account names or keeps it as a seat that cannot be billed, ReplaceRoutes returns an error
+// that matches ErrRoutesRefused and changes nothing. That error names the seat and the account.
 func (s *Store) ReplaceRoutes(ctx context.Context, reg llmroutes.Registry) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		ids, err := queries.ListLLMAccountIDs(ctx)
-		if err != nil {
-			return fmt.Errorf("list account ids: %w", err)
+		if err := llmroutes.Validate(reg); err != nil {
+			return fmt.Errorf("%w: %w", ErrRoutesRefused, err)
 		}
-		if err = llmroutes.Validate(reg, ids); err != nil {
+		if err := checkBilledSeats(ctx, queries, reg); err != nil {
 			return fmt.Errorf("%w: %w", ErrRoutesRefused, err)
 		}
 		return replaceRoutes(ctx, queries, reg)
 	})
 }
 
-// SetContextAccount sets the account of the route context with id context to account, and clears it when account is
-// "". It returns an error that matches ErrNoRouteContext when no context has id, and one that matches ErrNoAccount when
-// account is not "" and no account has its id. Only the context's account changes.
-func (s *Store) SetContextAccount(ctx context.Context, context, account string) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		held, err := queries.CountRouteContext(ctx, context)
-		if err != nil {
-			return fmt.Errorf("count route context %s: %w", context, err)
+// checkBilledSeats refuses reg when it drops a seat a billed account names, or keeps that seat as one that cannot be
+// billed. The error names the seat and the account. It reads the billed accounts with queries, in the caller's write.
+func checkBilledSeats(ctx context.Context, queries *sqlcgen.Queries, reg llmroutes.Registry) error {
+	named, err := queries.ListBilledAccountSeats(ctx)
+	if err != nil {
+		return fmt.Errorf("list billed seats: %w", err)
+	}
+	for _, row := range named {
+		i := slices.IndexFunc(reg.Seats, func(seat llmroutes.Seat) bool { return seat.ID == row.Seat })
+		if i < 0 {
+			return fmt.Errorf("seat %q, which billed account %s names, is dropped", row.Seat, row.ID)
 		}
-		if held == 0 {
-			return fmt.Errorf("route context %s: %w", context, ErrNoRouteContext)
+		if seat := reg.Seats[i]; !billableSeat(seat.AuthMode, seat.Billing) {
+			return fmt.Errorf("seat %q, which billed account %s names, is no longer a metered inject or a sigv4 seat",
+				row.Seat, row.ID)
 		}
-		if account != "" {
-			known, countErr := queries.CountLLMAccount(ctx, account)
-			if countErr != nil {
-				return fmt.Errorf("count account %s: %w", account, countErr)
-			}
-			if known == 0 {
-				return fmt.Errorf("account %s: %w", account, ErrNoAccount)
-			}
-		}
-		err = queries.SetRouteContextAccount(ctx, sqlcgen.SetRouteContextAccountParams{Account: account, ID: context})
-		if err != nil {
-			return fmt.Errorf("set account of route context %s: %w", context, err)
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // Routes returns the route registry: its default context, its seats and its contexts, the seats and the contexts in id
@@ -146,8 +136,7 @@ func insertRouteSeat(ctx context.Context, queries *sqlcgen.Queries, seat llmrout
 // seat and whether the routing is set at all.
 func insertRouteContext(ctx context.Context, queries *sqlcgen.Queries, route llmroutes.Context) error {
 	params := sqlcgen.InsertRouteContextParams{
-		ID: route.ID, DefaultSeat: route.DefaultSeat, Account: route.Account,
-		HasSubagents: boolInt(route.Subagents != nil),
+		ID: route.ID, DefaultSeat: route.DefaultSeat, HasSubagents: boolInt(route.Subagents != nil),
 	}
 	if route.Subagents != nil {
 		params.SubagentDefaultSeat = route.Subagents.DefaultSeat
@@ -240,9 +229,7 @@ func readContexts(ctx context.Context, queries *sqlcgen.Queries) ([]llmroutes.Co
 	contexts := slices.Grow([]llmroutes.Context(nil), len(rows))
 	for _, row := range rows {
 		scopes := byContext[row.ID]
-		route := llmroutes.Context{
-			ID: row.ID, DefaultSeat: row.DefaultSeat, Account: row.Account, Models: scopes[scopeModel],
-		}
+		route := llmroutes.Context{ID: row.ID, DefaultSeat: row.DefaultSeat, Models: scopes[scopeModel]}
 		if row.HasSubagents == 1 {
 			route.Subagents = &llmroutes.Subagents{
 				DefaultSeat: row.SubagentDefaultSeat,

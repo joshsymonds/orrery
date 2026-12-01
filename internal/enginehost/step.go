@@ -149,6 +149,7 @@ type StepStart struct {
 // host the stored epic a step starts under lives on. It also stores a step's purpose once, when the step has none (see
 // SetStepPurpose). *store.Store satisfies it.
 type StepStore interface {
+	GateCostLedger
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	SetStepPurpose(ctx context.Context, id, purpose string) error
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)
@@ -310,9 +311,10 @@ func NewSteps(cfg StepsConfig) *Steps {
 	return steps
 }
 
-// Start checks start and its caller, resolves its host (see startHost), then its gate on that host, which an agent gate
-// turns into the step's agent, schema and prompt, and checks the schema. It then resolves its revision on that host, and
-// starts the step under start.ID, or under a fresh id when it names none, and runs its loop. A refusal returns its error
+// Start checks start and its caller, resolves its host (see startHost), takes the step's id (see startID), then resolves
+// its gate on that host, which an agent gate turns into the step's agent, schema and prompt, and checks the schema. Its
+// gate's grant names the step's epic and id. It then resolves its revision on that host, and starts the step under that
+// id, which is start.ID, or a fresh one when it names none, and runs its loop. A refusal returns its error
 // with an empty id and stores nothing; a read-only step's worktree is removed then too. A writing step runs in
 // start.Workspace on its host. A read-only step gets a detached worktree at its start commit under the worktrees
 // directory, which is removed when the step ends. Its checkout is
@@ -333,6 +335,12 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if prepErr := s.prepareHost(ctx, hostName, host, start); prepErr != nil {
 		return "", prepErr
 	}
+	id, release, err := s.startID(ctx, start.ID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	start.ID = id
 	start, gate, err := s.resolveStart(ctx, hostName, host, start)
 	if err != nil {
 		return "", err
@@ -341,11 +349,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, release, err := s.startID(ctx, start.ID)
-	if err != nil {
-		return "", err
-	}
-	defer release()
 
 	doneValue := start.DoneValue
 	if doneValue == "" {
@@ -883,6 +886,7 @@ func (s *Steps) resolveStepGate(
 	if err != nil {
 		return stepGate{}, err
 	}
+	grant.Epic, grant.Ref = start.Epic, start.ID
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
 		needs: stepNeeds(resolved.Needs), grant: grant,
@@ -924,6 +928,7 @@ func (s *Steps) dataCommandGate(
 	if err != nil {
 		return stepGate{}, err
 	}
+	grant.Epic, grant.Ref = start.Epic, start.ID
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
 		needs: stepNeeds(gate.Needs), grant: grant,
@@ -958,12 +963,27 @@ func dataAgentGate(start StepStart) (stepGate, error) {
 	return stepGate{name: gate.Name, source: stepGateSourceData, limit: gate.Limit, agent: &gate}, nil
 }
 
-// stepGrant returns the grant request a gate runs under in workspace: the project and the pool definitions every pool
-// file for workspace declares on host, with needs and argv as the command. The request names hostName, the name of host,
-// as its host, so the broker follows that host's processes for the grant. It is refused with an error matching ErrBadGate
-// when the pool files do not load, or when a need is for a pool no pool file declares, which the error names gateName for.
+// stepGrant returns the grant request a step gate runs under in workspace, of kind grants.KindStepGate (see gateGrant).
 func stepGrant(
 	ctx context.Context,
+	hostName string,
+	host hostexec.Host,
+	workspace, gateName string,
+	argv []string,
+	needs []grants.Need,
+	getenv func(string) string,
+) (grants.Request, error) {
+	return gateGrant(ctx, grants.KindStepGate, hostName, host, workspace, gateName, argv, needs, getenv)
+}
+
+// gateGrant returns the grant request of kind a gate runs under in workspace: the project and the pool definitions
+// every pool file for workspace declares on host, with needs and argv as the command. The request names hostName, the
+// name of host, as its host, so the broker follows that host's processes for the grant. It is refused with an error
+// matching ErrBadGate when the pool files do not load, or when a need is for a pool no pool file declares, which the
+// error names gateName for.
+func gateGrant(
+	ctx context.Context,
+	kind grants.Kind,
 	hostName string,
 	host hostexec.Host,
 	workspace, gateName string,
@@ -983,7 +1003,7 @@ func stepGrant(
 		}
 	}
 	return grants.Request{
-		Project: project, Pools: defs, Needs: needs, ClientPID: os.Getpid(), Command: argv, Host: hostName,
+		Project: project, Pools: defs, Needs: needs, ClientPID: os.Getpid(), Command: argv, Host: hostName, Kind: kind,
 	}, nil
 }
 

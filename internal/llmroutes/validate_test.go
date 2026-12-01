@@ -9,11 +9,6 @@ import (
 // tooLongAgentType is one byte longer than an agent type key may be.
 const tooLongAgentType = 257
 
-// exampleAccounts are the accounts the registries in these tests may name.
-func exampleAccounts() []string {
-	return []string{"acct-example"}
-}
-
 // validRegistry is a registry Validate accepts: a seat of each auth mode, and a context of each kind of routing. Each
 // refusal case breaks it in one way.
 func validRegistry() Registry {
@@ -39,7 +34,7 @@ func validRegistry() Registry {
 					Models:      map[string]string{"example-haiku": "sig"},
 				},
 			},
-			{ID: "side", DefaultSeat: "sig", Account: "acct-example"},
+			{ID: "side", DefaultSeat: "sig"},
 		},
 	}
 }
@@ -73,10 +68,10 @@ func TestValidateAcceptsEveryAuthMode(t *testing.T) {
 					Models:      map[string]string{"example-haiku": "fwd"},
 				},
 			},
-			{ID: "side", DefaultSeat: "fwd", Account: "acct-example"},
+			{ID: "side", DefaultSeat: "fwd"},
 		},
 	}
-	if err := Validate(reg, exampleAccounts()); err != nil {
+	if err := Validate(reg); err != nil {
 		t.Fatalf("Validate(valid registry) = %v; want nil", err)
 	}
 }
@@ -293,6 +288,9 @@ func contextRefusals() []refusal {
 		contextCase("context default_seat names a seat", "main", "ghost", func(ctx *Context) {
 			ctx.DefaultSeat = "ghost"
 		}),
+		contextCase("side context default_seat names a seat", "side", "ghost", func(ctx *Context) {
+			ctx.DefaultSeat = "ghost"
+		}),
 		contextCase("context models selector is non-empty", "main", "main", func(ctx *Context) {
 			ctx.Models[""] = "fwd"
 		}),
@@ -303,9 +301,6 @@ func contextRefusals() []refusal {
 			func(ctx *Context) {
 				ctx.Models["Claude-Example"] = "inj"
 			}),
-		contextCase("context account is one of the accounts", "side", "ghost-acct", func(ctx *Context) {
-			ctx.Account = "ghost-acct"
-		}),
 	}
 }
 
@@ -363,7 +358,7 @@ func TestValidateRefuses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reg := validRegistry()
 			tc.mutate(&reg)
-			err := Validate(reg, exampleAccounts())
+			err := Validate(reg)
 			if err == nil {
 				t.Fatalf("Validate accepted the registry; want an error naming %q", tc.want)
 			}

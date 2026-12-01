@@ -16,6 +16,7 @@ import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
+import io.github.joshsymonds.orrery.api.DesignSteelmanReturnRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.api.RecordMakerRow
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -38,7 +39,16 @@ class DesignSteelmanTest {
     private companion object {
         const val BASE = 1_700_000_000L
         const val NOW = BASE + 192L
-        const val RETURN = """{"verdict":"NEEDS_DECISION","strongest_case":"one store serves all four","strongest_alternative":"two stores, once alerts outgrow it","evidence_and_coverage":"read all four drafts","ledger":[],"concerns":[]}"""
+
+        // The typed return of a discovery pass that needs a decision, as round8-steelman-records serves it on its step.
+        val RETURN = DesignSteelmanReturnRow(
+            status = "done",
+            pass = "discovery",
+            verdict = "NEEDS_DECISION",
+            strongestCase = "one store serves all four",
+            strongestAlternative = "two stores, once alerts outgrow it",
+            evidenceAndCoverage = "read all four drafts",
+        )
     }
 
     @get:Rule
@@ -57,8 +67,8 @@ class DesignSteelmanTest {
         TimeZone.setDefault(originalZone)
     }
 
-    private fun step(id: String, kind: String, status: String = "done", verdict: String = "", counted: Boolean = false, report: String = "") =
-        DesignStepRow(step = id, kind = kind, subject = "", created = BASE, status = status, report = report, verdict = verdict, counted = counted)
+    private fun step(id: String, kind: String, status: String = "done", verdict: String = "", counted: Boolean = false, steelman: DesignSteelmanReturnRow? = null) =
+        DesignStepRow(step = id, kind = kind, subject = "", created = BASE, status = status, verdict = verdict, counted = counted, steelman = steelman)
 
     private fun item(
         id: String,
@@ -68,6 +78,7 @@ class DesignSteelmanTest {
         origin: String = "discovery",
         closureWord: String = "",
         closureNote: String = "",
+        disposed: Long = 0L,
     ) = DesignLedgerItemRow(
         id = id,
         contract = "example-owner/office-alerts",
@@ -80,6 +91,7 @@ class DesignSteelmanTest {
         maker = if (kind.isEmpty()) null else RecordMakerRow(kind = kind, reason = if (kind == "conversation") "only the text changes" else ""),
         closureWord = closureWord,
         closureNote = closureNote,
+        disposed = disposed,
     )
 
     private fun draw(stage: DesignStageRow, log: List<DesignLogRow> = emptyList(), talk: Boolean = true) {
@@ -115,7 +127,7 @@ class DesignSteelmanTest {
     // served (the step's start is not it), and its line draws the verdict as a toned chip.
     @Test
     fun aUsedDiscoveryIsUsedWithItsVerdictAndItsReturnIsReadAsItsFields() {
-        val stage = DesignStageRow(steps = listOf(step("d", "discovery", verdict = "NEEDS_DECISION", counted = true, report = RETURN)), ledger = listOf(item("D1")))
+        val stage = DesignStageRow(steps = listOf(step("d", "discovery", verdict = "NEEDS_DECISION", counted = true, steelman = RETURN)), ledger = listOf(item("D1")))
 
         draw(stage)
 
@@ -136,11 +148,13 @@ class DesignSteelmanTest {
             .assert(SemanticsMatcher.expectValue(AttentionKey, true))
     }
 
+    // Re-specified for round8-steelman-records R1: what blocked a pass is its return's own blocked_on, served typed, where
+    // it was read from the report's evidence and coverage before that field existed.
     @Test
     fun aBlockedDiscoveryIsInRedWithThePassStillLeft() {
-        val blocked = """{"verdict":"BLOCKED","evidence_and_coverage":"the drafts are not whole"}"""
+        val blocked = DesignSteelmanReturnRow(status = "blocked", pass = "discovery", verdict = "BLOCKED", blockedOn = "the drafts are not whole")
 
-        draw(DesignStageRow(steps = listOf(step("d", "discovery", verdict = "BLOCKED", report = blocked))))
+        draw(DesignStageRow(steps = listOf(step("d", "discovery", verdict = "BLOCKED", steelman = blocked))))
 
         assertCell("discovery", "blocked", "Discovery · 1", "came back blocked · still 1 left")
         composeRule.onNodeWithText("Blocked on: the drafts are not whole")
@@ -171,23 +185,23 @@ class DesignSteelmanTest {
 
     @Test
     fun aReadyDiscoveryWithNoFindingsSaysThereIsNothingToChange() {
-        draw(DesignStageRow(steps = listOf(step("d", "discovery", verdict = "READY", counted = true, report = """{"verdict":"READY"}"""))))
+        draw(DesignStageRow(steps = listOf(step("d", "discovery", verdict = "READY", counted = true))))
 
         composeRule.onNodeWithText("No findings. Nothing to change, and closure has nothing to check.").assertExists()
     }
 
     // Re-specified for round 8 S12–S15: the ledger's head counts what waits on you in attention; an open finding is on the
     // attention rail with its body open; a settled one folds to its head and by-line, the Director's on the engine's rail,
-    // and its head opens it; its body is a labelled list.
+    // and its head opens it; its body is a labelled list. Re-specified for round8-steelman-records R4: the by-line's time is
+    // when the item was disposed, as the item serves it, where it was read from the log's disposed line before.
     @Test
     fun theLedgerCountsItsFindingsAndEachFindingIsDrawnByItsDisposition() {
-        val log = listOf(DesignLogRow(seq = 2L, time = BASE + 60L, maker = RecordMakerRow(kind = "conversation"), what = "disposed", ids = listOf("D2")))
         val stage = DesignStageRow(
             steps = listOf(step("d", "discovery", verdict = "NEEDS_DECISION", counted = true)),
-            ledger = listOf(item("D1"), item("D2", "adopted", "conversation"), item("D3", "rejected", "owner_serve", reason = "out of scope")),
+            ledger = listOf(item("D1"), item("D2", "adopted", "conversation", disposed = BASE + 60L), item("D3", "rejected", "owner_serve", reason = "out of scope")),
         )
 
-        draw(stage, log)
+        draw(stage)
 
         composeRule.onNodeWithTag(DESIGN_LEDGER_TAG)
             .assertTextEquals("LEDGER", "3 findings · 1 adopted · 1 rejected · 1 wait on you · 1 decided by you")
@@ -246,7 +260,7 @@ class DesignSteelmanTest {
 
     @Test
     fun aFinishedSteelmanEndsOnTheOkLine() {
-        val steps = listOf(step("d", "discovery", verdict = "READY", counted = true), step("c", "closure", verdict = "READY", counted = true, report = """{"verdict":"READY"}"""))
+        val steps = listOf(step("d", "discovery", verdict = "READY", counted = true), step("c", "closure", verdict = "READY", counted = true))
 
         draw(DesignStageRow(steps = steps, frozen = true))
 

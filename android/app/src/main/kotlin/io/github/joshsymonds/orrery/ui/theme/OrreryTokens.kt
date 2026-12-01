@@ -166,6 +166,15 @@ object OrreryTokens {
         val operator: Color = Color(0xFF89DCEB)
     }
 
+    object Group {
+        val blue: Color = Color(0xFF89B4FA)
+        val teal: Color = Color(0xFF94E2D5)
+        val green: Color = Color(0xFFA6E3A1)
+        val lavender: Color = Color(0xFFB4BEFE)
+        val maroon: Color = Color(0xFFEBA0AC)
+        val rosewater: Color = Color(0xFFF5E0DC)
+    }
+
     object Rule {
         // rule.series: a series colour tells things apart from each other and means nothing else: one host stat from the next, one kind of contract row from another. It is taken in order.
         // rule.level: a host stat's level is given by the server as ok, warn or crit; any other value draws as ok. At ok a stat keeps its series colour; at warn or crit its value and bar take the level's. A quantity is never peach: peach is a call on the owner.

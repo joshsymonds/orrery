@@ -27,6 +27,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -159,6 +160,10 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	// The gate slice takes its weight before the holders start. A failure is logged and serving goes on.
+	if err := holderhost.SetGateSliceWeight(ctx); err != nil {
+		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
+	}
 	stateDir, err := nodeStateDirOf(cfg, getenv)
 	if err != nil {
 		return err
@@ -386,7 +391,10 @@ func newNodeAgent(
 		Local:      hostexec.NewLocal(),
 		Secret:     secret,
 		WakePane:   cli.WakePane,
-		Logger:     logger,
+		HostState: func(context.Context) (grants.HostState, error) {
+			return hostload.LocalState()
+		},
+		Logger: logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: %w", err)

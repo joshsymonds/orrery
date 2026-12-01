@@ -31,7 +31,8 @@ func gapTriggersOf(ctx context.Context, t *testing.T, s *Store) []sqlcgen.EpicTr
 }
 
 // TestStartGapRoundStartsRunTriggersAndTurns checks that StartGapRound stores the plan run as running, two pending
-// triggers with their causes and two gap turns with their reasons, and that a repeat of the call changes none of them.
+// triggers with their causes and two gap turns with their reasons, each holding the epic's StallMark once the run is
+// stored, and that a repeat of the call changes none of them.
 func TestStartGapRoundStartsRunTriggersAndTurns(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -72,13 +73,17 @@ func TestStartGapRoundStartsRunTriggersAndTurns(t *testing.T) {
 		if got := gapTriggersOf(ctx, t, s); !reflect.DeepEqual(got, wantTriggers) {
 			t.Errorf("gap triggers = %+v, want %+v", got, wantTriggers)
 		}
+		mark, err := s.StallMark(ctx, integrateEpic)
+		if err != nil {
+			t.Fatalf("StallMark: %v", err)
+		}
 		gotTurns, err := s.GapTurns(ctx, integrateEpic)
 		if err != nil {
 			t.Fatalf("GapTurns: %v", err)
 		}
 		wantTurns := []GapTurn{
-			{Gap: "gap-a", Turn: 1, Reason: "the spec and the code disagree", Created: gapsAt()},
-			{Gap: "gap-b", Turn: 1, Reason: "the release needs a credential", Created: gapsAt()},
+			{Gap: "gap-a", Turn: 1, Reason: "the spec and the code disagree", Created: gapsAt(), Mark: mark.Counts()},
+			{Gap: "gap-b", Turn: 1, Reason: "the release needs a credential", Created: gapsAt(), Mark: mark.Counts()},
 		}
 		if !reflect.DeepEqual(gotTurns, wantTurns) {
 			t.Errorf("GapTurns = %+v, want %+v", gotTurns, wantTurns)
@@ -132,11 +137,16 @@ func TestStartGapRoundGivesAThirdTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
+	// The round's run is stored in the same write, so the mark the new turns hold counts it.
+	mark, err := s.StallMark(ctx, integrateEpic)
+	if err != nil {
+		t.Fatalf("StallMark: %v", err)
+	}
 	want := []GapTurn{
 		{Gap: gap, Turn: 1, Reason: "earlier turn", Created: gapsAt()},
 		{Gap: gap, Turn: 2, Reason: "earlier turn", Created: gapsAt()},
-		{Gap: gap, Turn: 3, Reason: "a third round", Created: gapsAt()},
-		{Gap: "gap-b", Turn: 1, Reason: "a gap with no turns yet", Created: gapsAt()},
+		{Gap: gap, Turn: 3, Reason: "a third round", Created: gapsAt(), Mark: mark.Counts()},
+		{Gap: "gap-b", Turn: 1, Reason: "a gap with no turns yet", Created: gapsAt(), Mark: mark.Counts()},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GapTurns = %+v, want %+v", got, want)

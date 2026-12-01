@@ -9,10 +9,8 @@ import (
 )
 
 // EpicTotalsQuery totals the finalized requests of the Claude sessions its n ? marks name, for each Claude session,
-// resolved model and agent type, in Claude session, model then agent type order. It selects the columns of
-// SessionTotalsQuery with claude_session first. It reads only requests, and it finds the rows through the
-// requests_claude_session index. A SUM skips a NULL cost, and a cost sum with no known cost is 0. Each per-kind list
-// cost is the sum of its column when every finalized request of the total has it, and NULL when any lacks it.
+// seat, stored account, resolved model and agent type. It selects the columns of SessionTotalsQuery, which lead with
+// the Claude session, and it reads only requests. It finds the rows through the requests_claude_session index.
 func EpicTotalsQuery(n int) string {
 	var marks strings.Builder
 	for i := range n {
@@ -21,23 +19,17 @@ func EpicTotalsQuery(n int) string {
 		}
 		marks.WriteString("?")
 	}
-	return fmt.Sprintf(`SELECT claude_session, resolved_model, agent_type, COUNT(*),
-	SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), SUM(cache_write_tokens),
-	COALESCE(SUM(billed_cost_nano_usd), 0), COALESCE(SUM(list_cost_nano_usd), 0),
-	CASE WHEN COUNT(list_input_nano_usd) = COUNT(*) THEN SUM(list_input_nano_usd) END,
-	CASE WHEN COUNT(list_output_nano_usd) = COUNT(*) THEN SUM(list_output_nano_usd) END,
-	CASE WHEN COUNT(list_cache_read_nano_usd) = COUNT(*) THEN SUM(list_cache_read_nano_usd) END,
-	CASE WHEN COUNT(list_cache_write_nano_usd) = COUNT(*) THEN SUM(list_cache_write_nano_usd) END
+	return fmt.Sprintf(`SELECT `+totalsColumns+`
 	FROM requests
 	WHERE claude_session IN (%s) AND completed_at IS NOT NULL
-	GROUP BY claude_session, resolved_model, agent_type
-	ORDER BY claude_session, resolved_model, agent_type`, marks.String())
+	GROUP BY `+totalsGroupBy, marks.String())
 }
 
-// EpicTotals returns the totals of the finalized requests each of claudeSessions made, one for each model and agent
-// type, as SessionTotals does, keyed by the Claude session. A Claude session with no finalized request has no entry.
-// An empty id is skipped, and a duplicate is queried once. It returns nil, and no error, when no id is left or when the
-// ledger file is absent, and in those cases it runs no query.
+// EpicTotals returns the totals of the finalized requests each of claudeSessions made, one for each account, model and
+// agent type, as SessionTotals does, keyed by the Claude session. The accounts are the reader's, as WithAccounts sets
+// them. A Claude session with no finalized request has no entry. An empty id is skipped, and a duplicate is queried
+// once. It returns nil, and no error, when no id is left or when the ledger file is absent, and in those cases it runs
+// no query.
 func (r *Reader) EpicTotals(ctx context.Context, claudeSessions []string) (map[string][]SessionTotal, error) {
 	db, ok, err := r.open(ctx)
 	if err != nil || !ok {
@@ -47,7 +39,7 @@ func (r *Reader) EpicTotals(ctx context.Context, claudeSessions []string) (map[s
 	if len(ids) == 0 {
 		return nil, errors.Join(db.Close())
 	}
-	totals, err := queryEpicTotals(ctx, db, ids)
+	totals, err := queryEpicTotals(ctx, db, ids, r.accounts)
 	return totals, errors.Join(err, db.Close())
 }
 
@@ -65,11 +57,13 @@ func distinctClaudeSessions(claudeSessions []string) []string {
 	return ids
 }
 
-// queryEpicTotals runs EpicTotalsQuery on db for claudeSessions, and scans each total it returns.
+// queryEpicTotals runs EpicTotalsQuery on db for claudeSessions, names each group's account by accounts, and returns
+// the totals of each Claude session in account, model then agent type order.
 func queryEpicTotals(
 	ctx context.Context,
 	db *sql.DB,
 	claudeSessions []string,
+	accounts AccountMap,
 ) (totals map[string][]SessionTotal, err error) {
 	args := make([]any, len(claudeSessions))
 	for i, id := range claudeSessions {
@@ -80,39 +74,13 @@ func queryEpicTotals(
 		return nil, fmt.Errorf("query epic totals: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	totals, err = scanEpicTotals(rows)
-	return totals, err
-}
-
-// scanEpicTotals scans each total rows holds into the entry of its Claude session, and returns the error that stopped
-// the scan, if any.
-func scanEpicTotals(rows *sql.Rows) (map[string][]SessionTotal, error) {
-	totals := map[string][]SessionTotal{}
-	for rows.Next() {
-		var claudeSession string
-		var total SessionTotal
-		if err := rows.Scan(
-			&claudeSession,
-			&total.Model,
-			&total.AgentType,
-			&total.Requests,
-			&total.InputTokens,
-			&total.OutputTokens,
-			&total.CacheReadTokens,
-			&total.CacheWriteTokens,
-			&total.BilledCostNanoUSD,
-			&total.ListCostNanoUSD,
-			&total.ListInputNanoUSD,
-			&total.ListOutputNanoUSD,
-			&total.ListCacheReadNanoUSD,
-			&total.ListCacheWriteNanoUSD,
-		); err != nil {
-			return nil, fmt.Errorf("scan epic total: %w", err)
-		}
-		totals[claudeSession] = append(totals[claudeSession], total)
+	byClaude, err := scanTotals(rows, accounts)
+	if err != nil {
+		return nil, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read epic totals: %w", err)
+	totals = make(map[string][]SessionTotal, len(byClaude))
+	for claudeSession, group := range byClaude {
+		totals[claudeSession] = sortedTotals(group)
 	}
 	return totals, nil
 }

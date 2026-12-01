@@ -15,7 +15,6 @@ export const AccountsNarrow: Stories = {
       registry={registry}
       clients={clients}
       changeAccounts={() => undefined}
-      changeRegistry={() => undefined}
       reread={() => Promise.resolve(null)}
       adding={false}
       addNote={null}
@@ -29,7 +28,6 @@ export const AccountsNarrow: Stories = {
       registry={registry}
       clients={clients}
       changeAccounts={() => undefined}
-      changeRegistry={() => undefined}
       reread={() => Promise.resolve(null)}
       adding={false}
       addNote="Could not tell whether that landed: no answer came. This is what stands now."

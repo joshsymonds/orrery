@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // requestLimitBytes caps the request body the gateway holds in memory: 64 MiB. The body is buffered whole so it can be
@@ -41,11 +43,14 @@ const (
 	msgBodyUnreadable    = "gateway: the request body could not be read"
 	msgContextUnknown    = "gateway: the request names a context the route registry does not define"
 	msgRegistryInvalid   = "gateway: the route registry names a seat it does not define"
+	msgAccountUnresolved = "gateway: the account the request runs on could not be resolved"
+	msgDirectoryPeer     = "gateway: the directory path is honored only from a loopback peer"
+	msgDirectoryInvalid  = "gateway: the directory path names no absolute directory"
 	msgSeatNotForwarded  = "gateway: the seat the request resolved to is not served yet"
 	msgCallerKeyRefused  = "gateway: the request does not present the caller key the seat requires"
 	msgSeatUpstreamBad   = "gateway: the seat's upstream is not an absolute http or https URL"
 	msgAPIKeyUnavailable = "gateway: the seat's API key could not be read"
-	msgAccountNoToken    = "gateway: the account the context names has no token"
+	msgAccountNoToken    = "gateway: the default account has no token"
 	msgRequestBuild      = "gateway: the upstream request could not be built"
 	msgUpstreamFailed    = "gateway: the upstream request failed"
 )
@@ -74,9 +79,19 @@ type errorPayload struct {
 }
 
 // ServeHTTP serves one request to the gateway. The request is admitted first, so that no more than the gateway's
-// capacity are served at once. It is then served from the route registry Load read: the context its
-// path names and the seat that context chooses for its model and subagent identity answer it.
+// capacity are served at once. It is then served from the route registry Load read: the context its path names and
+// the seat that context chooses for its model and subagent identity answer it. A leading /dir/<escaped> segment names
+// the request's directory, honored from a loopback peer only, and the request continues without it.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	bound, ok := g.bindPathDirectory(w, r)
+	if !ok {
+		return
+	}
+	g.serve(w, bound)
+}
+
+// serve serves a request whose leading directory segment, if it had one, is bound to its context. See ServeHTTP.
+func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	if !g.tryAdmission() {
 		g.refuseOverload(w, r)
 		return
@@ -103,16 +118,22 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	res, place, err := g.routeRequest(r, snap, body, res)
+	if err != nil {
+		g.abort(r.Context(), w, http.StatusServiceUnavailable, errorTypeAPI, msgAccountUnresolved, err)
+		return
+	}
+
 	// An account pin is judged before the seat is served, so that a pin no loopback peer makes, or one that names no
-	// stored account or a seat other than forward, is refused before anything is sent upstream. A refused pin is empty,
-	// so the request is recorded under its context's account.
+	// stored account or a seat other than forward, is refused before anything is sent upstream. A refused pin is empty
+	// and sends no account's token, so the request is recorded under the caller's own account.
 	pin, pinRefused := pinnedToken(r, res.Seat, snap.AccountTokens)
 
 	// A request that resolved to its seat is recorded in the ledger, including one the gateway refuses below: its row is
 	// started before anything is sent upstream, and finished once the answer is served. The answer goes through capture,
 	// which keeps it so that its usage can be read.
 	ledgerCtx := context.WithoutCancel(r.Context())
-	rec := g.startRecord(ledgerCtx, r.Header, body, res, pin)
+	rec := g.startRecord(ledgerCtx, r.Header, body, res, place, pin, snap)
 	capture := &answerCapture{ResponseWriter: w}
 	defer g.finishRecord(ledgerCtx, rec, capture)
 
@@ -139,7 +160,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.abort(r.Context(), capture, failure.status, failure.errType, failure.message, failure.err)
 			return
 		}
-		g.forward(capture, r, res.Seat, res.Context.Account, snap.Tokens, pin, rewritten)
+		g.forward(capture, r, res.Seat, place.account, snap.AccountTokens, pin, rewritten)
 	case llmroutes.AuthInject:
 		g.inject(capture, r, res.Seat, body)
 	case llmroutes.AuthSigV4:
@@ -150,9 +171,46 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// routeRequest returns the seat a request is served through and where the request is placed: the directory it resolves
+// to, the account that directory uses with the pin that holds it, and the account the request runs on. A forward request
+// with no header pin runs on the account the owner's standing answer names, or on the account a failover chooses, when
+// its resolved account is limited (limitPlacement). A forward seat is served through the seat of its account when that
+// account is billed, since a billed account holds no token to send. A request that pins an account itself keeps its
+// forward seat, since the pinned account is the one it runs on. Any other request keeps the seat its context chose. A
+// failed directory read or a billed seat the registry does not define is an error.
+func (g *Gateway) routeRequest(
+	r *http.Request,
+	snap *store.RoutesSnapshot,
+	body []byte,
+	res Resolution,
+) (Resolution, placement, error) {
+	dir, err := g.requestDirectory(r, snap, body)
+	if err != nil {
+		return res, placement{}, err
+	}
+	route := accountroute.Resolve(snap.Pins, snap.Default, dir)
+	place := placement{directory: dir, route: route, account: route.Account}
+	pinned := len(r.Header.Values(accountPinHeader)) > 0
+	if res.Seat.AuthMode == llmroutes.AuthForward && !pinned {
+		place = g.limitPlacement(snap, place)
+	}
+
+	acct := snap.Accounts[place.account]
+	if res.Seat.AuthMode != llmroutes.AuthForward || acct.Kind != store.KindBilled || pinned {
+		return res, place, nil
+	}
+
+	served, err := servedBy(snap.Routes, res, acct.Seat)
+	if err != nil {
+		return res, place, err
+	}
+
+	return served, place, nil
+}
+
 // forward sends the request to the upstream a forward seat reaches and relays the upstream's answer. The caller's own
 // credential passes through untouched unless an account is named, whose token replaces it: the account the request
-// pinned, when it pinned one, and otherwise the account the context names.
+// pinned, when it pinned one, and otherwise the account its directory resolves to.
 func (g *Gateway) forward(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -176,13 +234,15 @@ func (g *Gateway) forward(
 }
 
 // inject sends the request to the upstream the inject seat names, with the API key the seat's key file holds in place
-// of the caller's credential. The key file is read for this request, so that a rotated key takes effect at once.
+// of the caller's credential. The key file is read for this request, so that a rotated key takes effect at once, and
+// the fingerprint of the key read is recorded in the ledger when it differs from the one last recorded for the seat.
 func (g *Gateway) inject(w http.ResponseWriter, r *http.Request, seat llmroutes.Seat, body []byte) {
 	key, err := readAPIKey(g.getenv, seat.APIKeyEnvFile)
 	if err != nil {
 		g.abort(r.Context(), w, http.StatusInternalServerError, errorTypeAPI, msgAPIKeyUnavailable, err)
 		return
 	}
+	g.recordSeatKey(context.WithoutCancel(r.Context()), seat.ID, key)
 
 	upstream, err := url.Parse(seat.Upstream)
 	if err != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") || upstream.Host == "" {
@@ -218,8 +278,8 @@ func (g *Gateway) exchange(
 	g.relay(r.Context(), w, resp)
 }
 
-// accountToken returns the token of the account a context names, or the empty string when the context names none. It
-// refuses an account with no token, rather than falling back to the caller's credential.
+// accountToken returns the token of account, or the empty string when account is "", the caller's own login. It refuses
+// an account with no token, rather than falling back to the caller's credential.
 func accountToken(account string, tokens map[string]string) (string, error) {
 	if account == "" {
 		return "", nil

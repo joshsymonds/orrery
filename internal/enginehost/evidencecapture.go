@@ -39,6 +39,7 @@ type evidenceCapture struct {
 	gateStateDir string
 	gateScope    string
 	blobs        evidenceBlobs
+	ledger       GateCostLedger
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
 	turns  *captureTurns
 	logger *slog.Logger
@@ -47,6 +48,8 @@ type evidenceCapture struct {
 	host hostexec.Host
 	// hostName is the name of host, which the capture's grant requests name as their host. It is set with onHost.
 	hostName string
+	// epic is the epic the capture runs for, which its grant requests name as their epic. It is set with forEpic.
+	epic string
 	// logTail is the number of newest output bytes a capture keeps, and the size at which a log read back counts as
 	// cut, in place of evidenceCaptureLogTail when it is not zero. Tests set it to keep their logs small.
 	logTail int
@@ -79,6 +82,12 @@ func (c evidenceCapture) on(host hostexec.Host) evidenceCapture {
 func (c evidenceCapture) onHost(hostName string, host hostexec.Host) evidenceCapture {
 	c.hostName = hostName
 	return c.on(host)
+}
+
+// forEpic returns the capture that runs for epic, whose grant requests name epic as their epic.
+func (c evidenceCapture) forEpic(epic string) evidenceCapture {
+	c.epic = epic
+	return c
 }
 
 // hostOf returns the Host the capture runs on, the one set with on. It is never the local host by default: a capture runs
@@ -213,14 +222,21 @@ func (c evidenceCapture) readoptLost(
 }
 
 // captureGrantRequest returns the grant request run id's capture queues in worktree: one member of the default gate pool.
-// Its pools are read through the capture's host, and the request names that host, as set with onHost, as its host.
+// Its pools are read through the capture's host, and the request names that host, as set with onHost, as its host. It
+// names the capture's epic, as set with forEpic, and the capture id, id, as its unit.
 func (c evidenceCapture) captureGrantRequest(
 	ctx context.Context, worktree, id string, item evidence.Item,
 ) (grants.Request, error) {
 	needs := []grants.Need{{Pool: gates.DefaultPool, Count: 1}}
-	return stepGrant(
-		ctx, c.hostName, c.hostOf(), worktree, "evidence-"+id, item.Capture, needs, stepGetenv(c.environ),
+	req, err := gateGrant(
+		ctx, grants.KindCapture, c.hostName, c.hostOf(), worktree, "evidence-"+id, item.Capture, needs,
+		stepGetenv(c.environ),
 	)
+	if err != nil {
+		return grants.Request{}, err
+	}
+	req.Epic, req.Ref = c.epic, id
+	return req, nil
 }
 
 // captureGate returns the gate that runs item's capture in worktree as run id. Its stdout and stderr tails are 1 MiB
@@ -241,6 +257,7 @@ func (c evidenceCapture) captureGate(
 		Scope:    c.gateScope,
 		Started:  started,
 		Tail:     c.tail(),
+		Ledger:   gateLedger{ledger: c.ledger, logger: c.logger},
 	}
 }
 
@@ -265,6 +282,7 @@ func (c evidenceCapture) end(
 		holder = result.Holder
 		capture.Exit = result.Exit
 		capture.TimedOut = result.TimedOut
+		capture.Cost = result.Cost
 		switch {
 		case result.TimedOut:
 			capture.NotCaptured = evidenceCaptureKilled
