@@ -10,7 +10,8 @@ import (
 
 // ReadoptCheck returns the return check a re-adopted step row is restored with. A row that is the step of a running
 // planner turn gets the plan check of that turn's epic and its review, resolved by resolve, with the gaps the triggers it
-// claimed give it and whether a standing wait holds the epic, and any other row gets a nil check. A store error is returned.
+// claimed give it, whether a standing wait holds the epic and the task parks its triggers woke, and any other row gets a
+// nil check. A store error is returned.
 func ReadoptCheck(
 	st Store,
 	resolve Resolver,
@@ -51,5 +52,6 @@ func readoptTurnCheck(
 	if triggersErr != nil {
 		return nil, fmt.Errorf("read triggers of turn %d of epic %s: %w", turn.Seq, turn.Epic, triggersErr)
 	}
-	return returnCheck(ctx, epic, review, resolve, waiting, givenGaps(triggers)), nil
+	check := returnCheck(ctx, epic, review, resolve, waiting, givenGaps(triggers))
+	return withTaskParks(check, wokenTasks(epic.Tasks, triggers)), nil
 }
