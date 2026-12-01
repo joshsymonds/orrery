@@ -974,10 +974,21 @@ func newWaitSource(t *testing.T) *waitSource {
 
 // waitFor checks cond, then blocks until a change on src and checks again after each one; what names the condition. A
 // change made after a check leaves a signal pending, so the next wait returns at once. It has no deadline of its own:
-// the test binary's timeout ends a wait that never ends.
-func waitFor(t *testing.T, src *waitSource, _ string, cond func() error) {
+// the test binary's timeout ends a wait that never ends. Each time the reason cond gives changes, it is written to
+// stderr with the test and what: go test shows a package's output only when the package fails, so a passing run shows
+// nothing, and a wait ended by the timeout's panic leaves its last line naming the condition that never came true.
+func waitFor(t *testing.T, src *waitSource, what string, cond func() error) {
 	t.Helper()
-	for cond() != nil {
+	last := ""
+	for {
+		err := cond()
+		if err == nil {
+			return
+		}
+		if reason := err.Error(); reason != last {
+			last = reason
+			fmt.Fprintf(os.Stderr, "%s: waiting for %s: %s\n", t.Name(), what, reason)
+		}
 		<-src.changed
 	}
 }
