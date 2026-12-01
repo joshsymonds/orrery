@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -44,14 +45,26 @@ type RoutesReader interface {
 	RoutesSnapshot(ctx context.Context) (store.RoutesSnapshot, error)
 }
 
+// ReadingsReader reads the usage limit readings the ledger holds, which a failover judges accounts by. *ledger.Reader
+// satisfies it.
+type ReadingsReader interface {
+	// Readings returns the usage limit readings, one for each account and claim.
+	Readings(ctx context.Context) ([]ledger.Reading, error)
+}
+
 // Recorder records each request the gateway resolves to a seat: Start before the seat serves it or the gateway refuses
-// it, and Finish once its answer has been served. *ledger.Ledger satisfies it.
+// it, and Finish once its answer has been served. It also records the key fingerprint an inject seat was read with.
+// *ledger.Ledger satisfies it.
 type Recorder interface {
 	// Start records the start of a request and returns the id the request is known by.
 	Start(ctx context.Context, start ledger.Start) (int64, error)
 
 	// Finish records the completion of the request id.
 	Finish(ctx context.Context, id int64, finish ledger.Finish) error
+
+	// RecordSeatKey records the fingerprint of the key the inject seat was read with, and the unix second it was read
+	// at. The fingerprint names the key; the key itself is never given to the Recorder.
+	RecordSeatKey(ctx context.Context, seat, fingerprint string, at int64) error
 }
 
 // Clock is the time source the gateway reads, so that the re-read loop can be driven without the wall clock.
@@ -89,6 +102,10 @@ type Config struct {
 
 	// Ledger records each request the gateway serves. It is required.
 	Ledger Recorder
+
+	// Readings reads the usage limit readings the ledger holds. Each re-read of the route registry reads them too, and
+	// a failover judges accounts by them. Nil means no readings, so no account is limited and no request fails over.
+	Readings ReadingsReader
 
 	// Logger receives the gateway's warnings. Nil means slog.Default().
 	Logger *slog.Logger
@@ -137,9 +154,32 @@ type Gateway struct {
 	// loaded, and every such request is refused.
 	callerKey string
 
+	// seatFingerprints holds the fingerprint last recorded in the ledger for each inject seat, keyed by seat id. It is
+	// guarded by seatKeysMu, so that a key is recorded once however many requests read it at the same time.
+	seatKeysMu       sync.Mutex
+	seatFingerprints map[string]string
+
 	// snapshot is the route registry requests are served from. Load and Run set it. It stays nil, and every request is
 	// refused with 503, until a read has succeeded.
 	snapshot atomic.Pointer[store.RoutesSnapshot]
+
+	// readingsReader reads the usage limit readings at each re-read. Nil means no readings are read.
+	readingsReader ReadingsReader
+
+	// readings holds the usage limit readings the last successful read of the ledger gave, for failover. Load and Run
+	// set it. It stays nil, which means no readings, until a read has succeeded.
+	readings atomic.Pointer[[]ledger.Reading]
+
+	// failoversMu guards failovers. A request that fails over holds it while it chooses or keeps its account.
+	failoversMu sync.Mutex
+
+	// failovers holds, for each account that is limited, the subscription account its requests were failed over to, so
+	// that the choice is kept while the limited account stays limited and the chosen one does not.
+	failovers map[string]string
+
+	// directories holds the directories read from the store for sessions the snapshot does not map. It is guarded by
+	// its own mutex, and it is reset whenever a request finds a newer snapshot than the one it was filled from.
+	directories sessionDirectories
 
 	// admission holds one permit for each request being served, so that no more than its capacity, Config.Capacity, are.
 	admission chan struct{}
@@ -201,30 +241,35 @@ func New(cfg Config) (*Gateway, error) {
 	}
 
 	return &Gateway{
-		routes:    cfg.Routes,
-		ledger:    cfg.Ledger,
-		logger:    logger,
-		client:    client,
-		upstream:  upstream,
-		getenv:    getenv,
-		callerKey: callerKey,
-		clock:     clock,
-		interval:  interval,
-		admission: make(chan struct{}, capacity),
+		routes:           cfg.Routes,
+		ledger:           cfg.Ledger,
+		logger:           logger,
+		client:           client,
+		upstream:         upstream,
+		getenv:           getenv,
+		callerKey:        callerKey,
+		seatFingerprints: map[string]string{},
+		clock:            clock,
+		interval:         interval,
+		admission:        make(chan struct{}, capacity),
+		readingsReader:   cfg.Readings,
+		failovers:        map[string]string{},
 
 		awsCredentials:  cfg.AWSCredentials,
 		bedrockEndpoint: cfg.BedrockEndpoint,
 	}, nil
 }
 
-// Load reads the route registry once, so that the gateway serves from it before Run starts re-reading it. A read that
-// fails leaves the gateway serving whatever it read before, or nothing, and returns the failure.
+// Load reads the route registry and the usage limit readings once, so that the gateway serves from them before Run starts
+// re-reading them. A read of the registry that fails leaves the gateway serving whatever it read before, or nothing, and
+// returns the failure. A read of the readings that fails is logged, and leaves the readings the gateway read before.
 func (g *Gateway) Load(ctx context.Context) error {
 	snap, err := g.routes.RoutesSnapshot(ctx)
 	if err != nil {
 		return fmt.Errorf("gateway: read the route registry: %w", err)
 	}
 	g.snapshot.Store(&snap)
+	g.readReadings(ctx)
 
 	return nil
 }

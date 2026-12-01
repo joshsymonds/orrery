@@ -14,7 +14,7 @@ import (
 )
 
 // Synthetic values only. fleetSecretText is the fleet secret the --fleet-secret file of these tests holds, and
-// fleetSecretAgentName is the hosts.toml agent that the controller follows, whose fake listener answers in its place.
+// fleetSecretAgentName is the hosts.toml agent that is listed, whose fake listener stands in for it.
 const (
 	fleetSecretText      = "synthetic-fleet-secret"
 	fleetSecretAgentName = "fleet-agent"
@@ -75,22 +75,6 @@ func (a fleetSecretAgent) answer(conn net.Conn, done <-chan struct{}) {
 	}
 }
 
-// receive returns the first Request that the fake agent read. It fails the test when that read failed, or when the test
-// ends before the controller sends one.
-func (a fleetSecretAgent) receive(t *testing.T) node.Request {
-	t.Helper()
-	select {
-	case got := <-a.requests:
-		if got.err != nil {
-			t.Fatalf("the fake agent read its request: %v", got.err)
-		}
-		return got.req
-	case <-t.Context().Done():
-	}
-	t.Fatal("the controller sent no request to the fake agent")
-	return node.Request{}
-}
-
 // fleetSecretHostsFile returns a hosts file that lists the one agent of these tests, at addr.
 func fleetSecretHostsFile(addr string) string {
 	return "[[hosts]]\nname = \"" + fleetSecretAgentName + "\"\naddress = \"" + addr + "\"\n"
@@ -107,11 +91,11 @@ func fleetSecretFileWith(t *testing.T, data string) string {
 	return path
 }
 
-// TestFleetSecretOrreryd starts orreryd, with a hosts file that lists the fake agent, and shows that the node.v1 Request
-// the agent receives carries the secret of the --fleet-secret file. It also shows that a start with a host listed and no
+// TestFleetSecretOrreryd starts orreryd, with a hosts file that lists the fake agent, and shows that a start with a host
+// listed and the secret of the --fleet-secret file reaches READY. It also shows that a start with a host listed and no
 // usable fleet secret fails, and names --fleet-secret, before any request reaches the agent.
 func TestFleetSecretOrreryd(t *testing.T) {
-	t.Run("the agent's request carries the flag's secret", func(t *testing.T) {
+	t.Run("a host listed with the flag's secret starts", func(t *testing.T) {
 		agent := startFleetSecretAgent(t)
 		getenv, root := hostMigrationEnv(t, fleetSecretHostsFile(agent.addr))
 		args := []string{
@@ -123,15 +107,6 @@ func TestFleetSecretOrreryd(t *testing.T) {
 			t.Fatalf("parseFlags: %v", err)
 		}
 		startHostMigrationServe(t, getenv, opts)
-
-		req := agent.receive(t)
-		if req.Version != node.Version || req.Op != node.OpWatchPanes {
-			t.Errorf("the agent's request = version %q op %q, want version %q op %q",
-				req.Version, req.Op, node.Version, node.OpWatchPanes)
-		}
-		if req.Secret != fleetSecretText {
-			t.Errorf("the agent's request carries secret %q, want the flag's file's %q", req.Secret, fleetSecretText)
-		}
 	})
 
 	refusals := []struct {

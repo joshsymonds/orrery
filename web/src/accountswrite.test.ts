@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { couldNotTell, hashOf, nothingChanged, runWrite, usedBy } from "./accountswrite";
+import { couldNotTell, hashOf, nothingChanged, runWrite } from "./accountswrite";
 
 test("AccountsWrite: a write that answers is done with its answer", async () => {
   assert.deepEqual(await runWrite(async () => "max-1"), { kind: "done", answer: "max-1" });
@@ -53,25 +53,6 @@ test("AccountsWrite: a write whose call throws before it returns a promise is un
 test("AccountsWrite: the two fixed texts are the ones a refused write and a write with no answer show", () => {
   assert.equal(nothingChanged, "Nothing changed.");
   assert.equal(couldNotTell, "Could not tell whether that landed: no answer came. This is what stands now.");
-});
-
-test("AccountsWrite: usedBy lists the contexts on an account, in registry order, and none for an id no context names", () => {
-  const registry = {
-    contexts: [
-      { id: "personal", account: "max-1" },
-      { id: "work", account: "" },
-      { id: "side", account: "max-1" },
-      { id: "lab", account: "pro-1" },
-    ],
-  };
-  assert.deepEqual(usedBy(registry, "max-1"), ["personal", "side"]);
-  assert.deepEqual(usedBy(registry, "pro-1"), ["lab"]);
-  assert.deepEqual(usedBy(registry, "max-9"), []);
-});
-
-test("AccountsWrite: usedBy names no context for the empty id, though some contexts have no account", () => {
-  const registry = { contexts: [{ id: "work", account: "" }] };
-  assert.deepEqual(usedBy(registry, ""), []);
 });
 
 test("AccountsWrite: hashOf is # and the first six characters of the fingerprint", () => {

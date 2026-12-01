@@ -18,11 +18,9 @@ func TestPushedHostRows(t *testing.T) {
 		`INSERT INTO pushed_notices (pane, session, time) VALUES ('%3', '', 1700000000)`); err != nil {
 		t.Fatalf("seed a pushed row before the host column: %v", err)
 	}
-	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00108: %v", err)
-	}
+	// Up runs every migration after 107, so Pushed can read every table it lists, the account notices among them.
 	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("Up after 00108: %v", err)
+		t.Fatalf("Up to the head: %v", err)
 	}
 	wantRows := func(stage string, want ...PushedRow) {
 		t.Helper()

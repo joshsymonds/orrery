@@ -31,8 +31,8 @@ const (
 	// with never dials it, so the host is only a name.
 	modelsInventedUpstream = "https://api.anthropic.example.test"
 
-	// modelsTeamAccount and modelsTeamToken are the account the team context names and the token the registry holds
-	// for it.
+	// modelsTeamAccount and modelsTeamToken are the default account a test may set and the token the snapshot holds for
+	// it.
 	modelsTeamAccount = "team-account"
 	modelsTeamToken   = "example-team-token"
 
@@ -59,8 +59,8 @@ const (
 
 // modelsRegistry is the route registry the model tests serve. Its contexts are personal, which forwards by default with
 // the caller's own login and binds two selectors; inject, whose default seat injects a key and so never reaches
-// Anthropic; aws, whose default seat signs with sigv4 and lists its model map's keys; and team, which forwards through
-// the account modelsTeamAccount. defaultContext is the context a bare path resolves to.
+// Anthropic; aws, whose default seat signs with sigv4 and lists its model map's keys; and team, which forwards like
+// personal. defaultContext is the context a bare path resolves to.
 func modelsRegistry(defaultContext string) llmroutes.Registry {
 	return llmroutes.Registry{
 		DefaultContext: defaultContext,
@@ -97,7 +97,7 @@ func modelsRegistry(defaultContext string) llmroutes.Registry {
 			{ID: "inject", DefaultSeat: "luna", Models: map[string]string{"public-luna": "luna"}},
 			{ID: "aws", DefaultSeat: "bedrock", Models: map[string]string{"public-bedrock": "bedrock"}},
 			{
-				ID: "team", DefaultSeat: "anthropic", Account: modelsTeamAccount,
+				ID: "team", DefaultSeat: "anthropic",
 				Models: map[string]string{"team-opus": "pin"},
 			},
 		},
@@ -109,7 +109,10 @@ type modelsSetup struct {
 	// defaultContext is the context a bare path resolves to. Empty means personal.
 	defaultContext string
 
-	// tokens are the account tokens the registry stores.
+	// defaultAccount is the default account the snapshot names. Empty means no default account.
+	defaultAccount string
+
+	// tokens are the account tokens the snapshot stores.
 	tokens map[string]string
 
 	// fake, when set, is the upstream: its URL becomes Config.AnthropicUpstream, and it is reached over the loopback
@@ -160,8 +163,9 @@ func newModelsGateway(t *testing.T, setup modelsSetup) *gateway.Gateway {
 
 	gw, err := gateway.New(gateway.Config{
 		Routes: fakeRoutes{snapshot: store.RoutesSnapshot{
-			Routes: modelsRegistry(defaultContext),
-			Tokens: setup.tokens,
+			Routes:        modelsRegistry(defaultContext),
+			Default:       setup.defaultAccount,
+			AccountTokens: setup.tokens,
 		}},
 		Ledger:            fakeRecorder{},
 		Logger:            logger,
@@ -919,7 +923,7 @@ func TestGatewayModelsSigV4OneModelNamesMapKeysOnly(t *testing.T) {
 	}
 }
 
-// TestGatewayModelsAccountContextSendsOnlyAccountToken pins the upstream half of a context with an account. The request
+// TestGatewayModelsAccountContextSendsOnlyAccountToken pins the upstream half of a default account. The request
 // to Anthropic carries only the account's token, never the caller's credentials, and it goes to the one host the gateway
 // was configured with. The listing and the single-model relay are both checked.
 func TestGatewayModelsAccountContextSendsOnlyAccountToken(t *testing.T) {
@@ -943,10 +947,11 @@ func TestGatewayModelsAccountContextSendsOnlyAccountToken(t *testing.T) {
 			}
 			recorder := &modelsHostRecorder{inner: http.DefaultTransport}
 			gw := newModelsGateway(t, modelsSetup{
-				fake:          fake,
-				client:        &http.Client{Transport: recorder},
-				tokens:        map[string]string{modelsTeamAccount: modelsTeamToken},
-				callerKeyFile: writeKeyFile(t, exampleCallerKey),
+				fake:           fake,
+				client:         &http.Client{Transport: recorder},
+				defaultAccount: modelsTeamAccount,
+				tokens:         map[string]string{modelsTeamAccount: modelsTeamToken},
+				callerKeyFile:  writeKeyFile(t, exampleCallerKey),
 			})
 
 			header := http.Header{}
@@ -984,14 +989,14 @@ func TestGatewayModelsAccountContextSendsOnlyAccountToken(t *testing.T) {
 	}
 }
 
-// TestGatewayModelsAccountWithoutTokenSendsNothingUpstream pins a context whose account has no token. The listing
+// TestGatewayModelsAccountWithoutTokenSendsNothingUpstream pins a default account that has no token. The listing
 // degrades to the bindings, and the single-model relay is refused. Neither falls back to the caller's credentials, and
 // neither reaches the upstream.
 func TestGatewayModelsAccountWithoutTokenSendsNothingUpstream(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeAnthropic(t, modelsReply(t, http.StatusOK, modelsUpstreamOne))
-	gw := newModelsGateway(t, modelsSetup{fake: fake, defaultContext: "team"})
+	gw := newModelsGateway(t, modelsSetup{fake: fake, defaultContext: "team", defaultAccount: modelsTeamAccount})
 
 	rec := serveModelsRequest(t, gw, "/v1/models", nil)
 	if rec.Code != http.StatusOK {

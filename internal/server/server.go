@@ -177,9 +177,10 @@ type Config struct {
 	// LocalLoad reads the load of this controller's own host, which Host.Status answers as the controller's entry, or is
 	// nil for hostload.Local.
 	LocalLoad func() (node.Load, error)
-	// Sessions reads the store behind the Sessions and Events Connect APIs, the turn ends of Panes and the sessions
-	// of Epics.Get, or is nil when there is no store reader: Sessions and Events answer unavailable, Panes report no
-	// turn ends, and Epics.Get lists no sessions.
+	// Sessions reads the store behind the Sessions and Events Connect APIs, the turn ends of Panes, the sessions
+	// of Epics.Get, and the reports of each hosts.toml host that Panes.List, Host.Status and Picker.Propose answer from,
+	// or is nil when there is no store reader: Sessions and Events answer unavailable, Panes report no turn ends,
+	// Epics.Get lists no sessions, and no host has reported.
 	Sessions *store.Reader
 	// Changes is orreryd's change feed, which wakes each Events.Watch, Panes.WatchConversation and
 	// Sessions.WatchConversation stream that follows a session it names, and every stream when it opens. It is nil,
@@ -228,8 +229,8 @@ type Config struct {
 	// StageCommands is orreryd's Stage client, which Designs.Answer and Designs.Continue forward to and Contracts.Keep,
 	// Strike and Shown forward to, or nil, which answers unavailable.
 	StageCommands enginev1connect.StageClient
-	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename and Remove and Routes.Replace and
-	// SetContextAccount forward the owner's commands to, or nil, which answers unavailable.
+	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
+	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
 	// unavailable.
@@ -296,7 +297,7 @@ func New(cfg Config) (http.Handler, error) {
 	)
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath := registerEpicServices(mux, cfg, now)
-	accountsPath, routesPath, usagePath := registerAccountServices(mux, cfg)
+	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	stepsPath, stepsService := newStepsHandler(
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
@@ -315,14 +316,14 @@ func New(cfg Config) (http.Handler, error) {
 	panesPath, panesService := newPanesRouter(local, hostName, cfg.Hosts, cfg.HandlerOptions...)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(
-		cfg.HostStatus, cfg.Web, hostName, cfg.LocalLoad, cfg.Hosts, cfg.HandlerOptions...,
+		cfg.HostStatus, cfg.Web, hostName, cfg.Sessions, now, cfg.LocalLoad, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(hostPath, hostService)
 	presencePath := registerPresence(mux, cfg.ReportInput, now, cfg.HandlerOptions...)
 	pushPath, pushService := newPushHandler(cfg.Push, cfg.HandlerOptions...)
 	mux.Handle(pushPath, pushService)
 	pickerPath, pickerService := newPickerHandler(
-		cfg.Picker, tokens, cfg.Tmux, now, cfg.HostName, cfg.Hosts, cfg.LocalLoad, cfg.HandlerOptions...,
+		cfg.Picker, tokens, cfg.Tmux, cfg.Sessions, now, cfg.HostName, cfg.Hosts, cfg.LocalLoad, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
 	if cfg.Web != nil {
@@ -330,7 +331,8 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
-		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, routesPath,
+		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
+		routesPath,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Header.Get(HeaderLogin)]; !ok {
@@ -370,21 +372,29 @@ func registerEpicServices(mux *http.ServeMux, cfg Config, now func() time.Time) 
 	return epicsPath, evidencePath, contractsPath, designsPath
 }
 
-// registerAccountServices mounts the Accounts service and the Routes service on mux, reading the store reader of cfg and
-// forwarding their commands to cfg.AccountCommands, and the Usage service, reading cfg.Ledger and the store reader of
-// cfg, and returns their paths. Accounts and Routes time their retries on the system clock.
-func registerAccountServices(mux *http.ServeMux, cfg Config) (string, string, string) {
+// registerAccountServices mounts the Accounts service, the Pins service and the Routes service on mux, reading the
+// store reader of cfg and forwarding their commands to cfg.AccountCommands, and the Usage service, reading cfg.Ledger
+// and the store reader of cfg, and returns their paths. Accounts reads cfg.Ledger for each billed account's
+// fingerprint. Pins counts the conversations of the controller named hostName. Accounts, Pins and Routes time their
+// retries on the system clock.
+func registerAccountServices(mux *http.ServeMux, cfg Config, hostName string) (string, string, string, string) {
 	accountsPath, accountsService := newAccountsHandler(
-		cfg.Sessions, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
+		cfg.Sessions, hostName, cfg.Ledger, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{},
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(accountsPath, accountsService)
+	pinsPath, pinsService := newPinsHandler(
+		cfg.Sessions, hostName, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.Ledger,
+		cfg.HandlerOptions...,
+	)
+	mux.Handle(pinsPath, pinsService)
 	routesPath, routesService := newRoutesHandler(
 		cfg.Sessions, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
 	mux.Handle(routesPath, routesService)
 	usagePath, usageService := newUsageHandler(cfg.Ledger, cfg.Sessions, cfg.HandlerOptions...)
 	mux.Handle(usagePath, usageService)
-	return accountsPath, routesPath, usagePath
+	return accountsPath, pinsPath, routesPath, usagePath
 }
 
 // registerNotices mounts the Notices service on mux, forwarding to cfg.Notices with each Watch send bounded by

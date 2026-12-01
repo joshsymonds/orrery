@@ -1,5 +1,6 @@
 // Package notice records the Web Push notices orreryd sent: the time each key was last noticed, kept in the store
-// once Attach gives it rows. It sends a clear when the pane, session, epic or alert that a notice belongs to is seen.
+// once Attach gives it rows. It sends a clear when the pane, session, epic, alert or limit question's account that a
+// notice belongs to is seen.
 package notice
 
 import (
@@ -19,15 +20,17 @@ import (
 // storeDeadline bounds each store call a Notices makes. A call that outlives it reads as failed.
 const storeDeadline = 200 * time.Millisecond
 
-// Key names the pane, session, epic or alert a notice belongs to. Exactly one of Pane, Session, Epic and Alert is set.
-// Host is the orrery name of the pane's host, set with Pane and only with Pane. A design notice's key sets Design and
-// exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, and none of the others.
+// Key names the pane, session, epic, alert or limit question's account a notice belongs to. Exactly one of Pane,
+// Session, Epic, Alert and Account is set. Host is the orrery name of the pane's host, set with Pane and only with Pane.
+// Account is the account key, <account id>@<reset>. A design notice's key sets Design and exactly one of DesignEpic,
+// DesignContract, DesignQuestion and DesignStep, and none of the others.
 type Key struct {
 	Pane           string
 	Session        string
 	Epic           string
 	Alert          string
 	Host           string
+	Account        string
 	Design         string
 	DesignEpic     string
 	DesignContract string
@@ -47,6 +50,7 @@ type Rows interface {
 	DeletePushed(ctx context.Context, host, pane, session string) error
 	DeletePushedEpic(ctx context.Context, epic string) error
 	DeletePushedAlert(ctx context.Context, alert string) error
+	DeletePushedAccount(ctx context.Context, account string) error
 	DeletePushedDesign(ctx context.Context, design, designEpic, designContract, designQuestion, designStep string) error
 	Pushed(context.Context) ([]store.PushedRow, error)
 }
@@ -242,6 +246,7 @@ func (n *Notices) mergeLocked(ctx context.Context, rows Rows, stored []store.Pus
 			Session:        row.Session,
 			Epic:           row.Epic,
 			Alert:          row.Alert,
+			Account:        row.Account,
 			Design:         row.Design,
 			DesignEpic:     row.DesignEpic,
 			DesignContract: row.DesignContract,
@@ -336,6 +341,7 @@ func (n *Notices) putRow(ctx context.Context, rows Rows, key Key, at int64) {
 		Session:        key.Session,
 		Epic:           key.Epic,
 		Alert:          key.Alert,
+		Account:        key.Account,
 		Design:         key.Design,
 		DesignEpic:     key.DesignEpic,
 		DesignContract: key.DesignContract,
@@ -404,14 +410,14 @@ func compareKeys(a, b Key) int {
 // keyFields joins key's fields in one order, so compareKeys orders keys by all of them.
 func keyFields(key Key) string {
 	return strings.Join([]string{
-		key.Host, key.Pane, key.Session, key.Epic, key.Alert,
+		key.Host, key.Pane, key.Session, key.Epic, key.Alert, key.Account,
 		key.Design, key.DesignEpic, key.DesignContract, key.DesignQuestion, key.DesignStep,
 	}, "\x00")
 }
 
-// deleteRow deletes key's row, bounded. An epic key's row is deleted by its epic, an alert key's by its alert, and a
-// design key's by its design fields. A failure is logged, and the delete is kept to be stored again (see stored, Retry
-// and Close).
+// deleteRow deletes key's row, bounded. An epic key's row is deleted by its epic, an alert key's by its alert, an
+// account key's by its account, and a design key's by its design fields. A failure is logged, and the delete is kept
+// to be stored again (see stored, Retry and Close).
 func (n *Notices) deleteRow(ctx context.Context, rows Rows, key Key) {
 	if err := n.bounded(ctx, func(ctx context.Context) error {
 		if key.Epic != "" {
@@ -419,6 +425,9 @@ func (n *Notices) deleteRow(ctx context.Context, rows Rows, key Key) {
 		}
 		if key.Alert != "" {
 			return rows.DeletePushedAlert(ctx, key.Alert)
+		}
+		if key.Account != "" {
+			return rows.DeletePushedAccount(ctx, key.Account)
 		}
 		if key.Design != "" {
 			return rows.DeletePushedDesign(

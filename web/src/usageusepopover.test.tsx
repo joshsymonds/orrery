@@ -7,16 +7,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { App } from "./app";
-import { couldNotTell } from "./accountswrite";
+import { couldNotTell, nothingChanged } from "./accountswrite";
 import { createClients } from "./client";
 import { type AccountsServe, accountsServe } from "./fixtures/accounts";
-import {
-  type Account,
-  AccountSchema,
-  RouteContextSchema,
-  type RouteRegistry,
-  RouteRegistrySchema,
-} from "./gen/orrery/v1/accounts_pb";
+import { type Account, AccountSchema, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
 import type { SeenClock } from "./seen";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -45,20 +39,9 @@ const accounts: Account[] = ["max-1", "max-2", "max-3"].map((id) =>
   create(AccountSchema, { id, name: id, provider: "claude", plan: "Claude Max" }),
 );
 
-// registryOf is the route registry holding each context with the account given for it, in the order given, with the first
-// as its default context. The seat each context names is invented.
-function registryOf(contexts: Readonly<Record<string, string>>): RouteRegistry {
-  return create(RouteRegistrySchema, {
-    defaultContext: Object.keys(contexts)[0] ?? "",
-    contexts: Object.entries(contexts).map(([id, account]) =>
-      create(RouteContextSchema, { id, account, defaultSeat: "example-seat" }),
-    ),
-  });
-}
-
-// usageOf is the usage the checks draw: the accounts, and the registry of the contexts given, with no limit reading.
-function usageOf(contexts: Readonly<Record<string, string>>): UsageData {
-  return { ...noUsage, accounts, registry: registryOf(contexts), answered: true };
+// usageOf is the usage the checks draw: the accounts, with defaultAccount as the default, and no limit reading.
+function usageOf(defaultAccount: string): UsageData {
+  return { ...noUsage, accounts, defaultAccount, answered: true };
 }
 
 // Drawn is a check's view of what it drew: the fake of the accounts and routes, the DOM the page draws into, and settle, which
@@ -69,26 +52,24 @@ interface Drawn {
   settle(ready: () => boolean, what: string): Promise<void>;
 }
 
-// Page is a check's view of the popover: what it drew, and the moves that set every context they planned, with the contexts
-// and the account each one set.
+// Page is a check's view of the popover: what it drew, the account of each call that set the default, in order, and how many
+// times a call ended and the accounts were to be read again.
 interface Page extends Drawn {
-  dones: { contexts: string[]; account: string }[];
+  dones: string[];
+  reads: { count: number };
 }
 
-// withPopover draws the popover over a fake seeded with contexts, on a fake clock, and runs check. The popover is unmounted and
-// the DOM removed when check returns or throws.
-async function withPopover(
-  t: TestContext,
-  contexts: Readonly<Record<string, string>>,
-  check: (page: Page) => Promise<void>,
-): Promise<void> {
+// withPopover draws the popover over a fake whose default account is defaultAccount, on a fake clock, and runs check. The popover
+// is unmounted and the DOM removed when check returns or throws.
+async function withPopover(t: TestContext, defaultAccount: string, check: (page: Page) => Promise<void>): Promise<void> {
   mockTimers(t, ["setTimeout", "setInterval"]);
   const window = installTestDom();
-  const fake = accountsServe({ accounts, registry: registryOf(contexts) });
+  const fake = accountsServe({ accounts, registry: create(RouteRegistrySchema), defaultAccount });
   const clients = createClients(createRouterTransport((router) => fake.register(router)));
   const container = document.createElement("div");
   document.body.append(container);
-  const dones: { contexts: string[]; account: string }[] = [];
+  const dones: string[] = [];
+  const reads = { count: 0 };
   const teardown = teardownOnce(t.signal, async () => {
     await act(() => {
       render(null, container);
@@ -101,15 +82,16 @@ async function withPopover(
     await act(() => {
       render(
         <UsagePopover
-          rows={bandRows(usageOf(contexts), now)}
+          rows={bandRows(usageOf(defaultAccount), now)}
           now={now}
           use={{
-            routes: clients.routes,
-            registry: registryOf(contexts),
-            onDone: (moves, account) => {
-              dones.push({ contexts: moves.map((move) => move.context), account });
+            accounts: clients.accounts,
+            onDone: (account) => {
+              dones.push(account);
             },
-            onRead: noop,
+            onRead: () => {
+              reads.count += 1;
+            },
           }}
           onAccounts={noop}
           onClose={noop}
@@ -117,23 +99,19 @@ async function withPopover(
         container,
       );
     });
-    await check({ fake, container, dones, settle });
+    await check({ fake, container, dones, reads, settle });
   } finally {
     await teardown();
   }
 }
 
-// withApp draws the App, wide, over a fake seeded with contexts, on a fake clock, and runs check. The App is unmounted and the
-// DOM removed when check returns or throws.
-async function withApp(
-  t: TestContext,
-  contexts: Readonly<Record<string, string>>,
-  check: (drawn: Drawn) => Promise<void>,
-): Promise<void> {
+// withApp draws the App, wide, over a fake whose default account is defaultAccount, on a fake clock, and runs check. The App is
+// unmounted and the DOM removed when check returns or throws.
+async function withApp(t: TestContext, defaultAccount: string, check: (drawn: Drawn) => Promise<void>): Promise<void> {
   mockTimers(t, ["setTimeout", "setInterval"]);
   const window = installTestDom();
   window.innerWidth = wideWidth;
-  const fake = accountsServe({ accounts, registry: registryOf(contexts) });
+  const fake = accountsServe({ accounts, registry: create(RouteRegistrySchema), defaultAccount });
   const clients = createClients(createRouterTransport((router) => fake.register(router)));
   const container = document.createElement("div");
   document.body.append(container);
@@ -153,7 +131,7 @@ async function withApp(
           now={now}
           clients={clients}
           seenClock={stillClock}
-          usage={usageOf(contexts)}
+          usage={usageOf(defaultAccount)}
           onAddress={noop}
         />,
         container,
@@ -184,11 +162,9 @@ function buttonIn(root: ParentNode, label: string): HTMLButtonElement {
   return found;
 }
 
-// setCalls are the SetContextAccount calls the fake received, in order, as the context and the account each one set.
-function setCalls(fake: AccountsServe): { context: string; account: string }[] {
-  return fake.calls.flatMap((call) =>
-    call.method === "Routes.SetContextAccount" ? [{ context: call.request.context, account: call.request.account }] : [],
-  );
+// setDefaultCalls are the accounts the Accounts.SetDefault calls the fake received name, in order.
+function setDefaultCalls(fake: AccountsServe): string[] {
+  return fake.calls.flatMap((call) => (call.method === "Accounts.SetDefault" ? [call.request.account] : []));
 }
 
 // press clicks the element, and lets Preact draw what the click changed.
@@ -203,108 +179,52 @@ async function ask(container: HTMLElement, account: string): Promise<void> {
   await press(buttonIn(rowOf(container, account), "Use"));
 }
 
-// move presses Move in the question the popover asks, which makes the move.
-async function move(container: HTMLElement): Promise<void> {
-  await press(buttonIn(one(container, ".up-ask"), "Move"));
+// make presses Make default in the question the popover asks, which makes the account the default.
+async function make(container: HTMLElement): Promise<void> {
+  await press(buttonIn(one(container, ".up-ask"), "Make default"));
 }
 
-test("UsageUse: a row offers Use when some context names another account, and no Use when every context naming an account names it", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-1" }, async ({ container }) => {
-    assertNone(rowOf(container, "max-1").querySelector(".up-use"), "max-1 offers Use though every context naming an account names it");
+test("UsageUse: Use on an account other than the default sends one Accounts.SetDefault naming it", async (t: TestContext) => {
+  await withPopover(t, "max-1", async ({ container, fake, dones, settle }) => {
+    await ask(container, "max-2");
+    assert.equal(
+      one(rowOf(container, "max-2"), ".up-q").textContent,
+      "Make max-2 the default? Directories with no pin send their requests to it.",
+      "the question does not name the account and what it does",
+    );
+    await make(container);
+    await settle(() => dones.length === 1, "the call's done report");
+    assert.deepEqual(
+      fake.calls.map((call) => call.method),
+      ["Accounts.SetDefault"],
+      "Make default did not send one Accounts.SetDefault and no other call",
+    );
+    assert.deepEqual(setDefaultCalls(fake), ["max-2"], "the call does not name max-2");
+    assert.deepEqual(dones, ["max-2"], "the done report names the wrong account");
+  });
+});
+
+test("UsageUse: the default account reads in use and offers no Use", async (t: TestContext) => {
+  await withPopover(t, "max-1", async ({ container }) => {
+    assert.equal(one(rowOf(container, "max-1"), ".up-inuse").textContent, "in use", "the default account does not read in use");
+    assertNone(rowOf(container, "max-1").querySelector(".up-use"), "the default account reads in use and still offers Use");
     one(rowOf(container, "max-2"), ".up-use");
     one(rowOf(container, "max-3"), ".up-use");
   });
 });
 
-test("UsageUse: a row whose account one context names offers Use when another context names a different account", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-2" }, async ({ container }) => {
-    one(rowOf(container, "max-1"), ".up-use");
-    assertNone(rowOf(container, "max-1").querySelector(".up-inuse"), "max-1 reads in use though tiltyard names max-2");
-  });
-});
-
-test("UsageUse: a row every account-naming context names reads in use, and offers no Use", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-1", work: "" }, async ({ container }) => {
-    assert.equal(one(rowOf(container, "max-1"), ".up-inuse").textContent, "in use", "max-1 does not read in use");
-    assertNone(rowOf(container, "max-1").querySelector(".up-use"), "max-1 reads in use and still offers Use");
-    one(rowOf(container, "max-2"), ".up-use");
-  });
-});
-
-test("UsageUse: every row offers Use, and none reads in use, when no context names an account", async (t: TestContext) => {
-  await withPopover(t, { personal: "", work: "" }, async ({ container }) => {
+test("UsageUse: with no default account, every row offers Use and none reads in use", async (t: TestContext) => {
+  await withPopover(t, "", async ({ container }) => {
     assert.equal(container.querySelectorAll(".up-row").length, accounts.length, "the popover does not draw a row for each account");
     for (const account of accounts) {
       one(rowOf(container, account.id), ".up-use");
     }
-    assertNone(container.querySelector(".up-inuse"), "a row reads in use with no context naming an account");
-  });
-});
-
-test("UsageUse: with no context naming an account, Use asks to move the default context, and Move makes its one call", async (t: TestContext) => {
-  await withPopover(t, { personal: "", work: "" }, async ({ container, fake, dones, settle }) => {
-    await ask(container, "max-2");
-    assert.equal(
-      one(rowOf(container, "max-2"), ".up-q").textContent,
-      "Move personal to max-2? Their sessions send their next request from it.",
-      "the question does not name the default context",
-    );
-    await move(container);
-    await settle(() => dones.length === 1, "the move's done report");
-    assert.deepEqual(
-      setCalls(fake),
-      [{ context: "personal", account: "max-2" }],
-      "Move did not make one SetContextAccount, for the default context",
-    );
-    assert.deepEqual(dones, [{ contexts: ["personal"], account: "max-2" }], "the done report names the wrong moves");
-  });
-});
-
-test("UsageUse: with no context naming an account, Undo puts the moved default context back on its own login", async (t: TestContext) => {
-  await withApp(t, { personal: "", work: "" }, async ({ fake, container, settle }) => {
-    await press(one(container, ".uband"));
-    await ask(container, "max-3");
-    await move(container);
-    await settle(() => container.querySelector(".toast") !== null, "the done toast");
-    assert.equal(one(container, ".toast .grow").textContent, "Moved personal to max-3.", "the toast does not name the move");
-    await press(buttonIn(one(container, ".toast"), "Undo"));
-    await settle(() => setCalls(fake).length === 2, "the call Undo makes");
-    assertNone(container.querySelector(".toast"), "Undo left the toast drawn");
-    assert.deepEqual(
-      setCalls(fake),
-      [
-        { context: "personal", account: "max-3" },
-        { context: "personal", account: "" },
-      ],
-      "Undo did not put the default context back on its own login",
-    );
-  });
-});
-
-test("UsageUse: the question names every moving context, with its source when they come from more than one account", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-2", deploy: "max-3", work: "" }, async ({ container }) => {
-    await ask(container, "max-2");
-    assert.equal(
-      one(rowOf(container, "max-2"), ".up-q").textContent,
-      "Move personal from max-1 and deploy from max-3 to max-2? Their sessions send their next request from it.",
-      "the question does not name each moving context and its source",
-    );
-  });
-});
-
-test("UsageUse: the question names the contexts alone when they all come from one account", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-1" }, async ({ container }) => {
-    await ask(container, "max-3");
-    assert.equal(
-      one(rowOf(container, "max-3"), ".up-q").textContent,
-      "Move personal and tiltyard to max-3? Their sessions send their next request from it.",
-      "the question does not name the moving contexts",
-    );
+    assertNone(container.querySelector(".up-inuse"), "a row reads in use with no default account");
   });
 });
 
 test("UsageUse: Cancel takes the question away and makes no call", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-1" }, async ({ container, fake }) => {
+  await withPopover(t, "max-1", async ({ container, fake }) => {
     await ask(container, "max-2");
     await press(buttonIn(one(container, ".up-ask"), "Cancel"));
     assertNone(container.querySelector(".up-ask"), "Cancel leaves the question drawn");
@@ -312,99 +232,46 @@ test("UsageUse: Cancel takes the question away and makes no call", async (t: Tes
   });
 });
 
-test("UsageUse: Move sets each moving context to the account in order, and reports the contexts it set", async (t: TestContext) => {
-  await withPopover(
-    t,
-    { personal: "max-1", work: "", tiltyard: "max-3", deploy: "max-2" },
-    async ({ container, fake, dones, settle }) => {
-      await ask(container, "max-2");
-      await move(container);
-      await settle(() => dones.length === 1, "the move's done report");
-      assert.deepEqual(
-        setCalls(fake),
-        [
-          { context: "personal", account: "max-2" },
-          { context: "tiltyard", account: "max-2" },
-        ],
-        "Move did not set each moving context to the account, in order",
-      );
-      assert.deepEqual(dones, [{ contexts: ["personal", "tiltyard"], account: "max-2" }], "the done report names the wrong moves");
-    },
-  );
-});
-
-test("UsageUse: a refused move says in its row what did not move, from a Routes.Get read, and stops at the refusal", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-2", deploy: "max-3" }, async ({ container, fake, dones, settle }) => {
-    fake.refuseNext("Routes.SetContextAccount", Code.NotFound, "context: unknown id");
-    await ask(container, "max-1");
-    await move(container);
-    await settle(() => container.querySelector(".up-note") !== null, "the refused move's words");
+test("UsageUse: a refused Make default says in its row why nothing changed, and the default stands", async (t: TestContext) => {
+  await withPopover(t, "max-1", async ({ container, fake, dones, reads, settle }) => {
+    fake.refuseNext("Accounts.SetDefault", Code.NotFound, "account: unknown id");
+    await ask(container, "max-2");
+    await make(container);
+    await settle(() => container.querySelector(".up-note") !== null, "the refused call's words");
     assert.equal(
-      one(rowOf(container, "max-1"), ".up-note").textContent,
-      "Not moved: context: unknown id Nothing changed. tiltyard still uses max-2; deploy still uses max-3.",
-      "the refusal's words do not come from the routes as they stand",
+      one(rowOf(container, "max-2"), ".up-note").textContent,
+      `Not made the default: account: unknown id ${nothingChanged}`,
+      "the refusal's words do not give its reason and that nothing changed",
     );
-    assert.deepEqual(
-      fake.calls.map((call) => call.method),
-      ["Routes.SetContextAccount", "Routes.Get"],
-      "the move did not read the routes once after its refused call, or went on past the refusal",
-    );
-    assert.deepEqual(dones, [], "a refused move reported done");
+    assert.deepEqual(dones, [], "a refused call reported done");
+    assert.equal(reads.count, 1, "the call did not read the accounts once after it ended");
+    assert.equal(one(rowOf(container, "max-1"), ".up-inuse").textContent, "in use", "the refusal moved the default");
   });
 });
 
-test("UsageUse: when the Routes.Get read after a refusal fails, the row says it could not tell", async (t: TestContext) => {
-  await withPopover(t, { personal: "max-1", tiltyard: "max-2", deploy: "max-3" }, async ({ container, fake, settle }) => {
-    fake.refuseNext("Routes.SetContextAccount", Code.NotFound, "context: unknown id");
-    fake.refuseNext("Routes.Get", Code.Unavailable, "routes: no answer");
-    await ask(container, "max-1");
-    await move(container);
-    await settle(() => container.querySelector(".up-note") !== null, "the move's words");
-    assert.equal(one(rowOf(container, "max-1"), ".up-note").textContent, couldNotTell, "the row does not say it could not tell");
+test("UsageUse: a Make default with no answer says in its row that it could not tell", async (t: TestContext) => {
+  await withPopover(t, "max-1", async ({ container, fake, dones, settle }) => {
+    fake.dropNext("Accounts.SetDefault");
+    await ask(container, "max-3");
+    await make(container);
+    await settle(() => container.querySelector(".up-note") !== null, "the call's words");
+    assert.equal(one(rowOf(container, "max-3"), ".up-note").textContent, couldNotTell, "the row does not say it could not tell");
+    assert.deepEqual(dones, [], "a call with no answer reported done");
   });
 });
 
-test("UsageUse: a done move shows its toast, and Undo moves each context back to the account it was on", async (t: TestContext) => {
-  await withApp(t, { personal: "max-1", work: "", tiltyard: "max-3", deploy: "max-2" }, async ({ fake, container, settle }) => {
+test("UsageUse: a Use that sets the default shows a toast naming it and shuts the popover, and the popover then reads that account in use", async (t: TestContext) => {
+  await withApp(t, "max-1", async ({ fake, container, settle }) => {
     await press(one(container, ".uband"));
     await ask(container, "max-2");
-    await move(container);
+    await make(container);
     await settle(() => container.querySelector(".toast") !== null, "the done toast");
-    assert.equal(one(container, ".toast .grow").textContent, "Moved personal and tiltyard to max-2.", "the toast does not name the moves");
-    assertNone(container.querySelector(".upop"), "the popover stays open after its move is done");
-    await press(buttonIn(one(container, ".toast"), "Undo"));
-    await settle(() => setCalls(fake).length === 4, "the calls Undo makes");
-    assertNone(container.querySelector(".toast"), "Undo left the toast drawn");
-    assert.deepEqual(
-      setCalls(fake),
-      [
-        { context: "personal", account: "max-2" },
-        { context: "tiltyard", account: "max-2" },
-        { context: "personal", account: "max-1" },
-        { context: "tiltyard", account: "max-3" },
-      ],
-      "Undo did not restore each moved context's own account",
-    );
-  });
-});
-
-test("UsageUse: an Undo that is refused says in the toast what stands, and offers no Undo of its own", async (t: TestContext) => {
-  await withApp(t, { personal: "max-1", work: "", tiltyard: "max-3", deploy: "max-2" }, async ({ fake, container, settle }) => {
+    assert.equal(one(container, ".toast .grow").textContent, "max-2 is the default account.", "the toast does not name the default");
+    assertNone(container.querySelector(".toast button"), "the toast offers an action");
+    assertNone(container.querySelector(".upop"), "the popover stays open after its call is done");
+    assert.deepEqual(setDefaultCalls(fake), ["max-2"], "the call does not name max-2");
     await press(one(container, ".uband"));
-    await ask(container, "max-2");
-    await move(container);
-    await settle(() => container.querySelector(".toast") !== null, "the done toast");
-    fake.refuseNext("Routes.SetContextAccount", Code.NotFound, "context: unknown id");
-    await press(buttonIn(one(container, ".toast"), "Undo"));
-    await settle(
-      () => container.querySelector(".toast .grow")?.textContent?.startsWith("Not moved back") === true,
-      "the refused Undo's words",
-    );
-    assert.equal(
-      one(container, ".toast .grow").textContent,
-      "Not moved back: context: unknown id Nothing changed. personal still uses max-2; tiltyard still uses max-2.",
-      "the refused Undo does not say what stands",
-    );
-    assertNone(container.querySelector(".toast button"), "a refused Undo offers another Undo");
+    await settle(() => container.querySelector('.up-row[data-account="max-2"] .up-inuse') !== null, "max-2 reads in use");
+    assertNone(container.querySelector('.up-row[data-account="max-1"] .up-inuse'), "max-1 still reads in use");
   });
 });

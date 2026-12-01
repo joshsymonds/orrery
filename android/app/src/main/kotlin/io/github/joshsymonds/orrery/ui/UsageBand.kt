@@ -2,7 +2,6 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,9 +104,9 @@ private const val PERCENT = 100f
 /**
  * The usage band under the inbox head: a table on the well, with the heads 5h, 7d, Fable and resets, one row for each
  * account in [rows], and the spend line when [spend] is known. Each window is a [WINDOW_WIDTH] column with its value
- * right-aligned over a bar that fills the column; the account in use has a filled dot, a limited account a limited mark,
- * and its windows are crit. The last column is the 7d reset, the lift of a limited account, or the age of a stale read,
- * all read at [now] in unix seconds. A tap anywhere on the band calls [onOpen].
+ * right-aligned over a bar that fills the column; the default account's name is bold, a limited account has a limited
+ * mark, and its windows are crit. The last column is the 7d reset, the lift of a limited account, or the age of a stale
+ * read, all read at [now] in unix seconds. A tap anywhere on the band calls [onOpen].
  */
 @Composable
 internal fun UsageBand(
@@ -166,7 +165,7 @@ private fun BandHeads() {
     }
 }
 
-/** One account's row: its dot, name and limited mark, its three windows, and its last column. */
+/** One account's row: its name, bold when it is the default, its limited mark, its three windows and its last column. */
 @Composable
 private fun BandRow(row: UsageRow, now: Long) {
     Row(
@@ -179,14 +178,13 @@ private fun BandRow(row: UsageRow, now: Long) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
         ) {
-            AccountDot(inUse = row.inUse)
             Text(
                 row.account.name,
                 modifier = Modifier.weight(1f, fill = false),
                 style = OrreryTokens.Type.small.copy(
-                    fontWeight = if (row.inUse) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
+                    fontWeight = if (row.isDefault) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
                 ),
-                color = if (row.inUse) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
+                color = if (row.isDefault) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -203,19 +201,6 @@ private fun BandRow(row: UsageRow, now: Long) {
                 maxLines = 1,
             )
         }
-    }
-}
-
-/** The dot before an account's name: filled in the primary colour when the account is in use, else a ring. */
-@Composable
-private fun AccountDot(inUse: Boolean) {
-    val description = if (inUse) "in use" else "not in use"
-    val shape = CircleShape
-    val dot = Modifier.size(OrreryTokens.Size.dot).semantics { contentDescription = description }
-    if (inUse) {
-        Box(modifier = dot.clip(shape).background(OrreryTokens.Role.primary))
-    } else {
-        Box(modifier = dot.border(OrreryTokens.Size.hairline, OrreryTokens.Line.glyph, shape))
     }
 }
 

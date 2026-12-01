@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -18,27 +19,34 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
-// unreachableCalls is how many calls of a controller wait on host b's bound at once: Panes.List and Host.Status.
-const unreachableCalls = 2
+// unreachableLoad and unreachableMemory are the load and memory host b last reported before it went silent.
+const (
+	unreachableLoad   = 88.5
+	unreachableMemory = 17.25
+)
 
-// unreachableRows are the rows the store holds for host b, which an unreachable b lists its panes from. Their tmux pane
-// ids differ from the controller's, so a listed pane of b is never mistaken for one of the controller's.
-func unreachableRows() []store.Pane {
-	return []store.Pane{
-		{ID: "b-1", Pane: "%7", Fields: store.Fields{
-			State: "waiting", Changed: "1700000100", Seen: "1700000200", Question: "b question", Summary: "b summary",
-			Label: "b label", Context: "b context", Tool: "b tool", ClaudeSession: "b-claude-session",
-		}},
-		{ID: "b-2", Pane: "%8", Fields: store.Fields{State: "idle"}},
+// unreachableHeartbeat is the heartbeat host b last reported: its two panes, whose tmux pane ids differ from the
+// controller's, so a listed pane of b is never mistaken for one of the controller's.
+func unreachableHeartbeat() *fleetv1.Heartbeat {
+	return &fleetv1.Heartbeat{
+		Panes: []*fleetv1.HostPane{
+			{Server: "-L b", Pane: &orreryv1.Pane{
+				Id: "%7", OrreryId: "b-1", State: "waiting", Changed: 1700000100, Seen: 1700000200,
+				Question: "b question", Summary: "b summary", Label: "b label", Context: "b context", Tool: "b tool",
+				ClaudeSession: "b-claude-session",
+			}},
+			{Server: "-L b", Pane: &orreryv1.Pane{Id: "%8", OrreryId: "b-2", State: "idle"}},
+		},
+		LoadPercent:   unreachableLoad,
+		MemoryPercent: unreachableMemory,
 	}
 }
 
-// unreachablePanes returns the Panes that unreachableRows list as: each row's tmux pane id, orrery id and mirrored
-// options, with unreachable set and the other fields zero.
+// unreachablePanes returns the Panes that unreachableHeartbeat lists as: each pane as host b reported it, naming b, and
+// unreachable, since b was last heard 61 s before the controller's clock.
 func unreachablePanes() []*orreryv1.Pane {
 	return []*orreryv1.Pane{
 		{
@@ -50,23 +58,21 @@ func unreachablePanes() []*orreryv1.Pane {
 	}
 }
 
-// seedUnreachableStore writes a store at a temporary path with unreachableRows under host b, and returns the path.
+// unreachableEntry returns the entry Host.Status gives host b: unreachable, heard at reportStaleUnix, with the percents
+// b last reported.
+func unreachableEntry() *orreryv1.HostEntry {
+	return &orreryv1.HostEntry{
+		Name: routingHost, LoadPercent: unreachableLoad, MemoryPercent: unreachableMemory, Heard: reportStaleUnix,
+	}
+}
+
+// seedUnreachableStore writes a store at a temporary path with host b's report, heard 61 s before the controller's
+// clock, and returns the path.
 func seedUnreachableStore(t *testing.T) string {
 	t.Helper()
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	storetest.Seed(t, path)
-	s, err := store.Open(ctx, path, storetest.NoSync())
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	if err = s.SyncServer(ctx, routingHost, "-L b", unreachableRows(), time.Unix(1_700_000_000, 0)); err != nil {
-		t.Fatalf("SyncServer: %v", err)
-	}
-	if err = s.Close(); err != nil {
-		t.Fatalf("Close store: %v", err)
-	}
-	return path
+	return seedReports(t, storedReport{
+		host: routingHost, heard: time.Unix(reportStaleUnix, 0), heartbeat: unreachableHeartbeat(),
+	})
 }
 
 // startHungAddress listens on a loopback address, accepts each connection to it and holds it open without answering,
@@ -102,8 +108,8 @@ func startHungAddress(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// unreachableHandler serves a controller over the tmux server tmux, whose hosts are clients and whose store is at
-// storePath, and returns its handler.
+// unreachableHandler serves a controller over the tmux server tmux, whose hosts are clients, whose store is at
+// storePath, and whose clock is reportNow, and returns its handler.
 func unreachableHandler(t *testing.T, tmux *tmuxctl.Client, storePath string, clients []*node.Client) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
@@ -118,6 +124,7 @@ func unreachableHandler(t *testing.T, tmux *tmuxctl.Client, storePath string, cl
 		Sessions: store.NewReader(storePath),
 		Hosts:    clients,
 		NewTimer: neverTimer,
+		Now:      reportNow,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -204,10 +211,13 @@ func requireListedPanes(t *testing.T, listed []*orreryv1.Pane, aPane string, wan
 	}
 }
 
-// requireUnreachableAnswers runs a controller whose host b is at addr and whose store is at storePath. Both Panes.List
-// and Host.Status wait on b's bound, and neither may answer before the clock passes it. Once it does, they answer for
-// the controller and the other hosts, b's panes list as wantRemote says, and a SendText for a b pane fails unavailable.
-func requireUnreachableAnswers(t *testing.T, addr, storePath string, wantRemote []*orreryv1.Pane) {
+// requireUnreachableAnswers runs a controller whose host b is at addr and whose store is at storePath. Panes.List and
+// Host.Status answer at once from b's stored report, and neither waits on b: the clock is never moved for them, and a
+// timer armed for b fails the test. b's panes list as wantRemote says, and b's entry is wantHost. A SendText of a b
+// pane still goes to b, so it fails unavailable once the clock passes b's bound.
+func requireUnreachableAnswers(
+	t *testing.T, addr, storePath string, wantRemote []*orreryv1.Pane, wantHost *orreryv1.HostEntry,
+) {
 	t.Helper()
 	tmux := newTmuxServer(t)
 	aPane, _ := startRoutingPane(t, tmux, routingController)
@@ -216,42 +226,29 @@ func requireUnreachableAnswers(t *testing.T, addr, storePath string, wantRemote 
 	handler := unreachableHandler(t, tmux, storePath, statusClients(file, func(string) holder.Clock { return clock }))
 
 	listed := startList(t, handler)
-	status := startStatus(t, handler)
-	bounds := 0
-	for bounds < unreachableCalls {
-		select {
-		case d := <-clock.armed:
-			if d == node.DefaultBound {
-				bounds++
-			}
-		case early := <-listed:
-			t.Fatalf("Panes.List answered before the clock passed the bound: %v, %v", early.panes, early.err)
-		case early := <-status:
-			t.Fatalf("Host.Status answered before the clock passed the bound: %v, %v", early.entries, early.err)
-		}
-	}
 	select {
-	case early := <-listed:
-		t.Fatalf("Panes.List answered before the clock passed the bound: %v, %v", early.panes, early.err)
-	case early := <-status:
-		t.Fatalf("Host.Status answered before the clock passed the bound: %v, %v", early.entries, early.err)
-	default:
+	case got := <-listed:
+		if got.err != nil {
+			t.Fatalf("Panes.List: %v", got.err)
+		}
+		requireListedPanes(t, got.panes, aPane, wantRemote)
+	case <-clock.armed:
+		t.Fatalf("Panes.List waits on host %s", routingHost)
 	}
-	clock.Advance(node.DefaultBound)
 
-	got := <-listed
-	if got.err != nil {
-		t.Fatalf("Panes.List: %v", got.err)
+	status := startStatus(t, handler)
+	select {
+	case answer := <-status:
+		if answer.err != nil {
+			t.Fatalf("Host.Status: %v", answer.err)
+		}
+		requireHostEntries(t, []*orreryv1.HostEntry{
+			{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+			wantHost,
+		}, answer.entries)
+	case <-clock.armed:
+		t.Fatalf("Host.Status waits on host %s", routingHost)
 	}
-	requireListedPanes(t, got.panes, aPane, wantRemote)
-	answer := <-status
-	if answer.err != nil {
-		t.Fatalf("Host.Status: %v", answer.err)
-	}
-	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
-		{Name: routingHost},
-	}, answer.entries)
 
 	sent := startSendText(t, handler)
 	awaitBound(clock)
@@ -260,25 +257,26 @@ func requireUnreachableAnswers(t *testing.T, addr, storePath string, wantRemote 
 		"host unreachable")
 }
 
-// TestUnreachablePanesRefused answers over a controller whose host b refuses connections, with b's rows in the store.
-// Once the clock passes b's bound, Panes.List and Host.Status answer for the controller and the other hosts, b's panes
-// list from its stored rows as unreachable, and a SendText for a b pane fails unavailable.
+// TestUnreachablePanesRefused answers over a controller whose host b refuses connections, with b's report stored 61 s
+// before the controller's clock. Panes.List and Host.Status answer at once for the controller and b: b's panes list
+// from its stored report as unreachable, and b reads offline with the percents it last reported. A SendText for a b
+// pane fails unavailable once the clock passes b's bound.
 func TestUnreachablePanesRefused(t *testing.T) {
 	t.Parallel()
-	requireUnreachableAnswers(t, refusedAddress(t), seedUnreachableStore(t), unreachablePanes())
+	requireUnreachableAnswers(t, refusedAddress(t), seedUnreachableStore(t), unreachablePanes(), unreachableEntry())
 }
 
-// TestUnreachablePanesHung answers over a controller whose host b accepts connections and never answers, with b's rows
-// in the store. The answers are those of TestUnreachablePanesRefused.
+// TestUnreachablePanesHung answers over a controller whose host b accepts connections and never answers, with b's
+// report stored as TestUnreachablePanesRefused stores it. The answers are those of TestUnreachablePanesRefused.
 func TestUnreachablePanesHung(t *testing.T) {
 	t.Parallel()
-	requireUnreachableAnswers(t, startHungAddress(t), seedUnreachableStore(t), unreachablePanes())
+	requireUnreachableAnswers(t, startHungAddress(t), seedUnreachableStore(t), unreachablePanes(), unreachableEntry())
 }
 
 // TestUnreachablePanesUnreadableStore answers over a controller whose host b refuses connections and whose store cannot
-// be read. b lists no panes, and the controller's panes and Host.Status still answer.
+// be read. b lists no panes and reads never heard, and the controller's panes and Host.Status still answer.
 func TestUnreachablePanesUnreadableStore(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "missing.db")
-	requireUnreachableAnswers(t, refusedAddress(t), missing, nil)
+	requireUnreachableAnswers(t, refusedAddress(t), missing, nil, &orreryv1.HostEntry{Name: routingHost})
 }

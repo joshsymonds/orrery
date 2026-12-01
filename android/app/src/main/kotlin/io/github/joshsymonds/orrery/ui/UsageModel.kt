@@ -1,7 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.LlmAccount
-import io.github.joshsymonds.orrery.api.LlmContext
 import io.github.joshsymonds.orrery.api.LlmRoutes
 import io.github.joshsymonds.orrery.api.LlmSeat
 import io.github.joshsymonds.orrery.api.SeatSpendRow
@@ -41,15 +40,6 @@ enum class UsageLevel { OK, WARN, CRIT }
  */
 data class UsageWindow(val claim: String, val percent: Int?, val level: UsageLevel?, val resetAt: Long?)
 
-/**
- * What a row offers for Use: [IN_USE] when every context naming an account names it, [USE] when some names another, or
- * when no context names an account at all.
- */
-enum class UseOffer { IN_USE, USE }
-
-/** A context Use would move: its [context] id, and the account it uses now, [from], empty when it is on its own login. */
-data class MovingContext(val context: String, val from: String)
-
 /** A row's last column: when a limited account lifts, how old a stale read is, or when the 7d window resets. */
 sealed interface LastColumn {
     /** [at] is the latest reset among the account's current rejected windows, null when none names one. */
@@ -64,22 +54,19 @@ sealed interface LastColumn {
 
 /**
  * One account's row in the usage band. [windows] are the 5h, 7d and 7d_oi windows in that order; a null window has no
- * current reading. [usedBy] lists the contexts naming the account, in registry order. [liftsAt] is the latest reset
+ * current reading. [isDefault] says the account is the default account, the one in use. [liftsAt] is the latest reset
  * among the current rejected windows, and [readAt] the oldest observed drawn reading. [none] says no window is drawn.
  */
 data class UsageRow(
     val account: LlmAccount,
     val windows: List<UsageWindow?>,
-    val inUse: Boolean,
-    val usedBy: List<String>,
+    val isDefault: Boolean,
     val limited: Boolean,
     val liftsAt: Long?,
     val readAt: Long?,
     val stale: Boolean,
     val last: LastColumn?,
     val none: Boolean,
-    val useOffer: UseOffer?,
-    val movingContexts: List<MovingContext>,
 )
 
 /**
@@ -95,16 +82,16 @@ data class SpendTotals(
 
 /**
  * The usage band's rows, one per account in [accounts] order, read at unix time [now] in seconds. [readings] are the
- * ledger's limit readings and [routes] the route registry the accounts are used in.
+ * ledger's limit readings, and [defaultAccount] is the id of the default account, empty when none is.
  */
 fun usageRows(
     accounts: List<LlmAccount>,
-    routes: LlmRoutes,
+    defaultAccount: String,
     readings: List<UsageReadingRow>,
     now: Long,
 ): List<UsageRow> =
     accounts.map { account ->
-        usageRow(account, routes, readings.filter { it.account == account.id }, now)
+        usageRow(account, defaultAccount, readings.filter { it.account == account.id }, now)
     }
 
 /**
@@ -121,11 +108,10 @@ fun spendTotals(spend: List<SeatSpendRow>, routes: LlmRoutes): SpendTotals =
 
 private fun usageRow(
     account: LlmAccount,
-    routes: LlmRoutes,
+    defaultAccount: String,
     readings: List<UsageReadingRow>,
     now: Long,
 ): UsageRow {
-    val contexts = routes.contexts
     val current = readings.filter { it.claim in WINDOW_CLAIMS && isCurrent(it, now) }
     val drawn = WINDOW_CLAIMS.map { claim -> current.firstOrNull { it.claim == claim } }
     val drawnReadings = drawn.filterNotNull()
@@ -141,20 +127,16 @@ private fun usageRow(
         sevenDayReset != null -> LastColumn.Reset(sevenDayReset)
         else -> null
     }
-    val usedBy = contexts.filter { namesAccount(it, account.id) }.map { it.id }
     return UsageRow(
         account = account,
         windows = drawn.map { reading -> reading?.let { windowOf(it, limited) } },
-        inUse = usedBy.isNotEmpty(),
-        usedBy = usedBy,
+        isDefault = account.id == defaultAccount,
         limited = limited,
         liftsAt = liftsAt,
         readAt = readAt,
         stale = staleAge != null,
         last = last,
         none = drawnReadings.isEmpty(),
-        useOffer = useOfferOf(account.id, routes),
-        movingContexts = movingContextsOf(account.id, routes),
     )
 }
 
@@ -175,45 +157,6 @@ private fun levelOf(percent: Int): UsageLevel = when {
     percent >= CRIT_FROM -> UsageLevel.CRIT
     percent >= WARN_FROM -> UsageLevel.WARN
     else -> UsageLevel.OK
-}
-
-/** Whether [context] names [account]. A context with no account names none. */
-private fun namesAccount(context: LlmContext, account: String): Boolean =
-    context.account.isNotEmpty() && context.account == account
-
-/**
- * The id of the default context of [routes], Routes.Get's default_context, or null when [routes] hold no context of that
- * id.
- */
-private fun defaultContextOf(routes: LlmRoutes): String? =
-    routes.defaultContext.takeIf { id -> routes.contexts.any { it.id == id } }
-
-/**
- * What Use offers [account]: "in use" when every context naming an account names [account], and Use when some names
- * another. When no context names an account, every account is offered Use, which moves the default context; the offer is
- * null then only when [routes] hold no default context to move.
- */
-private fun useOfferOf(account: String, routes: LlmRoutes): UseOffer? {
-    val named = routes.contexts.filter { it.account.isNotEmpty() }
-    return when {
-        named.isEmpty() -> defaultContextOf(routes)?.let { UseOffer.USE }
-        named.all { it.account == account } -> UseOffer.IN_USE
-        else -> UseOffer.USE
-    }
-}
-
-/**
- * The contexts Use on [account] would move. When some context names an account, they are those on another account, in
- * registry order. When no context names an account, it is the default context alone, off its own login, or none when
- * [routes] hold no default context.
- */
-private fun movingContextsOf(account: String, routes: LlmRoutes): List<MovingContext> {
-    if (routes.contexts.all { it.account.isEmpty() }) {
-        return listOfNotNull(defaultContextOf(routes)?.let { MovingContext(it, "") })
-    }
-    return routes.contexts
-        .filter { it.account.isNotEmpty() && it.account != account }
-        .map { MovingContext(it.id, it.account) }
 }
 
 /** Whether the seat [seat] is subscription spend: its auth mode is forward, or its billing is subscription. */

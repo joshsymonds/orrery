@@ -1562,8 +1562,20 @@ message HostEntry {
   // The host's memory in use, (MemTotal - MemAvailable) / MemTotal, times 100.
   double memory_percent = 3;
 
-  // Whether the host's agent answered within its bound. It is false, with both percents 0, when it did not.
+  // Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
   bool reachable = 4;
+
+  // The unix seconds the host was last heard from, or 0 when it has never been heard.
+  int64 heard = 5;
+
+  // The number of the host's untaken inbox items.
+  uint32 inbox_queued = 6;
+
+  // The seconds since the oldest of the host's untaken inbox items was queued, or 0 when it has none.
+  int64 inbox_oldest_age = 7;
+
+  // Whether the host is waiting on its inbox: true while it holds untaken items.
+  bool waiting = 8;
 }
 
 // RegisterRequest asks for a push subscription to be stored.

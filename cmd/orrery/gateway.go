@@ -114,6 +114,7 @@ func openGateway(
 	gw, err := gateway.New(gateway.Config{
 		Routes:        routes,
 		Ledger:        recorder,
+		Readings:      ledger.NewReader(ledger.Path(storePath)),
 		Logger:        logger,
 		CallerKeyFile: getenv(gatewayCallerKeyEnv),
 		Getenv:        getenv,
@@ -147,5 +148,10 @@ func (r failingRecorder) Start(context.Context, ledger.Start) (int64, error) {
 
 // Finish fails with the error the ledger did not open with.
 func (r failingRecorder) Finish(context.Context, int64, ledger.Finish) error {
+	return r.err
+}
+
+// RecordSeatKey fails with the error the ledger did not open with.
+func (r failingRecorder) RecordSeatKey(context.Context, string, string, int64) error {
 	return r.err
 }

@@ -71,6 +71,7 @@ export function createUsageReads({ clients, hidden, now, onChange }: UsageReadsO
       const next: UsageData = { ...data };
       if (accounts.ok) {
         next.accounts = accounts.value.accounts;
+        next.defaultAccount = accounts.value.defaultAccount;
         answered.accounts = true;
       }
       if (routes.ok) {
@@ -122,6 +123,7 @@ export function useUsage(clients: Clients, enabled: boolean): UsageData {
           setData((previous) => ({
             ...previous,
             accounts: listed.accounts,
+            defaultAccount: listed.defaultAccount,
             registry: got.registry,
             readings: readings.readings,
             answered: true,

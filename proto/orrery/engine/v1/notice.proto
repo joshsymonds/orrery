@@ -13,8 +13,8 @@ service Notices {
   rpc Watch(NoticesWatchRequest) returns (stream NoticesWatchResponse);
 
   // Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-  // invalid_argument: a valid key sets exactly one of pane, session, epic and alert, or design with exactly one
-  // design part. With no router to tell, Seen is unavailable.
+  // invalid_argument: a valid key sets exactly one of pane, session, epic, alert and account, or design with exactly
+  // one design part. With no router to tell, Seen is unavailable.
   rpc Seen(NoticesSeenRequest) returns (NoticesSeenResponse);
 
   // List returns the notices orreryd showed at the desk or sent away with their desk text built, timed within the last
@@ -25,9 +25,10 @@ service Notices {
   rpc ReadAll(NoticesReadAllRequest) returns (NoticesReadAllResponse);
 }
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
-// design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
-// and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic, alert and account is set, or design with
+// exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
+// design part, and none of pane, session, epic, alert, account or host. Field 4 named a usage limit, a notice no
+// orreryd sends any more.
 message NoticeKey {
   // The tmux pane id, % followed by digits.
   string pane = 1;
@@ -64,6 +65,10 @@ message NoticeKey {
 
   // The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
   string design_step = 11;
+
+  // The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
+  // when the limit names none.
+  string account = 12;
 }
 
 // NoticeBlock names the block of an epic's page that a notice opens on.

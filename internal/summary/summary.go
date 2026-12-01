@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/childproc"
+	"github.com/joshsymonds/orrery/internal/gateway"
 	"github.com/joshsymonds/orrery/internal/haikuprompt"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stamp"
@@ -81,7 +82,7 @@ type Config struct {
 type Request struct {
 	PaneID               string
 	BaseURL              string // the session's ANTHROPIC_BASE_URL
-	Dir                  string // the hook frame's cwd, "" when unknown
+	Dir                  string // the pane's directory, which the run's base URL names; "" when unknown
 	TranscriptPath       string
 	LastAssistantMessage string // Stop's last_assistant_message, "" otherwise
 	Stop                 bool   // true on Stop, false while working
@@ -167,7 +168,7 @@ func New(cfg Config) (*Summarizer, error) {
 type Job struct {
 	PaneID    string
 	BaseURL   string // the session's ANTHROPIC_BASE_URL, "" when unset
-	Dir       string // the session's cwd, "" when unknown
+	Dir       string // the pane's directory, which the run's base URL names; "" when unknown
 	Input     string // transcript excerpt
 	WantLabel bool
 	Title     string // the pane's label, "" when unset
@@ -398,7 +399,10 @@ func (s *Summarizer) run(ctx context.Context, job Job) (string, error) {
 	runCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
+	// The model is read from the base URL before the directory is named in it, so that a directory's own path segments
+	// cannot change the context the model is chosen by.
 	model := protocol.SummaryModel(baseURL, s.models)
+	baseURL, env = gateway.NameDirectory(baseURL, env, job.Dir)
 	settings := stamp.Settings(true, env, []string{memory})
 	cmd := exec.CommandContext(runCtx, s.claude, argvFor(model, settings, systemPromptFor(job))...)
 	cmd.Dir = "/"

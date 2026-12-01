@@ -27,7 +27,7 @@ const insertQuestion106SQL = `INSERT INTO design_questions (design, seq, contrac
 	asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 
 // selectSteps106SQL reads the steps of a design with the columns 00106 gave design_steps, oldest first and ties by step
-// id. Today's ListDesignSteps names the column 00173 adds, which a store at version 106 does not have.
+// id. Today's ListDesignSteps names the column 00175 adds, which a store at version 106 does not have.
 const selectSteps106SQL = `SELECT step, design, kind, subject, repository, revision, delta, created FROM design_steps
 	WHERE design = ? ORDER BY created, step`
 

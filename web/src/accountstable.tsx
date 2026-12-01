@@ -1,21 +1,18 @@
-// AccountsTable draws the Accounts section of round 8's page D: each account's name, plan, token hash, the contexts that use
-// it and the day it was added, with Rename and Remove on each row. Rename turns the name into a field with Save and Cancel.
-// Remove asks in the row first. A write that is refused or has no answer re-reads the accounts and routes, and the row then
-// says what stands. renameAccount and removeAccount hold the writes, which the narrow page's sheets share.
+// AccountsTable draws the Accounts section of round 8's page D: each account's name, plan, token hash and the day it was
+// added, with Rename and Remove on each row. Rename turns the name into a field with Save and Cancel. Remove asks in the row
+// first. A write that is refused or has no answer re-reads the accounts and routes, and the row then says what stands.
+// renameAccount and removeAccount hold the writes, which the narrow page's sheets share.
 
-import { Code } from "@connectrpc/connect";
 import { Fragment, type VNode } from "preact";
 import { useState } from "preact/hooks";
 
-import { couldNotTell, hashOf, nothingChanged, runWrite, usedBy } from "./accountswrite";
+import { couldNotTell, hashOf, nothingChanged, runWrite } from "./accountswrite";
 import type { createClients } from "./client";
 import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
 
 export interface AccountsTableProps {
   // accounts are the accounts the page holds, in the order Accounts.List answered them.
   accounts: readonly Account[];
-  // registry is the route registry the page holds, which says which contexts use each account.
-  registry: RouteRegistry;
   // clients are the Accounts and Routes clients the table writes through.
   clients: Pick<ReturnType<typeof createClients>, "accounts" | "routes">;
   // changeAccounts changes the accounts the page holds: update takes the accounts held now and returns the ones to hold.
@@ -46,14 +43,6 @@ function addedOf(created: bigint): string {
   return `${months[day.getUTCMonth()]} ${day.getUTCDate()}`;
 }
 
-// joinNames lists names as a sentence does: a, a and b, or a, b and c.
-function joinNames(names: readonly string[]): string {
-  if (names.length === 1) {
-    return names[0];
-  }
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
 // renameAccount sends Accounts.Rename for account, naming name. An answer holds the account it returns, through changeAccounts,
 // and gives null. A refusal, or a write with no answer, re-reads the accounts and routes, and gives the note that says what
 // stands.
@@ -77,8 +66,8 @@ export async function renameAccount(
 }
 
 // removeAccount sends Accounts.Remove for account. An answer takes the account away, through changeAccounts, and gives null.
-// A refusal as in use re-reads the accounts and routes, then names every context the fresh registry holds the account for.
-// Any other refusal re-reads and says why nothing changed. A write with no answer re-reads and says it could not tell.
+// A refusal re-reads the accounts and routes, and says why nothing changed. A write with no answer re-reads and says it could
+// not tell.
 export async function removeAccount(
   clients: Pick<ReturnType<typeof createClients>, "accounts">,
   account: Account,
@@ -90,21 +79,14 @@ export async function removeAccount(
     changeAccounts((held) => held.filter((candidate) => candidate.id !== account.id));
     return null;
   }
-  const fresh = await reread();
+  await reread();
   if (outcome.kind === "unknown") {
     return { text: couldNotTell, tone: "quiet" };
-  }
-  const holders = fresh === null ? [] : usedBy(fresh, account.id);
-  if (outcome.code === Code.FailedPrecondition && holders.length > 0) {
-    return {
-      text: `${account.name} is in use by ${joinNames(holders)}. Move them to another account first, then remove it. ${nothingChanged}`,
-      tone: "bad",
-    };
   }
   return { text: `Not removed: ${outcome.reason} ${nothingChanged}`, tone: "bad" };
 }
 
-export function AccountsTable({ accounts, registry, clients, changeAccounts, reread }: AccountsTableProps): VNode {
+export function AccountsTable({ accounts, clients, changeAccounts, reread }: AccountsTableProps): VNode {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [notes, setNotes] = useState<Readonly<Record<string, Note | undefined>>>({});
@@ -147,7 +129,6 @@ export function AccountsTable({ accounts, registry, clients, changeAccounts, rer
             <th>name</th>
             <th>plan</th>
             <th>token</th>
-            <th>used by</th>
             <th>added</th>
             <th />
           </tr>
@@ -155,7 +136,6 @@ export function AccountsTable({ accounts, registry, clients, changeAccounts, rer
         <tbody>
           {accounts.map((account) => {
             const draft = editing?.id === account.id ? editing : null;
-            const holders = usedBy(registry, account.id);
             const note = notes[account.id];
             return (
               <Fragment key={account.id}>
@@ -175,9 +155,6 @@ export function AccountsTable({ accounts, registry, clients, changeAccounts, rer
                   </td>
                   <td>{account.plan}</td>
                   <td class="code">{hashOf(account.fingerprint)}</td>
-                  <td class={holders.length === 0 ? "ink-4" : undefined}>
-                    {holders.length === 0 ? "none" : holders.join(", ")}
-                  </td>
                   <td>{addedOf(account.created)}</td>
                   <td class="acts">
                     {draft !== null ? (
@@ -231,7 +208,7 @@ export function AccountsTable({ accounts, registry, clients, changeAccounts, rer
                 </tr>
                 {note !== undefined ? (
                   <tr class="acc-note-row">
-                    <td colSpan={6}>
+                    <td colSpan={5}>
                       <p class="acc-note" data-tone={note.tone}>
                         {note.text}
                       </p>

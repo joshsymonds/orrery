@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * AccountsListResponse carries every stored account.
+ * AccountsListResponse carries every stored account, the groups and the default account.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.AccountsListResponse}
@@ -20,6 +20,8 @@ public  final class AccountsListResponse extends
     AccountsListResponseOrBuilder {
   private AccountsListResponse() {
     accounts_ = emptyProtobufList();
+    groups_ = emptyProtobufList();
+    defaultAccount_ = "";
   }
   public static final int ACCOUNTS_FIELD_NUMBER = 1;
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.Account> accounts_;
@@ -159,6 +161,211 @@ public  final class AccountsListResponse extends
     accounts_.remove(index);
   }
 
+  public static final int GROUPS_FIELD_NUMBER = 2;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup> groups_;
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup> getGroupsList() {
+    return groups_;
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroupOrBuilder> 
+      getGroupsOrBuilderList() {
+    return groups_;
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  @java.lang.Override
+  public int getGroupsCount() {
+    return groups_.size();
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup getGroups(int index) {
+    return groups_.get(index);
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroupOrBuilder getGroupsOrBuilder(
+      int index) {
+    return groups_.get(index);
+  }
+  private void ensureGroupsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup> tmp = groups_;
+    if (!tmp.isModifiable()) {
+      groups_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  private void setGroups(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup value) {
+    java.util.Objects.requireNonNull(value);
+    ensureGroupsIsMutable();
+    groups_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  private void addGroups(io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup value) {
+    java.util.Objects.requireNonNull(value);
+    ensureGroupsIsMutable();
+    groups_.add(value);
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  private void addGroups(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup value) {
+    java.util.Objects.requireNonNull(value);
+    ensureGroupsIsMutable();
+    groups_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  private void addAllGroups(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup> values) {
+    ensureGroupsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, groups_);
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  private void clearGroups() {
+    groups_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The groups, in their order.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+   */
+  private void removeGroups(int index) {
+    ensureGroupsIsMutable();
+    groups_.remove(index);
+  }
+
+  public static final int DEFAULT_ACCOUNT_FIELD_NUMBER = 3;
+  private java.lang.String defaultAccount_;
+  /**
+   * <pre>
+   * The id of the default account; empty means the caller's own login.
+   * </pre>
+   *
+   * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+   * @return The defaultAccount.
+   */
+  @java.lang.Override
+  public java.lang.String getDefaultAccount() {
+    return defaultAccount_;
+  }
+  /**
+   * <pre>
+   * The id of the default account; empty means the caller's own login.
+   * </pre>
+   *
+   * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+   * @return The bytes for defaultAccount.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDefaultAccountBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(defaultAccount_);
+  }
+  /**
+   * <pre>
+   * The id of the default account; empty means the caller's own login.
+   * </pre>
+   *
+   * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+   * @param value The defaultAccount to set.
+   */
+  private void setDefaultAccount(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    defaultAccount_ = value;
+  }
+  /**
+   * <pre>
+   * The id of the default account; empty means the caller's own login.
+   * </pre>
+   *
+   * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+   */
+  private void clearDefaultAccount() {
+
+    defaultAccount_ = getDefaultInstance().getDefaultAccount();
+  }
+  /**
+   * <pre>
+   * The id of the default account; empty means the caller's own login.
+   * </pre>
+   *
+   * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+   * @param value The bytes for defaultAccount to set.
+   */
+  private void setDefaultAccountBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    defaultAccount_ = value.toStringUtf8();
+
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListResponse parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -244,7 +451,7 @@ public  final class AccountsListResponse extends
 
   /**
    * <pre>
-   * AccountsListResponse carries every stored account.
+   * AccountsListResponse carries every stored account, the groups and the default account.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.AccountsListResponse}
@@ -410,6 +617,225 @@ public  final class AccountsListResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup> getGroupsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getGroupsList());
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    @java.lang.Override
+    public int getGroupsCount() {
+      return instance.getGroupsCount();
+    }/**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup getGroups(int index) {
+      return instance.getGroups(index);
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder setGroups(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup value) {
+      copyOnWrite();
+      instance.setGroups(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder setGroups(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup.Builder builderForValue) {
+      copyOnWrite();
+      instance.setGroups(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder addGroups(io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup value) {
+      copyOnWrite();
+      instance.addGroups(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder addGroups(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup value) {
+      copyOnWrite();
+      instance.addGroups(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder addGroups(
+        io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup.Builder builderForValue) {
+      copyOnWrite();
+      instance.addGroups(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder addGroups(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup.Builder builderForValue) {
+      copyOnWrite();
+      instance.addGroups(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder addAllGroups(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup> values) {
+      copyOnWrite();
+      instance.addAllGroups(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder clearGroups() {
+      copyOnWrite();
+      instance.clearGroups();
+      return this;
+    }
+    /**
+     * <pre>
+     * The groups, in their order.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.AccountGroup groups = 2 [json_name = "groups"];</code>
+     */
+    public Builder removeGroups(int index) {
+      copyOnWrite();
+      instance.removeGroups(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The id of the default account; empty means the caller's own login.
+     * </pre>
+     *
+     * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+     * @return The defaultAccount.
+     */
+    @java.lang.Override
+    public java.lang.String getDefaultAccount() {
+      return instance.getDefaultAccount();
+    }
+    /**
+     * <pre>
+     * The id of the default account; empty means the caller's own login.
+     * </pre>
+     *
+     * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+     * @return The bytes for defaultAccount.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDefaultAccountBytes() {
+      return instance.getDefaultAccountBytes();
+    }
+    /**
+     * <pre>
+     * The id of the default account; empty means the caller's own login.
+     * </pre>
+     *
+     * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+     * @param value The defaultAccount to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDefaultAccount(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDefaultAccount(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the default account; empty means the caller's own login.
+     * </pre>
+     *
+     * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDefaultAccount() {
+      copyOnWrite();
+      instance.clearDefaultAccount();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the default account; empty means the caller's own login.
+     * </pre>
+     *
+     * <code>string default_account = 3 [json_name = "defaultAccount"];</code>
+     * @param value The bytes for defaultAccount to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDefaultAccountBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDefaultAccountBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.AccountsListResponse)
   }
   @java.lang.Override
@@ -428,9 +854,13 @@ public  final class AccountsListResponse extends
           java.lang.Object[] objects = new java.lang.Object[] {
             "accounts_",
             io.github.joshsymonds.orrery.gen.orrery.v1.Account.class,
+            "groups_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.AccountGroup.class,
+            "defaultAccount_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0001\u0000\u0001\u001b";
+              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0002\u0000\u0001\u001b\u0002\u001b" +
+              "\u0003\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

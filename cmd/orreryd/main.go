@@ -183,6 +183,7 @@ type options struct {
 	metricsHandlers []connect.HandlerOption // set by startMetrics when metricsListen is set, nil otherwise
 	webhook         *alerts.Webhook         // the POST /alerts intake, set by startMetrics when metricsListen is set
 	metricsStop     func()                  // stops and waits for the metrics listener; set by startMetrics, nil otherwise
+	inboxStore      *store.Reader           // the store the host inbox gauge reads per scrape; set by run, nil when unnamed
 	notifySocket    string                  // the NOTIFY_SOCKET value orreryd started with, "" when unset
 	// holdReconcile is a test seam: reconcile calls it before it starts, and production leaves it nil.
 	holdReconcile func(ctx context.Context)
@@ -325,11 +326,23 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	// The recorder starts whether or not --metrics-listen is set, and stops when run returns.
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
 	defer opts.flight.Stop()
+	opts.inboxStore = inboxStoreReader(ctx, getenv, logger)
 	// The metrics address is bound before any socket exists, so a refused address fails before the daemon socket does.
 	if err := startMetrics(ctx, &opts, start, logger); err != nil {
 		return report(stdout, stderr, err)
 	}
 	return report(stdout, stderr, serve(ctx, opts, logger, getenv))
+}
+
+// inboxStoreReader returns a reader of the store that the host inbox gauge reads at each scrape. A store path that
+// cannot be named is logged, and nil is returned, so the gauge is off and orreryd serves on.
+func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *slog.Logger) *store.Reader {
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		logger.ErrorContext(ctx, "host inbox gauge off, serving anyway", "error", err)
+		return nil
+	}
+	return store.NewReader(storePath)
 }
 
 // startFlight starts the flight recorder over the traces directory beside the store, so a phase that takes longer than
@@ -399,26 +412,25 @@ func hostName(seam string) (string, error) {
 	return host, nil
 }
 
-// controllerHost returns the controller's host name, which hostName gives, its orrery name, and the fleet secret that
-// the --fleet-secret file of opts holds, which the controller's clients of the hosts file's agents send. The orrery name
-// is the top-level name of the hosts file that getenv locates when the file sets one, and the host name otherwise. A
-// host name that is empty, a hosts file that does not load, a hosts file whose default names neither the host, the
-// orrery name nor a listed host, and a hosts file that lists a host with no usable fleet secret are errors. With neither
-// XDG_CONFIG_HOME nor HOME set there is no hosts file to locate, so the controller is named by its host name, as it is
-// without a hosts file.
-func controllerHost(opts options, getenv func(string) string) (string, string, string, error) {
+// controllerHost returns the controller's host name, which hostName gives, and its orrery name. The orrery name is the
+// top-level name of the hosts file that getenv locates when the file sets one, and the host name otherwise. A host name
+// that is empty, a hosts file that does not load, a hosts file whose default names neither the host, the orrery name
+// nor a listed host, and a hosts file that lists a host with no usable fleet secret in the --fleet-secret file of opts
+// are errors. With neither XDG_CONFIG_HOME nor HOME set there is no hosts file to locate, so the controller is named by
+// its host name, as it is without a hosts file.
+func controllerHost(opts options, getenv func(string) string) (string, string, error) {
 	host, err := hostName(opts.host)
 	if err != nil {
-		return "", "", "", fmt.Errorf("host name: %w", err)
+		return "", "", fmt.Errorf("host name: %w", err)
 	}
 	if host == "" {
-		return "", "", "", errors.New("host name is empty")
+		return "", "", errors.New("host name is empty")
 	}
 	var file hosts.File
 	if _, pathErr := hosts.Path(getenv); pathErr == nil {
 		loaded, err := hosts.Load(getenv)
 		if err != nil {
-			return "", "", "", fmt.Errorf("load hosts: %w", err)
+			return "", "", fmt.Errorf("load hosts: %w", err)
 		}
 		file = loaded
 	}
@@ -427,15 +439,14 @@ func controllerHost(opts options, getenv func(string) string) (string, string, s
 		orrery = file.Name
 	}
 	if file.Default != "" && file.Default != host && file.Default != orrery && !listsHost(file, file.Default) {
-		return "", "", "", fmt.Errorf(
+		return "", "", fmt.Errorf(
 			"hosts file default %q names neither the controller's host %q, its orrery name %q, nor a listed host",
 			file.Default, host, orrery)
 	}
-	secret, err := fleetSecretOf(file, opts.fleetSecret)
-	if err != nil {
-		return "", "", "", err
+	if _, err := fleetSecretOf(file, opts.fleetSecret); err != nil {
+		return "", "", err
 	}
-	return host, orrery, secret, nil
+	return host, orrery, nil
 }
 
 // nameUnhosted names the rows of st that have no host as name, once the store is open: the session rows, and the
@@ -699,10 +710,10 @@ func serveRelay(opts options, home string, logger *slog.Logger, mirror *daemon.M
 // --metrics-listen, the ready time is recorded just before READY=1. With a flight recorder, a start to READY over its
 // threshold writes a start trace once READY=1 is sent. Once the store is open, serve names each row that reads no host
 // as the controller's orrery name, before the sessions start; a naming, notices or sessions start that fails stops
-// serving and returns its error. Once the store is open, serve also follows each hosts.toml host's panes into it
-// (startHostFollows), and stops the follows before the store closes.
+// serving and returns its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's
+// reports in it, which the Fleet service answers from.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
-	host, orrery, fleetSecret, err := controllerHost(opts, getenv)
+	host, orrery, err := controllerHost(opts, getenv)
 	if err != nil {
 		return err
 	}
@@ -791,8 +802,11 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	startErr := errors.Join(nameUnhosted(ctx, st, opts.orrery), nameUnhostedDesigns(ctx, st, host), pageErr)
 	attachStore(ctx, st, mirror, notices, router)
 	hub.attachVerdicts(st)
-	// The host follows write each hosts.toml host's panes into the open store, and stop before the store closes.
-	stopFollows := startHostFollows(ctx, st, getenv, logger, hub, fleetSecret)
+	// The Fleet service is served only once the sessions start, below, so the Keeper set here is in place before any
+	// report reads it. Without a store there is no Keeper, and reports are refused as unavailable.
+	if st != nil {
+		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
+	}
 	// The gate slice takes its weight before the sessions and the gates they run start.
 	setGateSliceWeight(ctx, opts, logger)
 	var sessions *sessionHost
@@ -808,7 +822,6 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	serveErr := serveError(awaitServe(ctx, logger, serveDone, watch))
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
-	shutdownPhase(logger, "host follows", stopFollows)
 	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices)
 	return errors.Join(startErr, serveErr, sessionErr)
 }
@@ -919,7 +932,7 @@ func startMetrics(ctx context.Context, opts *options, start time.Time, logger *s
 	if err != nil {
 		return errors.Join(fmt.Errorf("metrics provider: %w", err), ln.Close())
 	}
-	daemon, err := telemetry.NewDaemon(ctx, provider, start)
+	daemon, err := telemetry.NewDaemon(ctx, provider, start, telemetry.WithInbox(opts.inboxStore, time.Now))
 	if err != nil {
 		return errors.Join(fmt.Errorf("metrics daemon: %w", err), ln.Close())
 	}
@@ -1068,6 +1081,10 @@ type sessionHost struct {
 	evidence   *enginehost.Evidence
 	captures   *enginehost.Captures  // the capture runner over the store, the steps and the pools, nil without a store
 	gatherers  *enginehost.Gatherers // the gatherer runner over the store and the steps, nil without a store
+	// warden is the short-lived model that reads a host's board when the grants broker wakes it, nil without a store (see
+	// startWarden). wardenWake hands the broker's wakes to it.
+	warden     *enginehost.Warden
+	wardenWake wardenWakeRelay
 
 	// hostClients holds the node client of each hosts.toml host by name, whose host state the grants broker samples (see
 	// startBroker).
@@ -1095,6 +1112,10 @@ type sessionHost struct {
 	// runs (see startProbes).
 	stopProbes context.CancelFunc
 	probesDone chan struct{}
+	// stopQuestions cancels the limit questions' Run, which closes questionsDone when it returns. Both are nil when no
+	// watcher runs (see startLimitQuestions).
+	stopQuestions context.CancelFunc
+	questionsDone chan struct{}
 	// cron fires the cron jobs of the sessions. stopCron cancels its Run, which closes cronDone when it returns.
 	cron          *enginehost.CronScheduler
 	stopCron      context.CancelFunc
@@ -1160,6 +1181,7 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		flowDone:      make(chan struct{}),
 		dueDone:       make(chan struct{}),
 		probesDone:    make(chan struct{}),
+		questionsDone: make(chan struct{}),
 		cronDone:      make(chan struct{}),
 		summariesDone: make(chan struct{}),
 		reportsDone:   make(chan struct{}),
@@ -1186,13 +1208,14 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // sessions, until stop; and the caller-event delivery tells each step's caller when the step ends, and each epic's
 // steerer of its events, on its start, on each wake, and once more after a failed round, until stop
 // (startCallerEvents); and the cron scheduler fires each cron job of a headless session when it is due, through the
-// manager's DeliverCron, from one timer for the next due fire until stop (startCron). A readopt, reconcile, restore or
-// resume failure is logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the
+// manager's DeliverCron, from one timer for the next due fire until stop (startCron); and the warden, built once the
+// evidence runs, captures and gatherers have resumed, is woken by the grants broker's warden wakes until stop
+// (startWarden). A readopt, reconcile, restore or resume failure is logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the
 // gates fail for want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices
 // is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
 // service on it relays the sessions each store write appends events to, from the change feed st publishes to. With
 // opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
-// address until stop (startRelay); a relay that fails to open fails startup.
+// address, except the Hosts service, until stop (startRelay); a relay that fails to open fails startup.
 func startSessions(
 	ctx context.Context,
 	opts options,
@@ -1276,6 +1299,7 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(ctx, st, stateDir, opts, childEnviron, hosts, logger)
+		host.startWarden(ctx, st, host.steps, router, hostLoadOf(opts.orrery, clients), getenv, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
@@ -1288,8 +1312,8 @@ func startSessions(
 		host.startReports(ctx, st, haiku, logger)
 		host.startDue(ctx, st, opts.dueNow, getenv, logger)
 		host.startIdle(ctx)
-		// Every loop above is started, so a failed prober start shuts down what shutdown stops.
-		if err := host.startProbes(ctx, st, opts, getenv, logger); err != nil {
+		// Every loop above is started, so a failed watcher start shuts down what shutdown stops.
+		if err := host.startLimitWatchers(ctx, st, opts, router, hostName, getenv, logger); err != nil {
 			return nil, host.abortStart(err)
 		}
 	}
@@ -1376,12 +1400,12 @@ func (h *sessionHost) startSessionSocket(
 const relayUnusedMessage = "--relay-listen is unused"
 
 // startRelay opens the relay of the hosts.toml agents on opts.relayListen and serves it in the background until the
-// session service stops, with cfg's services as its handler, and st, when it is not nil, as the store that names each
-// session's host. The relay admits connections by opts.relayWhoIs, or node.Tailnet() when that is nil, and admits each
-// call by the fleet secret that opts.fleetSecret's file holds. With the flag unset it does nothing. With no hosts file,
-// or one that lists no host, it opens nothing and logs that the flag is unused. A hosts file that does not load is an
-// error, and so is a relay that opens with no fleet secret: an unset --fleet-secret or a file that node.ReadSecret
-// refuses. A relay that fails to open is an error too, which names its address.
+// session service stops, with cfg's services but Hosts as its handler, and st, when it is not nil, as the store that
+// names each session's host. The relay admits connections by opts.relayWhoIs, or node.Tailnet() when that is nil, and
+// admits each call by the fleet secret that opts.fleetSecret's file holds. With the flag unset it does nothing. With no
+// hosts file, or one that lists no host, it opens nothing and logs that the flag is unused. A hosts file that does not
+// load is an error, and so is a relay that opens with no fleet secret: an unset --fleet-secret or a file that
+// node.ReadSecret refuses. A relay that fails to open is an error too, which names its address.
 func (h *sessionHost) startRelay(
 	ctx context.Context,
 	opts options,
@@ -1416,7 +1440,7 @@ func (h *sessionHost) startRelay(
 		Address: opts.relayListen,
 		Hosts:   file.Hosts,
 		WhoIs:   whoIs,
-		Handler: enginehost.NewHandler(cfg),
+		Handler: enginehost.NewRelayHandler(cfg),
 		Secret:  secret,
 		Logger:  logger,
 	}
@@ -1612,7 +1636,8 @@ func (h *sessionHost) reconcile(
 // that succeeds makes the broker the host's pools. A restore that fails is logged and leaves the pools nil, so no Pools
 // are served; the broker is still closed at shutdown, since its restore may have started member commands. The broker
 // closes as soon as ctx ends: the signal that ends ctx also starts Serve's shutdown, whose Close after shutdownWait
-// cancels each held Acquire, and an Acquire canceled while the broker is open ends its grant.
+// cancels each held Acquire, and an Acquire canceled while the broker is open ends its grant. The broker's warden wakes
+// go to h.wardenWake, which holds them until startWarden sets the warden they reach.
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
 		Host:        hostName,
@@ -1632,15 +1657,18 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			return client.HostState(ctx)
 		},
 		Expect: func(ctx context.Context, project string, kind grants.Kind, argv []string) (grants.Expectation, error) {
-			cost, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
+			cost, runUsec, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
 			if err != nil {
 				return grants.Expectation{}, fmt.Errorf("read expected cost: %w", err)
 			}
 			if !measured {
 				return grants.Expectation{}, nil
 			}
-			return grants.Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, Measured: true}, nil
+			return grants.Expectation{
+				PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true,
+			}, nil
 		},
+		Wake: func(wake grants.WardenWake) { h.wardenWake.Wake(ctx, wake) },
 	})
 	context.AfterFunc(ctx, h.broker.Close)
 	if err := h.broker.Restore(ctx); err != nil {
@@ -1818,6 +1846,37 @@ func (h *sessionHost) buildCaptures(
 		Logger:       logger,
 	})
 	h.captureWorktrees.Store(h.captures)
+}
+
+// startWarden builds the warden over the grants broker, the captures, the gatherers, steps and st, with hostLoad reading the
+// load of each host and getenv the environment its role file is read from. Its owner is router, so each tell routes one
+// notice (see wardenOwner). It takes up the warden steps a previous run left (see Warden.Resume), a failure to do so is
+// logged and serving goes on, and then the broker's wakes that waited reach it (see wardenWakeRelay). The warden is built
+// after the captures and gatherers resume, so each step it starts finds them running, and Close ends it at shutdown.
+func (h *sessionHost) startWarden(
+	ctx context.Context,
+	st *store.Store,
+	steps enginehost.EvidenceSteps,
+	router enginehost.Router,
+	hostLoad func(context.Context, string) (node.Load, error),
+	getenv func(string) string,
+	logger *slog.Logger,
+) {
+	h.warden = enginehost.NewWarden(enginehost.WardenConfig{
+		Broker:    h.broker,
+		Captures:  h.captures,
+		Gatherers: h.gatherers,
+		Owner:     wardenOwner{router: router},
+		Steps:     steps,
+		Store:     st,
+		HostLoad:  hostLoad,
+		Getenv:    getenv,
+		Logger:    logger,
+	})
+	if err := h.warden.Resume(ctx); err != nil {
+		logger.ErrorContext(ctx, "resume warden steps, serving anyway", "error", err)
+	}
+	h.wardenWake.set(ctx, h.warden)
 }
 
 // resumeCaptures takes up the captures a previous run left. A failure to take them up is logged and serving goes on.
@@ -2008,6 +2067,39 @@ func (r *dueWakeRelay) Wake() {
 	if wake != nil {
 		wake()
 	}
+}
+
+// wardenWakeRelay hands the grants broker's warden wakes to the warden startWarden sets. Until then the wakes wait, and
+// set hands them on once the warden has resumed. The broker marks a fact fired when it wakes the warden, so a wake that
+// was lost here would not come again until the host made progress. It is safe from any goroutine and takes only its own
+// lock.
+type wardenWakeRelay struct {
+	mu      sync.Mutex
+	warden  *enginehost.Warden
+	pending []grants.WardenWake
+}
+
+// Wake hands wake to the warden, or keeps it until set makes the warden. The warden's Wake is called under the lock, and
+// the warden never calls back into the relay, so the lock cannot be held against itself.
+func (r *wardenWakeRelay) Wake(ctx context.Context, wake grants.WardenWake) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.warden == nil {
+		r.pending = append(r.pending, wake)
+		return
+	}
+	r.warden.Wake(ctx, wake)
+}
+
+// set makes warden the warden the wakes reach, and hands it the wakes that waited, in the order they came, from ctx.
+func (r *wardenWakeRelay) set(ctx context.Context, warden *enginehost.Warden) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.warden = warden
+	for _, wake := range r.pending {
+		warden.Wake(ctx, wake)
+	}
+	r.pending = nil
 }
 
 // wireStage sets the Stage service of h to the service over st, steps and sessions, which reads getenv, and returns the
@@ -2381,6 +2473,57 @@ func (h *sessionHost) startProbes(
 	return nil
 }
 
+// startLimitWatchers starts the limit questions of host, then the limit prober, until stop. A start that fails returns its
+// error, and the questions start first, so a failed prober start leaves them for shutdown to stop.
+func (h *sessionHost) startLimitWatchers(
+	ctx context.Context,
+	st *store.Store,
+	opts options,
+	router enginehost.Router,
+	host string,
+	getenv func(string) string,
+	logger *slog.Logger,
+) error {
+	if err := h.startLimitQuestions(ctx, st, router, host, getenv, logger); err != nil {
+		return err
+	}
+	return h.startProbes(ctx, st, opts, getenv, logger)
+}
+
+// startLimitQuestions raises and withdraws, through router, the limit questions of the conversations of host, until stop.
+// It hands the Accounts service the watcher, so an answer is carried out through it. Its readings are the ledger beside
+// st's store file, which getenv locates, and its reads come from a reader of that file. It starts nothing and returns an
+// error when the store path does not resolve.
+func (h *sessionHost) startLimitQuestions(
+	ctx context.Context,
+	st *store.Store,
+	router enginehost.Router,
+	host string,
+	getenv func(string) string,
+	logger *slog.Logger,
+) error {
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		return fmt.Errorf("limit questions: %w", err)
+	}
+	questions := enginehost.NewLimitQuestions(enginehost.LimitQuestionsConfig{
+		Host:     host,
+		Reader:   store.NewReader(storePath),
+		Readings: ledger.NewReader(ledger.Path(storePath)),
+		Answers:  st,
+		Route:    router,
+		Logger:   logger,
+	})
+	h.accounts.Questions = questions
+	var questionsCtx context.Context
+	questionsCtx, h.stopQuestions = context.WithCancel(ctx)
+	go func() {
+		defer close(h.questionsDone)
+		questions.Run(questionsCtx)
+	}()
+	return nil
+}
+
 // startSummaries writes the summary of each stored epic that has none, through haiku. It checks every epic at start,
 // then each epic the store stores, on the store's OnEpicStored hook, until stop.
 func (h *sessionHost) startSummaries(
@@ -2526,9 +2669,9 @@ func (h *sessionHost) abortStart(err error) error {
 // shutdown stops the broker, stops the idle check, stops the flow and waits for it to return, which waits for the
 // planner's turns, and waits for the attention loop, the due pass, the limit prober when one runs, the cron fires, the
 // epic summaries, the session titles, the session headlines, the session closures and the
-// epic reports to return, stops the caller-event delivery and waits for it to return, closes the captures and waits for
-// their drives, closes the node checks, the evidence runner and the gatherers and waits for their drives, ends every
-// step loop, stops every live session, and ends the writer after its last flush. The notices the sessions started are
+// epic reports to return, stops the caller-event delivery and waits for it to return, closes the warden and waits for its
+// drives, closes the captures and waits for their drives, closes the node checks, the evidence runner and the gatherers
+// and waits for their drives, ends every step loop, stops every live session, and ends the writer after its last flush. The notices the sessions started are
 // waited on in serve. Without a broker, manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	h.stopBroker()
@@ -2560,6 +2703,12 @@ func (h *sessionHost) shutdown() {
 				<-h.probesDone
 			})
 		}
+		if h.stopQuestions != nil {
+			h.phase("limit questions", func() {
+				h.stopQuestions()
+				<-h.questionsDone
+			})
+		}
 		h.phase("cron fires", func() {
 			h.stopCron()
 			<-h.cronDone
@@ -2588,6 +2737,7 @@ func (h *sessionHost) shutdown() {
 			h.stopCallerEvents()
 			<-h.callerEventsDone
 		})
+		h.phase("warden", h.warden.Close)
 		h.phase("captures", h.captures.Close)
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
@@ -2926,7 +3076,7 @@ func (r *relay) summarize(ctx context.Context, transition daemon.Transition) <-c
 	req := summary.Request{
 		PaneID:         transition.PaneID,
 		BaseURL:        transition.BaseURL,
-		Dir:            transition.Cwd,
+		Dir:            r.paneDir(ctx, transition),
 		TranscriptPath: transition.Transcript,
 	}
 	if transition.To == protocol.StateDone {
@@ -3054,7 +3204,8 @@ func newRelay(cfg route.Config, hub *relay) *relay {
 
 // judgeDone returns the Judge of a done transition: the verdict on the Stop hook's last assistant message. The call
 // runs against the URL and env of the context stamp in effect for the transition's cwd under the relay's home, or else
-// against the transition's base URL, as the summarizer does. A stamp that cannot be read fails the judge without a call.
+// against the transition's base URL, as the summarizer does, with the pane's directory named in that URL. A stamp that
+// cannot be read fails the judge without a call.
 func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (route.Verdict, error) {
 	message := transition.LastMessage
 	return func(ctx context.Context) (route.Verdict, error) {
@@ -3068,8 +3219,27 @@ func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (r
 		} else if baseURL != "" {
 			env = map[string]string{envAnthropicBaseURL: baseURL}
 		}
-		return r.judge.Done(ctx, baseURL, env, message)
+		return r.judge.DoneIn(ctx, r.paneDir(ctx, transition), baseURL, env, message)
 	}
+}
+
+// paneDir returns the directory of transition's pane: the cwd its update carried, or else the cwd the pane stores, which
+// an update with no cwd leaves in place. It returns "" when neither is known, and logs a read that fails.
+func (r *relay) paneDir(ctx context.Context, transition daemon.Transition) string {
+	if transition.Cwd != "" {
+		return transition.Cwd
+	}
+	client, err := tmuxClient(transition.Server)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+	dir, _, err := client.PaneOption(ctx, transition.PaneID, protocol.OptionCwd)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
+		return ""
+	}
+	return dir
 }
 
 // watching reports whether the transition's pane is watched: a read report named it within readWindow, or a client of

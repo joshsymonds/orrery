@@ -180,12 +180,43 @@ func (g *Gateway) serveModels(w http.ResponseWriter, r *http.Request, route mode
 		return
 	}
 
-	if route.single {
-		g.showModel(w, r, route, snap, res, bindings)
+	account, ok := g.modelsAccount(w, r, &snap, res)
+	if !ok {
 		return
 	}
 
-	g.listModels(w, r, snap, res, bindings)
+	if route.single {
+		g.showModel(w, r, route, snap, res, bindings, account)
+		return
+	}
+
+	g.listModels(w, r, snap, res, bindings, account)
+}
+
+// modelsAccount returns the account a models request is sent with: the account its loopback pin names when it pins one,
+// and otherwise the account its directory resolves to. A refused pin is answered, and reports false.
+func (g *Gateway) modelsAccount(
+	w http.ResponseWriter,
+	r *http.Request,
+	snap *store.RoutesSnapshot,
+	res Resolution,
+) (string, bool) {
+	route, err := g.requestAccount(r, snap, nil)
+	if err != nil {
+		g.abort(r.Context(), w, http.StatusServiceUnavailable, errorTypeAPI, msgAccountUnresolved, err)
+		return "", false
+	}
+
+	pin, refused := pinnedToken(r, res.Seat, snap.AccountTokens)
+	if refused != nil {
+		g.abort(r.Context(), w, refused.status, refused.errType, refused.message, refused.err)
+		return "", false
+	}
+	if pin != "" {
+		return r.Header.Get(accountPinHeader), true
+	}
+
+	return route.Account, true
 }
 
 // checkModelsKey refuses a request to a named context's model endpoints that does not present the caller key. With no
@@ -248,6 +279,7 @@ func (g *Gateway) listModels(
 	snap store.RoutesSnapshot,
 	res Resolution,
 	bindings []publicBinding,
+	account string,
 ) {
 	if !answersFromAnthropic(res.Seat) {
 		g.writeModelsJSON(w, r, g.synthesizedList(r.Context(), bindings, res.Seat))
@@ -276,7 +308,7 @@ func (g *Gateway) listModels(
 		}
 	}
 
-	listing := g.upstreamModels(r, res.Context.Account, snap.Tokens)
+	listing := g.upstreamModels(r, account, snap.AccountTokens)
 
 	for _, entry := range listing.Data {
 		id := entryID(entry)
@@ -328,6 +360,7 @@ func (g *Gateway) showModel(
 	snap store.RoutesSnapshot,
 	res Resolution,
 	bindings []publicBinding,
+	account string,
 ) {
 	for _, binding := range bindings {
 		if binding.selector == route.id {
@@ -337,7 +370,7 @@ func (g *Gateway) showModel(
 	}
 
 	if answersFromAnthropic(res.Seat) {
-		g.relayModel(w, r, snap.Tokens, res.Context.Account, route.rest)
+		g.relayModel(w, r, snap.AccountTokens, account, route.rest)
 		return
 	}
 
@@ -416,8 +449,8 @@ func (g *Gateway) readModelMap(envName string) (map[string]string, error) {
 	return mapping, nil
 }
 
-// relayModel asks the upstream about one model with the credentials the context's account grants, or the caller's own
-// when it names none, and relays the upstream's status, content type and body untouched: the upstream's own answer
+// relayModel asks the upstream about one model with the credentials the default account grants, or the caller's own
+// when no default is set, and relays the upstream's status, content type and body untouched: the upstream's own answer
 // about its own models is the honest one. An upstream that cannot be reached, or whose body is too large to hold, is
 // answered by the gateway in Anthropic's error shape.
 func (g *Gateway) relayModel(
@@ -470,8 +503,8 @@ func (g *Gateway) relayModel(
 	g.writeBody(ctx, w, body)
 }
 
-// upstreamModels fetches the listing the context's credentials can see: the account's token when the context names an
-// account, and the caller's own credentials otherwise. Every way it can go wrong returns no entries and logs why. The
+// upstreamModels fetches the listing the credentials can see: the default account's token when one is set, and the
+// caller's own credentials otherwise. Every way it can go wrong returns no entries and logs why. The
 // caller is never told: a gateway that cannot reach Anthropic still knows its own public bindings.
 func (g *Gateway) upstreamModels(r *http.Request, account string, tokens map[string]string) upstreamListing {
 	ctx, cancel := context.WithTimeout(r.Context(), modelsFetchTimeout)

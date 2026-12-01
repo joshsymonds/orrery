@@ -311,9 +311,10 @@ func NewSteps(cfg StepsConfig) *Steps {
 	return steps
 }
 
-// Start checks start and its caller, resolves its host (see startHost), then its gate on that host, which an agent gate
-// turns into the step's agent, schema and prompt, and checks the schema. It then resolves its revision on that host, and
-// starts the step under start.ID, or under a fresh id when it names none, and runs its loop. A refusal returns its error
+// Start checks start and its caller, resolves its host (see startHost), takes the step's id (see startID), then resolves
+// its gate on that host, which an agent gate turns into the step's agent, schema and prompt, and checks the schema. Its
+// gate's grant names the step's epic and id. It then resolves its revision on that host, and starts the step under that
+// id, which is start.ID, or a fresh one when it names none, and runs its loop. A refusal returns its error
 // with an empty id and stores nothing; a read-only step's worktree is removed then too. A writing step runs in
 // start.Workspace on its host. A read-only step gets a detached worktree at its start commit under the worktrees
 // directory, which is removed when the step ends. Its checkout is
@@ -334,6 +335,12 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if prepErr := s.prepareHost(ctx, hostName, host, start); prepErr != nil {
 		return "", prepErr
 	}
+	id, release, err := s.startID(ctx, start.ID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	start.ID = id
 	start, gate, err := s.resolveStart(ctx, hostName, host, start)
 	if err != nil {
 		return "", err
@@ -342,11 +349,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, release, err := s.startID(ctx, start.ID)
-	if err != nil {
-		return "", err
-	}
-	defer release()
 
 	doneValue := start.DoneValue
 	if doneValue == "" {
@@ -884,6 +886,7 @@ func (s *Steps) resolveStepGate(
 	if err != nil {
 		return stepGate{}, err
 	}
+	grant.Epic, grant.Ref = start.Epic, start.ID
 	return stepGate{
 		argv: resolved.Argv, limit: resolved.Limit, name: start.GateName, source: resolved.Source,
 		needs: stepNeeds(resolved.Needs), grant: grant,
@@ -925,6 +928,7 @@ func (s *Steps) dataCommandGate(
 	if err != nil {
 		return stepGate{}, err
 	}
+	grant.Epic, grant.Ref = start.Epic, start.ID
 	return stepGate{
 		argv: gate.Argv, limit: gate.Limit, name: gate.Name, source: stepGateSourceData,
 		needs: stepNeeds(gate.Needs), grant: grant,

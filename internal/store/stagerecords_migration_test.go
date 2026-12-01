@@ -305,7 +305,7 @@ func roundTripContract(t *testing.T, s *Store) {
 }
 
 // insertRowWrite107SQL writes a row write with the columns 00107 gave contract_row_writes. Today's InsertContractRowWrite
-// names the columns 00173 adds, which a store at version 107 does not have.
+// names the columns 00175 adds, which a store at version 107 does not have.
 const insertRowWrite107SQL = `INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker,
 	quote, maker_reason, delegation, session, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 

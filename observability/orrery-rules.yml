@@ -1,7 +1,9 @@
 # Prometheus alert rules for orrery (orreryd and orrery serve). Series names are
-# frozen by the telemetry package. Each alert's labels are only the scrape's
-# job and instance plus severity. Each summary is a fixed string, except the
-# CPU summary, which names the job and the rate from the alert's value.
+# frozen by the telemetry package. Each alert's labels are the scrape's job and
+# instance plus severity, and host on the host inbox alert, which names the host
+# whose inbox is behind. Each summary is a fixed string, except the CPU summary,
+# which names the job and the rate from the alert's value, and the host inbox
+# summary, which names the host.
 groups:
   - name: orrery
     rules:
@@ -60,3 +62,12 @@ groups:
           severity: warning
         annotations:
           summary: 'An orrery process ({{ $labels.job }}) has used {{ $value | printf "%.2f" }} CPU cores for 15 minutes.'
+
+      # An online host's oldest untaken inbox item has waited over 5 minutes. The host label names the host whose
+      # inbox is behind, and the summary names it too.
+      - alert: OrreryHostInboxBehind
+        expr: max by (job, instance, host) (orrery_host_inbox_oldest_age_seconds) > 300
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host {{ $labels.host }} has had work waiting in its inbox for over 5 minutes."

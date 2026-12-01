@@ -28,6 +28,16 @@ func TestRoutesSnapshotGivesRoutesAndTokens(t *testing.T) {
 	if err := s.ReplaceRoutes(ctx, reg); err != nil {
 		t.Fatalf("ReplaceRoutes: %v", err)
 	}
+	// No default is stored yet, so the snapshot names none.
+	unset, err := store.NewReader(path).RoutesSnapshot(ctx)
+	if err != nil {
+		t.Fatalf("RoutesSnapshot before a default: %v", err)
+	}
+	if unset.Default != "" {
+		t.Errorf("RoutesSnapshot.Default before a default is stored = %q; want none", unset.Default)
+	}
+
+	setDefaultRow(t, path, "acct-beta")
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read store file: %v", err)
@@ -40,10 +50,8 @@ func TestRoutesSnapshotGivesRoutesAndTokens(t *testing.T) {
 	if !reflect.DeepEqual(got.Routes, reg) {
 		t.Errorf("RoutesSnapshot.Routes = %+v; want %+v", got.Routes, reg)
 	}
-	// The map holds exactly the accounts the contexts name, so it shows each named token and no unnamed one.
-	want := map[string]string{"acct-alpha": "example-token-alpha", "acct-beta": "example-token-beta"}
-	if !reflect.DeepEqual(got.Tokens, want) {
-		t.Errorf("RoutesSnapshot.Tokens = %v; want %v", got.Tokens, want)
+	if got.Default != "acct-beta" {
+		t.Errorf("RoutesSnapshot.Default = %q; want the stored default acct-beta", got.Default)
 	}
 
 	after, err := os.ReadFile(path)

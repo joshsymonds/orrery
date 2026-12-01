@@ -18,7 +18,7 @@ import {
   NoticesWatchResponseSchema,
 } from "./gen/orrery/v1/notice_pb";
 import { applyNotice, Notice, NoticeStack, noticeLifetimeMillis, watchNotices } from "./notices";
-import { type NoticeAct, type NoticeHead, noticeAct } from "./noticewords";
+import { type NoticeAct, type NoticeFields, type NoticeHead, noticeAct, noticeHead } from "./noticewords";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -846,6 +846,29 @@ test("NoticeStack: an alert's lead is an icon, drawn as the head's icon", async 
     const bell = noticeRoot(container).firstElementChild;
     assert.equal(bell?.getAttribute("class"), "icon", "the lead is not an icon");
     assert.ok(bell?.querySelector("path")?.getAttribute("d"), "the icon draws no path");
+  });
+});
+
+test("Notices: an account question's notice draws as a limit notice with no control", async () => {
+  const question: NoticeFields = {
+    key: create(NoticeKeySchema, { account: "acct-1@1794855660" }),
+    state: "limited",
+    title: "work account limited",
+  };
+  await withContainer(async (container) => {
+    await act(() => {
+      drawNotice(container, { head: { lead: { kind: "icon", icon: "clock" }, dir: "", what: "", tone: "live" } });
+    });
+    const clockPath = noticeRoot(container).querySelector("path")?.getAttribute("d");
+    await act(() => {
+      drawNotice(container, { head: noticeHead(question, [], []), act: noticeAct(question, []) });
+    });
+    const root = noticeRoot(container);
+    assert.equal(root.firstElementChild?.getAttribute("class"), "icon", "the lead is not an icon");
+    assert.equal(root.querySelector("path")?.getAttribute("d"), clockPath, "the lead is not the limit's clock");
+    assert.equal(root.getAttribute("data-tone"), "live", "the notice is not a live limit");
+    assert.equal(root.querySelector(".t")?.textContent, "work account limited", "the notice does not read its title");
+    assert.deepEqual(controlTexts(root), ["Dismiss"], "the account question has a control other than Dismiss");
   });
 });
 

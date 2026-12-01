@@ -87,12 +87,67 @@ func TestProjectRelease_ReadsKindAndParams(t *testing.T) {
 	}
 }
 
+// hostsProjectFile is a project file whose release gives a hosts step: its package and nix files, and the install argv
+// that runs with {host} replaced by each host's name.
+const hostsProjectFile = `[release]
+then = "Synthetic release line."
+
+[[release.steps]]
+step = "Synthetic hosts step."
+target = "Synthetic hosts."
+undo = "Synthetic undo."
+kind = "hosts"
+package = "./cmd/synthetic"
+nix = ["flake.nix", "nix/module.nix"]
+run = ["install", "{host}"]
+`
+
+func TestProjectRelease_ReadsHostsPackageAndNix(t *testing.T) {
+	t.Parallel()
+	steps, _, _, err := parseProjectRelease([]byte(hostsProjectFile))
+	if err != nil {
+		t.Fatalf("parseProjectRelease error = %v, want nil", err)
+	}
+	want := &v1.EpicReleaseStep{
+		Step: "Synthetic hosts step.", Target: "Synthetic hosts.", Undo: "Synthetic undo.", Kind: "hosts",
+		Params: &v1.EpicReleaseParams{
+			Package: "./cmd/synthetic",
+			Nix:     []string{"flake.nix", "nix/module.nix"},
+			Run:     []string{"install", "{host}"},
+		},
+	}
+	if len(steps) != 1 || !proto.Equal(steps[0], want) {
+		t.Errorf("steps = %v, want [%v]", steps, want)
+	}
+}
+
 func TestProjectRelease_RefusesMalformedKind(t *testing.T) {
 	t.Parallel()
 	const head = "[release]\n[[release.steps]]\nstep = \"publish\"\nundo = \"unpublish\"\n"
+	const hostsHead = head + "kind = \"hosts\"\npackage = \"./cmd/synthetic\"\nnix = [\"flake.nix\"]\n" +
+		"run = [\"install\"]\n"
 	cases := []struct {
 		name, text, field, reason string
 	}{
+		{
+			name:   "a hosts step with no package",
+			text:   head + "kind = \"hosts\"\nnix = [\"flake.nix\"]\nrun = [\"install\"]\n",
+			field:  "release.steps[0].package",
+			reason: "missing: a hosts step needs it",
+		},
+		{
+			name: "a hosts step with a blank nix element",
+			text: head + "kind = \"hosts\"\npackage = \"./cmd/synthetic\"\nnix = [\"flake.nix\", \" \"]\n" +
+				"run = [\"install\"]\n",
+			field:  "release.steps[0].nix",
+			reason: "holds a blank element",
+		},
+		{
+			name:   "a hosts step with a flake it does not read",
+			text:   hostsHead + "flake = \"~/flake\"\n",
+			field:  "release.steps[0].flake",
+			reason: "not a parameter of a hosts step",
+		},
 		{
 			name:  "unknown kind",
 			text:  head + "kind = \"deploy\"\n",

@@ -18,7 +18,7 @@ import (
 // event's snapshot alone, so nothing reads this controller's tmux. Any other transition, an end included, tells the
 // router the pane changed. A remote pane starts no summary, done view, closure check or autoseen: those belong to the
 // controller's own panes, so an end forgets nothing on the controller's summarizers and no read time. The event must
-// carry a Pane and a Transition, as hostfollow passes it.
+// carry a Pane and a Transition, as fleetctl.Keeper passes it.
 func (r *relay) observeRemote(ctx context.Context, host string, event node.PaneEvent) {
 	transition := remoteTransition(host, event)
 	if transition.To == protocol.StateWaiting || transition.To == protocol.StateDone {

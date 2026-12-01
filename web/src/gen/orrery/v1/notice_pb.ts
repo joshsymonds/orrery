@@ -10,12 +10,13 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/notice.proto.
  */
 export const file_orrery_v1_notice: GenFile = /*@__PURE__*/
-  fileDesc("ChZvcnJlcnkvdjEvbm90aWNlLnByb3RvEglvcnJlcnkudjEizgEKCU5vdGljZUtleRIMCgRwYW5lGAEgASgJEg8KB3Nlc3Npb24YAiABKAkSDAoEZXBpYxgDIAEoCRINCgVhbGVydBgFIAEoCRIMCgRob3N0GAYgASgJEg4KBmRlc2lnbhgHIAEoCRITCgtkZXNpZ25fZXBpYxgIIAEoCRIXCg9kZXNpZ25fY29udHJhY3QYCSABKAkSFwoPZGVzaWduX3F1ZXN0aW9uGAogASgJEhMKC2Rlc2lnbl9zdGVwGAsgASgJSgQIBBAFUgVsaW1pdCIoCgtOb3RpY2VCbG9jaxIMCgRraW5kGAEgASgJEgsKA3JlZhgCIAEoCSKUAQoLSW5BcHBOb3RpY2USIQoDa2V5GAEgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleRINCgVzdGF0ZRgCIAEoCRINCgV0aXRsZRgDIAEoCRIMCgRib2R5GAQgASgJEiUKBWJsb2NrGAUgASgLMhYub3JyZXJ5LnYxLk5vdGljZUJsb2NrEg8KB21lc3NhZ2UYBiABKAMiFQoTTm90aWNlc1dhdGNoUmVxdWVzdCJwChROb3RpY2VzV2F0Y2hSZXNwb25zZRInCgVzaG93bhgBIAEoCzIWLm9ycmVyeS52MS5JbkFwcE5vdGljZUgAEiUKBWVuZGVkGAIgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleUgAQggKBmNoYW5nZSI3ChJOb3RpY2VzU2VlblJlcXVlc3QSIQoDa2V5GAEgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleSIVChNOb3RpY2VzU2VlblJlc3BvbnNlIrEBCgxMaXN0ZWROb3RpY2USIQoDa2V5GAEgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleRINCgVzdGF0ZRgCIAEoCRINCgV0aXRsZRgDIAEoCRIMCgRib2R5GAQgASgJEiUKBWJsb2NrGAUgASgLMhYub3JyZXJ5LnYxLk5vdGljZUJsb2NrEgwKBHRpbWUYBiABKAMSDAoEcmVhZBgHIAEoCBIPCgdtZXNzYWdlGAggASgDIhQKEk5vdGljZXNMaXN0UmVxdWVzdCI/ChNOb3RpY2VzTGlzdFJlc3BvbnNlEigKB25vdGljZXMYASADKAsyFy5vcnJlcnkudjEuTGlzdGVkTm90aWNlIhcKFU5vdGljZXNSZWFkQWxsUmVxdWVzdCIYChZOb3RpY2VzUmVhZEFsbFJlc3BvbnNlMrMCCgdOb3RpY2VzEkoKBVdhdGNoEh4ub3JyZXJ5LnYxLk5vdGljZXNXYXRjaFJlcXVlc3QaHy5vcnJlcnkudjEuTm90aWNlc1dhdGNoUmVzcG9uc2UwARJFCgRTZWVuEh0ub3JyZXJ5LnYxLk5vdGljZXNTZWVuUmVxdWVzdBoeLm9ycmVyeS52MS5Ob3RpY2VzU2VlblJlc3BvbnNlEkUKBExpc3QSHS5vcnJlcnkudjEuTm90aWNlc0xpc3RSZXF1ZXN0Gh4ub3JyZXJ5LnYxLk5vdGljZXNMaXN0UmVzcG9uc2USTgoHUmVhZEFsbBIgLm9ycmVyeS52MS5Ob3RpY2VzUmVhZEFsbFJlcXVlc3QaIS5vcnJlcnkudjEuTm90aWNlc1JlYWRBbGxSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChZvcnJlcnkvdjEvbm90aWNlLnByb3RvEglvcnJlcnkudjEi3wEKCU5vdGljZUtleRIMCgRwYW5lGAEgASgJEg8KB3Nlc3Npb24YAiABKAkSDAoEZXBpYxgDIAEoCRINCgVhbGVydBgFIAEoCRIMCgRob3N0GAYgASgJEg4KBmRlc2lnbhgHIAEoCRITCgtkZXNpZ25fZXBpYxgIIAEoCRIXCg9kZXNpZ25fY29udHJhY3QYCSABKAkSFwoPZGVzaWduX3F1ZXN0aW9uGAogASgJEhMKC2Rlc2lnbl9zdGVwGAsgASgJEg8KB2FjY291bnQYDCABKAlKBAgEEAVSBWxpbWl0IigKC05vdGljZUJsb2NrEgwKBGtpbmQYASABKAkSCwoDcmVmGAIgASgJIpQBCgtJbkFwcE5vdGljZRIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5Eg0KBXN0YXRlGAIgASgJEg0KBXRpdGxlGAMgASgJEgwKBGJvZHkYBCABKAkSJQoFYmxvY2sYBSABKAsyFi5vcnJlcnkudjEuTm90aWNlQmxvY2sSDwoHbWVzc2FnZRgGIAEoAyIVChNOb3RpY2VzV2F0Y2hSZXF1ZXN0InAKFE5vdGljZXNXYXRjaFJlc3BvbnNlEicKBXNob3duGAEgASgLMhYub3JyZXJ5LnYxLkluQXBwTm90aWNlSAASJQoFZW5kZWQYAiABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5SABCCAoGY2hhbmdlIjcKEk5vdGljZXNTZWVuUmVxdWVzdBIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5IhUKE05vdGljZXNTZWVuUmVzcG9uc2UisQEKDExpc3RlZE5vdGljZRIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5Eg0KBXN0YXRlGAIgASgJEg0KBXRpdGxlGAMgASgJEgwKBGJvZHkYBCABKAkSJQoFYmxvY2sYBSABKAsyFi5vcnJlcnkudjEuTm90aWNlQmxvY2sSDAoEdGltZRgGIAEoAxIMCgRyZWFkGAcgASgIEg8KB21lc3NhZ2UYCCABKAMiFAoSTm90aWNlc0xpc3RSZXF1ZXN0Ij8KE05vdGljZXNMaXN0UmVzcG9uc2USKAoHbm90aWNlcxgBIAMoCzIXLm9ycmVyeS52MS5MaXN0ZWROb3RpY2UiFwoVTm90aWNlc1JlYWRBbGxSZXF1ZXN0IhgKFk5vdGljZXNSZWFkQWxsUmVzcG9uc2UyswIKB05vdGljZXMSSgoFV2F0Y2gSHi5vcnJlcnkudjEuTm90aWNlc1dhdGNoUmVxdWVzdBofLm9ycmVyeS52MS5Ob3RpY2VzV2F0Y2hSZXNwb25zZTABEkUKBFNlZW4SHS5vcnJlcnkudjEuTm90aWNlc1NlZW5SZXF1ZXN0Gh4ub3JyZXJ5LnYxLk5vdGljZXNTZWVuUmVzcG9uc2USRQoETGlzdBIdLm9ycmVyeS52MS5Ob3RpY2VzTGlzdFJlcXVlc3QaHi5vcnJlcnkudjEuTm90aWNlc0xpc3RSZXNwb25zZRJOCgdSZWFkQWxsEiAub3JyZXJ5LnYxLk5vdGljZXNSZWFkQWxsUmVxdWVzdBohLm9ycmVyeS52MS5Ob3RpY2VzUmVhZEFsbFJlc3BvbnNlYgZwcm90bzM");
 
 /**
- * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
- * design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
- * and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
+ * NoticeKey names what a notice is about. Exactly one of pane, session, epic, alert and account is set, or design with
+ * exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
+ * design part, and none of pane, session, epic, alert, account or host. Field 4 named a usage limit, a notice no
+ * orreryd sends any more.
  *
  * @generated from message orrery.v1.NoticeKey
  */
@@ -92,6 +93,14 @@ export type NoticeKey = Message<"orrery.v1.NoticeKey"> & {
    * @generated from field: string design_step = 11;
    */
   designStep: string;
+
+  /**
+   * The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
+   * when the limit names none.
+   *
+   * @generated from field: string account = 12;
+   */
+  account: string;
 };
 
 /**
@@ -432,8 +441,8 @@ export const Notices: GenService<{
   },
   /**
    * Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-   * invalid_argument: a valid key sets exactly one of pane, session, epic and alert, or design with exactly one
-   * design part. With no orreryd to forward to, Seen is unavailable.
+   * invalid_argument: a valid key sets exactly one of pane, session, epic, alert and account, or design with exactly
+   * one design part. With no orreryd to forward to, Seen is unavailable.
    *
    * @generated from rpc orrery.v1.Notices.Seen
    */

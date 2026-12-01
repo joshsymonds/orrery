@@ -21,9 +21,10 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
-// design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
-// and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic, alert and account is set, or design with
+// exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
+// design part, and none of pane, session, epic, alert, account or host. Field 4 named a usage limit, a notice no
+// orreryd sends any more.
 type NoticeKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The tmux pane id, % followed by digits.
@@ -48,7 +49,10 @@ type NoticeKey struct {
 	// The question's id, Q<n>, for a notice about a question of the design. Set with design and no other design part.
 	DesignQuestion string `protobuf:"bytes,10,opt,name=design_question,json=designQuestion,proto3" json:"design_question,omitempty"`
 	// The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
-	DesignStep    string `protobuf:"bytes,11,opt,name=design_step,json=designStep,proto3" json:"design_step,omitempty"`
+	DesignStep string `protobuf:"bytes,11,opt,name=design_step,json=designStep,proto3" json:"design_step,omitempty"`
+	// The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
+	// when the limit names none.
+	Account       string `protobuf:"bytes,12,opt,name=account,proto3" json:"account,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -149,6 +153,13 @@ func (x *NoticeKey) GetDesignQuestion() string {
 func (x *NoticeKey) GetDesignStep() string {
 	if x != nil {
 		return x.DesignStep
+	}
+	return ""
+}
+
+func (x *NoticeKey) GetAccount() string {
+	if x != nil {
+		return x.Account
 	}
 	return ""
 }
@@ -777,7 +788,7 @@ var File_orrery_v1_notice_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xb0\x02\n" +
+	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xca\x02\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x12\n" +
@@ -791,7 +802,8 @@ const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\x0fdesign_question\x18\n" +
 	" \x01(\tR\x0edesignQuestion\x12\x1f\n" +
 	"\vdesign_step\x18\v \x01(\tR\n" +
-	"designStepJ\x04\b\x04\x10\x05R\x05limit\"3\n" +
+	"designStep\x12\x18\n" +
+	"\aaccount\x18\f \x01(\tR\aaccountJ\x04\b\x04\x10\x05R\x05limit\"3\n" +
 	"\vNoticeBlock\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xbd\x01\n" +

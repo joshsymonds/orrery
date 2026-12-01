@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -29,6 +30,26 @@ func openLLMStore(t *testing.T, path string) *store.Store {
 	return s
 }
 
+// setDefaultRow stores account as the default account in the store file at path, through a connection of its own that
+// closes before it returns. The store has no writer of the default yet, so a test that needs one writes the row itself.
+func setDefaultRow(t *testing.T, path, account string) {
+	t.Helper()
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("open store file: %v", err)
+	}
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Errorf("close store file: %v", closeErr)
+		}
+	}()
+	_, err = db.ExecContext(context.Background(),
+		`INSERT OR REPLACE INTO account_default (id, account) VALUES (1, ?)`, account)
+	if err != nil {
+		t.Fatalf("set default account %s: %v", account, err)
+	}
+}
+
 // routeAccounts returns the accounts the route tests store. Their ids and tokens are invented.
 func routeAccounts() []store.NewAccount {
 	return []store.NewAccount{
@@ -43,19 +64,14 @@ func routeAccounts() []store.NewAccount {
 	}
 }
 
-// addRouteAccounts stores routeAccounts and returns the stored accounts, in the order they were added.
-func addRouteAccounts(t *testing.T, s *store.Store) []store.Account {
+// addRouteAccounts stores routeAccounts in the order they are listed.
+func addRouteAccounts(t *testing.T, s *store.Store) {
 	t.Helper()
-	accounts := routeAccounts()
-	stored := make([]store.Account, 0, len(accounts))
-	for _, account := range accounts {
-		got, err := s.AddAccount(context.Background(), account)
-		if err != nil {
+	for _, account := range routeAccounts() {
+		if _, err := s.AddAccount(context.Background(), account); err != nil {
 			t.Fatalf("AddAccount %s: %v", account.ID, err)
 		}
-		stored = append(stored, got)
 	}
-	return stored
 }
 
 // assertAccountList fails unless the store and the reader at path both list exactly want, in order.
@@ -74,6 +90,25 @@ func assertAccountList(t *testing.T, s *store.Store, path string, want []store.A
 	}
 	if !reflect.DeepEqual(read, want) {
 		t.Errorf("Reader.Accounts = %+v; want %+v", read, want)
+	}
+}
+
+// assertDefault fails unless the store and the reader at path both read the default account as want.
+func assertDefault(t *testing.T, s *store.Store, path, want string) {
+	t.Helper()
+	got, err := s.Default(context.Background())
+	if err != nil {
+		t.Fatalf("Default: %v", err)
+	}
+	if got != want {
+		t.Errorf("Default = %q; want %q", got, want)
+	}
+	read, err := store.NewReader(path).Default(context.Background())
+	if err != nil {
+		t.Fatalf("Reader.Default: %v", err)
+	}
+	if read != want {
+		t.Errorf("Reader.Default = %q; want %q", read, want)
 	}
 }
 
@@ -121,7 +156,7 @@ func fullRoutes() llmroutes.Registry {
 		},
 		Contexts: []llmroutes.Context{
 			{
-				ID: "main", DefaultSeat: "fwd", Account: "acct-alpha",
+				ID: "main", DefaultSeat: "fwd",
 				Models: map[string]string{"example-model": "inj", "example-sigv4": "sig", "example-fwd": "fwd"},
 				Subagents: &llmroutes.Subagents{
 					DefaultSeat: "fwd",
@@ -131,7 +166,7 @@ func fullRoutes() llmroutes.Registry {
 			},
 			{ID: "quiet", DefaultSeat: "fwd"},
 			{
-				ID: "side", DefaultSeat: "inj", Account: "acct-beta",
+				ID: "side", DefaultSeat: "inj",
 				Models:    map[string]string{"example-model": "inj"},
 				Subagents: &llmroutes.Subagents{DefaultSeat: "inj"},
 			},
@@ -157,14 +192,15 @@ func TestStoreLLMAccountsAddListRenameRemove(t *testing.T) {
 
 	alpha := store.Account{
 		ID: "acct-alpha", Name: "Alpha", Provider: "example-provider", Plan: "example-plan",
-		Fingerprint: "db4df5215dfc", Created: 1700000100,
+		Fingerprint: "db4df5215dfc", Kind: store.KindSubscription, Created: 1700000100,
 	}
 	gamma := store.Account{
 		ID: "acct-gamma", Name: "Gamma", Provider: "example-provider", Fingerprint: "ee43f4dccfd8",
-		Created: 1700000100,
+		Kind: store.KindSubscription, Created: 1700000100,
 	}
 	beta := store.Account{
-		ID: "acct-beta", Name: "Beta", Provider: "other-provider", Fingerprint: "2bf08413c9c2", Created: 1700000200,
+		ID: "acct-beta", Name: "Beta", Provider: "other-provider", Fingerprint: "2bf08413c9c2",
+		Kind: store.KindSubscription, Created: 1700000200,
 	}
 	// beta is added first, so the listing shows that it orders by creation time, not by insertion.
 	for _, tc := range []struct {
@@ -226,34 +262,6 @@ func TestStoreLLMAccountsAddListRenameRemove(t *testing.T) {
 	assertAccountList(t, s, path, []store.Account{renamed, gamma})
 }
 
-func TestStoreLLMAccountsRemoveInUseRefused(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	s := openLLMStore(t, path)
-	accounts := addRouteAccounts(t, s)
-	if err := s.ReplaceRoutes(ctx, fullRoutes()); err != nil {
-		t.Fatalf("ReplaceRoutes: %v", err)
-	}
-
-	// main names acct-alpha and side names acct-beta, so each removal is refused and names its context.
-	for _, tc := range []struct{ id, route string }{{"acct-alpha", "main"}, {"acct-beta", "side"}} {
-		err := s.RemoveAccount(ctx, tc.id)
-		if !errors.Is(err, store.ErrAccountInUse) || !strings.Contains(err.Error(), tc.route) {
-			t.Errorf("RemoveAccount %s = %v; want ErrAccountInUse naming %s", tc.id, err, tc.route)
-		}
-	}
-	assertAccountList(t, s, path, accounts)
-
-	if err := s.SetContextAccount(ctx, "main", ""); err != nil {
-		t.Fatalf("SetContextAccount main: %v", err)
-	}
-	if err := s.RemoveAccount(ctx, "acct-alpha"); err != nil {
-		t.Fatalf("RemoveAccount acct-alpha once unused: %v", err)
-	}
-	assertAccountList(t, s, path, accounts[1:])
-}
-
 func TestStoreLLMRoutesReplaceReadBack(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -289,14 +297,11 @@ func TestStoreLLMRoutesRefusedLeavesStore(t *testing.T) {
 
 	unknownSeat := fullRoutes()
 	unknownSeat.Contexts[2].DefaultSeat = "missing"
-	unknownAccount := fullRoutes()
-	unknownAccount.Contexts[0].Account = "acct-missing"
 	for _, tc := range []struct {
 		name, want string
 		reg        llmroutes.Registry
 	}{
 		{name: "unknown default seat", want: "does not name a seat", reg: unknownSeat},
-		{name: "unknown account", want: "is not one of the accounts", reg: unknownAccount},
 	} {
 		err := s.ReplaceRoutes(ctx, tc.reg)
 		if !errors.Is(err, store.ErrRoutesRefused) || !strings.Contains(err.Error(), tc.want) {
@@ -306,38 +311,13 @@ func TestStoreLLMRoutesRefusedLeavesStore(t *testing.T) {
 	}
 }
 
-func TestStoreLLMRoutesSetContextAccount(t *testing.T) {
+func TestStoreLLMDefaultReadBack(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openLLMStore(t, path)
 	addRouteAccounts(t, s)
-	full := fullRoutes()
-	if err := s.ReplaceRoutes(ctx, full); err != nil {
-		t.Fatalf("ReplaceRoutes: %v", err)
-	}
+	assertDefault(t, s, path, "")
 
-	// quiet names no account, so setting its account changes that column and nothing else.
-	if err := s.SetContextAccount(ctx, "quiet", "acct-beta"); err != nil {
-		t.Fatalf("SetContextAccount quiet: %v", err)
-	}
-	want := fullRoutes()
-	want.Contexts[1].Account = "acct-beta"
-	assertRoutes(t, s, path, want)
-
-	if err := s.SetContextAccount(ctx, "quiet", ""); err != nil {
-		t.Fatalf("SetContextAccount quiet cleared: %v", err)
-	}
-	assertRoutes(t, s, path, full)
-
-	if err := s.SetContextAccount(ctx, "missing", "acct-alpha"); !errors.Is(err, store.ErrNoRouteContext) {
-		t.Errorf("SetContextAccount missing = %v; want ErrNoRouteContext", err)
-	}
-	if err := s.SetContextAccount(ctx, "missing", ""); !errors.Is(err, store.ErrNoRouteContext) {
-		t.Errorf("SetContextAccount missing cleared = %v; want ErrNoRouteContext", err)
-	}
-	if err := s.SetContextAccount(ctx, "quiet", "acct-missing"); !errors.Is(err, store.ErrNoAccount) {
-		t.Errorf("SetContextAccount unknown account = %v; want ErrNoAccount", err)
-	}
-	assertRoutes(t, s, path, full)
+	setDefaultRow(t, path, "acct-beta")
+	assertDefault(t, s, path, "acct-beta")
 }

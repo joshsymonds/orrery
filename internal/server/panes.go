@@ -10,13 +10,13 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -57,8 +57,9 @@ type panesServer struct {
 	// stepped, when set, is called with the pane of each WatchConversation step before the step reads the pane. A test
 	// sets it to count the reads of its streams. It is nil in production.
 	stepped func(pane string)
-	// hosts holds the agent of each hosts.toml host whose panes List adds, in file order. It is nil for a server that
-	// lists its own panes alone, such as an agent's.
+	// hosts holds the agent of each hosts.toml host, in file order. List lists each host's panes from its stored report,
+	// and the other pane calls of a host go to its agent. It is nil for a server that lists its own panes alone, such as
+	// an agent's.
 	hosts []*node.Client
 }
 
@@ -113,7 +114,8 @@ func newPanesServer(
 	}
 }
 
-// withHosts returns s with hosts as the agents whose panes List adds after its own.
+// withHosts returns s with hosts as the agents of the hosts.toml hosts, in file order, whose reported panes List adds
+// after its own.
 func (s panesServer) withHosts(hosts []*node.Client) panesServer {
 	s.hosts = hosts
 	return s
@@ -156,7 +158,7 @@ type paneJSON struct {
 	Held     bool   `json:"held"`
 }
 
-// List answers Panes.List with the panes listPanes gives, then the panes of each of s.hosts in order, as hostPanes
+// List answers Panes.List with the panes listPanes gives, then the panes each of s.hosts reported, as reportedPanes
 // gives them. Each pane's put_off is read from this controller's store, by the pane's host, so a host's pane reads put
 // off as the controller's own does.
 func (s panesServer) List(
@@ -171,92 +173,45 @@ func (s panesServer) List(
 	if err != nil {
 		return nil, connectError(err)
 	}
-	out = append(out, s.hostPanes(ctx)...)
+	reported, err := s.reportedPanes(ctx)
+	if err != nil {
+		return nil, connectError(err)
+	}
+	out = append(out, reported...)
 	if markErr := markPanePutOff(ctx, s.reader, out); markErr != nil {
 		return nil, markErr
 	}
 	return connect.NewResponse(&v1.PanesListResponse{Panes: out}), nil
 }
 
-// hostPanes returns the panes of each of s.hosts, in order. The hosts are asked at once, so the answer waits for the
-// slowest of them, and no host waits past its client's bound.
-func (s panesServer) hostPanes(ctx context.Context) []*v1.Pane {
-	perHost := make([][]*v1.Pane, len(s.hosts))
-	var wg sync.WaitGroup
-	for index, agent := range s.hosts {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			perHost[index] = s.hostListing(ctx, agent)
-		}()
-	}
-	wg.Wait()
-	return slices.Concat(perHost...)
-}
-
-// hostListing returns the panes of agent's host, each naming that host. A call to the agent that fails, or does not
-// answer within the client's bound, gives the host's stored panes instead, as storedPanes gives them.
-func (s panesServer) hostListing(ctx context.Context, agent *node.Client) []*v1.Pane {
-	resp, err := agent.Panes().List(ctx, connect.NewRequest(&v1.PanesListRequest{}))
+// reportedPanes returns the panes of each of s.hosts, in file order, from the heartbeat each host last stored. A host
+// with no stored report lists none. Each pane names its host. A host heard within fleetctl.OfflineAfter lists its
+// panes as it reported them. An offline host lists each of them unreachable, with every other field kept. No host is
+// asked.
+func (s panesServer) reportedPanes(ctx context.Context) ([]*v1.Pane, error) {
+	reports, err := hostReports(ctx, s.reader)
 	if err != nil {
-		return s.storedPanes(ctx, agent.Name())
+		return nil, err
 	}
-	panes := resp.Msg.GetPanes()
-	for _, pane := range panes {
-		pane.Host = agent.Name()
-	}
-	return panes
-}
-
-// storedPanes returns the panes of host that its stored rows give, in id order, as storedPane gives each. A nil store
-// reader, a store read that fails, and a row whose changed or seen time does not parse each list none of them, so the
-// other hosts still answer.
-func (s panesServer) storedPanes(ctx context.Context, host string) []*v1.Pane {
-	if s.reader == nil {
-		return nil
-	}
-	rows, err := s.reader.HostPanes(ctx, host)
-	if err != nil {
-		return nil
-	}
-	panes := make([]*v1.Pane, 0, len(rows))
-	for _, row := range rows {
-		pane, convErr := storedPane(row, host)
-		if convErr != nil {
-			return nil
+	now := s.now()
+	panes := make([]*v1.Pane, 0, len(s.hosts))
+	for _, agent := range s.hosts {
+		report, ok := reports[agent.Name()]
+		if !ok {
+			continue
 		}
-		panes = append(panes, pane)
+		online := fleetctl.Online(report.heard, now)
+		for _, entry := range report.heartbeat.GetPanes() {
+			pane := entry.GetPane()
+			if pane == nil {
+				continue
+			}
+			pane.Host = agent.Name()
+			pane.Unreachable = !online
+			panes = append(panes, pane)
+		}
 	}
-	return panes
-}
-
-// storedPane returns the Pane of one stored row of host: its tmux pane id, its orrery id and its mirrored options, with
-// unreachable set. Its other fields are zero. It fails when the row's changed or seen time is not a unix second count.
-func storedPane(row store.Session, host string) (*v1.Pane, error) {
-	changed, err := parseStamp(row.Fields.Changed)
-	if err != nil {
-		return nil, err
-	}
-	seen, err := parseStamp(row.Fields.Seen)
-	if err != nil {
-		return nil, err
-	}
-	return &v1.Pane{
-		Id:                  row.Pane,
-		Host:                host,
-		OrreryId:            row.ID,
-		State:               row.Fields.State,
-		Summary:             row.Fields.Summary,
-		Label:               row.Fields.Label,
-		Changed:             changed,
-		Seen:                seen,
-		Question:            row.Fields.Question,
-		Context:             row.Fields.Context,
-		Tool:                row.Fields.Tool,
-		ClaudeSession:       row.Fields.ClaudeSession,
-		ConversationSummary: row.Fields.ConversationSummary,
-		Unreachable:         true,
-	}, nil
+	return panes, nil
 }
 
 // Rename answers Panes.Rename. The title is cleaned as store.CleanTitle cleans it, and a title that is blank or

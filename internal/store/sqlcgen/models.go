@@ -8,6 +8,32 @@ import (
 	"database/sql"
 )
 
+type AccountDefault struct {
+	ID      int64
+	Account string
+}
+
+type AccountGroup struct {
+	ID       string
+	Name     string
+	Colour   string
+	Position int64
+}
+
+type AccountLimitAnswer struct {
+	Account  string
+	Reset    int64
+	Claim    string
+	Choice   string
+	Answered int64
+}
+
+type AccountPin struct {
+	Dir     string
+	Account string
+	Created int64
+}
+
 type ArchivedMetAtBase struct {
 	Epic         string
 	Question     int64
@@ -1158,6 +1184,7 @@ type GateCost struct {
 	PeakBytes int64
 	Killed    int64
 	Ended     int64
+	RunUsec   int64
 }
 
 type GateTriage struct {
@@ -1198,6 +1225,23 @@ type Hold struct {
 	Since  int64
 }
 
+type HostInbox struct {
+	ID      int64
+	Host    string
+	Kind    string
+	Work    []byte
+	Queued  int64
+	Taken   interface{}
+	Settled interface{}
+	Result  interface{}
+}
+
+type HostReport struct {
+	Host      string
+	Heard     int64
+	Heartbeat []byte
+}
+
 type IntegrateRound struct {
 	Epic        string
 	Path        string
@@ -1222,6 +1266,9 @@ type LlmAccount struct {
 	Token       string
 	Fingerprint string
 	Created     int64
+	Kind        string
+	Seat        string
+	GroupID     string
 }
 
 type NoticeHistory struct {
@@ -1244,6 +1291,7 @@ type NoticeHistory struct {
 	DesignQuestion string
 	DesignStep     string
 	Message        int64
+	Account        string
 }
 
 type PaneSend struct {
@@ -1329,6 +1377,11 @@ type PromptState struct {
 	State     string
 }
 
+type PushedAccountNotice struct {
+	AccountKey string
+	Time       int64
+}
+
 type PushedAlertNotice struct {
 	Alert string
 	Time  int64
@@ -1384,7 +1437,6 @@ type RouteBinding struct {
 type RouteContext struct {
 	ID                  string
 	DefaultSeat         string
-	Account             string
 	HasSubagents        int64
 	SubagentDefaultSeat string
 }

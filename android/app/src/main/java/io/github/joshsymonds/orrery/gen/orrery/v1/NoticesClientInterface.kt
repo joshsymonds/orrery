@@ -23,8 +23,8 @@ public interface NoticesClientInterface {
 
   /**
    *  Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
-   *  invalid_argument: a valid key sets exactly one of pane, session, epic and alert, or design with exactly one
-   *  design part. With no orreryd to forward to, Seen is unavailable.
+   *  invalid_argument: a valid key sets exactly one of pane, session, epic, alert and account, or design with exactly
+   *  one design part. With no orreryd to forward to, Seen is unavailable.
    */
   public suspend fun seen(request: NoticesSeenRequest, headers: Headers = emptyMap()): ResponseMessage<NoticesSeenResponse>
 

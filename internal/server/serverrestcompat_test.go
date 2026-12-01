@@ -26,7 +26,7 @@ const (
 	compatStart    = int64(1_700_000_800)
 )
 
-// compatRowWriteSQL stores a row write with the columns 00107 gave contract_row_writes. A row write stored before 00173
+// compatRowWriteSQL stores a row write with the columns 00107 gave contract_row_writes. A row write stored before 00175
 // has no step, value or rated, so the statement names none of them.
 const compatRowWriteSQL = `INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker,
 	quote, maker_reason, delegation, session, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -50,7 +50,7 @@ func compatRawExec(t *testing.T, path, query string, args ...any) {
 }
 
 // compatStoreOlderRowWrite stores, at path, session's write of F1 of compatContract at at, as a row write stored before
-// 00173 holds it: version 1, no step, no value and no rating.
+// 00175 holds it: version 1, no step, no value and no rating.
 func compatStoreOlderRowWrite(t *testing.T, path, session string, at int64) {
 	t.Helper()
 	compatRawExec(t, path, compatRowWriteSQL, compatContract, 1, 1, "F1", "write", "", "Synthetic failure.", "", "",
@@ -58,7 +58,7 @@ func compatStoreOlderRowWrite(t *testing.T, path, session string, at int64) {
 }
 
 // compatStoreWorkingCopy stores, at path, the working copy of compatContract over version 1 with body, as a store from
-// before 00173 holds one: written by contractWriterB at contractTimeB, with no decisions.
+// before 00175 holds one: written by contractWriterB at contractTimeB, with no decisions.
 func compatStoreWorkingCopy(t *testing.T, path string, body *enginev1.EpicContract) {
 	t.Helper()
 	encoded, err := protojson.Marshal(body)
@@ -71,7 +71,7 @@ func compatStoreWorkingCopy(t *testing.T, path string, body *enginev1.EpicContra
 }
 
 // TestServerRestCompatFailureWithOlderWritesServesNoRated checks that an F row held only by a working copy, whose row
-// writes all predate 00173, serves no rated failure: those writes set no rating, and no version holds the row.
+// writes all predate 00175, serves no rated failure: those writes set no rating, and no version holds the row.
 func TestServerRestCompatFailureWithOlderWritesServesNoRated(t *testing.T) {
 	t.Parallel()
 	st, path := openContractStore(t)
@@ -123,7 +123,7 @@ func TestServerRestCompatFailureWithNoRowWriteServesWholeVersion(t *testing.T) {
 	}})
 }
 
-// TestServerRestCompatDesignStepStoredBeforeReadsNoBecameNoDoing checks that a running design step stored before 00173
+// TestServerRestCompatDesignStepStoredBeforeReadsNoBecameNoDoing checks that a running design step stored before 00175
 // reads with no became and no doing, though the contract it reads holds a row that an older write, naming no step, set.
 func TestServerRestCompatDesignStepStoredBeforeReadsNoBecameNoDoing(t *testing.T) {
 	t.Parallel()

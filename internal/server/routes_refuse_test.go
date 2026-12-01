@@ -9,21 +9,20 @@ import (
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
 
-// addSyntheticAccount adds an invented account through h's Accounts client and returns it as serve answered it.
-func addSyntheticAccount(t *testing.T, h accountsHarness, name, token string) *orreryv1.Account {
+// addSyntheticAccount adds an invented account through h's Accounts client.
+func addSyntheticAccount(t *testing.T, h accountsHarness, name, token string) {
 	t.Helper()
-	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
+	_, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
 		Name: name, Provider: "anthropic", Plan: "synthetic-plan", Token: token,
 	}))
 	if err != nil {
 		t.Fatalf("Add %s: %v", name, err)
 	}
-	return added.Msg.GetAccount()
 }
 
-// validRouteRegistry returns a registry the gateway admits, in which the context main names the account accountID and
-// the context side names none. Its seats and contexts are in id order, as the store reads them back.
-func validRouteRegistry(accountID string) *orreryv1.RouteRegistry {
+// validRouteRegistry returns a registry the gateway admits. Its seats and contexts are in id order, as the store reads
+// them back.
+func validRouteRegistry() *orreryv1.RouteRegistry {
 	return &orreryv1.RouteRegistry{
 		DefaultContext: "main",
 		Seats: []*orreryv1.RouteSeat{
@@ -41,7 +40,6 @@ func validRouteRegistry(accountID string) *orreryv1.RouteRegistry {
 			{
 				Id:          "main",
 				DefaultSeat: "direct",
-				Account:     accountID,
 				Models:      map[string]string{"example-main": "direct"},
 			},
 			{
@@ -93,10 +91,10 @@ func assertStoreUnchanged(
 func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 	t.Parallel()
 	h := newAccountsHarness(t)
-	alpha := addSyntheticAccount(t, h, "Synthetic alpha", "sk-ant-oat01-alpha")
+	addSyntheticAccount(t, h, "Synthetic alpha", "sk-ant-oat01-alpha")
 	addSyntheticAccount(t, h, "Synthetic beta", "sk-ant-oat01-beta")
 
-	valid := validRouteRegistry(alpha.GetId())
+	valid := validRouteRegistry()
 	if _, err := h.Routes.Replace(t.Context(), connect.NewRequest(&orreryv1.RoutesReplaceRequest{
 		Registry: valid,
 	})); err != nil {
@@ -118,7 +116,7 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 		{
 			name: "binding to a missing seat",
 			build: func() *orreryv1.RouteRegistry {
-				reg := validRouteRegistry(alpha.GetId())
+				reg := validRouteRegistry()
 				reg.Contexts[0].Models["example-main"] = "missing-seat"
 				return reg
 			},
@@ -126,7 +124,7 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 		{
 			name: "bad id",
 			build: func() *orreryv1.RouteRegistry {
-				reg := validRouteRegistry(alpha.GetId())
+				reg := validRouteRegistry()
 				reg.Contexts[1].Id = "Bad_ID"
 				return reg
 			},
@@ -134,23 +132,15 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 		{
 			name: "seat field its auth mode forbids",
 			build: func() *orreryv1.RouteRegistry {
-				reg := validRouteRegistry(alpha.GetId())
+				reg := validRouteRegistry()
 				reg.Seats[0].AwsProfile = "example-profile"
-				return reg
-			},
-		},
-		{
-			name: "context naming an unknown account",
-			build: func() *orreryv1.RouteRegistry {
-				reg := validRouteRegistry(alpha.GetId())
-				reg.Contexts[0].Account = "no-such-account"
 				return reg
 			},
 		},
 		{
 			name: "forward seat upstream not the Anthropic upstream",
 			build: func() *orreryv1.RouteRegistry {
-				reg := validRouteRegistry(alpha.GetId())
+				reg := validRouteRegistry()
 				reg.Seats[0].Upstream = "https://gateway.example.test"
 				return reg
 			},
@@ -166,13 +156,4 @@ func TestRoutesRefuseLeavesStoreUnchanged(t *testing.T) {
 			assertStoreUnchanged(t, h, wantRoutes, wantAccounts)
 		})
 	}
-
-	t.Run("remove account a context uses", func(t *testing.T) {
-		t.Parallel()
-		_, err := h.Accounts.Remove(t.Context(), connect.NewRequest(&orreryv1.AccountsRemoveRequest{
-			Id: alpha.GetId(),
-		}))
-		refusedWith(t, err, connect.CodeFailedPrecondition)
-		assertStoreUnchanged(t, h, wantRoutes, wantAccounts)
-	})
 }

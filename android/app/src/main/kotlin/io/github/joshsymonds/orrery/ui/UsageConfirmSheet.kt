@@ -30,33 +30,27 @@ internal const val USAGE_CONFIRM_TAG = "usage-confirm"
 /** The confirm sheet's Cancel, which dismisses it. */
 internal const val USAGE_CONFIRM_CANCEL_TAG = "usage-confirm-cancel"
 
-/** The confirm sheet's Move button, which makes the moves. */
-internal const val USAGE_CONFIRM_MOVE_TAG = "usage-confirm-move"
+/** The confirm sheet's Make default button, which makes the target the default account. */
+internal const val USAGE_CONFIRM_DEFAULT_TAG = "usage-confirm-default"
 
-/** The line a refused or unfinished move leaves in the sheet. */
+/** The line a refused Use leaves in the sheet. */
 internal const val USAGE_CONFIRM_REFUSAL_TAG = "usage-confirm-refusal"
 
 /**
- * The move the confirm sheet asks about: the account it moves [contexts] to, and the names of the accounts the contexts
- * move from, by their ids.
- */
-internal class UsePlan(val target: LlmAccount, val contexts: List<MovingContext>, val names: Map<String, String>)
-
-/**
  * The confirm sheet Use opens: a scrim over the inbox, and the sheet on the side's ground under its grab bar. It asks
- * "Move to <target>?", names each source's contexts with the account they move from, and says that their sessions send
- * their next request from the target. [refusal] is what a move that did not land every context said, shown under those
- * lines. Cancel, a tap on the scrim and the back gesture call [onCancel]; Move to the target calls [onMove].
+ * "Make <target> the default?", and says that directories without a pin send their requests from the target. [refusal]
+ * is what a Use that did not land said, shown under those lines. Cancel, a tap on the scrim and the back gesture call
+ * [onCancel]; Make default calls [onMakeDefault].
  */
 @Composable
 internal fun UsageConfirmSheet(
-    plan: UsePlan,
+    target: LlmAccount,
     refusal: String?,
     onCancel: () -> Unit,
-    onMove: () -> Unit,
+    onMakeDefault: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val target = plan.target.name
+    val name = target.name
     BackHandler(onBack = onCancel)
     Column(modifier = modifier.fillMaxSize().testTag(USAGE_CONFIRM_TAG)) {
         Box(
@@ -83,10 +77,9 @@ internal fun UsageConfirmSheet(
                     .clip(CircleShape)
                     .background(OrreryTokens.Line.firm),
             )
-            Text("Move to $target?", style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
-            Text(movingWordsOf(plan.contexts, plan.names), style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two)
+            Text("Make $name the default?", style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
             Text(
-                "Their sessions send their next request from $target.",
+                "Directories without a pin send their requests from $name.",
                 style = OrreryTokens.Type.body,
                 color = OrreryTokens.Ink.two,
             )
@@ -106,8 +99,8 @@ internal fun UsageConfirmSheet(
                 TextButton(onClick = onCancel, modifier = Modifier.testTag(USAGE_CONFIRM_CANCEL_TAG)) {
                     Text("Cancel")
                 }
-                TextButton(onClick = onMove, modifier = Modifier.testTag(USAGE_CONFIRM_MOVE_TAG)) {
-                    Text("Move to $target")
+                TextButton(onClick = onMakeDefault, modifier = Modifier.testTag(USAGE_CONFIRM_DEFAULT_TAG)) {
+                    Text("Make default")
                 }
             }
         }

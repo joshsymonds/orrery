@@ -7,15 +7,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Epic and Alert is set, as
-// the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane. A design notice's
-// key sets Design and exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, as its notice's key does.
+// NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Epic, Alert and Account
+// is set, as the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane. Account
+// is the limit question's account key, <account id>@<reset>. A design notice's key sets Design and exactly one of
+// DesignEpic, DesignContract, DesignQuestion and DesignStep, as its notice's key does.
 type NoticeHistoryKey struct {
 	Pane           string
 	Session        string
 	Epic           string
 	Alert          string
 	Host           string
+	Account        string
 	Design         string
 	DesignEpic     string
 	DesignContract string
@@ -48,7 +50,7 @@ func (s *Store) RecordNoticeHistory(ctx context.Context, row NoticeHistoryRow) e
 		updated, err := queries.UpdateUnreadNoticeHistory(ctx, sqlcgen.UpdateUnreadNoticeHistoryParams{
 			State: row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
 			Time: row.Time, Message: row.Message, Host: key.Host, Pane: key.Pane, Session: key.Session,
-			Epic: key.Epic, Alert: key.Alert, Design: key.Design, DesignEpic: key.DesignEpic,
+			Epic: key.Epic, Alert: key.Alert, Account: key.Account, Design: key.Design, DesignEpic: key.DesignEpic,
 			DesignContract: key.DesignContract, DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 		})
 		if err != nil {
@@ -63,6 +65,7 @@ func (s *Store) RecordNoticeHistory(ctx context.Context, row NoticeHistoryRow) e
 			Session:        key.Session,
 			Epic:           key.Epic,
 			Alert:          key.Alert,
+			Account:        key.Account,
 			Design:         key.Design,
 			DesignEpic:     key.DesignEpic,
 			DesignContract: key.DesignContract,
@@ -89,16 +92,33 @@ func (s *Store) MarkNoticeHistoryRead(ctx context.Context, key NoticeHistoryKey,
 	var unread bool
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.MarkNoticeHistoryRead(ctx, sqlcgen.MarkNoticeHistoryReadParams{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
-			Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
-			DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep, Time: at,
+			Host:           key.Host,
+			Pane:           key.Pane,
+			Session:        key.Session,
+			Epic:           key.Epic,
+			Alert:          key.Alert,
+			Account:        key.Account,
+			Design:         key.Design,
+			DesignEpic:     key.DesignEpic,
+			DesignContract: key.DesignContract,
+			DesignQuestion: key.DesignQuestion,
+			DesignStep:     key.DesignStep,
+			Time:           at,
 		}); err != nil {
 			return fmt.Errorf("mark notice history of %+v read: %w", key, err)
 		}
 		count, err := queries.CountUnreadNoticeHistory(ctx, sqlcgen.CountUnreadNoticeHistoryParams{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
-			Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
-			DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
+			Host:           key.Host,
+			Pane:           key.Pane,
+			Session:        key.Session,
+			Epic:           key.Epic,
+			Alert:          key.Alert,
+			Account:        key.Account,
+			Design:         key.Design,
+			DesignEpic:     key.DesignEpic,
+			DesignContract: key.DesignContract,
+			DesignQuestion: key.DesignQuestion,
+			DesignStep:     key.DesignStep,
 		})
 		if err != nil {
 			return fmt.Errorf("count unread notice history of %+v: %w", key, err)
@@ -139,6 +159,7 @@ func (s *Store) NoticeHistory(ctx context.Context, since int64) ([]NoticeHistory
 				Session:        row.Session,
 				Epic:           row.Epic,
 				Alert:          row.Alert,
+				Account:        row.Account,
 				Design:         row.Design,
 				DesignEpic:     row.DesignEpic,
 				DesignContract: row.DesignContract,
@@ -152,8 +173,8 @@ func (s *Store) NoticeHistory(ctx context.Context, since int64) ([]NoticeHistory
 	return out, nil
 }
 
-// UnreadNoticeHistoryKeys returns each key that has an unread row, once, ordered by host, pane, session, epic, limit,
-// alert and the design columns.
+// UnreadNoticeHistoryKeys returns each key that has an unread row, once, ordered by host, pane, session, epic, alert,
+// account and the design columns.
 func (s *Store) UnreadNoticeHistoryKeys(ctx context.Context) ([]NoticeHistoryKey, error) {
 	rows, err := sqlcgen.New(s.read).ListUnreadNoticeHistoryKeys(ctx)
 	if err != nil {
@@ -162,9 +183,17 @@ func (s *Store) UnreadNoticeHistoryKeys(ctx context.Context) ([]NoticeHistoryKey
 	out := make([]NoticeHistoryKey, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, NoticeHistoryKey{
-			Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Alert: row.Alert,
-			Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
-			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
+			Host:           row.Host,
+			Pane:           row.Pane,
+			Session:        row.Session,
+			Epic:           row.Epic,
+			Alert:          row.Alert,
+			Account:        row.Account,
+			Design:         row.Design,
+			DesignEpic:     row.DesignEpic,
+			DesignContract: row.DesignContract,
+			DesignQuestion: row.DesignQuestion,
+			DesignStep:     row.DesignStep,
 		})
 	}
 	return out, nil

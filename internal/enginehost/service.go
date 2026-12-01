@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -78,7 +79,8 @@ type ServeConfig struct {
 	Stage     enginev1connect.StageHandler
 	PaneSends PaneSendRecorder
 	Accounts  *Accounts
-	// Fleet is the Fleet service's router and desk. A nil Fleet refuses every Fleet RPC as unavailable.
+	// Fleet is the Fleet service's router, desk and keeper. A nil Fleet refuses ReportSeen and WatchDesk as unavailable,
+	// and a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable.
 	Fleet *Fleet
 	// Host is the name of the controller's host: its create checks run on the Host that Hosts resolves it to, and with
 	// no Placement each epic the Epics service creates is stamped with it.
@@ -109,7 +111,7 @@ type ServeConfig struct {
 // and BringBack on a headless step id, since a step is driven only through the Steps service. opts apply to each of the
 // ten handlers. Serve serves no pane sends, so the PaneSends service refuses every RPC as unavailable, no accounts, so
 // the Accounts service refuses every RPC as unavailable, no designs, so the Designs service refuses every RPC as
-// unavailable, and no fleet, so the Fleet service refuses every RPC as unavailable.
+// unavailable, and no fleet, so the Fleet and Hosts services refuse every RPC they serve as unavailable.
 func Serve(
 	ctx context.Context,
 	ln net.Listener,
@@ -140,9 +142,26 @@ func Serve(
 	})
 }
 
-// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, with the
-// nil rules and the options that ServeWith documents.
+// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts
+// included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
+	mux := newServiceMux(cfg)
+	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
+	mux.Handle(hostsPath, hostsHandler)
+	return mux
+}
+
+// NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
+// NewHandler builds without the Hosts service. Hosts is served only on the controller's session socket, so a Hosts call
+// through the relay is answered as not found, which Connect reads as unimplemented, and never reaches the keeper. Every
+// other service is served as NewHandler serves it.
+func NewRelayHandler(cfg ServeConfig) http.Handler {
+	return newServiceMux(cfg)
+}
+
+// newServiceMux returns the mux that answers each service that cfg describes except Hosts, with the nil rules and the
+// options that ServeWith documents. NewHandler adds Hosts to it, and NewRelayHandler does not.
+func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	path, handler := enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...)
 	stepsPath, stepsHandler := enginev1connect.NewStepsHandler(
@@ -176,7 +195,7 @@ func NewHandler(cfg ServeConfig) http.Handler {
 		paneSendService{sends: cfg.PaneSends, now: time.Now}, opts...)
 	accountsPath, accountsHandler := enginev1connect.NewAccountsHandler(
 		&accountService{accounts: cfg.Accounts}, opts...)
-	fleetPath, fleetHandler := enginev1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...)
+	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
@@ -200,11 +219,12 @@ func NewHandler(cfg ServeConfig) http.Handler {
 // service with cfg.Stage, and the Fleet service with cfg.Fleet. It then shuts down within shutdownWait and returns nil.
 // A nil cfg.PaneSends refuses every PaneSends RPC as unavailable, a nil cfg.Accounts refuses every Accounts RPC as
 // unavailable, a nil cfg.Designs refuses every Designs RPC as unavailable, and a nil cfg.Stage answers every Stage RPC
-// as unimplemented. A nil cfg.Fleet refuses every Fleet RPC as unavailable. A nil cfg.Captures refuses CaptureEvidence
-// as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A nil cfg.Lister refuses ListCaptures
-// as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The other fields keep Serve's nil rules,
-// and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as cfg.CallerHost sets
-// it, so no caller names another host.
+// as unimplemented. A nil cfg.Fleet refuses ReportSeen and WatchDesk as unavailable, and a nil cfg.Fleet.Keeper refuses
+// Take, Report and the Hosts RPCs as unavailable. A nil cfg.Captures refuses
+// CaptureEvidence as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A nil cfg.Lister
+// refuses ListCaptures as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The other fields
+// keep Serve's nil rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as
+// cfg.CallerHost sets it, so no caller names another host.
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{
 		Handler:           stampCallerHost(cfg.CallerHost, NewHandler(cfg)),

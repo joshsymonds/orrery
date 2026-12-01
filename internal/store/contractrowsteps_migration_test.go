@@ -8,15 +8,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// This file checks migration 00173_contract_row_steps.sql, which adds the step, value and rated columns to
+// This file checks migration 00175_contract_row_steps.sql, which adds the step, value and rated columns to
 // contract_row_writes and the doing column to design_steps. The interfaces commit named that migration 00171 before it
-// was renumbered. A store at version 170 holds invented row writes of one contract and one design step, and Open takes
+// was renumbered. A store at version 174 holds invented row writes of one contract and one design step, and Open takes
 // it to the newest version: each write reads with no step, no value and no rating, and the step with no doing. The
 // migration's Down drops the four columns and keeps every row.
 
-// contractRowStepsVersion is the version the migration walks up from: the store as 00170_park_state_hand_over.sql left
+// contractRowStepsVersion is the version the migration walks up from: the store as 00174_gate_cost_run_time.sql left
 // it, whose contract_row_writes and design_steps have none of the columns the migration adds.
-const contractRowStepsVersion = 170
+const contractRowStepsVersion = 174
 
 // The invented records the row steps tests seed at contractRowStepsVersion.
 const (
@@ -77,7 +77,7 @@ func TestServerRestCompatMigrationReadsOlderRowWritesAndSteps(t *testing.T) {
 	s, provider := storeAtVersion(t, contractRowStepsVersion)
 	seedRowStepsOlder(t, s)
 	if _, err := provider.UpByOne(t.Context()); err != nil {
-		t.Fatalf("Up of 00173 from version %d: %v", contractRowStepsVersion, err)
+		t.Fatalf("Up of 00175 from version %d: %v", contractRowStepsVersion, err)
 	}
 
 	writes, err := s.ContractRowWrites(t.Context(), rowStepsContract)
@@ -110,7 +110,7 @@ func TestServerRestCompatMigrationDownRemovesNewColumnsKeepsRows(t *testing.T) {
 	s, provider := storeAtVersion(t, contractRowStepsVersion)
 	seedRowStepsOlder(t, s)
 	if _, err := provider.UpByOne(t.Context()); err != nil {
-		t.Fatalf("Up of 00173 from version %d: %v", contractRowStepsVersion, err)
+		t.Fatalf("Up of 00175 from version %d: %v", contractRowStepsVersion, err)
 	}
 	if _, err := s.db.DB.ExecContext(t.Context(),
 		`UPDATE contract_row_writes SET step = ?, value = ?, rated = 1 WHERE seq = 1`,
@@ -127,7 +127,7 @@ func TestServerRestCompatMigrationDownRemovesNewColumnsKeepsRows(t *testing.T) {
 	seededSteps := rowsOf(t, s.db.DB, "design_steps")
 
 	if _, err := provider.Down(t.Context()); err != nil {
-		t.Fatalf("Down of 00173: %v", err)
+		t.Fatalf("Down of 00175: %v", err)
 	}
 	if cols := columnsOf(t, s, "contract_row_writes"); hasAny(cols, "step", "value", "rated") {
 		t.Errorf("contract_row_writes columns after Down = %v, want no step, value or rated", cols)

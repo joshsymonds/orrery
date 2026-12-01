@@ -500,6 +500,12 @@ message EpicReleaseParams {
 
   // The systemd user units an update step checks run a build that holds the candidate.
   repeated string units = 7;
+
+  // The package a hosts step installs on each host.
+  string package = 8;
+
+  // The nix argv a hosts step runs to build the package on each host.
+  repeated string nix = 9;
 }
 
 // EpicDecisionInput is a decision the owner made before the contract was created.

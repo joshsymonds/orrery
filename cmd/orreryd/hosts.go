@@ -6,14 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/hostfollow"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -21,44 +20,45 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// startHostFollows starts one hostfollow.Follow for each host of the hosts file that getenv locates, once st is open,
-// and returns the func that stops them all and returns once each has returned. Each host's agent is reached by a client
-// that dials with net.Dialer, keeps the default bound, and sends fleetSecret, the fleet secret that controllerHost read
-// from the --fleet-secret file. Each follow's transitions are routed by hub as that host's pane notices
-// (relay.observeRemote). With no store, or no hosts file, nothing starts and the func does nothing. A hosts file that
-// does not load is logged, and nothing starts, since controllerHost has already refused the same file.
-func startHostFollows(
-	ctx context.Context, st *store.Store, getenv func(string) string, logger *slog.Logger, hub *relay,
-	fleetSecret string,
-) func() {
-	if st == nil {
-		return func() {}
-	}
+// newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, and each
+// host's pane transitions through hub.observeRemote, which routes them as that host's pane notices. The Keeper stamps
+// each heard time with now, the controller's clock, and logs to logger. It answers each remote host that the hosts file
+// that getenv locates lists, heard or not. A hosts file that does not load is an error.
+func newHostKeeper(
+	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
+	getenv func(string) string,
+) (*fleetctl.Keeper, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
-		logger.ErrorContext(ctx, "host follows: serving without them", "error", err)
-		return func() {}
+		return nil, err
 	}
-	followCtx, cancel := context.WithCancel(ctx)
-	var dialer net.Dialer
-	var follows sync.WaitGroup
+	names := make([]string, 0, len(file.Hosts))
 	for _, host := range file.Hosts {
-		client := node.NewClient(node.ClientConfig{
-			Name: host.Name, Address: host.Address, Dial: dialer.DialContext, Secret: fleetSecret, Logger: logger,
-		})
-		follows.Add(1)
-		go func() {
-			defer follows.Done()
-			hostfollow.Follow(followCtx, hostfollow.Config{
-				Host: host.Name, Client: client, Store: st, Now: time.Now, Retry: holder.SystemClock{}, Logger: logger,
-				Transitions: func(name string, event node.PaneEvent) { hub.observeRemote(followCtx, name, event) },
-			})
-		}()
+		names = append(names, host.Name)
 	}
-	return func() {
-		cancel()
-		follows.Wait()
+	return fleetctl.New(fleetctl.Config{
+		Store: st,
+		Hosts: names,
+		Now:   now,
+		Transitions: func(host string, event node.PaneEvent) {
+			hub.observeRemote(ctx, host, event)
+		},
+		Logger: logger,
+	}), nil
+}
+
+// attachHostKeeper sets the Keeper of opts.fleet to the keeper of the hosts file that getenv locates, which records the
+// reports of the hosts in st. A hosts file that does not load is an error, and then no Keeper is set, so the Fleet
+// service refuses its RPCs as unavailable.
+func attachHostKeeper(
+	ctx context.Context, opts options, st *store.Store, hub *relay, logger *slog.Logger, getenv func(string) string,
+) error {
+	keeper, err := newHostKeeper(ctx, st, hub, time.Now, logger, getenv)
+	if err != nil {
+		return err
 	}
+	opts.fleet.Keeper = keeper
+	return nil
 }
 
 // fleetSecretOf returns the fleet secret that the file at path holds, which each client of a hosts file's agent sends.
@@ -94,12 +94,11 @@ func loadHostsFile(getenv func(string) string) (hosts.File, error) {
 }
 
 // hostClients returns one node.Client for each host of the hosts file that getenv locates, by the host's name. Each
-// client dials its host's agent as startHostFollows dials it, and sends the fleet secret that the file at fleetSecretFile
-// holds. Each client times its waits on clock, which node.NewClient takes as holder.SystemClock{} when clock is nil.
+// client dials its host's agent with net.Dialer, and sends the fleet secret that the file at fleetSecretFile holds.
+// Each client times its waits on clock, which node.NewClient takes as holder.SystemClock{} when clock is nil.
 // startSessions routes each host's work through its client, and the caller-event delivery wakes panes through the same
 // clients (see paneWaiters and holderHosts). A hosts file that does not load, or a fleet secret that fleetSecretOf
-// refuses, is logged, and no client is returned. controllerHost and startHostFollows have already refused the same file
-// and flag.
+// refuses, is logged, and no client is returned. controllerHost has already refused the same file and flag.
 func hostClients(
 	ctx context.Context, getenv func(string) string, logger *slog.Logger, fleetSecretFile string, clock holder.Clock,
 ) map[string]*node.Client {

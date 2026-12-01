@@ -3,8 +3,21 @@ syntax = "proto3";
 package orrery.v1;
 
 // Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
-// totals of one session's requests and the spend of each seat over a span of time.
+// totals of one session's requests, the spend of each seat and of each account, and the use of each account and
+// directory over a span of time.
 service Usage {
+  // AccountSpend returns what each account spent over the 1, 7 and 31 days before to, one entry for each account a
+  // request ran on in the 31 days. A request that ran on no account is one entry with the account ''.
+  rpc AccountSpend(UsageAccountSpendRequest) returns (UsageAccountSpendResponse);
+
+  // AccountUse returns, for each account a request ran on over the half-open span [from, to), the directories its
+  // requests ran in, with the number of sessions in each, and the epics they belonged to.
+  rpc AccountUse(UsageAccountUseRequest) returns (UsageAccountUseResponse);
+
+  // DirectoryTotals returns, for each directory a finalized request in the half-open span [from, to) carries, the
+  // requests' count, tokens and costs. A request whose directory is '' is one entry with the directory ''.
+  rpc DirectoryTotals(UsageDirectoryTotalsRequest) returns (UsageDirectoryTotalsResponse);
+
   // EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
   // marked shared.
   rpc EpicTotals(UsageEpicTotalsRequest) returns (UsageEpicTotalsResponse);
@@ -122,6 +135,10 @@ message UsageSessionTotal {
 
   // The list cost of the tokens written to the prompt cache, in nano US dollars; unset when that cost is unknown.
   optional int64 list_cache_write_nano_usd = 13;
+
+  // The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+  // on none.
+  string account = 14;
 }
 
 // UsageSessionTotalsResponse carries the totals of one session.
@@ -158,4 +175,114 @@ message UsageSeatSpend {
 message UsageSpendResponse {
   // The spend, one entry for each seat.
   repeated UsageSeatSpend seats = 1;
+}
+
+// UsageAccountSpendRequest names the end of the windows whose spend is totalled.
+message UsageAccountSpendRequest {
+  // The end of the windows, in unix seconds, exclusive. Each window ends here and reaches 1, 7 or 31 days back.
+  int64 to = 1;
+}
+
+// UsageAccountSpend is what one account spent over the 1, 7 and 31 days before the request's end.
+message UsageAccountSpend {
+  // The account the spend belongs to; empty for the requests that ran on none.
+  string account = 1;
+
+  // The cost billed for the account's requests over the last day, in nano US dollars.
+  int64 billed_1d_nano_usd = 2;
+
+  // The cost billed for the account's requests over the last 7 days, in nano US dollars.
+  int64 billed_7d_nano_usd = 3;
+
+  // The cost billed for the account's requests over the last 31 days, in nano US dollars.
+  int64 billed_31d_nano_usd = 4;
+
+  // The number of the account's requests in the last 31 days whose cost is unknown.
+  int64 unknown_cost_requests_31d = 5;
+}
+
+// UsageAccountSpendResponse carries the spend of each account over the windows.
+message UsageAccountSpendResponse {
+  // The spend, one entry for each account a request ran on in the last 31 days, and one for the requests that ran on
+  // none.
+  repeated UsageAccountSpend accounts = 1;
+}
+
+// UsageAccountUseRequest names the span whose use is totalled.
+message UsageAccountUseRequest {
+  // The span's start, in unix seconds, inclusive.
+  int64 from = 1;
+
+  // The span's end, in unix seconds, exclusive.
+  int64 to = 2;
+}
+
+// UsageAccountUse is what one account's requests did over the span: the directories they ran in and the epics they
+// belonged to.
+message UsageAccountUse {
+  // The account the requests ran on; empty for the requests that ran on none.
+  string account = 1;
+
+  // The directories the requests ran in, one entry for each.
+  repeated UsageAccountDirectory directories = 2;
+
+  // The ids of the epics whose sessions made the requests, <repo-id>/<slug>.
+  repeated string epics = 3;
+}
+
+// UsageAccountDirectory is one directory an account's requests ran in, and how many sessions of it made them.
+message UsageAccountDirectory {
+  // The directory the requests ran in; empty when the requests carry none.
+  string directory = 1;
+
+  // The number of sessions in the directory whose requests ran on the account.
+  int64 sessions = 2;
+}
+
+// UsageAccountUseResponse carries the use of each account over the span.
+message UsageAccountUseResponse {
+  // The use, one entry for each account a request ran on in the span.
+  repeated UsageAccountUse accounts = 1;
+}
+
+// UsageDirectoryTotalsRequest names the span whose directory totals are read.
+message UsageDirectoryTotalsRequest {
+  // The span's start, in unix seconds, inclusive.
+  int64 from = 1;
+
+  // The span's end, in unix seconds, exclusive.
+  int64 to = 2;
+}
+
+// UsageDirectoryTotal is the requests and tokens a directory made over the span, with their costs.
+message UsageDirectoryTotal {
+  // The directory the requests carry; empty for the requests that carry none.
+  string directory = 1;
+
+  // The number of requests.
+  int64 requests = 2;
+
+  // The input tokens the requests used.
+  int64 input_tokens = 3;
+
+  // The output tokens the requests produced.
+  int64 output_tokens = 4;
+
+  // The tokens the requests read from the prompt cache.
+  int64 cache_read_tokens = 5;
+
+  // The tokens the requests wrote to the prompt cache.
+  int64 cache_write_tokens = 6;
+
+  // The cost billed for the requests, in nano US dollars.
+  int64 billed_cost_nano_usd = 7;
+
+  // The number of the requests whose billed or list cost is unknown.
+  int64 unknown_cost_requests = 8;
+}
+
+// UsageDirectoryTotalsResponse carries the totals of each directory over the span.
+message UsageDirectoryTotalsResponse {
+  // The totals, one entry for each directory a finalized request in the span carries.
+  repeated UsageDirectoryTotal directories = 1;
 }
