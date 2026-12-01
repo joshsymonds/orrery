@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
@@ -364,12 +363,12 @@ func TestNodeAgentServeListsAndWatchesPanes(t *testing.T) {
 	server, pane := nodeAgentTmux(t)
 	agent := startNodeAgent(t, server)
 	client := agent.client()
-	listed, err := client.Panes().List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	listed, err := client.ListPanes(t.Context())
 	if err != nil {
 		t.Fatalf("list panes: %v", err)
 	}
-	if !slices.ContainsFunc(listed.Msg.GetPanes(), func(p *orreryv1.Pane) bool { return p.GetId() == pane }) {
-		t.Fatalf("listed panes %v, want pane %s among them", listed.Msg.GetPanes(), pane)
+	if !slices.ContainsFunc(listed, func(p *orreryv1.Pane) bool { return p.GetId() == pane }) {
+		t.Fatalf("listed panes %v, want pane %s among them", listed, pane)
 	}
 	watch, err := client.WatchPanes(t.Context())
 	if err != nil {

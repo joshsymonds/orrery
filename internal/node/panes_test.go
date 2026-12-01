@@ -34,6 +34,13 @@ type fakePanes struct {
 	orreryv1connect.UnimplementedPanesHandler
 }
 
+// List lists fakePane alone.
+func (fakePanes) List(
+	context.Context, *connect.Request[orreryv1.PanesListRequest],
+) (*connect.Response[orreryv1.PanesListResponse], error) {
+	return connect.NewResponse(&orreryv1.PanesListResponse{Panes: []*orreryv1.Pane{{Id: fakePane}}}), nil
+}
+
 // Screen answers with the screen of fakePane, and fails any other pane with CodeNotFound.
 func (fakePanes) Screen(
 	_ context.Context, req *connect.Request[orreryv1.ScreenRequest],
@@ -203,10 +210,16 @@ func newTestClient(addr string) *Client {
 	})
 }
 
+// panesOf returns the orrery.v1.Panes client of client's agent, whose every request takes an OpPanes connection, so a
+// test can call the agent's Panes handler for its unary calls and streams.
+func panesOf(client *Client) orreryv1connect.PanesClient {
+	return orreryv1connect.NewPanesClient(&http.Client{Transport: panesTransport{c: client}}, "http://"+client.cfg.Name)
+}
+
 // TestNodePanesCall makes a unary call and opens a WatchConversation stream through the Panes client of a Client. Each
 // reaches the fake handler, and the Connect error that the handler answers keeps its code through the Client.
 func TestNodePanesCall(t *testing.T) {
-	panes := newTestClient(startPanesAgent(t, &fakeHostPanes{})).Panes()
+	panes := panesOf(newTestClient(startPanesAgent(t, &fakeHostPanes{})))
 	ctx := t.Context()
 
 	shown, err := panes.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{Pane: fakePane}))
@@ -276,6 +289,20 @@ func TestNodePanesLoad(t *testing.T) {
 	}
 }
 
+// TestNodePanesListPanes lists the panes of an agent through ListPanes, over the OpPanes transport. The agent lists the
+// one pane the fake lists, and ListPanes returns it.
+func TestNodePanesListPanes(t *testing.T) {
+	client := newTestClient(startPanesAgent(t, &fakeHostPanes{}))
+
+	listed, err := client.ListPanes(t.Context())
+	if err != nil {
+		t.Fatalf("list panes: %v", err)
+	}
+	if len(listed) != 1 || listed[0].GetId() != fakePane {
+		t.Fatalf("listed panes = %v, want only %s", listed, fakePane)
+	}
+}
+
 // TestNodePanesBound makes each pane call to an agent that accepts its connection and never answers. Each call closes
 // the connection once the clock passes Bound, and fails with an error that matches holderhost.ErrUnreachable.
 func TestNodePanesBound(t *testing.T) {
@@ -292,7 +319,7 @@ func TestNodePanesBound(t *testing.T) {
 			return err
 		}},
 		{name: "unary call", call: func(ctx context.Context, client *Client) error {
-			_, err := client.Panes().List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
+			_, err := client.ListPanes(ctx)
 			return err
 		}},
 	} {
@@ -412,7 +439,7 @@ func TestNodePanesHeadersBound(t *testing.T) {
 	})
 	errs := make(chan error, 1)
 	go func() {
-		_, err := client.Panes().List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+		_, err := client.ListPanes(t.Context())
 		errs <- err
 	}()
 	if err := <-requested; err != nil {

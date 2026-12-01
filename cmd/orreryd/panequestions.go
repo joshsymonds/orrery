@@ -7,12 +7,9 @@ import (
 	"slices"
 	"time"
 
-	"connectrpc.com/connect"
-
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -25,10 +22,10 @@ type paneQuestions struct {
 	server tmuxctl.Server
 }
 
-// paneAgent is what hostPaneQuestions asks of another host's agent: its Panes service, which lists the host's panes
-// with their questions, and the decline of one pane's question. *node.Client satisfies it.
+// paneAgent is what hostPaneQuestions asks of another host's agent: its ListPanes, which lists the host's panes with
+// their questions, and the decline of one pane's question. *node.Client satisfies it.
 type paneAgent interface {
-	Panes() orreryv1connect.PanesClient
+	ListPanes(ctx context.Context) ([]*v1.Pane, error)
 	DeclinePane(ctx context.Context, pane, questionHash string) error
 }
 
@@ -99,11 +96,10 @@ func (h *hostPaneQuestions) PaneQuestion(ctx context.Context, host, pane string)
 	if local {
 		return h.local.PaneQuestion(ctx, pane)
 	}
-	resp, err := h.agents[host].Panes().List(ctx, connect.NewRequest(&v1.PanesListRequest{}))
+	listed, err := h.agents[host].ListPanes(ctx)
 	if err != nil {
 		return enginehost.PaneQuestion{}, fmt.Errorf("pane %s on %s: list panes: %w", pane, host, err)
 	}
-	listed := resp.Msg.GetPanes()
 	i := slices.IndexFunc(listed, func(candidate *v1.Pane) bool { return candidate.GetId() == pane })
 	if i < 0 {
 		return enginehost.PaneQuestion{}, fmt.Errorf("no pane %s on %s: %w", pane, host, enginehost.ErrNoPane)
