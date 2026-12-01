@@ -11,7 +11,6 @@ import (
 	"net"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
@@ -55,8 +54,15 @@ type Host struct {
 	cfg Config
 }
 
-// New returns the Host that cfg describes.
+// New returns the Host that cfg describes. A nil cfg.Clock takes holder.SystemClock{}, and a nil cfg.Logger discards what
+// the Host logs.
 func New(cfg Config) *Host {
+	if cfg.Clock == nil {
+		cfg.Clock = holder.SystemClock{}
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
 	return &Host{cfg: cfg}
 }
 
@@ -87,54 +93,6 @@ func unsupported(method string) error {
 	return fmt.Errorf("fleethost: %s: %w", method, errors.ErrUnsupported)
 }
 
-// Launch starts the session that spec describes under a holder on the host, and returns it as a session. It is a stub.
-func (h *Host) Launch(_ context.Context, _ holderhost.Spec) (*session.Session, error) {
-	return nil, unsupported("Host.Launch")
-}
-
-// Reattach takes over the holder of session id at replayFrom, speaking version. It is a stub.
-func (h *Host) Reattach(
-	_ context.Context, _ string, _ int64, _ int,
-) (*holder.Process, []string, error) {
-	return nil, nil, unsupported("Host.Reattach")
-}
-
-// Stop ends the holder of session id and leaves its directory in place. It is a stub.
-func (h *Host) Stop(_ context.Context, _ string) error {
-	return unsupported("Host.Stop")
-}
-
-// Kill ends the holder of session id without asking it. It is a stub.
-func (h *Host) Kill(_ context.Context, _ string) error {
-	return unsupported("Host.Kill")
-}
-
-// Clear empties the holder directory of session id. It is a stub.
-func (h *Host) Clear(_ context.Context, _ string) error {
-	return unsupported("Host.Clear")
-}
-
-// StopOrphan stops the child that the gone holder of session id recorded. It is a stub.
-func (h *Host) StopOrphan(_ context.Context, _ string) error {
-	return unsupported("Host.StopOrphan")
-}
-
-// OpenGone returns the child of session id as its gone holder left it, with its stdout from offset from. It is a stub.
-func (h *Host) OpenGone(_ context.Context, _ string, _ int64) (holderhost.Gone, error) {
-	return nil, unsupported("Host.OpenGone")
-}
-
-// Sessions returns the ids that have a holder directory on the host. It is a stub.
-func (h *Host) Sessions(_ context.Context) ([]string, error) {
-	return nil, unsupported("Host.Sessions")
-}
-
-// Reach reports whether the host is reachable now, and returns a channel that closes at the next change in that. It is a
-// stub that reports the host unreachable, with a nil channel that never closes.
-func (h *Host) Reach() (bool, <-chan struct{}) {
-	return false, nil
-}
-
 // ProcessAlive reports whether the process with pid lives on the host under the start time start. It is a stub.
 func (h *Host) ProcessAlive(_ context.Context, _ int, _ int64) (bool, error) {
 	return false, unsupported("Host.ProcessAlive")
@@ -148,38 +106,6 @@ func (h *Host) HolderAlive(_ context.Context, _ string) (bool, error) {
 // HostState returns the host's state, as its agent samples it. It is a stub.
 func (h *Host) HostState(_ context.Context) (grants.HostState, error) {
 	return grants.HostState{}, unsupported("Host.HostState")
-}
-
-// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did. It is
-// a stub.
-func (h *Host) WakePane(_ context.Context, _, _, _ string) (bool, error) {
-	return false, unsupported("Host.WakePane")
-}
-
-// DeclinePane declines the open question on pane, which asks the question whose hash is questionHash. It is a stub.
-func (h *Host) DeclinePane(_ context.Context, _, _ string) error {
-	return unsupported("Host.DeclinePane")
-}
-
-// Roots returns the absolute directories whose folders the host reports. It is a stub.
-func (h *Host) Roots(_ context.Context) ([]string, error) {
-	return nil, unsupported("Host.Roots")
-}
-
-// ListPanes returns every pane of the host's tmux servers. It is a stub.
-func (h *Host) ListPanes(_ context.Context) ([]*orreryv1.Pane, error) {
-	return nil, unsupported("Host.ListPanes")
-}
-
-// Load returns the host's load and memory use. It is a stub.
-func (h *Host) Load(_ context.Context) (node.Load, error) {
-	return node.Load{}, unsupported("Host.Load")
-}
-
-// Heard returns the time the host was last heard from, or the zero time when it has never been heard. It is a stub that
-// returns the zero time.
-func (h *Host) Heard() time.Time {
-	return time.Time{}
 }
 
 // Name returns the orrery name of the host, as Config names it.
