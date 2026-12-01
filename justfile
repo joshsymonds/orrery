@@ -34,15 +34,17 @@ cover:
     dir=$(mktemp -d /tmp/orrery-tmux.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     rc=0
-    # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. go test's own per-binary
-    # timeout ends a hang, and its panic names the tests that were running. Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts,
-    # so a run that fails or times out leaves them on disk.
+    # The run has no wall-clock budget: a slow run on a loaded machine is not a failing one. -timeout=1h is a hang guard
+    # only, which no passing run reaches: cmd/orrery, the slowest binary, takes 170 to 230 s at load 100 to 300 on 32
+    # cores, too near go test's default of 10 minutes. A binary still running at it panics and names its running tests.
+    # Each test's artifact directory, which holds the logs of the processes it starts, is kept under test-artifacts, so
+    # a run that fails or times out leaves them on disk.
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
     # scripts/test-deadline.sh appends each package's CPU seconds to the record, checked against the baseline below.
     record="$artifacts/test-budget.record"
     : >"$record"
-    env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+    env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=1h -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
     fi
@@ -303,8 +305,8 @@ gate-remote-test:
 box-cache-test:
     scripts/box-cache-test.sh
 
-# With ORRERY_TEST_CPU_FILE set, scripts/test-deadline.sh also records each test binary's CPU seconds.
-# Test scripts/test-deadline.sh, the go test -exec program that gives each test binary what is left of the budget.
+# Test scripts/test-deadline.sh, the go test -exec program that, with ORRERY_TEST_CPU_FILE set, records each test
+# binary's CPU seconds.
 test-deadline-test:
     scripts/test-deadline-test.sh
 
@@ -323,7 +325,7 @@ test-budget-update: reap-test-tmux reap-test-holders
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=1h -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"

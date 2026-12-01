@@ -224,8 +224,8 @@ exec "$@"
 EOF
 # The fake ec2: `ls` prints a header and $root/ec2-ls, `up` records the call and prints $root/ec2-up, exiting with the
 # status in $root/ec2-up-status. When $root/ec2-up-fifo exists, `up` prints what is written to it instead, so a test
-# holds the launch open until it writes there (for 20 s at most, so a test that never writes fails instead of hanging;
-# --foreground keeps timeout in the run's process group, so ending the run ends it).
+# holds the launch open until it writes there. Only the guard bounds that hold, and the cleanup ends the run's process
+# group, the launch with it.
 cat >"$root/bin/ec2" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -236,7 +236,7 @@ case "$1" in
     up)
         echo "$*" >>"$FAKE_ROOT/ec2-up-calls"
         if [ -p "$FAKE_ROOT/ec2-up-fifo" ]; then
-            timeout --foreground 20 cat "$FAKE_ROOT/ec2-up-fifo"
+            cat "$FAKE_ROOT/ec2-up-fifo"
         else
             cat "$FAKE_ROOT/ec2-up"
         fi
@@ -244,6 +244,28 @@ case "$1" in
         ;;
 esac
 EOF
+# The fake clock the runs' reconnects read and wait on (ORRERY_GATE_CLOCK): its time is the number in $root/clock, and
+# only a wait moves it, at once, by the seconds waited. However slowly the host runs a reconnect, no time passes on it,
+# so a run gives up after the same reconnects on every run of the test, and a run meant to be collected never gives up.
+cat >"$root/bin/clock" <<'EOF'
+#!/bin/sh
+case "$1" in
+    now) cat "$FAKE_ROOT/clock" ;;
+    wait)
+        flock "$FAKE_ROOT/clock.lock" sh -c 'echo $(($(cat "$1") + $2)) >"$1.new" && mv "$1.new" "$1"' _ \
+            "$FAKE_ROOT/clock" "$2"
+        ;;
+    *) exit 2 ;;
+esac
+EOF
+echo 1000000 >"$root/clock"
+# hold-clock stops the fake clock: it holds the lock every wait on the clock takes, says so in $root/clock-held, and
+# lets go once the test writes to $root/clock-release.
+cat >"$root/bin/hold-clock" <<'EOF'
+#!/bin/sh
+exec flock "$FAKE_ROOT/clock.lock" sh -c ': >"$FAKE_ROOT/clock-held" && exec cat "$FAKE_ROOT/clock-release" >/dev/null'
+EOF
+mkfifo "$root/clock-release"
 chmod +x "$root/bin/"*
 
 export FAKE_ROOT="$root"
@@ -256,9 +278,13 @@ export ORRERY_GATE_WAKE="$root/bin/wake"
 export ORRERY_GATE_LOCAL="$root/bin/local"
 export ORRERY_GATE_EC2="$root/bin/ec2"
 export ORRERY_GATE_HOST_FILE="$root/gate-host"
-# A run gives up collecting after 2 s of failed reconnects, so the cases that lose the box end soon. The cases whose
-# connections drop and are meant to reconnect and collect the run get recover_secs instead, so a loaded host cannot
-# turn a slow reconnect into a give-up.
+export ORRERY_GATE_CLOCK="$root/bin/clock"
+# A stop waits for the fake box without a bound of its own, so a slow host cannot leave a run unstopped; the guard
+# bounds it.
+export ORRERY_GATE_STOP_SECS=0
+# A run gives up collecting once its failed reconnects have waited 2 s on the fake clock, on its third try, so the cases
+# that lose the box end at once. The cases whose connections drop and are meant to reconnect and collect the run get
+# recover_secs, more than all their reconnects wait on the fake clock between them.
 export ORRERY_GATE_COLLECT_SECS=2
 recover_secs=30
 unset ORRERY_GATE_DEST ORRERY_GATE_PROBE ORRERY_GATE_USER ORRERY_GATE_REMOTE
@@ -507,7 +533,7 @@ gone() {
 # and the checkout's lock is free once the run is over.
 rm -f "$root/scopes" "$root/stops"
 leave=$(cat <<'EOF'
-sleep 300 </dev/null >/dev/null 2>&1 &
+sleep infinity </dev/null >/dev/null 2>&1 &
 echo "$!" >"$FAKE_ROOT/orphan-left"
 exit 9
 EOF
@@ -523,7 +549,7 @@ expect "the checkout's lock is free after the run" flock -n "$root/box/gate/$sub
 # flock -o: only flock holds the lock, so a process that escapes the scope (here, into its own session) does not hold
 # it, and the next run in the checkout starts.
 escape=$(cat <<'EOF'
-setsid sleep 300 </dev/null >/dev/null 2>&1 &
+setsid sleep infinity </dev/null >/dev/null 2>&1 &
 echo "$!" >"$FAKE_ROOT/orphan-escaped"
 EOF
 )
@@ -645,17 +671,20 @@ expect_status 75 "a dropped connection is an environment result"
 expect_line "$root/err" 'lost the connection to orrery@fake-box after .*environment result' "a dropped connection says so"
 rm "$root/drop-run"
 
-# The run lives apart from its connections. talk writes 40 numbered lines to stdout and to stderr over about 2 s, then
-# exits with its argument, so the connections below drop while it runs.
+# The run lives apart from its connections. talk writes 20 numbered lines to stdout and to stderr, holds until the test
+# writes to $root/talk-hold, writes 20 more, then exits with its argument. Every cut below falls within the first 20
+# lines, so the connection drops while the run goes on, and the lines after the hold come only over the connections
+# made after the drop.
 talk=$(cat <<'EOF'
 for i in $(seq 1 40); do
     echo "out line $i"
     echo "err line $i" >&2
-    sleep 0.05
+    [ "$i" -ne 20 ] || cat "$FAKE_ROOT/talk-hold" >/dev/null
 done
 exit "$1"
 EOF
 )
+mkfifo "$root/talk-hold"
 printf 'out line %d\n' $(seq 1 40) >"$root/want-out"
 printf 'err line %d\n' $(seq 1 40) >"$root/want-err"
 dropped_line="gate-remote: the connection to orrery@fake-box dropped; reconnecting for up to ${recover_secs}s to collect the run"
@@ -702,10 +731,22 @@ box_idle() {
     done
 }
 
+# talk_dropped <status>: runs talk through the script with recover_secs to reconnect in, waits until the script says
+# its connection dropped (by then the connections that dropped have ended; a drop in the middle of a line puts the
+# saying inside it, so only its end is anchored), lets talk go on, and waits for the run, its status in $rc.
+talk_dropped() {
+    rm -f "$root/woke" "$root/ran-here"
+    spawn "$root/out" "$root/err" "$work" env ORRERY_GATE_COLLECT_SECS="$recover_secs" scripts/gate-remote.sh \
+        bash -c "$talk" _ "$1"
+    appears "$root/err" "$dropped_line\$" || fail "the run never said its connection dropped"
+    echo go >"$root/talk-hold"
+    ends "$spawned"
+}
+
 # The connection carrying stdout drops in the middle of a line while the box stays up: the run goes on, the script
 # reconnects and resumes at the byte after the last one shown, and a passing run passes.
 echo "out 37" >"$root/cut-stream"
-ORRERY_GATE_COLLECT_SECS="$recover_secs" gate "$root/out" "$root/err" bash -c "$talk" _ 0
+talk_dropped 0
 expect_status 0 "a passing run whose connection dropped returns its status"
 collected_once "a passing run whose connection dropped"
 expect "the drop happened" test ! -s "$root/cut-stream"
@@ -728,7 +769,7 @@ expect "nothing of a collected run is left on the box" box_idle
 
 # The connection carrying stderr drops in the middle of a line: a failing run fails with its own status.
 echo "err 45" >"$root/cut-stream"
-ORRERY_GATE_COLLECT_SECS="$recover_secs" gate "$root/out" "$root/err" bash -c "$talk" _ 3
+talk_dropped 3
 expect_status 3 "a failing run whose connection dropped returns its status"
 collected_once "a failing run whose connection dropped"
 expect "the stderr drop happened" test ! -s "$root/cut-stream"
@@ -736,7 +777,7 @@ expect_no_line "$root/err" 'environment result' "a failing run collected after a
 
 # The connections drop again and again, each time somewhere else.
 printf 'out 37\nerr 45\nout 100\nerr 1\nout 0\n' >"$root/cut-stream"
-ORRERY_GATE_COLLECT_SECS="$recover_secs" gate "$root/out" "$root/err" bash -c "$talk" _ 5
+talk_dropped 5
 expect_status 5 "a run whose connections dropped again and again returns its status"
 collected_once "a run whose connections dropped again and again"
 expect "every drop happened" test ! -s "$root/cut-stream"
@@ -750,12 +791,14 @@ expect_line "$root/err" 'went away after the command started.*spot interruption.
 expect "a box gone after a drop starts the wake" woke
 expect "a box gone after a drop does not rerun here" test ! -e "$root/ran-here"
 rm -f "$root/box-down"
+# The script gave up with talk still held on the box; let it go on to its end.
+echo go >"$root/talk-hold"
 expect "the run on a box that went away ends on its own" box_idle
 
-# long: a command that says it started, records its pid, and runs for 30 s.
+# long: a command that says it started, records its pid, and runs until it is stopped.
 long=$(cat <<'EOF'
 echo "$$" >"$FAKE_ROOT/long-pid"
-exec sleep 30
+exec sleep infinity
 EOF
 )
 # long_run: starts long from the work tree in the background and waits until it runs on the box.
@@ -764,6 +807,19 @@ long_run() {
     spawn "$root/out" "$root/err" "$work" scripts/gate-remote.sh bash -c "$long"
     appears "$root/long-pid"
 }
+# hold_clock: stops the fake clock until release_clock, so a run's reconnects wait, neither giving up nor going on, while
+# the test waits for the run to start on the box. hold-clock runs as a process of its own, so no run inherits its lock.
+hold_clock() {
+    rm -f "$root/clock-held"
+    "$root/bin/hold-clock" &
+    clock_holder=$!
+    appears "$root/clock-held" || fail "the fake clock was never held"
+}
+release_clock() {
+    echo go >"$root/clock-release"
+    wait "$clock_holder" || true
+}
+
 # runner_pid: the box-side runner of the work tree's run.
 runner_pid() {
     local p
@@ -776,10 +832,13 @@ runner_pid() {
 }
 
 # Every connection that streams the run fails while the box answers and the run goes on: 75 once the reconnects give
-# up, and the run that could not be collected is stopped.
+# up, and the run that could not be collected is stopped. The clock is held until the run has started on the box, since
+# the reconnects would otherwise give up, and stop the run, before it starts.
 echo keep >"$root/drop-run"
 rm -f "$root/stops"
+hold_clock
 long_run
+release_clock
 rc=""
 ends "$spawned"
 rm "$root/drop-run"
@@ -992,8 +1051,8 @@ ORRERY_GATE_REMOTE=0 state_run
 state_says "state with ORRERY_GATE_REMOTE=0" "down: ORRERY_GATE_REMOTE=0; a capture under box runs here"
 
 # Box-side slots. The box's fake just runs $root/just-<recipe>; the fake `just check` says it started, then holds its
-# run until the test writes to the work tree's release FIFO (30 s at most, so a broken test fails instead of hanging;
-# --foreground keeps timeout in the scope's process group, so stopping the scope ends it).
+# run until the test writes to the work tree's release FIFO. Only the guard bounds that hold, and stopping the run's
+# scope ends it.
 cat >"$root/boxbin/just" <<'EOF'
 #!/usr/bin/env bash
 recipe="$1"
@@ -1005,7 +1064,7 @@ cat >"$root/just-check" <<'EOF'
 tree="${PWD##*/}"
 tree="${tree%-*}"
 touch "$FAKE_ROOT/started-$tree"
-timeout --foreground 30 cat "$FAKE_ROOT/release-$tree" >/dev/null
+cat "$FAKE_ROOT/release-$tree" >/dev/null
 EOF
 chmod +x "$root/boxbin/just" "$root/just-check"
 git -C "$work" worktree add -q "$root/work3"
@@ -1162,7 +1221,7 @@ cat >"$store/hooks/pre-receive" <<'EOF'
 cat >/dev/null
 if mkdir "$FAKE_ROOT/push-held" 2>/dev/null; then
     touch "$FAKE_ROOT/push-holding"
-    timeout --foreground 30 cat "$FAKE_ROOT/push-release" >/dev/null
+    cat "$FAKE_ROOT/push-release" >/dev/null
 fi
 EOF
 chmod +x "$store/hooks/pre-receive"

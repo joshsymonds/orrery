@@ -164,8 +164,12 @@ func TestNoVerdictRerunHandsOnARepeatOfAnyEarlierNoVerdict(t *testing.T) {
 func TestNewFillsDefaults(t *testing.T) {
 	t.Parallel()
 	runner := New(Config{})
-	if age := time.Since(runner.now()); age < 0 || age > time.Minute {
-		t.Errorf("default clock is %v before now, want time.Now", age)
+	// The default clock is time.Now when its reading falls between two readings of time.Now taken around it.
+	before := time.Now()
+	got := runner.now()
+	after := time.Now()
+	if got.Before(before) || got.After(after) {
+		t.Errorf("default clock read %v, outside the time.Now readings %v and %v around it", got, before, after)
 	}
 	if got := runner.getenv("PATH"); got == "" || got != os.Getenv("PATH") {
 		t.Errorf("default getenv(PATH) = %q, want os.Getenv's %q", got, os.Getenv("PATH"))

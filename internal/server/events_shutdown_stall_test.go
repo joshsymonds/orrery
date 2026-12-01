@@ -57,15 +57,31 @@ func (c *observedConn) Write(p []byte) (int, error) {
 }
 
 // SetWriteDeadline applies deadline to the connection. While the connection is held it records the deadline instead:
-// a non-zero deadline stays in force until release, and the zero time clears it.
+// a non-zero deadline stays in force until release or expire, and the zero time clears it, on the connection too, as a
+// clear after a deadline has fired lets the connection write again.
 func (c *observedConn) SetWriteDeadline(deadline time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.held {
 		c.armed = !deadline.IsZero()
+		if deadline.IsZero() {
+			return c.Conn.SetWriteDeadline(time.Time{})
+		}
 		return nil
 	}
 	return c.Conn.SetWriteDeadline(deadline)
+}
+
+// expire applies a deadline in force from the hold as already due, as a connection left idle past it would see it fire,
+// and goes on holding, so a deadline the server sets later is recorded and never fires.
+func (c *observedConn) expire() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.armed {
+		return nil
+	}
+	c.armed = false
+	return c.Conn.SetWriteDeadline(time.Now())
 }
 
 // release lifts the hold. A deadline in force from the hold is applied as already due, so a write it governs that is
@@ -103,11 +119,11 @@ func (l *observedListener) Accept() (net.Conn, error) {
 	return obs, nil
 }
 
-// setHold sets whether connections accepted from now on hold their write deadlines.
-func (l *observedListener) setHold(hold bool) {
+// holdNew makes the connections accepted from now on hold their write deadlines.
+func (l *observedListener) holdNew() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.hold = hold
+	l.hold = true
 }
 
 // releaseAll releases every connection, applying each deadline in force from a hold as already due. A connection
@@ -119,6 +135,20 @@ func (l *observedListener) releaseAll() error {
 	for _, c := range conns {
 		if err := c.release(); err != nil {
 			return fmt.Errorf("release %v: %w", c.RemoteAddr(), err)
+		}
+	}
+	return nil
+}
+
+// expireAll expires every connection's deadline in force from a hold, as an idle period longer than any deadline would,
+// and goes on holding each.
+func (l *observedListener) expireAll() error {
+	l.mu.Lock()
+	conns := append([]*observedConn(nil), l.conns...)
+	l.mu.Unlock()
+	for _, c := range conns {
+		if err := c.expire(); err != nil {
+			return fmt.Errorf("expire %v: %w", c.RemoteAddr(), err)
 		}
 	}
 	return nil

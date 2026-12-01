@@ -167,18 +167,19 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
     # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record for
-    # the budget check below. No -test.timeout is set here, so go test's own per-binary timeout is what ends a hang.
+    # the budget check below. -timeout=1h is cover's hang guard, which no passing binary reaches.
     record="$artifacts/test-budget.record"
     : >"$record"
     if [ -n "$pkgs" ]; then
         # shellcheck disable=SC2086
         env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-            go test -exec "$PWD/scripts/test-deadline.sh" -count=1 -race -artifacts -outputdir "$artifacts" $pkgs
+            go test -exec "$PWD/scripts/test-deadline.sh" -timeout=1h -count=1 -race -artifacts -outputdir "$artifacts" \
+            $pkgs
     fi
     for scan in $scan_runs; do
         echo "check-changed: repo-wide scan ${scan#*|} in ${scan%%|*}"
         env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-            go test -exec "$PWD/scripts/test-deadline.sh" -count=1 -race -artifacts -outputdir "$artifacts" \
+            go test -exec "$PWD/scripts/test-deadline.sh" -timeout=1h -count=1 -race -artifacts -outputdir "$artifacts" \
             -run "${scan#*|}" "${scan%%|*}"
     done
     sock_dir="$dir/tmux-$(id -u)"
