@@ -529,7 +529,7 @@ const (
 // actionKinds returns the kinds an action may name, in the order the refusal lists them.
 func actionKinds() []string {
 	return []string{
-		store.ActionRetryNode, store.ActionRetryEpic, store.ActionFailTask, store.ActionResumeRelease,
+		store.ActionRetryNode, store.ActionRetryEpic, store.ActionRetryTask, store.ActionFailTask, store.ActionResumeRelease,
 		store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach, store.ActionSendBack,
 		store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit, store.ActionWait, store.ActionHandOver,
 	}
@@ -542,6 +542,8 @@ func actionFields(kind string) ([]string, bool) {
 		return []string{argNode}, true
 	case store.ActionRetryEpic:
 		return nil, true
+	case store.ActionRetryTask:
+		return []string{argTask}, true
 	case store.ActionFailTask:
 		return []string{argTask}, true
 	case store.ActionResumeRelease:
@@ -663,10 +665,10 @@ func checkHandOver(ret Return) []string {
 }
 
 // checkNeededFields calls refuse for each field action's kind needs that is missing or wrong: a retry_node names a node,
-// a fail_task names a task above 0, a close_epic names a close of superseded or abandoned and, when superseded, a by,
-// a change_approach or reopen_design names a task above 0 and a deliverable, a send_back and a split name a task above
-// 0, and a rerun_review names a reviewer. An amend_evidence action's fields are checkAmendAction's, a change_approach
-// action's item is checkApproachAction's, and a split's descendants are checkSplitAction's.
+// a retry_task, a fail_task, a send_back and a split name a task above 0, a close_epic names a close of superseded or
+// abandoned and, when superseded, a by, a change_approach or reopen_design names a task above 0 and a deliverable, and
+// a rerun_review names a reviewer. An amend_evidence action's fields are checkAmendAction's, a change_approach action's
+// item is checkApproachAction's, and a split's descendants are checkSplitAction's.
 func checkNeededFields(action EngineAction, refuse func(field, reason string)) {
 	switch action.Kind {
 	case store.ActionRetryNode:
@@ -677,7 +679,7 @@ func checkNeededFields(action EngineAction, refuse func(field, reason string)) {
 		if strings.TrimSpace(action.Reviewer) == "" {
 			refuse(argReviewer, reasonEmpty)
 		}
-	case store.ActionFailTask, store.ActionSendBack, store.ActionSplit:
+	case store.ActionRetryTask, store.ActionFailTask, store.ActionSendBack, store.ActionSplit:
 		if action.Task <= 0 {
 			refuse(argTask, reasonAboveZero)
 		}

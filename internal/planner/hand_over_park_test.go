@@ -52,8 +52,9 @@ func TestHandOverParkCheck(t *testing.T) {
 		t.Parallel()
 		raw := handOverReturn(`{"kind":"park_recurs","args":"{}","reason":"the same problem back"}`)
 		want := []string{
-			`actions[0] "park_recurs" kind: not one of retry_node, retry_epic, fail_task, resume_release, close_epic, ` +
-				`amend_evidence, change_approach, send_back, rerun_review, reopen_design, split, wait, hand_over`,
+			`actions[0] "park_recurs" kind: not one of retry_node, retry_epic, retry_task, fail_task, ` +
+				`resume_release, close_epic, amend_evidence, change_approach, send_back, rerun_review, reopen_design, ` +
+				`split, wait, hand_over`,
 		}
 		if got := checkHandOverReturn(t, raw); !reflect.DeepEqual(got, want) {
 			t.Errorf("Check of a park_recurs = %q, want %q", got, want)
@@ -64,8 +65,9 @@ func TestHandOverParkCheck(t *testing.T) {
 		t.Parallel()
 		raw := handOverReturn(`{"kind":"park_new","args":"{}","reason":"a different failure"}`)
 		want := []string{
-			`actions[0] "park_new" kind: not one of retry_node, retry_epic, fail_task, resume_release, close_epic, ` +
-				`amend_evidence, change_approach, send_back, rerun_review, reopen_design, split, wait, hand_over`,
+			`actions[0] "park_new" kind: not one of retry_node, retry_epic, retry_task, fail_task, ` +
+				`resume_release, close_epic, amend_evidence, change_approach, send_back, rerun_review, reopen_design, ` +
+				`split, wait, hand_over`,
 		}
 		if got := checkHandOverReturn(t, raw); !reflect.DeepEqual(got, want) {
 			t.Errorf("Check of a park_new = %q, want %q", got, want)
