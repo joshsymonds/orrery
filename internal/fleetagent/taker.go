@@ -158,16 +158,22 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, recv *streamReceiv
 }
 
 // answerDelivered answers work, which the stream delivered. A host-work kind is answered on its own goroutine by
-// answerHostWork, and keeps no done file. A watch starts on its own goroutine, which answers it when it ends. Either way
-// answerDelivered returns at once. An install that work starts when it is carried out waits in waiting, for startNext.
-// Any other Work is answered by takeWork, and it is recorded in started when its install has started and yields no
-// Result yet, and removed from started otherwise. Only a Work that keeps a done file has its file read.
+// answerHostWork, and keeps no done file. A link Work, an attach, gate_attach or gone, starts over its holder link on its
+// own goroutine, and keeps no done file either: its id is a host-work id, which donePath does not take. A watch starts on
+// its own goroutine, which answers it when it ends. Either way answerDelivered returns at once. An install that work
+// starts when it is carried out waits in waiting, for startNext. Any other Work is answered by takeWork, and it is
+// recorded in started when its install has started and yields no Result yet, and removed from started otherwise. Only a
+// Work that keeps a done file has its file read.
 func answerDelivered(
 	ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started, waiting map[string]*fleetv1.Work,
 ) error {
-	// A host-work id is an h followed by decimal, so this check comes before donePath, which needs a decimal id.
+	// A host-work id is an h followed by decimal, so these checks come before donePath, which needs a decimal id.
 	if isHostWork(work) {
 		go answerHostWork(ctx, cfg, work)
+		return nil
+	}
+	if isLink(work) {
+		startLink(ctx, cfg, work)
 		return nil
 	}
 	id := work.GetId()

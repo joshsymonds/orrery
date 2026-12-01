@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"time"
@@ -67,13 +66,6 @@ func unimplemented(work *fleetv1.Work) *fleetv1.Result {
 		Code:   connect.CodeUnimplemented.String(),
 		Detail: fmt.Sprintf("node: Answer does not serve work kind %s", KindName(work)),
 	}
-}
-
-// unsupported returns the failed Result that a stub method answers work with. Its detail names the method and wraps
-// errors.ErrUnsupported.
-func unsupported(method string, work *fleetv1.Work) *fleetv1.Result {
-	err := fmt.Errorf("node: %s: %w", method, errors.ErrUnsupported)
-	return &fleetv1.Result{Id: work.GetId(), Ok: false, Detail: err.Error()}
 }
 
 // requestOf returns the Request that the op of work's kind takes, and whether Answer serves work's kind.
