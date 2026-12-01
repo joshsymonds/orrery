@@ -189,6 +189,13 @@ type Processes interface {
 	KillLeftovers(dir string) error
 }
 
+// Orrery is the program a Launch's Path, and the first element of a gate's or a check's argv, names to run Orrery's own
+// binary: the orrery the host the child runs on runs itself, which that host resolves at the launch (Local.Launch). A
+// command the controller sends to another host never names a path to Orrery's binary, since the controller's own path
+// is in the controller's store and not the host's whenever the two run different builds. It is a name with no slash, so
+// no absolute path, and no gate argv[0], which must hold a slash, is ever taken for it.
+const Orrery = "orrery"
+
 // Launch describes one session's launch on a Host. Its fields mirror the holder.LaunchConfig fields that a gate launch
 // sets.
 type Launch struct {
@@ -199,7 +206,7 @@ type Launch struct {
 	StateDir string
 	// Session names the session.
 	Session string
-	// Path is the absolute path of the child's program.
+	// Path is the absolute path of the child's program, or Orrery for the orrery binary of the host the child runs on.
 	Path string
 	// Args are the child's arguments, not counting its program.
 	Args []string
