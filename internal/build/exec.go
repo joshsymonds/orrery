@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -176,10 +177,12 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 }
 
 // fail ends the try the task's unit failed in, with action's failure, in one write (store.Store.EndTry). The try's outcome
-// records the cause, the gate, the assertion, the step and the tree the failure came from, and the build moves to the
-// orchestrate unit with the cause as its failure, so the orchestrator decides the next try. An action with a Park hands
-// the task to the planner in the same write: the build holds parked and the epic parks with that reason. A decision's
-// record is written in the same write, and counts one more decision on the build, as every decision does.
+// records the cause, the gate, the assertion, the step, the tree the failure came from and its signature (sign), and the
+// build moves to the orchestrate unit with the cause as its failure, so the orchestrator decides the next try. A failure
+// that repeats an earlier try of the task at the same tree, with the same signature, hands the task to the planner
+// instead: the build holds parked and the epic parks with a reason that names those tries. An action with a Park hands
+// the task to the planner in the same write too. A decision's record is written in the same write, and counts one more
+// decision on the build, as every decision does.
 func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	cause := store.ClimbCause(action.Reason, action.Decision != nil)
@@ -199,8 +202,96 @@ func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action
 	move.Step = from.Step
 	move.Tree = tryTree(view, from)
 	move.NeedsFiles = action.NeedsFiles
-	err := r.store.EndTry(ctx, epic.ID, seq, from, to, move, action.Park, action.Decision, r.now())
+	move, repeat, err := r.sign(ctx, epic, view, action, move)
+	if err != nil {
+		r.failed(ctx, epic.ID, seq, "sign failure", err)
+		return false
+	}
+	park := action.Park
+	if repeat != "" {
+		park = repeat
+	}
+	err = r.store.EndTry(ctx, epic.ID, seq, from, to, move, park, action.Decision, r.now())
 	return r.written(ctx, epic.ID, seq, "end try", err)
+}
+
+// sign signs the unit failure action ends view's try with, move being the try's move: the signature of the facts
+// unitFailureKind names, and the park reason of the earlier tries of the task it repeats at the same tree (repeatPark),
+// "" when it repeats none. A failure with no kind of facts is unsigned, so no try repeats it.
+func (r *Runner) sign(
+	ctx context.Context, epic store.EpicRow, view View, action Action, move store.RungMove,
+) (store.RungMove, string, error) {
+	facts, signed, err := r.unitFacts(ctx, view, action)
+	if err != nil || !signed {
+		return move, "", err
+	}
+	move.Signature = signatureOf(facts)
+	repeat, err := r.repeatPark(ctx, epic, view, move)
+	return move, repeat, err
+}
+
+// unitFacts returns the facts of the unit failure action ends view's try with, as unitFailureKind names its kind, and
+// whether it has any. A green run's facts include its capture's log, so a log that cannot be read is an error, and the
+// try is not ended until the log can be read.
+func (r *Runner) unitFacts(ctx context.Context, view View, action Action) (failureFacts, bool, error) {
+	switch unitFailureKind(view, action) {
+	case failureCheck:
+		return checkFacts(*view.Step), true, nil
+	case failureGreen:
+		log, err := r.runLog(ctx, *view.Run)
+		if err != nil {
+			return failureFacts{}, false, err
+		}
+		return greenFacts(*view.Run, log), true, nil
+	case failureFinding:
+		return findingFacts(action.Move.Gate), true, nil
+	}
+	return failureFacts{}, false, nil
+}
+
+// runLog returns the log run left on its stdout, read when the run kept one, and "" when it kept none.
+func (r *Runner) runLog(ctx context.Context, run store.EvidenceRun) (string, error) {
+	if run.LogHash == "" {
+		return "", nil
+	}
+	data, _, err := r.evidence.Artifact(ctx, run.ID, "")
+	if err != nil {
+		return "", fmt.Errorf("read log of run %s: %w", run.ID, err)
+	}
+	return string(data), nil
+}
+
+// repeatPark returns the park reason of the failure move ends when an earlier try of view's task, in its current
+// generation, failed with the same signature at the same tree, and "" when none did. The reason names each such try by
+// its number, its step and its cause, and says the failure repeats them at that tree, so the planner decides.
+func (r *Runner) repeatPark(ctx context.Context, epic store.EpicRow, view View, move store.RungMove) (string, error) {
+	seq, rung := view.Task.Seq, store.RungOf(view.Task.Build)
+	var earlier []store.TaskRung
+	for _, try := range view.Task.Rungs {
+		if try.Rung < rung {
+			earlier = append(earlier, try)
+		}
+	}
+	repeats := repeatedTries(earlier, move.Tree, move.Signature)
+	if len(repeats) == 0 {
+		return "", nil
+	}
+	named := make([]string, 0, len(repeats))
+	for _, try := range repeats {
+		failure, err := r.store.TryFailureOf(ctx, epic.ID, seq, try.Rung)
+		if err != nil {
+			return "", fmt.Errorf("read the failure of try %d of task %d of epic %s: %w", try.Rung, seq, epic.ID, err)
+		}
+		step := ""
+		if failure.Step != "" {
+			step = "step " + failure.Step + ": "
+		}
+		named = append(named, fmt.Sprintf("try %d (%s%s)", try.Rung, step, try.Reason))
+	}
+	return fmt.Sprintf(
+		"%s try %d: the failure repeats %s at the same tree %s, so the planner decides",
+		taskLabel(seq), rung, strings.Join(named, "; "), move.Tree,
+	), nil
 }
 
 // tryTree returns the tree a failure of the build from ran against: the HEAD tree the view read of the implementer step

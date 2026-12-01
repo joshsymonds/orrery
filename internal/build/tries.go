@@ -78,6 +78,24 @@ func signatureOf(facts failureFacts) string {
 	return keyOf(facts)
 }
 
+// unitFailureKind returns the kind of facts the failure action ends view's try with holds: failureFinding for a
+// confirmed finding that spends the try (settledFindings marks it with its move), failureCheck for an implementer step
+// that ended checks_failed, and failureGreen for a green run that was not met. Any other failure, a no verdict, a
+// return or a fault, has no facts a repeat is read from, so it returns "".
+func unitFailureKind(view View, action Action) string {
+	build := view.Task.Build
+	switch {
+	case action.Move.MovedBy == store.MovedByFinding:
+		return failureFinding
+	case build.Stage == StageImplement && view.Step != nil && view.Step.End == endChecksFailed &&
+		action.Reason == endText(view.Step):
+		return failureCheck
+	case build.Stage == StageGreen && view.Run != nil && action.Reason == greenNotMet(*view.Run):
+		return failureGreen
+	}
+	return ""
+}
+
 // repeatedTries returns, in order, every try of tries that failed and ran at tree with signature. tries are the tries
 // before the current one, oldest first. An empty tree or signature matches nothing, since a try that names none
 // cannot be read as the same failure.
