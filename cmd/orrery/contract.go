@@ -72,16 +72,7 @@ func contractCommand(
 			ID: rest[0], Path: rest[1], Words: rest[2],
 		}, stdout)
 	case "accept":
-		if len(rest) == 0 {
-			return contractForm("accept ID [WORDS [ACCEPTING...]]")
-		}
-		var accepting []string
-		if len(rest) > 2 {
-			accepting = rest[2:]
-		}
-		return contractInvoke(ctx, contracts, "contract_accept", contractAcceptArgs{
-			ID: rest[0], Words: optionalArgument(rest, 1), Accepting: accepting,
-		}, stdout)
+		return contractAccept(ctx, contracts, rest, stdout)
 	case "reopen":
 		if len(rest) != 1 && len(rest) != 2 {
 			return contractForm(verb + " ID [WORDS]")
@@ -99,6 +90,23 @@ func contractCommand(
 	default:
 		return contractForm(contractForms)
 	}
+}
+
+// contractAccept implements `orrery contract accept ID [WORDS [ACCEPTING...]]`: the first argument is the id, the second
+// the words, and every argument after the words is an id the owner accepts open.
+func contractAccept(
+	ctx context.Context, contracts enginev1connect.ContractsClient, rest []string, stdout io.Writer,
+) error {
+	if len(rest) == 0 {
+		return contractForm("accept ID [WORDS [ACCEPTING...]]")
+	}
+	var accepting []string
+	if len(rest) > 2 {
+		accepting = rest[2:]
+	}
+	return contractInvoke(ctx, contracts, "contract_accept", contractAcceptArgs{
+		ID: rest[0], Words: optionalArgument(rest, 1), Accepting: accepting,
+	}, stdout)
 }
 
 // optionalArgument returns args[i], or the empty string when args has no element i.
