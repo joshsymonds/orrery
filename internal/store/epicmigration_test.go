@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083, 00085, 00157, 00161, 00165, 00177, 00181, 00182 and 00183 add to epic tables.
+// 00083, 00085, 00157, 00161, 00165, 00177, 00181, 00182, 00183 and 00184 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -94,6 +94,8 @@ func epicTableColumns() map[string][]string {
 			"no_verdicts",
 			// The infrastructure failure the task's build last reran its unit for, from 00138_step_ends.sql.
 			"fault",
+			// A task park's class, reason and the id of the trigger that woke the planner, from 00184_task_parks.sql.
+			"park_class", "park", "park_wake",
 		},
 		"epic_task_files":        {"epic", "task", "position", "path"},
 		"epic_task_requirements": {"epic", "task", "position", "requirement"},

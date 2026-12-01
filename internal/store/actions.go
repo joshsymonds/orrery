@@ -32,6 +32,8 @@ const (
 	ActionSplit          = "split"
 	ActionWait           = "wait"
 	ActionHandOver       = "hand_over"
+	// ActionRetryTask names a task and releases that task's park. A later task carries it out.
+	ActionRetryTask = "retry_task"
 )
 
 // The states a planner action leaves its pending state in, once: taken, or refused. The state is stored as text, so

@@ -71,6 +71,25 @@ func (c ParkClass) OpensQuestion() bool {
 	return false
 }
 
+// HoldsTask reports whether a park of class c holds only its task: a park of the task class is kept on its task and
+// holds only that task, while every other class is epic-level, is kept in the epic's park slot and stops every task.
+func (c ParkClass) HoldsTask() bool {
+	return c == ParkClassTask
+}
+
+// TaskPark is a task's park: its class, its reason, and the id of the trigger that woke the planner for it, as the task
+// keeps them. The zero TaskPark is a task that is not parked.
+type TaskPark struct {
+	Class  ParkClass
+	Reason string
+	Wake   string
+}
+
+// Parked reports whether the task holds a park: its reason is not empty.
+func (p TaskPark) Parked() bool {
+	return p.Reason != ""
+}
+
 // SteererHolds reports whether an open question, escalated when escalated is set, of an epic a steering session hears
 // when heard is set, is its steerer's to answer rather than the owner's: a steering session hears the epic and the
 // question is not escalated. The owner is asked an escalated question, and every open question of an epic no steering
