@@ -1385,6 +1385,7 @@ CREATE TABLE pushed_design_notices (
     time INTEGER NOT NULL,
     PRIMARY KEY (design, design_epic, design_contract, design_question, design_step)
 );
+CREATE INDEX evidence_capture_briefs_run ON evidence_capture_briefs (run);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1461,6 +1462,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (164,17
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (165,177,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (166,178,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (167,179,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (168,180,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);

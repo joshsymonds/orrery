@@ -138,7 +138,9 @@ const apiErrorRateLimit = "rate_limit"
 // overtime. checks runs the test runs an agent gate's return asks for, as node checks of the step; a nil checks runs
 // none. returnCheck, when set, checks every schema-valid return: its failure lines are stored as the return check and
 // sent back, and a step with one is never judged. An unjudged step is never judged either: its done return that passes
-// its checks ends done, since its caller's own gates judge its work. publish is called with the step's id once the
+// its checks ends done, since its caller's own gates judge its work. judgeBar, when set, gives the lines that keep a
+// judged return from a met verdict (see judgeReturn); a nil judgeBar bars nothing. publish is called with the step's id
+// once the
 // run's end or hold is stored, and a nil publish, which newStepRun makes a no-op, reports nothing. wake is called after
 // each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
 // step is offered again, and a nil wake does nothing.
@@ -160,6 +162,7 @@ type stepRunConfig struct {
 	checks      stepTestRuns
 	returnCheck func(value json.RawMessage) []string
 	unjudged    bool
+	judgeBar    func(ctx context.Context) ([]string, error)
 	publish     func(ctx context.Context, id string)
 	wake        func()
 

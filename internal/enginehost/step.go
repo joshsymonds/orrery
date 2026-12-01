@@ -181,6 +181,10 @@ type StepStore interface {
 // ReadoptGate returns the agent gate an agent gate step row is re-adopted with. A gate definition is not stored with the
 // row, so the caller rebuilds it from the row's stored data. A nil ReadoptGate, or one that returns a nil gate or a gate
 // that names no agent or not the row's gate, leaves the row unregistered, and so does an error.
+// JudgeBar returns, for a step by its id and task label, the lines that keep its judge from a met verdict: facts the
+// engine holds that show the step's work is not done, which the judge's reason then names (see stepRun.judgeReturn). It
+// is asked for every judged return, of a started step and of a re-adopted one alike, so it reads what it needs from the
+// store. No lines leave the verdict to the judge, and a nil JudgeBar bars nothing.
 // Stored, when set, is called once after each end or hold a subscription is handed, once the row is stored, so a caller
 // can wake to deliver it. A nil Stored does nothing.
 // EpicWake, when set, is called with the epic of each stored end or hold whose step has an epic, after Stored, so a caller
@@ -204,6 +208,7 @@ type StepsConfig struct {
 	GateScope    string
 	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
+	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	Stored       func()
 	EpicWake     func(epic string)
 	Checks       *NodeChecks
@@ -244,6 +249,7 @@ type Steps struct {
 	gateScope    string
 	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
+	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
@@ -292,6 +298,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		gateScope:    cfg.GateScope,
 		readoptCheck: cfg.ReadoptCheck,
 		readoptGate:  cfg.ReadoptGate,
+		judgeBar:     cfg.JudgeBar,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
 		host:         cfg.Host,
@@ -309,6 +316,17 @@ func NewSteps(cfg StepsConfig) *Steps {
 	}
 	steps.idle = sync.NewCond(&steps.mu)
 	return steps
+}
+
+// judgeBarOf returns the judge bar of the step with id and task label: the Steps' JudgeBar asked for that step, or nil
+// when the Steps has none.
+func (s *Steps) judgeBarOf(id, task string) func(ctx context.Context) ([]string, error) {
+	if s.judgeBar == nil {
+		return nil
+	}
+	return func(ctx context.Context) ([]string, error) {
+		return s.judgeBar(ctx, id, task)
+	}
 }
 
 // Start checks start and its caller, resolves its host (see startHost), takes the step's id (see startID), then resolves
@@ -378,8 +396,9 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
-		publish: s.publish,
-		wake:    s.stored,
+		judgeBar: s.judgeBarOf(id, start.Task),
+		publish:  s.publish,
+		wake:     s.stored,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.

@@ -1572,6 +1572,22 @@ WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     WHERE b.run = evidence_runs.id AND c.state = 'running')
 ORDER BY created, id;
 
+-- name: ListUnservedBriefsOfGatherer :many
+SELECT * FROM evidence_runs
+WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY created, id;
+
+-- name: ListUnservedEpicBriefs :many
+SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') AS TEXT) AS gatherer_step,
+    CAST(COALESCE(g.end_reason, '') AS TEXT) AS gatherer_end
+FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
+WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY r.created, r.id;
+
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
 WHERE id IN (SELECT b.run FROM evidence_capture_briefs b WHERE b.capture = ?) AND state IN ('waiting', 'gathering')

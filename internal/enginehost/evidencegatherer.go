@@ -534,20 +534,19 @@ func (g *Gatherers) recordEnd(ctx context.Context, epic, step string, row store.
 	}
 }
 
-// gathererLeft returns how row, the end of a gatherer's step, ended, as store.GathererLeft holds it: whether the step was
-// restarted, which was not the gatherer's doing, how it ended as a reason names it (gathererEndText), and the note its
-// return gave when it ended done (gathererNote). The briefs it was given are added by recordEnd.
+// gathererLeft returns how row, the end of a gatherer's step, ended, as store.GathererLeft holds it: whether the step
+// was restarted, which was not the gatherer's doing, how it ended as a reason names it (gathererEndText), and the note
+// of the last return it kept (gathererNote). The briefs it was given are added by recordEnd.
 func gathererLeft(row store.StepRow) store.GathererLeft {
 	return store.GathererLeft{
 		Restarted: row.End == stepRestartedEnd, Ending: gathererEndText(row), Note: gathererNote(row),
 	}
 }
 
-// gathererNote returns the note a gatherer's return gives when its step ended done with one, and "" otherwise.
+// gathererNote returns the note of the last return a gatherer's step kept, its last report, whatever the step's end: a
+// done return's, the return a judge found unmet when it ended goal_unmet, or the return it kept before it failed. It is
+// "" when the step kept no return or the return gave no note.
 func gathererNote(row store.StepRow) string {
-	if row.End != stepLoopEndDone {
-		return ""
-	}
 	var ret struct {
 		Note string `json:"note"`
 	}
@@ -555,6 +554,49 @@ func gathererNote(row store.StepRow) string {
 		return ""
 	}
 	return ret.Note
+}
+
+// GathererBarStore is the store a gatherer's judge bar reads: the briefs a gatherer step holds that no capture in
+// flight answers. *store.Store satisfies it.
+type GathererBarStore interface {
+	UnservedBriefsOf(ctx context.Context, step string) ([]store.EvidenceRun, error)
+}
+
+// GathererJudgeBar returns the StepsConfig.JudgeBar of the gatherers, which reads st. A step labeled with the
+// gatherer's task is barred from a met verdict while it holds a brief that no capture in flight answers and that it has
+// not left (store.Store.UnservedBriefsOf), and its judge's reason names each such brief (gathererBarLines). Any other
+// step has no bar. It reads the store at each judged return, so a gatherer re-adopted after a restart is barred as a
+// started one is.
+func GathererJudgeBar(st GathererBarStore) func(ctx context.Context, step, task string) ([]string, error) {
+	return func(ctx context.Context, step, task string) ([]string, error) {
+		if task != gathererTask {
+			return nil, nil
+		}
+		runs, err := st.UnservedBriefsOf(ctx, step)
+		if err != nil {
+			return nil, fmt.Errorf("unserved briefs of gatherer %s: %w", step, err)
+		}
+		return gathererBarLines(runs), nil
+	}
+}
+
+// gathererBarLines returns the lines of a gatherer's judge bar for runs, the briefs it holds that no capture in flight
+// answers: a line that says what each lacks and what serves it, then one line for each brief with its id, item, phase,
+// commit, capture argv and conclusion. None gives no lines.
+func gathererBarLines(runs []store.EvidenceRun) []string {
+	if len(runs) == 0 {
+		return nil
+	}
+	lines := []string{
+		"These briefs you hold have no capture: none you started, attached or joined for them is running or " +
+			"waiting to be settled, and you did not leave them. Start, attach or join a capture for each, or " +
+			"leave it with `orrery evidence leave` and a reason, then return again:",
+	}
+	for _, run := range runs {
+		lines = append(lines, fmt.Sprintf("  %s: item %s, phase %s, commit %s, capture argv %s; conclusion: %s",
+			run.ID, run.Item, run.Phase, run.Revision, argvText(run.Spec.Capture), run.Spec.Conclusion))
+	}
+	return lines
 }
 
 // gathererEndText returns how row's step ended, as a reason names it: its end, then its reason after ": " when it has
