@@ -53,7 +53,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 // R4 end to end, on invented hosts with one that does not answer: a pane flagged unreachable, a headless session on that
-// host, an epic and a step on it. Each title row draws the unreachable mark, the grey dashed ring and the word, and never a
+// host, an epic and a step on it. Each title row draws the offline mark, the grey dashed ring and the words, and never a
 // stopped glyph. A pane's, session's or step's dock on such a host is its one line, `unreachable: <host> does not answer`,
 // with no box, queue or control, though each is working with messages queued, so on a host that answers the same dock
 // offers its queue, Interrupt and More stop. A pane on a host that answers draws no mark. The inbox, served the same answers, draws the
@@ -88,10 +88,8 @@ class HostsDroidUnreachableTest {
         const val GOAL = "synthetic goal text"
         const val HEAD_TITLE = "head-title"
         const val MACHINE_BAND = "machine-band"
-        const val HOST_UNREACHABLE = "host-unreachable"
         const val DOCK = "dock"
         const val DOCK_WORD = "dock-word"
-        const val UNREACHABLE = "unreachable"
         const val OFFLINE = "offline"
         const val OFFLINE_WORDS = "offline · never heard"
         const val HOST_OFFLINE = "host-offline"
@@ -292,9 +290,9 @@ class HostsDroidUnreachableTest {
             servePane(server, host = SILENT, unreachable = true)
             setPane(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
+            composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
             assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
-            under(MACHINE_BAND, hasText(UNREACHABLE)).assertCountEquals(1)
+            under(MACHINE_BAND, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
             assertDockSaysOnlyUnreachable(SILENT)
@@ -308,9 +306,9 @@ class HostsDroidUnreachableTest {
             serveSession(server, host = SILENT)
             setSession(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
+            composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
             assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
-            under(MACHINE_BAND, hasText(UNREACHABLE)).assertCountEquals(1)
+            under(MACHINE_BAND, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
             assertDockSaysOnlyUnreachable(SILENT)
@@ -323,9 +321,9 @@ class HostsDroidUnreachableTest {
             serveStep(server)
             setStep(server, SILENT)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HOST_UNREACHABLE)))
-            under(HOST_UNREACHABLE, hasText(UNREACHABLE)).assertCountEquals(1)
+            composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE))
+            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HOST_OFFLINE)))
+            under(HOST_OFFLINE, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             composeRule.onAllNodes(hasContentDescription("stopped"), useUnmergedTree = true).assertCountEquals(0)
 
             assertDockSaysOnlyUnreachable(SILENT)
@@ -339,7 +337,7 @@ class HostsDroidUnreachableTest {
             setSession(server)
 
             composeRule.awaitExactlyOne(hasTestTag("dock-tray"))
-            assertEquals(0, countTag(HOST_UNREACHABLE))
+            assertEquals(0, countTag(HOST_OFFLINE))
             listOf("composer", "dock-waits", "dock-interrupt", "dock-more").forEach { tag ->
                 assertEquals("the $tag on a host that answers", 1, countTag(tag))
             }
@@ -353,7 +351,7 @@ class HostsDroidUnreachableTest {
             setStep(server, SERVING)
 
             composeRule.awaitExactlyOne(hasTestTag("dock-more"))
-            assertEquals(0, countTag(HOST_UNREACHABLE))
+            assertEquals(0, countTag(HOST_OFFLINE))
             assertEquals(1, countTag("dock-interrupt"))
         }
     }
@@ -402,9 +400,9 @@ class HostsDroidUnreachableTest {
             serveEpic(server)
             setEpic(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HOST_UNREACHABLE)))
-            under(HOST_UNREACHABLE, hasText(UNREACHABLE)).assertCountEquals(1)
+            composeRule.awaitExactlyOne(hasTestTag(HOST_OFFLINE))
+            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HOST_OFFLINE)))
+            under(HOST_OFFLINE, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             composeRule.onAllNodes(hasContentDescription("stopped"), useUnmergedTree = true).assertCountEquals(0)
         }
     }
@@ -418,7 +416,7 @@ class HostsDroidUnreachableTest {
 
             composeRule.awaitExactlyOne(hasTestTag(MACHINE_BAND) and hasAnyAncestor(hasTestTag("head")))
             composeRule.awaitExactlyOne(hasTestTag("dock-tray"))
-            assertEquals(0, countTag(HOST_UNREACHABLE))
+            assertEquals(0, countTag(HOST_OFFLINE))
             composeRule.onNodeWithTag(DOCK_WORD).assertTextEquals("working")
             listOf("composer", "dock-interrupt").forEach { tag ->
                 assertEquals("the $tag on a host that answers", 1, countTag(tag))

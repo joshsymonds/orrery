@@ -42,7 +42,8 @@ data class Crumb(val label: String, val onGo: (() -> Unit)? = null)
  * tappable; the last crumb is the page itself. A null [onBack] draws no Back. The state and the blocker show only when
  * given. Each draws in the colour of its tone when one is given; with no tone the state takes the default colour and
  * the blocker the attention colour. A non-empty [host] draws its [HostLabel] after the crumbs on the first line, and an
- * empty one draws none; an [unreachable] host's label carries the unreachable mark. An [onFind] ends the first line in
+ * empty one draws none; its label carries the words [presence] gives at [nowSeconds], an offline host's offline words and
+ * when it was last heard among them. An [onFind] ends the first line in
  * More, the menu the conversation's title row opens, holding Find; with none the row has no More.
  *
  * One row for all of it measured the state and the actions at their full width first and left the crumbs about one
@@ -57,7 +58,8 @@ fun TitleRow(
     blocker: String = "",
     blockerTone: WordTone? = null,
     host: String = "",
-    unreachable: Boolean = false,
+    presence: HostPresence? = null,
+    nowSeconds: Long = 0L,
     onFind: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -103,7 +105,7 @@ fun TitleRow(
                         }
                     }
                 }
-                if (host.isNotEmpty()) HostLabel(name = host, unreachable = unreachable)
+                if (host.isNotEmpty()) HostLabel(name = host, presence = presence, nowSeconds = nowSeconds)
             }
             if (onFind != null) {
                 MoreMenu(open = moreOpen, onMore = { moreOpen = true }, onDismiss = { moreOpen = false }, onFind = onFind)

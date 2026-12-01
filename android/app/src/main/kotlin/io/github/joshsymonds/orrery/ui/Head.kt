@@ -59,7 +59,8 @@ internal fun Head(
     onAllWork: () -> Unit = {},
     usage: Long? = null,
     onUsage: () -> Unit = {},
-    unreachable: Boolean = false,
+    presence: HostPresence? = null,
+    nowSeconds: Long = 0L,
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val open = fold == HeadFold.OPEN
@@ -73,7 +74,8 @@ internal fun Head(
             dir = dir,
             title = title,
             host = if (band == null) host else "",
-            unreachable = unreachable,
+            presence = presence,
+            nowSeconds = nowSeconds,
             context = context,
             note = note,
             onBack = onBack,
