@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
@@ -221,14 +222,30 @@ func (r *Runner) startCheck(ctx context.Context, epic store.EpicRow, act Action)
 	return nil
 }
 
-// withCostGate fills check with the epic's first Done gate, which a cost run measures at the base. An epic with no Done
-// gate has nothing to measure, so check ends with the reason it did not run.
+// withCostGate fills check with the epic's first Done gate, which a cost run measures at the base, when some enabled
+// reviewer of the epic, at any stage, is given gate output. An epic with no Done gate has nothing to measure, and an
+// epic none of whose reviewers reads gate output has nothing to keep it for: check ends with the reason it did not run.
 func (r *Runner) withCostGate(ctx context.Context, epic store.EpicRow, check store.NodeCheck) (store.NodeCheck, error) {
 	if len(epic.DoneGates) == 0 {
 		check.NotRun = "no Done gate to measure at the base"
 		return check, nil
 	}
+	if !readsGateOutput(epic.Reviewers) {
+		check.NotRun = "no reviewer of the epic reads gate output"
+		return check, nil
+	}
 	return r.withGate(ctx, epic, epic.DoneGates[0], check)
+}
+
+// readsGateOutput reports whether an enabled reviewer among revs, at any stage, is given the gate output its stage
+// keeps.
+func readsGateOutput(revs []reviewers.Reviewer) bool {
+	for _, rev := range revs {
+		if rev.Enabled && rev.GateOutput {
+			return true
+		}
+	}
+	return false
 }
 
 // withGate fills check with the gate named name: its argv, limit and needs. A gate that does not resolve, and an agent
