@@ -191,17 +191,6 @@ func TestContractRecordsLeftAcceptRefusesAMakerAndStoresNothing(t *testing.T) {
 			message: "reason: empty",
 		},
 		{
-			name: "conversation without a delegation",
-			seed: proposeUndecided,
-			call: func(t *testing.T, server contractTestServer) error {
-				t.Helper()
-				maker := &v1.StageMaker{Kind: store.StageMakerConversation, Reason: recordsLeftAcceptReason}
-				return acceptWithMaker(t.Context(), server.contracts, headlessCaller, maker)
-			},
-			code:    connect.CodeInvalidArgument,
-			message: "delegation: empty",
-		},
-		{
 			name: "unknown kind",
 			seed: proposeUndecided,
 			call: func(t *testing.T, server contractTestServer) error {

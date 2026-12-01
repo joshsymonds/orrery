@@ -37,7 +37,7 @@ func (s *step) gitOut(ctx context.Context, dir string, args ...string) (string, 
 // remoteOut runs git in dir as gitOut does, for a command that reaches origin. The run is a Remote one: git never
 // prompts for a login, so it fails where it would wait on a prompt, and it runs in a process group of its own, which
 // ctx's end kills whole. It is waited for at most remoteKillGrace after that. It runs with LC_ALL=C, so the words of a
-// push's refusal, which nonFastForward reads, are git's own and not a translation.
+// push's refusal are git's own and not a translation.
 func (s *step) remoteOut(ctx context.Context, dir string, args ...string) (string, error) {
 	out, err := s.git.Git(ctx, hostexec.GitCall{
 		Dir: dir, Args: args, Env: []string{"LC_ALL=C"}, Remote: true, WaitDelay: remoteKillGrace,

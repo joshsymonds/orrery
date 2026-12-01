@@ -700,10 +700,17 @@
   },
   {
     "name": "contract_accept",
-    "description": "Accept a stored contract by id, with the owner's words. Returns the stored contract with its versions and states.",
+    "description": "Accept a stored contract by id, with the owner's words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "accepting": {
+          "description": "the ids the owner accepts open: ledger item ids, question ids as Q<n>, and discovery for a design with no counted discovery",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "delegation": {
           "description": "the owner's words it decides on, for conversation",
           "type": "string"
@@ -795,7 +802,7 @@
   },
   {
     "name": "contract_propose",
-    "description": "Propose a contract: store the contract in the file at path as version 1 in state proposed, under id, with the words and the file's decisions. The file is one JSON object holding the contract in protobuf JSON field names, plus an optional decisions array. Returns the stored contract with its versions and states. A file that does not read is refused, naming the path.",
+    "description": "Propose a contract: store the contract in the file at path as version 1 in state proposed, under id, with the words and the file's decisions. The file is one JSON object holding the contract in protobuf JSON field names, plus an optional decisions array. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole. A file that does not read is refused, naming the path.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -826,7 +833,7 @@
   },
   {
     "name": "contract_reopen",
-    "description": "Reopen a stored contract by id, moving it back to state proposed, with the words. Returns the stored contract with its versions and states.",
+    "description": "Reopen a stored contract by id, moving it back to state proposed, with the words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -847,7 +854,7 @@
   },
   {
     "name": "contract_revise",
-    "description": "Revise a stored contract by id: append the contract in the file at path as a new version, with the words and the file's decisions. The file has the shape contract_propose reads. Returns the stored contract with its versions and states.",
+    "description": "Revise a stored contract by id: append the contract in the file at path as a new version, with the words and the file's decisions. The file has the shape contract_propose reads. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -874,7 +881,7 @@
   },
   {
     "name": "contract_set_aside",
-    "description": "Set a stored contract aside by id, with words. Returns the stored contract with its versions and states.",
+    "description": "Set a stored contract aside by id, with words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1351,40 +1358,20 @@
   },
   {
     "name": "design_steelman",
-    "description": "Run one steelman pass on design. With no counted discovery it is the discovery pass; with one it is the closure pass on delta against the frozen ledger, or with skipClosure and reason the closure is recorded skipped. Returns the step; its verdict is in design_stage once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count.",
+    "description": "Run one steelman pass on design. With no counted discovery, or with fresh, it is a discovery pass whose findings join the ledger open; otherwise it is the closure pass on delta against the frozen ledger, and delta is required. Passes have no budget: each call runs one, and a design may run as many as its work needs. Returns the step; its verdict is in design_stage once it returns. A pass whose verdict is BLOCKED, or that returns nothing, does not count. A pass is refused only while another pass of the design is still running.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "delegation": {
-          "description": "the owner's words it decides on, for conversation",
-          "type": "string"
-        },
         "delta": {
-          "description": "what the revision changed since discovery, for the closure pass",
+          "description": "what the revision changed since the last pass, for the closure pass",
           "type": "string"
         },
         "design": {
           "description": "the design or contract the pass checks",
           "type": "string"
         },
-        "maker": {
-          "description": "owner_serve, owner_conversation or conversation, for skipClosure",
-          "type": "string"
-        },
-        "makerReason": {
-          "description": "why the conversation decides, for conversation",
-          "type": "string"
-        },
-        "quote": {
-          "description": "the owner's words, for owner_conversation",
-          "type": "string"
-        },
-        "reason": {
-          "description": "why the closure is skipped, for skipClosure",
-          "type": "string"
-        },
-        "skipClosure": {
-          "description": "true to record the closure as skipped rather than run it",
+        "fresh": {
+          "description": "true to run a new discovery pass whose findings join the ledger open",
           "type": "boolean"
         }
       },
@@ -1694,7 +1681,7 @@
   },
   {
     "name": "contract_propose_working",
-    "description": "Propose the working copy of a contract a design holds as a new contract under id, with the words. Returns the stored contract with its warnings.",
+    "description": "Propose the working copy of a contract a design holds as a new contract under id, with the words. Returns a short acknowledgement, not the stored contract: the contract's id, state, version and open decisions, one line naming what changed, and a warning line for each length warning the contract's checks gave. contract_get reads the stored contract whole.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

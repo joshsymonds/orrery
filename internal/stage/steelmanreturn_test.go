@@ -82,7 +82,7 @@ func TestSteelmanReturnServedRoleTextNamesEachField(t *testing.T) {
 	if !strings.Contains(discovery, "`affects`") {
 		t.Errorf("discovery section does not name the affected rows of a finding as `affects`")
 	}
-	closure := steelmanSection(t, "## Closure", "## Budget and decisions")
+	closure := steelmanSection(t, "## Closure", "## Passes and decisions")
 	for _, field := range []string{"asks_for", "evidence", "change", "affects"} {
 		if !strings.Contains(closure, "`"+field+"`") {
 			t.Errorf("closure section does not name `%s`", field)

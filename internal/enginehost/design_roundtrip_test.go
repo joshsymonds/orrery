@@ -133,6 +133,19 @@ func designReply(t *testing.T, result *mcp.CallToolResult, msg proto.Message) {
 	}
 }
 
+// designProposed fails the test unless result, which must not be a refusal, acknowledges the contract id proposed as
+// version 1.
+func designProposed(t *testing.T, result *mcp.CallToolResult, id string) {
+	t.Helper()
+	text, refused := designOutcome(t, result)
+	if refused {
+		t.Fatalf("contract_propose of %s refused: %s", id, text)
+	}
+	if want := "contract " + id + ": state proposed, version 1, "; !strings.HasPrefix(text, want) {
+		t.Fatalf("contract_propose of %s = %q, want an acknowledgement that starts %q", id, text, want)
+	}
+}
+
 // designContract returns the contract with id in design, or nil when the design holds none.
 func designContract(design *v1.StoredDesign, id string) *v1.StoredDesignContract {
 	for _, contract := range design.GetContracts() {
@@ -239,16 +252,12 @@ func TestDesignRoundTripProposeOtherRepository(t *testing.T) {
 	second := contractTestBody(repoB)
 	second.Id = designTestSecondID
 	for _, body := range []*v1.EpicContract{first, second} {
-		var proposed v1.ProposeContractResponse
-		designReply(t, designCall(t, session, "contract_propose", map[string]any{
+		designProposed(t, designCall(t, session, "contract_propose", map[string]any{
 			"id":     body.GetId(),
 			"path":   writeDesignContractFile(t, body),
 			"words":  contractTestWords,
 			"design": "design-one",
-		}), &proposed)
-		if proposed.GetContract().GetId() != body.GetId() {
-			t.Fatalf("contract_propose of %s = %v, want that contract", body.GetId(), proposed.GetContract())
-		}
+		}), body.GetId())
 	}
 
 	var read v1.GetDesignResponse
@@ -291,10 +300,9 @@ func TestDesignOfOneMCP(t *testing.T) {
 	seedContractSessions(t, st)
 	session := designMCPSession(t, st, contractTestHeadless)
 	body := contractTestBody(stepGitTestRepo(t))
-	var proposed v1.ProposeContractResponse
-	designReply(t, designCall(t, session, "contract_propose", map[string]any{
+	designProposed(t, designCall(t, session, "contract_propose", map[string]any{
 		"id": body.GetId(), "path": writeDesignContractFile(t, body), "words": contractTestWords,
-	}), &proposed)
+	}), body.GetId())
 
 	var read v1.GetDesignResponse
 	designReply(t, designCall(t, session, "design_get", map[string]any{"id": body.GetId()}), &read)

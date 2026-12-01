@@ -819,10 +819,13 @@ INSERT INTO epic_alternatives (epic, position, alternative, why_not, reconsider)
 SELECT * FROM epic_alternatives WHERE epic = ? ORDER BY position;
 
 -- name: InsertEpicReleaseStep :exec
-INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicReleaseSteps :many
 SELECT * FROM epic_release_steps WHERE epic = ? ORDER BY position;
+
+-- name: DeleteEpicReleaseSteps :exec
+DELETE FROM epic_release_steps WHERE epic = ?;
 
 -- name: InsertEpicReleaseRun :exec
 INSERT INTO epic_release_runs (epic, part, position, attempt, step, start, head, finish, commits, evidence, passed,
@@ -1030,6 +1033,9 @@ UPDATE epics SET steerer = ? WHERE id = ?;
 
 -- name: SetEpicReleaseTag :exec
 UPDATE epics SET release_tag = ? WHERE id = ?;
+
+-- name: SetEpicReleaseThen :exec
+UPDATE epics SET release_then = ? WHERE id = ?;
 
 -- name: ListEpicPlanStates :many
 SELECT epics.id, epics.paused, epics.parked, epics.park_class,
@@ -1571,6 +1577,22 @@ WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
     WHERE b.run = evidence_runs.id AND c.state = 'running')
 ORDER BY created, id;
+
+-- name: ListUnservedBriefsOfGatherer :many
+SELECT * FROM evidence_runs
+WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY created, id;
+
+-- name: ListUnservedEpicBriefs :many
+SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') AS TEXT) AS gatherer_step,
+    CAST(COALESCE(g.end_reason, '') AS TEXT) AS gatherer_end
+FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
+WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY r.created, r.id;
 
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
@@ -2271,7 +2293,8 @@ INSERT INTO contract_versions (contract, version, repository, title, care, body,
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertContractState :exec
-INSERT INTO contract_states (contract, seq, state, version, session, words, at, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, accepted_open)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListContractListings :many
 SELECT contracts.id, contracts.created,
@@ -2704,6 +2727,12 @@ UPDATE design_questions SET answer = sqlc.arg(answer), accepted = sqlc.arg(accep
     answerer = sqlc.arg(answerer), answered = sqlc.arg(answered), place = sqlc.arg(place)
 WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
 
+-- name: CloseDesignQuestionByAccept :execrows
+UPDATE design_questions SET answer = sqlc.arg(answer), closed_by = 'accept', maker = sqlc.arg(maker),
+    quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason), delegation = sqlc.arg(delegation),
+    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered)
+WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
+
 -- name: GetDesignQuestion :one
 SELECT * FROM design_questions WHERE design = ? AND seq = ?;
 
@@ -2720,13 +2749,6 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_dispositions WHERE
 
 -- name: ListDesignDispositions :many
 SELECT * FROM design_dispositions WHERE design = ? ORDER BY seq;
-
--- name: InsertDesignClosureSkip :exec
-INSERT INTO design_closure_skips (design, reason, maker, quote, maker_reason, delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: GetDesignClosureSkip :one
-SELECT * FROM design_closure_skips WHERE design = ?;
 
 -- name: InsertDesignApproach :exec
 INSERT INTO design_approaches (design, seq, name, shape, cost, wins, loses, reconsider, research, recommended, reason,

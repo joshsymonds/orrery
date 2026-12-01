@@ -388,7 +388,7 @@ func assertStateMakerWritten(t *testing.T, s *Store) {
 	if err != nil {
 		t.Fatalf("set the maker of the seeded state: %v", err)
 	}
-	states, err := q.ListContractStates(ctx, "contract-one")
+	states, err := listContractStates107(ctx, s, "contract-one")
 	if err != nil {
 		t.Fatalf("list states: %v", err)
 	}
@@ -400,6 +400,34 @@ func assertStateMakerWritten(t *testing.T, s *Store) {
 	if !reflect.DeepEqual(states, want) {
 		t.Fatalf("states after the maker write = %+v, want %+v", states, want)
 	}
+}
+
+// selectContractStates107SQL reads the states of a contract with the columns 00107 gave contract_states, oldest first.
+const selectContractStates107SQL = `SELECT contract, seq, state, version, session, words, at, base, maker, quote,
+	maker_reason, delegation FROM contract_states WHERE contract = ? ORDER BY seq`
+
+// listContractStates107 reads the states of a contract with the columns 00107 gave contract_states. A store at version
+// 107 has no accepted_open column, which the sqlc ListContractStates reads, so each state reads with the zero
+// accepted_open.
+func listContractStates107(ctx context.Context, s *Store, contract string) ([]sqlcgen.ContractState, error) {
+	rows, err := s.db.QueryContext(ctx, selectContractStates107SQL, contract)
+	if err != nil {
+		return nil, fmt.Errorf("query contract_states: %w", err)
+	}
+	defer rows.Close()
+	var states []sqlcgen.ContractState
+	for rows.Next() {
+		var state sqlcgen.ContractState
+		if err := rows.Scan(&state.Contract, &state.Seq, &state.State, &state.Version, &state.Session, &state.Words,
+			&state.At, &state.Base, &state.Maker, &state.Quote, &state.MakerReason, &state.Delegation); err != nil {
+			return nil, fmt.Errorf("scan contract_states: %w", err)
+		}
+		states = append(states, state)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read contract_states: %w", err)
+	}
+	return states, nil
 }
 
 // assertActionRefused checks that a row write naming an action no CHECK allows is refused.

@@ -321,6 +321,43 @@ func (q *Queries) ClearProbeDueResumeBlind(ctx context.Context, arg ClearProbeDu
 	return err
 }
 
+const closeDesignQuestionByAccept = `-- name: CloseDesignQuestionByAccept :execrows
+UPDATE design_questions SET answer = ?1, closed_by = 'accept', maker = ?2,
+    quote = ?3, maker_reason = ?4, delegation = ?5,
+    answerer = ?6, answered = ?7
+WHERE design = ?8 AND seq = ?9 AND answered = 0
+`
+
+type CloseDesignQuestionByAcceptParams struct {
+	Answer      string
+	Maker       string
+	Quote       string
+	MakerReason string
+	Delegation  string
+	Answerer    string
+	Answered    int64
+	Design      string
+	Seq         int64
+}
+
+func (q *Queries) CloseDesignQuestionByAccept(ctx context.Context, arg CloseDesignQuestionByAcceptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, closeDesignQuestionByAccept,
+		arg.Answer,
+		arg.Maker,
+		arg.Quote,
+		arg.MakerReason,
+		arg.Delegation,
+		arg.Answerer,
+		arg.Answered,
+		arg.Design,
+		arg.Seq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const closeDueResume = `-- name: CloseDueResume :exec
 UPDATE due_resumes SET state = 'done' WHERE id = ?
 `
@@ -1020,6 +1057,15 @@ type DeleteEpicLedgerOfReviewerParams struct {
 
 func (q *Queries) DeleteEpicLedgerOfReviewer(ctx context.Context, arg DeleteEpicLedgerOfReviewerParams) error {
 	_, err := q.db.ExecContext(ctx, deleteEpicLedgerOfReviewer, arg.Epic, arg.Reviewer)
+	return err
+}
+
+const deleteEpicReleaseSteps = `-- name: DeleteEpicReleaseSteps :exec
+DELETE FROM epic_release_steps WHERE epic = ?
+`
+
+func (q *Queries) DeleteEpicReleaseSteps(ctx context.Context, epic string) error {
+	_, err := q.db.ExecContext(ctx, deleteEpicReleaseSteps, epic)
 	return err
 }
 
@@ -2038,28 +2084,8 @@ func (q *Queries) GetDesign(ctx context.Context, id string) (Design, error) {
 	return i, err
 }
 
-const getDesignClosureSkip = `-- name: GetDesignClosureSkip :one
-SELECT design, reason, maker, quote, maker_reason, delegation, session, at FROM design_closure_skips WHERE design = ?
-`
-
-func (q *Queries) GetDesignClosureSkip(ctx context.Context, design string) (DesignClosureSkip, error) {
-	row := q.db.QueryRowContext(ctx, getDesignClosureSkip, design)
-	var i DesignClosureSkip
-	err := row.Scan(
-		&i.Design,
-		&i.Reason,
-		&i.Maker,
-		&i.Quote,
-		&i.MakerReason,
-		&i.Delegation,
-		&i.Session,
-		&i.At,
-	)
-	return i, err
-}
-
 const getDesignQuestion = `-- name: GetDesignQuestion :one
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding FROM design_questions WHERE design = ? AND seq = ?
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding, closed_by FROM design_questions WHERE design = ? AND seq = ?
 `
 
 type GetDesignQuestionParams struct {
@@ -2092,6 +2118,7 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 		&i.Concerns,
 		&i.Place,
 		&i.Finding,
+		&i.ClosedBy,
 	)
 	return i, err
 }
@@ -3614,18 +3641,20 @@ func (q *Queries) InsertContractShown(ctx context.Context, arg InsertContractSho
 }
 
 const insertContractState = `-- name: InsertContractState :exec
-INSERT INTO contract_states (contract, seq, state, version, session, words, at, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, accepted_open)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertContractStateParams struct {
-	Contract string
-	Seq      int64
-	State    string
-	Version  int64
-	Session  string
-	Words    string
-	At       int64
-	Base     string
+	Contract     string
+	Seq          int64
+	State        string
+	Version      int64
+	Session      string
+	Words        string
+	At           int64
+	Base         string
+	AcceptedOpen string
 }
 
 func (q *Queries) InsertContractState(ctx context.Context, arg InsertContractStateParams) error {
@@ -3638,6 +3667,7 @@ func (q *Queries) InsertContractState(ctx context.Context, arg InsertContractSta
 		arg.Words,
 		arg.At,
 		arg.Base,
+		arg.AcceptedOpen,
 	)
 	return err
 }
@@ -3850,36 +3880,6 @@ func (q *Queries) InsertDesignApproachChoice(ctx context.Context, arg InsertDesi
 		arg.Seq,
 		arg.Approach,
 		arg.Words,
-		arg.Maker,
-		arg.Quote,
-		arg.MakerReason,
-		arg.Delegation,
-		arg.Session,
-		arg.At,
-	)
-	return err
-}
-
-const insertDesignClosureSkip = `-- name: InsertDesignClosureSkip :exec
-INSERT INTO design_closure_skips (design, reason, maker, quote, maker_reason, delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type InsertDesignClosureSkipParams struct {
-	Design      string
-	Reason      string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
-	Session     string
-	At          int64
-}
-
-func (q *Queries) InsertDesignClosureSkip(ctx context.Context, arg InsertDesignClosureSkipParams) error {
-	_, err := q.db.ExecContext(ctx, insertDesignClosureSkip,
-		arg.Design,
-		arg.Reason,
 		arg.Maker,
 		arg.Quote,
 		arg.MakerReason,
@@ -4958,7 +4958,7 @@ func (q *Queries) InsertEpicReleaseRun(ctx context.Context, arg InsertEpicReleas
 }
 
 const insertEpicReleaseStep = `-- name: InsertEpicReleaseStep :exec
-INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_release_steps (epic, position, step, target, undo, kind, params, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicReleaseStepParams struct {
@@ -4969,6 +4969,7 @@ type InsertEpicReleaseStepParams struct {
 	Undo     string
 	Kind     string
 	Params   string
+	Source   string
 }
 
 func (q *Queries) InsertEpicReleaseStep(ctx context.Context, arg InsertEpicReleaseStepParams) error {
@@ -4980,6 +4981,7 @@ func (q *Queries) InsertEpicReleaseStep(ctx context.Context, arg InsertEpicRelea
 		arg.Undo,
 		arg.Kind,
 		arg.Params,
+		arg.Source,
 	)
 	return err
 }
@@ -7546,7 +7548,7 @@ func (q *Queries) ListContractShown(ctx context.Context, contract string) ([]Con
 }
 
 const listContractStates = `-- name: ListContractStates :many
-SELECT contract, seq, state, version, session, words, at, base, maker, quote, maker_reason, delegation FROM contract_states WHERE contract = ? ORDER BY seq
+SELECT contract, seq, state, version, session, words, at, base, maker, quote, maker_reason, delegation, accepted_open FROM contract_states WHERE contract = ? ORDER BY seq
 `
 
 func (q *Queries) ListContractStates(ctx context.Context, contract string) ([]ContractState, error) {
@@ -7571,6 +7573,7 @@ func (q *Queries) ListContractStates(ctx context.Context, contract string) ([]Co
 			&i.Quote,
 			&i.MakerReason,
 			&i.Delegation,
+			&i.AcceptedOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -8112,7 +8115,7 @@ func (q *Queries) ListDesignNoticesTold(ctx context.Context) ([]ListDesignNotice
 }
 
 const listDesignQuestions = `-- name: ListDesignQuestions :many
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding FROM design_questions WHERE design = ? ORDER BY seq
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding, closed_by FROM design_questions WHERE design = ? ORDER BY seq
 `
 
 func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]DesignQuestion, error) {
@@ -8146,6 +8149,7 @@ func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]Des
 			&i.Concerns,
 			&i.Place,
 			&i.Finding,
+			&i.ClosedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -9727,7 +9731,7 @@ func (q *Queries) ListEpicReleaseRuns(ctx context.Context, epic string) ([]EpicR
 }
 
 const listEpicReleaseSteps = `-- name: ListEpicReleaseSteps :many
-SELECT epic, position, step, target, undo, kind, params FROM epic_release_steps WHERE epic = ? ORDER BY position
+SELECT epic, position, step, target, undo, kind, params, source FROM epic_release_steps WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicReleaseSteps(ctx context.Context, epic string) ([]EpicReleaseStep, error) {
@@ -9747,6 +9751,7 @@ func (q *Queries) ListEpicReleaseSteps(ctx context.Context, epic string) ([]Epic
 			&i.Undo,
 			&i.Kind,
 			&i.Params,
+			&i.Source,
 		); err != nil {
 			return nil, err
 		}
@@ -15413,6 +15418,116 @@ func (q *Queries) ListUnresolvableOfLastTurn(ctx context.Context, epic string) (
 	return items, nil
 }
 
+const listUnservedBriefsOfGatherer = `-- name: ListUnservedBriefsOfGatherer :many
+SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
+WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = evidence_runs.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY created, id
+`
+
+func (q *Queries) ListUnservedBriefsOfGatherer(ctx context.Context, gatherer string) ([]EvidenceRun, error) {
+	rows, err := q.db.QueryContext(ctx, listUnservedBriefsOfGatherer, gatherer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EvidenceRun
+	for rows.Next() {
+		var i EvidenceRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Epic,
+			&i.Item,
+			&i.Revision,
+			&i.Phase,
+			&i.Source,
+			&i.State,
+			&i.Spec,
+			&i.GrantID,
+			&i.Holder,
+			&i.Exit,
+			&i.TimedOut,
+			&i.NotCaptured,
+			&i.LogHash,
+			&i.LogBytes,
+			&i.JudgeStep,
+			&i.Judges,
+			&i.Verdict,
+			&i.JudgeReason,
+			&i.Passed,
+			&i.Created,
+			&i.Ended,
+			&i.StderrHash,
+			&i.StderrBytes,
+			&i.Capture,
+			&i.Gatherer,
+			&i.Retried,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnservedEpicBriefs = `-- name: ListUnservedEpicBriefs :many
+SELECT r.id, r.item, r.phase, r.revision, r.gatherer, CAST(COALESCE(g.step, '') AS TEXT) AS gatherer_step,
+    CAST(COALESCE(g.end_reason, '') AS TEXT) AS gatherer_end
+FROM evidence_runs r LEFT JOIN evidence_gatherers g ON g.step = r.gatherer
+WHERE r.epic = ? AND r.state = 'gathering' AND (g.step IS NULL OR g.ended != 0) AND NOT EXISTS (
+    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
+    WHERE b.run = r.id AND (c.state = 'running' OR c.delivered = 0))
+ORDER BY r.created, r.id
+`
+
+type ListUnservedEpicBriefsRow struct {
+	ID           string
+	Item         string
+	Phase        string
+	Revision     string
+	Gatherer     string
+	GathererStep string
+	GathererEnd  string
+}
+
+func (q *Queries) ListUnservedEpicBriefs(ctx context.Context, epic string) ([]ListUnservedEpicBriefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnservedEpicBriefs, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnservedEpicBriefsRow
+	for rows.Next() {
+		var i ListUnservedEpicBriefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Phase,
+			&i.Revision,
+			&i.Gatherer,
+			&i.GathererStep,
+			&i.GathererEnd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnsettledInbox = `-- name: ListUnsettledInbox :many
 SELECT id, host, kind, work, queued, taken, settled, result FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id
 `
@@ -17149,6 +17264,20 @@ type SetEpicReleaseTagParams struct {
 
 func (q *Queries) SetEpicReleaseTag(ctx context.Context, arg SetEpicReleaseTagParams) error {
 	_, err := q.db.ExecContext(ctx, setEpicReleaseTag, arg.ReleaseTag, arg.ID)
+	return err
+}
+
+const setEpicReleaseThen = `-- name: SetEpicReleaseThen :exec
+UPDATE epics SET release_then = ? WHERE id = ?
+`
+
+type SetEpicReleaseThenParams struct {
+	ReleaseThen string
+	ID          string
+}
+
+func (q *Queries) SetEpicReleaseThen(ctx context.Context, arg SetEpicReleaseThenParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicReleaseThen, arg.ReleaseThen, arg.ID)
 	return err
 }
 

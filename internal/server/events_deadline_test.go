@@ -6,7 +6,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,8 +32,6 @@ const (
 	deadlineSummaryBytes = 32 << 10
 	// deadlineBigEvents is the number of replayed events with large summaries, far more than the buffers hold.
 	deadlineBigEvents = 40
-	// deadlineIdleFactor is how many send deadlines a stream sits idle before a new event is written.
-	deadlineIdleFactor = 4
 	// deadlineConnCapacity is the buffer of the channel that receives each closed connection's address.
 	deadlineConnCapacity = 16
 )
@@ -60,28 +57,6 @@ func (l smallBufferListener) Accept() (net.Conn, error) {
 		return nil, fmt.Errorf("set write buffer: %w", err)
 	}
 	return tcp, nil
-}
-
-// startDeadlineServer serves the guarded handler for the store at path with changes as its change feed and sendTimeout
-// injected as the send deadline, and small connection write buffers, and returns its URL.
-func startDeadlineServer(
-	t *testing.T,
-	path string,
-	changes enginev1connect.ChangesClient,
-	sendTimeout time.Duration,
-) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	srv := &httptest.Server{
-		Listener: smallBufferListener{Listener: listener},
-		Config:   &http.Server{Handler: deadlineHandler(t, path, changes, sendTimeout)},
-	}
-	srv.Start()
-	t.Cleanup(srv.Close)
-	return srv.URL
 }
 
 // deadlineHandler is the guarded handler for the store at path with changes as its change feed and sendTimeout
@@ -218,7 +193,7 @@ func openHeldStall(
 ) (*watch, net.Conn, string, <-chan string, *observedListener) {
 	t.Helper()
 	url, closed, obs := startConvDeadlineServer(t, deadlineHandler(t, path, changes, deadlineSendTimeout))
-	obs.setHold(true)
+	obs.holdNew()
 	stalled, conn, addr := openStalledWatch(t, url)
 	waitBlockedSend(t, obs)
 	return stalled, conn, addr, closed, obs
@@ -275,23 +250,34 @@ func TestStalledStreamEndsAtSendDeadline(t *testing.T) {
 	}
 }
 
+// startIdleWatch serves the guarded handler for the store at path, with changes as its change feed and
+// deadlineSendTimeout as its send deadline, holding the write deadlines of every connection it accepts, and opens a
+// Watch from seq 0 on it. Once the replayed message has arrived, every deadline still in force on the connection
+// fires, as it would on a stream left idle longer than the deadline; a deadline the server sets afterwards is held and
+// never fires, so no send waits on the clock. It returns the stream.
+func startIdleWatch(t *testing.T, path string, changes enginev1connect.ChangesClient) *watch {
+	t.Helper()
+	url, _, obs := startConvDeadlineServer(t, deadlineHandler(t, path, changes, deadlineSendTimeout))
+	obs.holdNew()
+	w := openWatch(t, orreryv1connect.NewEventsClient(guardedHTTPClient(), url), 0)
+	if got := w.next(t).GetSeq(); got != 1 {
+		t.Fatalf("replayed message: seq %d, want 1", got)
+	}
+	if err := obs.expireAll(); err != nil {
+		t.Fatalf("expire the idle stream's deadlines: %v", err)
+	}
+	return w
+}
+
 func TestIdleStreamReceivesEventAfterSeveralDeadlines(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedEvents(t, s, 0)
 	_, changes := startChanges(t, s)
-	url := startDeadlineServer(t, path, changes, deadlineSendTimeout)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), url)
-
-	w := openWatch(t, events, 0)
-	if got := w.next(t).GetSeq(); got != 1 {
-		t.Fatalf("replayed message: seq %d, want 1", got)
-	}
 
 	// The deadline bounds each send, so a stream that sends nothing for longer than it still delivers later events.
-	idle := time.After(deadlineIdleFactor * deadlineSendTimeout)
-	<-idle
+	w := startIdleWatch(t, path, changes)
 
 	writeState(t, s, 1)
 	if got := w.next(t).GetSeq(); got != 2 {
@@ -305,17 +291,10 @@ func TestIdleStreamStillEndsWithItsCodeAfterSeveralDeadlines(t *testing.T) {
 	s := openEventStore(t, path)
 	seedEvents(t, s, 0)
 	feed, changes := startChanges(t, s)
-	url := startDeadlineServer(t, path, changes, deadlineSendTimeout)
-	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), url)
-
-	w := openWatch(t, events, 0)
-	if got := w.next(t).GetSeq(); got != 1 {
-		t.Fatalf("replayed message: seq %d, want 1", got)
-	}
 
 	// A send's deadline must not outlive the send: the end of a stream that has been quiet for longer than the
 	// deadline still reaches the client with its code.
-	<-time.After(deadlineIdleFactor * deadlineSendTimeout)
+	w := startIdleWatch(t, path, changes)
 	if err := os.Remove(path); err != nil {
 		t.Fatalf("remove store: %v", err)
 	}

@@ -201,8 +201,8 @@ func TestProjectRelease_RefusesMalformed(t *testing.T) {
 	}
 }
 
-// releaseStepProjectText is a project file whose release names a tag step first and a hosts step third, with an agent
-// step between them.
+// releaseStepProjectText is a project file whose release names a tag step first and a command step third, with an
+// agent step between them.
 const releaseStepProjectText = `[release]
 then = "the hosts run the build"
 
@@ -219,10 +219,9 @@ undo = "retract it"
 [[release.steps]]
 step = "install on the hosts"
 undo = "install the previous build"
-kind = "hosts"
-package = "./cmd/orrery"
-nix = ["flake.nix", "flake.lock"]
-run = ["nixos-rebuild", "switch", "--flake", ".#{host}"]
+kind = "command"
+check = ["install-check", "{candidate}"]
+run = ["install-build", "{candidate}"]
 `
 
 // TestReadProjectReleaseStep: the reader takes the parameters of the step of a kind from the project file at a commit,
@@ -236,9 +235,9 @@ func TestReadProjectReleaseStep(t *testing.T) {
 	withFile := stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": releaseStepProjectText})
 	broken := stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": "[release\n"})
 	stepGitTestWrite(t, repo, ".orrery/project.toml", "[release]\nthen = \"other\"\n")
-	hosts := releasestep.Params{
-		Package: "./cmd/orrery", Nix: []string{"flake.nix", "flake.lock"},
-		Run: []string{"nixos-rebuild", "switch", "--flake", ".#{host}"},
+	install := releasestep.Params{
+		Check: []string{"install-check", releasestep.CandidateSlot},
+		Run:   []string{"install-build", releasestep.CandidateSlot},
 	}
 	cases := []struct {
 		name      string
@@ -248,14 +247,14 @@ func TestReadProjectReleaseStep(t *testing.T) {
 		want      releasestep.Params
 		wantFound bool
 	}{
-		{name: "the step at the position", commit: withFile, position: 3, kind: releasestep.KindHosts, want: hosts,
-			wantFound: true},
-		{name: "the only step of the kind elsewhere", commit: withFile, position: 5, kind: releasestep.KindHosts,
-			want: hosts, wantFound: true},
+		{name: "the step at the position", commit: withFile, position: 3, kind: releasestep.KindCommand,
+			want: install, wantFound: true},
+		{name: "the only step of the kind elsewhere", commit: withFile, position: 5, kind: releasestep.KindCommand,
+			want: install, wantFound: true},
 		{name: "the tag step at the position", commit: withFile, position: 1, kind: releasestep.KindTag,
 			want: releasestep.Params{Prefix: "v"}, wantFound: true},
-		{name: "no step of the kind", commit: withFile, position: 3, kind: releasestep.KindUpdate},
-		{name: "no project file", commit: bare, position: 3, kind: releasestep.KindHosts},
+		{name: "no step of the kind", commit: withFile, position: 3, kind: releasestep.KindPushMain},
+		{name: "no project file", commit: bare, position: 3, kind: releasestep.KindCommand},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -273,7 +272,7 @@ func TestReadProjectReleaseStep(t *testing.T) {
 	t.Run("a file that does not parse", func(t *testing.T) {
 		t.Parallel()
 		_, found, err := ReadProjectReleaseStep(
-			t.Context(), hostexec.NewLocal(), repo, broken, 3, releasestep.KindHosts,
+			t.Context(), hostexec.NewLocal(), repo, broken, 3, releasestep.KindCommand,
 		)
 		if _, ok := errors.AsType[toml.ParseError](err); !ok || found {
 			t.Errorf("ReadProjectReleaseStep = found %v, error %v, want a wrapped toml.ParseError", found, err)

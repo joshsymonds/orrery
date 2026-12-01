@@ -17,7 +17,6 @@ import {
   passStandOf,
   passStepsOf,
   plural,
-  skipLineOf,
   steelmanNoteOf,
   stepEndOf,
   stepReadsWords,
@@ -76,13 +75,8 @@ function endedAtWords(step: DesignStep): string {
 
 // budgetCellOf is one pass's cell (round 8, SteelmanBudget): left, and when the Director runs it; running with its
 // clock; used with when it ended and how it came back (done when ready, spent otherwise); come back blocked or failed,
-// in red with when it ended and the pass still left; or, for closure skipped, locked with the reason the skip was
-// recorded with.
-function budgetCellOf(stage: DesignStage, log: readonly DesignLogLine[], pass: Pass, now: number): BudgetCell {
-  if (pass === "closure" && stage.closureSkipped) {
-    const reason = skipLineOf(log)?.words ?? "";
-    return { look: "done spent", icon: "lock", words: reason === "" ? "not used · skipped" : `not used: ${reason}` };
-  }
+// in red with when it ended and the pass still left.
+function budgetCellOf(stage: DesignStage, pass: Pass, now: number): BudgetCell {
   const stand = passStandOf(stage, pass);
   switch (stand.kind) {
     case "running":
@@ -112,7 +106,7 @@ function budgetCellOf(stage: DesignStage, log: readonly DesignLogLine[], pass: P
 
 // Budget draws the steelman's budget as two cells in words: one discovery, at most one closure. It has no control: the
 // Director runs both passes (correction C4).
-function Budget(props: { stage: DesignStage; log: readonly DesignLogLine[]; now: number }): JSX.Element {
+function Budget(props: { stage: DesignStage; now: number }): JSX.Element {
   const cells: { pass: Pass; name: string }[] = [
     { pass: "discovery", name: "Discovery · 1" },
     { pass: "closure", name: "Closure · at most 1" },
@@ -120,7 +114,7 @@ function Budget(props: { stage: DesignStage; log: readonly DesignLogLine[]; now:
   return (
     <div class="track two budget" role="group" aria-label="the steelman's budget: one discovery, at most one closure">
       {cells.map(({ pass, name }) => {
-        const cell = budgetCellOf(props.stage, props.log, pass, props.now);
+        const cell = budgetCellOf(props.stage, pass, props.now);
         return (
           <div key={pass} class={`stage ${cell.look}`} data-cell={pass}>
             <span class="nm">
@@ -646,15 +640,10 @@ function Finding({ item, frozen, unfolded = false, onAbout, aboutId, onDispose }
   );
 }
 
-// frozenWhy says when the ledger froze and why: when closure started, or when closure was skipped and by whom.
+// frozenWhy says when the ledger froze and why: when closure started.
 function frozenWhy(stage: DesignStage, log: readonly DesignLogLine[]): string {
   if (!stage.frozen) {
     return "";
-  }
-  const skip = skipLineOf(log);
-  if (stage.closureSkipped && skip !== undefined) {
-    const by = whoOf(skip.maker?.kind ?? "") === "you" ? "you" : "the Director";
-    return `frozen ${noticeClock(skip.time)}, when ${by} skipped closure`;
   }
   const closure = passStepsOf(stage, "closure")[0];
   const started = closure === undefined ? undefined : lineOfWhat(log, "steelman started", closure.step);
@@ -720,17 +709,11 @@ function Ledger(props: {
 // ---------- the end ----------
 
 // endLineOf is the steelman's last line, and whether it is the ok one: finished, with both passes used and closure
-// ready; both used with what closure left; closure skipped and why; or, with every finding decided and closure still to
-// run, that the Director is revising first.
-function endLineOf(stage: DesignStage, log: readonly DesignLogLine[]): { text: string; ok: boolean } | null {
+// ready; both used with what closure left; or, with every finding decided and closure still to run, that the Director is
+// revising first.
+function endLineOf(stage: DesignStage): { text: string; ok: boolean } | null {
   const discovery = passStandOf(stage, "discovery");
   const closure = passStandOf(stage, "closure");
-  if (stage.closureSkipped) {
-    const skip = skipLineOf(log);
-    const by = whoOf(skip?.maker?.kind ?? "") === "you" ? "you" : "the Director";
-    const reason = skip?.words ?? "";
-    return { text: `Closure was skipped by ${by}${reason === "" ? "" : `: “${reason}”`}. No pass read the revisions.`, ok: false };
-  }
   if (discovery.kind === "used" && closure.kind === "used") {
     if (closure.verdict === "READY") {
       return { text: "The steelman is finished. Both passes are used.", ok: true };
@@ -780,7 +763,7 @@ export interface DesignSteelmanProps {
 export function DesignSteelman({ stage, log, now, onAbout, aboutId, onDispose }: DesignSteelmanProps): JSX.Element | null {
   const discoverySteps = passStepsOf(stage, "discovery");
   const closureSteps = passStepsOf(stage, "closure");
-  if (discoverySteps.length === 0 && closureSteps.length === 0 && stage.ledger.length === 0 && !stage.closureSkipped) {
+  if (discoverySteps.length === 0 && closureSteps.length === 0 && stage.ledger.length === 0) {
     return null;
   }
   const head = steelmanNoteOf(stage);
@@ -791,7 +774,7 @@ export function DesignSteelman({ stage, log, now, onAbout, aboutId, onDispose }:
   const findings = discoveryItemsOf(stage);
   const concerns = closureItemsOf(stage);
   const delta = closureSteps.length === 0 ? undefined : lineOfWhat(log, "steelman started", closureSteps[0].step)?.words;
-  const end = endLineOf(stage, log);
+  const end = endLineOf(stage);
   return (
     <section class="design-steelman" aria-label="Steelman" id="steelman">
       <div class={head.attention ? "sec attention" : "sec"} data-hue="2">
@@ -799,7 +782,7 @@ export function DesignSteelman({ stage, log, now, onAbout, aboutId, onDispose }:
         <span class="name">Steelman</span>
         {head.note !== "" && <span class="n">{head.note}</span>}
       </div>
-      <Budget stage={stage} log={log} now={now} />
+      <Budget stage={stage} now={now} />
       {discovery.kind === "none" && (
         <p class="inote">
           <span>The Director runs discovery when the drafts are whole.</span>

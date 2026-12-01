@@ -304,7 +304,8 @@ func (s *epicService) CreateEpic(
 	if err = checkEpic(ctx, host, contract, req.Msg.GetDecisions(), getenv); err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
 	}
-	if err = applyProjectRelease(ctx, host, contract); err != nil {
+	applied, err := applyProjectRelease(ctx, host, contract)
+	if err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, ".orrery/project.toml: "+err.Error())
 	}
 	merged, err := epicReviewers(ctx, host, contract, getenv)
@@ -324,6 +325,7 @@ func (s *epicService) CreateEpic(
 		return nil, err
 	}
 	row := epicRowOf(contract, req.Msg.GetDecisions(), base, workflow, time.Now())
+	markProjectReleaseSteps(&row, applied)
 	row.Reviewers = merged
 	row.ReviewGates = taskReviewNames(merged)
 	row.Decisions = appendContractBaseDecision(row.Decisions, req.Msg.GetDecisions(), base, stored)
@@ -1296,7 +1298,11 @@ func epicRowOf(
 				Alternative: a.GetAlternative(), WhyNot: a.GetWhyNot(), Reconsider: a.GetReconsider(),
 			}
 		}),
-		ReleaseSteps: epicMap(contract.GetReleaseSteps(), storeReleaseStep),
+		ReleaseSteps: epicMap(contract.GetReleaseSteps(), func(step *v1.EpicReleaseStep) store.EpicReleaseStep {
+			stored := storeReleaseStep(step)
+			stored.Source = store.ReleaseSourceContract
+			return stored
+		}),
 		Decisions: epicMap(decisions, func(d *v1.EpicDecisionInput) store.EpicDecision {
 			return store.EpicDecision{ID: d.GetId(), Text: d.GetText()}
 		}),

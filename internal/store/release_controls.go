@@ -200,7 +200,7 @@ func releaseStepsOf(ctx context.Context, queries *sqlcgen.Queries, epic string) 
 		return nil, fmt.Errorf("list release steps of epic %s: %w", epic, err)
 	}
 	return convertInOrder(stored, func(r sqlcgen.EpicReleaseStep) (EpicReleaseStep, error) {
-		step := EpicReleaseStep{Step: r.Step, Target: r.Target, Undo: r.Undo, Kind: r.Kind}
+		step := EpicReleaseStep{Step: r.Step, Target: r.Target, Undo: r.Undo, Kind: r.Kind, Source: r.Source}
 		if decodeErr := json.Unmarshal([]byte(r.Params), &step.Params); decodeErr != nil {
 			return EpicReleaseStep{}, fmt.Errorf(
 				"decode params of release step %d of epic %s: %w", r.Position, epic, decodeErr,

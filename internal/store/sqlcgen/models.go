@@ -186,18 +186,19 @@ type ContractShown struct {
 }
 
 type ContractState struct {
-	Contract    string
-	Seq         int64
-	State       string
-	Version     int64
-	Session     string
-	Words       string
-	At          int64
-	Base        string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
+	Contract     string
+	Seq          int64
+	State        string
+	Version      int64
+	Session      string
+	Words        string
+	At           int64
+	Base         string
+	Maker        string
+	Quote        string
+	MakerReason  string
+	Delegation   string
+	AcceptedOpen string
 }
 
 type ContractVersion struct {
@@ -270,17 +271,6 @@ type DesignApproachChoice struct {
 	Seq         int64
 	Approach    int64
 	Words       string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
-	Session     string
-	At          int64
-}
-
-type DesignClosureSkip struct {
-	Design      string
-	Reason      string
 	Maker       string
 	Quote       string
 	MakerReason string
@@ -380,6 +370,7 @@ type DesignQuestion struct {
 	Concerns       string
 	Place          string
 	Finding        string
+	ClosedBy       string
 }
 
 type DesignStep struct {
@@ -747,6 +738,7 @@ type EpicReleaseStep struct {
 	Undo     string
 	Kind     string
 	Params   string
+	Source   string
 }
 
 type EpicRequirement struct {

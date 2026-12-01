@@ -2,7 +2,6 @@ package stage
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -13,7 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The origins of a ledger item: a finding of the counted discovery return, or a concern of the counted closure return.
+// The origins of a ledger item: a finding of a counted discovery pass, or a concern of a counted closure pass.
 const (
 	originDiscovery = "discovery"
 	originClosure   = "closure"
@@ -22,7 +21,7 @@ const (
 // blockedVerdict is the verdict of a steelman return that did not run, which does not count toward a design's budget.
 const blockedVerdict = "BLOCKED"
 
-// beforeClosureDispositions returns the dispositions an item takes before the ledger freezes, and
+// beforeClosureDispositions returns the dispositions an item takes before a closure judges it, and
 // afterClosureDispositions the ones it takes after.
 func beforeClosureDispositions() []string {
 	return []string{
@@ -39,7 +38,8 @@ func afterClosureDispositions() []string {
 // time. Impact holds a discovery finding's impact or a closure concern's text, and Evidence and Change its evidence and
 // the smallest change it proposes. Affects are the contract rows the item concerns, and Question is the seq of the
 // newest question raised for the item, 0 for none. Dispositions holds every stored disposition of the item, oldest
-// first. ClosureWord and ClosureNote are closure's word and note on the item, empty when closure gave none.
+// first. ClosureWord and ClosureNote are closure's word and note on the item, empty when closure gave none. Frozen is
+// true once a closure step comes after the step of the item's pass, so a closure has judged the item.
 type ledgerItem struct {
 	ID, Contract, Origin          string
 	Impact, Evidence, Change      string
@@ -51,6 +51,7 @@ type ledgerItem struct {
 	Disposed                      time.Time
 	Dispositions                  []store.DesignDisposition
 	ClosureWord, ClosureNote      string
+	Frozen                        bool
 }
 
 // takeDisposition makes row the item's newest disposition: its disposition, reason, boundary, maker, revision note and
@@ -63,10 +64,10 @@ func (item *ledgerItem) takeDisposition(row store.DesignDisposition) {
 
 // Dispose stores a disposition of a ledger item of a design, with the maker it came from, and returns the item with
 // its new disposition. The design must exist, the item must be an item of its ledger, and the maker must pass
-// checkMaker, in that order. Until the ledger freezes, only adopted, rejected (with a reason), deferred (with a
-// boundary) and open are taken. Once it freezes, only revised_after_closure and accepted_as_risk are taken, each with a
-// reason and only for an item whose disposition is open. Any other disposition is a failed precondition that names the
-// rule. The revised note, the revision made to the drafts for the item, is optional with any disposition and is
+// checkMaker, in that order. Until an item freezes, only adopted, rejected (with a reason), deferred (with a boundary)
+// and open are taken. Once it freezes, only revised_after_closure and accepted_as_risk are taken, each with a
+// reason and only for an item whose disposition is open. Any other disposition is a failed precondition that names
+// the rule. The revised note, the revision made to the drafts for the item, is optional with any disposition and is
 // stored as given.
 func (s *Service) Dispose(
 	ctx context.Context,
@@ -77,7 +78,7 @@ func (s *Service) Dispose(
 	if _, err := s.readDesign(ctx, design); err != nil {
 		return nil, err
 	}
-	ledger, frozen, err := s.ledgerOf(ctx, design)
+	ledger, err := s.ledgerOf(ctx, design)
 	if err != nil {
 		return nil, internalError(err)
 	}
@@ -89,7 +90,7 @@ func (s *Service) Dispose(
 	if err != nil {
 		return nil, err
 	}
-	err = checkDisposition(item, frozen, disposition, reason, boundary)
+	err = checkDisposition(item, disposition, reason, boundary)
 	if err != nil {
 		return nil, err
 	}
@@ -119,15 +120,15 @@ func (s *Service) Dispose(
 	return connect.NewResponse(&v1.DisposeResponse{Item: stageLedgerItemOf(item)}), nil
 }
 
-// checkDisposition returns the refusal of disposing item with disposition, given whether the ledger is frozen. Before
-// the freeze, a rejected item needs a reason and a deferred item a boundary. After it, the disposition must be one of
-// afterClosureDispositions, the item must be open, and the reason is required. A refusal of the rule is a failed
-// precondition, and a missing field an invalid argument.
-func checkDisposition(item ledgerItem, frozen bool, disposition, reason, boundary string) error {
+// checkDisposition returns the refusal of disposing item with disposition. A frozen item, one a closure has judged,
+// takes only afterClosureDispositions: it must be open, and the reason is required. Any other item takes
+// beforeClosureDispositions: a rejected item needs a reason and a deferred item a boundary. A refusal of the rule is a
+// failed precondition, and a missing field an invalid argument.
+func checkDisposition(item ledgerItem, disposition, reason, boundary string) error {
 	if err := requireField("disposition", disposition); err != nil {
 		return err
 	}
-	if frozen {
+	if item.Frozen {
 		if !slices.Contains(afterClosureDispositions(), disposition) {
 			return refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
 				"disposition: %s is refused after closure; after closure only %s and %s are taken",
@@ -155,24 +156,23 @@ func checkDisposition(item ledgerItem, frozen bool, disposition, reason, boundar
 	return nil
 }
 
-// LedgerStore is what a design's ledger is read through: the design's steps, its closure skip, its dispositions, its
-// questions and the kept returns of its steps. *store.Store satisfies it.
+// LedgerStore is what a design's ledger is read through: the design's steps, its dispositions, its questions and the
+// kept returns of its steps. *store.Store satisfies it.
 type LedgerStore interface {
 	DesignSteps(ctx context.Context, design string) ([]store.DesignStep, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
-	ClosureSkip(ctx context.Context, design string) (store.ClosureSkip, error)
 	DesignDispositions(ctx context.Context, design string) ([]store.DesignDisposition, error)
 	DesignQuestions(ctx context.Context, design string) ([]store.DesignQuestion, error)
 }
 
-// ledgerOf returns the ledger of the design and whether it is frozen, read from the design's steps as readLedger reads
-// them.
-func (s *Service) ledgerOf(ctx context.Context, design string) ([]ledgerItem, bool, error) {
+// ledgerOf returns the ledger of the design, read from the design's steps as readLedger reads them.
+func (s *Service) ledgerOf(ctx context.Context, design string) ([]ledgerItem, error) {
 	steps, err := s.cfg.Store.DesignSteps(ctx, design)
 	if err != nil {
-		return nil, false, fmt.Errorf("list steps of design %s: %w", design, err)
+		return nil, fmt.Errorf("list steps of design %s: %w", design, err)
 	}
-	return s.readLedger(ctx, design, steps)
+	items, _, err := s.readLedger(ctx, design, steps)
+	return items, err
 }
 
 // readLedger returns the ledger of the design whose steps are steps, and whether the ledger is frozen, as readLedgerOf
@@ -187,60 +187,41 @@ func (s *Service) readLedger(
 	return read.items, read.frozen, nil
 }
 
-// ledgerRead is a design's ledger as readLedgerOf reads it: its items, whether it is frozen, and the counted discovery
-// and closure returns its items come from.
+// ledgerRead is a design's ledger as readLedgerOf reads it: its items, whether it is frozen, and the counted passes its
+// items come from, in step order.
 type ledgerRead struct {
-	items              []ledgerItem
-	frozen             bool
-	discovery, closure countedReturn
+	items  []ledgerItem
+	frozen bool
+	passes []countedPass
 }
 
-// readLedgerOf reads the ledger of the design whose steps are steps through st, and whether the ledger is frozen. The
-// items are the findings of the counted discovery return, oldest first, then the concerns of the counted closure return,
-// each with origin closure. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, and the
-// first such pass of each kind is the one counted, since the budget admits one. The ledger is frozen once a closure
-// step exists or a closure skip is recorded. Each item's dispositions are the stored dispositions of its id, oldest
-// first, and its disposition is the newest of them, open when none is stored. Each item's question is the newest
-// question raised for its id, 0 when none is, and closure's ledger entry with the item's id gives its closure word and
-// note.
+// countedPass is a counted steelman pass of a design: the step that ran it, its kind, its ordinal among the counted
+// passes of its kind, counted from 1, and its position among the design's steps. ret is its kept return and items the
+// ledger items it holds.
+type countedPass struct {
+	step, kind     string
+	ordinal, index int
+	ret            SteelmanReturn
+	items          []ledgerItem
+}
+
+// readLedgerOf reads the ledger of the design whose steps are steps through st, and whether the ledger is frozen. A
+// pass counts when its step ended with a kept return whose verdict is not BLOCKED, and every counted pass is read, in
+// step order. A counted discovery pass holds its findings and a counted closure pass its concerns, each item with
+// origin the pass's kind. The first counted pass of each kind keeps the bare ids of its items, and the n-th, for n of
+// 2 or more, puts kind-n. before them, so ids are unique across passes. An item is frozen once a closure step comes
+// after the step of its pass, and the ledger is frozen once a closure step exists and every item is frozen. A
+// closure's ledger entries give words on the items its frozen ledger showed, which are those of the passes before it,
+// and the newest closure's word and note on an id win. Each item's dispositions are the stored dispositions of its id,
+// oldest first, and its disposition is the newest of them, open when none is stored. Each item's question is the newest
+// question raised for its id, 0 when none is.
 func readLedgerOf(ctx context.Context, st LedgerStore, design string, steps []store.DesignStep) (ledgerRead, error) {
-	frozen := false
-	for _, step := range steps {
-		if step.Kind == store.StepClosure {
-			frozen = true
-		}
-	}
-	_, err := st.ClosureSkip(ctx, design)
-	if err == nil {
-		frozen = true
-	} else if !errors.Is(err, store.ErrNoClosureSkip) {
-		return ledgerRead{}, fmt.Errorf("read closure skip of design %s: %w", design, err)
-	}
-	discovery, err := countedSteelman(ctx, st, steps, store.StepDiscovery)
+	passes, err := countedSteelmanPasses(ctx, st, steps)
 	if err != nil {
 		return ledgerRead{}, err
 	}
-	closure, err := countedSteelman(ctx, st, steps, store.StepClosure)
-	if err != nil {
-		return ledgerRead{}, err
-	}
-	items := make([]ledgerItem, 0, len(discovery.ret.Findings)+len(closure.ret.Concerns))
-	for _, finding := range discovery.ret.Findings {
-		items = append(items, ledgerItem{
-			ID: finding.ID, Contract: finding.Contract, Origin: originDiscovery, Impact: finding.Impact,
-			Evidence: finding.Evidence, Change: finding.Change, Affects: finding.Affects,
-		})
-	}
-	for _, concern := range closure.ret.Concerns {
-		items = append(items, ledgerItem{
-			ID: concern.ID, Contract: concern.Contract, Origin: originClosure, Impact: concern.Text,
-			Evidence: concern.Evidence, Change: concern.Change, Affects: concern.Affects,
-		})
-	}
-	words := make(map[string]SteelmanLedgerItem, len(closure.ret.Ledger))
-	for _, entry := range closure.ret.Ledger {
-		words[entry.ID] = entry
-	}
+	closureAt := lastClosureAt(steps)
+	words := judgePasses(passes, closureAt)
 	dispositions, err := st.DesignDispositions(ctx, design)
 	if err != nil {
 		return ledgerRead{}, fmt.Errorf("list dispositions of design %s: %w", design, err)
@@ -249,18 +230,119 @@ func readLedgerOf(ctx context.Context, st LedgerStore, design string, steps []st
 	if err != nil {
 		return ledgerRead{}, fmt.Errorf("list questions of design %s: %w", design, err)
 	}
-	dispositionsOf, asked := dispositionsByItem(dispositions), newestQuestionsOf(questions)
-	for i := range items {
-		items[i].Disposition = store.DispositionOpen
-		if entry, ok := words[items[i].ID]; ok {
-			items[i].ClosureWord, items[i].ClosureNote = entry.Word, entry.Note
-		}
-		items[i].Question = asked[items[i].ID]
-		for _, row := range dispositionsOf[items[i].ID] {
-			items[i].takeDisposition(row)
+	items := ledgerItemsOf(passes, words, dispositionsByItem(dispositions), newestQuestionsOf(questions))
+	frozen := closureAt >= 0 && everyFrozen(items)
+	return ledgerRead{items: items, frozen: frozen, passes: passes}, nil
+}
+
+// lastClosureAt returns the index in steps of the newest closure step, running or ended, counted or not, or -1 when no
+// closure step exists.
+func lastClosureAt(steps []store.DesignStep) int {
+	at := -1
+	for i, step := range steps {
+		if step.Kind == store.StepClosure {
+			at = i
 		}
 	}
-	return ledgerRead{items: items, frozen: frozen, discovery: discovery, closure: closure}, nil
+	return at
+}
+
+// judgePasses sets the items of each counted pass, and returns the closure words that attach to them. An item is frozen
+// when the closure step at closureAt comes after its pass. A closure's ledger entry attaches to an id only when an
+// earlier pass holds an item of that id, so the words returned are for the items a closure's frozen ledger showed. When
+// several closures give a word on one id, the newest one's is kept.
+func judgePasses(passes []countedPass, closureAt int) map[string]SteelmanLedgerItem {
+	words := make(map[string]SteelmanLedgerItem)
+	earlier := make(map[string]bool)
+	for i := range passes {
+		pass := &passes[i]
+		if pass.kind == store.StepClosure {
+			for _, entry := range pass.ret.Ledger {
+				if earlier[entry.ID] {
+					words[entry.ID] = entry
+				}
+			}
+		}
+		pass.items = pass.itemsOf()
+		for j := range pass.items {
+			pass.items[j].Frozen = closureAt > pass.index
+			earlier[pass.items[j].ID] = true
+		}
+	}
+	return words
+}
+
+// ledgerItemsOf returns the items of the passes in step order, each read with its closure word, its newest question
+// and its stored dispositions: its disposition is the newest of them, open when none is stored. Each item is also set
+// in its pass, so a pass's items carry their dispositions.
+func ledgerItemsOf(
+	passes []countedPass,
+	words map[string]SteelmanLedgerItem,
+	dispositionsOf map[string][]store.DesignDisposition,
+	asked map[string]int64,
+) []ledgerItem {
+	var items []ledgerItem
+	for i := range passes {
+		for j := range passes[i].items {
+			item := &passes[i].items[j]
+			item.Disposition = store.DispositionOpen
+			if entry, ok := words[item.ID]; ok {
+				item.ClosureWord, item.ClosureNote = entry.Word, entry.Note
+			}
+			item.Question = asked[item.ID]
+			for _, row := range dispositionsOf[item.ID] {
+				item.takeDisposition(row)
+			}
+			items = append(items, *item)
+		}
+	}
+	return items
+}
+
+// everyFrozen reports whether every item of items is frozen, which is true of none.
+func everyFrozen(items []ledgerItem) bool {
+	for _, item := range items {
+		if !item.Frozen {
+			return false
+		}
+	}
+	return true
+}
+
+// itemsOf returns the ledger items of the pass: its findings when it is a discovery pass, its concerns when it is a
+// closure pass, each with its id under the pass's prefix and no disposition yet.
+func (pass countedPass) itemsOf() []ledgerItem {
+	prefix := passIDPrefix(pass.kind, pass.ordinal)
+	var items []ledgerItem
+	switch pass.kind {
+	case store.StepDiscovery:
+		for _, finding := range pass.ret.Findings {
+			items = append(items, ledgerItem{
+				ID: prefix + finding.ID, Contract: finding.Contract, Origin: originDiscovery, Impact: finding.Impact,
+				Evidence: finding.Evidence, Change: finding.Change, Affects: finding.Affects,
+			})
+		}
+	case store.StepClosure:
+		for _, concern := range pass.ret.Concerns {
+			items = append(items, ledgerItem{
+				ID: prefix + concern.ID, Contract: concern.Contract, Origin: originClosure, Impact: concern.Text,
+				Evidence: concern.Evidence, Change: concern.Change, Affects: concern.Affects,
+			})
+		}
+	}
+	return items
+}
+
+// firstOrdinal is the ordinal of the first counted pass of each kind, whose items keep their bare ids.
+const firstOrdinal = 1
+
+// passIDPrefix returns the prefix the ids of a counted pass's items carry: none for the first counted pass of its kind,
+// and kind-n. for the n-th of two or more, so closure-2.C1 is the concern C1 of the second counted closure pass.
+func passIDPrefix(kind string, ordinal int) string {
+	if ordinal <= firstOrdinal {
+		return ""
+	}
+	return fmt.Sprintf("%s-%d.", kind, ordinal)
 }
 
 // dispositionsByItem returns the dispositions of each item id, in the order given, which is oldest first.
@@ -284,40 +366,36 @@ func newestQuestionsOf(questions []store.DesignQuestion) map[string]int64 {
 	return newest
 }
 
-// countedReturn is the counted return of one kind on a design: the step that ran it and the return it kept. The zero
-// countedReturn is a design whose pass of that kind does not count.
-type countedReturn struct {
-	step string
-	ret  SteelmanReturn
-}
-
-// countedSteelman returns the counted return of kind among steps: the return of the first step of kind that counts,
-// whose step ended with a kept return whose verdict is not BLOCKED. It returns the zero countedReturn, and no error,
-// when no step counts. A kept return that does not decode is an error.
-func countedSteelman(
-	ctx context.Context, st LedgerStore, steps []store.DesignStep, kind string,
-) (countedReturn, error) {
-	for _, step := range steps {
-		if step.Kind != kind {
+// countedSteelmanPasses returns the counted steelman passes among steps, in step order: each discovery or closure step
+// whose step ended with a kept return whose verdict is not BLOCKED, with its ordinal among the counted passes of its
+// kind. A kept return that does not decode is an error.
+func countedSteelmanPasses(ctx context.Context, st LedgerStore, steps []store.DesignStep) ([]countedPass, error) {
+	ordinals := make(map[string]int)
+	var passes []countedPass
+	for i, step := range steps {
+		if step.Kind != store.StepDiscovery && step.Kind != store.StepClosure {
 			continue
 		}
 		row, err := st.Step(ctx, step.Step)
 		if err != nil {
-			return countedReturn{}, fmt.Errorf("read step %s of design %s: %w", step.Step, step.Design, err)
+			return nil, fmt.Errorf("read step %s of design %s: %w", step.Step, step.Design, err)
 		}
 		if row.End == "" || row.Result == "" {
 			continue
 		}
 		ret, err := DecodeSteelman(row.Result)
 		if err != nil {
-			return countedReturn{}, fmt.Errorf("decode return of %s step %s: %w", kind, step.Step, err)
+			return nil, fmt.Errorf("decode return of %s step %s: %w", step.Kind, step.Step, err)
 		}
 		if ret.Verdict == blockedVerdict {
 			continue
 		}
-		return countedReturn{step: step.Step, ret: ret}, nil
+		ordinals[step.Kind]++
+		passes = append(passes, countedPass{
+			step: step.Step, kind: step.Kind, ordinal: ordinals[step.Kind], index: i, ret: ret,
+		})
 	}
-	return countedReturn{}, nil
+	return passes, nil
 }
 
 // CountedReturn is a counted steelman return of a design as its ledger reads it: the step that ran it, its verdict, and
@@ -333,8 +411,7 @@ type ReturnItem struct {
 }
 
 // CountedReturns returns the counted steelman returns of the design whose steps are steps, read through st as the
-// ledger reads them: the discovery return first, then the closure return, each present only when a pass of its kind
-// counts. Each holds the items of its origin.
+// ledger reads them: one for each counted pass, in step order, each holding the items of its own pass.
 func CountedReturns(ctx context.Context, st LedgerStore, design string) ([]CountedReturn, error) {
 	steps, err := st.DesignSteps(ctx, design)
 	if err != nil {
@@ -345,18 +422,10 @@ func CountedReturns(ctx context.Context, st LedgerStore, design string) ([]Count
 		return nil, err
 	}
 	var returns []CountedReturn
-	for _, pass := range []struct {
-		origin  string
-		counted countedReturn
-	}{{originDiscovery, read.discovery}, {originClosure, read.closure}} {
-		if pass.counted.step == "" {
-			continue
-		}
-		counted := CountedReturn{Step: pass.counted.step, Verdict: pass.counted.ret.Verdict}
-		for _, item := range read.items {
-			if item.Origin == pass.origin {
-				counted.Items = append(counted.Items, ReturnItem{ID: item.ID, Disposition: item.Disposition})
-			}
+	for _, pass := range read.passes {
+		counted := CountedReturn{Step: pass.step, Verdict: pass.ret.Verdict}
+		for _, item := range pass.items {
+			counted.Items = append(counted.Items, ReturnItem{ID: item.ID, Disposition: item.Disposition})
 		}
 		returns = append(returns, counted)
 	}
@@ -374,15 +443,15 @@ func findLedgerItem(ledger []ledgerItem, id string) (ledgerItem, bool) {
 }
 
 // stageLedgerItemOf returns the StageLedgerItem of item: its contract rows, its question, every disposition it was
-// given oldest first, and the newest disposition's revision note and time. Its maker is set once a disposition is
-// stored for it, and its disposed time is zero while it is open.
+// given oldest first, the newest disposition's revision note and time, and whether a closure has judged it. Its maker
+// is set once a disposition is stored for it, and its disposed time is zero while it is open.
 func stageLedgerItemOf(item ledgerItem) *v1.StageLedgerItem {
 	message := &v1.StageLedgerItem{
 		Id: item.ID, Contract: item.Contract, Origin: item.Origin, Impact: item.Impact, Evidence: item.Evidence,
 		Change: item.Change, Disposition: item.Disposition, Reason: item.Reason, Boundary: item.Boundary,
 		Maker: stageMakerOf(item.Maker), ClosureWord: item.ClosureWord, ClosureNote: item.ClosureNote,
 		Affects: steelmanRowRefsOf(item.Affects), Question: item.Question,
-		Dispositions: stageDispositionsOf(item.Dispositions), Revised: item.Revised,
+		Dispositions: stageDispositionsOf(item.Dispositions), Revised: item.Revised, Frozen: item.Frozen,
 	}
 	if !item.Disposed.IsZero() {
 		message.Disposed = item.Disposed.Unix()

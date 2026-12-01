@@ -6,8 +6,10 @@
 #
 #   scripts/check-changed.sh [BASE]
 #
-# BASE defaults to the merge base of HEAD and origin/main. Changes are the files that differ between BASE and the
-# working tree (committed and uncommitted, tracked and untracked).
+# check-changed diffs from its argument, else ORRERY_GATE_BASE (which orreryd sets to a step's start commit for a step's
+# gate), else the merge base with origin/main. An empty argument counts as none. An ORRERY_GATE_BASE that is not an
+# ancestor of HEAD fails the run before anything is selected. Changes are the files that differ between that base and
+# the working tree (committed and uncommitted, tracked and untracked).
 #
 # The run has no wall-clock budget of its own: each check runs to its end, and the gate that runs this script is what
 # ends a hang. The run's elapsed seconds are on its OK line.
@@ -37,11 +39,26 @@
 #   - box-cache-test when scripts/box-cache.sh or its test changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
+#   - check-changed-test when scripts/check-changed.sh or its test changed.
 #   - pin-check always (it is fast).
 set -euo pipefail
 
 start=$(date +%s)
-base=${1:-$(git merge-base HEAD origin/main)}
+if [ -n "${1:-}" ]; then
+    base=$1
+    base_from=argument
+elif [ -n "${ORRERY_GATE_BASE:-}" ]; then
+    base=$ORRERY_GATE_BASE
+    base_from=ORRERY_GATE_BASE
+    if ! git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
+        echo "check-changed: ORRERY_GATE_BASE $base is not an ancestor of HEAD" >&2
+        exit 1
+    fi
+else
+    base=$(git merge-base HEAD origin/main)
+    base_from="merge base"
+fi
+echo "check-changed: base $(git rev-parse --short "$base") from $base_from"
 changed=$( { git diff --name-only "$base" -- . ; git ls-files --others --exclude-standard; } | sort -u )
 
 if [ -z "$changed" ]; then
@@ -49,7 +66,7 @@ if [ -z "$changed" ]; then
     exit 0
 fi
 
-echo "check-changed: base $(git rev-parse --short "$base"), $(printf '%s\n' "$changed" | wc -l) changed files"
+echo "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
 
 has() { printf '%s\n' "$changed" | grep -qE "$1"; }
 
@@ -150,18 +167,19 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
     artifacts="$PWD/test-artifacts"
     rm -rf "$artifacts" && mkdir "$artifacts"
     # Each test binary runs through scripts/test-deadline.sh, which appends the package's CPU seconds to the record for
-    # the budget check below. No -test.timeout is set here, so go test's own per-binary timeout is what ends a hang.
+    # the budget check below. -timeout=1h is cover's hang guard, which no passing binary reaches.
     record="$artifacts/test-budget.record"
     : >"$record"
     if [ -n "$pkgs" ]; then
         # shellcheck disable=SC2086
         env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-            go test -exec "$PWD/scripts/test-deadline.sh" -count=1 -race -artifacts -outputdir "$artifacts" $pkgs
+            go test -exec "$PWD/scripts/test-deadline.sh" -timeout=1h -count=1 -race -artifacts -outputdir "$artifacts" \
+            $pkgs
     fi
     for scan in $scan_runs; do
         echo "check-changed: repo-wide scan ${scan#*|} in ${scan%%|*}"
         env -u TMUX -u TMUX_PANE TMPDIR=/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" \
-            go test -exec "$PWD/scripts/test-deadline.sh" -count=1 -race -artifacts -outputdir "$artifacts" \
+            go test -exec "$PWD/scripts/test-deadline.sh" -timeout=1h -count=1 -race -artifacts -outputdir "$artifacts" \
             -run "${scan#*|}" "${scan%%|*}"
     done
     sock_dir="$dir/tmux-$(id -u)"
@@ -189,6 +207,7 @@ if has '^scripts/gate-remote(-test)?\.sh$'; then just gate-remote-test; fi
 if has '^scripts/box-cache(-test)?\.sh$'; then just box-cache-test; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
+if has '^scripts/check-changed(-test)?\.sh$'; then bash scripts/check-changed-test.sh; fi
 if has '^android/'; then
     just android-test
 else

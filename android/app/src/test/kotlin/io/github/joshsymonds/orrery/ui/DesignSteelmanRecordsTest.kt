@@ -276,7 +276,6 @@ class DesignSteelmanRecordsTest {
             val maker = if (by == "by you") owner else director.copy(reason = reason)
             DesignStageRow(
                 steps = listOf(revise),
-                closureSkipped = true,
                 frozen = true,
                 ledger = listOf(
                     finding("S4", contract = "R4", disposition = disposition).copy(

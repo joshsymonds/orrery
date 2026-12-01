@@ -20,12 +20,19 @@ const (
 	disposePageStep   = "step-dispose-discovery"
 )
 
-// The reason and boundary the dispose tests give, and the reason the closure skip records.
+// The reason and boundary the dispose tests give, and the risk they accept.
 const (
 	disposePageReason   = "the draft already names the store"
 	disposePageBoundary = "after the v2 release"
 	disposePageRisk     = "the owner accepts a slow scan as a risk"
-	disposePageSkip     = "the owner accepts the draft as it stands"
+)
+
+// disposePageClosure is the counted closure step of disposePageDesign, which judges the discovery's findings, and
+// disposePageClosureReturn its return: a closure with no ledger entries and no concerns.
+const (
+	disposePageClosure       = "step-dispose-closure"
+	disposePageClosureReturn = `{"status":"done","pass":"closure","verdict":"STILL_OPEN","ledger":[],"concerns":[],` +
+		`"evidence_and_coverage":"read the revision"}`
 )
 
 // disposePageDiscoveryReturn is a counted discovery return with three findings, S1, S2 and S3, which concern R1, R2 and
@@ -70,15 +77,27 @@ func seedDisposePageDesign(t *testing.T, st *store.Store) {
 	}
 }
 
-// skipDisposePageClosure records that the closure of disposePageDesign was skipped, through the store, which freezes
-// its ledger.
-func skipDisposePageClosure(t *testing.T, st *store.Store) {
+// closeDisposePageDesign records a counted closure step of disposePageDesign, after its discovery step, through the
+// store. The closure judges the ledger's items, so it freezes them.
+func closeDisposePageDesign(t *testing.T, st *store.Store) {
 	t.Helper()
-	if err := st.RecordClosureSkip(t.Context(), store.ClosureSkip{
-		Design: disposePageDesign, Reason: disposePageSkip, Maker: store.StageMaker{Kind: store.StageMakerOwnerServe},
-		At: time.Unix(designAnswerTime, 0),
+	closed := time.Unix(designAnswerTime, 0).Add(time.Second)
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+		store.StepAdd{
+			ID: disposePageClosure, Agent: "steelman-agent", Prompt: "judge the ledger", Workspace: "/synthetic/repo",
+			ReadOnly: true, DoneValue: "done",
+		},
+		store.StepReturn{ID: disposePageClosure, Result: disposePageClosureReturn},
+		store.StepEnd{ID: disposePageClosure, End: "done", Status: "done", Reason: "returned"},
+	}, closed); err != nil {
+		t.Fatalf("ApplyEngine: %v", err)
+	}
+	if err := st.AddDesignStep(t.Context(), store.DesignStep{
+		Step: disposePageClosure, Design: disposePageDesign, Kind: store.StepClosure,
+		Subject: "Judge the ledger.", Repository: "/synthetic/repo", Revision: "abc1234", Delta: "the revision",
+		Created: closed,
 	}); err != nil {
-		t.Fatalf("RecordClosureSkip: %v", err)
+		t.Fatalf("AddDesignStep: %v", err)
 	}
 }
 
@@ -245,14 +264,14 @@ func TestDisposeFromPageRefusesRejectWithoutReasonAndDeferWithoutBoundary(t *tes
 	}
 }
 
-// TestDisposeFromPageAfterFreezeTakesRevisedAndAcceptedAsRisk checks that, once the closure is skipped and the ledger
-// frozen, Designs.Dispose takes revised_after_closure and accepted_as_risk with a reason on an open item, as the owner
+// TestDisposeFromPageAfterFreezeTakesRevisedAndAcceptedAsRisk checks that, once a closure step has judged the ledger's
+// items, Designs.Dispose takes revised_after_closure and accepted_as_risk with a reason on an open item, as the owner
 // through serve.
 func TestDisposeFromPageAfterFreezeTakesRevisedAndAcceptedAsRisk(t *testing.T) {
 	t.Parallel()
 	st, path := openContractStore(t)
 	seedDisposePageDesign(t, st)
-	skipDisposePageClosure(t, st)
+	closeDisposePageDesign(t, st)
 	client := disposePageClient(t, st, path)
 
 	for _, dispose := range []struct{ item, contract, disposition, reason string }{
@@ -287,15 +306,15 @@ func TestDisposeFromPageAfterFreezeTakesRevisedAndAcceptedAsRisk(t *testing.T) {
 	}
 }
 
-// TestDisposeFromPageAfterFreezeRefusesOtherDispositions checks that, once the ledger is frozen, Designs.Dispose
-// refuses every disposition but revised_after_closure and accepted_as_risk with the rule's message, refuses a revision
-// with no reason, and refuses accepted_as_risk on an item already disposed, all without storing anything beyond the
-// one revision taken.
+// TestDisposeFromPageAfterFreezeRefusesOtherDispositions checks that, once a closure has judged the item,
+// Designs.Dispose refuses every disposition but revised_after_closure and accepted_as_risk with the rule's message,
+// refuses a revision with no reason, and refuses accepted_as_risk on an item already disposed, all without storing
+// anything beyond the one revision taken.
 func TestDisposeFromPageAfterFreezeRefusesOtherDispositions(t *testing.T) {
 	t.Parallel()
 	st, path := openContractStore(t)
 	seedDisposePageDesign(t, st)
-	skipDisposePageClosure(t, st)
+	closeDisposePageDesign(t, st)
 	client := disposePageClient(t, st, path)
 
 	for _, dispose := range []struct{ disposition, reason, boundary string }{

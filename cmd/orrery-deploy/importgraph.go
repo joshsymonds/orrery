@@ -1,4 +1,4 @@
-package releasestep
+package main
 
 import (
 	"errors"

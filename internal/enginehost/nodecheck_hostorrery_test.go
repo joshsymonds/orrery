@@ -37,9 +37,11 @@ func TestNodeChecksReleaseStepRunsTheOrreryOfTheHostItRunsOn(t *testing.T) {
 	}{
 		{kind: releasestep.KindPushMain, params: releasestep.Params{Branch: "main"}, ran: "epic-host", absent: "controller"},
 		{
-			kind:   releasestep.KindUpdate,
-			params: releasestep.Params{Branch: "main", Flake: "~/nix-config", Run: []string{"update"}},
-			ran:    "controller", absent: "epic-host",
+			kind: releasestep.KindCommand,
+			params: releasestep.Params{
+				Check: []string{"lantern-check"}, Run: []string{"lantern-run"}, On: releasestep.OnControllerValue,
+			},
+			ran: "controller", absent: "epic-host",
 		},
 	} {
 		t.Run(c.kind, func(t *testing.T) {
@@ -51,7 +53,7 @@ func TestNodeChecksReleaseStepRunsTheOrreryOfTheHostItRunsOn(t *testing.T) {
 				cfg.Controller = "ctl"
 			})
 			check := nodeCheckOf(f.head, 60, releasestep.Argv(c.kind, c.params, f.head, "the change")...)
-			check.OnController = releasestep.OnController(c.kind)
+			check.OnController = releasestep.OnController(c.kind, c.params)
 			if _, err := f.checks.Run(t.Context(), check); err != nil {
 				t.Fatalf("Run: %v", err)
 			}

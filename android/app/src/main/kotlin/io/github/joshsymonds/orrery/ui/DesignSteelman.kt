@@ -150,8 +150,8 @@ internal fun DesignStages.decideOf(design: String): FindingDecide =
  * does. Under it the budget's two cells; discovery's pass line, its strongest case and alternative, the ledger and its
  * evidence and coverage; then closure under its own sub-head, with what it was told changed, the concerns the changes
  * raised, what it asks for, and its coverage; then the steelman's last line. Each pass is drawn from its kept typed return.
- * A pass that came back blocked or failed says so, and that the pass is still left. A stage with no steelman step, no
- * finding and no skip draws nothing. [design] names a finding in the composer's About, with [onAbout], absent when none can
+ * A pass that came back blocked or failed says so, and that the pass is still left. A stage with no steelman step and no
+ * finding draws nothing. [design] names a finding in the composer's About, with [onAbout], absent when none can
  * be made; [decide] decides a finding on the page, absent when the page offers no decision.
  */
 @Composable
@@ -164,7 +164,7 @@ internal fun DesignSteelman(
     onAbout: ((RowAbout) -> Unit)?,
     decide: FindingDecide? = null,
 ) {
-    if (passStepsOf(stage, Pass.DISCOVERY).isEmpty() && passStepsOf(stage, Pass.CLOSURE).isEmpty() && stage.ledger.isEmpty() && !stage.closureSkipped) {
+    if (passStepsOf(stage, Pass.DISCOVERY).isEmpty() && passStepsOf(stage, Pass.CLOSURE).isEmpty() && stage.ledger.isEmpty()) {
         return
     }
     val head = steelmanNoteOf(stage)
@@ -184,8 +184,8 @@ internal fun DesignSteelman(
         attention = head.attention,
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-            BudgetCell(Pass.DISCOVERY, "Discovery · 1", stage, log, now)
-            BudgetCell(Pass.CLOSURE, "Closure · at most 1", stage, log, now)
+            BudgetCell(Pass.DISCOVERY, "Discovery · 1", stage, now)
+            BudgetCell(Pass.CLOSURE, "Closure · at most 1", stage, now)
         }
         if (discovery == PassStand.None) {
             InlineNote("The Director runs discovery when the drafts are whole.", NoteTone.Quiet)
@@ -202,17 +202,17 @@ internal fun DesignSteelman(
         Ledger(stage, findings, log, anchors, talk, decide)
         if (found != null) Coverage("coverage:discovery", found)
         if (closure != PassStand.None) ClosurePart(stage, log, now, anchors, closure, closed, decide)
-        EndLine(stage, log)
+        EndLine(stage)
     }
 }
 
 // ---------- the budget ----------
 
-/** How a budget cell looks: left, running, used and done, used and spent, come back blocked or failed, or not used. */
-private enum class CellLook { LEFT, RUNNING, DONE, SPENT, BAD, UNUSED }
+/** How a budget cell looks: left, running, used and done, used and spent, or come back blocked or failed. */
+private enum class CellLook { LEFT, RUNNING, DONE, SPENT, BAD }
 
 // BudgetWords is a budget cell's look, its glyph, its words, and its state as its state description: left, running,
-// used, blocked, failed or not used.
+// used, blocked or failed.
 private class BudgetWords(val look: CellLook, val glyph: Glyph?, val words: String, val state: String)
 
 // endedAtWords is when a step ended, as a time with a space before it, or nothing when the record holds no end for it.
@@ -220,13 +220,8 @@ private fun endedAtWords(step: DesignStepRow): String = if (step.ended > 0L) " $
 
 // budgetWordsOf is one pass's cell (SteelmanBudget; budgetCellOf in designsteelman.tsx): left, and when the Director runs
 // it; running with its clock; used with when it ended and how it came back, done when ready and spent otherwise; come back
-// blocked or failed, in red with when it ended and the pass still left; or closure skipped, locked, with the reason the
-// skip was logged with.
-private fun budgetWordsOf(stage: DesignStageRow, log: List<DesignLogRow>, pass: Pass, now: Long): BudgetWords {
-    if (pass == Pass.CLOSURE && stage.closureSkipped) {
-        val reason = skipLineOf(log)?.words.orEmpty()
-        return BudgetWords(CellLook.UNUSED, Glyph.LOCK, if (reason.isEmpty()) "not used · skipped" else "not used: $reason", "not used")
-    }
+// blocked or failed, in red with when it ended and the pass still left.
+private fun budgetWordsOf(stage: DesignStageRow, pass: Pass, now: Long): BudgetWords {
     return when (val stand = passStandOf(stage, pass)) {
         is PassStand.Running -> BudgetWords(CellLook.RUNNING, null, "running · ${clockOf(stand.step, now)}", "running")
         is PassStand.Used -> BudgetWords(
@@ -253,13 +248,13 @@ private fun budgetWordsOf(stage: DesignStageRow, log: List<DesignLogRow>, pass: 
 // BudgetCell draws one cell of the budget, stage-shaped: its name, with the check once used or the lock once it will not
 // be, and its words, in the look's ink. Its state description is the look's word.
 @Composable
-private fun RowScope.BudgetCell(pass: Pass, name: String, stage: DesignStageRow, log: List<DesignLogRow>, now: Long) {
-    val cell = budgetWordsOf(stage, log, pass, now)
+private fun RowScope.BudgetCell(pass: Pass, name: String, stage: DesignStageRow, now: Long) {
+    val cell = budgetWordsOf(stage, pass, now)
     val ink: Color = when (cell.look) {
         CellLook.RUNNING -> OrreryTokens.Role.live
         CellLook.BAD -> OrreryTokens.Role.bad
         CellLook.DONE -> OrreryTokens.Role.ok
-        CellLook.SPENT, CellLook.UNUSED -> OrreryTokens.Ink.two
+        CellLook.SPENT -> OrreryTokens.Ink.two
         CellLook.LEFT -> OrreryTokens.Ink.three
     }
     val shape = RoundedCornerShape(OrreryTokens.Radius.two)
@@ -447,14 +442,9 @@ private fun withConcern(item: DesignLedgerItemRow, closed: DesignSteelmanReturnR
     return item.copy(evidence = concern.evidence, change = concern.change, affects = item.affects.ifEmpty { concern.affects })
 }
 
-// frozenWhy says when the ledger froze and why: when closure started, or when closure was skipped and by whom.
+// frozenWhy says when the ledger froze and why: when closure started.
 private fun frozenWhy(stage: DesignStageRow, log: List<DesignLogRow>): String {
     if (!stage.frozen) return ""
-    val skip = skipLineOf(log)
-    if (stage.closureSkipped && skip != null) {
-        val by = if (whoOf(skip.maker) == WHO_YOU) "you" else "the Director"
-        return "frozen ${contractClock(skip.time)}, when $by skipped closure"
-    }
     val closure = passStepsOf(stage, Pass.CLOSURE).firstOrNull()
     val started = closure?.let { lineOfWhat(log, "steelman started", it.step) }
     return if (started == null) "frozen when closure started" else "frozen ${contractClock(started.time)}, when closure started"
@@ -921,18 +911,12 @@ private fun ClosurePart(
 internal data class SteelmanEnd(val text: String, val ok: Boolean)
 
 /**
- * The steelman's last line: finished, with both passes used and closure ready; both used with what closure left; closure
- * skipped and why; or, with every finding decided and closure still to run, that the Director is revising first.
+ * The steelman's last line: finished, with both passes used and closure ready; both used with what closure left; or, with
+ * every finding decided and closure still to run, that the Director is revising first.
  */
-internal fun steelmanEndOf(stage: DesignStageRow, log: List<DesignLogRow>): SteelmanEnd? {
+internal fun steelmanEndOf(stage: DesignStageRow): SteelmanEnd? {
     val discovery = passStandOf(stage, Pass.DISCOVERY)
     val closure = passStandOf(stage, Pass.CLOSURE)
-    if (stage.closureSkipped) {
-        val skip = skipLineOf(log)
-        val by = if (skip != null && whoOf(skip.maker) == WHO_YOU) "you" else "the Director"
-        val reason = skip?.words.orEmpty()
-        return SteelmanEnd("Closure was skipped by $by${if (reason.isEmpty()) "" else ": “$reason”"}. No pass read the revisions.", false)
-    }
     if (discovery is PassStand.Used && closure is PassStand.Used) {
         return when (closure.verdict) {
             "READY" -> SteelmanEnd("The steelman is finished. Both passes are used.", true)
@@ -958,7 +942,7 @@ internal fun steelmanEndOf(stage: DesignStageRow, log: List<DesignLogRow>): Stee
 }
 
 @Composable
-private fun EndLine(stage: DesignStageRow, log: List<DesignLogRow>) {
-    val end = steelmanEndOf(stage, log) ?: return
+private fun EndLine(stage: DesignStageRow) {
+    val end = steelmanEndOf(stage) ?: return
     InlineNote(end.text, if (end.ok) NoteTone.Ok else NoteTone.Quiet, Modifier.testTag(DESIGN_STEELMAN_END_TAG), icon = true)
 }

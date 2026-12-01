@@ -1269,22 +1269,7 @@ func startSessions(
 		host.startBroker(ctx, hostName, st, logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under.
 		host.newNodeChecks(st, stateDir, opts, childEnviron, hosts, hostName, logger)
-		steps := enginehost.NewSteps(enginehost.StepsConfig{
-			Sessions:     host.manager,
-			Store:        st,
-			Writer:       host.writer,
-			Pools:        host.pools,
-			Worktrees:    filepath.Join(stateDir, "step-worktrees"),
-			Environ:      childEnviron,
-			Logger:       logger,
-			Haiku:        haiku,
-			GateStateDir: filepath.Join(stateDir, "gates"),
-			GateScope:    opts.holderScope,
-			ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
-			ReadoptGate:  readoptGate(st),
-			Stored:       host.storedWake, EpicWake: host.stepEpicWake, Checks: host.checks,
-			Host: hostName, Hosts: hosts, Placement: placement,
-		})
+		steps := host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, getenv, logger)
 		host.steps = steps
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, clients)
 		host.wireStore(st)
@@ -1541,7 +1526,8 @@ func epicSteering(
 // contractsOf returns the contracts st serves, stamped with the process clock. Their origin is fetched on the
 // controller's host, which hosts resolves hostName to. An accept first asks acceptCheck of the contract.
 func contractsOf(
-	st *store.Store, hosts hostexec.Hosts, hostName string, acceptCheck func(context.Context, string) error,
+	st *store.Store, hosts hostexec.Hosts, hostName string,
+	acceptCheck func(context.Context, string, []string) (store.AcceptedOpen, error),
 ) *enginehost.Contracts {
 	return &enginehost.Contracts{Store: st, Now: time.Now, Hosts: hosts, Host: hostName, AcceptCheck: acceptCheck}
 }
@@ -1886,6 +1872,44 @@ func (h *sessionHost) resumeCaptures(ctx context.Context, logger *slog.Logger) {
 	}
 }
 
+// newSteps builds the steps over st, h's manager, writer and pools, with read-only steps' worktrees under stateDir and
+// their gates' holders under stateDir/gates, under the holder scope opts names. Gates run in environ, and haiku makes
+// each step's monitor and judge calls. A re-adopted step gets its return check (readoptCheck) and its agent gate
+// (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar). Steps run on
+// hostName, the controller's own, unless an epic, a start or placement names another, which hosts resolves; getenv
+// resolves the Done gates a re-adopted integrator step's check reads. Each stored end or hold wakes h's caller events
+// and its step's epic.
+func (h *sessionHost) newSteps(
+	st *store.Store,
+	opts options,
+	stateDir string,
+	environ []string,
+	haiku *enginehost.Haiku,
+	hostName string,
+	hosts hostexec.Hosts,
+	placement *enginehost.Placement,
+	getenv func(string) string,
+	logger *slog.Logger,
+) *enginehost.Steps {
+	return enginehost.NewSteps(enginehost.StepsConfig{
+		Sessions:     h.manager,
+		Store:        st,
+		Writer:       h.writer,
+		Pools:        h.pools,
+		Worktrees:    filepath.Join(stateDir, "step-worktrees"),
+		Environ:      environ,
+		Logger:       logger,
+		Haiku:        haiku,
+		GateStateDir: filepath.Join(stateDir, "gates"),
+		GateScope:    opts.holderScope,
+		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
+		ReadoptGate:  readoptGate(st),
+		JudgeBar:     enginehost.GathererJudgeBar(st),
+		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
+		Host: hostName, Hosts: hosts, Placement: placement,
+	})
+}
+
 // newNodeChecks builds the node checks runner over st and the pools, with its check worktrees under stateDir and its
 // gates under stateDir/gates. Its gates run in environ, under the holder scope and its memory cap that opts name, and
 // the systemd-run of the holder scope runs each test run in its sandbox. Its
@@ -2103,7 +2127,7 @@ func (r *wardenWakeRelay) set(ctx context.Context, warden *enginehost.Warden) {
 func (h *sessionHost) wireStage(
 	st *store.Store, steps *enginehost.Steps, sessions stage.SessionStarter, getenv func(string) string,
 	hosts hostexec.Hosts, controller string, clients map[string]*node.Client,
-) func(context.Context, string) error {
+) func(context.Context, string, []string) (store.AcceptedOpen, error) {
 	service := stage.NewService(stage.Config{
 		Store: st, Steps: steps, Sessions: sessions, Now: time.Now, Getenv: getenv,
 		Hosts: hosts, Controller: controller, Roots: rootListers(clients),

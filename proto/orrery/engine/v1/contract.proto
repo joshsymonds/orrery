@@ -91,6 +91,19 @@ message ContractVersion {
   repeated string read_by = 9;
 }
 
+// ContractAcceptedOpen is what the owner accepted a contract with open: the ids of the open items, questions and the
+// discovery a design had no counted pass for.
+message ContractAcceptedOpen {
+  // The ids of the ledger items the owner accepted open, as design_stage shows them.
+  repeated string items = 1;
+
+  // The Q<n> ids of the design questions the owner accepted open.
+  repeated string questions = 2;
+
+  // True when the owner accepted a design with no counted discovery.
+  bool discovery = 3;
+}
+
 // ContractStateChange is one change of a contract's state, recorded when the state moved.
 message ContractStateChange {
   // The state the contract moved to: proposed, accepted or set_aside.
@@ -113,6 +126,9 @@ message ContractStateChange {
 
   // Who made the change and the evidence it rests on; empty when the change was made by none.
   StageMaker maker = 7;
+
+  // What the owner accepted the contract with open; unset when the change accepted none open.
+  ContractAcceptedOpen accepted_open = 8;
 }
 
 // ContractWorking is the working copy of a contract a design holds, before it is proposed.
@@ -323,6 +339,10 @@ message AcceptContractRequest {
 
   // Who accepts the contract and the evidence it rests on; empty when none is given.
   StageMaker maker = 3;
+
+  // The ids the owner accepts the contract with open: ledger item ids as design_stage shows them, Q<n> for a design
+  // question, and the word discovery for a design with no counted discovery. Empty accepts nothing open.
+  repeated string accepting = 4;
 }
 
 // AcceptContractResponse carries the contract stored by AcceptContract.

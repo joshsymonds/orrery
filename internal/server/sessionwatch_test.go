@@ -454,7 +454,7 @@ func TestSessionWatchEndsStalledReaderAtSendDeadline(t *testing.T) {
 		sessionsHandler(t, store.NewReader(path), nil, nil, deadlineStalledSendTimeout),
 	)
 
-	obs.setHold(true)
+	obs.holdNew()
 	dialed := make(chan net.Conn, 1)
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
 	stalled := openSessionStream(
