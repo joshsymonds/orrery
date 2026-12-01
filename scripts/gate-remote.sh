@@ -92,6 +92,7 @@
 #   ORRERY_GATE_LIGHT_SLOTS  light-check slots on the box (default: its nproc / 8, at least 1)
 #   ORRERY_GATE_COLLECT_SECS seconds a run keeps reconnecting after its connections drop before it gives up (default 120)
 #   ORRERY_GATE_REMOTE=0   never use the box
+#   ORRERY_GATE_BASE       when set, passed to the command on the box, which sees the same value; none when unset
 #
 # Exit codes: the command's status, wherever it ran, also when its connections dropped while the box stayed up and the
 # run was collected after a reconnect. 75 is an environment result, and the line before it says which: the box went
@@ -428,17 +429,22 @@ exit "$rc"
 EOF
 }
 
-# What the box runs to start a run, as `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <runner args...>`.
-# It starts the runner in a session of its own with its output in the .meta's out and err, so the run goes on whatever
-# happens to the connection, and records "<run> <pid>" in the .meta's runner. A run that is already recorded there is
-# never started again, so the launch can be repeated after a dropped connection. It ends at once; nothing it starts
-# writes to the connection.
+# What the box runs to start a run, as
+# `bash -c <this> orrery-gate-launch <run> <checkout> <runner> <base set> <base value> <runner args...>`. The base words
+# say whether ORRERY_GATE_BASE was set on this machine and what it held: the runner and the command it runs see the
+# variable exactly when it was set, and none of it otherwise, whatever the box's own environment holds. It starts the
+# runner in a session of its own with its output in the .meta's out and err, so the run goes on whatever happens to the
+# connection, and records "<run> <pid>" in the .meta's runner. A run that is already recorded there is never started
+# again, so the launch can be repeated after a dropped connection. It ends at once; nothing it starts writes to the
+# connection.
 host_launch() {
     cat <<'EOF'
 id="$1"
 sub="$2"
 runner="$3"
-shift 3
+base_set="$4"
+base_value="$5"
+shift 5
 cd "gate/$sub" || exit 1
 m="../$sub.meta"
 read -r current _ <"$m/runner" 2>/dev/null || current=""
@@ -450,6 +456,7 @@ if ! flock -w 30 9; then
 fi
 rm -f "$m/exit" "$m/out" "$m/err"
 : >"$m/out" && : >"$m/err" && echo "$id" >"$m/runner" || exit 1
+if [ "$base_set" = 1 ]; then export ORRERY_GATE_BASE="$base_value"; else unset ORRERY_GATE_BASE; fi
 setsid bash -c "$runner" orrery-gate-runner "$id" "$sub" "$@" </dev/null >>"$m/out" 2>>"$m/err" &
 echo "$id $!" >"$m/runner.new" && mv "$m/runner.new" "$m/runner"
 EOF
@@ -665,7 +672,11 @@ run_remote() {
     mkdir "$collect"
     : >"$collect/out"
     : >"$collect/err"
-    launch="$(remote_command "$(host_launch)" orrery-gate-launch "$run_id" "$sub" "$(host_runner)" "$(box_run)" \
+    # ORRERY_GATE_BASE reaches the command on the box as whether it is set and its value, each one word.
+    local base_set=0
+    if [ -n "${ORRERY_GATE_BASE+set}" ]; then base_set=1; fi
+    launch="$(remote_command "$(host_launch)" orrery-gate-launch "$run_id" "$sub" "$(host_runner)" \
+        "$base_set" "${ORRERY_GATE_BASE-}" "$(box_run)" \
         "${ORRERY_GATE_FULL_SLOTS:-}" "${ORRERY_GATE_LIGHT_SLOTS:-}" "$origin_main" "$head" "$@")"
 
     echo "gate-remote: running $(printf '%q ' "$@")on $dest (load $one $five $fifteen, nproc $cpus)" >&2
