@@ -183,18 +183,19 @@ type ContractShown struct {
 }
 
 type ContractState struct {
-	Contract    string
-	Seq         int64
-	State       string
-	Version     int64
-	Session     string
-	Words       string
-	At          int64
-	Base        string
-	Maker       string
-	Quote       string
-	MakerReason string
-	Delegation  string
+	Contract     string
+	Seq          int64
+	State        string
+	Version      int64
+	Session      string
+	Words        string
+	At           int64
+	Base         string
+	Maker        string
+	Quote        string
+	MakerReason  string
+	Delegation   string
+	AcceptedOpen string
 }
 
 type ContractVersion struct {
@@ -377,6 +378,7 @@ type DesignQuestion struct {
 	Concerns       string
 	Place          string
 	Finding        string
+	ClosedBy       string
 }
 
 type DesignStep struct {

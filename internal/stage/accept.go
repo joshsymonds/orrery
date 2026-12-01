@@ -10,15 +10,30 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// AcceptCheck returns the refusal of accepting the contract, or nil when the accept may go on. A contract the contract
-// stage did not propose reads staged 0, as every contract the migration found does, and is checked by no rule here. Any
-// other contract's design must have a counted discovery, and nothing that names the contract may be open: no ledger
-// item that names the contract may have disposition open, an item with typed affected rows naming the contracts of
-// those rows and any other item naming the contract its contract string gives, and no question whose contract is the
-// contract or empty may be unanswered. Findings and questions naming another contract of the design do not refuse it.
-// A refusal is a failed precondition that names its reason and the tool that settles it (design_steelman,
-// design_dispose or design_answer), a contract no one holds is not found, and a failed read is internal.
-func (s *Service) AcceptCheck(ctx context.Context, contract string) error {
+// AcceptCheck returns the refusal of accepting the contract, or nil when the accept may go on, and the AcceptedOpen the
+// accept accepts open. A contract the contract stage did not propose reads staged 0, as every contract the migration
+// found does, and is checked by no rule here. Any other contract's design must have a counted discovery, and nothing
+// that names the contract may be open: no ledger item that names the contract may have disposition open, an item with
+// typed affected rows naming the contracts of those rows and any other item naming the contract its contract string
+// gives, and no question whose contract is the contract or empty may be unanswered. Findings and questions naming
+// another contract of the design do not refuse it. A refusal is a failed precondition that names its reason and the
+// tool that settles it (design_steelman, design_dispose or design_answer), a contract no one holds is not found, and a
+// failed read is internal. Accepting any ids open is not yet taken: a non-empty accepting is refused, and the accept
+// returns the zero AcceptedOpen when it is refused or when accepting is empty.
+func (s *Service) AcceptCheck(ctx context.Context, contract string, accepting []string) (store.AcceptedOpen, error) {
+	if len(accepting) > 0 {
+		return store.AcceptedOpen{}, refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"accept: accepting is not yet taken for contract %s; design_dispose settles an open item, design_answer "+
+				"answers a question, and design_steelman runs the discovery pass a design with no counted discovery needs",
+			contract,
+		))
+	}
+	return store.AcceptedOpen{}, s.checkAccept(ctx, contract)
+}
+
+// checkAccept returns the refusal of accepting the contract with nothing accepted open, or nil when the accept may go
+// on, as AcceptCheck describes.
+func (s *Service) checkAccept(ctx context.Context, contract string) error {
 	staged, err := s.cfg.Store.ContractStaged(ctx, contract)
 	switch {
 	case errors.Is(err, store.ErrNoContract):

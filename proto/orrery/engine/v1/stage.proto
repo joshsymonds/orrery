@@ -203,6 +203,9 @@ message StageQuestion {
 
   // The ledger item the question was raised for, empty for none.
   string finding = 15;
+
+  // True when the owner accepted the question open, closing it without an answer.
+  bool closed_by_accept = 16;
 }
 
 // StageLedgerItem is a finding a design's stage raised, with its disposition once one is given.
@@ -258,6 +261,9 @@ message StageLedgerItem {
 
   // When the newest disposition was given, in unix seconds; zero while the item is open.
   int64 disposed = 17;
+
+  // True when the owner accepted the item open, so the freeze of the ledger holds it as it was.
+  bool frozen = 18;
 }
 
 // StageDisposition is one disposition a ledger item was given, with the maker it came from.
@@ -630,6 +636,9 @@ message SteelmanRequest {
 
   // Who asked for the pass and the evidence it rests on.
   StageMaker maker = 5;
+
+  // When true, the pass is a new discovery pass whose findings join the ledger open.
+  bool fresh = 6;
 }
 
 // SteelmanResponse carries the step SteelmanRequest started and whether the pass counted.

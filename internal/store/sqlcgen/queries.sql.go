@@ -2034,7 +2034,7 @@ func (q *Queries) GetDesignClosureSkip(ctx context.Context, design string) (Desi
 }
 
 const getDesignQuestion = `-- name: GetDesignQuestion :one
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding FROM design_questions WHERE design = ? AND seq = ?
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding, closed_by FROM design_questions WHERE design = ? AND seq = ?
 `
 
 type GetDesignQuestionParams struct {
@@ -2067,6 +2067,7 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 		&i.Concerns,
 		&i.Place,
 		&i.Finding,
+		&i.ClosedBy,
 	)
 	return i, err
 }
@@ -7507,7 +7508,7 @@ func (q *Queries) ListContractShown(ctx context.Context, contract string) ([]Con
 }
 
 const listContractStates = `-- name: ListContractStates :many
-SELECT contract, seq, state, version, session, words, at, base, maker, quote, maker_reason, delegation FROM contract_states WHERE contract = ? ORDER BY seq
+SELECT contract, seq, state, version, session, words, at, base, maker, quote, maker_reason, delegation, accepted_open FROM contract_states WHERE contract = ? ORDER BY seq
 `
 
 func (q *Queries) ListContractStates(ctx context.Context, contract string) ([]ContractState, error) {
@@ -7532,6 +7533,7 @@ func (q *Queries) ListContractStates(ctx context.Context, contract string) ([]Co
 			&i.Quote,
 			&i.MakerReason,
 			&i.Delegation,
+			&i.AcceptedOpen,
 		); err != nil {
 			return nil, err
 		}
@@ -8073,7 +8075,7 @@ func (q *Queries) ListDesignNoticesTold(ctx context.Context) ([]ListDesignNotice
 }
 
 const listDesignQuestions = `-- name: ListDesignQuestions :many
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding FROM design_questions WHERE design = ? ORDER BY seq
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding, closed_by FROM design_questions WHERE design = ? ORDER BY seq
 `
 
 func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]DesignQuestion, error) {
@@ -8107,6 +8109,7 @@ func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]Des
 			&i.Concerns,
 			&i.Place,
 			&i.Finding,
+			&i.ClosedBy,
 		); err != nil {
 			return nil, err
 		}
