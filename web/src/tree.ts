@@ -3,14 +3,14 @@ import type { Design, DesignContract, DesignsGetResponse } from "./gen/orrery/v1
 import type { Epic, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { recordQuestionsOf, shippedPhase } from "./designrows";
 import { blockOf, type EpicBlock, repositoryName } from "./epics";
-import type { HostReach } from "./hostreach";
+import type { HostSight } from "./hostreach";
 import { epicNeeds } from "./needs";
 import { type Row, waitsOnYou } from "./rows";
 
 // EpicNode is a listed epic hung under its conversation with its running steps (block.steps, at most four, block.more
-// for the rest, block.tail) and, when Contracts.List holds a contract of the same id, that contract. reach is each listed
-// host's reach, which the epic's row reads for its host and its steps' hosts; absent reads every host as reachable.
-export interface EpicNode { kind: "epic"; key: string /* `epic:${id}` */; block: EpicBlock; listed: Epic; contract: Contract | null; reach?: HostReach }
+// for the rest, block.tail) and, when Contracts.List holds a contract of the same id, that contract. sight is each listed
+// host's entry, which the epic's row reads for its host and its steps' hosts; absent reads every host as live.
+export interface EpicNode { kind: "epic"; key: string /* `epic:${id}` */; block: EpicBlock; listed: Epic; contract: Contract | null; sight?: HostSight }
 // ContractItem is a contract hung under its conversation: proposed, or accepted while no listed epic has its id.
 export interface ContractItem { kind: "contract"; key: string /* `contract:${id}` */; contract: Contract }
 export type Hung = EpicNode | ContractItem;
@@ -57,7 +57,7 @@ export interface TreeInput {
   designs?: readonly Design[];                    // the designs; absent reads as none
   records?: ReadonlyMap<string, DesignsGetResponse>; // each design's record the app holds, by its id; absent holds none
   host: string;                                   // the serving host, "" when unknown
-  reach?: HostReach;                              // each listed host's reach; absent reads every host as reachable
+  sight?: HostSight;                              // each listed host's entry; absent reads every host as live
   view: View;
 }
 
@@ -228,7 +228,7 @@ export function buildTree(input: TreeInput): Project[] {
         block: blockOf(epic, input.details.get(epic.id)),
         listed: epic,
         contract,
-        reach: input.reach,
+        sight: input.sight,
       },
     });
   }

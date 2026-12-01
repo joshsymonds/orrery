@@ -127,8 +127,8 @@ export function Head({
     ...(narrow ? [fold === "open" ? { label: "Hide the header", run: onHide } : { label: "Show the header", run: onShow }] : []),
   ];
   // The machine band is the strip's host and its meters, a row of its own under the title row led by the word machine,
-  // drawn with the open header only. The context stays in the title row. A row whose host does not answer draws its host
-  // in its band with the host's words, whether or not the strip is shown.
+  // drawn with the open header only. The context stays in the title row. An offline row draws its host in its band with
+  // the host's words, when it has its entry, whether or not the strip is shown, and its title row says offline.
   const unreachable = row.unreachable === true;
   const band = unreachable
     ? fold === "open"
@@ -158,7 +158,7 @@ export function Head({
         ]}
         onBack={onBack}
         note={note}
-        state={unreachable ? "unreachable" : undefined}
+        state={unreachable ? "offline" : undefined}
         glyph={unreachable ? "unreachable" : undefined}
       >
         {!narrow && links}

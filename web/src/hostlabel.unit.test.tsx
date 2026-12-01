@@ -7,7 +7,7 @@ import { type JSX, render } from "preact";
 import { HostEntrySchema, HostStatusResponseSchema, type HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import { StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
-import { hostDown, liveHosts, reachOf } from "./hostreach";
+import { hostOffline, liveHosts, sightOf } from "./hostreach";
 import { assertNone, assertSame, installTestDom, removeTestDom } from "./testdom";
 
 // Each test's name carries the token HostLabel seam: the seam draws on its own, outside any page.
@@ -82,21 +82,19 @@ test("HostLabel seam: an empty name draws nothing, with its entry or not", async
   });
 });
 
-test("HostLabel seam: reachOf maps each listed host to its reachable flag, and a null status lists none", () => {
-  const reach = reachOf(status);
-  assert.equal(reach.size, 2, "both listed hosts are mapped");
-  assert.equal(reach.get("halyard"), true, "halyard answers");
-  assert.equal(reach.get("brine"), false, "brine does not answer");
-  assert.equal(reachOf(null).size, 0, "a null status maps no host");
+test("HostLabel seam: sightOf maps each listed host to its own entry, by name", () => {
+  const sight = sightOf(status);
+  assert.equal(sight.size, 2, "both listed hosts are mapped");
+  assert.equal(sight.get("halyard"), status.hosts[0], "halyard maps to its entry");
+  assert.equal(sight.get("brine"), status.hosts[1], "brine maps to its entry");
 });
 
-test("HostLabel seam: hostDown is true only for a listed host that does not answer", () => {
-  const reach = reachOf(status);
-  assert.equal(hostDown(reach, "brine"), true, "a listed unreachable host is down");
-  assert.equal(hostDown(reach, "halyard"), false, "a listed reachable host is not down");
-  assert.equal(hostDown(reach, "kelp"), false, "an unlisted host is not down");
-  assert.equal(hostDown(reach, ""), false, "an empty name is not down");
-  assert.equal(hostDown(new Map(), "brine"), false, "an empty map holds no host down");
+test("HostLabel seam: hostOffline is true only for a listed host that does not answer, on the page's clock", () => {
+  const sight = sightOf(status);
+  assert.equal(hostOffline(sight.get("brine"), now), true, "a listed host that does not answer is offline");
+  assert.equal(hostOffline(sight.get("halyard"), now), false, "a listed host that answers is live");
+  assert.equal(hostOffline(sight.get("kelp"), now), false, "an unlisted host is not offline");
+  assert.equal(hostOffline(sight.get(""), now), false, "an empty name is not offline");
 });
 
 test("HostLabel seam: liveHosts names the hosts the page judges live, and a null status names none", () => {
