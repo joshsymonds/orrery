@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -135,6 +136,9 @@ func (s *fleetService) Report(
 		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	if err := s.fleet.Keeper.Report(ctx, host, req.Msg); err != nil {
+		if errors.Is(err, fleetctl.ErrNoWatch) {
+			return nil, refuseFleet(connect.CodeNotFound, err.Error())
+		}
 		return nil, fmt.Errorf("report from %s: %w", host, err)
 	}
 	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
@@ -221,7 +225,7 @@ func (s *hostsService) Call(
 	host := req.Msg.GetHost()
 	result, err := s.fleet.Work.Call(ctx, host, req.Msg.GetWork())
 	if err != nil {
-		return nil, fmt.Errorf("call on %s: %w", host, err)
+		return nil, paneWorkErr(err, "call on "+host)
 	}
 	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: result}), nil
 }
@@ -238,7 +242,7 @@ func (s *hostsService) Send(
 	host := req.Msg.GetHost()
 	id, queued, result, err := s.fleet.Work.Send(ctx, host, req.Msg.GetWork())
 	if err != nil {
-		return nil, fmt.Errorf("send to %s: %w", host, err)
+		return nil, paneWorkErr(err, "send to "+host)
 	}
 	return connect.NewResponse(&fleetv1.HostsSendResponse{Id: id, Queued: queued, Result: result}), nil
 }
@@ -258,9 +262,20 @@ func (s *hostsService) Watch(
 		return stream.Send(&fleetv1.HostsWatchResponse{Delta: delta})
 	}
 	if err := s.fleet.Work.Watch(ctx, host, req.Msg.GetRequest(), send); err != nil {
-		return fmt.Errorf("watch on %s: %w", host, err)
+		return paneWorkErr(err, "watch on "+host)
 	}
 	return nil
+}
+
+// paneWorkErr returns the error that a Hosts pane RPC answers with when its work on a host failed with err. An
+// *fleetctl.UnavailableError is refused as connect unavailable with its message, and any other error is wrapped with what
+// the RPC was doing.
+func paneWorkErr(err error, doing string) error {
+	var unavailable *fleetctl.UnavailableError
+	if errors.As(err, &unavailable) {
+		return refuseFleet(connect.CodeUnavailable, unavailable.Error())
+	}
+	return fmt.Errorf("%s: %w", doing, err)
 }
 
 // refuseFleet returns the Connect error with code and message that a Fleet RPC is refused with.

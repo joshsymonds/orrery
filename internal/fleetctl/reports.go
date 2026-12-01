@@ -20,7 +20,8 @@ import (
 // Report records one report of host, the host the relay named. A heartbeat is stored as the host's latest, heard at the
 // controller's clock, and its listing syncs the host's pane rows. A pane report replaces that pane in the host's stored
 // heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. The
-// Result of one Work settles that item of the host's inbox.
+// Result of one Work settles that item of the host's inbox. A delta of an open watch goes to the caller that watches it,
+// and a delta that names no open watch is refused with ErrNoWatch.
 func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
 	switch body := req.GetBody().(type) {
 	case *fleetv1.ReportRequest_Heartbeat:
@@ -29,8 +30,32 @@ func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportReq
 		return k.paneReport(ctx, host, body.Pane)
 	case *fleetv1.ReportRequest_Result:
 		return k.settle(ctx, host, body.Result)
+	case *fleetv1.ReportRequest_PaneDelta:
+		return k.paneDelta(ctx, host, body.PaneDelta)
 	default:
 		return fmt.Errorf("report of %s: the report carries no body", host)
+	}
+}
+
+// paneDelta passes one delta of an open watch of host to the caller that watches it. The delta waits until the caller takes
+// it, so the deltas of a watch reach its caller in the order the host reports them. A delta that names no open watch of
+// host, or whose watch ends before the caller takes it, is refused with ErrNoWatch.
+func (k *Keeper) paneDelta(ctx context.Context, host string, delta *fleetv1.PaneDelta) error {
+	id, ok := workID(delta.GetWatch())
+	if !ok {
+		return fmt.Errorf("report of %s: watch %q: %w", host, delta.GetWatch(), ErrNoWatch)
+	}
+	watching := k.openWatch(host, id)
+	if watching == nil {
+		return fmt.Errorf("report of %s: watch %d: %w", host, id, ErrNoWatch)
+	}
+	select {
+	case watching.deltas <- delta.GetDelta():
+		return nil
+	case <-watching.done:
+		return fmt.Errorf("report of %s: watch %d ended: %w", host, id, ErrNoWatch)
+	case <-ctx.Done():
+		return fmt.Errorf("report of %s: watch %d: %w", host, id, ctx.Err())
 	}
 }
 

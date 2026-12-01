@@ -18,10 +18,11 @@ const kindUpdateOrrery = "update_orrery"
 const unknownResultMessage = "result for unknown or settled work"
 
 // take is one open Take of a host. wake is signaled, without blocking, when work is queued for the host, and replaced is
-// closed when a later Take of the host replaces this one.
+// closed when a later Take of the host replaces this one. exited is closed when the Take returns.
 type take struct {
 	wake     chan struct{}
 	replaced chan struct{}
+	exited   chan struct{}
 }
 
 // ended reports whether the Take has ended: its ctx is done, or a later Take of its host has replaced it.
@@ -39,7 +40,8 @@ func (t *take) ended(ctx context.Context) bool {
 // Take streams the work queued for host to send, one Work to each message, until ctx ends, a later Take of host replaces
 // it, or send fails. It first sends every unsettled item of the host, taken or not, in id order, marking each untaken one
 // taken as it is sent. Then it sends each item queued for the host while it is open, as it is queued: QueueUpdate wakes
-// it. Items the stream does not settle stay unsettled, so the next Take of the host sends them again.
+// it. Items the stream does not settle stay unsettled, so the next Take of the host sends them again, except a call or
+// a watch that no caller waits on through this Take, which is withdrawn rather than sent.
 func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error {
 	open := k.openTake(host)
 	defer k.closeTake(host, open)
@@ -65,7 +67,7 @@ func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeR
 // openTake makes the open Take of host, and ends the one it replaces. The new Take is registered before it reads the
 // inbox, so an item queued after that read wakes it.
 func (k *Keeper) openTake(host string) *take {
-	open := &take{wake: make(chan struct{}, 1), replaced: make(chan struct{})}
+	open := &take{wake: make(chan struct{}, 1), replaced: make(chan struct{}), exited: make(chan struct{})}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if prev := k.takes[host]; prev != nil {
@@ -75,13 +77,14 @@ func (k *Keeper) openTake(host string) *take {
 	return open
 }
 
-// closeTake removes open as the open Take of host, unless a later Take has replaced it.
+// closeTake removes open as the open Take of host, unless a later Take has replaced it, and marks open exited.
 func (k *Keeper) closeTake(host string, open *take) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.takes[host] == open {
 		delete(k.takes, host)
 	}
+	close(open.exited)
 }
 
 // wakeHost signals the open Take of host that work was queued for it. A signal already pending covers this one, since
@@ -99,7 +102,7 @@ func (k *Keeper) wakeHost(host string) {
 
 // sendQueued sends each unsettled item of host's inbox with an id above last, in id order, marking each untaken one
 // taken as it is sent. last is the id of the last item the Take sent, and it advances as items go. It sends nothing once
-// open has ended.
+// open has ended. A call or a watch that no caller waits on through open is withdrawn, not sent.
 func (k *Keeper) sendQueued(
 	ctx context.Context,
 	host string,
@@ -107,9 +110,9 @@ func (k *Keeper) sendQueued(
 	last *int64,
 	send func(*fleetv1.TakeResponse) error,
 ) error {
-	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	items, err := k.unsettled(ctx, host)
 	if err != nil {
-		return fmt.Errorf("list work of %s: %w", host, err)
+		return err
 	}
 	for _, item := range items {
 		if item.ID <= *last {
@@ -118,25 +121,49 @@ func (k *Keeper) sendQueued(
 		if open.ended(ctx) {
 			return nil
 		}
-		work, workErr := workOf(item)
-		if workErr != nil {
-			return workErr
-		}
-		if item.Taken.IsZero() {
-			if markErr := k.cfg.Store.MarkTaken(ctx, host, item.ID, k.cfg.Now()); markErr != nil {
-				return fmt.Errorf("mark work %d of %s taken: %w", item.ID, host, markErr)
+		if needsCaller(item.Kind) {
+			waited, waitErr := k.waitedOn(ctx, host, item.ID, open)
+			if waitErr != nil {
+				return waitErr
+			}
+			if !waited {
+				*last = item.ID
+				continue
 			}
 		}
-		if sendErr := send(&fleetv1.TakeResponse{Work: work}); sendErr != nil {
-			return fmt.Errorf("send work %d to %s: %w", item.ID, host, sendErr)
+		if sendErr := k.sendItem(ctx, host, item, send); sendErr != nil {
+			return sendErr
 		}
 		*last = item.ID
 	}
 	return nil
 }
 
+// sendItem marks item of host taken if no Take has yet, and sends its Work through send.
+func (k *Keeper) sendItem(
+	ctx context.Context,
+	host string,
+	item store.InboxItem,
+	send func(*fleetv1.TakeResponse) error,
+) error {
+	work, err := workOf(item)
+	if err != nil {
+		return err
+	}
+	if item.Taken.IsZero() {
+		if markErr := k.cfg.Store.MarkTaken(ctx, host, item.ID, k.cfg.Now()); markErr != nil {
+			return fmt.Errorf("mark work %d of %s taken: %w", item.ID, host, markErr)
+		}
+	}
+	if sendErr := send(&fleetv1.TakeResponse{Work: work}); sendErr != nil {
+		return fmt.Errorf("send work %d to %s: %w", item.ID, host, sendErr)
+	}
+	return nil
+}
+
 // settle records the Result of one Work of host, which settles the item it names. A Result that names no unsettled item
-// of host is logged and changes nothing.
+// of host is logged and changes nothing. A failed Result of a send that no caller waits for is passed to
+// Config.Undelivered.
 func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result) error {
 	id, ok := workID(result.GetId())
 	if !ok {
@@ -147,14 +174,79 @@ func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result
 	if err != nil {
 		return fmt.Errorf("marshal result %d of %s: %w", id, host, err)
 	}
+	item, undeliver, err := k.settleResult(ctx, host, id, result, body)
+	if err != nil {
+		return err
+	}
+	if undeliver && k.cfg.Undelivered != nil {
+		work, workErr := workOf(item)
+		if workErr != nil {
+			return workErr
+		}
+		k.cfg.Undelivered(host, work, result)
+	}
+	return nil
+}
+
+// settleResult settles item id of host with result, under k.mu. A caller waiting on the item gets the Result. Otherwise
+// the item is the one settled, and undeliver is true when it is a send whose Result failed with no caller to tell: the
+// caller then passes the item's Work to Config.Undelivered, once k.mu is released.
+func (k *Keeper) settleResult(
+	ctx context.Context,
+	host string,
+	id int64,
+	result *fleetv1.Result,
+	body []byte,
+) (item store.InboxItem, undeliver bool, err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	waiting := k.waiters[id]
+	var found bool
+	if waiting == nil {
+		item, found, err = k.unsettledItem(ctx, host, id)
+		if err != nil {
+			return store.InboxItem{}, false, err
+		}
+	}
 	settled, err := k.cfg.Store.SettleWork(ctx, host, id, body, k.cfg.Now())
 	if err != nil {
-		return fmt.Errorf("settle work %d of %s: %w", id, host, err)
+		return store.InboxItem{}, false, fmt.Errorf("settle work %d of %s: %w", id, host, err)
 	}
 	if !settled {
 		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", id)
+		return store.InboxItem{}, false, nil
 	}
-	return nil
+	if waiting != nil {
+		k.finishLocked(id, waiting, result)
+		return store.InboxItem{}, false, nil
+	}
+	return item, found && !result.GetOk() && sendKind(item.Kind), nil
+}
+
+// unsettledItem returns the item id of host's inbox, and whether no Result has settled it yet. The caller holds k.mu.
+func (k *Keeper) unsettledItem(ctx context.Context, host string, id int64) (store.InboxItem, bool, error) {
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return store.InboxItem{}, false, fmt.Errorf("list work of %s: %w", host, err)
+	}
+	for _, item := range items {
+		if item.ID == id {
+			return item, true, nil
+		}
+	}
+	return store.InboxItem{}, false, nil
+}
+
+// unsettled returns host's unsettled inbox items in id order, read under k.mu, so that the waiter of an item queued by a
+// call, a watch or a send is in place before any Take can read the item.
+func (k *Keeper) unsettled(ctx context.Context, host string) ([]store.InboxItem, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("list work of %s: %w", host, err)
+	}
+	return items, nil
 }
 
 // QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the
