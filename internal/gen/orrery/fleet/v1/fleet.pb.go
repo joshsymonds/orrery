@@ -1233,7 +1233,10 @@ type HostsQueueUpdateRequest struct {
 	// The full commit to install.
 	TargetBuild string `protobuf:"bytes,2,opt,name=target_build,json=targetBuild,proto3" json:"target_build,omitempty"`
 	// The install argv the host runs on itself, as UpdateOrrery.argv gives it.
-	Argv          []string `protobuf:"bytes,3,rep,name=argv,proto3" json:"argv,omitempty"`
+	Argv []string `protobuf:"bytes,3,rep,name=argv,proto3" json:"argv,omitempty"`
+	// The decimal inbox ids of the host's unsettled UpdateOrrery items the queued item supersedes. Each one that names an
+	// unsettled UpdateOrrery of the host is settled when the item is queued.
+	Supersedes    []string `protobuf:"bytes,4,rep,name=supersedes,proto3" json:"supersedes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1285,6 +1288,13 @@ func (x *HostsQueueUpdateRequest) GetTargetBuild() string {
 func (x *HostsQueueUpdateRequest) GetArgv() []string {
 	if x != nil {
 		return x.Argv
+	}
+	return nil
+}
+
+func (x *HostsQueueUpdateRequest) GetSupersedes() []string {
+	if x != nil {
+		return x.Supersedes
 	}
 	return nil
 }
@@ -1426,11 +1436,14 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\aupdates\x18\x05 \x03(\v2\x1d.orrery.fleet.v1.QueuedUpdateR\aupdates\"A\n" +
 	"\fQueuedUpdate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
-	"\ftarget_build\x18\x02 \x01(\tR\vtargetBuild\"d\n" +
+	"\ftarget_build\x18\x02 \x01(\tR\vtargetBuild\"\x84\x01\n" +
 	"\x17HostsQueueUpdateRequest\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12!\n" +
 	"\ftarget_build\x18\x02 \x01(\tR\vtargetBuild\x12\x12\n" +
-	"\x04argv\x18\x03 \x03(\tR\x04argv\"B\n" +
+	"\x04argv\x18\x03 \x03(\tR\x04argv\x12\x1e\n" +
+	"\n" +
+	"supersedes\x18\x04 \x03(\tR\n" +
+	"supersedes\"B\n" +
 	"\x18HostsQueueUpdateResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06queued\x18\x02 \x01(\bR\x06queued2\xc6\x02\n" +

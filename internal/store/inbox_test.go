@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -124,5 +126,75 @@ func TestHostTakesStoreInboxOrder(t *testing.T) {
 	wantStats = map[string]InboxStat{"c": {Untaken: 1, FirstQueued: queued.Add(2 * time.Second)}}
 	if !reflect.DeepEqual(stats, wantStats) {
 		t.Fatalf("InboxStats after settle = %+v, want %+v", stats, wantStats)
+	}
+}
+
+// TestQueueWorkSettlingLandsInOneWrite checks that QueueWorkSettling queues its item and settles the items it names in
+// one write: when the result of a later superseded item cannot be built, neither the queued item nor the settle before
+// it lands, and when it can, the item is queued and each named item is settled with its result.
+func TestQueueWorkSettlingLandsInOneWrite(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openWriterAt(t, path)
+	queued := time.Unix(1700004000, 0)
+	const kind = "update_orrery"
+
+	first, err := s.QueueWork(ctx, "b", kind, []byte("w1"), queued)
+	if err != nil {
+		t.Fatalf("QueueWork first: %v", err)
+	}
+	second, err := s.QueueWork(ctx, "b", kind, []byte("w2"), queued)
+	if err != nil {
+		t.Fatalf("QueueWork second: %v", err)
+	}
+
+	errBuild := errors.New("cannot build result")
+	_, err = s.QueueWorkSettling(ctx, "b", kind, []byte("w3"), queued, []int64{first, second},
+		func(_, superseded int64) ([]byte, error) {
+			if superseded == second {
+				return nil, errBuild
+			}
+			return []byte("r1"), nil
+		})
+	if !errors.Is(err, errBuild) {
+		t.Fatalf("QueueWorkSettling with a failing result = %v, want the result's error", err)
+	}
+	items, err := s.UnsettledWork(ctx, "b")
+	if err != nil {
+		t.Fatalf("UnsettledWork after failed write: %v", err)
+	}
+	if want := []int64{first, second}; !reflect.DeepEqual(inboxIDs(items), want) {
+		t.Fatalf("after failed write, unsettled = %v, want %v: nothing should land", inboxIDs(items), want)
+	}
+
+	third, err := s.QueueWorkSettling(ctx, "b", kind, []byte("w3"), queued, []int64{first, second},
+		func(queuedID, superseded int64) ([]byte, error) {
+			return []byte(fmt.Sprintf("superseded %d by %d", superseded, queuedID)), nil
+		})
+	if err != nil {
+		t.Fatalf("QueueWorkSettling: %v", err)
+	}
+	items, err = s.UnsettledWork(ctx, "b")
+	if err != nil {
+		t.Fatalf("UnsettledWork after write: %v", err)
+	}
+	if want := []int64{third}; !reflect.DeepEqual(inboxIDs(items), want) {
+		t.Fatalf("after write, unsettled = %v, want only the queued item %v", inboxIDs(items), want)
+	}
+	if !items[0].Queued.Equal(queued) || string(items[0].Work) != "w3" {
+		t.Errorf("queued item = %+v, want queued at %v with work w3", items[0], queued)
+	}
+	for _, id := range []int64{first, second} {
+		var result []byte
+		var settledAt int64
+		if err := s.db.DB.QueryRowContext(ctx, "SELECT result, settled FROM host_inbox WHERE id = ?", id).
+			Scan(&result, &settledAt); err != nil {
+			t.Fatalf("read settled row %d: %v", id, err)
+		}
+		want := fmt.Sprintf("superseded %d by %d", id, third)
+		if string(result) != want || settledAt != queued.Unix() {
+			t.Errorf("row %d = result %q settled %d, want %q settled %d", id, result, settledAt, want, queued.Unix())
+		}
 	}
 }

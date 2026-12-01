@@ -115,7 +115,7 @@ func TestUpdateOrreryQueuedItemSettlesOnTargetBuild(t *testing.T) {
 		Now:   func() time.Time { return time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC) },
 	})
 	argv := []string{"install-orrery", nodeTakeBuild}
-	id, queued, err := controller.QueueUpdate(t.Context(), "b", nodeTakeBuild, argv)
+	id, queued, err := controller.QueueUpdate(t.Context(), "b", nodeTakeBuild, argv, nil)
 	if err != nil {
 		t.Fatalf("QueueUpdate: %v", err)
 	}
