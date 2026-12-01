@@ -51,7 +51,8 @@ internal fun recordQuestionsOf(record: DesignRecordRow?): List<DesignQuestionRow
 /**
  * A running step of a design's stage, as a line and a row draw it: its [key] in the tree, running:<id>; its [id], which is
  * also the id of the background task its conversation's stream reports for it; [who] it goes by; [what] it looks into, a
- * pass led by its kind; when it [started], in unix seconds; and the [design] it runs for.
+ * pass led by its kind; when it [started], in unix seconds; the [design] it runs for; and what it is [doing] now, its
+ * current tool call in a few words, "" before its first.
  */
 internal data class RunningStep(
     val key: String,
@@ -60,6 +61,7 @@ internal data class RunningStep(
     val what: String,
     val started: Long,
     val design: String,
+    val doing: String = "",
 )
 
 /** The prefix of a running thing's key in the tree and on the sheet: running:<id>. */
@@ -90,7 +92,7 @@ internal fun runningStepsOf(design: String, record: DesignRecordRow?): List<Runn
         .sortedBy { it.created }
         .map { step ->
             val (who, what) = stepWords(step, design)
-            RunningStep("$RUNNING_KEY_PREFIX${step.step}", step.step, who, what, step.created, design)
+            RunningStep("$RUNNING_KEY_PREFIX${step.step}", step.step, who, what, step.created, design, step.doing)
         }
 
 /** The step with [id] among [records], with the id of the design it belongs to, or null when no record holds it. */

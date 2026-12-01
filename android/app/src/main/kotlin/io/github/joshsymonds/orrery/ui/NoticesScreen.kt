@@ -213,7 +213,7 @@ internal fun NoticesScreen(
                                     scope.launch {
                                         answered { client.noticeRowSeen(row) }
                                         when {
-                                            row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row, tree))
+                                            row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row.designKey, row.state, tree))
                                             row.alert.isEmpty() && row.account.isEmpty() -> onOpen(row)
                                         }
                                         notices.relist()

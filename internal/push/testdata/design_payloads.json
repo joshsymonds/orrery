@@ -1,0 +1,51 @@
+{
+  "question": {
+    "pane": "",
+    "host": "synthetic-host",
+    "project": "Tide alerts · Q2",
+    "state": "waiting",
+    "summary": "Which port do the office's alerts go to?",
+    "label": "",
+    "question": "",
+    "question_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "time": "1700000200",
+    "block": "question",
+    "block_ref": "Q2",
+    "design": "demo-0a1b2c3/tide-alerts",
+    "design_question": "Q2"
+  },
+  "contract": {
+    "pane": "",
+    "host": "synthetic-host",
+    "project": "Office alerts",
+    "state": "waiting",
+    "summary": "proposed, waiting for you to accept or set it aside",
+    "label": "",
+    "question": "",
+    "question_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "time": "1700000210",
+    "design": "demo-0a1b2c3/tide-alerts",
+    "design_contract": "demo-0a1b2c3/office-alerts"
+  },
+  "released": {
+    "pane": "",
+    "host": "synthetic-host",
+    "project": "Change feed",
+    "state": "done",
+    "summary": "epic released",
+    "label": "",
+    "question": "",
+    "question_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "time": "1700000220",
+    "silent": "true",
+    "design": "demo-0a1b2c3/tide-alerts",
+    "design_epic": "demo-0a1b2c3/change-feed"
+  },
+  "clear": {
+    "kind": "clear",
+    "host": "synthetic-host",
+    "seen": "1700000300",
+    "design": "demo-0a1b2c3/tide-alerts",
+    "design_question": "Q2"
+  }
+}
