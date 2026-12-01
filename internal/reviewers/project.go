@@ -21,8 +21,8 @@ const keyPrompt = "prompt"
 
 // Project reads the reviewers of the project file that pools.Discover finds for dir on host, which reads the file. It
 // returns nil when there is no project file. getenv reads the environment for the machine's pool file, as
-// pools.Discover does. Each entry's prompt_file is read on host from the project directory, and its text becomes the
-// entry's Prompt.
+// pools.Discover does. Each entry's prompt_file is read on host from the checkout that holds the project file, and its
+// text becomes the entry's Prompt.
 func Project(ctx context.Context, host hostexec.Host, dir string, getenv func(string) string) ([]Entry, error) {
 	files, err := pools.Discover(ctx, host, dir, getenv)
 	if err != nil {
@@ -39,7 +39,14 @@ func Project(ctx context.Context, host hostexec.Host, dir string, getenv func(st
 	if err != nil {
 		return nil, err
 	}
-	return withPromptFiles(ctx, host, files.Project, entries)
+	return withPromptFiles(ctx, host, projectRoot(files.ProjectFile), entries)
+}
+
+// projectRoot returns the directory that a prompt_file is relative to: the checkout that holds the project file, which
+// is the directory above the .orrery directory the file sits in. In a linked worktree pools.Discover names the main
+// checkout as the project, but the project file was read from this worktree, so its prompt files are read from here.
+func projectRoot(projectFile string) string {
+	return filepath.Dir(filepath.Dir(projectFile))
 }
 
 // withPromptFiles reads the prompt_file of each entry with readPromptFile. It returns entries, or nil and the first
