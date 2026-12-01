@@ -467,9 +467,11 @@ type StageQuestion struct {
 	// before places were recorded.
 	Place string `protobuf:"bytes,14,opt,name=place,proto3" json:"place,omitempty"`
 	// The ledger item the question was raised for, empty for none.
-	Finding       string `protobuf:"bytes,15,opt,name=finding,proto3" json:"finding,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Finding string `protobuf:"bytes,15,opt,name=finding,proto3" json:"finding,omitempty"`
+	// True when the owner accepted the question open, closing it without an answer.
+	ClosedByAccept bool `protobuf:"varint,16,opt,name=closed_by_accept,json=closedByAccept,proto3" json:"closed_by_accept,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *StageQuestion) Reset() {
@@ -607,6 +609,13 @@ func (x *StageQuestion) GetFinding() string {
 	return ""
 }
 
+func (x *StageQuestion) GetClosedByAccept() bool {
+	if x != nil {
+		return x.ClosedByAccept
+	}
+	return false
+}
+
 // StageLedgerItem is a finding a design's stage raised, with its disposition once one is given.
 type StageLedgerItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -644,7 +653,9 @@ type StageLedgerItem struct {
 	// disposition notes no revision, and while the item is open.
 	Revised string `protobuf:"bytes,16,opt,name=revised,proto3" json:"revised,omitempty"`
 	// When the newest disposition was given, in unix seconds; zero while the item is open.
-	Disposed      int64 `protobuf:"varint,17,opt,name=disposed,proto3" json:"disposed,omitempty"`
+	Disposed int64 `protobuf:"varint,17,opt,name=disposed,proto3" json:"disposed,omitempty"`
+	// True when the owner accepted the item open, so the freeze of the ledger holds it as it was.
+	Frozen        bool `protobuf:"varint,18,opt,name=frozen,proto3" json:"frozen,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -796,6 +807,13 @@ func (x *StageLedgerItem) GetDisposed() int64 {
 		return x.Disposed
 	}
 	return 0
+}
+
+func (x *StageLedgerItem) GetFrozen() bool {
+	if x != nil {
+		return x.Frozen
+	}
+	return false
 }
 
 // StageDisposition is one disposition a ledger item was given, with the maker it came from.
@@ -2308,7 +2326,9 @@ type SteelmanRequest struct {
 	// Why the closure pass is skipped; set when skip_closure is true.
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Who asked for the pass and the evidence it rests on.
-	Maker         *StageMaker `protobuf:"bytes,5,opt,name=maker,proto3" json:"maker,omitempty"`
+	Maker *StageMaker `protobuf:"bytes,5,opt,name=maker,proto3" json:"maker,omitempty"`
+	// When true, the pass is a new discovery pass whose findings join the ledger open.
+	Fresh         bool `protobuf:"varint,6,opt,name=fresh,proto3" json:"fresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2376,6 +2396,13 @@ func (x *SteelmanRequest) GetMaker() *StageMaker {
 		return x.Maker
 	}
 	return nil
+}
+
+func (x *SteelmanRequest) GetFresh() bool {
+	if x != nil {
+		return x.Fresh
+	}
+	return false
 }
 
 // SteelmanResponse carries the step SteelmanRequest started and whether the pass counted.
@@ -4402,7 +4429,7 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\";\n" +
 	"\vStageRowRef\x12\x1a\n" +
 	"\bcontract\x18\x01 \x01(\tR\bcontract\x12\x10\n" +
-	"\x03row\x18\x02 \x01(\tR\x03row\"\xe7\x03\n" +
+	"\x03row\x18\x02 \x01(\tR\x03row\"\x91\x04\n" +
 	"\rStageQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x12\n" +
@@ -4419,7 +4446,8 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\x06reason\x18\f \x01(\tR\x06reason\x129\n" +
 	"\bconcerns\x18\r \x03(\v2\x1d.orrery.engine.v1.StageRowRefR\bconcerns\x12\x14\n" +
 	"\x05place\x18\x0e \x01(\tR\x05place\x12\x18\n" +
-	"\afinding\x18\x0f \x01(\tR\afinding\"\xc4\x04\n" +
+	"\afinding\x18\x0f \x01(\tR\afinding\x12(\n" +
+	"\x10closed_by_accept\x18\x10 \x01(\bR\x0eclosedByAccept\"\xdc\x04\n" +
 	"\x0fStageLedgerItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x16\n" +
@@ -4438,7 +4466,8 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\bquestion\x18\x0e \x01(\x03R\bquestion\x12F\n" +
 	"\fdispositions\x18\x0f \x03(\v2\".orrery.engine.v1.StageDispositionR\fdispositions\x12\x18\n" +
 	"\arevised\x18\x10 \x01(\tR\arevised\x12\x1a\n" +
-	"\bdisposed\x18\x11 \x01(\x03R\bdisposed\"\xc6\x01\n" +
+	"\bdisposed\x18\x11 \x01(\x03R\bdisposed\x12\x16\n" +
+	"\x06frozen\x18\x12 \x01(\bR\x06frozen\"\xc6\x01\n" +
 	"\x10StageDisposition\x12 \n" +
 	"\vdisposition\x18\x01 \x01(\tR\vdisposition\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1a\n" +
@@ -4566,13 +4595,14 @@ const file_orrery_engine_v1_stage_proto_rawDesc = "" +
 	"\brevision\x18\x03 \x01(\tR\brevision\x12\x18\n" +
 	"\acommand\x18\x04 \x01(\tR\acommand\"D\n" +
 	"\x11ReproduceResponse\x12/\n" +
-	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\"\xae\x01\n" +
+	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\"\xc4\x01\n" +
 	"\x0fSteelmanRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x14\n" +
 	"\x05delta\x18\x02 \x01(\tR\x05delta\x12!\n" +
 	"\fskip_closure\x18\x03 \x01(\bR\vskipClosure\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x122\n" +
-	"\x05maker\x18\x05 \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\"W\n" +
+	"\x05maker\x18\x05 \x01(\v2\x1c.orrery.engine.v1.StageMakerR\x05maker\x12\x14\n" +
+	"\x05fresh\x18\x06 \x01(\bR\x05fresh\"W\n" +
 	"\x10SteelmanResponse\x12/\n" +
 	"\x04step\x18\x01 \x01(\v2\x1b.orrery.engine.v1.StageStepR\x04step\x12\x12\n" +
 	"\x04pass\x18\x02 \x01(\bR\x04pass\"\xbc\x02\n" +

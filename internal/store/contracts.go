@@ -53,7 +53,8 @@ type ContractListing struct {
 
 // ContractStateChange is one state a contract entered. Session is the sessions row id of the session that made the
 // change, and "" for the owner. Base is the commit an accepted state stores as the contract's base, and "" on any other
-// state. Maker is who made the change, and the zero StageMaker when none was given.
+// state. Maker is who made the change, and the zero StageMaker when none was given. Open is what the change accepted
+// open, the zero AcceptedOpen when it accepted none; a state read from the store leaves its Design empty.
 type ContractStateChange struct {
 	State   string
 	Version int64
@@ -61,6 +62,7 @@ type ContractStateChange struct {
 	Words   string
 	Base    string
 	Maker   StageMaker
+	Open    AcceptedOpen
 	At      int64
 }
 
@@ -215,9 +217,15 @@ func readContract(ctx context.Context, queries *sqlcgen.Queries, id string) (Con
 		record.Versions = append(record.Versions, version)
 	}
 	for _, row := range states {
+		open, openErr := decodeAcceptedOpen(row.AcceptedOpen)
+		if openErr != nil {
+			return ContractRecord{}, fmt.Errorf("read accepted open of state %d of contract %s: %w", row.Seq, id,
+				openErr)
+		}
 		record.States = append(record.States, ContractStateChange{
 			State: row.State, Version: row.Version, Session: row.Session, Words: row.Words, Base: row.Base,
 			Maker: StageMaker{Kind: row.Maker, Quote: row.Quote, Reason: row.MakerReason, Delegation: row.Delegation},
+			Open:  open,
 			At:    row.At,
 		})
 	}

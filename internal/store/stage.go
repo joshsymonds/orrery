@@ -36,6 +36,9 @@ const (
 	PlacePhone    = "phone"
 )
 
+// QuestionClosedByAccept is the ClosedBy of a question the owner accepted open, closing it without an answer.
+const QuestionClosedByAccept = "accept"
+
 // ContractDraft is a contract the stage is writing and has not yet proposed. Body is the EpicContract in protobuf JSON,
 // and Decisions are its decisions. Design is "" for none. Created and Updated are when the draft was first and last
 // written.
@@ -78,7 +81,8 @@ type QuestionRow struct {
 // recommended, and Concerns are the contract rows the question concerns. Answered is the zero time until the question
 // is answered, and Maker is the zero StageMaker until then. Place is the place the answer was given, one of the Place
 // constants, and "" until the question is answered or when none was said. Finding is the finding the question was asked
-// on, and "" when none was given.
+// on, and "" when none was given. ClosedBy is how the question was closed without an answer: QuestionClosedByAccept
+// when the owner accepted it open, and "" otherwise.
 type DesignQuestion struct {
 	Design, Contract, Text string
 	Seq                    int64
@@ -95,6 +99,7 @@ type DesignQuestion struct {
 	Answerer               string
 	Answered               time.Time
 	Place                  string
+	ClosedBy               string
 }
 
 // DesignDisposition is one disposition of a design item, numbered by Seq within the design. The newest disposition of

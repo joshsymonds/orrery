@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -51,13 +52,51 @@ const ContractAccepted = "accepted"
 // ContractSetAside is the state of a contract its conversation or its owner has set aside.
 const ContractSetAside = "set_aside"
 
+// AcceptedOpen is what the owner accepted a contract with open. Design is the design the accept was made for. Items are
+// the ledger item ids, Questions the seqs of the design questions, and Discovery is true when the owner accepted a
+// design with no counted discovery. The zero AcceptedOpen accepts nothing open.
+type AcceptedOpen struct {
+	Design    string
+	Items     []string
+	Questions []int64
+	Discovery bool
+}
+
+// IsZero reports whether a is the zero AcceptedOpen, which accepts nothing open.
+func (a AcceptedOpen) IsZero() bool {
+	return a.Design == "" && len(a.Items) == 0 && len(a.Questions) == 0 && !a.Discovery
+}
+
+// acceptedOpenStored is the JSON object an accepted_open column holds. The design is not stored: the state's contract
+// names it.
+type acceptedOpenStored struct {
+	Items     []string `json:"items"`
+	Questions []int64  `json:"questions"`
+	Discovery bool     `json:"discovery"`
+}
+
+// decodeAcceptedOpen returns the AcceptedOpen that stored, an accepted_open column's value, holds. An empty column
+// decodes to the zero AcceptedOpen. Its Design is left empty.
+func decodeAcceptedOpen(stored string) (AcceptedOpen, error) {
+	if stored == "" {
+		return AcceptedOpen{}, nil
+	}
+	var wire acceptedOpenStored
+	if err := json.Unmarshal([]byte(stored), &wire); err != nil {
+		return AcceptedOpen{}, fmt.Errorf("decode accepted open: %w", err)
+	}
+	return AcceptedOpen{Items: wire.Items, Questions: wire.Questions, Discovery: wire.Discovery}, nil
+}
+
 // ContractChange is a change of a contract's state. Session is the sessions row id of the session that makes it, and
 // "" for the owner. Words are what the session said. Base is the commit an accept stores as the contract's base, and
 // Maker is who the change is made for, stored with the state; the changes that store no base leave it "", and the
-// changes that store no maker leave it the zero StageMaker.
+// changes that store no maker leave it the zero StageMaker. Open is what an accept accepts open, the zero AcceptedOpen
+// for none.
 type ContractChange struct {
 	Session, Words, Base string
 	Maker                StageMaker
+	Open                 AcceptedOpen
 	At                   int64
 }
 

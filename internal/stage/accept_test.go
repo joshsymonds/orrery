@@ -64,16 +64,20 @@ func acceptDiscoveryReturn(t *testing.T, findings ...map[string]string) string {
 // requireAccepted fails the test unless AcceptCheck accepts contract.
 func requireAccepted(t *testing.T, fx stageResearchFixture, contract string) {
 	t.Helper()
-	if err := fx.service.AcceptCheck(t.Context(), contract); err != nil {
+	if _, err := fx.service.AcceptCheck(t.Context(), contract, nil); err != nil {
 		t.Fatalf("AcceptCheck of %s: %v, want accepted", contract, err)
 	}
 }
 
 // requireAcceptRefusal fails the test unless AcceptCheck refuses contract as a failed precondition whose text contains
-// message.
+// message, and returns the zero AcceptedOpen.
 func requireAcceptRefusal(t *testing.T, fx stageResearchFixture, contract, message string) {
 	t.Helper()
-	requireLedgerRefusal(t, fx.service.AcceptCheck(t.Context(), contract), connect.CodeFailedPrecondition, message)
+	open, err := fx.service.AcceptCheck(t.Context(), contract, nil)
+	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, message)
+	if !open.IsZero() {
+		t.Fatalf("AcceptCheck of %s refused with %+v, want the zero AcceptedOpen", contract, open)
+	}
 }
 
 // askAcceptQuestion asks a question on stageDesign that names contract, or none when contract is "", and returns its
@@ -226,7 +230,13 @@ func TestStageAcceptRefusesPreMigrationContractByTodaysRule(t *testing.T) {
 
 	// The proposed contract of the same design waits on its discovery, and the old contract needs none.
 	requireAcceptRefusal(t, fx, acceptContract, "no counted discovery")
-	requireAccepted(t, fx, old)
+	open, err := fx.service.AcceptCheck(t.Context(), old, nil)
+	if err != nil {
+		t.Fatalf("AcceptCheck of %s: %v, want accepted", old, err)
+	}
+	if !open.IsZero() {
+		t.Fatalf("AcceptCheck of %s = %+v, want the zero AcceptedOpen for a contract no rule checks", old, open)
+	}
 	if len(fx.starter.starts) != 0 {
 		t.Fatalf("starts = %d, want no steelman pass for a contract stored before the migration",
 			len(fx.starter.starts))
@@ -236,6 +246,31 @@ func TestStageAcceptRefusesPreMigrationContractByTodaysRule(t *testing.T) {
 func TestStageAcceptRefusesUnknownContractAsNotFound(t *testing.T) {
 	t.Parallel()
 	fx, _ := newStageAcceptFixture(t)
-	requireLedgerRefusal(t, fx.service.AcceptCheck(t.Context(), "contract-missing"),
-		connect.CodeNotFound, "contract-missing")
+	_, err := fx.service.AcceptCheck(t.Context(), "contract-missing", nil)
+	requireLedgerRefusal(t, err, connect.CodeNotFound, "contract-missing")
+}
+
+func TestStageAcceptRefusesAcceptingOpenUntilItIsTaken(t *testing.T) {
+	t.Parallel()
+	fx, _ := newStageAcceptFixture(t)
+	open, err := fx.service.AcceptCheck(t.Context(), acceptContract, []string{"Q1", "discovery"})
+	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "accepting is not yet taken")
+	if !open.IsZero() {
+		t.Fatalf("AcceptCheck with accepting = %+v, want the zero AcceptedOpen", open)
+	}
+}
+
+func TestStageAcceptReturnsDesignOfStagedContractWithNothingAcceptedOpen(t *testing.T) {
+	t.Parallel()
+	fx, _ := newStageAcceptFixture(t)
+	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t))
+	for _, contract := range []string{acceptContract, acceptOther} {
+		open, err := fx.service.AcceptCheck(t.Context(), contract, nil)
+		if err != nil {
+			t.Fatalf("AcceptCheck of %s: %v, want accepted", contract, err)
+		}
+		if open.Design != stageDesign || len(open.Items) != 0 || len(open.Questions) != 0 || open.Discovery {
+			t.Fatalf("AcceptCheck of %s = %+v, want design %s with nothing accepted open", contract, open, stageDesign)
+		}
+	}
 }

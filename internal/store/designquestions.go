@@ -156,7 +156,7 @@ func designQuestionOf(row sqlcgen.DesignQuestion) (DesignQuestion, error) {
 	question := DesignQuestion{
 		Design: row.Design, Seq: row.Seq, Contract: row.Contract, Text: row.Text, Options: options,
 		Choices: choices, Recommendation: row.Recommendation, Reason: row.Reason, Asker: row.Asker,
-		Asked: time.Unix(row.Asked, 0), Concerns: concerns, Finding: row.Finding,
+		Asked: time.Unix(row.Asked, 0), Concerns: concerns, Finding: row.Finding, ClosedBy: row.ClosedBy,
 	}
 	if row.Answered == 0 {
 		return question, nil

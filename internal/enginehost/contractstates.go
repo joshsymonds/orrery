@@ -171,7 +171,7 @@ func (s *contractService) AcceptContract(
 		return nil, epicStoreError(err)
 	}
 	if s.contracts.AcceptCheck != nil {
-		if err = s.contracts.AcceptCheck(ctx, id); err != nil {
+		if _, err = s.contracts.AcceptCheck(ctx, id, nil); err != nil {
 			return nil, acceptCheckError(err)
 		}
 	}
