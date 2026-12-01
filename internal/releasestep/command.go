@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -131,6 +132,11 @@ func (r *repeatedFlag) Set(value string) error {
 	return nil
 }
 
+// takesRun reports whether a step of kind takes a run argv after `--`.
+func takesRun(kind string) bool {
+	return slices.Contains([]string{KindUpdate, KindHosts, KindCommand}, kind)
+}
+
 // parseArgs reads `<kind> -candidate SHA <flags>` from args, with an update, hosts or command step's run argv after
 // `--`. Each kind takes only the flags of its own parameters, and Problem checks them as it checks a step's params. A
 // tag step also takes -title, and a command step takes -check once for each element of its check. Any refusal wraps
@@ -177,7 +183,7 @@ func parseArgs(args []string) (invocation, error) {
 	params.Nix = nix
 	params.Check = check
 	rest := flags.Args()
-	if inv.kind == KindUpdate || inv.kind == KindHosts || inv.kind == KindCommand {
+	if takesRun(inv.kind) {
 		params.Run = rest
 	} else if len(rest) > 0 {
 		return invocation{}, fmt.Errorf("%w: unexpected argument %q", errUsage, rest[0])

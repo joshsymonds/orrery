@@ -275,6 +275,13 @@ func formProblem(params Params) (field, reason string) {
 		return ParamOn, reasonOn
 	case params.Limit < 0:
 		return ParamLimit, reasonLimit
+	}
+	return blankProblem(params)
+}
+
+// blankProblem returns the first list of params that holds a blank element, and why, or "", "" when none does.
+func blankProblem(params Params) (field, reason string) {
+	switch {
 	case slices.ContainsFunc(params.Run, isBlank):
 		return ParamRun, reasonBlank
 	case slices.ContainsFunc(params.Units, isBlank):

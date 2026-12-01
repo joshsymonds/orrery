@@ -75,8 +75,9 @@ func fixable(t *testing.T, m *fakeMachine) {
 // wantRuns fails the test unless the machine ran exactly the commands want, in order, each in the working directory.
 func wantRuns(t *testing.T, w *world, want ...[]string) {
 	t.Helper()
-	var got [][]string
-	for _, c := range w.machine.runs() {
+	runs := w.machine.runs()
+	got := make([][]string, 0, len(runs))
+	for _, c := range runs {
 		if c.dir != w.repo {
 			t.Errorf("command %q ran in %s, want %s", c.argv, c.dir, w.repo)
 		}
