@@ -92,6 +92,9 @@ class HostsDroidUnreachableTest {
         const val DOCK = "dock"
         const val DOCK_WORD = "dock-word"
         const val UNREACHABLE = "unreachable"
+        const val OFFLINE = "offline"
+        const val OFFLINE_WORDS = "offline · never heard"
+        const val HOST_OFFLINE = "host-offline"
 
         // Invented hosts. The serving host answers, and the second does not.
         const val SERVING = "example-serving"
@@ -522,17 +525,17 @@ class HostsDroidUnreachableTest {
             setInbox(server)
 
             composeRule.awaitExactlyOne(hasTestTag(INBOX_PANE_ROW))
-            // A pane, a session and a step each carry the unreachable state glyph in the grey ink, and never a stopped one.
+            // A pane, a session and a step each carry the offline state glyph in the grey ink, and never a stopped one.
             listOf(INBOX_PANE_ROW, INBOX_SESSION_ROW, INBOX_STEP_ROW).forEach { row ->
-                assertEquals("$row glyph colour", listOf(OrreryTokens.Ink.three), glyphColours(row, UNREACHABLE))
+                assertEquals("$row glyph colour", listOf(OrreryTokens.Ink.three), glyphColours(row, OFFLINE))
                 under(row, hasContentDescription("stopped")).assertCountEquals(0)
-                under(row, hasText(UNREACHABLE)).assertCountEquals(1)
+                under(row, hasText(OFFLINE_WORDS)).assertCountEquals(1)
             }
-            // An epic has no state glyph: its host, which does not answer, carries the grey dashed ring and the word.
+            // An epic has no state glyph: its host, which is offline, carries the grey dashed ring and the words.
             assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(INBOX_EPIC_ROW)))
-            under(INBOX_EPIC_ROW, hasTestTag(HOST_UNREACHABLE)).assertCountEquals(1)
+            under(INBOX_EPIC_ROW, hasTestTag(HOST_OFFLINE)).assertCountEquals(1)
             under(INBOX_EPIC_ROW, hasContentDescription("stopped")).assertCountEquals(0)
-            under(INBOX_EPIC_ROW, hasText(UNREACHABLE)).assertCountEquals(1)
+            under(INBOX_EPIC_ROW, hasText(OFFLINE_WORDS)).assertCountEquals(1)
         }
     }
 }

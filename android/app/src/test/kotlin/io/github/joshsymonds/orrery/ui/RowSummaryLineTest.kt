@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 // The second line of an inbox conversation row on Android: the stored conversation summary, at most two lines, except for
-// a row that is unreachable, unbound, waiting, failed or running a tool, which keeps today's one line. Each test reads the
+// a row whose host is offline, unbound, waiting, failed or running a tool, which keeps today's one line. Each test reads the
 // texts the row draws, in order, from the unmerged tree; the title and the age are always there.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")

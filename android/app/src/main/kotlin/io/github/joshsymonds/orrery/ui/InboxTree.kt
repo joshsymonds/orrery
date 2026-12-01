@@ -63,7 +63,8 @@ internal data class DesignBlock(val design: DesignRow, val kids: List<Hung>, val
  * design with no drawn conversation, which holds just that thing or that design. [hung] is what hangs under the row.
  * [folded] is the ended epics of a conversation in the tree, newest first, which fold under the row; a conversation
  * behind the ended line keeps its ended epics in [hung] and has none folded. [designs] are the design blocks drawn on
- * the row, none by default.
+ * the row, none by default. [presence] is the presence of the host the pane runs on, with the pane's own unreachable flag,
+ * at the clock the tree was placed at; null for an own row, which has no pane.
  */
 internal data class Convo(
     val key: String,
@@ -71,6 +72,7 @@ internal data class Convo(
     val hung: List<Hung>,
     val folded: List<EpicNode>,
     val designs: List<DesignBlock> = emptyList(),
+    val presence: HostPresence? = null,
 )
 
 /** What hangs under a row: its own hung things, then the kids of each design block drawn on it. */
@@ -79,7 +81,7 @@ internal val Convo.allHung: List<Hung> get() = hung + designs.flatMap { it.kids 
 /**
  * A card of the tree: [convos] in the tree's order, and [ended] behind its ended line, newest ended first. [dir] is the
  * absolute directory, empty for a repository card and the No directory card; [path] is the directory with home as ~.
- * [reachable] is whether [host] answers in the host status; a card on a host that does not answer draws it unreachable.
+ * [presence] is the presence of [host] at the clock the tree was placed at, which the card's head draws.
  */
 internal data class Project(
     val key: String,
@@ -89,7 +91,7 @@ internal data class Project(
     val host: String,
     val convos: List<Convo>,
     val ended: List<Convo>,
-    val reachable: Boolean = true,
+    val presence: HostPresence? = null,
 )
 
 /** The inbox lists what is not archived; the archived view lists what is. */
@@ -115,8 +117,8 @@ internal fun convoKeyOf(pane: Pane): String =
 /** The id epics, contracts and designs name a conversation by: its headless session's id, or its tmux pane's orrery id. */
 internal fun conversationIdOf(pane: Pane): String = if (pane.headless) pane.id else pane.orreryId
 
-/** A conversation: a tmux pane or a headless session, with the id that epics and contracts name it by. */
-private class Conversation(val pane: Pane, val archived: Boolean, val place: CardPlace) {
+/** A conversation: a tmux pane or a headless session, with the id that epics and contracts name it by, and its host's presence. */
+private class Conversation(val pane: Pane, val archived: Boolean, val place: CardPlace, val presence: HostPresence) {
     val id: String = conversationIdOf(pane)
     val key: String = convoKeyOf(pane)
 }
@@ -140,12 +142,14 @@ private class Slot(
     val key: String,
     val pane: Pane?,
     val ended: Boolean,
+    val presence: HostPresence? = null,
 ) {
     val hung = mutableListOf<Hung>()
     val folded = mutableListOf<EpicNode>()
     val designs = mutableListOf<DesignBlock>()
 
-    fun toConvo(): Convo = Convo(key, pane, hung.toList(), folded.sortedByDescending { it.epic.changed }, designs.toList())
+    fun toConvo(): Convo =
+        Convo(key, pane, hung.toList(), folded.sortedByDescending { it.epic.changed }, designs.toList(), presence)
 }
 
 /** A card of a tree with the mark that sorts the No directory card last. */
@@ -157,7 +161,7 @@ private class Slots {
 
     fun conversation(conversation: Conversation, ended: Boolean): Slot =
         rows.getOrPut(Triple(ended, conversation.place.key, conversation.key)) {
-            Slot(conversation.place, conversation.key, conversation.pane, ended)
+            Slot(conversation.place, conversation.key, conversation.pane, ended, conversation.presence)
         }
 
     /** The own row of a thing with no drawn conversation: keyed by the thing's key, it holds just that thing. */
@@ -438,10 +442,11 @@ private fun placeDesigns(slots: Slots, planned: List<PlannedDesign>, behind: Set
  * Places the archived view or the inbox, and returns the tree the view draws from the rows, epics, contracts and designs:
  * conversations grouped by project, with what steers each hung under it, each design a block under the conversation
  * that works it, the ended line behind each project, and both in the tree's order. [hosts] is the host status the tree
- * reads reach from: a card, a headless session, an epic and a step on a host that does not answer draw unreachable.
+ * reads reach from: a card, a headless session, an epic and a step on a host that does not answer draw its offline words.
  * [records] are the designs' records from Designs.Get the inbox holds, by id: a design's block reads what it asks and
  * what runs for it from its record, and a design whose record asks is kept with nothing under it. [lefts] are what each
- * proposed contract still needs before it can be accepted, by id, which its row's blocker names.
+ * proposed contract still needs before it can be accepted, by id, which its row's blocker names. [nowSeconds] is the clock
+ * the hosts' presence reads, which each row and card carries; placement does not read it.
  */
 internal fun inboxTree(
     panes: List<Pane>,
@@ -455,16 +460,19 @@ internal fun inboxTree(
     hosts: List<HostEntry> = emptyList(),
     records: Map<String, DesignRecordRow> = emptyMap(),
     lefts: Map<String, List<ContractLeftRow>> = emptyMap(),
+    nowSeconds: Long = 0L,
 ): List<Project> {
     val drawn = panes.filterNot { it.session.startsWith(SHELL_SESSION_PREFIX) }.filter { drawsAsConversation(it) }
     val conversations = drawn.map { pane ->
         val archived = archivedOf(pane, archivedIds)
         // The convo's pane carries the archived flag a tmux pane takes from Sessions.List, so readers of the tree need no
         // archivedIds of their own. It carries the unreachable flag the same way, which a headless session takes from hosts.
+        val listed = pane.copy(archived = archived, unreachable = unreachableOf(pane, host, hosts))
         Conversation(
-            pane.copy(archived = archived, unreachable = unreachableOf(pane, host, hosts)),
+            listed,
             archived,
             placeOfConversation(pane, host),
+            rowPresenceOf(hosts, listed.host.ifEmpty { host }, nowSeconds, listed.unreachable),
         )
     }
     val index = Index(host, details, epics.map { it.hostedOn(host) }, contracts, conversations, hosts, lefts)
@@ -473,7 +481,7 @@ internal fun inboxTree(
         TreeView.INBOX -> placeInbox(index, slots, designs, records)
         TreeView.ARCHIVED -> placeArchived(index, slots, designs, records)
     }
-    return slots.projects().map { it.copy(reachable = reachableOf(hosts, it.host)) }
+    return slots.projects().map { it.copy(presence = presenceOf(hosts, it.host, nowSeconds)) }
 }
 
 /**
@@ -482,6 +490,15 @@ internal fun inboxTree(
  */
 private fun unreachableOf(pane: Pane, serving: String, hosts: List<HostEntry>): Boolean =
     pane.unreachable || (pane.headless && !reachableOf(hosts, pane.host.ifEmpty { serving }))
+
+/**
+ * The presence of a conversation's [host] at [nowSeconds], with the pane's own unreachable [flagged] keeping the row offline
+ * when the host status does not name the host: serve flagged the pane, so it is offline whatever the status lists.
+ */
+private fun rowPresenceOf(hosts: List<HostEntry>, host: String, nowSeconds: Long, flagged: Boolean): HostPresence {
+    val presence = presenceOf(hosts, host, nowSeconds, flagged)
+    return if (flagged && !presence.offline) presence.copy(offline = true, quiet = false) else presence
+}
 
 /** Whether a row or epic waits on you: an epic with a need while live and not archived, or a proposed contract. */
 internal fun waits(hung: Hung): Boolean = when (hung) {
