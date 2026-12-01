@@ -176,7 +176,7 @@ func TestClosureHolds(t *testing.T) {
 	stopped := store.StepRow{ID: workID("close security-1"), End: "stopped", Reason: "owner stopped it"}
 	hold := Action{
 		Kind: ActStopTry, IDs: []string{workID("close security-1")},
-		Output: stopOutput("close security-1", workID("close security-1"), "owner stopped it"),
+		Output: stopOutput("close security-1", workID("close security-1")),
 	}
 	checkDecisions(t, Closure{}, []decideCase{
 		{"stopped close step stops its try once", node, closureRows(one, stopped), hold},

@@ -6,10 +6,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stopOutput returns the tell the owner gets for a stop of the step with id, of part, for reason: it names the step,
-// says the part tries again on the next pass, and says epic_pause stops it trying.
-func stopOutput(part, id, reason string) string {
-	return part + " step " + id + " stopped: " + reason +
+// stopOutput returns the tell the owner gets for a stop of the step with id, of part. Every stop these tests give has
+// the reason "owner stopped it". The tell names the step, says the part tries again on the next pass, and says epic_pause
+// stops it trying.
+func stopOutput(part, id string) string {
+	return part + " step " + id + " stopped: owner stopped it" +
 		"; the part tries again on the next pass. To stop it trying, pause the epic with epic_pause."
 }
 
@@ -24,7 +25,7 @@ func TestReviewStopDoesNotPauseReviewer(t *testing.T) {
 		"stopped reviewer step gives a stop of its try",
 		node,
 		Rows{Reviewers: security, Steps: []store.StepRow{{ID: id, End: "stopped", Reason: "owner stopped it"}}},
-		Action{Kind: ActStopTry, IDs: []string{id}, Output: stopOutput("reviewer 1", id, "owner stopped it")},
+		Action{Kind: ActStopTry, IDs: []string{id}, Output: stopOutput("reviewer 1", id)},
 	}})
 }
 
@@ -42,7 +43,7 @@ func TestReviewStopDoesNotPauseVerifier(t *testing.T) {
 			{ID: workID("reviewer 1"), End: "gate_failed", Result: reviewOneFindingReturn},
 			{ID: id, End: "stopped", Reason: "owner stopped it"},
 		}},
-		Action{Kind: ActStopTry, IDs: []string{id}, Output: stopOutput("verify 1 1", id, "owner stopped it")},
+		Action{Kind: ActStopTry, IDs: []string{id}, Output: stopOutput("verify 1 1", id)},
 	}})
 }
 
@@ -58,7 +59,7 @@ func TestReviewStopDoesNotPauseClosure(t *testing.T) {
 			store.Review{Ledger: []store.LedgerFinding{closureFinding(1, "confirmed")}},
 			store.StepRow{ID: id, End: "stopped", Reason: "owner stopped it"},
 		),
-		Action{Kind: ActStopTry, IDs: []string{id}, Output: stopOutput("close security-1", id, "owner stopped it")},
+		Action{Kind: ActStopTry, IDs: []string{id}, Output: stopOutput("close security-1", id)},
 	}})
 }
 
@@ -86,7 +87,7 @@ func TestReviewStopDoesNotPauseNextTry(t *testing.T) {
 			Rows{Reviewers: security, Steps: []store.StepRow{first}},
 			Action{
 				Kind: ActStopTry, IDs: []string{first.ID},
-				Output: stopOutput("reviewer 1", first.ID, "owner stopped it"),
+				Output: stopOutput("reviewer 1", first.ID),
 			},
 		},
 		{
@@ -105,7 +106,7 @@ func TestReviewStopDoesNotPauseNextTry(t *testing.T) {
 			}},
 			Action{
 				Kind: ActStopTry, IDs: []string{second.ID},
-				Output: stopOutput("reviewer 1", second.ID, "owner stopped it"),
+				Output: stopOutput("reviewer 1", second.ID),
 			},
 		},
 		{

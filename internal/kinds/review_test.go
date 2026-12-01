@@ -162,7 +162,7 @@ func TestReviewHolds(t *testing.T) {
 	stopped := store.StepRow{ID: workID("reviewer 1"), End: "stopped", Reason: "owner stopped it"}
 	stop := Action{
 		Kind: ActStopTry, IDs: []string{workID("reviewer 1")},
-		Output: stopOutput("reviewer 1", workID("reviewer 1"), "owner stopped it"),
+		Output: stopOutput("reviewer 1", workID("reviewer 1")),
 	}
 	checkDecisions(t, Review{}, []decideCase{
 		{
@@ -204,7 +204,7 @@ func TestReviewHolds(t *testing.T) {
 			}},
 			Action{
 				Kind: ActStopTry, IDs: []string{workID("verify 1 1")},
-				Output: stopOutput("verify 1 1", workID("verify 1 1"), "owner stopped it"),
+				Output: stopOutput("verify 1 1", workID("verify 1 1")),
 			},
 		},
 	})
