@@ -35,7 +35,8 @@ var (
 // weighs them rather than goes looking for them: the kind of the node run the check belongs to, the gate's name, "" for
 // a command, the run's path, the host the epic lives on as the store names it, the base the change under test is
 // measured from, the check, the runs of the same gate before it, the change's diff stat or why it could not be read,
-// the paths the change touches, and the same gate's last run at the base, when one is recorded.
+// the paths the change touches, the same gate's last run at the base, when one is recorded, and the open items of the
+// failure ledger of the epic's repository, or why they could not be read.
 type triageFacts struct {
 	nodeKind, gate, path, host, base string
 	check                            store.NodeCheck
@@ -44,6 +45,8 @@ type triageFacts struct {
 	changed                          []string
 	atBase                           store.NodeCheck
 	hasBase                          bool
+	open                             []store.FailureItem
+	openErr                          string
 }
 
 // triageEarlier is a run of the same gate at the same commit before the triaged check: its check, and its triage when
@@ -78,6 +81,7 @@ func (r *Runner) triageFacts(
 	if facts.base == "" {
 		facts.base = epic.Base
 	}
+	facts.open, facts.openErr = r.openItems(ctx, epic.ID)
 	for _, id := range act.IDs[2:] {
 		earlier, found := checkOf(flow.Checks, id)
 		if !found {
@@ -100,6 +104,21 @@ func (r *Runner) triageFacts(
 	}
 	facts.diffStat, facts.changed, facts.diffErr = changeOf(ctx, host, epic.Repository, facts.base, check.Revision)
 	return facts, nil
+}
+
+// openItems returns the open items of the failure ledger of the repository epic's failures are recorded under, which the
+// triage's prompt lists, or why they could not be read. A read that fails is stated in the prompt in their place, and the
+// triage goes on.
+func (r *Runner) openItems(ctx context.Context, epic string) ([]store.FailureItem, string) {
+	repository, err := r.store.LedgerRepository(ctx, epic)
+	if err != nil {
+		return nil, err.Error()
+	}
+	items, err := r.store.OpenFailureItems(ctx, repository)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return items, ""
 }
 
 // changeOf returns the change from base to revision in repo on host: its diff stat, cut by capStat, and the paths it
@@ -168,6 +187,7 @@ func triagePrompt(facts triageFacts) string {
 	facts.writeChange(&prompt)
 	facts.writeNamed(&prompt)
 	facts.writeBase(&prompt)
+	facts.writeItems(&prompt)
 	writeTails(&prompt, facts.check)
 	writeKeyLines(&prompt, facts.check)
 	prompt.WriteString(triageGuide)
@@ -339,6 +359,64 @@ func (f triageFacts) writeBase(prompt *strings.Builder) {
 	prompt.WriteString("\n")
 }
 
+// writeItems writes the Open ledger items section: the open items of the failure ledger of the epic's repository, each
+// with its id, its identity and its description, or why they could not be read in their place, and how the triage names
+// the failure against them.
+func (f triageFacts) writeItems(prompt *strings.Builder) {
+	prompt.WriteString("## Open ledger items\nThe failure ledger of the epic's repository keeps one item for each " +
+		"failure its gates reported that no epic caused. ")
+	switch {
+	case f.openErr != "":
+		fmt.Fprintf(prompt, "Its open items could not be read, so none is listed here: %s\n", f.openErr)
+	case len(f.open) == 0:
+		prompt.WriteString("None of its items is open.\n")
+	default:
+		prompt.WriteString("Its open items are:\n")
+		for _, item := range f.open {
+			fmt.Fprintf(prompt, "- item %d: %s. Said: %s\n", item.ID, identityLine(item.Identity),
+				orNone(oneLine(item.Identity.Description)))
+		}
+	}
+	fmt.Fprintf(prompt, triageNamingGuide, strings.Join(store.FailureKinds(), ", "))
+	prompt.WriteString("\n")
+}
+
+// identityLine returns the identity of a ledger item as the Open ledger items section names it: its package, test,
+// file, sign and kind, each one line and "(none)" when it is empty.
+func identityLine(identity store.FailureIdentity) string {
+	return fmt.Sprintf("package %s, test %s, file %s, sign %s, kind %s",
+		orNone(oneLine(identity.Package)), orNone(oneLine(identity.Test)), orNone(oneLine(identity.File)),
+		orNone(oneLine(identity.Sign)), orNone(oneLine(identity.Kind)))
+}
+
+// oneLine returns text with each run of white space made one space, so a field of an item lists on one line.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// orNone returns text, or "(none)" when text is empty.
+func orNone(text string) string {
+	if text == "" {
+		return "(none)"
+	}
+	return text
+}
+
+// triageNamingGuide is the part of the Open ledger items section that says how the triage names the failure: whatever
+// its verdict, its item when it is one of the open items, or else its identity, with the kinds an identity may take,
+// which the format's %s is. A package and a test it gives must appear in the gate's output, or the identity is not
+// kept and the failure is named by its sign.
+const triageNamingGuide = `Whatever your verdict, name what failed in your return:
+- item: when the failure is one of the open items above, that item's id, as an integer.
+- identity: when it is none of them, the failure's identity: package, as the output's failure lines print it; test, as
+  the output prints it, where a subtest may be named by itself, or empty when the failure is in no test; file, the file
+  the failure names, or empty when it names none; kind, one of %s, or empty when you cannot tell; and description, what
+  the failure said, in a line or two.
+Leave both out when you name neither. A package and a test you give must appear in the gate's output, or the identity
+is not kept and the failure is named by its sign instead. A timed-out check whose kept output shows a package and no
+test is that package with kind hang and no test.
+`
+
 // writeTails writes the Output tails section: the newest part of each stream of check that orreryd kept, as
 // kinds.TriageText reads it, which with the key lines is the text every quote is checked against.
 func writeTails(prompt *strings.Builder, check store.NodeCheck) {
@@ -402,6 +480,7 @@ Return status done, with:
 - citation: for change, the failing test or lint line copied exactly from the tails or key lines, such as its --- FAIL
   line or its file:line finding. Leave it empty when they show none.
 - reason: why, in one or two sentences.
+- item or identity: as the Open ledger items section above says. Leave both out when you name neither.
 `
 
 // checkEnding names how check ended: it did not run, it was lost at a restart, it ran past its limit and was killed,

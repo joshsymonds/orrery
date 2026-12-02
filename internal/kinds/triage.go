@@ -423,8 +423,7 @@ func stepEnding(row store.StepRow) string {
 // TriageText reads them, with their spacing normalized too. A blank line of quote is passed over, so a quote of nothing
 // holds every line.
 func unquoted(check store.NodeCheck, quote string) []string {
-	output := spaced(TriageText(check.Stdout) + "\n" + TriageText(check.Stderr) + "\n" +
-		TriageText(strings.Join(check.KeyLines, "\n")))
+	output := checkOutput(check)
 	var missing []string
 	for raw := range strings.Lines(TriageText(quote)) {
 		if line := spaced(raw); line != "" && !strings.Contains(output, line) {
@@ -434,9 +433,93 @@ func unquoted(check store.NodeCheck, quote string) []string {
 	return missing
 }
 
+// checkOutput returns the output of check that a triage's quotes are checked against, and that the identity it names is
+// checked against: its stdout and stderr tails and its key lines, each read as TriageText reads them, with each run of
+// white space made one space.
+func checkOutput(check store.NodeCheck) string {
+	return spaced(TriageText(check.Stdout) + "\n" + TriageText(check.Stderr) + "\n" +
+		TriageText(strings.Join(check.KeyLines, "\n")))
+}
+
 // spaced returns text with each run of white space made one space, and none at its ends.
 func spaced(text string) string {
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// triageNaming is the part of a triage's return that names what failed: the id of the open ledger item the failure is,
+// or the identity of the failure when it is none of them. Each is optional, so zero and nil name nothing.
+type triageNaming struct {
+	Item     int64           `json:"item"`
+	Identity *triageIdentity `json:"identity"`
+}
+
+// triageIdentity is the identity a triage's return gives the failure it names.
+type triageIdentity struct {
+	Package     string `json:"package"`
+	Test        string `json:"test"`
+	File        string `json:"file"`
+	Kind        string `json:"kind"`
+	Description string `json:"description"`
+}
+
+// TriageIdentity returns the ledger item and identity of what failed a failed check, a run of gate ("" for a command),
+// as the triage step row's return names it. It returns the id and identity of the item among open that the return
+// names. Otherwise it returns the identity the return gives, with item zero, when that stands: its kind is one of
+// store.FailureKinds, its package is non-empty and the check's output holds it, and its test, when it gives one, is held
+// too (checkOutput). Otherwise the failure is named by its signature (SignIdentity), with item zero, as is a return that
+// names nothing it can read. An item not among open is not used.
+func TriageIdentity(
+	check store.NodeCheck, row store.StepRow, open []store.FailureItem, gate string,
+) (int64, store.FailureIdentity) {
+	var named triageNaming
+	if err := json.Unmarshal([]byte(row.Result), &named); err != nil {
+		return 0, SignIdentity(check, gate)
+	}
+	if i := slices.IndexFunc(open, func(item store.FailureItem) bool {
+		return named.Item != 0 && item.ID == named.Item
+	}); i >= 0 {
+		return open[i].ID, open[i].Identity
+	}
+	if identity, ok := namedIdentity(checkOutput(check), named.Identity); ok {
+		return 0, identity
+	}
+	return 0, SignIdentity(check, gate)
+}
+
+// namedIdentity returns the identity a triage's return gives, named, and whether it stands against output, the output
+// of the failed check (checkOutput): its kind is one of store.FailureKinds, its package is non-empty and output holds
+// it, and its test, when it gives one, is held too.
+func namedIdentity(output string, named *triageIdentity) (store.FailureIdentity, bool) {
+	if named == nil {
+		return store.FailureIdentity{}, false
+	}
+	pkg, test := spaced(named.Package), spaced(named.Test)
+	if !slices.Contains(store.FailureKinds(), named.Kind) || pkg == "" || !strings.Contains(output, pkg) ||
+		(test != "" && !strings.Contains(output, test)) {
+		return store.FailureIdentity{}, false
+	}
+	return store.FailureIdentity{
+		Package: pkg, Test: test, File: spaced(named.File), Kind: named.Kind, Description: named.Description,
+	}, true
+}
+
+// SignIdentity returns the signature identity of check, a failed run of gate ("" for a command), for the failure
+// ledger: its sign is store.CheckSign, or when that is empty, "<gate> exit <n>", or "<gate> timed out" for a check that
+// timed out. Its kind is hang for a check that timed out and other otherwise, and its description is its sign. A cost
+// check takes the same identity.
+func SignIdentity(check store.NodeCheck, gate string) store.FailureIdentity {
+	sign := store.CheckSign(check)
+	if sign == "" {
+		sign = fmt.Sprintf("%s exit %d", gate, check.Exit)
+		if check.TimedOut {
+			sign = gate + " timed out"
+		}
+	}
+	kind := store.FailureKindOther
+	if check.TimedOut {
+		kind = store.FailureKindHang
+	}
+	return store.FailureIdentity{Sign: sign, Kind: kind, Description: sign}
 }
 
 // TriageText returns text as a triage reads it: each escape sequence a terminal reads taken out (keylines.Plain), each
