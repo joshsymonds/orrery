@@ -60,6 +60,14 @@ func upkeepSchema(schema string) (string, error) {
 	return string(widened), nil
 }
 
+// The keys a schema node is spelled with, and the fields of a finding that the upkeep node names. They are constants so
+// the package does not repeat the literals.
+const (
+	nodeType        = "type"
+	nodeDescription = "description"
+	nodeKind        = "kind"
+)
+
 // upkeepNode returns the schema node of the upkeep property: an array of objects, each with the string package, test,
 // file, kind, description and evidence it requires, and a kind from store.FailureKinds.
 func upkeepNode() map[string]any {
@@ -68,21 +76,23 @@ func upkeepNode() map[string]any {
 	for _, kind := range kinds {
 		enum = append(enum, kind)
 	}
-	text := map[string]any{"type": schemaString}
+	text := map[string]any{nodeType: schemaString}
+	// The fields are the string properties every finding requires, in the order the node lists them.
+	fields := []string{"package", "test", "file", nodeKind, nodeDescription, "evidence"}
+	properties := make(map[string]any, len(fields))
+	required := make([]any, 0, len(fields))
+	for _, name := range fields {
+		properties[name] = text
+		required = append(required, name)
+	}
+	properties[nodeKind] = map[string]any{nodeType: schemaString, "enum": enum}
 	return map[string]any{
-		"type":        schemaArray,
-		"description": upkeepDescription,
+		nodeType:        schemaArray,
+		nodeDescription: upkeepDescription,
 		"items": map[string]any{
-			"type": schemaObject,
-			"properties": map[string]any{
-				"package":     text,
-				"test":        text,
-				"file":        text,
-				"kind":        map[string]any{"type": schemaString, "enum": enum},
-				"description": text,
-				"evidence":    text,
-			},
-			"required": []any{"package", "test", "file", "kind", "description", "evidence"},
+			nodeType:     schemaObject,
+			"properties": properties,
+			"required":   required,
 		},
 	}
 }

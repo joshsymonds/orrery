@@ -193,7 +193,7 @@ func requireUpkeepOffered(t *testing.T, schema string) {
 	}
 	itemProperties, _ := items["properties"].(map[string]any)
 	kind, _ := itemProperties["kind"].(map[string]any)
-	var wantKinds []any
+	wantKinds := make([]any, 0, len(store.FailureKinds()))
 	for _, name := range store.FailureKinds() {
 		wantKinds = append(wantKinds, name)
 	}
