@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -72,6 +73,8 @@ type Fleet struct {
 	Holders map[string]*fleethost.Host
 	// Keeper is the controller's record of its hosts, which every agent reports to and takes its work from.
 	Keeper *fleetctl.Keeper
+	// inbox is the fleethost.Keeper of each agent's Holders, which answers as Keeper does and counts each call to a host.
+	inbox *inboxCounter
 	// Roots holds the root of each agent, by the agent's name. An agent's git and file ops act under its own root.
 	Roots map[string]string
 	// StateDirs holds the state directory of each agent, by the agent's name. An agent's holders keep their sessions under
@@ -87,8 +90,25 @@ type Fleet struct {
 	acks *acks
 	// agents holds each started agent, by the agent's name.
 	agents map[string]*agentRig
+	// refusers holds the listener that stands in for each agent's host, by the agent's name. It outlives the agent's stops.
+	refusers map[string]*refuser
 	// opts configures each agent.
 	opts Options
+}
+
+// refuser is the listener that stands in for the host of an agent. It binds a loopback port, which is the host's advertised
+// agent address, and it serves no connection: each one it accepts is counted and closed at once, without a read or a write.
+// So a dial that reaches the host is counted, and nothing a dial sends is ever answered.
+type refuser struct {
+	ln net.Listener
+	// addr is the address that ln binds, as host:port. It is the host's advertised agent address.
+	addr string
+	// mu guards accepted.
+	mu sync.Mutex
+	// accepted counts the connections that ln has accepted.
+	accepted int
+	// served receives the error that the accept loop ends with, once ln closes.
+	served chan error
 }
 
 // agentRig is one started agent: the relay that admits it, the cancel and the end of its Take and Report loops, the
@@ -155,6 +175,7 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 		Hosts:      hostexec.Map{controllerName: hostexec.NewLocal()},
 		Holders:    make(map[string]*fleethost.Host, len(agents)),
 		Keeper:     keeper,
+		inbox:      &inboxCounter{Keeper: keeper, calls: make(map[string]int)},
 		Roots:      make(map[string]string, len(agents)),
 		StateDirs:  make(map[string]string, len(agents)),
 		Origin:     filepath.Join(base, "origin.git"),
@@ -162,6 +183,7 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 		handler:    newHandler(keeper, acks),
 		acks:       acks,
 		agents:     make(map[string]*agentRig, len(agents)),
+		refusers:   make(map[string]*refuser, len(agents)),
 		opts:       opts,
 	}
 	runGit(tb, base, "init", "-q", "--bare", "--initial-branch=main", "origin.git")
@@ -184,6 +206,42 @@ func newHandler(keeper *fleetctl.Keeper, acks *acks) http.Handler {
 	mux.Handle(fleetPath, fleetHandler)
 	mux.Handle(protocol.LinkPath, keeper.LinkHandler())
 	return mux
+}
+
+// inboxCounter is the fleethost.Keeper of the fleet's Holders. It answers each call as Keeper does, and counts the calls that
+// queue work in a host's inbox. Each such call is one round trip through the host's relay, since a host takes its work over
+// its relay and no controller call reaches it any other way.
+type inboxCounter struct {
+	fleethost.Keeper
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+// CallHost queues work in host's inbox, and counts the round trip.
+func (k *inboxCounter) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	k.count(host)
+	res, err := k.Keeper.CallHost(ctx, host, work)
+	if err != nil {
+		return nil, fmt.Errorf("fleettest: call host %s: %w", host, err)
+	}
+	return res, nil
+}
+
+// Link queues work in host's inbox for a link, and counts the round trip.
+func (k *inboxCounter) Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+	k.count(host)
+	conn, res, err := k.Keeper.Link(ctx, host, work)
+	if err != nil {
+		return conn, nil, fmt.Errorf("fleettest: link to host %s: %w", host, err)
+	}
+	return conn, res, nil
+}
+
+// count adds one round trip to host's count.
+func (k *inboxCounter) count(host string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.calls[host]++
 }
 
 // fleetService is the Fleet service of the test controller. Take and Report answer from the Keeper, as the controller's
@@ -223,24 +281,75 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 	tb.Helper()
 	f.Roots[name] = tb.TempDir()
 	f.StateDirs[name] = shortDir(tb)
-	f.Holders[name] = fleethost.New(fleethost.Config{Name: name, Keeper: f.Keeper, Clock: f.clock})
+	f.Holders[name] = fleethost.New(fleethost.Config{Name: name, Keeper: f.inbox, Clock: f.clock})
 	f.Hosts[name] = f.Holders[name].Exec()
+	f.refusers[name] = newRefuser(tb)
 	f.serve(tb, name)
 	// The stop is registered once, here. Cleanups run last in first out, so it runs after each cleanup the test registers
 	// later, such as a stop of a session on the agent, and it stops whichever rig RestartAgent served last.
 	tb.Cleanup(func() { f.StopAgent(tb, name) })
 }
 
+// newRefuser starts the listener that stands in for a host. It binds a loopback port, which the listener holds until tb
+// ends, and it accepts each connection that a dial makes, counts it, and closes it without serving it.
+func newRefuser(tb testing.TB) *refuser {
+	tb.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		tb.Fatalf("listen for a host's advertised address: %v", err)
+	}
+	ref := &refuser{ln: ln, addr: ln.Addr().String(), served: make(chan error, 1)}
+	go func() { ref.served <- ref.refuse() }()
+	tb.Cleanup(func() {
+		if closeErr := ln.Close(); closeErr != nil {
+			tb.Errorf("close the listener at %s: %v", ref.addr, closeErr)
+		}
+		if serveErr := <-ref.served; serveErr != nil {
+			tb.Errorf("refuse connections at %s: %v", ref.addr, serveErr)
+		}
+	})
+	return ref
+}
+
+// refuse accepts each connection until the listener closes. It counts each one and closes it at once, without a read or
+// a write. It returns the errors that closing a connection raised, and an accept error other than the listener's close.
+func (r *refuser) refuse() error {
+	var errs []error
+	for {
+		conn, err := r.ln.Accept()
+		if err != nil {
+			if !errors.Is(err, net.ErrClosed) {
+				errs = append(errs, fmt.Errorf("accept at %s: %w", r.addr, err))
+			}
+			return errors.Join(errs...)
+		}
+		r.mu.Lock()
+		r.accepted++
+		r.mu.Unlock()
+		if closeErr := conn.Close(); closeErr != nil {
+			errs = append(errs, fmt.Errorf("close a connection at %s: %w", r.addr, closeErr))
+		}
+	}
+}
+
+// count returns how many connections the listener has accepted.
+func (r *refuser) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.accepted
+}
+
 // serve serves the agent named name over the root and state directory it has: its relay, its node.Agent, which serves
-// no connection, and the Take and Report loops that carry its work. The relay and the loops run until StopAgent. They
-// do not end with tb's context, which ends before the cleanups run, so a cleanup can still reach the agent. serve makes
-// the rig of the agent the one that f holds for name.
+// no connection, and the Take and Report loops that carry its work. The relay admits the agent at the host's advertised
+// address, which is the address of the refuser that startAgent made for name. The relay and the loops run until
+// StopAgent. They do not end with tb's context, which ends before the cleanups run, so a cleanup can still reach the
+// agent. serve makes the rig of the agent the one that f holds for name.
 func (f *Fleet) serve(tb testing.TB, name string) {
 	tb.Helper()
 	ctx := context.WithoutCancel(tb.Context())
 	relay, err := hostrelay.Listen(ctx, hostrelay.Config{
 		Address: "127.0.0.1:0",
-		Hosts:   []hosts.Host{{Name: name, Address: net.JoinHostPort(name, "0")}},
+		Hosts:   []hosts.Host{{Name: name, Address: f.refusers[name].addr}},
 		WhoIs:   fleetWhoIs{name: name},
 		Handler: f.handler,
 		Secret:  fleetSecret,
@@ -411,6 +520,42 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 	<-changed
 }
 
+// RoundTrips returns how many calls have queued work in the inbox of the host named name: each host's Holders reach the host
+// through its inbox, one round trip for each call, so the count is the host's round trips so far.
+func (f *Fleet) RoundTrips(tb testing.TB, name string) int {
+	tb.Helper()
+	f.rig(tb, name)
+	f.inbox.mu.Lock()
+	defer f.inbox.mu.Unlock()
+	return f.inbox.calls[name]
+}
+
+// AdvertisedAddress returns the agent address that the host named name advertises: a loopback address with the port that
+// the host's listener binds, which the relay admits the host's agent at. A dial to it reaches the listener, which counts
+// the dial and closes it unserved (see InboundConns). It fails the test for a name the fleet does not have.
+func (f *Fleet) AdvertisedAddress(tb testing.TB, name string) string {
+	tb.Helper()
+	return f.refuserOf(tb, name).addr
+}
+
+// InboundConns returns how many connections the host named name's listener has accepted. Each one was closed unserved, so
+// the count is how many dials reached the host at its advertised address. It fails the test for a name the fleet does not
+// have.
+func (f *Fleet) InboundConns(tb testing.TB, name string) int {
+	tb.Helper()
+	return f.refuserOf(tb, name).count()
+}
+
+// refuserOf returns the listener that stands in for the host named name, and fails the test when the fleet has no such host.
+func (f *Fleet) refuserOf(tb testing.TB, name string) *refuser {
+	tb.Helper()
+	r, ok := f.refusers[name]
+	if !ok {
+		tb.Fatalf("the fleet has no host %q", name)
+	}
+	return r
+}
+
 // AdvanceClock moves the fleet's clock on by d, and fires each Keeper timer it passes. No agent sends a heartbeat meanwhile,
 // so each host reads as it was last heard, d later: a host last heard OfflineAfter or more ago reads unreachable.
 func (f *Fleet) AdvanceClock(d time.Duration) {
@@ -513,10 +658,12 @@ type fleetWhoIs struct {
 	name string
 }
 
-// WhoIs names the node that addr belongs to: the agent, signed in as fleetLogin.
+// WhoIs names the node that addr belongs to: the agent, signed in as fleetLogin, on loopback. The fleet runs on loopback, and
+// a host's advertised address is a loopback port, so a relay matches the agent by that address (see hostrelay.matches).
 func (w fleetWhoIs) WhoIs(_ context.Context, _ string) (*apitype.WhoIsResponse, error) {
+	loopback := netip.MustParsePrefix("127.0.0.1/32")
 	return &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{ComputedName: w.name},
+		Node:        &tailcfg.Node{ComputedName: w.name, Addresses: []netip.Prefix{loopback}},
 		UserProfile: &tailcfg.UserProfile{LoginName: fleetLogin},
 	}, nil
 }
