@@ -105,11 +105,11 @@ func hostWorkID(id string) bool {
 	return strings.HasPrefix(id, hostPrefix)
 }
 
-// hostTimeout returns the channel that ends the wait of an item of kind after CallTimeout. It is nil, which never ends, for
-// the kinds that wait without that bound: git, command and end.
+// hostTimeout returns the channel that ends the wait of an item of kind after CallTimeout. Only a link kind waits within
+// CallTimeout, for the connection the host dials for it, so the channel is nil, which never ends, for every other kind: those
+// wait until their Result comes, their caller's ctx ends or their Take ends.
 func (k *Keeper) hostTimeout(kind string) <-chan time.Time {
-	switch kind {
-	case "git", "command", "end":
+	if !linkKind(kind) {
 		return nil
 	}
 	return k.cfg.After(CallTimeout)
@@ -118,11 +118,11 @@ func (k *Keeper) hostTimeout(kind string) <-chan time.Time {
 // CallHost runs one host-work Work on host and answers with the Result the host gives it. The Work is held in the Keeper's
 // memory, not stored in host's inbox: it is given an id 'h' followed by a number the Keeper counts, and it is sent on host's
 // open Take after the stored items of the inbox that are due. The wait ends when the Result comes, or when the item is
-// withdrawn: when ctx ends, when its Take ends or is replaced, or when CallTimeout passes, which bounds every kind but git,
-// command and end. A withdrawn item is never redelivered, and CallHost fails with an *UnavailableError that names host and
-// when it was last heard. CallHost refuses at once with an *UnavailableError when host holds no open Take, and with a
-// *BehindError, which queues nothing, when host is behind. An item that host's open Take already sent is withdrawn on the
-// host too: a withdraw Work that names it is sent on that Take, and the host stops the item's run.
+// withdrawn: when ctx ends, when its Take ends or is replaced, or when CallTimeout passes, which bounds only the link kinds
+// (attach, gate_attach and gone). A withdrawn item is never redelivered, and CallHost fails with an *UnavailableError that
+// names host and when it was last heard. CallHost refuses at once with an *UnavailableError when host holds no open Take,
+// and with a *BehindError, which queues nothing, when host is behind. An item that host's open Take already sent is
+// withdrawn on the host too: a withdraw Work that names it is sent on that Take, and the host stops the item's run.
 func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	kind, err := kindOf(work)
 	if err != nil {
