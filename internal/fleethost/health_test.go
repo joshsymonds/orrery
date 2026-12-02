@@ -16,8 +16,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
-// healthReceivedAt is the time the controller received the health that the tests' host sends.
-var healthReceivedAt = time.Date(2026, time.December, 2, 9, 30, 0, 0, time.UTC)
+// healthReceivedAt returns the time the controller received the health that the tests' host sends.
+func healthReceivedAt() time.Time {
+	return time.Date(2026, time.December, 2, 9, 30, 0, 0, time.UTC)
+}
 
 // healthKeeper is the fleethost.Keeper of the health tests. Its Health answers health, received at received, or readErr when
 // readErr is set. It counts each CallHost and Link, so a test sees whether the Host queued any Work for its host.
@@ -114,7 +116,7 @@ func requireNamed(t *testing.T, op string, err error, reasons []string) {
 // its scopes copied, and that a read queues no Work for the host.
 func TestHealthInboxHostStateReadsNewestHealth(t *testing.T) {
 	t.Parallel()
-	keeper := &healthKeeper{health: &fleetv1.Health{Readings: healthReadings()}, received: healthReceivedAt}
+	keeper := &healthKeeper{health: &fleetv1.Health{Readings: healthReadings()}, received: healthReceivedAt()}
 	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
 
 	got, err := host.HostState(t.Context())
@@ -145,7 +147,7 @@ func TestHealthInboxHostStateReadsNewestHealth(t *testing.T) {
 // hold, read again from the Keeper on each call, and that a read queues no Work for the host.
 func TestHealthInboxLoadReadsNewestHealth(t *testing.T) {
 	t.Parallel()
-	keeper := &healthKeeper{health: &fleetv1.Health{Readings: healthReadings()}, received: healthReceivedAt}
+	keeper := &healthKeeper{health: &fleetv1.Health{Readings: healthReadings()}, received: healthReceivedAt()}
 	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
 
 	load, err := host.Load(t.Context())
@@ -186,13 +188,13 @@ func TestHealthInboxHostStateWithoutReadings(t *testing.T) {
 		{
 			name:     "readings unread",
 			health:   &fleetv1.Health{ReadingsUnread: "the host has no /proc/meminfo"},
-			received: healthReceivedAt,
+			received: healthReceivedAt(),
 			reasons:  []string{"no readings", "the host has no /proc/meminfo"},
 		},
 		{
 			name:     "no readings",
 			health:   &fleetv1.Health{},
-			received: healthReceivedAt,
+			received: healthReceivedAt(),
 			reasons:  []string{"no readings"},
 		},
 	} {

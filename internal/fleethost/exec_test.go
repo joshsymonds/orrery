@@ -149,7 +149,7 @@ func (*localKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time
 
 // Health returns the health of the host's readings, which hold the local state, received at healthReceivedAt.
 func (k *localKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
-	return &fleetv1.Health{Readings: hostReadingsOf(k.state)}, healthReceivedAt, nil
+	return &fleetv1.Health{Readings: hostReadingsOf(k.state)}, healthReceivedAt(), nil
 }
 
 // git answers a git Work with the run's result: a run that ended, with its exit code, is ok, and a run that could not start

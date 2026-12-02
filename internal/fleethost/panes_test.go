@@ -112,7 +112,7 @@ func TestPanesFromHeartbeat(t *testing.T) {
 			},
 		},
 		health:   &fleetv1.Health{Readings: &fleetv1.HostReadings{LoadPercent: 42.5, MemoryPercent: 61.25}},
-		received: healthReceivedAt,
+		received: healthReceivedAt(),
 	}
 	h := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
 	ctx := t.Context()
