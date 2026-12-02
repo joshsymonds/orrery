@@ -7,8 +7,9 @@
 //     gate_attach or a gone. The controller queues those items, as the fleethost package's Host does.
 //   - Tailnet returns the WhoIs of this machine's tailscaled, and WhoIs names a peer from its remote address. The relay
 //     uses both, and ReadSecret and SecretMatches check the fleet secret that each call carries.
-//   - HostPanes is the panes of one host. AgentConfig's Panes answers the decline-pane op with it. Load, PaneSnapshot,
+//   - HostPanes is the panes of one host. AgentConfig's Panes answers the decline-pane op with it. PaneSnapshot,
 //     PaneTransition and PaneEvent are the values it reports.
+//   - Load is the load of a host, which enginehost, fleethost and hostload use.
 //   - AgentConfig's WakePane answers the wake-pane op.
 //
 // A session is never relaunched on another host, and internal/node never imports internal/enginehost.
