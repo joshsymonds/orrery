@@ -91,8 +91,9 @@ func saveReport(t *testing.T, s *store.Store, report storedReport) {
 }
 
 // seedReports writes a store at a temporary path with each of reports stored as its host's last report, and returns the
-// path. The store is a copy of an image that holds the same reports, which the test binary makes once for each set of
-// reports, so a test that stores reports another test stored too does not write them again.
+// path. Each report's host also has a health message received at the report's heard time, with the report's load and
+// memory as its readings. The store is a copy of an image that holds the same reports, which the test binary makes once
+// for each set of reports, so a test that stores reports another test stored too does not write them again.
 func seedReports(t *testing.T, reports ...storedReport) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
@@ -100,7 +101,8 @@ func seedReports(t *testing.T, reports ...storedReport) string {
 	return path
 }
 
-// reportFill returns the fill that stores each of reports as its host's last report, for storetest.SeedFilled.
+// reportFill returns the fill that stores each of reports as its host's last report, and a health message of its host
+// received at its heard time with the report's load and memory as readings, for storetest.SeedFilled.
 func reportFill(t *testing.T, reports []storedReport) func(context.Context, *store.Store) error {
 	t.Helper()
 	return func(ctx context.Context, s *store.Store) error {
@@ -108,9 +110,25 @@ func reportFill(t *testing.T, reports []storedReport) func(context.Context, *sto
 			if err := s.SaveHostReport(ctx, report.host, report.heard, heartbeatBytes(t, report)); err != nil {
 				return fmt.Errorf("SaveHostReport of %s: %w", report.host, err)
 			}
+			health := healthBytes(t, report.heartbeat.GetLoadPercent(), report.heartbeat.GetMemoryPercent())
+			if err := s.SaveHostHealth(ctx, report.host, report.heard, report.heard, health); err != nil {
+				return fmt.Errorf("SaveHostHealth of %s: %w", report.host, err)
+			}
 		}
 		return nil
 	}
+}
+
+// healthBytes returns the encoding of a health whose readings carry load and memory, deterministically, so the same
+// readings always have one encoding.
+func healthBytes(t *testing.T, load, memory float64) []byte {
+	t.Helper()
+	health := &fleetv1.Health{Readings: &fleetv1.HostReadings{LoadPercent: load, MemoryPercent: memory}}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(health)
+	if err != nil {
+		t.Fatalf("marshal the health with load %v and memory %v: %v", load, memory, err)
+	}
+	return data
 }
 
 // reportsKey returns the key of the store image of reports: each host, the unix nanosecond it was heard at, and the
