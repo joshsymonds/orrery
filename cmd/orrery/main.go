@@ -178,6 +178,11 @@ subcommands:
   evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
   evidence captures --commit SHA                list the captures at a commit, one rendered line each
   evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
+  failures [--repository PATH]                  list the failure ledger's items, each under its repository, or only
+                                                the items of the repository PATH
+  failures show ITEM                            print a ledger item's identity, description, state and words, then
+                                                each of its occurrences
+  failures reopen ITEM WORDS...                 reopen a ledger item with WORDS; print its new state
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends
@@ -342,7 +347,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node", "pools":
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -379,7 +384,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", "debug":
+	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, "debug":
 		return true
 	}
 	return false
@@ -480,9 +485,10 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, and evidence runs an item's evidence or reads it
-// back. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and node runs the host
-// itself. Both are dispatched here only to keep dispatch under its complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, failures reads or reopens the failure ledger, and
+// evidence runs an item's evidence or reads it back. gateway and node are not among those: gateway serves the Claude
+// traffic gateway itself, and node runs the host itself. Both are dispatched here only to keep dispatch under its
+// complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -505,6 +511,8 @@ func orreryCommand(
 		return runGateway(ctx, args, stderr, getenv)
 	case "node":
 		return runNode(ctx, opts, args, stderr, getenv)
+	case failuresName:
+		return runFailures(ctx, opts, args, stdout, stderr, getenv)
 	default:
 		return runEvidence(ctx, opts, args, stdout, stderr, getenv)
 	}
