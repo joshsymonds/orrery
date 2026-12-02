@@ -79,10 +79,14 @@ const (
 	routingGatherer    = "orrery-evidence"
 )
 
-// routingReleaseGuard bounds the wait for the release of the epic on b. A passing run releases it in seconds, so the guard
-// never elapses in one; it is under go test's -timeout, so a flow that stops fails the test with the epic's state, not
-// the timeout's panic.
-const routingReleaseGuard = 10 * time.Minute
+// routingReleaseGuard bounds the wait for the release of the epic on b. A passing run releases it in seconds, under the
+// race detector and a loaded gate box included, so the guard never elapses in one; a flow that stops fails the test with
+// the epic's state within the guard, not after the timeout's panic.
+const routingReleaseGuard = 2 * time.Minute
+
+// routingStopGuard bounds the fixture's shutdown of orreryd. A passing shutdown returns in seconds, so the guard never
+// elapses in one; a shutdown phase that waits on a host fails the test naming the wait, not the timeout's panic.
+const routingStopGuard = time.Minute
 
 // routingStepTrigger is the keyword the fake claude answers as the implementer. It is the unused $0 of the gate's argv,
 // which the implementer's brief names as the gate it runs, and which the reviewer's prompt does not carry, so the
@@ -756,9 +760,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	}
 	t.Cleanup(func() {
 		f.cancel()
-		if err := host.stop(); err != nil {
-			t.Errorf("stop sessions: %v", err)
-		}
+		f.stopHost(t, host)
 		for _, agent := range f.agents {
 			agent.stop(t)
 		}
@@ -784,6 +786,24 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		endSignal()
 	}
 	return f
+}
+
+// stopHost stops orreryd's sessions as a signal does, after its context has ended, and fails the test when the shutdown
+// has not returned by routingStopGuard: a phase that waits on host work the hosts can no longer reach holds it.
+func (f *routingFixture) stopHost(t *testing.T, host *sessionHost) {
+	t.Helper()
+	stopped := make(chan error, 1)
+	go func() { stopped <- host.stop() }()
+	guard := time.NewTimer(routingStopGuard)
+	defer guard.Stop()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Errorf("stop sessions: %v", err)
+		}
+	case <-guard.C:
+		t.Errorf("orreryd's shutdown did not return within %s: a shutdown phase waits on host work", routingStopGuard)
+	}
 }
 
 // mustStorePath returns the store's path under getenv, failing the test when it has none.
@@ -1400,4 +1420,13 @@ func TestRemoteRouting(t *testing.T) {
 // routingTouches reports whether any call in calls has a path under dir.
 func routingTouches(calls []hostexectest.Call, dir string) bool {
 	return slices.ContainsFunc(calls, func(call hostexectest.Call) bool { return routingUnder(call.Path, dir) })
+}
+
+// TestRemoteRoutingStopsWhileStepsEnd checks that orreryd's shutdown returns when it comes as the epic on b is released,
+// while the steps that b ran are still ending. A step's end removes its worktree on b, and b reaches orreryd only through
+// the relay, so the relay must still serve b's Take until the steps are done. The fixture's cleanup stops orreryd under
+// routingStopGuard.
+func TestRemoteRoutingStopsWhileStepsEnd(t *testing.T) {
+	f := newRoutingFixture(t)
+	f.awaitRelease(t)
 }
