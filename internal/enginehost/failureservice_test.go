@@ -202,7 +202,8 @@ func TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords(t *testing.T) {
 	recordFailureTest(t, st, failureTestEpicA, "gate:two", identity, 1_700_006_200)
 	listed, err := st.FailureItems(ctx, failureTestRepoA)
 	if err != nil || len(listed) != 1 || listed[0].Occurrences != 2 {
-		t.Fatalf("FailureItems of %s = %d items, %v, want one item with 2 occurrences", failureTestRepoA, len(listed), err)
+		t.Fatalf("FailureItems of %s = %d items, %v, want one item with 2 occurrences",
+			failureTestRepoA, len(listed), err)
 	}
 	id := listed[0].ID
 	closedAt := time.Unix(1_700_006_300, 0)

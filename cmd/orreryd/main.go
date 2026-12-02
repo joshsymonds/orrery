@@ -1077,6 +1077,7 @@ type sessionHost struct {
 	designs    *enginehost.Designs
 	stage      enginev1connect.StageHandler
 	accounts   *enginehost.Accounts
+	failures   enginehost.FailureStore
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1288,8 +1289,9 @@ func startSessions(
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st)
 		commands, stepCommands = host.manager, host.steps
-		host.epics, host.steering, host.contracts, host.accounts = st, epicSteering(host.manager, st, hosts, hostName),
-			contractsOf(st, hosts, hostName, acceptCheck), &enginehost.Accounts{Store: st, Now: time.Now}
+		host.epics, host.steering, host.contracts, host.accounts, host.failures = st,
+			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
+			&enginehost.Accounts{Store: st, Now: time.Now}, st
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
@@ -1322,11 +1324,6 @@ func startSessions(
 		commands, stepCommands, evidence, notices, crons, hostName, opts.orrery, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
-	// A nil *store.Store in the interface would not refuse the Failures RPCs as unavailable, so it stays unset without
-	// a store.
-	if st != nil {
-		cfg.Failures = st
-	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
@@ -1515,6 +1512,7 @@ func (h *sessionHost) serveConfig(
 		Designs:    h.designs,
 		Stage:      h.stage,
 		Accounts:   h.accounts,
+		Failures:   h.failures,
 		PaneSends:  h.paneSends,
 		Host:       hostName,
 		CallerHost: callerHost,
