@@ -1700,5 +1700,37 @@
       ],
       "type": "object"
     }
+  },
+  {
+    "name": "failure_list",
+    "description": "List the failure ledger: each gate failure an epic did not cause, recorded once per repository by what failed. repository limits the list to one repository; omitted, it lists every repository's items, most recently changed first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "the repository whose items are listed; omitted lists the items of every repository"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "failure_get",
+    "description": "Read one failure ledger item by id, with its occurrences, oldest first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "integer",
+          "description": "the id of the ledger item to read"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "additionalProperties": false
+    }
   }
 ]

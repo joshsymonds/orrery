@@ -303,6 +303,8 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"evidence_get",
 		"evidence_list",
 		"evidence_run",
+		"failure_get",
+		"failure_list",
 		"step_check",
 		"step_list",
 		"step_result",
