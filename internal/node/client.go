@@ -25,9 +25,6 @@ const DefaultBound = 15 * time.Second
 // retriesPerBound is how many dials Bound holds: a refused dial is retried each Bound/retriesPerBound until Bound passes.
 const retriesPerBound = 5
 
-// pingsPerBound is how many pings Bound holds: Reach pings each Bound/pingsPerBound on the clock.
-const pingsPerBound = 3
-
 // ClientConfig configures a Client: the remote host it reaches, the dialer that reaches its agent over the tailnet, how
 // long an op waits for the agent, the clock its waits run on, and its logger.
 type ClientConfig struct {
@@ -47,18 +44,10 @@ type ClientConfig struct {
 	Logger *slog.Logger
 }
 
-// Client is the holderhost.Host of one remote machine: the holders on the machine whose agent it dials. A Client never
+// Client is the agent connection of one remote machine: the holders on the machine whose agent it dials. A Client never
 // relaunches a session on another host.
 type Client struct {
 	cfg ClientConfig
-	// pinging starts the pings that Reach reads, on the first call of Reach.
-	pinging sync.Once
-	// mu guards unreachable and changed.
-	mu sync.Mutex
-	// unreachable reports whether no ping has been answered within Bound.
-	unreachable bool
-	// changed closes at each change of unreachable, and is replaced then.
-	changed chan struct{}
 }
 
 // NewClient returns the Client that cfg describes. A zero Bound becomes DefaultBound, a nil Clock becomes
@@ -73,10 +62,8 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Client{cfg: cfg, changed: make(chan struct{})}
+	return &Client{cfg: cfg}
 }
-
-var _ holderhost.Host = (*Client)(nil)
 
 // Launch starts the session on the remote machine. The agent starts its holder, and the Client attaches to the holder at
 // offset 0, through a link, and returns the session that reads it.
@@ -107,12 +94,12 @@ func (c *Client) Launch(ctx context.Context, spec holderhost.Spec) (*session.Ses
 // Reattach takes over the holder of session id on the remote machine, at replayFrom, through a link to the agent.
 func (c *Client) Reattach(
 	ctx context.Context, id string, replayFrom int64, version int,
-) (*holder.Process, []string, error) {
-	process, written, err := holder.ReattachLink(ctx, c.link(id), replayFrom, version)
+) (*holder.Process, error) {
+	process, _, err := holder.ReattachLink(ctx, c.link(id), replayFrom, version)
 	if err != nil {
-		return nil, nil, fmt.Errorf("node: reattach %s on %s: %w", id, c.cfg.Name, err)
+		return nil, fmt.Errorf("node: reattach %s on %s: %w", id, c.cfg.Name, err)
 	}
-	return process, written, nil
+	return process, nil
 }
 
 // Stop ends the holder of session id on the remote machine, and leaves its directory in place.
@@ -172,23 +159,6 @@ func (c *Client) Sessions(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return resp.Sessions, nil
-}
-
-// Reach reports whether the agent has answered a ping within Bound, and returns a channel that closes at the next change
-// of that. The first call starts the pings, which run until the process ends.
-func (c *Client) Reach() (bool, <-chan struct{}) {
-	c.pinging.Do(c.startPings)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return !c.unreachable, c.changed
-}
-
-// startPings arms the timers of the pings that Reach reads, then starts the ping loop on them. The timers are armed here,
-// on the call of Reach, so the clock passes Bound from that call rather than from when the loop goroutine first runs.
-func (c *Client) startPings() {
-	tick := c.cfg.Clock.After(c.cfg.Bound / pingsPerBound)
-	expiry := c.cfg.Clock.After(c.cfg.Bound)
-	go c.pingLoop(tick, expiry)
 }
 
 // act sends the op that acts on session id, which answers with no value.
@@ -462,47 +432,6 @@ func readLine(conn net.Conn) ([]byte, error) {
 			return line, nil
 		}
 	}
-}
-
-// pingLoop pings the agent at each tick, which is set each Bound/pingsPerBound on the clock. It reads the host unreachable
-// when expiry fires, which is Bound on the clock after the last answer, and reachable again at the next answer.
-func (c *Client) pingLoop(tick, expiry <-chan time.Time) {
-	answers := make(chan struct{})
-	for {
-		select {
-		case <-tick:
-			tick = c.cfg.Clock.After(c.cfg.Bound / pingsPerBound)
-			go c.ping(answers)
-		case <-answers:
-			expiry = c.cfg.Clock.After(c.cfg.Bound)
-			c.setUnreachable(false)
-		case <-expiry:
-			expiry = nil
-			c.setUnreachable(true)
-		}
-	}
-}
-
-// ping asks the agent for a ping, and reports the answer on answers. A ping that is not answered reports nothing.
-func (c *Client) ping(answers chan<- struct{}) {
-	if _, err := c.call(context.Background(), Request{Version: Version, Op: OpPing}); err != nil {
-		c.cfg.Logger.Debug("node: ping", "host", c.cfg.Name, "err", err)
-		return
-	}
-	answers <- struct{}{}
-}
-
-// setUnreachable records whether the host reads unreachable, and closes the change channel when that changes.
-func (c *Client) setUnreachable(unreachable bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.unreachable == unreachable {
-		return
-	}
-	c.unreachable = unreachable
-	close(c.changed)
-	c.changed = make(chan struct{})
-	c.cfg.Logger.Info("node: host reachability changed", "host", c.cfg.Name, "unreachable", unreachable)
 }
 
 // nodeLink is the holder.Link of one session on the agent. Dial attaches the session's holder over a new connection, and

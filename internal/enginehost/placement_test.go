@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Synthetic names only. placementController is the controller's name, placementAlias the top-level name that also means
@@ -15,7 +16,8 @@ const (
 	placementHostB      = "synthetic-host-b"
 )
 
-// fakePlacementHost is a Reacher that reports a fixed reachability and a fixed load. Placement reads only Reach.
+// fakePlacementHost is a Reacher that reports a fixed reachability and a fixed load. Placement reads Reach, and Heard for
+// the refusal of an unreachable host.
 type fakePlacementHost struct {
 	reachable bool
 	load      float64
@@ -24,6 +26,11 @@ type fakePlacementHost struct {
 // Reach reports the fake's reachability. The channel is nil, since Placement never waits on a change.
 func (f fakePlacementHost) Reach() (bool, <-chan struct{}) {
 	return f.reachable, nil
+}
+
+// Heard reports the zero time, since the fake's hosts were never heard.
+func (f fakePlacementHost) Heard() time.Time {
+	return time.Time{}
 }
 
 // Load reports the fake's load, as a percentage, for the test that shows placement ignores it.

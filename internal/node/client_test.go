@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -73,31 +72,6 @@ func (t *manualTimer) fire() {
 	t.c <- time.Time{}
 }
 
-// routedDialer dials the address its target names. A test retargets it while the Client that dials through it runs.
-type routedDialer struct {
-	mu     sync.Mutex
-	target string
-}
-
-// DialContext dials the current target, whatever address the Client names.
-func (r *routedDialer) DialContext(ctx context.Context, network, _ string) (net.Conn, error) {
-	r.mu.Lock()
-	target := r.target
-	r.mu.Unlock()
-	conn, err := (&net.Dialer{}).DialContext(ctx, network, target)
-	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", target, err)
-	}
-	return conn, nil
-}
-
-// retarget makes addr the address the next dial reaches.
-func (r *routedDialer) retarget(addr string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.target = addr
-}
-
 // refusedAddr returns a loopback address with no listener on it, so that a dial to it is refused.
 func refusedAddr(t *testing.T) string {
 	t.Helper()
@@ -137,21 +111,6 @@ func silentAgent(t *testing.T) (string, <-chan struct{}, <-chan error) {
 	return ln.Addr().String(), accepted, closed
 }
 
-// awaitUnreachable reads client's Reach, and waits for it to read unreachable once the clock passes Bound. It fails when
-// Reach reads unreachable before then.
-func awaitUnreachable(t *testing.T, client *Client, clock *manualClock) {
-	t.Helper()
-	reachable, changed := client.Reach()
-	if !reachable {
-		t.Fatal("Reach reads unreachable before the clock passes Bound")
-	}
-	clock.await(testBound).fire()
-	<-changed
-	if reachable, _ = client.Reach(); reachable {
-		t.Fatal("Reach reads reachable once the clock passes Bound with no answer")
-	}
-}
-
 // TestNodeClientRunsSessionOverAgent runs a session through a Client over a real agent. The Client launches the session,
 // attaches to it at an offset, stops it, reads its spool and exit record, and clears it.
 func TestNodeClientRunsSessionOverAgent(t *testing.T) {
@@ -181,7 +140,7 @@ func TestNodeClientRunsSessionOverAgent(t *testing.T) {
 	if err = launched.Detach(); err != nil {
 		t.Fatalf("detach the launched session: %v", err)
 	}
-	process, _, err := client.Reattach(ctx, "s1", int64(len(firstLine)), holder.WireVersion)
+	process, err := client.Reattach(ctx, "s1", int64(len(firstLine)), holder.WireVersion)
 	if err != nil {
 		t.Fatalf("reattach at offset %d: %v", len(firstLine), err)
 	}
@@ -256,7 +215,7 @@ func TestNodeClientUnknownSessionIsGone(t *testing.T) {
 			return err
 		}},
 		{name: "reattach", op: func() error {
-			_, _, err := client.Reattach(ctx, "unknown", 0, holder.WireVersion)
+			_, err := client.Reattach(ctx, "unknown", 0, holder.WireVersion)
 			return err
 		}},
 	} {
@@ -269,8 +228,7 @@ func TestNodeClientUnknownSessionIsGone(t *testing.T) {
 }
 
 // TestNodeClientRefusedAddressIsUnreachable makes calls to an address that refuses every dial. Each call retries the dial
-// until the clock passes Bound, then fails with an error that matches holderhost.ErrUnreachable. Reach then reads
-// unreachable once the clock passes Bound.
+// until the clock passes Bound, then fails with an error that matches holderhost.ErrUnreachable.
 func TestNodeClientRefusedAddressIsUnreachable(t *testing.T) {
 	clock := newManualClock()
 	client := NewClient(ClientConfig{
@@ -302,12 +260,11 @@ func TestNodeClientRefusedAddressIsUnreachable(t *testing.T) {
 			t.Fatalf("%s = %v, want an error matching holderhost.ErrUnreachable", tc.name, err)
 		}
 	}
-	awaitUnreachable(t, client, clock)
 }
 
 // TestNodeClientSilentAgentIsUnreachable makes a call to an agent that accepts its connection and never answers. The
 // call closes the connection once the clock passes Bound, and fails with an error that matches
-// holderhost.ErrUnreachable. Reach then reads unreachable once the clock passes Bound.
+// holderhost.ErrUnreachable.
 func TestNodeClientSilentAgentIsUnreachable(t *testing.T) {
 	addr, accepted, closed := silentAgent(t)
 	clock := newManualClock()
@@ -331,32 +288,5 @@ func TestNodeClientSilentAgentIsUnreachable(t *testing.T) {
 	}
 	if err := <-closed; err != nil {
 		t.Fatalf("the Client's close of the silent connection: %v", err)
-	}
-	awaitUnreachable(t, client, clock)
-}
-
-// TestNodeClientReachReadsReachableAgain has Reach read unreachable, then retargets the Client's dials to an agent that
-// answers. The next ping is answered, and Reach reads reachable again.
-func TestNodeClientReachReadsReachableAgain(t *testing.T) {
-	local, stateDir := nodeLocal(t)
-	addr, _ := startNodeAgent(t, local, stateDir)
-	route := &routedDialer{target: refusedAddr(t)}
-	clock := newManualClock()
-	client := NewClient(ClientConfig{
-		Name:    "remote",
-		Address: addr,
-		Dial:    route.DialContext,
-		Bound:   testBound,
-		Clock:   clock,
-		Secret:  testSecret,
-	})
-	awaitUnreachable(t, client, clock)
-
-	route.retarget(addr)
-	_, changed := client.Reach()
-	clock.await(testBound / pingsPerBound).fire()
-	<-changed
-	if reachable, _ := client.Reach(); !reachable {
-		t.Fatal("Reach reads unreachable after the agent answered a ping")
 	}
 }

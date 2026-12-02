@@ -411,6 +411,12 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 	<-changed
 }
 
+// AdvanceClock moves the fleet's clock on by d, and fires each Keeper timer it passes. No agent sends a heartbeat meanwhile,
+// so each host reads as it was last heard, d later: a host last heard OfflineAfter or more ago reads unreachable.
+func (f *Fleet) AdvanceClock(d time.Duration) {
+	f.clock.advanceTo(f.clock.Now().Add(d))
+}
+
 // beat has the running agent named name send its next heartbeat. It waits until the agent's report loop is waiting on
 // its heartbeat timer, fires that timer, and waits until the Keeper has stored the heartbeat.
 func (f *Fleet) beat(tb testing.TB, name string) {

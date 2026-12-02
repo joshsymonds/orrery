@@ -494,6 +494,23 @@ func hostReachable(host holderhost.Host) bool {
 	return reachable
 }
 
+// heardHost is a holderhost.Host that names itself and reports when it was last heard from. A remote host's fleethost.Host
+// is one. The controller's own Local is always reachable, so it is not.
+type heardHost interface {
+	Name() string
+	Heard() time.Time
+}
+
+// unreachableErr returns the error that refuses work on host, which reads unreachable now. It matches ErrHostUnreachable.
+// When host reports when it was last heard, the error also names host and that time, in fleetctl.UnavailableError's words.
+func unreachableErr(host holderhost.Host) error {
+	heard, ok := host.(heardHost)
+	if !ok {
+		return ErrHostUnreachable
+	}
+	return fmt.Errorf("%w: %s", ErrHostUnreachable, unreachableText(heard.Name(), heard.Heard()))
+}
+
 // SessionReach is the reach of a session: the orrery name of the host its row names, and whether that host reads reachable
 // now (see holderhost.Host.Reach). A host that names no host this controller runs sessions on reads unreachable.
 type SessionReach struct {
@@ -647,7 +664,7 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 		return "", err
 	}
 	if !hostReachable(place.host) {
-		return "", fmt.Errorf("start session %s on %s: %w", id, place.name, ErrHostUnreachable)
+		return "", fmt.Errorf("start session %s on %s: %w", id, place.name, unreachableErr(place.host))
 	}
 	// The lock of the host is held from the row to the registered process, so a reconcile of the host (see
 	// reconcileSessionOnReach) never reads the new holder before its session is live.
@@ -853,7 +870,7 @@ func (m *Manager) say(ctx context.Context, req SayRequest) error {
 	case errors.Is(err, ErrNoSession):
 		live, err = m.resumeSession(ctx, req.ID, nil)
 	case err == nil && !hostReachable(live.host):
-		err = ErrHostUnreachable
+		err = unreachableErr(live.host)
 	}
 	if err != nil {
 		return fmt.Errorf("say to session %s: %w", req.ID, err)
@@ -1810,7 +1827,7 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 		return nil, hostErr
 	}
 	if !hostReachable(place.host) {
-		return nil, fmt.Errorf("resume session %s on %s: %w", row.ID, place.name, ErrHostUnreachable)
+		return nil, fmt.Errorf("resume session %s on %s: %w", row.ID, place.name, unreachableErr(place.host))
 	}
 	if err := checkHostDir(row.Dir, m.dirHere(place)); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -22,6 +23,11 @@ type fleetReacher struct {
 // Reach reports whether the host is reachable now, and returns the channel that closes at its next change.
 func (r fleetReacher) Reach() (bool, <-chan struct{}) {
 	return r.keeper.Reach(r.host)
+}
+
+// Heard returns when the host was last heard from, as the fleet's Keeper reads it.
+func (r fleetReacher) Heard() time.Time {
+	return r.keeper.Heard(r.host)
 }
 
 // Synthetic names only. designHostController is the controller's host name, designHostAgent the listed host whose agent

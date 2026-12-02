@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
-	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 )
 
 // ErrUnreachableHost means a host that work names is listed in hosts.toml but its agent cannot be reached now. The
@@ -13,14 +15,22 @@ import (
 // declared in manager.go and is the one Place returns for such a name.
 var ErrUnreachableHost = errors.New("enginehost: host unreachable")
 
-// Reacher reports whether a remote host's agent answers now, and returns a channel that closes at the next change of
-// that. *node.Client satisfies it.
+// Reacher is a remote host that work is placed on. Reach reports whether the host reads reachable now, and returns a
+// channel that closes at the next change of that. Heard returns when the host was last heard from, or the zero time when
+// it never was. *fleethost.Host satisfies it, and reads both from the reports the host sends.
 type Reacher interface {
 	Reach() (bool, <-chan struct{})
+	Heard() time.Time
 }
 
-// Compile-time check that *node.Client is a Reacher.
-var _ Reacher = (*node.Client)(nil)
+// Compile-time check that *fleethost.Host is a Reacher.
+var _ Reacher = (*fleethost.Host)(nil)
+
+// unreachableText returns the text of a refusal that names host as unreachable and when it was last heard, in
+// fleetctl.UnavailableError's words. Zero heard says the host was never heard.
+func unreachableText(host string, heard time.Time) string {
+	return (&fleetctl.UnavailableError{Host: host, Heard: heard}).Error()
+}
 
 // HostPlacer places work on the host it names, and names the default host, which work naming no host takes.
 type HostPlacer interface {
@@ -60,9 +70,10 @@ var _ HostPlacer = (*Placement)(nil)
 
 // Place returns the orrery name of the host that work naming named runs on. Work that names no host takes the default,
 // or the controller when none is set. The controller and its aliases place the controller. A listed host places its
-// name when its Reacher reports it reachable, and otherwise fails with an error matching ErrUnreachableHost; a name that
-// is none of these fails with an error matching ErrUnknownHost. A default that is unreachable fails the same way, and
-// nothing falls back to another host. Placement reads no load and no memory.
+// name when its Reacher reports it reachable, and otherwise fails with an error matching ErrUnreachableHost that names
+// the host and when it was last heard; a name that is none of these fails with an error matching ErrUnknownHost. A
+// default that is unreachable fails the same way, and nothing falls back to another host. Placement reads no load and
+// no memory.
 func (p *Placement) Place(named string) (string, error) {
 	if named == "" {
 		named = p.cfg.Default
@@ -75,7 +86,7 @@ func (p *Placement) Place(named string) (string, error) {
 		return "", fmt.Errorf("%w: %s", ErrUnknownHost, named)
 	}
 	if reachable, _ := reacher.Reach(); !reachable {
-		return "", fmt.Errorf("%w: %s", ErrUnreachableHost, named)
+		return "", fmt.Errorf("%w (%s): %s", ErrUnreachableHost, unreachableText(named, reacher.Heard()), named)
 	}
 	return named, nil
 }
