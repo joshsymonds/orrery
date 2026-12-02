@@ -22,6 +22,7 @@ import (
 func wireFingerprints() map[uint32]string {
 	return map[uint32]string{
 		2: "f546851bc9be977b8e3b70f0336d67e809512778ac0b563d627395cf06961f80",
+		3: "39b44dbf2541155ba1c894844f02738ccaf5d1edc3717db6b907567bc03c6a21",
 	}
 }
 
