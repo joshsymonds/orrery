@@ -1393,6 +1393,19 @@ CREATE TABLE step_caller_wakes (
     created INTEGER NOT NULL,
     PRIMARY KEY (step, wake_id)
 );
+CREATE TABLE epic_host_calls (
+    epic TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    call TEXT NOT NULL,
+    key TEXT NOT NULL DEFAULT '',
+    host TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    outcome TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    result BLOB,
+    PRIMARY KEY (epic, seq)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1476,6 +1489,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (170,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (171,183,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (172,184,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (173,185,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (174,186,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

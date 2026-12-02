@@ -1581,6 +1581,51 @@ func (q *Queries) EndEvidenceGatherer(ctx context.Context, arg EndEvidenceGather
 	return result.RowsAffected()
 }
 
+const endHostCall = `-- name: EndHostCall :execrows
+UPDATE epic_host_calls
+SET ended_at = ?1, outcome = ?2, detail = ?3, result = ?4
+WHERE epic = ?5 AND seq = ?6 AND outcome = ''
+`
+
+type EndHostCallParams struct {
+	EndedAt sql.NullInt64
+	Outcome string
+	Detail  string
+	Result  []byte
+	Epic    string
+	Seq     int64
+}
+
+func (q *Queries) EndHostCall(ctx context.Context, arg EndHostCallParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endHostCall,
+		arg.EndedAt,
+		arg.Outcome,
+		arg.Detail,
+		arg.Result,
+		arg.Epic,
+		arg.Seq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const endOpenHostCalls = `-- name: EndOpenHostCalls :exec
+UPDATE epic_host_calls SET ended_at = ?1, outcome = 'failed', detail = ?2
+WHERE outcome = ''
+`
+
+type EndOpenHostCallsParams struct {
+	EndedAt sql.NullInt64
+	Detail  string
+}
+
+func (q *Queries) EndOpenHostCalls(ctx context.Context, arg EndOpenHostCallsParams) error {
+	_, err := q.db.ExecContext(ctx, endOpenHostCalls, arg.EndedAt, arg.Detail)
+	return err
+}
+
 const endRunningEpicNodeRuns = `-- name: EndRunningEpicNodeRuns :exec
 UPDATE epic_node_runs SET state = 'ended', outcome = '', ended = ?1
 WHERE epic = ?2 AND state = 'running'
@@ -2866,6 +2911,35 @@ func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHead
 	return i, err
 }
 
+const getHostCallResult = `-- name: GetHostCallResult :one
+SELECT epic, seq, call, "key", host, started_at, ended_at, outcome, detail, result FROM epic_host_calls
+WHERE epic = ?1 AND key = ?2 AND outcome = 'done'
+ORDER BY seq DESC LIMIT 1
+`
+
+type GetHostCallResultParams struct {
+	Epic string
+	Key  string
+}
+
+func (q *Queries) GetHostCallResult(ctx context.Context, arg GetHostCallResultParams) (EpicHostCall, error) {
+	row := q.db.QueryRowContext(ctx, getHostCallResult, arg.Epic, arg.Key)
+	var i EpicHostCall
+	err := row.Scan(
+		&i.Epic,
+		&i.Seq,
+		&i.Call,
+		&i.Key,
+		&i.Host,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Outcome,
+		&i.Detail,
+		&i.Result,
+	)
+	return i, err
+}
+
 const getHostReport = `-- name: GetHostReport :one
 SELECT host, heard, heartbeat FROM host_reports WHERE host = ?
 `
@@ -3075,6 +3149,28 @@ func (q *Queries) GetNoticeIDFloor(ctx context.Context) (int64, error) {
 	var high int64
 	err := row.Scan(&high)
 	return high, err
+}
+
+const getOpenHostCall = `-- name: GetOpenHostCall :one
+SELECT epic, seq, call, "key", host, started_at, ended_at, outcome, detail, result FROM epic_host_calls WHERE epic = ?1 AND outcome = '' ORDER BY seq DESC LIMIT 1
+`
+
+func (q *Queries) GetOpenHostCall(ctx context.Context, epic string) (EpicHostCall, error) {
+	row := q.db.QueryRowContext(ctx, getOpenHostCall, epic)
+	var i EpicHostCall
+	err := row.Scan(
+		&i.Epic,
+		&i.Seq,
+		&i.Call,
+		&i.Key,
+		&i.Host,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Outcome,
+		&i.Detail,
+		&i.Result,
+	)
+	return i, err
 }
 
 const getPaneSession = `-- name: GetPaneSession :one
@@ -6092,6 +6188,37 @@ type InsertHoldParams struct {
 func (q *Queries) InsertHold(ctx context.Context, arg InsertHoldParams) error {
 	_, err := q.db.ExecContext(ctx, insertHold, arg.Host, arg.Member, arg.Since)
 	return err
+}
+
+const insertHostCall = `-- name: InsertHostCall :one
+INSERT INTO epic_host_calls (epic, seq, call, key, host, started_at)
+VALUES (
+    ?1,
+    (SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM epic_host_calls WHERE epic = ?1),
+    ?2, ?3, ?4, ?5
+)
+RETURNING seq
+`
+
+type InsertHostCallParams struct {
+	Epic      string
+	Call      string
+	Key       string
+	Host      string
+	StartedAt int64
+}
+
+func (q *Queries) InsertHostCall(ctx context.Context, arg InsertHostCallParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertHostCall,
+		arg.Epic,
+		arg.Call,
+		arg.Key,
+		arg.Host,
+		arg.StartedAt,
+	)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
 }
 
 const insertInboxItem = `-- name: InsertInboxItem :one
@@ -13271,6 +13398,44 @@ func (q *Queries) ListOpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, erro
 			&i.Capture,
 			&i.Gatherer,
 			&i.Retried,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenHostCalls = `-- name: ListOpenHostCalls :many
+SELECT epic, seq, call, "key", host, started_at, ended_at, outcome, detail, result FROM epic_host_calls WHERE outcome = '' ORDER BY epic, seq
+`
+
+func (q *Queries) ListOpenHostCalls(ctx context.Context) ([]EpicHostCall, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenHostCalls)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicHostCall
+	for rows.Next() {
+		var i EpicHostCall
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Seq,
+			&i.Call,
+			&i.Key,
+			&i.Host,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Outcome,
+			&i.Detail,
+			&i.Result,
 		); err != nil {
 			return nil, err
 		}
