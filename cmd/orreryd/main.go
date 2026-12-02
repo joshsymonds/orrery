@@ -1322,8 +1322,8 @@ func startSessions(
 }
 
 // hostLoadOf returns the HostLoad of the manager whose controller is named own. The controller's own host reads its
-// load from its proc filesystem (hostload.Local), and each remote host reads its load from its stored heartbeat, through
-// its fleethost.Host's Load. A host that is neither is an error.
+// load from its proc filesystem (hostload.Local), and each remote host reads its load from its newest health, through its
+// fleethost.Host's Load. A host that is neither is an error.
 func hostLoadOf(own string, remotes map[string]*fleethost.Host) func(context.Context, string) (node.Load, error) {
 	return func(ctx context.Context, host string) (node.Load, error) {
 		if host == own {

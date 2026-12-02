@@ -64,7 +64,8 @@ func (testClock) After(d time.Duration) <-chan time.Time {
 }
 
 // localKeeper is the Keeper of a host whose work runs on this machine. It answers each Work from a hostexec.Local, as the
-// host's agent answers the same op, and it dials a gate holder's socket for each gate_attach Work.
+// host's agent answers the same op, and it dials a gate holder's socket for each gate_attach Work. Its health carries state
+// as the host's readings.
 type localKeeper struct {
 	local *hostexec.Local
 	state grants.HostState
@@ -99,8 +100,6 @@ func (k *localKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work
 		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_ProcessAlive{
 			ProcessAlive: &fleetv1.AliveAnswer{Alive: alive},
 		}}, nil
-	case *fleetv1.Work_HostState:
-		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_HostState{HostState: hostStateAnswer(k.state)}}, nil
 	}
 	return &fleetv1.Result{Detail: "fake host: unknown work"}, nil
 }
@@ -148,9 +147,9 @@ func (*localKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time
 	return nil, time.Time{}, errors.New("fake host: no heartbeat")
 }
 
-// Health has no health message to return, since the fake host sends none.
-func (*localKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
-	return &fleetv1.Health{}, time.Time{}, nil
+// Health returns the health of the host's readings, which hold the local state, received at healthReceivedAt.
+func (k *localKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
+	return &fleetv1.Health{Readings: hostReadingsOf(k.state)}, healthReceivedAt(), nil
 }
 
 // git answers a git Work with the run's result: a run that ended, with its exit code, is ok, and a run that could not start
@@ -364,9 +363,9 @@ func holderAlive(dir string) *fleetv1.Result {
 	}
 }
 
-// hostStateAnswer returns state as the host sends it on the wire.
-func hostStateAnswer(state grants.HostState) *fleetv1.HostStateAnswer {
-	return &fleetv1.HostStateAnswer{
+// hostReadingsOf returns state as the host's readings carry it in its health.
+func hostReadingsOf(state grants.HostState) *fleetv1.HostReadings {
+	return &fleetv1.HostReadings{
 		PressureSomeAvg10: state.PressureSomeAvg10,
 		PressureRead:      state.PressureRead,
 		MemTotal:          state.MemTotal,
@@ -1001,7 +1000,8 @@ func requireAlive(t *testing.T, host *fleethost.Host, pid int, start int64, want
 }
 
 // TestExecUnreachable checks that a host op whose Keeper cannot reach the host, which reads offline, fails with an error that
-// matches holderhost.ErrUnreachable and names the host, whether or not its ctx has ended. HostState asks once.
+// matches holderhost.ErrUnreachable and names the host, whether or not its ctx has ended. HostState asks no host, since it
+// reads the host's health.
 func TestExecUnreachable(t *testing.T) {
 	t.Parallel()
 	t.Run("a call ends with its ctx", func(t *testing.T) {
@@ -1020,15 +1020,16 @@ func TestExecUnreachable(t *testing.T) {
 		_, err := newHost(keeper).Exec().Reattach(ctx, filepath.Join(t.TempDir(), "holder"), "")
 		requireUnreachable(t, err)
 	})
-	t.Run("host state asks once", func(t *testing.T) {
+	t.Run("host state asks no host", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		keeper := &downKeeper{cancel: cancel}
-		_, err := newHost(keeper).HostState(ctx)
-		requireUnreachable(t, err)
-		if keeper.calls != 1 {
-			t.Fatalf("HostState asked the host %d times, want once", keeper.calls)
+		if _, err := newHost(keeper).HostState(ctx); err == nil {
+			t.Fatal("HostState of a host that sent no health = nil error, want one")
+		}
+		if keeper.calls != 0 {
+			t.Fatalf("HostState asked the host %d times, want none: it reads the host's health", keeper.calls)
 		}
 	})
 }

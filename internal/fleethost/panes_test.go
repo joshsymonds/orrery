@@ -1,6 +1,7 @@
 package fleethost_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -82,21 +83,36 @@ func TestPanesWakeAndDecline(t *testing.T) {
 	}
 }
 
-// TestPanesFromHeartbeat checks that ListPanes, Load and Roots read the host's stored heartbeat, that Heard and Reach answer
-// the Keeper's, and that a host that was never heard has no heartbeat, so each read names it.
+// healthedKeeper is a fakeKeeper whose Health is health, received at received, so a read of the host's readings finds them.
+type healthedKeeper struct {
+	*fakeKeeper
+	health   *fleetv1.Health
+	received time.Time
+}
+
+// Health returns the health and the time it was received, as the test sets them.
+func (k *healthedKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
+	return k.health, k.received, nil
+}
+
+// TestPanesFromHeartbeat checks that ListPanes and Roots read the host's stored heartbeat, that Load reads the newest health
+// the host sent, that Heard and Reach answer the Keeper's, and that a host that was never heard has no heartbeat or health,
+// so each read names it.
 func TestPanesFromHeartbeat(t *testing.T) {
 	t.Parallel()
 	heard := time.Date(2026, time.December, 1, 9, 30, 0, 0, time.UTC)
 	panes := []*orreryv1.Pane{{Id: "%1", Host: hostName}, {Id: "%2", Host: hostName}}
-	keeper := &fakeKeeper{
-		reach: true,
-		heard: heard,
-		heartbeat: &fleetv1.Heartbeat{
-			Panes:         []*fleetv1.HostPane{{Pane: panes[0], Server: "default"}, {Pane: panes[1]}},
-			LoadPercent:   42.5,
-			MemoryPercent: 61.25,
-			Roots:         []string{"/work"},
+	keeper := &healthedKeeper{
+		fakeKeeper: &fakeKeeper{
+			reach: true,
+			heard: heard,
+			heartbeat: &fleetv1.Heartbeat{
+				Panes: []*fleetv1.HostPane{{Pane: panes[0], Server: "default"}, {Pane: panes[1]}},
+				Roots: []string{"/work"},
+			},
 		},
+		health:   &fleetv1.Health{Readings: &fleetv1.HostReadings{LoadPercent: 42.5, MemoryPercent: 61.25}},
+		received: healthReceivedAt(),
 	}
 	h := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
 	ctx := t.Context()
@@ -134,8 +150,10 @@ func TestPanesFromHeartbeat(t *testing.T) {
 		t.Fatal("Reach = false, want the Keeper's reach")
 	}
 
-	keeper.heartbeat = nil
-	keeper.heard = time.Time{}
+	keeper.fakeKeeper.heartbeat = nil
+	keeper.fakeKeeper.heard = time.Time{}
+	keeper.health = &fleetv1.Health{}
+	keeper.received = time.Time{}
 	if _, err = h.ListPanes(ctx); err == nil || !strings.Contains(err.Error(), hostName) {
 		t.Fatalf("ListPanes of a host never heard = %v, want an error naming %s", err, hostName)
 	}

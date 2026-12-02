@@ -73,13 +73,13 @@ func (h *Host) ListPanes(ctx context.Context) ([]*orreryv1.Pane, error) {
 	return panes, nil
 }
 
-// Load returns the host's load and memory use, as its stored heartbeat carries them.
+// Load returns the host's load and memory use, as the newest health the host sent carries them.
 func (h *Host) Load(ctx context.Context) (node.Load, error) {
-	heartbeat, err := storedHeartbeat(ctx, h)
+	readings, err := newestReadings(ctx, h)
 	if err != nil {
 		return node.Load{}, err
 	}
-	return node.Load{LoadPercent: heartbeat.GetLoadPercent(), MemoryPercent: heartbeat.GetMemoryPercent()}, nil
+	return node.Load{LoadPercent: readings.GetLoadPercent(), MemoryPercent: readings.GetMemoryPercent()}, nil
 }
 
 // paneCall queues work in the host's inbox, and returns the Result the host gives it with the error that a failed pane op
