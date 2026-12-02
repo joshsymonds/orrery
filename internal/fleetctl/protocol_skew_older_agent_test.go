@@ -99,7 +99,11 @@ func olderAgentTake(works chan<- *fleetv1.Work) func(*fleetv1.TakeResponse) erro
 
 // startOlderTake runs a Take of paneHost whose callback is the older agent's, in its own goroutine, and returns the channel
 // of the Take's return value.
-func startOlderTake(ctx context.Context, keeper *fleetctl.Keeper, works chan<- *fleetv1.Work) <-chan error {
+func startOlderTake(
+	ctx context.Context,
+	keeper *fleetctl.Keeper,
+	works chan<- *fleetv1.Work,
+) <-chan error {
 	done := make(chan error, 1)
 	go func() {
 		done <- keeper.Take(ctx, paneHost, olderAgentTake(works))
@@ -166,16 +170,21 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 			t.Fatalf("first Work id %q is not decimal: %v", got.GetId(), err)
 		}
 		if got.GetId() != update {
-			t.Fatalf("first Work = %s, want the update %s: the held send %s waits while the host is behind",
-				got.GetId(), update, held)
+			t.Fatalf(
+				"first Work = %s, want the update %s: the held send %s waits while the host is behind",
+				got.GetId(),
+				update,
+				held,
+			)
 		}
-		if target, argv := got.GetUpdateOrrery().GetTargetBuild(), got.GetUpdateOrrery().GetArgv(); target != "1111" ||
-			!slices.Equal(argv, testArgv()) {
-			t.Fatalf("update = target %q argv %q, want target 1111 and argv %q", target, argv, testArgv())
+		upd := got.GetUpdateOrrery()
+		if upd.GetTargetBuild() != "1111" || !slices.Equal(upd.GetArgv(), testArgv()) {
+			t.Fatalf("update = target %q argv %q, want target 1111 and argv %q",
+				upd.GetTargetBuild(), upd.GetArgv(), testArgv())
 		}
 		reportFrom(t, rig.keeper, resultReport(update))
 		if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{held}) {
-			t.Fatalf("unsettled = %v, want only the held send %s: the update is settled and the held send waits", ids, held)
+			t.Fatalf("unsettled = %v, want only the held send %s: the update is settled", ids, held)
 		}
 
 		// A fence queued now is the next Work. The held send and the Link are not sent to a behind host, so the fence comes
@@ -183,7 +192,12 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 		fence := queueUpdate(t, rig.keeper, paneHost, "2222")
 		got = nextWork(t, works, done)
 		if got.GetId() != fence {
-			t.Fatalf("Work = %s, want the fence %s: the held send %s or the host work was sent", got.GetId(), fence, held)
+			t.Fatalf(
+				"Work = %s, want the fence %s: the held send %s or the host work was sent",
+				got.GetId(),
+				fence,
+				held,
+			)
 		}
 		select {
 		case err := <-done:
