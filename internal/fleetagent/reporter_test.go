@@ -242,7 +242,7 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 
 // TestHostReportsHeartbeatEveryTenSeconds checks that the agent sends a heartbeat each fleetctl.HeartbeatInterval on its
 // clock, and that each heartbeat carries the host's full pane listing, load and memory, folders, roots, build and
-// protocol version.
+// protocol version. Each tick also sends a health message after its heartbeat.
 func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 	panes := newFakePanes([]*orreryv1.Pane{listedPaneA()}, fullListing(snapshotA(), snapshotB()))
 	fleet := newFakeFleet()
@@ -264,6 +264,9 @@ func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 			t.Fatalf("beat %d carries no heartbeat", beat)
 		}
 		checkHeartbeat(t, hb)
+		if (<-fleet.reports).GetHealth() == nil {
+			t.Fatalf("beat %d carries no health", beat)
+		}
 	}
 	cancel()
 	if err := <-done; err != nil {
