@@ -24,6 +24,12 @@ var _ fleethost.Keeper = (*Keeper)(nil)
 // hostPrefix begins the id of each host-work item, which the Keeper holds in memory and never stores.
 const hostPrefix = "h"
 
+// hostIDForm is the id of the host-work item numbered seq: hostPrefix followed by seq in decimal. The fleet protocol's
+// fingerprint reads the Work id form from it, so a change to the form changes the fingerprint that the version pins.
+func hostIDForm(seq int64) string {
+	return hostPrefix + strconv.FormatInt(seq, 10)
+}
+
 // hostWait is the caller waiting on one host-work item of a host. The item is queued on the open Take of its host, sent by
 // that Take once, and answered by the Result the host reports for its id. link is set for a Link, which also waits for the
 // connection the host dials for the item, conn. wake is signaled, without blocking, when result or conn is set, so the
@@ -180,7 +186,7 @@ func (k *Keeper) queueHost(host string, work *fleetv1.Work, link bool) (*hostWai
 		return nil, false
 	}
 	k.hostSeq++
-	id := hostPrefix + strconv.FormatInt(k.hostSeq, 10)
+	id := hostIDForm(k.hostSeq)
 	waiting := &hostWait{
 		id:   id,
 		host: host,
@@ -253,7 +259,7 @@ func (k *Keeper) queueWithdrawLocked(waiting *hostWait) {
 		return
 	}
 	k.hostSeq++
-	id := hostPrefix + strconv.FormatInt(k.hostSeq, 10)
+	id := hostIDForm(k.hostSeq)
 	withdraw := &hostWait{
 		id:   id,
 		host: waiting.host,

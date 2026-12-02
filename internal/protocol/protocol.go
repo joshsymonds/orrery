@@ -199,8 +199,9 @@ const HeaderHost = "Orrery-Host"
 
 // FleetProtocolVersion is the version of the fleet protocol a build speaks. A host reports it in its Heartbeat, and the
 // controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It lives here so the release step
-// can read it: fleetctl imports the store, which imports the release step, so the step cannot import fleetctl.
-const FleetProtocolVersion uint32 = 1
+// can read it: fleetctl imports the store, which imports the release step, so the step cannot import fleetctl. It changes
+// with any fleet proto message or the Work id form; fleetctl's wire_test.go pins the fingerprint of each version's wire.
+const FleetProtocolVersion uint32 = 2
 
 // HeaderSecret carries the fleet secret that a host's forwarder sets on each session-service call it relays to the
 // controller. The relay admits a call only when the secret it carries matches the relay's own.
