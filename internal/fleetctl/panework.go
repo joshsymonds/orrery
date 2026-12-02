@@ -20,23 +20,54 @@ const CallTimeout = 15 * time.Second
 
 // UnavailableError is the error a Call answers with when its host is not connected or does not answer within
 // CallTimeout. Host is the host's orrery name, and Heard is when the host was last heard from, or the zero time when it
-// has never been heard. Keeper.Call answers with a *UnavailableError.
+// has never been heard. Cause, when it is not nil, is why a connected host cannot answer, such as the *BehindError of a host
+// that is behind. Keeper.Call answers with a *UnavailableError.
 type UnavailableError struct {
 	Host  string
 	Heard time.Time
+	Cause error
 }
 
-// Error names the host and when it was last heard, or says that it has never been heard.
+// Error names the host and when it was last heard, or says that it has never been heard. With a Cause it is the Cause's
+// message.
 func (e *UnavailableError) Error() string {
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
 	if e.Heard.IsZero() {
 		return fmt.Sprintf("host %s is unavailable: it has never been heard", e.Host)
 	}
 	return fmt.Sprintf("host %s is unavailable: it was last heard at %s", e.Host, e.Heard.Format(time.RFC3339))
 }
 
+// Unwrap returns the Cause, so that errors.As finds it.
+func (e *UnavailableError) Unwrap() error {
+	return e.Cause
+}
+
 // Is reports whether target is holderhost.ErrUnreachable. An unavailable host is the unreachable host that a host op of a
 // fleethost Host asks again after each retry wait, so the error matches it.
 func (e *UnavailableError) Is(target error) bool {
+	return target == holderhost.ErrUnreachable
+}
+
+// BehindError is the error of a host that is behind: its stored heartbeat reports Protocol, a fleet protocol other than
+// ProtocolVersion, the one this controller speaks. A behind host takes only its UpdateOrrery until it updates, so work for it
+// waits rather than fails. The error matches holderhost.ErrUnreachable, which a host op asks again after each retry wait, and
+// a caller tells it from a host that does not answer by its type.
+type BehindError struct {
+	Host     string
+	Protocol uint32
+}
+
+// Error names the host, the protocol it speaks and the one the controller speaks.
+func (e *BehindError) Error() string {
+	return fmt.Sprintf("host %s is behind: it speaks fleet protocol %d and the controller speaks %d, "+
+		"so it takes only its UpdateOrrery until it updates", e.Host, e.Protocol, ProtocolVersion)
+}
+
+// Is reports whether target is holderhost.ErrUnreachable.
+func (e *BehindError) Is(target error) bool {
 	return target == holderhost.ErrUnreachable
 }
 
@@ -78,7 +109,8 @@ func newWaiter(host string) *waiter {
 
 // Call runs work on host and answers with the Result the host gives it. It waits up to CallTimeout for the host to
 // answer; when the host is not connected or does not answer in time, it fails with an *UnavailableError that names
-// the host and when it was last heard.
+// the host and when it was last heard. A behind host fails it with an *UnavailableError whose Cause is its *BehindError,
+// and queues nothing.
 func (k *Keeper) Call(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	kind, body, err := encodeWork(work)
 	if err != nil {
@@ -106,7 +138,8 @@ func (k *Keeper) Call(ctx context.Context, host string, work *fleetv1.Work) (*fl
 // Send queues work in host's inbox and answers with the item's id. It waits up to CallTimeout for the host to answer
 // the Work with a Result, which it answers with and leaves queued false. When the host is not connected or does not
 // answer in time, Send answers queued true with no result: the Work was accepted and waits in the host's inbox to land.
-// If the Work later lands with a failed Result, Config.Undelivered receives it.
+// If the Work later lands with a failed Result, Config.Undelivered receives it. A behind host fails the Send with an
+// *UnavailableError whose Cause is its *BehindError, and queues nothing.
 func (k *Keeper) Send(
 	ctx context.Context,
 	host string,
@@ -141,7 +174,7 @@ func (k *Keeper) Send(
 
 // Watch streams the deltas of req for a pane on host to send, one delta at a time, in the order the host reads them.
 // It holds the watch open until ctx ends, the host's stream ends, or send fails, and answers with send's error when
-// send fails.
+// send fails. A behind host fails the watch with an *UnavailableError whose Cause is its *BehindError, and queues nothing.
 func (k *Keeper) Watch(
 	ctx context.Context,
 	host string,
@@ -239,6 +272,9 @@ func (k *Keeper) queueOpen(
 ) (int64, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if err := k.refuseBehind(ctx, host); err != nil {
+		return 0, false, err
+	}
 	open := k.takes[host]
 	if open == nil {
 		return 0, false, nil
@@ -261,12 +297,27 @@ func (k *Keeper) queueAny(
 ) (int64, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if err := k.refuseBehind(ctx, host); err != nil {
+		return 0, false, err
+	}
 	open := k.takes[host]
 	id, err := k.enqueueLocked(ctx, host, kind, body, waiting, open)
 	if err != nil {
 		return 0, false, err
 	}
 	return id, open != nil, nil
+}
+
+// refuseBehind returns the *UnavailableError a pane answers with when host is behind, whose Cause is the *BehindError. It
+// returns nil when host is not behind, or the error that reading its stored heartbeat failed with. A pane answer for a
+// behind host queues nothing. The caller holds k.mu.
+func (k *Keeper) refuseBehind(ctx context.Context, host string) error {
+	err := k.checkBehind(ctx, host)
+	var behind *BehindError
+	if errors.As(err, &behind) {
+		return &UnavailableError{Host: host, Cause: behind}
+	}
+	return err
 }
 
 // enqueueLocked queues body of kind in host's inbox. When open is not nil, waiting is registered as the waiter of the item,

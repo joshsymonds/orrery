@@ -219,10 +219,13 @@ func (r *paneWorkRig) pushDelta(t *testing.T, watch string) error {
 	return err
 }
 
-// reportHeard stores a heartbeat from routingHost, which the controller hears at paneWorkHeard.
+// reportHeard stores a heartbeat from routingHost that speaks the controller's protocol, which the controller hears at
+// paneWorkHeard. A heartbeat of another protocol would make routingHost behind.
 func (r *paneWorkRig) reportHeard(t *testing.T) {
 	t.Helper()
-	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: &fleetv1.Heartbeat{}}}
+	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
+		Heartbeat: &fleetv1.Heartbeat{Protocol: fleetctl.ProtocolVersion},
+	}}
 	if err := r.keeper.Report(t.Context(), routingHost, req); err != nil {
 		t.Fatalf("Report of the heartbeat of %s: %v", routingHost, err)
 	}

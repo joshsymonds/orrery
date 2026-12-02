@@ -77,6 +77,9 @@ func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbe
 		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
 	}
 	k.noteHeard(host, now)
+	if k.noteProtocol(host, hb.GetProtocol()) {
+		k.callReady(host)
+	}
 	return k.syncListing(ctx, host, hb.GetPanes(), now)
 }
 
@@ -118,6 +121,9 @@ func (k *Keeper) storePane(
 		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
 	}
 	k.noteHeard(host, now)
+	if k.noteProtocol(host, hb.GetProtocol()) {
+		k.callReady(host)
+	}
 	if err = k.cfg.Store.SyncPane(ctx, snapshot.Server, paneOf(host, snapshot), now); err != nil {
 		return fmt.Errorf("store pane %s of %s: %w", snapshot.Pane, host, err)
 	}
@@ -140,6 +146,38 @@ func (k *Keeper) storedHeartbeat(ctx context.Context, host string) (*fleetv1.Hea
 		heard = stored.Heard
 	}
 	return hb, heard, nil
+}
+
+// storedBehind reports whether host is behind: its stored heartbeat reports a fleet protocol other than ProtocolVersion. It
+// returns that protocol too. A host with no stored heartbeat is not behind. It returns the error that reading or decoding the
+// heartbeat failed with. The read ignores ctx's cancellation: whether the host is behind is the host's state, and a caller
+// whose ctx has ended still gets the answer its call or take asks for, as unavailable does.
+func (k *Keeper) storedBehind(ctx context.Context, host string) (uint32, bool, error) {
+	stored, ok, err := k.cfg.Store.HostReport(context.WithoutCancel(ctx), host)
+	if err != nil {
+		return 0, false, fmt.Errorf("read the heartbeat of %s: %w", host, err)
+	}
+	if !ok {
+		return 0, false, nil
+	}
+	hb := &fleetv1.Heartbeat{}
+	if err = proto.Unmarshal(stored.Heartbeat, hb); err != nil {
+		return 0, false, fmt.Errorf("decode the heartbeat of %s: %w", host, err)
+	}
+	return hb.GetProtocol(), hb.GetProtocol() != ProtocolVersion, nil
+}
+
+// checkBehind returns the *BehindError of host when host is behind, and nil when it is not. It returns the error that reading
+// the stored heartbeat failed with, too.
+func (k *Keeper) checkBehind(ctx context.Context, host string) error {
+	protocol, behind, err := k.storedBehind(ctx, host)
+	if err != nil {
+		return err
+	}
+	if behind {
+		return &BehindError{Host: host, Protocol: protocol}
+	}
+	return nil
 }
 
 // replacePane returns panes with each entry whose orrery id is id replaced by pane, or with pane added at the end when

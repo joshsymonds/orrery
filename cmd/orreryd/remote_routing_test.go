@@ -513,10 +513,13 @@ func newTestKeeper(
 	})
 }
 
-// reportHeartbeat stores an empty heartbeat from host through keeper, so the controller hears host at the keeper's time.
+// reportHeartbeat stores an empty heartbeat from host through keeper, so the controller hears host at the keeper's time. The
+// heartbeat speaks the controller's protocol, so host is not behind.
 func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	t.Helper()
-	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: &fleetv1.Heartbeat{}}}
+	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
+		Heartbeat: &fleetv1.Heartbeat{Protocol: fleetctl.ProtocolVersion},
+	}}
 	if err := keeper.Report(t.Context(), host, req); err != nil {
 		t.Fatalf("report the heartbeat of %s: %v", host, err)
 	}
