@@ -582,13 +582,17 @@ func TestPassMakesNoHostCallCarry(t *testing.T) {
 		<-passed
 		stop()
 		<-done
+		// The stop cancelled the new prepare's work, which waits on the held host's gate and ignores its ctx. The gate
+		// opens now, so the work returns, and the drive ends with the stop as its detail whatever the work returned.
+		rig.held.open()
+		rig.runner.WaitDrives()
 
 		rows := heldHostCalls(t, path)
 		if len(rows) != 2 || rows[0].outcome != "failed" || rows[0].detail != orphanedCallDetail {
 			t.Fatalf("host calls of the held epic = %+v, want the orphan failed with %q", rows, orphanedCallDetail)
 		}
-		if rows[1].call != "work gate prepare" || rows[1].outcome != "" || !rig.runner.driving(driveHeld) {
-			t.Errorf("host calls of the held epic = %+v, want the epic decided again: a new prepare under way", rows)
+		if rows[1].call != "work gate prepare" || rows[1].outcome != "failed" || rows[1].detail != orphanedCallDetail {
+			t.Errorf("host calls of the held epic = %+v, want the epic decided again: a new prepare the stop ended", rows)
 		}
 	})
 
