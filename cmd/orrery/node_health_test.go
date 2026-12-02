@@ -43,8 +43,9 @@ func nodeHealthStatusScript(t *testing.T) string {
 // the running user with one scope.
 func nodeHealthFS(cpus int) fstest.MapFS {
 	slice := hostload.GateSliceDir(os.Getuid())
+	loadavg := fmt.Sprintf("%g 1.20 1.00 2/345 6789\n", float64(cpus)/2)
 	return fstest.MapFS{
-		"proc/loadavg":                        {Data: []byte(fmt.Sprintf("%g 1.20 1.00 2/345 6789\n", float64(cpus)/2))},
+		"proc/loadavg":                        {Data: []byte(loadavg)},
 		"proc/meminfo":                        {Data: []byte("MemTotal:       16000 kB\nMemAvailable:    4000 kB\n")},
 		"proc/pressure/memory":                {Data: []byte("some avg10=2.50 avg60=1.00 avg300=0.50 total=12345\n")},
 		slice + "/cpu.stat":                   {Data: []byte("usage_usec 5000\nuser_usec 3000\nsystem_usec 2000\n")},

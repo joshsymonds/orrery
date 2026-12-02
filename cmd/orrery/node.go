@@ -249,7 +249,7 @@ func nodeReports(
 	if cfg.hostStatusCmd != "" {
 		hostStatus = hoststatus.New(cfg.hostStatusCmd, now, hoststatus.CommandLimit).Stats
 	}
-	rootFS := fs.FS(os.DirFS("/"))
+	rootFS := os.DirFS("/")
 	if cfg.seams.rootFS != nil {
 		rootFS = cfg.seams.rootFS
 	}
@@ -257,11 +257,11 @@ func nodeReports(
 	readings := func(context.Context) (fleetagent.Readings, error) {
 		load, err := hostload.Read(rootFS, cpus)
 		if err != nil {
-			return fleetagent.Readings{}, err
+			return fleetagent.Readings{}, fmt.Errorf("node: read the host's load: %w", err)
 		}
 		state, err := hostload.ReadState(rootFS, hostload.GateSliceDir(os.Getuid()), cpus)
 		if err != nil {
-			return fleetagent.Readings{}, err
+			return fleetagent.Readings{}, fmt.Errorf("node: read the host's state: %w", err)
 		}
 		return fleetagent.Readings{Load: load, State: state}, nil
 	}
