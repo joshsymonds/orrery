@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -140,9 +143,139 @@ func reportPassHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string, pro
 	}
 }
 
+// passCallRecorder records the host calls the interpreter's pass makes. It is the hostWrap seam, so it wraps each host
+// inside the guard, and it reads hostexec.InPass itself, so it sees a pass call whether or not the guard logs it.
+type passCallRecorder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+// wrap returns host, which records each call a method of it makes on the pass under name, as "name op".
+func (rec *passCallRecorder) wrap(name string, host hostexec.Host) hostexec.Host {
+	return recordedHost{Host: host, name: name, rec: rec}
+}
+
+// note records op of host name when ctx is the pass's.
+func (rec *passCallRecorder) note(ctx context.Context, name, op string) {
+	if !hostexec.InPass(ctx) {
+		return
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	rec.calls = append(rec.calls, name+" "+op)
+}
+
+// seen returns the host calls recorded so far.
+func (rec *passCallRecorder) seen() []string {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	return slices.Clone(rec.calls)
+}
+
+// recordedHost is a hostexec.Host that records each method taking a ctx on the pass with rec, then delegates to the
+// embedded Host. The methods that take no ctx cannot be a call of the pass, so the embedded Host serves them.
+type recordedHost struct {
+	hostexec.Host
+	name string
+	rec  *passCallRecorder
+}
+
+// The methods below each record their op on the pass, then delegate to the embedded Host.
+
+func (h recordedHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	h.rec.note(ctx, h.name, "Git")
+	return h.Host.Git(ctx, call)
+}
+
+func (h recordedHost) Command(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	h.rec.note(ctx, h.name, "Command")
+	return h.Host.Command(ctx, call)
+}
+
+func (h recordedHost) ReadFile(ctx context.Context, path string) ([]byte, error) {
+	h.rec.note(ctx, h.name, "ReadFile")
+	return h.Host.ReadFile(ctx, path)
+}
+
+func (h recordedHost) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
+	h.rec.note(ctx, h.name, "ReadRooted")
+	return h.Host.ReadRooted(ctx, root, name)
+}
+
+func (h recordedHost) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
+	h.rec.note(ctx, h.name, "Stat")
+	return h.Host.Stat(ctx, path)
+}
+
+func (h recordedHost) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
+	h.rec.note(ctx, h.name, "Lstat")
+	return h.Host.Lstat(ctx, path)
+}
+
+func (h recordedHost) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) {
+	h.rec.note(ctx, h.name, "ReadDir")
+	return h.Host.ReadDir(ctx, path)
+}
+
+func (h recordedHost) WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error {
+	h.rec.note(ctx, h.name, "WriteFile")
+	return h.Host.WriteFile(ctx, path, data, perm)
+}
+
+func (h recordedHost) Symlink(ctx context.Context, target, link string) error {
+	h.rec.note(ctx, h.name, "Symlink")
+	return h.Host.Symlink(ctx, target, link)
+}
+
+func (h recordedHost) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
+	h.rec.note(ctx, h.name, "MkdirTemp")
+	return h.Host.MkdirTemp(ctx, dir, pattern)
+}
+
+func (h recordedHost) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
+	h.rec.note(ctx, h.name, "MkdirAll")
+	return h.Host.MkdirAll(ctx, path, perm)
+}
+
+func (h recordedHost) Remove(ctx context.Context, path string) error {
+	h.rec.note(ctx, h.name, "Remove")
+	return h.Host.Remove(ctx, path)
+}
+
+func (h recordedHost) RemoveAll(ctx context.Context, path string) error {
+	h.rec.note(ctx, h.name, "RemoveAll")
+	return h.Host.RemoveAll(ctx, path)
+}
+
+func (h recordedHost) EvalSymlinks(ctx context.Context, path string) (string, error) {
+	h.rec.note(ctx, h.name, "EvalSymlinks")
+	return h.Host.EvalSymlinks(ctx, path)
+}
+
+func (h recordedHost) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
+	h.rec.note(ctx, h.name, "Launch")
+	return h.Host.Launch(ctx, cfg)
+}
+
+func (h recordedHost) Reattach(ctx context.Context, dir, scope string) (hostexec.Held, error) {
+	h.rec.note(ctx, h.name, "Reattach")
+	return h.Host.Reattach(ctx, dir, scope)
+}
+
+func (h recordedHost) Stop(ctx context.Context, dir string) error {
+	h.rec.note(ctx, h.name, "Stop")
+	return h.Host.Stop(ctx, dir)
+}
+
+func (h recordedHost) Clear(ctx context.Context, dir string) error {
+	h.rec.note(ctx, h.name, "Clear")
+	return h.Host.Clear(ctx, dir)
+}
+
 // passRig is orreryd as orreryd runs it: a --sessions host over a store, with a real Keeper that has three fake hosts
 // behind it. controllers are the controller's epics, and remotes maps each remote host to the epic it runs. takes
-// holds each fake host's Take that the test opened.
+// holds each fake host's Take that the test opened. recorder records the pass's host calls, and host is the session
+// host startSessions returned.
 type passRig struct {
 	st          *store.Store
 	storePath   string
@@ -152,6 +285,8 @@ type passRig struct {
 	remotes     map[string]string
 	takes       map[string]*passTake
 	replies     *sync.WaitGroup
+	recorder    *passCallRecorder
+	host        *sessionHost
 }
 
 // startPassRig stores the controller's epics and the remote hosts' epics, puts the three fake hosts behind a real
@@ -179,7 +314,7 @@ func startPassRig(t *testing.T) *passRig {
 	})
 	rig := &passRig{
 		st: st, storePath: path, keeper: keeper, logs: &logBuffer{}, remotes: map[string]string{},
-		takes: map[string]*passTake{}, replies: &sync.WaitGroup{},
+		takes: map[string]*passTake{}, replies: &sync.WaitGroup{}, recorder: &passCallRecorder{},
 	}
 
 	created := time.Unix(passWiringStamp, 0)
@@ -199,12 +334,14 @@ func startPassRig(t *testing.T) *passRig {
 		socket:    filepath.Join(t.TempDir(), "orreryd.sock"),
 		nodeClock: clock,
 		fleet:     &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper},
+		hostWrap:  rig.recorder.wrap,
 	}
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, nil, logger, getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}
+	rig.host = host
 
 	// The fake hosts come up once the controller runs, as a host does: each reports its heartbeat and opens its Take
 	// then. A host the controller has not heard is not reconciled at startup, so startup does not wait on any of them.
@@ -320,8 +457,7 @@ func (rig *passRig) waiting(t *testing.T) bool {
 	return true
 }
 
-// passCalls returns the log lines of the host calls the pass made, which hostexec.GuardPass reports through
-// passHostCalls.
+// passCalls returns the log lines of the host calls the pass made, which guardPassHosts logs.
 func (rig *passRig) passCalls() []string {
 	var calls []string
 	for _, line := range strings.Split(rig.logs.String(), "\n") {
@@ -330,6 +466,17 @@ func (rig *passRig) passCalls() []string {
 		}
 	}
 	return calls
+}
+
+// assertNoPassCall fails the test for each host call the pass made, as the recorder saw it and as the guard logged it.
+func (rig *passRig) assertNoPassCall(t *testing.T) {
+	t.Helper()
+	if calls := rig.recorder.seen(); len(calls) != 0 {
+		t.Errorf("the pass made host calls, the recorder saw %q", calls)
+	}
+	if calls := rig.passCalls(); len(calls) != 0 {
+		t.Errorf("the pass made host calls, the guard logged %q", calls)
+	}
 }
 
 // hostEnded waits until the host call seq of epic ends, and returns its outcome.
@@ -351,18 +498,17 @@ func passedRun(runs []store.NodeRun, path string) bool {
 
 // TestPassMakesNoHostCallWired checks that the interpreter's pass makes no host call, as orreryd wires it. The Hosts of
 // the interpreter, its builder, steps, planner, reviewers, evidence and node checks are wrapped with
-// hostexec.GuardPass, which logs each host call a pass makes. Three fake hosts sit behind a real Keeper: one is heard
-// with no open Take, one reports a protocol behind the controller's, and one has an open Take that never answers a
-// git. Each waits on its own host call without a pass call, the controller's epics advance in the same passes, and
-// each host call runs its epic on once it completes.
+// hostexec.GuardPass, which logs each host call a pass makes, and the test's own recorder sees each one too. Three fake
+// hosts sit behind a real Keeper: one is heard with no open Take, one reports a protocol behind the controller's, and
+// one has an open Take that never answers a git. Each waits on its own host call without a pass call, the controller's
+// epics advance in the same passes, and each host call runs its epic on once it completes. The last subtest makes a
+// call of the pass through the Hosts the components are given, which both the guard and the recorder must report.
 func TestPassMakesNoHostCallWired(t *testing.T) {
 	rig := startPassRig(t)
 
 	t.Run("no_call_from_the_pass", func(t *testing.T) {
 		awaitPassWiring(t, func() bool { return rig.waiting(t) })
-		if calls := rig.passCalls(); len(calls) != 0 {
-			t.Errorf("the pass made host calls: %q", calls)
-		}
+		rig.assertNoPassCall(t)
 	})
 
 	t.Run("other_epics_advance", func(t *testing.T) {
@@ -420,8 +566,25 @@ func TestPassMakesNoHostCallWired(t *testing.T) {
 		rig.takes[passWiringSilent].startAnswering(t.Context())
 		rig.runsOn(t, passWiringSilent, silent)
 
-		if calls := rig.passCalls(); len(calls) != 0 {
-			t.Errorf("the pass made host calls: %q", calls)
+		rig.assertNoPassCall(t)
+	})
+
+	t.Run("guard_reports_a_pass_call", func(t *testing.T) {
+		// The Hosts startSessions gave its components resolves the controller's host. A Stat on a context marked as the
+		// pass's is a host call of the pass, so the guard's log line names the host and op, and the recorder sees it.
+		h, err := rig.host.passHosts.Host(passWiringController)
+		if err != nil {
+			t.Fatalf("resolve host %s: %v", passWiringController, err)
+		}
+		if _, err := h.Stat(hostexec.WithPass(t.Context()), t.TempDir()); err != nil {
+			t.Fatalf("stat on the pass: %v", err)
+		}
+		if want := passWiringController + " Stat"; !slices.Contains(rig.recorder.seen(), want) {
+			t.Errorf("the recorder saw %q, want it to see %q", rig.recorder.seen(), want)
+		}
+		logged := "host=" + passWiringController + " op=Stat"
+		if !slices.ContainsFunc(rig.passCalls(), func(line string) bool { return strings.Contains(line, logged) }) {
+			t.Errorf("the guard logged %q, want a line naming %q", rig.passCalls(), logged)
 		}
 	})
 }
