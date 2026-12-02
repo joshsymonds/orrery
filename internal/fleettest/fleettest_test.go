@@ -69,13 +69,16 @@ func TestFleetOriginTakesCommits(t *testing.T) {
 func TestFleetAgentsServeNoListener(t *testing.T) {
 	names := []string{"a", "b"}
 	f := Start(t, names...)
-	relays := make(map[string]bool, len(names))
+	// Each agent holds two listeners: its relay, and the listener at its advertised address, which counts each dial and
+	// serves none. Nothing else of the fleet listens.
+	listeners := make(map[string]bool, 2*len(names))
 	for _, name := range names {
-		relays[f.agents[name].relay.Addr().String()] = true
+		listeners[f.agents[name].relay.Addr().String()] = true
+		listeners[f.AdvertisedAddress(t, name)] = true
 	}
-	if got := listeningSockets(t); !maps.Equal(got, relays) {
-		t.Errorf("listening sockets of this process are %v, want only the relays %v",
-			slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(relays)))
+	if got := listeningSockets(t); !maps.Equal(got, listeners) {
+		t.Errorf("listening sockets of this process are %v, want only the relays and the advertised addresses %v",
+			slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(listeners)))
 	}
 	for _, name := range names {
 		repo := filepath.Join(f.Roots[name], "repo")
