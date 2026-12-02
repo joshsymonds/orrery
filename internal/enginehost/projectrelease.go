@@ -331,3 +331,27 @@ func ReadProjectReleaseStep(
 	}
 	return storeReleaseStep(named[0]).Params, true, nil
 }
+
+// ProjectReleaseStepsOnController is ProjectReleaseSteps for a release step that runs on the controller. The candidate
+// reaches the controller's checkout through origin once a release has pushed it, so when repository on host lacks
+// commit, origin is fetched into it first (fetchMissingRevision), as a check on the controller fetches its revision. A
+// fetch that fails is an unread, as a commit that does not resolve is.
+func ProjectReleaseStepsOnController(
+	ctx context.Context, host hostexec.Host, repository, commit string,
+) ([]store.EpicReleaseStep, string, bool, error) {
+	if err := fetchMissingRevision(ctx, host, repository, commit); err != nil {
+		return nil, "", false, fmt.Errorf("fetch the candidate: %w: %w", ErrReleaseStepsUnread, err)
+	}
+	return ProjectReleaseSteps(ctx, host, repository, commit)
+}
+
+// ReadProjectReleaseStepOnController is ReadProjectReleaseStep for a release step that runs on the controller: commit
+// is fetched into repo on host first when the checkout lacks it (see ProjectReleaseStepsOnController).
+func ReadProjectReleaseStepOnController(
+	ctx context.Context, host hostexec.Host, repo, commit string, position int64, kind string,
+) (releasestep.Params, bool, error) {
+	if err := fetchMissingRevision(ctx, host, repo, commit); err != nil {
+		return releasestep.Params{}, false, fmt.Errorf("fetch the candidate: %w", err)
+	}
+	return ReadProjectReleaseStep(ctx, host, repo, commit, position, kind)
+}

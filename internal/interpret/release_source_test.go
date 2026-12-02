@@ -71,6 +71,15 @@ func projectFile(steps ...store.EpicReleaseStep) string {
 	for _, step := range steps {
 		fmt.Fprintf(&b, "[[release.steps]]\nstep = %s\ntarget = %s\nundo = %s\nkind = %s\n",
 			strconv.Quote(step.Step), strconv.Quote(step.Target), strconv.Quote(step.Undo), strconv.Quote(step.Kind))
+		if step.Params.Branch != "" {
+			fmt.Fprintf(&b, "branch = %s\n", strconv.Quote(step.Params.Branch))
+		}
+		if step.Params.Prefix != "" {
+			fmt.Fprintf(&b, "prefix = %s\n", strconv.Quote(step.Params.Prefix))
+		}
+		if step.Params.On != "" {
+			fmt.Fprintf(&b, "on = %s\n", strconv.Quote(step.Params.On))
+		}
 		if len(step.Params.Check) > 0 {
 			fmt.Fprintf(&b, "check = %s\n", tomlStrings(step.Params.Check))
 		}
@@ -346,11 +355,15 @@ func TestReleaseKindsGenericEngineSwapCarriesOn(t *testing.T) {
 }
 
 // unreadHosts is the hosts of a release whose epic's host cannot answer a git call, as a host whose build is older than
-// the controller's cannot answer the controller's host work during the release that updates it.
+// the controller's cannot answer the controller's host work during the release that updates it. The controller's own
+// host, skewController, answers every call.
 type unreadHosts struct{}
 
-// Host returns a Local whose git calls fail.
-func (unreadHosts) Host(string) (hostexec.Host, error) {
+// Host returns the controller's own host as a Local, and any other name as a Local whose git calls fail.
+func (unreadHosts) Host(name string) (hostexec.Host, error) {
+	if name == skewController {
+		return hostexec.NewLocal(), nil
+	}
 	return unreadHost{Local: hostexec.NewLocal()}, nil
 }
 
@@ -366,8 +379,9 @@ func (unreadHost) Git(context.Context, hostexec.GitCall) ([]byte, error) {
 
 // TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead: a release whose candidate's steps were read when the
 // candidate was recorded goes on by those stored steps when a step's start cannot read them again on the epic's host, as
-// a release that updates its controller before its hosts meets at its hosts step. Step 5 starts as the stored step,
-// nothing stops the release, and the runner logs why it kept the stored steps.
+// a release that updates its controller before its hosts meets at its hosts step. Step 5 does not run on the
+// controller, so its start reads on the epic's host alone, though the controller answers; the release goes on by the
+// stored steps, nothing stops it, and the runner logs why it kept them.
 func TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead(t *testing.T) {
 	t.Parallel()
 	steps := []store.EpicReleaseStep{
@@ -390,6 +404,7 @@ func TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead(t *testing.T) {
 		}
 	}
 	w.runner.hosts = unreadHosts{}
+	w.runner.controller = skewController
 	w.pass()
 
 	flow := w.flowOf(runEpic)

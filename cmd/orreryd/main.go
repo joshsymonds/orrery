@@ -1291,7 +1291,8 @@ func startSessions(
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, rootListers(remotes), logger,
+			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, hostName,
+			rootListers(remotes), logger,
 		)
 		host.wakeOnTake(ctx, opts, st, logger)
 		host.startSummaries(ctx, st, haiku, logger)
@@ -1972,6 +1973,7 @@ func (h *sessionHost) startFlow(
 	resolve planner.Resolver,
 	stateDir string,
 	hosts hostexec.Hosts,
+	controller string,
 	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
@@ -2000,21 +2002,22 @@ func (h *sessionHost) startFlow(
 	flowCtx, h.stopFlow = context.WithCancel(ctx)
 	ticks, passed := flowSeam(flowCtx, flowTicks, logger)
 	flow := interpret.New(interpret.Config{
-		Store:     st,
-		Planner:   plannerRun,
-		Builder:   buildRun,
-		Checks:    h.checks,
-		Evidence:  h.evidence,
-		Steps:     h.steps,
-		Reviewers: interpret.NewEpicReviewers(),
-		Ending:    st,
-		StateDir:  stateDir,
-		Hosts:     hosts,
-		WaitRefs:  interpret.NewRefReader(hosts, roots),
-		Getenv:    getenv,
-		Logger:    logger,
-		Ticks:     ticks,
-		Passed:    passed,
+		Store:      st,
+		Planner:    plannerRun,
+		Builder:    buildRun,
+		Checks:     h.checks,
+		Evidence:   h.evidence,
+		Steps:      h.steps,
+		Reviewers:  interpret.NewEpicReviewers(),
+		Ending:     st,
+		StateDir:   stateDir,
+		Hosts:      hosts,
+		Controller: controller,
+		WaitRefs:   interpret.NewRefReader(hosts, roots),
+		Getenv:     getenv,
+		Logger:     logger,
+		Ticks:      ticks,
+		Passed:     passed,
 	})
 	h.subscribeFlowWake(st, flow.Wake)
 	go func() {

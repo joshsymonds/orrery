@@ -118,27 +118,40 @@ func kindRemoved(kind string) bool {
 	return kind != "" && !slices.Contains(releasestep.Kinds(), kind)
 }
 
-// takeProjectSteps makes the release steps of epic the ones its project file holds at candidate, when epic takes the
-// project file's steps (takesProjectSteps), and returns the epic with them and with the file's then. The steps are
-// stored (store.ReplaceReleaseSteps) when they, or the then, differ from the stored ones; a run keeps its position, so
-// a step already met stays met. A file that refuses, by a parse error or a kind the engine no longer carries out, or
-// that holds no release table, stops the release at the run act names with its reason (store.StopRelease), and current
-// is false, so the caller goes no further. A read that fails on the host (enginehost.ErrReleaseStepsUnread) stops the
-// release the same way, except at a step's start (atStart) when the epic holds the file's steps from candidate's
-// record and this engine refuses none of them (keepsStoredSteps): the release then goes on by those steps, so a host
-// that cannot answer the read yet, as one whose build is older than the controller's during the release that updates
-// it, does not stop the release that would update it. Any other epic returns unchanged and current.
+// takeProjectSteps is takeProjectStepsOn for the candidate's record, which reads the file on the epic's host.
 func (r *Runner) takeProjectSteps(
 	ctx context.Context, epic store.EpicRow, act Action, candidate string, at time.Time, atStart bool,
+) (store.EpicRow, bool, error) {
+	return r.takeProjectStepsOn(ctx, epic, act, candidate, at, atStart, false)
+}
+
+// takeProjectStepsOn makes the release steps of epic the ones its project file holds at candidate, when epic takes the
+// project file's steps (takesProjectSteps), and returns the epic with them and with the file's then. The file is read
+// on the controller's host when controller is set, for a step that does the controller's work, and on the epic's host
+// otherwise (hostFor). The steps are stored (store.ReplaceReleaseSteps) when they, or the then, differ from the stored
+// ones; a run keeps its position, so a step already met stays met. A file that refuses, by a parse error or a kind the
+// engine no longer carries out, or that holds no release table, stops the release at the run act names with its reason
+// (store.StopRelease), and current is false, so the caller goes no further. A read that fails on the host
+// (enginehost.ErrReleaseStepsUnread) stops the release the same way, except at a step's start (atStart) when the epic
+// holds the file's steps from candidate's record and this engine refuses none of them (keepsStoredSteps): the release
+// then goes on by those steps, so a host that cannot answer the read yet, as one whose build is older than the
+// controller's during the release that updates it, does not stop the release that would update it. Any other epic
+// returns unchanged and current.
+func (r *Runner) takeProjectStepsOn(
+	ctx context.Context, epic store.EpicRow, act Action, candidate string, at time.Time, atStart, controller bool,
 ) (store.EpicRow, bool, error) {
 	if !takesProjectSteps(epic.ReleaseSteps) {
 		return epic, true, nil
 	}
-	host, err := r.hostOf(epic)
+	host, err := r.hostFor(epic, controller)
 	if err != nil {
 		return epic, false, fmt.Errorf("read release steps of epic %s at candidate %s: %w", epic.ID, candidate, err)
 	}
-	steps, then, found, err := enginehost.ProjectReleaseSteps(ctx, host, epic.Repository, candidate)
+	read := enginehost.ProjectReleaseSteps
+	if controller {
+		read = enginehost.ProjectReleaseStepsOnController
+	}
+	steps, then, found, err := read(ctx, host, epic.Repository, candidate)
 	if atStart && errors.Is(err, enginehost.ErrReleaseStepsUnread) && keepsStoredSteps(epic.ReleaseSteps) {
 		r.logger.WarnContext(ctx, "release goes on by its stored steps: the candidate's steps could not be read",
 			"epic", epic.ID, "candidate", candidate, "err", err)
@@ -170,9 +183,10 @@ func (r *Runner) takeProjectSteps(
 }
 
 // takeStartSteps is takeProjectSteps for a release step that starts: it reads the candidate the release runs from only
-// when epic takes the project file's steps, since an epic that keeps its stored steps needs no candidate.
+// when epic takes the project file's steps, since an epic that keeps its stored steps needs no candidate. controller
+// says the step runs on the controller (see takeProjectSteps).
 func (r *Runner) takeStartSteps(
-	ctx context.Context, epic store.EpicRow, act Action, at time.Time,
+	ctx context.Context, epic store.EpicRow, act Action, at time.Time, controller bool,
 ) (store.EpicRow, bool, error) {
 	if !takesProjectSteps(epic.ReleaseSteps) {
 		return epic, true, nil
@@ -181,17 +195,32 @@ func (r *Runner) takeStartSteps(
 	if err != nil {
 		return epic, false, err
 	}
-	return r.takeProjectSteps(ctx, epic, act, candidate, at, true)
+	return r.takeProjectStepsOn(ctx, epic, act, candidate, at, true, controller)
+}
+
+// onController reports whether step does the controller's work (releasestep.OnController), so it runs on the
+// controller's own host.
+func onController(step store.EpicReleaseStep) bool {
+	return releasestep.OnController(step.Kind, step.Params)
+}
+
+// storedOnController reports whether the release step stored at position of epic does the controller's work, which is
+// whether a start at position reads the candidate's steps on the controller. The candidate's step at position is not
+// known until it is read, so the stored one decides where the read is made. A position the stored steps do not hold is
+// read on the epic's host.
+func storedOnController(epic store.EpicRow, position int64) bool {
+	return position >= 1 && position <= int64(len(epic.ReleaseSteps)) && onController(epic.ReleaseSteps[position-1])
 }
 
 // readStartStep returns the release step at position of epic as the steps the release now holds give it, with the epic
-// that holds them, and whether the step starts. The steps are read as takeStartSteps reads them. A candidate that
-// holds fewer steps than position leaves no step to start, since the next decision walks the steps it holds. A step
-// the engine refuses is recorded failed with its refusal, and does not start.
+// that holds them, and whether the step starts. The steps are read as takeStartSteps reads them, on the controller when
+// the step stored at position does the controller's work (storedOnController). A candidate that holds fewer steps than
+// position leaves no step to start, since the next decision walks the steps it holds. A step the engine refuses is
+// recorded failed with its refusal, and does not start.
 func (r *Runner) readStartStep(
 	ctx context.Context, epic store.EpicRow, act Action, position int64, at time.Time,
 ) (store.EpicRow, store.EpicReleaseStep, bool, error) {
-	epic, current, err := r.takeStartSteps(ctx, epic, act, at)
+	epic, current, err := r.takeStartSteps(ctx, epic, act, at, storedOnController(epic, position))
 	if err != nil || !current {
 		return epic, store.EpicReleaseStep{}, false, err
 	}
@@ -304,7 +333,7 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 	if err != nil {
 		return r.failReleaseStep(ctx, epic, act, position, step, at, err)
 	}
-	host, err := r.hostOf(epic)
+	host, err := r.hostFor(epic, onController(step))
 	if err != nil {
 		return r.failReleaseStep(ctx, epic, act, position, step, at, err)
 	}
@@ -346,7 +375,7 @@ func (r *Runner) startKindStep(
 	start := act.Items[1]
 	params := step.Params
 	if field, reason := releasestep.Problem(step.Kind, params); field != "" {
-		candidate, err := r.candidateKindParams(ctx, epic, start, position, step.Kind)
+		candidate, err := r.candidateKindParams(ctx, epic, start, position, step)
 		if err != nil {
 			return r.failReleaseStep(ctx, epic, act, position, step, at, fmt.Errorf(
 				"its stored parameters are refused by its kind %s (%s: %s), and %w", step.Kind, field, reason, err))
@@ -365,18 +394,25 @@ func (r *Runner) startKindStep(
 	return nil
 }
 
-// candidateKindParams returns the parameters of the release step of kind at position in the project file of epic's
-// repository at start, the release candidate, read on the epic's host (enginehost.ReadProjectReleaseStep). It returns
-// why it gives none when the host or the file cannot be read, the file does not parse, the file holds no step of kind
-// to take, or kind refuses that step's parameters too.
+// candidateKindParams returns the parameters of the release step of step's kind at position in the project file of
+// epic's repository at start, the release candidate, read on the host the step runs on (hostFor): the controller's for
+// a step that does the controller's work, which fetches the candidate there
+// (enginehost.ReadProjectReleaseStepOnController), and the epic's otherwise (enginehost.ReadProjectReleaseStep). It
+// returns why it gives none when the host or the file cannot be read, the file does not parse, the file holds no step
+// of that kind to take, or the kind refuses that step's parameters too.
 func (r *Runner) candidateKindParams(
-	ctx context.Context, epic store.EpicRow, start string, position int64, kind string,
+	ctx context.Context, epic store.EpicRow, start string, position int64, step store.EpicReleaseStep,
 ) (releasestep.Params, error) {
-	host, err := r.hostOf(epic)
+	kind, controller := step.Kind, onController(step)
+	host, err := r.hostFor(epic, controller)
 	if err != nil {
 		return releasestep.Params{}, fmt.Errorf("the candidate's project file could not be read: %w", err)
 	}
-	params, found, err := enginehost.ReadProjectReleaseStep(ctx, host, epic.Repository, start, position, kind)
+	read := enginehost.ReadProjectReleaseStep
+	if controller {
+		read = enginehost.ReadProjectReleaseStepOnController
+	}
+	params, found, err := read(ctx, host, epic.Repository, start, position, kind)
 	if err != nil {
 		return releasestep.Params{}, fmt.Errorf("the candidate's project file at %s gives none: %w", start, err)
 	}
