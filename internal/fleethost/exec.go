@@ -327,7 +327,10 @@ func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv
 }
 
 // call runs work for op on the host, and while the host cannot be reached, asks again after each retry wait until the host
-// answers or ctx ends, as node.Client's hostCall does. A failure the host gave ends the call with that failure.
+// answers, ctx ends, or the host is offline: not heard within the time after which the controller counts a host offline
+// (Reach). An offline host fails the call with the unreachable error, which callers take as a host to come back to, so a
+// caller that cannot end its ctx, as a flow pass cannot, is not held by a host that is gone. A failure the host gave
+// ends the call with that failure.
 func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	for {
 		res, err := h.send(ctx, op, work)
@@ -366,14 +369,22 @@ func (h *Host) missing(op string) error {
 	return h.opErr(op, errors.New("the answer names no result of its kind"))
 }
 
-// pause waits one retry wait on the clock, and returns nil. It returns ctx's error instead when ctx has ended.
+// pause waits one retry wait on the clock, or until the host's reach changes, and returns nil. It returns an error matching
+// holderhost.ErrUnreachable instead when the host is offline, as Reach reads it, so a host that is gone ends the wait, and
+// ctx's error when ctx has ended.
 func (h *Host) pause(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("fleethost: retry of %s: %w", h.cfg.Name, err)
 	}
+	reachable, changed := h.cfg.Keeper.Reach(h.cfg.Name)
+	if !reachable {
+		return fmt.Errorf("fleethost: retry of %s: the host is offline: %w", h.cfg.Name, holderhost.ErrUnreachable)
+	}
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("fleethost: retry of %s: %w", h.cfg.Name, ctx.Err())
+	case <-changed:
+		return nil
 	case <-h.cfg.Clock.After(retryWait):
 		return nil
 	}
@@ -546,7 +557,7 @@ func (h *Host) gateEnded(ctx context.Context, dir string) (*holder.Exit, bool, e
 }
 
 // attachGate takes over the gate holder that link reaches, as holder.ReattachLink does. While the host cannot be reached, it
-// attaches again after each retry wait, until the host answers or ctx ends.
+// attaches again after each retry wait, until the host answers, ctx ends, or the host is offline, as call does.
 func (h *Host) attachGate(ctx context.Context, link *gateLink) (*holder.Process, error) {
 	for {
 		process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)

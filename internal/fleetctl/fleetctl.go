@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -78,6 +79,19 @@ type Keeper struct {
 	// offline timer.
 	reachMu sync.Mutex
 	watches map[string]*reachWatch
+	// takeOpened is the hook OnTakeOpened sets, nil when none is set.
+	takeOpened atomic.Pointer[func(host string)]
+}
+
+// OnTakeOpened sets fn as the hook that each Take calls once its stream is open and registered, with the host it takes
+// for, so a caller can go back to the work it left for a host that could take none: a host whose Take opens can take work
+// again. A nil fn clears the hook. It is safe to call while Takes run.
+func (k *Keeper) OnTakeOpened(fn func(host string)) {
+	if fn == nil {
+		k.takeOpened.Store(nil)
+		return
+	}
+	k.takeOpened.Store(&fn)
 }
 
 // New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs, and a nil cfg.After is

@@ -47,6 +47,9 @@ func (t *take) ended(ctx context.Context) bool {
 func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error {
 	open := k.openTake(host)
 	defer k.closeTake(host, open)
+	if fn := k.takeOpened.Load(); fn != nil {
+		(*fn)(host)
+	}
 	var last int64
 	for {
 		err := k.sendQueued(ctx, host, open, &last, send)

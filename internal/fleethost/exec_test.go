@@ -980,8 +980,8 @@ func requireAlive(t *testing.T, host *fleethost.Host, pid int, start int64, want
 	}
 }
 
-// TestExecUnreachable checks that a host op whose Keeper cannot reach the host asks again until its ctx ends, and then fails
-// with an error that matches holderhost.ErrUnreachable and names the host, as node.Client's ops do. HostState asks once.
+// TestExecUnreachable checks that a host op whose Keeper cannot reach the host, which reads offline, fails with an error that
+// matches holderhost.ErrUnreachable and names the host, whether or not its ctx has ended. HostState asks once.
 func TestExecUnreachable(t *testing.T) {
 	t.Parallel()
 	t.Run("a call ends with its ctx", func(t *testing.T) {
@@ -1011,4 +1011,66 @@ func TestExecUnreachable(t *testing.T) {
 			t.Fatalf("HostState asked the host %d times, want once", keeper.calls)
 		}
 	})
+}
+
+// fadingKeeper is the Keeper of a host that no Take reaches and that reads reachable until it has been called reachable
+// times, and offline after: it was heard lately, and then went unheard past the controller's offline time. Each change in
+// its reach is at once, so a call that waits on the reach asks again without a pause. A call made after the host read
+// offline fails the test t, since the op that made it should have given up.
+type fadingKeeper struct {
+	t         *testing.T
+	reachable int
+	calls     int
+}
+
+// Compile-time check that *fadingKeeper is a fleethost.Keeper.
+var _ fleethost.Keeper = (*fadingKeeper)(nil)
+
+// CallHost answers that the host is unavailable, and counts the call. A call after the host read offline fails the test.
+func (k *fadingKeeper) CallHost(context.Context, string, *fleetv1.Work) (*fleetv1.Result, error) {
+	k.calls++
+	if k.calls > k.reachable {
+		k.t.Fatalf("the host was asked %d times, after it read offline", k.calls)
+	}
+	return nil, &fleetctl.UnavailableError{Host: "h1"}
+}
+
+// Link answers that the host is unavailable, and counts the call.
+func (k *fadingKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+	k.calls++
+	return nil, nil, &fleetctl.UnavailableError{Host: "h1"}
+}
+
+// Reach reports the host reachable until it has been called reachable times, with a change channel that has closed.
+func (k *fadingKeeper) Reach(string) (bool, <-chan struct{}) {
+	changed := make(chan struct{})
+	close(changed)
+	return k.calls < k.reachable, changed
+}
+
+// Heard returns the zero time.
+func (*fadingKeeper) Heard(string) time.Time {
+	return time.Time{}
+}
+
+// Heartbeat has no heartbeat to return.
+func (*fadingKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time.Time, error) {
+	return nil, time.Time{}, errors.New("fading host: no heartbeat")
+}
+
+// TestExecGivesUpOnAnOfflineHost checks that a host op whose ctx never ends asks a host that cannot be reached again while
+// the host reads reachable, and fails with the unreachable error once the host reads offline, so a caller that cannot end
+// its ctx, as a flow pass cannot, is not held by a host that is gone.
+func TestExecGivesUpOnAnOfflineHost(t *testing.T) {
+	t.Parallel()
+	keeper := &fadingKeeper{t: t, reachable: 3}
+	_, err := newHost(keeper).Exec().Git(t.Context(), hostexec.GitCall{Dir: t.TempDir(), Args: []string{"status"}})
+	requireUnreachable(t, err)
+	if t.Context().Err() != nil {
+		t.Fatalf("the call ended with its ctx, want it to end with the host offline")
+	}
+	if keeper.calls != 3 {
+		t.Fatalf("the call asked the host %d times, want 3: each time it read reachable, and not again once offline",
+			keeper.calls)
+	}
 }

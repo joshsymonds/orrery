@@ -1293,6 +1293,7 @@ func startSessions(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, rootListers(remotes), logger,
 		)
+		host.wakeOnTake(ctx, opts, st, logger)
 		host.startSummaries(ctx, st, haiku, logger)
 		host.startTitles(ctx, st, haiku, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
@@ -2037,6 +2038,44 @@ func (h *sessionHost) startFlow(
 		designNotices.Run(flowCtx)
 		close(h.designNoticesDone)
 	}()
+}
+
+// takeHooks is what wakeOnTake sets its hook on: the fleetctl Keeper of opts.fleet.
+type takeHooks interface {
+	OnTakeOpened(fn func(host string))
+}
+
+// wakeOnTake wakes the flow for the epics stored on a host each time that host opens its Take, so work a pass left for a
+// host that could take none, as a host op that failed while the host was offline, is taken up again once the host can
+// take work. It does nothing when opts.fleet has no Keeper that takes the hook. A failure to list the epics is logged,
+// and that wake is skipped.
+func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.Store, logger *slog.Logger) {
+	if opts.fleet == nil {
+		return
+	}
+	keeper, ok := opts.fleet.Keeper.(takeHooks)
+	if !ok {
+		return
+	}
+	keeper.OnTakeOpened(func(name string) {
+		epics, err := st.Epics(ctx)
+		if err != nil {
+			logger.WarnContext(ctx, "list epics to wake for a host's take", "host", name, "err", err)
+			return
+		}
+		h.flowWake.Wake(epicsOnHost(epics, name))
+	})
+}
+
+// epicsOnHost returns the ids of epics whose stored host is name, in their order.
+func epicsOnHost(epics []store.EpicRow, name string) []string {
+	var ids []string
+	for _, epic := range epics {
+		if epic.Host == name {
+			ids = append(ids, epic.ID)
+		}
+	}
+	return ids
 }
 
 // flowWakeRelay hands the epics a wake names to the flow's interpreter wake, which subscribeFlowWake sets. Until then a

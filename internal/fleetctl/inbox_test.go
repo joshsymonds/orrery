@@ -480,3 +480,33 @@ func TestUpdateSupersedesInboxSettlesNamedItems(t *testing.T) {
 		t.Fatalf("Take of b sent %v, want %s then %s", sent, keptC, newD)
 	}
 }
+
+// TestHostTakesCallsTheTakeOpenedHook checks that each Take calls the hook OnTakeOpened set with the host it takes for,
+// once its stream is open, so a caller hears that the host can take work again, and that a cleared hook is not called.
+func TestHostTakesCallsTheTakeOpenedHook(t *testing.T) {
+	t.Parallel()
+	keeper, _, _ := testKeeper(t, io.Discard)
+	opened := make(chan string, 2)
+	keeper.OnTakeOpened(func(host string) { opened <- host })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	_, done := startTake(ctx, keeper, "c")
+	if host := <-opened; host != "c" {
+		t.Fatalf("hook called with %q, want c", host)
+	}
+	cancel()
+	<-done
+
+	keeper.OnTakeOpened(nil)
+	again, cancelAgain := context.WithCancel(t.Context())
+	got, doneAgain := startTake(again, keeper, "c")
+	second := queueUpdate(t, keeper, "c", "2222")
+	if work := <-got; work.GetId() != second {
+		t.Fatalf("Work = %v, want item %s, so the second Take was open", work, second)
+	}
+	cancelAgain()
+	<-doneAgain
+	if len(opened) != 0 {
+		t.Errorf("a cleared hook was called with %q", <-opened)
+	}
+}
