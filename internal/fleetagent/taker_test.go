@@ -29,10 +29,12 @@ const carryLine = "carrying out work"
 const updateID = "7"
 
 // takeStream is one Take stream that the fake controller serves: the works it sends, and whether it holds the stream
-// open after them. A stream that is not held ends at once, which is a break of the stream.
+// open after them. A stream that is not held ends at once, which is a break of the stream. ended, when set, is closed
+// once a held stream ends, which is when the host closes it.
 type takeStream struct {
 	works []*fleetv1.Work
 	hold  bool
+	ended chan struct{}
 }
 
 // takeServer is the controller's Fleet service as a host's Take calls it. Take serves the next takeStream the test
@@ -62,6 +64,9 @@ func (s *takeServer) Take(
 	}
 	if next.hold {
 		<-ctx.Done()
+		if next.ended != nil {
+			close(next.ended)
+		}
 	}
 	return nil
 }
@@ -208,6 +213,52 @@ func TestHostTakesAnswersAnUnknownKind(t *testing.T) {
 	got := results[0]
 	if got.GetId() != "9" || got.GetOk() || !strings.Contains(got.GetDetail(), "not known to this host") {
 		t.Errorf("answer = %v, want a failed Result of work 9 that names the unknown kind", got)
+	}
+}
+
+// TestHostTakesFailsAWorkItCannotStoreAndKeepsItsStream checks that a Work this build cannot carry out under an id it
+// cannot store, as a newer controller sends a kind added after this build under a host-work id, is answered with a failed
+// Result that names the id and this build, and that the host keeps its stream: the next Work is answered on it, and the
+// stream is not closed.
+func TestHostTakesFailsAWorkItCannotStoreAndKeepsItsStream(t *testing.T) {
+	t.Parallel()
+	ended := make(chan struct{})
+	server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
+	server.streams <- takeStream{works: []*fleetv1.Work{{Id: "h1"}, {Id: "9"}}, hold: true, ended: ended}
+	cfg := fleetagent.Config{
+		Host:     testHost,
+		Fleet:    newTakeClient(t, server),
+		Build:    testBuild,
+		StateDir: t.TempDir(),
+		Clock:    newFakeClock(),
+		Logger:   slog.New(slog.DiscardHandler),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	var results []*fleetv1.Result
+	for len(results) < 2 {
+		select {
+		case req := <-server.reports:
+			results = append(results, req.GetResult())
+		case <-ended:
+			t.Fatalf("the host closed its stream after %d answers, want it kept open", len(results))
+		case err := <-done:
+			t.Fatalf("Take ended after %d answers: %v", len(results), err)
+		}
+	}
+	first, second := results[0], results[1]
+	if first.GetId() != "h1" || first.GetOk() || first.GetBuild() != testBuild ||
+		!strings.Contains(first.GetDetail(), "this build cannot carry out work h1") {
+		t.Errorf("answer to h1 = %v, want a failed Result of work h1 that says this build cannot carry it out", first)
+	}
+	if second.GetId() != "9" || second.GetOk() {
+		t.Errorf("answer after h1 = %v, want the failed Result of work 9 on the same stream", second)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Take: %v", err)
 	}
 }
 

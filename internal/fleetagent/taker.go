@@ -189,7 +189,14 @@ func answerDelivered(
 	id := work.GetId()
 	path, err := donePath(cfg.StateDir, id)
 	if err != nil {
-		return err
+		// A newer controller can send a Work this build cannot carry out, under an id it cannot store: a kind added after
+		// this build, under a host-work id. The Work fails on its own and the stream goes on, so the controller's other
+		// work still reaches this host.
+		return sendResult(ctx, cfg, &fleetv1.Result{
+			Id:     id,
+			Build:  cfg.Build,
+			Detail: fmt.Sprintf("this build cannot carry out work %s (kind %T): %v", id, work.GetKind(), err),
+		})
 	}
 	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
 		run.watch(ctx, cfg, work)
