@@ -36,31 +36,19 @@ private const val UNDO_NO_ANSWER = "Could not bring it back: the server did not 
 private const val UNDO_REFUSED = "Could not bring it back: the server refused it."
 
 /**
- * What the foot's one slot shows: a hand archive's toast, or the notice of the moves an answer made. Each entry is told
- * apart by identity, so an Undo or a Show ends only the entry it was taken from.
- */
-internal sealed interface FootEntry
-
-/**
  * One archive the toast is for: the row's title, the kind and id Epics.Unarchive names the row by, and the [key] the row
- * is drawn by, which Undo hands back to the page that keeps the moves ("" when the row has none).
+ * is drawn by, which Undo hands back to the page that keeps the moves ("" when the row has none). Each archive is told
+ * apart by identity, so an Undo ends only the toast it was taken from.
  */
-internal class ArchivedRow(val title: String, val kind: String, val id: String, val key: String) : FootEntry
+internal class ArchivedRow(val title: String, val kind: String, val id: String, val key: String)
 
 /**
- * The notice of the moves one answer made, in the answer's order. [brought] holds the keys of the rows an Undo has
- * unarchived, which a later Undo does not send again; it is read and written on the main thread only.
- */
-internal class MoveNotice(val moves: List<Moved>) : FootEntry {
-    val brought: MutableSet<String> = HashSet()
-}
-
-/**
- * The toast's state: the entry the foot shows, null when none shows, and the line a failed Undo left under it. A [show]
- * or a move notice replaces both, so one entry's failure never carries over to another.
+ * The toast's state: the archive the foot shows, null when none shows, and the line a failed Undo left under it. A
+ * [show] replaces both, so one archive's failure never carries over to another. An answer that moved rows shows nothing
+ * here: the moved rows are marked in the list, and nothing is drawn over the page.
  */
 class ArchiveToastState internal constructor() {
-    internal var shown by mutableStateOf<FootEntry?>(null)
+    internal var shown by mutableStateOf<ArchivedRow?>(null)
     internal var failure by mutableStateOf<String?>(null)
 
     /** Shows the toast for the archive of the row titled [title], which Epics.Unarchive names by [kind] and [id]. */
@@ -75,14 +63,8 @@ class ArchiveToastState internal constructor() {
         failure = null
     }
 
-    /** Shows the notice of [moves], which an answer made, in the slot in place of whatever it showed. */
-    internal fun showMoves(moves: List<Moved>) {
-        shown = MoveNotice(moves)
-        failure = null
-    }
-
-    /** Takes [entry] away when it still shows: its Undo landed, or its Show was taken. */
-    internal fun ended(entry: FootEntry) {
+    /** Takes [entry] away when it still shows: its Undo landed. */
+    internal fun ended(entry: ArchivedRow) {
         if (shown === entry) {
             shown = null
             failure = null
@@ -90,7 +72,7 @@ class ArchiveToastState internal constructor() {
     }
 
     /** Shows [line] under the entry when it still shows [entry], an Undo that did not go through. */
-    internal fun failed(entry: FootEntry, line: String) {
+    internal fun failed(entry: ArchivedRow, line: String) {
         if (shown === entry) failure = line
     }
 }
@@ -105,14 +87,8 @@ fun rememberArchiveToast(): ArchiveToastState = remember { ArchiveToastState() }
  * [onUndone], which reads the list again so the row returns. An Undo that does not land keeps the toast and its Undo, and
  * says why under the line.
  *
- * The same slot shows the move notice of an answer that moved rows, in place of any toast: one line that names the moved
- * rows and their places, with Show, which ends the notice and runs [onShow] with the place of the first named row, and
- * Undo, which makes Epics.Unarchive for every moved row that it has not already brought back. A landed Undo hands the
- * brought-back rows' keys to [onRowsBack] before it runs [onUndone]; an Undo that does not land for every row keeps the
- * notice, says why under it, and reads the list again when any row came back.
- *
- * Nothing ends the slot on a timer: it stays until an Undo lands, a Show is taken, another entry replaces it, or the page
- * that shows it is left.
+ * Nothing ends the toast on a timer: it stays until an Undo lands, another archive replaces it, or the page that shows it
+ * is left.
  */
 @Composable
 internal fun ArchiveToast(
@@ -121,15 +97,11 @@ internal fun ArchiveToast(
     onUndone: () -> Unit,
     modifier: Modifier = Modifier,
     onRowsBack: (keys: List<String>) -> Unit = {},
-    onShow: (Spot) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val shown = state.shown ?: return
     val failure = state.failure
-    when (shown) {
-        is ArchivedRow -> ArchiveLine(shown, failure, state, client, scope, onUndone, onRowsBack, modifier)
-        is MoveNotice -> MoveNoticeLine(shown, failure, state, client, scope, onUndone, onRowsBack, onShow, modifier)
-    }
+    ArchiveLine(shown, failure, state, client, scope, onUndone, onRowsBack, modifier)
 }
 
 /** The archive toast's line: `Archived “<title>”.` and Undo, with the failure of an Undo under it. */
@@ -176,72 +148,7 @@ private fun ArchiveLine(
     }
 }
 
-/**
- * The move notice: the line the moves read as, Show and Undo under it at the foot's end, and the failure of an Undo under
- * those. The actions sit on a row of their own, so the notice draws the same at any width.
- */
-@Composable
-private fun MoveNoticeLine(
-    notice: MoveNotice,
-    failure: String?,
-    state: ArchiveToastState,
-    client: OrreryClient,
-    scope: CoroutineScope,
-    onUndone: () -> Unit,
-    onRowsBack: (keys: List<String>) -> Unit,
-    onShow: (Spot) -> Unit,
-    modifier: Modifier,
-) {
-    ToastFrame(tag = "move-notice", modifier = modifier) {
-        Text(
-            moveNoticeText(notice.moves),
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.one,
-            modifier = Modifier.fillMaxWidth().testTag("move-notice-line"),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(
-                onClick = {
-                    state.ended(notice)
-                    onShow(notice.moves.first().to)
-                },
-                modifier = Modifier.testTag("move-notice-show"),
-            ) {
-                Text("Show")
-            }
-            TextButton(
-                onClick = {
-                    val pending = notice.moves.filter { it.key !in notice.brought }
-                    scope.launch {
-                        val outcome = withContext(Dispatchers.IO) { unarchiveMovesOf(client, pending) }
-                        notice.brought.addAll(outcome.landed)
-                        if (outcome.landed.isNotEmpty()) onRowsBack(outcome.landed)
-                        val line = outcome.failure
-                        if (line == null) {
-                            state.ended(notice)
-                            onUndone()
-                        } else {
-                            state.failed(notice, line)
-                            if (outcome.landed.isNotEmpty()) onUndone()
-                        }
-                    }
-                },
-                modifier = Modifier.testTag("move-notice-undo"),
-            ) {
-                Text("Undo")
-            }
-        }
-        failure?.let { line ->
-            FailureLine(line, tag = "move-notice-failed")
-        }
-    }
-}
-
-/** The frame both toasts draw in: the card at the foot, tagged [tag], with its content in a column. */
+/** The frame the toast draws in: the card at the foot, tagged [tag], with its content in a column. */
 @Composable
 private fun ToastFrame(tag: String, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(OrreryTokens.Radius.two)
@@ -272,29 +179,6 @@ private fun FailureLine(line: String, tag: String) {
         color = OrreryTokens.Role.attention,
         modifier = Modifier.testTag(tag),
     )
-}
-
-/** What an Undo of a move notice did: the keys of the rows it brought back, and the line of the first call that failed. */
-private class UndoOutcome(val landed: List<String>, val failure: String?)
-
-/**
- * Makes Epics.Unarchive for each of [moves] on the calling thread, each row by its own kind and id. A tmux pane with no
- * orrery_id is skipped. Every row is tried, so one refused row does not hold back the others; the outcome's failure is
- * the first line any call gave.
- */
-private fun unarchiveMovesOf(client: OrreryClient, moves: List<Moved>): UndoOutcome {
-    val landed = mutableListOf<String>()
-    var failure: String? = null
-    for (moved in moves) {
-        val (kind, id) = unarchiveTargetOf(moved.pane) ?: continue
-        val line = unarchiveLineOf(client, kind, id)
-        if (line == null) {
-            landed.add(moved.key)
-        } else if (failure == null) {
-            failure = line
-        }
-    }
-    return UndoOutcome(landed, failure)
 }
 
 /**

@@ -4,10 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
@@ -34,7 +32,7 @@ import org.robolectric.annotation.Config
  * Invented tmux panes, each bound to a Claude session, served through FakeOrreryServer on a fake clock that stands still:
  * each check moves it by hand. The inbox is started and stopped by hand through HandLifecycleOwner. A tick is TICK_MILLIS
  * of the fake clock, and the checks are the calls the server received and Compose semantics: the moving flag on a row and
- * the move notice at the foot.
+ * no toast at the foot.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
@@ -63,8 +61,7 @@ class InboxDroidTickTest {
         const val STAYING_ID = "10000000000000000000000000000002"
         const val MOVING_TAG = "convo:pane:$HOST:$MOVING_PANE"
         const val STAYING_TAG = "convo:pane:$HOST:$STAYING_PANE"
-        const val NOTICE_LINE = "move-notice-line"
-        const val MOVE_LINE = "Moved “label-%1” to beta."
+        const val ARCHIVE_TOAST = "archive-toast"
     }
 
     @get:Rule
@@ -209,21 +206,20 @@ class InboxDroidTickTest {
     }
 
     @Test
-    fun aRowThatMovesOnATickShowsTheMovingFlagAndTheMoveNotice() {
+    fun aRowThatMovesOnATickShowsTheMovingFlagAndNoToast() {
         FakeOrreryServer().use { server ->
             composeRule.mainClock.autoAdvance = false
             showFirstAnswer(server, startedOwner())
 
             serve(server, movingCwd = BETA)
             composeRule.mainClock.advanceTimeBy(TICK_MILLIS, ignoreFrameDuration = true)
-            awaitDrawn("the moved row is drawn in beta, with the move notice") {
-                countNodes(hasTestTag(MOVING_TAG) and hasAnyAncestor(hasTestTag(BETA_TAG))) == 1 &&
-                    countNodes(hasTestTag(NOTICE_LINE)) == 1
+            awaitDrawn("the moved row is drawn in beta") {
+                countNodes(hasTestTag(MOVING_TAG) and hasAnyAncestor(hasTestTag(BETA_TAG))) == 1
             }
 
             assertEquals("the moved row carries the moving flag", 1, countNodes(hasTestTag(MOVING_TAG) and moving))
             assertEquals("the row that stayed carries no moving flag", 0, countNodes(hasTestTag(STAYING_TAG) and moving))
-            composeRule.onNodeWithTag(NOTICE_LINE).assertTextEquals(MOVE_LINE)
+            assertEquals("the move drew a toast", 0, countNodes(hasTestTag(ARCHIVE_TOAST)))
         }
     }
 

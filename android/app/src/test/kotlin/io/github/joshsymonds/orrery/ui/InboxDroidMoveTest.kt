@@ -399,7 +399,6 @@ class InboxDroidMoveTest {
         val moves = state.answered(spotsOf(listOf(betaWith("1", "2")), emptyList()))
 
         assertEquals(listOf("pane:$HOST:2"), moves.map { it.key })
-        assertEquals(moves, state.moves)
         assertEquals(emptySet<String>(), state.handMoved)
     }
 

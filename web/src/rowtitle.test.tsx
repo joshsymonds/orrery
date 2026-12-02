@@ -7,11 +7,9 @@ import { type JSX, render } from "preact";
 import { HeadlessSessionSchema, PaneSchema } from "./gen/orrery/v1/orrery_pb";
 import { Head, type HeadProps } from "./head";
 import { InboxRow, type RowMore } from "./inboxrow";
-import { type Move, moveNotice } from "./moves";
 import { type Row, rowsFrom } from "./rows";
 import { installTestDom, removeTestDom } from "./testdom";
 import { listedTitle, TitleParts } from "./titleparts";
-import { Toast } from "./toast";
 import { search } from "./treefilter";
 import { buildTree } from "./tree";
 
@@ -26,15 +24,14 @@ const titleWord = "rounding";
 const noop = () => {};
 
 // Names is each place a row's conversation is named: the row's label, the inbox row's title, the page head's current
-// crumb, the page's listed line, the More menu's sheet title, a toast that names the row by a move, and the names of the
-// projects a search for the stored title keeps and a search for the other text keeps (the summary, or the headline).
+// crumb, the page's listed line, the More menu's sheet title, and the names of the projects a search for the stored title
+// keeps and a search for the other text keeps (the summary, or the headline).
 interface Names {
   label: string;
   rowTitle: string;
   head: string;
   listed: string;
   more: string;
-  toast: string;
   byTitle: string[];
   byOther: string[];
 }
@@ -46,7 +43,6 @@ const titledNames: Names = {
   head: storedTitle,
   listed: storedTitle,
   more: storedTitle,
-  toast: `Moved “${storedTitle}” to app.`,
   byTitle: ["app"],
   byOther: [],
 };
@@ -149,12 +145,6 @@ async function namesOf(row: Row, other: string): Promise<Names> {
   return withDom(() => {
     const rows = [row];
     const projects = buildTree({ rows, epics: [], details: new Map(), contracts: [], host, view: "inbox" });
-    const place = { project: `${host}|${directory}`, name: "app" };
-    const move: Move = {
-      row,
-      from: { ...place, line: "ended" },
-      to: { ...place, line: "tree" },
-    };
     return {
       label: row.label,
       rowTitle: textOf(
@@ -164,14 +154,13 @@ async function namesOf(row: Row, other: string): Promise<Names> {
       head: textOf(<Head {...headProps(row)} />, ".crumb.here"),
       listed: textOf(<TitleParts {...listedTitle(rows, row.kind, row.id, "")} />, ".title-line"),
       more: textOf(<InboxRow row={row} now={now} cursor={false} more={sheetMore} onOpen={noop} onSeen={noop} />, ".sheet-head b"),
-      toast: textOf(<Toast text={moveNotice([move])} actions={[]} />, ".toast"),
       byTitle: search(projects, [titleWord]).map((project) => project.name),
       byOther: search(projects, [other]).map((project) => project.name),
     };
   });
 }
 
-test("RowTitle: a pane row is named by its stored title in its row, the page head, the More menu, a toast and the inbox filter, and a changed summary names it no differently", async () => {
+test("RowTitle: a pane row is named by its stored title in its row, the page head, the More menu and the inbox filter, and a changed summary names it no differently", async () => {
   const before = await namesOf(paneRow({ label: storedTitle, summary: "Tide tables are cached per port" }), "Tide tables are cached per port");
   const after = await namesOf(paneRow({ label: storedTitle, summary: "Retry backoff for the uploader" }), "Retry backoff for the uploader");
 
@@ -179,7 +168,7 @@ test("RowTitle: a pane row is named by its stored title in its row, the page hea
   assert.deepEqual(before, titledNames);
 });
 
-test("RowTitle: a headless row is named by its stored title in its row, the page head, the More menu, a toast and the inbox filter, and a changed headline names it no differently", async () => {
+test("RowTitle: a headless row is named by its stored title in its row, the page head, the More menu and the inbox filter, and a changed headline names it no differently", async () => {
   const before = await namesOf(
     headlessRow({ label: storedTitle, headline: "Tide tables, drafted" }),
     "Tide tables, drafted",

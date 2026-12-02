@@ -84,9 +84,6 @@ class PaneListState {
     /** Where the last answered read drew each conversation, null until the first answer. */
     internal var spots: Map<String, Placed>? = null
 
-    /** The moves the latest answer made, which the move notice reads. */
-    internal var moves: List<Moved> = emptyList()
-
     /** The key of the entry the owner last opened from the inbox, which any later open replaces. */
     internal var opened: String? = null
 
@@ -110,7 +107,6 @@ class PaneListState {
         val wasInTree = open != null && before?.get(open)?.spot?.line == RowLine.TREE
         heldKey = if (open != null && away && (wasInTree || heldKey == open)) open else null
         spots = answer
-        moves = moved
         handMoved = emptySet()
         return moved
     }
@@ -164,9 +160,8 @@ internal class TreeData(
  * thing held over it; one on its own row, with no conversation drawn, opens its page: [onOpenEpic], [onOpenContract] or
  * [onOpenDesign]. A tap on a project's name calls [onOpenProject] with its key. A long press on a conversation or an epic opens its sheet, where the owner
  * marks it seen, renames it or archives it, and a landed change reads the tree again; a landed archive also shows the [ArchiveToast]
- * at the foot, whose Undo reads the tree again. An answer that moved rows shows its move notice in that same place, which
- * names the moved rows and their places, with Show and Undo. New opens the Starter as a bottom sheet, and a start it
- * answers opens that session through [onStartedSession]. The Hosts button opens the hosts view through [onOpenHosts],
+ * at the foot, whose Undo reads the tree again. An answer that moved rows marks them in the tree and shows no toast.
+ * New opens the Starter as a bottom sheet, and a start it answers opens that session through [onStartedSession]. The Hosts button opens the hosts view through [onOpenHosts],
  * and the Pools button the pools view through [onOpenPools]. The bell counts the unread notices, read on start and every
  * minute while started, and opens the notices through [onOpenNotices]. Under the head, the usage band shows the accounts
  * the usage reads hold, when they hold one; a tap on it opens the accounts sheet, whose Accounts and routes calls
@@ -178,7 +173,7 @@ internal class TreeData(
  *
  * While the inbox is at least started, it also re-reads its three row lists every [TICK_MILLIS] once an answer has
  * landed. A tick keeps the epics, details, contracts and host of the held answer, and its answer goes through the same
- * moves and notice as a full read. A tick that does not answer keeps what is drawn and waits for the next tick, and it
+ * move marks as a full read. A tick that does not answer keeps what is drawn and waits for the next tick, and it
  * does not show the server did not answer. The ticks stop when the lifecycle drops below started, and start again when
  * it is started again.
  */
@@ -220,11 +215,9 @@ internal fun PaneListScreen(
     val reads = remember(client) { Mutex() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    // Takes [read] as the answer the inbox draws: an answer that moved rows shows its move notice and marks the moved rows.
+    // Takes [read] as the answer the inbox draws: an answer that moved rows marks the moved rows, and shows no toast.
     val land: (TreeData) -> Unit = { read ->
         val moved = state.answered(spotsOfRead(read))
-        // An answer that moved rows shows its one notice in the foot's slot, in place of any toast or earlier notice.
-        if (state.moves.isNotEmpty()) toast.showMoves(state.moves)
         // Reduced motion marks nothing; the rows still land where the answer put them.
         if (animated) {
             for (move in moved.filter { it.key != state.heldKey }) {
@@ -395,7 +388,6 @@ internal fun PaneListScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
             // The rows an Undo brings back are the owner's doing, not moves: the read after the Undo does not notice them.
             onRowsBack = { keys -> state.handMoved = state.handMoved + keys },
-            onShow = { spot -> state.showPlace(spot) },
         )
     }
 }

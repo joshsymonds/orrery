@@ -69,7 +69,7 @@ import {
 } from "./keymap";
 import { listHolds, listsEpic } from "./listholds";
 import type { MeterStat } from "./meter";
-import { type Move, moveNotice, movesBetween, type Placed, spotsOf } from "./moves";
+import { type Move, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
 import { useNoticeLog } from "./noticelog";
 import { NoticeStack } from "./notices";
@@ -244,11 +244,11 @@ interface StarterPlace {
   host?: string;
 }
 
-// The toast's notice: the row an archive under 760px just archived, which Undo unarchives; the moves a list answer
-// made, which Show and Undo act on; or the default account a Use set, which says so and offers no action.
+// The toast's notice: the row an archive under 760px just archived, which Undo unarchives; or the default account a
+// Use set, which says so and offers no action. A list answer that moves rows leaves no toast: the moved rows are marked
+// in the list, and nothing is drawn over the page.
 type ToastNotice =
   | { kind: "archived"; row: Row }
-  | { kind: "moved"; moves: Move[] }
   | { kind: "usage"; text: string };
 
 // The note a page's More menu left under a row's title row, which names the row it is for.
@@ -1209,8 +1209,7 @@ export function App({
   }, [toast, toastClock]);
   // A list answer is read against the last: each conversation it draws at another spot has moved, and is marked for moveMs
   // on the App's clock. The open entry the answer holds in its place does not move, and neither does a row the owner moved
-  // from this page. The first answer moves nothing. The moves an answer makes are one move notice, which replaces the toast
-  // or notice before it.
+  // from this page. The first answer moves nothing. A move leaves no toast.
   useEffect(() => {
     const spots = spotsOfAnswer(rows, epics, contracts, designs, host?.host ?? "");
     const before = lastSpots.current;
@@ -1222,7 +1221,6 @@ export function App({
     if (moves.length === 0) {
       return;
     }
-    setToast({ kind: "moved", moves });
     setMoving((previous) => {
       const next = new Map(previous);
       for (const move of moves) {
@@ -1262,17 +1260,14 @@ export function App({
       timers.clear();
     };
   }, []);
-  // Undo unarchives each row the toast names, through the same call an Unarchive from its menu makes, which leaves a row
+  // Undo unarchives the row the toast names, through the same call an Unarchive from its menu makes, which leaves a row
   // with no archive kind alone, and takes the toast away. A usage toast offers no Undo.
   const undoToast = () => {
     if (toast === null || toast.kind === "usage") {
       return;
     }
     setToast(null);
-    const named = toast.kind === "archived" ? [toast.row] : toast.moves.map((move) => move.row);
-    for (const row of named) {
-      setArchive(row, false);
-    }
+    setArchive(toast.row, false);
   };
   const undoAction = { label: "Undo", onAction: undoToast };
 
@@ -1831,26 +1826,6 @@ export function App({
       openPageAlone();
     }
   };
-
-  // showMove is the move notice's Show: it opens the place of a moved row and rests the cursor on the row. Archived switches
-  // the view to Archived, and the row takes the cursor once that view's list holds it. The inbox's card or ended line opens
-  // through revealKey, as waitTo opens it. Under 760px the list draws alone, so an open page or epic page closes first.
-  const showMove = navigated((move: Move) => {
-    setToast(null);
-    setProjectKey(null);
-    if (!wide) {
-      setRowOpened(false);
-      setEpicPage(closedEpicPage);
-      setOpenedContract(null);
-    }
-    if (move.to.line === "archived") {
-      setView("archived");
-      setPending({ kind: move.row.kind, id: move.row.id });
-      return;
-    }
-    setView("inbox");
-    waitTo(move.row.key);
-  });
 
   // openPageAlone opens the cursor's page under 760px, where it draws alone: a row's page, or an epic page that a Back
   // closed while the cursor stayed on it.
@@ -4114,20 +4089,8 @@ export function App({
       </div>
       {toast !== null && (toast.kind !== "archived" || !wide) && (
         <Toast
-          text={
-            toast.kind === "moved"
-              ? moveNotice(toast.moves)
-              : toast.kind === "usage"
-                ? toast.text
-                : `Archived “${toast.row.label}”.`
-          }
-          actions={
-            toast.kind === "moved"
-              ? [{ label: "Show", onAction: () => showMove(toast.moves[0]) }, undoAction]
-              : toast.kind === "usage"
-                ? []
-                : [undoAction]
-          }
+          text={toast.kind === "usage" ? toast.text : `Archived “${toast.row.label}”.`}
+          actions={toast.kind === "usage" ? [] : [undoAction]}
         />
       )}
       {renaming !== null && (
