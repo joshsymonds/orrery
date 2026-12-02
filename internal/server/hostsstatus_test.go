@@ -65,17 +65,19 @@ func statusLocal() func() (node.Load, error) {
 	}
 }
 
-// storedReport is one hosts.toml host's report as a test stores it: when the controller heard the host, and the
-// heartbeat the host sent then.
+// storedReport is one hosts.toml host's report as a test stores it: when the controller heard the host, the heartbeat
+// the host sent then, and the load and memory of the health it sent then.
 type storedReport struct {
 	host      string
 	heard     time.Time
 	heartbeat *fleetv1.Heartbeat
+	load      float64
+	memory    float64
 }
 
-// statusHeartbeat returns a heartbeat that reports load and memory and the given folders, with no panes.
-func statusHeartbeat(load, memory float64, folders ...string) *fleetv1.Heartbeat {
-	return &fleetv1.Heartbeat{LoadPercent: load, MemoryPercent: memory, Folders: folders}
+// statusHeartbeat returns a heartbeat that reports the given folders, with no panes.
+func statusHeartbeat(folders ...string) *fleetv1.Heartbeat {
+	return &fleetv1.Heartbeat{Folders: folders}
 }
 
 // saveReport stores report in s as its host's last report.
@@ -110,7 +112,7 @@ func reportFill(t *testing.T, reports []storedReport) func(context.Context, *sto
 			if err := s.SaveHostReport(ctx, report.host, report.heard, heartbeatBytes(t, report)); err != nil {
 				return fmt.Errorf("SaveHostReport of %s: %w", report.host, err)
 			}
-			health := healthBytes(t, report.heartbeat.GetLoadPercent(), report.heartbeat.GetMemoryPercent())
+			health := healthBytes(t, report.load, report.memory)
 			if err := s.SaveHostHealth(ctx, report.host, report.heard, report.heard, health); err != nil {
 				return fmt.Errorf("SaveHostHealth of %s: %w", report.host, err)
 			}
@@ -138,7 +140,8 @@ func reportsKey(t *testing.T, reports []storedReport) string {
 	var key strings.Builder
 	key.WriteString("server stored reports")
 	for _, report := range reports {
-		fmt.Fprintf(&key, "\n%s %d %x", report.host, report.heard.UnixNano(), heartbeatBytes(t, report))
+		fmt.Fprintf(&key, "\n%s %d %x %v %v", report.host, report.heard.UnixNano(), heartbeatBytes(t, report),
+			report.load, report.memory)
 	}
 	return key.String()
 }
@@ -325,9 +328,9 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 	})
 	path := seedReports(t,
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		storedReport{host: statusHostC, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 	)
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
@@ -356,9 +359,9 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 	})
 	path := seedReports(t,
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		storedReport{host: statusHostC, heard: time.Unix(reportStaleUnix, 0),
-			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 	)
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,

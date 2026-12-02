@@ -55,9 +55,9 @@ cat "$D/reply"
 
 // startProposeServer returns the guarded handler of a Propose test, and the path the fake claude writes its stdin to.
 // The controller is routingController, with its folders under root and its load proposeControllerLoad. Host b is
-// routingHost, heard now, with the folders bFolders and the load proposeHostLoad in its stored report. Host c,
-// proposeUnreachable, was last heard 61 s before now, with a folder and a load in its stored report. The fake claude
-// prints reply.
+// routingHost, heard now, with the folders bFolders in its stored report and the load proposeHostLoad in its health.
+// Host c, proposeUnreachable, was last heard 61 s before now, with a folder in its stored report and a load in its
+// health. The fake claude prints reply.
 func startProposeServer(t *testing.T, root string, bFolders []string, reply string) (http.Handler, string) {
 	t.Helper()
 	claude, stdin := installProposeClaude(t, reply)
@@ -66,9 +66,9 @@ func startProposeServer(t *testing.T, root string, bFolders []string, reply stri
 	bLoad := proposeHostLoad()
 	path := seedReports(t,
 		storedReport{host: routingHost, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(bLoad.LoadPercent, bLoad.MemoryPercent, bFolders...)},
+			heartbeat: statusHeartbeat(bFolders...), load: bLoad.LoadPercent, memory: bLoad.MemoryPercent},
 		storedReport{host: proposeUnreachable, heard: time.Unix(reportStaleUnix, 0),
-			heartbeat: statusHeartbeat(statusCLoad, statusCMemory, "/stale/dir-c1")},
+			heartbeat: statusHeartbeat("/stale/dir-c1"), load: statusCLoad, memory: statusCMemory},
 	)
 	handler, err := server.New(server.Config{
 		Logins:    []string{allowedLogin},

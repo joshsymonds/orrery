@@ -32,7 +32,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -468,10 +467,7 @@ func newNodeAgent(
 		ManagedDir: agents.ManagedDir,
 		Local:      hostexec.NewLocal(),
 		WakePane:   cli.WakePane,
-		HostState: func(context.Context) (grants.HostState, error) {
-			return hostload.LocalState()
-		},
-		Logger: logger,
+		Logger:     logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: %w", err)

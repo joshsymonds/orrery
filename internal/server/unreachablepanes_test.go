@@ -40,8 +40,6 @@ func unreachableHeartbeat() *fleetv1.Heartbeat {
 			}},
 			{Server: "-L b", Pane: &orreryv1.Pane{Id: "%8", OrreryId: "b-2", State: "idle"}},
 		},
-		LoadPercent:   unreachableLoad,
-		MemoryPercent: unreachableMemory,
 	}
 }
 
@@ -72,6 +70,7 @@ func seedUnreachableStore(t *testing.T) string {
 	t.Helper()
 	return seedReports(t, storedReport{
 		host: routingHost, heard: time.Unix(reportStaleUnix, 0), heartbeat: unreachableHeartbeat(),
+		load: unreachableLoad, memory: unreachableMemory,
 	})
 }
 

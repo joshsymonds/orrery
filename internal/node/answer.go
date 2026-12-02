@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -131,8 +130,6 @@ func hostRequest(work *fleetv1.Work) (Request, bool) {
 		}, true
 	case *fleetv1.Work_HolderAlive:
 		return Request{Op: OpHolderAlive, HolderDir: kind.HolderAlive.GetHolderDir()}, true
-	case *fleetv1.Work_HostState:
-		return Request{Op: OpHostState}, true
 	case *fleetv1.Work_WakePane:
 		return Request{
 			Op:     OpWakePane,
@@ -245,8 +242,6 @@ func setAnswer(result *fleetv1.Result, work *fleetv1.Work, resp Response) {
 		result.Answer = &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{Alive: resp.Alive}}
 	case *fleetv1.Work_HolderAlive:
 		result.Answer = &fleetv1.Result_HolderAlive{HolderAlive: &fleetv1.AliveAnswer{Alive: resp.Alive}}
-	case *fleetv1.Work_HostState:
-		result.Answer = &fleetv1.Result_HostState{HostState: hostStateAnswer(resp.HostState)}
 	case *fleetv1.Work_WakePane:
 		result.Answer = &fleetv1.Result_WakePane{WakePane: &fleetv1.WakePaneAnswer{Woke: resp.Woke}}
 	}
@@ -321,20 +316,5 @@ func protoFileInfo(info FileInfo) *fleetv1.FileInfo {
 		Mode:    uint32(info.Mode),
 		ModTime: timestamppb.New(info.ModTime),
 		IsDir:   info.IsDir,
-	}
-}
-
-// hostStateAnswer returns the HostStateAnswer of state. The Response of a host-state op that is not failed always carries
-// its HostState.
-func hostStateAnswer(state *grants.HostState) *fleetv1.HostStateAnswer {
-	return &fleetv1.HostStateAnswer{
-		PressureSomeAvg10: state.PressureSomeAvg10,
-		PressureRead:      state.PressureRead,
-		MemTotal:          state.MemTotal,
-		MemAvailable:      state.MemAvailable,
-		Cpus:              int64(state.CPUs),
-		GateSliceCpuUsec:  state.GateSliceCPUUsec,
-		GateSliceMemory:   state.GateSliceMemory,
-		Scopes:            state.Scopes,
 	}
 }

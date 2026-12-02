@@ -106,13 +106,9 @@ func reportedPanesOfB() []*orreryv1.Pane {
 	}
 }
 
-// reportedHeartbeat returns the heartbeat host b last stored: its load and memory, its folder, and its panes.
+// reportedHeartbeat returns the heartbeat host b last stored: its folder, and its panes.
 func reportedHeartbeat() *fleetv1.Heartbeat {
-	heartbeat := &fleetv1.Heartbeat{
-		LoadPercent:   statusBLoad,
-		MemoryPercent: statusBMemory,
-		Folders:       []string{readsBFolder},
-	}
+	heartbeat := &fleetv1.Heartbeat{Folders: []string{readsBFolder}}
 	for _, pane := range reportedPanesOfB() {
 		heartbeat.Panes = append(heartbeat.Panes, &fleetv1.HostPane{Server: "-L b", Pane: pane})
 	}
@@ -150,6 +146,7 @@ func readsHandler(t *testing.T, now func() time.Time, picker func() (open.Config
 	t.Helper()
 	path := seedReports(t, storedReport{
 		host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: reportedHeartbeat(),
+		load: statusBLoad, memory: statusBMemory,
 	})
 	handler, err := server.New(server.Config{
 		Logins:     []string{allowedLogin},

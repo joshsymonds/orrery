@@ -4,7 +4,6 @@ import (
 	"io/fs"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -28,9 +27,6 @@ const (
 	// OpEnd waits until the session's holder has ended, then answers with its exit record. The record is absent when the
 	// holder wrote none, as after a kill.
 	OpEnd Op = "end"
-	// OpHostState answers with the host's state, which the Response's HostState carries. An agent with no HostState answers
-	// with a Code.
-	OpHostState Op = "host-state"
 	// OpWakePane types the request's Text into pane Pane of the tmux server Server when the pane is idle, and answers in
 	// the Response's Woke whether it did.
 	OpWakePane Op = "wake-pane"
@@ -195,8 +191,6 @@ type Response struct {
 	Sessions []string `json:"sessions,omitempty"`
 	// Exit is the holder's exit record, which an end op answers with when the holder wrote one.
 	Exit *holder.Exit `json:"exit,omitempty"`
-	// HostState is the host's state, which a host-state op answers with.
-	HostState *grants.HostState `json:"hostState,omitempty"`
 	// Woke reports whether a wake-pane op typed its text into the pane.
 	Woke bool `json:"woke,omitempty"`
 	// Git is the result of a git op.
