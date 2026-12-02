@@ -39,7 +39,8 @@ exit 5`
 // under /run or the home's .ssh, cannot write the home, sees no other process and no network but loopback, and has no
 // variable the sandbox did not give it; a write to a
 // scratch directory outside the worktree lands in its private /tmp and a write to the home's Go cache in its own cache,
-// never on the machine.
+// never on the machine. The seed the test-run file names is copied into the run's own cache, and neither the seed's
+// mount point nor the home's .cache is made on the machine for it.
 func TestTestRunSandboxHidesTheMachine(t *testing.T) {
 	systemdRun, err := exec.LookPath("systemd-run")
 	if err != nil {
@@ -57,15 +58,26 @@ func TestTestRunSandboxHidesTheMachine(t *testing.T) {
 	home := os.Getenv("HOME")
 	probes := []string{
 		filepath.Join(home, ".orrery-sandbox-probe"), filepath.Join(home, ".cache", "go-build", "orrery-sandbox-probe"),
+		filepath.Join(home, testRunSeedDir),
 	}
+	seed := filepath.Join(home, ".cache", "orrery-sandbox-probe-seed")
 	t.Cleanup(func() {
-		for _, probe := range probes {
+		for _, probe := range append(probes, seed) {
 			_ = os.Remove(probe)
 		}
 	})
+	if err = os.WriteFile(seed, []byte("seeded "+worktree+"\n"), 0o600); err != nil {
+		t.Fatalf("write the seed: %v", err)
+	}
+	config := t.TempDir()
+	writeSandboxFile(
+		t,
+		filepath.Join(config, "orrery", testRunFileName),
+		"seed = [\"~/.cache/orrery-sandbox-probe-seed\"]\n",
+	)
 	command := strings.NewReplacer("%[1]s", storeFile, "%[2]s", outside).Replace(sandboxProbe)
 	check := store.NodeCheck{ID: nodeCheckID, Step: nodeCheckStepID, Argv: []string{"sh", "-c", command}, Limit: 120}
-	sandbox, err := sandboxChecks(stateDir, systemdRun, os.Environ()).
+	sandbox, err := sandboxChecks(stateDir, systemdRun, append(os.Environ(), "XDG_CONFIG_HOME="+config)).
 		sandboxOf(t.Context(), hostexec.NewLocal(), worktree, check)
 	if err != nil {
 		t.Fatalf("sandboxOf: %v", err)
@@ -107,7 +119,10 @@ func TestTestRunSandboxHidesTheMachine(t *testing.T) {
 		}
 	}
 	for _, name := range strings.Fields(found["env"]) {
-		if !slices.ContainsFunc(sandbox.Environ, func(entry string) bool { return strings.HasPrefix(entry, name+"=") }) &&
+		if !slices.ContainsFunc(
+			sandbox.Environ,
+			func(entry string) bool { return strings.HasPrefix(entry, name+"=") },
+		) &&
 			name != "PWD" &&
 			name != "SHLVL" &&
 			name != "_" {
@@ -122,6 +137,10 @@ func TestTestRunSandboxHidesTheMachine(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(sandbox.Cache, "go-build", "orrery-sandbox-probe")); statErr != nil {
 		t.Errorf("the run's own cache: %v, want its write there", statErr)
+	}
+	if copied, readErr := os.ReadFile(filepath.Join(sandbox.Cache, "orrery-sandbox-probe-seed")); readErr != nil ||
+		string(copied) != "seeded "+worktree+"\n" {
+		t.Errorf("the seed in the run's own cache = %q, %v; want the machine's copy", copied, readErr)
 	}
 	for _, path := range append([]string{filepath.Join(outside, "out.txt")}, probes...) {
 		if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {

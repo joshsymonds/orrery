@@ -45,7 +45,6 @@ import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.api.currentTool
-import io.github.joshsymonds.orrery.api.reachableOf
 import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
@@ -58,13 +57,13 @@ private const val CONTRACT_VIEW = 24f
 private const val GLYPH_STROKE = 1.5f
 private const val CONTRACT_STROKE = 1.5f
 
-/** The length of each dash, and each gap, of the unreachable glyph's ring, in the glyph's view units. */
-private const val UNREACHABLE_DASH = 2.5f
+/** The length of each dash, and each gap, of the offline glyph's ring, in the glyph's view units. */
+private const val OFFLINE_DASH = 2.5f
 
 private const val STATE_WAITING = "waiting"
 private const val STATE_WORKING = "working"
 private const val STATE_BROKEN = "broken"
-private const val STATE_UNREACHABLE = "unreachable"
+private const val STATE_OFFLINE = "offline"
 private const val UNSEEN_WORDS = "new since you looked"
 private const val CONTRACT_WORDS = "contract"
 private const val CONTRACT_PROPOSED = "proposed"
@@ -182,6 +181,7 @@ private fun ConvoLine(
 ) {
     val pane = drawnPaneOf(convo, listed)
     val unseen = pane.unread()
+    val offline = convo.presence?.offline == true
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -194,7 +194,7 @@ private fun ConvoLine(
         verticalAlignment = Alignment.Top,
     ) {
         NewDot(unseen)
-        StateGlyph(glyphOfRow(pane), Modifier.padding(top = OrreryTokens.Space.four))
+        StateGlyph(glyphOfRow(pane, offline), Modifier.padding(top = OrreryTokens.Space.four))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 inboxTitleOf(pane),
@@ -205,11 +205,11 @@ private fun ConvoLine(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (keepsOneLine(pane)) {
+            if (keepsOneLine(pane, offline)) {
                 Text(
                     convoLineText(convo.copy(pane = pane), now),
                     style = OrreryTokens.Type.small,
-                    color = if (pane.state == STATE_WAITING && !pane.unreachable) {
+                    color = if (pane.state == STATE_WAITING && !offline) {
                         OrreryTokens.Role.attention
                     } else {
                         OrreryTokens.Ink.three
@@ -245,19 +245,20 @@ internal fun drawnPaneOf(convo: Convo, listed: Pane): Pane =
     if (asksThroughDesign(convo)) listed.copy(state = STATE_WAITING) else listed
 
 /**
- * Whether a row keeps today's one second line: its host does not answer, its pane is unbound, it waits on you, it failed,
- * or it runs a tool. Every other row draws its stored conversation summary as its second line instead.
+ * Whether a row keeps today's one second line: its host is [offline], its pane is unbound, it waits on you, it failed, or
+ * it runs a tool. Every other row draws its stored conversation summary as its second line instead.
  */
-internal fun keepsOneLine(pane: Pane): Boolean =
-    pane.unreachable || pane.unbound || pane.state == STATE_WAITING || pane.state == "failed" ||
+internal fun keepsOneLine(pane: Pane, offline: Boolean): Boolean =
+    offline || pane.unbound || pane.state == STATE_WAITING || pane.state == "failed" ||
         (pane.state == STATE_WORKING && pane.currentTool()?.name?.isNotEmpty() == true)
 
 /**
- * A one-line row's second line; an unbound pane's command is set in the mono family. A pane whose host does not answer
- * says unreachable, since what it is doing is not known.
+ * A one-line row's second line; an unbound pane's command is set in the mono family. A row whose host is offline says the
+ * offline words, its host's presence at [now], since what it is doing is not known.
  */
 internal fun convoLineText(convo: Convo, now: Long): AnnotatedString {
-    if (convo.pane?.unreachable == true) return AnnotatedString(STATE_UNREACHABLE)
+    val offlineWords = convo.presence?.takeIf { it.offline }?.let { presenceWords(it, now) }
+    if (offlineWords != null) return AnnotatedString(offlineWords)
     val line = convoLineOf(convo, now)
     val command = if (convo.pane?.unbound == true) line.indexOf(UNBOUND_COMMAND) else -1
     return buildAnnotatedString {
@@ -267,11 +268,11 @@ internal fun convoLineText(convo: Convo, now: Long): AnnotatedString {
 }
 
 /**
- * A conversation's glyph: unreachable for a pane whose host does not answer, broken for a session that failed or a pane
- * with no Claude session bound to it, else its state's.
+ * A conversation's glyph: offline for a row whose host is [offline], broken for a session that failed or a pane with no
+ * Claude session bound to it, else its state's.
  */
-internal fun glyphOfRow(pane: Pane): String = when {
-    pane.unreachable -> STATE_UNREACHABLE
+internal fun glyphOfRow(pane: Pane, offline: Boolean): String = when {
+    offline -> STATE_OFFLINE
     pane.state == "failed" || pane.unbound -> STATE_BROKEN
     else -> pane.state
 }
@@ -360,10 +361,10 @@ internal fun HungRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // An epic names its own host on its row: it may run on another host than the conversation steering it. A host
-                // that does not answer carries the unreachable mark.
+                // An epic names its own host on its row: it may run on another host than the conversation steering it. Its
+                // host draws its presence, so an offline host says so.
                 if (hung is EpicNode && hung.host.isNotEmpty()) {
-                    HostLabel(name = hung.host, unreachable = !reachableOf(hung.hosts, hung.host))
+                    HostLabel(name = hung.host, presence = presenceOf(hung.hosts, hung.host, now), nowSeconds = now)
                 }
             }
             if (contract && words.version.isNotEmpty()) {
@@ -371,13 +372,13 @@ internal fun HungRow(
             }
         }
         if (hung is EpicNode) {
-            EpicSteps(hung.epic, hung.detail, onOpen, inDesign, hung.hosts)
+            EpicSteps(hung.epic, hung.detail, onOpen, inDesign, hung.hosts, now)
         }
     }
 }
 
 // An epic's running steps, at most MAX_STEP_ROWS, then one line for the rest. A step's pips are its task's cells in the
-// epic's record, when the record is known. A step on a host that does not answer draws unreachable.
+// epic's record, when the record is known. A step on an offline host draws the offline glyph.
 @Composable
 private fun EpicSteps(
     epic: EpicRow,
@@ -385,12 +386,13 @@ private fun EpicSteps(
     onOpen: (String) -> Unit,
     inDesign: Boolean,
     hosts: List<HostEntry>,
+    now: Long,
 ) {
     val shown = epic.runningSteps.take(MAX_STEP_ROWS)
     val more = epic.runningSteps.size - shown.size
     val tasks = detail?.let { recordTasksOf(it) }.orEmpty()
     for (step in shown) {
-        StepLine(step, stepCellsOf(step.task, tasks), onOpen, inDesign, unreachable = !reachableOf(hosts, step.host))
+        StepLine(step, stepCellsOf(step.task, tasks), onOpen, inDesign, presenceOf(hosts, step.host, now), now)
     }
     if (more > 0) {
         Text(
@@ -402,15 +404,16 @@ private fun EpicSteps(
 }
 
 // A step reads as the Now rows do, on one line a step further in: its glyph, its purpose, else its task, else its role,
-// then the pips of its task when it has one, then what it is doing. A step whose host does not answer draws the
-// unreachable glyph, and its host, under the line, carries the unreachable mark.
+// then the pips of its task when it has one, then what it is doing. A step whose host is offline draws the offline
+// glyph, and its host, under the line, carries the host's presence words at [nowSeconds].
 @Composable
 private fun StepLine(
     step: StepRow,
     cells: List<CellTone>,
     onOpen: (String) -> Unit,
     inDesign: Boolean,
-    unreachable: Boolean,
+    presence: HostPresence,
+    nowSeconds: Long,
 ) {
     val key = "step:${step.id}"
     Column(
@@ -426,7 +429,7 @@ private fun StepLine(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val state = when {
-                unreachable -> STATE_UNREACHABLE
+                presence.offline -> STATE_OFFLINE
                 step.held -> "held"
                 else -> "working"
             }
@@ -452,7 +455,7 @@ private fun StepLine(
             )
         }
         if (step.host.isNotEmpty()) {
-            HostLabel(name = step.host, unreachable = unreachable)
+            HostLabel(name = step.host, presence = presence, nowSeconds = nowSeconds)
         }
     }
 }
@@ -487,7 +490,7 @@ private fun glyphColorOf(state: String): Color = when (state) {
     "interrupting" -> OrreryTokens.State.interrupting
     "failed", STATE_BROKEN -> OrreryTokens.State.failed
     "stopped" -> OrreryTokens.State.stopped
-    STATE_UNREACHABLE -> OrreryTokens.Ink.three
+    STATE_OFFLINE -> OrreryTokens.Ink.three
     else -> OrreryTokens.State.idle
 }
 
@@ -503,13 +506,13 @@ internal fun glyphWordOf(state: String): String = when (state) {
     "failed" -> "failed"
     STATE_BROKEN -> STATE_BROKEN
     "stopped" -> "stopped"
-    STATE_UNREACHABLE -> STATE_UNREACHABLE
+    STATE_OFFLINE -> STATE_OFFLINE
     else -> "idle"
 }
 
 // A glyph's drawing in its 16-unit box: a ring with a mark inside it, except working (a track with an arc), waiting (a
-// solid disc with a question mark), stopped (a ring with a square) and unreachable (a dashed hollow ring, which nothing
-// stopped, since the host does not answer).
+// solid disc with a question mark), stopped (a ring with a square) and offline (a dashed hollow ring, which nothing
+// stopped, since the host is offline).
 private fun DrawScope.drawGlyph(state: String, color: Color) {
     val stroke = Stroke(width = glyphPx(GLYPH_STROKE), cap = StrokeCap.Round, join = StrokeJoin.Round)
     val centre = Offset(glyphPx(8f), glyphPx(8f))
@@ -592,8 +595,8 @@ private fun DrawScope.drawGlyph(state: String, color: Color) {
             ring(color)
             drawRect(color, topLeft = Offset(glyphPx(5.75f), glyphPx(5.75f)), size = Size(glyphPx(4.5f), glyphPx(4.5f)))
         }
-        STATE_UNREACHABLE -> {
-            val dash = glyphPx(UNREACHABLE_DASH)
+        STATE_OFFLINE -> {
+            val dash = glyphPx(OFFLINE_DASH)
             val dashed = Stroke(
                 width = stroke.width,
                 cap = StrokeCap.Round,

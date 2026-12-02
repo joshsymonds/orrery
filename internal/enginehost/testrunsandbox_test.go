@@ -15,9 +15,10 @@ import (
 )
 
 // fakeSandboxScript is the fake systemd-run a test's sandbox runs under, with %[1]s its record. It records its
-// arguments, one per line, then runs, in the directory --working-directory names, the test run's command: the last of
-// its arguments, after env -i, the run's environment and the guard's /bin/sh -c GUARD NAME. It makes no namespace, so
-// it runs the command without the guard, whose own tests check it, and in the test's own environment.
+// arguments, one per line, then runs, in the directory --working-directory names, the test run's command: the argument
+// after the guard's name, orrery-test-run, which follows env -i, the run's environment and the guard's /bin/sh -c GUARD;
+// the seeds follow the command. It makes no namespace, so it runs the command without the guard, whose own tests check
+// it, and in the test's own environment.
 const fakeSandboxScript = `#!/bin/sh
 printf '%%s\n' "$@" > '%[1]s'
 dir=
@@ -29,8 +30,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 cd "$dir" || exit 200
-for command; do :; done
-exec /bin/sh -c "$command"
+while [ "$#" -gt 0 ] && [ "$1" != orrery-test-run ]; do shift; done
+exec /bin/sh -c "$2"
 `
 
 // fakeSystemctlScript is the fake systemctl beside a fake systemd-run, with %[1]s its record: it records its arguments
@@ -70,31 +71,84 @@ func recordedLines(t *testing.T, path string) []string {
 // TestTestRunSandboxArgv: a test run's argv is the wrapper, then systemd-run as a waited, collected user service that
 // passes its streams through, expands nothing, runs in the worktree, and has every sandbox property: every home, /run and the state directory hidden, a private /tmp, PID namespace and network, no new
 // privileges, the worktree and its git directory writable, the repository's git directory readable, the run's own
-// cache at the home's .cache, each read-only path bound when it exists, the machine's task and memory bounds, a gate's
-// CPU weight, a stop timeout and a runtime bound of the holder's grace; then env -i with the sandbox's environment
-// alone, the guard and the command.
+// cache at the home's .cache, each read-only path bound when it exists, each seed bound read-only when it exists at its
+// place under the seed directory, the machine's task and memory bounds, a gate's CPU weight, a stop timeout and a
+// runtime bound of the holder's grace; then env -i with the sandbox's environment alone, the guard, the command and the
+// seeds.
 func TestTestRunSandboxArgv(t *testing.T) {
 	t.Parallel()
 	got := testRunSandboxArgv(testRunSandbox{
 		SystemdRun: "/sw/bin/systemd-run", Unit: "orrery-test-run-abc", Worktree: "/state/node-check-worktrees/abc",
 		GitDir: "/repo/.git/worktrees/abc", CommonDir: "/repo/.git", StateDir: "/state", Home: "/home/u",
 		Cache: "/state/test-run-cache", ReadOnly: []string{"/home/u/go/pkg/mod", "/run/current-system"},
+		Seeds:   []string{"nix/fetcher-cache-v4.sqlite"},
 		Environ: []string{"PATH=/bin", "HOME=/home/u"}, Limit: 60, MemoryMax: "50%", TasksMax: 16384,
 		Command: "go test ./x",
 	})
 	want := []string{
-		"/bin/sh", "-c", testRunWrapper, "orrery-test-run", "/sw/bin/systemctl", "orrery-test-run-abc",
-		"/sw/bin/systemd-run", "--user", "--pipe", "--wait", "--collect", "--expand-environment=no",
-		"--unit=orrery-test-run-abc", "--working-directory=/state/node-check-worktrees/abc",
-		"-p", "ProtectHome=tmpfs", "-p", "TemporaryFileSystem=/run:ro", "-p", `TemporaryFileSystem="/state":ro`,
-		"-p", "PrivateTmp=yes", "-p", "PrivatePIDs=yes", "-p", "PrivateNetwork=yes", "-p", "NoNewPrivileges=yes",
-		"-p", `BindPaths="/state/node-check-worktrees/abc"`, "-p", `BindPaths="/repo/.git/worktrees/abc"`,
-		"-p", `BindReadOnlyPaths="/repo/.git"`, "-p", `BindPaths="/state/test-run-cache":"/home/u/.cache"`,
-		"-p", `BindReadOnlyPaths=-"/home/u/go/pkg/mod"`, "-p", `BindReadOnlyPaths=-"/run/current-system"`,
-		"-p", "TasksMax=16384", "-p", "MemoryMax=50%", "-p", "CPUWeight=20", "-p", "TimeoutStopSec=5",
-		"-p", "RuntimeMaxSec=65",
-		"--", "/usr/bin/env", "-i", "PATH=/bin", "HOME=/home/u",
-		"/bin/sh", "-c", testRunGuard, "orrery-test-run", "go test ./x",
+		"/bin/sh",
+		"-c",
+		testRunWrapper,
+		"orrery-test-run",
+		"/sw/bin/systemctl",
+		"orrery-test-run-abc",
+		"/sw/bin/systemd-run",
+		"--user",
+		"--pipe",
+		"--wait",
+		"--collect",
+		"--expand-environment=no",
+		"--unit=orrery-test-run-abc",
+		"--working-directory=/state/node-check-worktrees/abc",
+		"-p",
+		"ProtectHome=tmpfs",
+		"-p",
+		"TemporaryFileSystem=/run:ro",
+		"-p",
+		`TemporaryFileSystem="/state":ro`,
+		"-p",
+		"PrivateTmp=yes",
+		"-p",
+		"PrivatePIDs=yes",
+		"-p",
+		"PrivateNetwork=yes",
+		"-p",
+		"NoNewPrivileges=yes",
+		"-p",
+		`BindPaths="/state/node-check-worktrees/abc"`,
+		"-p",
+		`BindPaths="/repo/.git/worktrees/abc"`,
+		"-p",
+		`BindReadOnlyPaths="/repo/.git"`,
+		"-p",
+		`BindPaths="/state/test-run-cache":"/home/u/.cache"`,
+		"-p",
+		`BindReadOnlyPaths=-"/home/u/go/pkg/mod"`,
+		"-p",
+		`BindReadOnlyPaths=-"/run/current-system"`,
+		"-p",
+		`BindReadOnlyPaths=-"/home/u/.cache/nix/fetcher-cache-v4.sqlite":"/home/u/.orrery-seed/nix/fetcher-cache-v4.sqlite"`,
+		"-p",
+		"TasksMax=16384",
+		"-p",
+		"MemoryMax=50%",
+		"-p",
+		"CPUWeight=20",
+		"-p",
+		"TimeoutStopSec=5",
+		"-p",
+		"RuntimeMaxSec=65",
+		"--",
+		"/usr/bin/env",
+		"-i",
+		"PATH=/bin",
+		"HOME=/home/u",
+		"/bin/sh",
+		"-c",
+		testRunGuard,
+		"orrery-test-run",
+		"go test ./x",
+		"nix/fetcher-cache-v4.sqlite",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("argv =\n%q\nwant\n%q", got, want)
@@ -123,8 +177,9 @@ func sandboxChecks(stateDir, systemdRun string, environ []string) *NodeChecks {
 // the machine's test-run file, falls back to the file's limit for a run with none, reads the worktree's git
 // directories from git, keeps of the gate's environment only the variables a shell needs, PATH with its home entries
 // read as where they lead and those that stay in the home left out, binds what of /run the PATH reads but the users'
-// runtime directories, points the toolchain at the run's own cache with no network to fetch from, makes that cache and
-// the home's .cache, and copies each seed into the cache.
+// runtime directories, points the toolchain at the run's own cache with no network to fetch from, makes that cache, and
+// names each seed by its place under the home's .cache, for the run to copy. It makes nothing under the home and copies
+// no seed itself: systemd makes the mount points in the sandbox, and the run seeds its cache (testRunSeedCache).
 func TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost(t *testing.T) {
 	t.Parallel()
 	worktree, stateDir, repo := sandboxRepoWorktree(t)
@@ -163,6 +218,7 @@ func TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost(t *testing.T) {
 		GitDir: filepath.Join(repo, ".git", "worktrees", nodeCheckID), CommonDir: filepath.Join(repo, ".git"),
 		StateDir: stateDir, Home: home, Cache: filepath.Join(stateDir, testRunCacheName),
 		ReadOnly: []string{filepath.Join(home, ".cache", "tool", "store"), "/run/wrappers", "/run/current-system"},
+		Seeds:    []string{filepath.Join("tool", "seed.db")},
 		Environ: []string{
 			"HOME=" + home, "LANG=C.UTF-8", "LC_ALL=C", "TERM=xterm",
 			"PATH=" + strings.Join([]string{
@@ -179,9 +235,14 @@ func TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost(t *testing.T) {
 	if !sandboxEqual(got, want) {
 		t.Errorf("sandbox =\n%+v\nwant\n%+v", got, want)
 	}
-	copied, err := os.ReadFile(filepath.Join(want.Cache, "tool", "seed.db"))
-	if err != nil || string(copied) != "seeded\n" {
-		t.Errorf("seed in the run's cache = %q, %v; want the machine's copy", copied, err)
+	if info, statErr := os.Stat(want.Cache); statErr != nil || !info.IsDir() {
+		t.Errorf("the run's cache %s: %v, want it made", want.Cache, statErr)
+	}
+	if _, statErr := os.Lstat(filepath.Join(want.Cache, "tool")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf(
+			"the run's cache holds the seed's directory: %v, want the run to copy the seed, not sandboxOf",
+			statErr,
+		)
 	}
 	check.Limit = 30
 	if got, err = sandboxChecks(stateDir, "/sw/bin/systemd-run", environ).
@@ -239,19 +300,23 @@ func TestTestRunConfigDefaultsAndRefusals(t *testing.T) {
 func sandboxEqual(a, b testRunSandbox) bool {
 	return a.SystemdRun == b.SystemdRun && a.Unit == b.Unit && a.Worktree == b.Worktree && a.GitDir == b.GitDir &&
 		a.CommonDir == b.CommonDir && a.StateDir == b.StateDir && a.Home == b.Home && a.Cache == b.Cache &&
-		slices.Equal(a.ReadOnly, b.ReadOnly) && slices.Equal(a.Environ, b.Environ) && a.Limit == b.Limit &&
+		slices.Equal(a.ReadOnly, b.ReadOnly) && slices.Equal(a.Seeds, b.Seeds) && slices.Equal(a.Environ, b.Environ) &&
+		a.Limit == b.Limit &&
 		a.MemoryMax == b.MemoryMax && a.TasksMax == b.TasksMax && a.Command == b.Command
 }
 
 // TestNodeChecksSandboxOfRefusesWhatItCannotMake: with no systemd-run, with no HOME, with a path the sandbox's
-// properties cannot name, or with a test-run file that does not hold, no sandbox is made, and the error says why.
+// properties cannot name, with a seed outside the home's .cache, or with a test-run file that does not hold, no sandbox
+// is made, and the error says why.
 func TestNodeChecksSandboxOfRefusesWhatItCannotMake(t *testing.T) {
 	t.Parallel()
 	worktree, stateDir, _ := sandboxRepoWorktree(t)
 	check := store.NodeCheck{ID: nodeCheckID, Step: nodeCheckStepID, Argv: []string{"sh", "-c", "true"}}
 	quoted := filepath.Join(t.TempDir(), `a"b`)
-	relative, broken := t.TempDir(), t.TempDir()
+	relative, broken, outsideSeed := t.TempDir(), t.TempDir(), t.TempDir()
 	writeSandboxFile(t, filepath.Join(relative, ".config", "orrery", testRunFileName), "read_only = [\"mod\"]\n")
+	writeSandboxFile(t, filepath.Join(outsideSeed, ".config", "orrery", testRunFileName),
+		"seed = [\"~/.cache/../.ssh/id_ed25519\"]\n")
 	writeSandboxFile(t, filepath.Join(broken, ".config", "orrery", testRunFileName), "tasks_max = \"many\"\n")
 	cases := []struct {
 		name, systemdRun string
@@ -269,6 +334,10 @@ func TestNodeChecksSandboxOfRefusesWhatItCannotMake(t *testing.T) {
 			"/sw/bin/systemd-run",
 			[]string{"HOME=" + relative},
 			`the path "mod" is not absolute`,
+		},
+		{
+			"a seed outside the home's .cache", "/sw/bin/systemd-run", []string{"HOME=" + outsideSeed},
+			"seeds ~/.cache/../.ssh/id_ed25519, which is not under " + filepath.Join(outsideSeed, ".cache"),
 		},
 		{"a test-run file that does not decode", "/sw/bin/systemd-run", []string{"HOME=" + broken}, "test-runs.toml"},
 	}

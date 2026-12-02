@@ -189,8 +189,8 @@ func TestLadderIsInformationFailAndCannotMeetParkForThePlanner(t *testing.T) {
 				t.Errorf("task status %q build = %+v, want open, try 1 ended at orchestrate and held parked "+
 					"with the cause", task.Status, task.Build)
 			}
-			if epic := f.epic(); epic.ParkClass != store.ParkClassTask || !strings.Contains(epic.Parked, cause) {
-				t.Errorf("epic park = %q class %q, want a task park with the cause", epic.Parked, epic.ParkClass)
+			if park := f.task().Park; park.Class != store.ParkClassTask || !strings.Contains(park.Reason, cause) {
+				t.Errorf("task park = %q class %q, want a task park with the cause", park.Reason, park.Class)
 			}
 			if len(task.Rungs) != 1 {
 				t.Fatalf("rungs = %+v, want only try 1", task.Rungs)

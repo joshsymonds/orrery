@@ -498,8 +498,21 @@ data class SessionOlderPage(val items: List<ConversationItem>, val oldest: Long,
 
 data class HostStat(val label: String, val value: String, val percent: Double?, val level: String)
 
-/** One host's status from the host status: its [name], its load and memory percents, and whether its agent answered. */
-data class HostEntry(val name: String, val loadPercent: Double, val memoryPercent: Double, val reachable: Boolean)
+/**
+ * One host's status from the host status: its [name], its load and memory percents, and whether its agent answered.
+ * [heard] is the unix seconds the host was last heard from, 0 when never. [inboxQueued] is the number of its untaken
+ * inbox items, [inboxOldestAge] the seconds since the oldest of them was queued, and [waiting] whether it holds any.
+ */
+data class HostEntry(
+    val name: String,
+    val loadPercent: Double,
+    val memoryPercent: Double,
+    val reachable: Boolean,
+    val heard: Long = 0L,
+    val inboxQueued: Int = 0,
+    val inboxOldestAge: Long = 0L,
+    val waiting: Boolean = false,
+)
 
 /**
  * The serving host's [host] and [stats], and its [hosts] status in serve's order: the controller first, then each host.
@@ -1192,6 +1205,9 @@ sealed interface SteerResult {
 
 sealed interface KeysResult {
     data object Sent : KeysResult
+
+    /** The server accepted the keys, but the host was not connected or did not answer, so they wait in its inbox. */
+    data object Queued : KeysResult
     data object PromptChanged : KeysResult
 }
 
@@ -1613,6 +1629,10 @@ class OrreryClient(
                     loadPercent = entry.loadPercent,
                     memoryPercent = entry.memoryPercent,
                     reachable = entry.reachable,
+                    heard = entry.heard,
+                    inboxQueued = entry.inboxQueued,
+                    inboxOldestAge = entry.inboxOldestAge,
+                    waiting = entry.waiting,
                 )
             },
         )
@@ -1868,21 +1888,24 @@ class OrreryClient(
         }
     }
 
-    fun sendText(paneId: String, host: String, text: String) {
+    /** Sends [text] to the pane. True when the answer says it was queued in the host's inbox to land, not sent now. */
+    fun sendText(paneId: String, host: String, text: String): Boolean {
         val request = textRequest(paneId, host, text)
-        call(write = true) { standard.panes.sendText(request, CLIENT_HEADERS) }
+        return call(write = true) { standard.panes.sendText(request, CLIENT_HEADERS) }.queued
     }
 
     /**
      * Sends the same request as [sendText], but waits up to [composeReadTimeoutMillis] for the answer.
      * Throws [OrreryCallException] for an error answer, [NoAnswerException] when the request was
      * written and no answer came, and the transport's [IOException] when it never reached the server.
+     * Returns the answer's queued flag, as [sendText] does.
      */
-    fun sendComposed(paneId: String, host: String, text: String) {
+    fun sendComposed(paneId: String, host: String, text: String): Boolean {
         val request = textRequest(paneId, host, text)
-        call(write = true) { compose.panes.sendText(request, CLIENT_HEADERS) }
+        return call(write = true) { compose.panes.sendText(request, CLIENT_HEADERS) }.queued
     }
 
+    /** [KeysResult.Queued] when the answer says the keys were queued in the host's inbox, else [KeysResult.Sent]. */
     fun sendKeys(paneId: String, host: String, keys: List<String>, expectQuestion: String?): KeysResult {
         val request = SendKeysRequest.newBuilder()
             .setPane(paneId)
@@ -1891,8 +1914,8 @@ class OrreryClient(
             .also { builder -> if (expectQuestion != null) builder.setExpectQuestion(expectQuestion) }
             .build()
         return try {
-            call(write = true) { standard.panes.sendKeys(request, CLIENT_HEADERS) }
-            KeysResult.Sent
+            val answer = call(write = true) { standard.panes.sendKeys(request, CLIENT_HEADERS) }
+            if (answer.queued) KeysResult.Queued else KeysResult.Sent
         } catch (e: OrreryCallException) {
             if (e.code == Code.ABORTED) KeysResult.PromptChanged else throw e
         }

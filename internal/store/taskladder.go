@@ -174,9 +174,9 @@ func ClimbedBuild(from TaskBuild, rung int64, failure string) TaskBuild {
 // the rung is left alone, so an orchestrator's decision on a try that already ended ends nothing more. move's NeedsFiles
 // are stored as the task's needs files, so an end with none stores none. decision, when not nil, is appended to the
 // epic's decisions, with its refused files stored by its id. When park is not empty, to is stored held parked, and the
-// epic parks for the planner as ParkClassTask, with park as its reason, in the same write. A move whose MovedBy is not a
-// MovedBy value is an error that writes nothing. A task that is not open, or whose stored build is not from, is
-// ErrTaskMoved and writes nothing.
+// task parks for the planner as ParkClassTask, with park as its reason, kept on the task and not in the epic's park
+// slot, in the same write. A move whose MovedBy is not a MovedBy value is an error that writes nothing. A task that is
+// not open, or whose stored build is not from, is ErrTaskMoved and writes nothing.
 func (s *Store) EndTry(
 	ctx context.Context,
 	epic string,
@@ -200,7 +200,7 @@ func (s *Store) EndTry(
 
 // endTry writes what EndTry describes in the caller's write: the stored build moves from from to to, the try of
 // RungOf(from) ends as failed, the needs files and the decision are stored, the open question from holds is overtaken
-// when to does not hold it, and the epic parks for the planner when park is not empty.
+// when to does not hold it, and the task parks for the planner when park is not empty, kept on the task (parkTaskAs).
 func endTry(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -240,7 +240,7 @@ func endTry(
 	if park == "" {
 		return nil
 	}
-	return parkEpicAs(ctx, queries, epic, ParkClassTask, taskSubject(seq), park, at)
+	return parkTaskAs(ctx, queries, epic, seq, ParkClassTask, park, at)
 }
 
 // StartTry starts the next try of task seq of epic in one write, when the stored build is from. The try is the row of

@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,9 +20,10 @@ import (
 // A test run's command is written by the model that judges an agent gate, so it runs in a sandbox the operating system
 // enforces: a transient systemd user service, started by the systemd-run that orreryd's holder scope names, whose
 // namespaces hide every home directory, /run and orrery's own state, give it no network but its own loopback and no
-// process but its own, and bind back only its worktree, its repository read-only, the toolchain the machine's test-run
-// file names read-only, and a cache of its own that nothing outside a sandbox reads (testRunSandboxArgv). A sandbox that
-// cannot be set up fails the run with its reason, and no test run ever runs without one.
+// process but its own, and bind back only its worktree, its repository read-only, the toolchain and the seeds the
+// machine's test-run file names read-only, and a cache of its own that nothing outside a sandbox reads
+// (testRunSandboxArgv). A sandbox that cannot be set up fails the run with its reason, and no test run ever runs without
+// one.
 
 // testRunWrapper is the script that runs a test run's sandbox under its holder, as /bin/sh -c with the systemctl beside
 // systemd-run, the service's unit name, and systemd-run's whole argv as its arguments. It runs systemd-run in the
@@ -36,21 +36,52 @@ trap '"$systemctl" --user stop "$unit.service"; exit 143' TERM INT HUP
 "$@" &
 wait "$!"`
 
-// testRunGuard is the script the service runs first, as /bin/sh -c with the test run's command as its one argument. It
-// checks that the sandbox's namespaces hold, and exits 78, the exit of a run that cannot run as configured
-// (cli.ExitConfig), with what failed when one does not: it is the first process of its own PID namespace, it can
-// write no home, and its network holds no interface but loopback. Otherwise it runs the command with /bin/sh -c in its
-// place, so the command is the namespace's first process.
-const testRunGuard = `refuse() {
+// testRunRefuse is the shell function the guard and its seeding refuse a run with: it writes why the sandbox did not
+// hold to stderr and exits 78, the exit of a run that cannot run as configured (cli.ExitConfig).
+const testRunRefuse = `refuse() {
   echo "orrery: the test run was not run: its sandbox $1" >&2
   exit 78
 }
-[ "$$" = 1 ] || refuse "did not give it a PID namespace of its own (it runs as process $$)"
+`
+
+// testRunSeedDir is the directory under the home where a test run's sandbox binds each seed read-only, at the seed's
+// place under the home's .cache: the run reads it there, since the home's .cache is the run's own cache.
+const testRunSeedDir = ".orrery-seed"
+
+// testRunSeedCache is the shell function seed_cache, which copies each of its arguments, a seed's path under the home's
+// .cache, from where the sandbox binds it (testRunSeedDir) into the run's own cache at that path, when the copy there is
+// missing or differs. A seed the sandbox did not bind, since the host lacks it, is left alone. The copy is written beside
+// its place and renamed over it, so a run that reads the seed while another copies it reads the old copy or the new
+// one, never half of one. A copy that fails refuses the run (testRunRefuse).
+const testRunSeedCache = `seed_cache() {
+  for seed; do
+    from="$HOME/` + testRunSeedDir + `/$seed" to="$HOME/.cache/$seed" writing=
+    [ -f "$from" ] || continue
+    cmp -s "$from" "$to" 2>/dev/null && continue
+    if ! { mkdir -p "${to%/*}" && writing=$(mktemp "$to.orrery-seed.XXXXXX") && cp "$from" "$writing" &&
+      mv -f "$writing" "$to"; }; then
+      [ -z "$writing" ] || rm -f "$writing"
+      refuse "could not copy the seed $seed into its cache"
+    fi
+  done
+}
+`
+
+// testRunGuard is the script the service runs first, as /bin/sh -c with the test run's command as its first argument
+// and the sandbox's seeds, each a path under the home's .cache, after it. It checks that the sandbox's namespaces hold,
+// and refuses the run (testRunRefuse) with what failed when one does not: it is the first process of its own PID
+// namespace, it can write no home, and its network holds no interface but loopback. Then it copies each seed into the
+// run's own cache (testRunSeedCache), and runs the command with /bin/sh -c in its place, so the command is the
+// namespace's first process.
+const testRunGuard = testRunRefuse + testRunSeedCache + `[ "$$" = 1 ] || refuse "did not give it a PID namespace of its own (it runs as process $$)"
 if [ -n "$HOME" ] && [ -w "$HOME" ]; then refuse "did not hide $HOME"; fi
 for link in /sys/class/net/*; do
   [ "$link" = /sys/class/net/lo ] || refuse "left it the network interface ${link##*/}"
 done
-exec /bin/sh -c "$1"`
+command=$1
+shift
+seed_cache "$@"
+exec /bin/sh -c "$command"`
 
 // testRunShellPath is the shell a sandboxed test run's wrapper and command run under: an absolute path, since a gate's
 // relative program is read from its worktree.
@@ -87,8 +118,8 @@ var errNoTestRunSandbox = errors.New(
 
 // testRunConfig is the machine's test-run file, $XDG_CONFIG_HOME/orrery/test-runs.toml, as the run's host holds it:
 // ReadOnly are the paths a run may read, bound read-only where they are, such as a Go module cache and the caches a
-// build tool reads to work offline; Seed are files under the home's .cache that are copied into the run's own cache
-// whenever the machine's copy changed, for a cache a tool must write but should start from; MemoryMax is the service's
+// build tool reads to work offline; Seed are files under the home's .cache that each run copies into its own cache
+// whenever the machine's copy differs, for a cache a tool must write but should start from; MemoryMax is the service's
 // MemoryMax, TasksMax its TasksMax, and Limit how many seconds a run with no limit of its own may take. A path may start
 // with ~/, read as the home. A key the file leaves out keeps its default.
 type testRunConfig struct {
@@ -150,7 +181,8 @@ func testRunConfigOf(ctx context.Context, host hostexec.Host, path string) (test
 // worktree's own git directory, both writable; CommonDir is the repository's git directory, readable. StateDir is
 // orrery's state directory, hidden. Home is the home, hidden but for what the sandbox binds in it; Cache is the cache
 // every test run shares, bound writable at Home/.cache. ReadOnly are the paths bound read-only where they are: the
-// toolchain the machine's test-run file names, and what of /run the PATH reads. Environ is the service's whole
+// toolchain the machine's test-run file names, and what of /run the PATH reads. Seeds are the test-run file's seeds,
+// each a path under Home/.cache, which the run copies into its cache (testRunSeedCache). Environ is the service's whole
 // environment. Limit bounds the run in seconds, MemoryMax and TasksMax its memory and tasks.
 type testRunSandbox struct {
 	SystemdRun string
@@ -162,6 +194,7 @@ type testRunSandbox struct {
 	Home       string
 	Cache      string
 	ReadOnly   []string
+	Seeds      []string
 	Environ    []string
 	Limit      int64
 	MemoryMax  string
@@ -180,15 +213,16 @@ type testRunSandbox struct {
 //   - PrivateTmp=yes, PrivatePIDs=yes and PrivateNetwork=yes, so /tmp and /var/tmp are the run's own, it sees no
 //     process but its own, and it reaches no network but its own loopback; NoNewPrivileges=yes;
 //   - BindPaths of the worktree and its git directory, BindReadOnlyPaths of the repository's git directory, BindPaths of
-//     the run's own cache at the home's .cache, and BindReadOnlyPaths of each read-only path, `-` prefixed so that a
-//     path the host lacks is skipped;
+//     the run's own cache at the home's .cache, BindReadOnlyPaths of each read-only path, and BindReadOnlyPaths of each
+//     seed at its place under testRunSeedDir, each `-` prefixed so that a path the host lacks is skipped. systemd makes
+//     each mount point in the sandbox's own home, so none need be on the host;
 //   - TasksMax and MemoryMax, so a fork bomb or a leak stops at the machine's bound, CPUWeight of a gate's scope
 //     (hostexec.GateCPUWeight), since the service runs outside its holder's scope, TimeoutStopSec of the holder's grace,
 //     since the command is the namespace's first process and ignores a TERM it does not handle, and RuntimeMaxSec of the
 //     limit and that grace, so a service its holder never stopped ends no later than the holder would have killed it.
 //
 // The service runs `env -i` with sandbox.Environ, so the run has that environment and nothing of the caller's or of the
-// user manager's, then testRunGuard and the command, each under /bin/sh -c.
+// user manager's, then testRunGuard with the command and the seeds, and the command, each under /bin/sh -c.
 func testRunSandboxArgv(sandbox testRunSandbox) []string {
 	systemctl := filepath.Join(filepath.Dir(sandbox.SystemdRun), "systemctl")
 	argv := []string{
@@ -212,6 +246,10 @@ func testRunSandboxArgv(sandbox testRunSandbox) []string {
 	for _, path := range sandbox.ReadOnly {
 		property("BindReadOnlyPaths=-" + systemdQuoted(path))
 	}
+	for _, seed := range sandbox.Seeds {
+		property("BindReadOnlyPaths=-" + systemdQuoted(filepath.Join(sandbox.Home, ".cache", seed)) + ":" +
+			systemdQuoted(filepath.Join(sandbox.Home, testRunSeedDir, seed)))
+	}
 	property("TasksMax=" + strconv.FormatInt(sandbox.TasksMax, 10))
 	property("MemoryMax=" + sandbox.MemoryMax)
 	property("CPUWeight=" + strconv.Itoa(hostexec.GateCPUWeight))
@@ -219,7 +257,8 @@ func testRunSandboxArgv(sandbox testRunSandbox) []string {
 	property("RuntimeMaxSec=" + strconv.FormatInt(sandbox.Limit+grace, 10))
 	argv = append(argv, "--", testRunEnvPath, "-i")
 	argv = append(argv, sandbox.Environ...)
-	return append(argv, testRunShellPath, "-c", testRunGuard, "orrery-test-run", sandbox.Command)
+	argv = append(argv, testRunShellPath, "-c", testRunGuard, "orrery-test-run", sandbox.Command)
+	return append(argv, sandbox.Seeds...)
 }
 
 // systemdQuoted returns path in double quotes, as a systemd path property reads a path that may hold a space or a
@@ -250,8 +289,9 @@ func testRunKept() []string {
 // sandboxOf returns the sandbox check, a test run of a step, runs in on host, in worktree: the paths, bounds and
 // environment testRunSandbox names, read from the gate's environment, the machine's test-run file and the host. The
 // home is the environment's HOME; a run cannot be sandboxed without one. The run's cache is testRunCacheName under the
-// state directory, made when missing, and the home's .cache is made too, since a bind needs its mount point on the
-// host; each seed of the test-run file is copied into it first (seedTestRunCache). The environment is the kept
+// state directory, made when missing. Nothing else is made or read under the home on the host, which a remote host's
+// node agent refuses outside its roots: systemd makes the mount points in the sandbox's own home, and the run copies
+// each seed of the test-run file into its cache itself (testRunSeedsOf, testRunSeedCache). The environment is the kept
 // variables (testRunKept), PATH (testRunSearchPath), and the variables that point a toolchain at the run's own places: its
 // cache, a private /tmp for its runtime, data, state and configuration directories, Go's cache in its cache, Gradle's
 // home in its cache, and Go with no module proxy and no toolchain download, so a module the cache lacks fails at once
@@ -295,19 +335,32 @@ func (n *NodeChecks) sandboxOf(
 		return testRunSandbox{}, err
 	}
 	sandbox.ReadOnly = append(sandbox.ReadOnly, runtime...)
+	if sandbox.Seeds, err = testRunSeedsOf(cfg.Seed, home); err != nil {
+		return testRunSandbox{}, err
+	}
 	sandbox.Environ = testRunEnviron(n.environ, path, home)
 	if refused := sandboxPathsRefused(sandbox); refused != nil {
 		return testRunSandbox{}, refused
 	}
-	for _, dir := range []string{sandbox.Cache, filepath.Join(home, ".cache")} {
-		if err = host.MkdirAll(ctx, dir, gradleHomeMode); err != nil {
-			return testRunSandbox{}, fmt.Errorf("make %s for the test run's sandbox: %w", dir, err)
-		}
-	}
-	if seedErr := seedTestRunCache(ctx, host, home, sandbox.Cache, cfg.Seed); seedErr != nil {
-		return testRunSandbox{}, seedErr
+	if err = host.MkdirAll(ctx, sandbox.Cache, gradleHomeMode); err != nil {
+		return testRunSandbox{}, fmt.Errorf("make %s for the test run's sandbox: %w", sandbox.Cache, err)
 	}
 	return sandbox, nil
+}
+
+// testRunSeedsOf returns each of seeds, the test-run file's seeds, as its path under the home's .cache, where the run's
+// own cache is bound. A seed that is not under the home's .cache is an error that says so.
+func testRunSeedsOf(seeds []string, home string) ([]string, error) {
+	under := filepath.Join(home, ".cache")
+	var rels []string
+	for _, seed := range seeds {
+		rel, err := filepath.Rel(under, homePath(seed, home))
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+			return nil, fmt.Errorf("the machine's test-run file seeds %s, which is not under %s", seed, under)
+		}
+		rels = append(rels, rel)
+	}
+	return rels, nil
 }
 
 // testRunFile returns the path of the machine's test-run file, as getenv names the orrery config directory.
@@ -403,7 +456,7 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // sandboxPathsRefused returns an error saying why, when a path sandbox names cannot be named in its properties
 // (sandboxPathRefused), and nil when each can.
 func sandboxPathsRefused(sandbox testRunSandbox) error {
-	paths := []string{
+	named := []string{
 		sandbox.Worktree,
 		sandbox.GitDir,
 		sandbox.CommonDir,
@@ -411,60 +464,15 @@ func sandboxPathsRefused(sandbox testRunSandbox) error {
 		sandbox.Home,
 		sandbox.Cache,
 	}
+	paths := make([]string, 0, len(named)+2*len(sandbox.Seeds)+len(sandbox.ReadOnly))
+	paths = append(paths, named...)
+	for _, seed := range sandbox.Seeds {
+		paths = append(paths,
+			filepath.Join(sandbox.Home, ".cache", seed), filepath.Join(sandbox.Home, testRunSeedDir, seed))
+	}
 	for _, path := range append(paths, sandbox.ReadOnly...) {
 		if why := sandboxPathRefused(path); why != "" {
 			return fmt.Errorf("the test run's sandbox cannot be made: %s", why)
-		}
-	}
-	return nil
-}
-
-// seedFiles is the file system a seed is copied through: a host's files, and a rename that replaces a file in one step,
-// so a run that starts while a seed is copied reads the old copy or the new one, never half of one.
-type seedFiles interface {
-	hostexec.Files
-	Rename(ctx context.Context, from, to string) error
-}
-
-// seedTestRunCache copies each of seeds, a file under the home's .cache, into cache, the test runs' own cache, at the
-// same place under it, when the copy there is missing or differs from the machine's file. A seed the host does not hold
-// is left alone, and so is one outside the home's .cache, since the cache is bound there. A host that cannot replace a
-// file in one step cannot be seeded, and says so.
-func seedTestRunCache(ctx context.Context, host hostexec.Host, home, cache string, seeds []string) error {
-	if len(seeds) == 0 {
-		return nil
-	}
-	files, ok := host.(seedFiles)
-	if !ok {
-		return errors.New("the test run's host cannot replace a file in one step, so its cache cannot be seeded")
-	}
-	under := filepath.Join(home, ".cache")
-	for _, seed := range seeds {
-		source := homePath(seed, home)
-		rel, err := filepath.Rel(under, source)
-		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-			return fmt.Errorf("the machine's test-run file seeds %s, which is not under %s", seed, under)
-		}
-		data, err := files.ReadFile(ctx, source)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			continue
-		case err != nil:
-			return fmt.Errorf("read seed %s: %w", source, err)
-		}
-		target := filepath.Join(cache, rel)
-		if had, readErr := files.ReadFile(ctx, target); readErr == nil && bytes.Equal(had, data) {
-			continue
-		}
-		if err = files.MkdirAll(ctx, filepath.Dir(target), gradleHomeMode); err != nil {
-			return fmt.Errorf("make the directory of seed %s: %w", target, err)
-		}
-		writing := target + ".orrery-seed"
-		if err = files.WriteFile(ctx, writing, data, gradlePropertiesMode); err != nil {
-			return fmt.Errorf("copy seed %s: %w", source, err)
-		}
-		if err = files.Rename(ctx, writing, target); err != nil {
-			return fmt.Errorf("place seed %s: %w", target, err)
 		}
 	}
 	return nil

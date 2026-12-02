@@ -81,30 +81,48 @@ private val MACHINE_INSET: Dp = OrreryTokens.Space.twelve + OrreryTokens.Space.t
 
 /**
  * What the machine's band draws for a conversation: the [host] it runs on, its [stats] as meters, and whether the host is
- * [down], which draws the host marked unreachable and no meters.
+ * [down], which draws the host's label with its offline words and no meters. [presence] at [nowSeconds] is the host's
+ * presence, whose words the band's label draws: a quiet host's 'last heard <age>' under its meters.
  */
-internal data class MachineView(val host: String, val stats: List<HostStat>, val down: Boolean)
+internal data class MachineView(
+    val host: String,
+    val stats: List<HostStat>,
+    val down: Boolean,
+    val presence: HostPresence? = null,
+    val nowSeconds: Long = 0L,
+)
 
 /**
  * The machine a conversation on [host] runs on, as the web's stripHost reads it (round 8, D7). The serving host, or a
  * conversation that names no host, draws the serving host's [stats] as Host.Status gives them (cpu, ram, disk, net);
  * another host draws its load and memory from its entry in [hosts] while it answers, and no meters while it does not or
- * the status lists none. [unreachable] draws the host down. Null while Host.Status has not been read ([stats] null) and
- * the host is not known to be down, so no band is drawn before there is anything to draw.
+ * the status lists none. An offline [presence] at [nowSeconds] draws the host down, with no meters. Null while Host.Status
+ * has not been read ([stats] null) and the host is not offline, so no band is drawn before there is anything to draw.
  */
 internal fun machineOf(
     host: String,
     servingHost: String,
     stats: List<HostStat>?,
     hosts: List<HostEntry>,
-    unreachable: Boolean,
+    presence: HostPresence,
+    nowSeconds: Long,
 ): MachineView? {
-    if (unreachable) return MachineView(host, emptyList(), down = true)
+    if (presence.offline) {
+        return MachineView(
+            host.ifEmpty { servingHost },
+            emptyList(),
+            down = true,
+            presence = presence,
+            nowSeconds = nowSeconds,
+        )
+    }
     if (stats == null) return null
-    if (host.isEmpty() || host == servingHost) return MachineView(servingHost, stats, down = false)
+    if (host.isEmpty() || host == servingHost) {
+        return MachineView(servingHost, stats, down = false, presence = presence, nowSeconds = nowSeconds)
+    }
     val entry = hosts.firstOrNull { it.name == host }
-    val meters = if (entry == null || !entry.reachable) emptyList() else entryStats(entry)
-    return MachineView(host, meters, down = false)
+    val meters = if (entry == null) emptyList() else entryStats(entry)
+    return MachineView(host, meters, down = false, presence = presence, nowSeconds = nowSeconds)
 }
 
 // A host's entry as meters: its load and its memory, each its percent rounded to a whole number with its bar filled to
@@ -118,11 +136,13 @@ private fun entryStats(entry: HostEntry): List<HostStat> = listOf(
  * The machine's band of a conversation's head on the phone, as round 8 draws it on touch (D7, O.strip): a grid of four
  * columns that begins by saying what it is, the word "machine", then each of the host's meters stacked, its name over its
  * value over its bar, in its series colour in turn. The host's name is not drawn: the band names the machine, and the
- * title row names no host while the band is drawn. A [MachineView.down] host draws its label marked unreachable under the
- * word, and no meters. It is information: nothing in it is pressed.
+ * title row names no host while the band is drawn. A host with words to say draws its label under the word: a
+ * [MachineView.down] host its offline words and no meters, a quiet host its 'last heard <age>' beside its meters. It is
+ * information: nothing in it is pressed.
  */
 @Composable
 internal fun MachineBand(machine: MachineView, modifier: Modifier = Modifier) {
+    val labelled = machine.down || machine.presence?.let { presenceMarked(it, machine.nowSeconds) } == true
     val cells: List<@Composable () -> Unit> = buildList {
         add {
             Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
@@ -133,7 +153,14 @@ internal fun MachineBand(machine: MachineView, modifier: Modifier = Modifier) {
                     color = OrreryTokens.Ink.three,
                     maxLines = 1,
                 )
-                if (machine.down) HostLabel(machine.host, unreachable = true, modifier = Modifier.testTag("machine-host"))
+                if (labelled) {
+                    HostLabel(
+                        machine.host,
+                        modifier = Modifier.testTag("machine-host"),
+                        presence = machine.presence,
+                        nowSeconds = machine.nowSeconds,
+                    )
+                }
             }
         }
         if (!machine.down) {

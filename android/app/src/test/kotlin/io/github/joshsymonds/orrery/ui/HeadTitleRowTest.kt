@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.ConversationContext
+import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import org.junit.Assert.assertEquals
@@ -30,6 +31,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private const val NOW = 1_700_000_000L
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
@@ -42,12 +45,19 @@ class HeadTitleRowTest {
     private var backCalls = 0
     private var hideCalls = 0
 
+    // A host that answers its status but was last heard three minutes before the clock, so it is offline.
+    private val offline = presenceOf(
+        listOf(HostEntry(name = "halyard", loadPercent = 12.0, memoryPercent = 40.0, reachable = true, heard = NOW - 180)),
+        "halyard",
+        NOW,
+    )
+
     private fun setRow(
         context: ConversationContext? = null,
         note: String = "",
         title: String = "Tide table cache warm-up",
         host: String = "",
-        unreachable: Boolean = false,
+        presence: HostPresence? = null,
         work: List<WorkLink> = emptyList(),
     ) {
         composeRule.setContent {
@@ -62,7 +72,8 @@ class HeadTitleRowTest {
                 onDismissMore = { moreOpen = false },
                 items = listOf(MenuEntry("Hide the header", "head-menu-hide") { hideCalls++ }),
                 host = host,
-                unreachable = unreachable,
+                presence = presence,
+                nowSeconds = NOW,
                 work = work,
             )
         }
@@ -85,16 +96,16 @@ class HeadTitleRowTest {
 
         composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on halyard")
         composeRule.onAllNodesWithTag("host-label", useUnmergedTree = true).assertCountEquals(0)
-        composeRule.onAllNodesWithTag("host-unreachable", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithTag("host-offline", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
     fun anUnreachableHostKeepsItsMarkOnTheProjectLine() {
-        setRow(host = "halyard", unreachable = true)
+        setRow(host = "halyard", presence = offline)
 
         composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on halyard")
-        composeRule.onNode(hasTestTag("host-unreachable") and hasAnyAncestor(hasTestTag("head-title")))
-            .assertTextEquals("unreachable")
+        composeRule.onNode(hasTestTag("host-offline") and hasAnyAncestor(hasTestTag("head-title")))
+            .assertTextEquals("offline · last heard 3 min ago")
     }
 
     // Round 8 (D7, audit 1 H3 and H4): Back and More are raised icon buttons, where they were the bare "‹" and "⋯", so the

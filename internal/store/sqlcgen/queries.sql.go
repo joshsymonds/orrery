@@ -298,6 +298,20 @@ func (q *Queries) ClearEpicTaskBatch(ctx context.Context, arg ClearEpicTaskBatch
 	return err
 }
 
+const clearEpicTaskPark = `-- name: ClearEpicTaskPark :exec
+UPDATE epic_tasks SET park_class = '', park = '', park_wake = '' WHERE epic = ?1 AND seq = ?2
+`
+
+type ClearEpicTaskParkParams struct {
+	Epic string
+	Seq  int64
+}
+
+func (q *Queries) ClearEpicTaskPark(ctx context.Context, arg ClearEpicTaskParkParams) error {
+	_, err := q.db.ExecContext(ctx, clearEpicTaskPark, arg.Epic, arg.Seq)
+	return err
+}
+
 const clearLLMAccountGroup = `-- name: ClearLLMAccountGroup :exec
 UPDATE llm_accounts SET group_id = '' WHERE group_id = ?
 `
@@ -2584,7 +2598,7 @@ func (q *Queries) GetEpicSteererSession(ctx context.Context, id string) (GetEpic
 }
 
 const getEpicTask = `-- name: GetEpicTask :one
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault FROM epic_tasks WHERE epic = ? AND seq = ?
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake FROM epic_tasks WHERE epic = ? AND seq = ?
 `
 
 type GetEpicTaskParams struct {
@@ -2634,6 +2648,9 @@ func (q *Queries) GetEpicTask(ctx context.Context, arg GetEpicTaskParams) (EpicT
 		&i.SplitFrom,
 		&i.NoVerdicts,
 		&i.Fault,
+		&i.ParkClass,
+		&i.Park,
+		&i.ParkWake,
 	)
 	return i, err
 }
@@ -6637,6 +6654,27 @@ func (q *Queries) InsertStep(ctx context.Context, arg InsertStepParams) error {
 	return err
 }
 
+const insertStepCallerWakeOnce = `-- name: InsertStepCallerWakeOnce :exec
+INSERT OR IGNORE INTO step_caller_wakes (step, wake_id, cause, created) VALUES (?, ?, ?, ?)
+`
+
+type InsertStepCallerWakeOnceParams struct {
+	Step    string
+	WakeID  string
+	Cause   string
+	Created int64
+}
+
+func (q *Queries) InsertStepCallerWakeOnce(ctx context.Context, arg InsertStepCallerWakeOnceParams) error {
+	_, err := q.db.ExecContext(ctx, insertStepCallerWakeOnce,
+		arg.Step,
+		arg.WakeID,
+		arg.Cause,
+		arg.Created,
+	)
+	return err
+}
+
 const insertToldEpicTell = `-- name: InsertToldEpicTell :exec
 INSERT INTO epic_tells (epic, seq, text, at, told, steerer_delivered) VALUES (?, ?, ?, ?, 1, 0)
 `
@@ -7185,6 +7223,120 @@ func (q *Queries) ListCallerSteps(ctx context.Context) ([]ListCallerStepsRow, er
 	for rows.Next() {
 		var i ListCallerStepsRow
 		if err := rows.Scan(
+			&i.Step.ID,
+			&i.Step.Agent,
+			&i.Step.Prompt,
+			&i.Step.OutputSchema,
+			&i.Step.Workspace,
+			&i.Step.Revision,
+			&i.Step.Worktree,
+			&i.Step.DoneValue,
+			&i.Step.ReadOnly,
+			&i.Step.Owned,
+			&i.Step.Gate,
+			&i.Step.GateLimit,
+			&i.Step.Started,
+			&i.Step.Checks,
+			&i.Step.Result,
+			&i.Step.Status,
+			&i.Step.EndValue,
+			&i.Step.Reason,
+			&i.Step.Ended,
+			&i.Step.ModelLimit,
+			&i.Step.Doing,
+			&i.Step.Verdicts,
+			&i.Step.Epic,
+			&i.Step.Task,
+			&i.Step.GateName,
+			&i.Step.GateSource,
+			&i.Step.GateNeeds,
+			&i.Step.LoopRound,
+			&i.Step.LoopNudge,
+			&i.Step.LoopOwnerNudge,
+			&i.Step.LoopNudged,
+			&i.Step.LoopHeld,
+			&i.Step.LoopSeq,
+			&i.Step.GateGrant,
+			&i.Step.GateHolder,
+			&i.Step.GateRound,
+			&i.Step.LoopLimited,
+			&i.Step.LoopLimitKind,
+			&i.Step.LoopLimitResets,
+			&i.Step.LoopGateFrom,
+			&i.Step.CheckoutHead,
+			&i.Step.CheckoutHash,
+			&i.Step.LoopStage,
+			&i.Step.LoopStageFrom,
+			&i.Step.Agents,
+			&i.Step.Unowned,
+			&i.Step.Caller,
+			&i.Step.LinesCounted,
+			&i.Step.LinesFiles,
+			&i.Step.LinesAdded,
+			&i.Step.LinesRemoved,
+			&i.Step.Host,
+			&i.Step.Purpose,
+			&i.Step.LoopFailures,
+			&i.Step.LoopJudged,
+			&i.Step.Unjudged,
+			&i.Step.Fault,
+			&i.CallerID,
+			&i.CallerKind,
+			&i.CallerServer,
+			&i.CallerPane,
+			&i.CallerState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCallerWakes = `-- name: ListCallerWakes :many
+SELECT step_caller_wakes.wake_id, step_caller_wakes.cause, steps.id, steps.agent, steps.prompt, steps.output_schema, steps.workspace, steps.revision, steps.worktree, steps.done_value, steps.read_only, steps.owned, steps.gate, steps.gate_limit, steps.started, steps.checks, steps.result, steps.status, steps.end_value, steps.reason, steps.ended, steps.model_limit, steps.doing, steps.verdicts, steps.epic, steps.task, steps.gate_name, steps.gate_source, steps.gate_needs, steps.loop_round, steps.loop_nudge, steps.loop_owner_nudge, steps.loop_nudged, steps.loop_held, steps.loop_seq, steps.gate_grant, steps.gate_holder, steps.gate_round, steps.loop_limited, steps.loop_limit_kind, steps.loop_limit_resets, steps.loop_gate_from, steps.checkout_head, steps.checkout_hash, steps.loop_stage, steps.loop_stage_from, steps.agents, steps.unowned, steps.caller, steps.lines_counted, steps.lines_files, steps.lines_added, steps.lines_removed, steps.host, steps.purpose, steps.loop_failures, steps.loop_judged, steps.unjudged, steps.fault,
+       sessions.id AS caller_id, sessions.kind AS caller_kind, sessions.server AS caller_server,
+       sessions.pane AS caller_pane, sessions.state AS caller_state
+FROM step_caller_wakes
+JOIN steps ON steps.id = step_caller_wakes.step
+JOIN sessions ON sessions.id = steps.caller
+WHERE steps.caller <> ''
+  AND NOT EXISTS (
+      SELECT 1 FROM caller_events
+      WHERE caller_events.event = step_caller_wakes.wake_id AND caller_events.session = steps.caller
+  )
+ORDER BY step_caller_wakes.created, step_caller_wakes.wake_id
+`
+
+type ListCallerWakesRow struct {
+	WakeID       string
+	Cause        string
+	Step         Step
+	CallerID     string
+	CallerKind   string
+	CallerServer string
+	CallerPane   string
+	CallerState  string
+}
+
+func (q *Queries) ListCallerWakes(ctx context.Context) ([]ListCallerWakesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCallerWakes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCallerWakesRow
+	for rows.Next() {
+		var i ListCallerWakesRow
+		if err := rows.Scan(
+			&i.WakeID,
+			&i.Cause,
 			&i.Step.ID,
 			&i.Step.Agent,
 			&i.Step.Prompt,
@@ -10961,7 +11113,7 @@ func (q *Queries) ListEpicTaskVersions(ctx context.Context, epic string) ([]Epic
 }
 
 const listEpicTasks = `-- name: ListEpicTasks :many
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault FROM epic_tasks WHERE epic = ? ORDER BY seq
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake FROM epic_tasks WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, error) {
@@ -11012,6 +11164,9 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 			&i.SplitFrom,
 			&i.NoVerdicts,
 			&i.Fault,
+			&i.ParkClass,
+			&i.Park,
+			&i.ParkWake,
 		); err != nil {
 			return nil, err
 		}
@@ -17647,6 +17802,30 @@ type SetEpicTaskNotesParams struct {
 
 func (q *Queries) SetEpicTaskNotes(ctx context.Context, arg SetEpicTaskNotesParams) error {
 	_, err := q.db.ExecContext(ctx, setEpicTaskNotes, arg.Notes, arg.Epic, arg.Seq)
+	return err
+}
+
+const setEpicTaskPark = `-- name: SetEpicTaskPark :exec
+UPDATE epic_tasks SET park_class = ?1, park = ?2, park_wake = ?3
+WHERE epic = ?4 AND seq = ?5
+`
+
+type SetEpicTaskParkParams struct {
+	ParkClass string
+	Park      string
+	ParkWake  string
+	Epic      string
+	Seq       int64
+}
+
+func (q *Queries) SetEpicTaskPark(ctx context.Context, arg SetEpicTaskParkParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicTaskPark,
+		arg.ParkClass,
+		arg.Park,
+		arg.ParkWake,
+		arg.Epic,
+		arg.Seq,
+	)
 	return err
 }
 

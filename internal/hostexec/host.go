@@ -170,7 +170,9 @@ type Processes interface {
 	// a session name that is not a single safe path element.
 	SessionDir(holders, session string) (string, error)
 	// Launch starts the child cfg describes under a holder and returns it once the holder serves its socket and the
-	// attach succeeds. A holder that ends before it serves fails the launch.
+	// attach succeeds. A holder that ends before it serves, or before the attach, fails the launch. A failed launch stops
+	// the holder and leaves the session directory, so the exit record of a child that ended on its own before the attach
+	// stays there for the caller to read before it clears the directory.
 	Launch(ctx context.Context, cfg Launch) (Held, error)
 	// Reattach takes over the gate holder that serves dir, although this caller did not start it. scope is the
 	// systemd-run path the holder was launched under, or empty when it was started plainly. Reattach fails with an

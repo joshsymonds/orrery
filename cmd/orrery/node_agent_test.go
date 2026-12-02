@@ -166,18 +166,16 @@ func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 		}),
 		reports: make(chan *fleetv1.ReportRequest, 64),
 	}
-	relayAddr := freeNodeAddr(t)
-	whois := nodeWhoIs{
-		relayAddr: relayAddr,
-		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
-		peer:      nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
+	whois := &relayWhoIs{
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	handler := enginehost.NewHandler(enginehost.ServeConfig{Fleet: &enginehost.Fleet{Keeper: keeper}})
 	// The relay outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still call the host
 	// through it. The cleanup below ends it.
 	relayCtx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	relay, err := hostrelay.Listen(relayCtx, hostrelay.Config{
-		Address: relayAddr,
+		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: nodeAgentHost, Address: "b.tail1234.ts.net:7443"}},
 		WhoIs:   whois,
 		Handler: handler,
@@ -187,6 +185,7 @@ func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relayAddr := relay.Addr().String()
 	served := make(chan error, 1)
 	go func() { served <- relay.Serve(relayCtx) }()
 	t.Cleanup(func() {

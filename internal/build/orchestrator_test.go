@@ -469,12 +469,12 @@ func TestDecideOrchestrate(t *testing.T) {
 	repeatedPark.Held = HeldParked
 	repeatedReason := "T3 orchestrator orch-step-2 ended failed with no decision to carry out (claude exited again), " +
 		"as orch-step did on the same request and state, so the request is undecided, orreryd does not run the " +
-		"orchestrator again until the park is retried, and no try was ended; retry_epic runs the orchestrator " +
+		"orchestrator again until the park is retried, and no try was ended; retry_task T3 runs the orchestrator " +
 		"again, and fail_task ends the task as a gap. The request: returned needs_context: the spec is short"
 	parked := orchBuild(0)
 	parked.Held = HeldParked
 	blockedReason := "T3 orchestrator orch-step returned blocked, so the implementer's request is undecided and no " +
-		"try was ended; retry_epic runs the orchestrator again with this turn's decisions in its prompt, and " +
+		"try was ended; retry_task T3 runs the orchestrator again with this turn's decisions in its prompt, and " +
 		"fail_task ends the task as a gap. It lacks: a.go:3 calls b. The request: returned needs_context: the spec is short"
 	blockedReturned := orchView(0, &store.StepRow{
 		ID: "orch-step", End: endReturned, Status: statusBlocked,
@@ -663,8 +663,8 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 	parked.Decided = repeat.Task.Build.Decided
 	want := Action{Kind: ActPark, Next: parked, Reason: "T3 orchestrator orch-step returned rerun on the same state " +
 		"as T3-request-1, the rerun orreryd carried out since the task last parked, so it was not carried out: the " +
-		"implementer would run again under the same spec, at the same tree tree-c1, after the same request. retry_epic " +
-		"runs the orchestrator again with this turn's decisions in its prompt and carries out its decision even when " +
+		"implementer would run again under the same spec, at the same tree tree-c1, after the same request. retry_task " +
+		"T3 runs the orchestrator again with this turn's decisions in its prompt and carries out its decision even when " +
 		"it repeats, and fail_task ends the task as a gap. The request: returned needs_context: the spec is short"}
 	if got := Decide(repeat); !reflect.DeepEqual(got, want) {
 		t.Errorf("the same rerun at the same commit = %+v, want %+v", got, want)

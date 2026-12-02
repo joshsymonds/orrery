@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import {
   ConversationContextSchema,
   ConversationStateSchema,
+  HostEntrySchema,
   HostStatusResponseSchema,
 } from "./gen/orrery/v1/orrery_pb";
 import type { Conversation } from "./conversation";
@@ -216,16 +217,18 @@ test("HeadBand: the machine row is its own band after the title row, led by the 
   });
 });
 
-test("HeadBand: a row whose host does not answer draws the band with the word machine and its host down, and no meter", async () => {
+test("HeadBand: a row whose host does not answer draws the band with the word machine and its host offline, and no meter", async () => {
   const props = headProps({
     row: makeRow({ unreachable: true, host: "halyard" }),
     host: { host: "halyard", stats: loadedHost.stats },
     showStrip: true,
+    entry: create(HostEntrySchema, { name: "halyard", reachable: false }),
+    now: 1000,
   });
   await withHead(<Head {...props} />, (container) => {
     const band = container.querySelector(".convo-head > .machine-band");
     assert.equal(band?.querySelector(".rowlabel")?.textContent ?? null, "machine");
-    assert.equal(band?.querySelector(".pane-strip-host .unreach")?.textContent ?? null, "unreachable");
+    assert.equal(band?.querySelector(".pane-strip-host .heard.offline")?.textContent ?? null, "offline · never heard");
     assert.equal(band?.querySelectorAll(".meter").length, 0, "a host that does not answer has no meters");
   });
 });
@@ -503,5 +506,5 @@ test("PhoneHead: on the phone Back and More are raised, More as its icon alone a
 
 test("PhoneHead: the phone's machine band is its label and its meters in a grid of four, naming the host only when it does not answer", () => {
   assert.equal(phoneRule(".convo-head .machine-band", "grid-template-columns"), "repeat(4, minmax(0, 1fr))");
-  assert.equal(phoneRule(".convo-head .machine-band .pane-strip-host:not(:has(.unreach))", "display"), "none");
+  assert.equal(phoneRule(".convo-head .machine-band .pane-strip-host:not(:has(.offline))", "display"), "none");
 });

@@ -1266,13 +1266,19 @@ func stepCheckTail(tail string) string {
 // checks (commitReturn) or the owner's last words (ownerSpoke), each of which it is compared with, so a step whose
 // rounds alternate between two failures ends too. Nothing changed between the two rounds that the checks or the
 // commit show, so a repeat ends the step checks_failed, with a reason that names the earlier round and says what
-// repeated (stepLoopRepeatReason). Otherwise the round is sent back with sendBackText, and its key is added to the
-// rounds sent back in the write of the prompt that sends it (continueStep), so a restart compares the next round with
-// it. The turn stage is stored before the Continue sends the prompt. It reports whether the run goes on.
+// repeated (stepLoopRepeatReason). A writing step whose HEAD tree cannot be read ends the step failed, naming
+// store.StepFaultTree with the read error as its reason: the round has no key, so it is neither compared with another
+// round nor sent back. Otherwise the round is sent back with sendBackText, and its key is added to the rounds sent back
+// in the write of the prompt that sends it (continueStep), so a restart compares the next round with it. The turn stage
+// is stored before the Continue sends the prompt. It reports whether the run goes on.
 func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck) bool {
 	failures := stepLoopFailures(checks)
 	_, moved := stepLoopCheckoutFailure(checks)
 	key, lines, tree := r.repeatKey(ctx, checks)
+	if unread, ok := strings.CutPrefix(tree, unreadableTreePrefix); ok {
+		r.finishFault(ctx, store.StepFaultTree, unread)
+		return false
+	}
 	if key != "" {
 		i := slices.IndexFunc(r.failures, func(sent store.StepLoopFailure) bool { return sent.Key == key })
 		if i >= 0 {

@@ -91,16 +91,16 @@ func TestLadderIsInformationDocsSayTriesAndDecisions(t *testing.T) {
 	}
 }
 
-// ladderInfoHeldForPlanner fails the test unless task 1 is open and held parked, its epic is parked for the planner as a
-// task park, no gap trigger is pending, and no try of the task ended as a gap.
+// ladderInfoHeldForPlanner fails the test unless task 1 is open and held parked, holds a task park for the planner, no
+// gap trigger is pending, and no try of the task ended as a gap.
 func ladderInfoHeldForPlanner(f *passFixture) {
 	f.t.Helper()
 	task := f.task()
 	if task.Status != taskOpen || task.Build.Held != HeldParked {
 		f.t.Fatalf("task status %q held %q, want open and held parked for the planner", task.Status, task.Build.Held)
 	}
-	if epic := f.epic(); epic.ParkClass != store.ParkClassTask || epic.Parked == "" {
-		f.t.Fatalf("epic park %q class %q, want a task park for the planner", epic.Parked, epic.ParkClass)
+	if park := task.Park; park.Class != store.ParkClassTask || park.Reason == "" {
+		f.t.Fatalf("task park %q class %q, want a task park for the planner", park.Reason, park.Class)
 	}
 	if got := f.pendingTriggers(); slices.Contains(got, "T1-gap") {
 		f.t.Fatalf("pending triggers %v name a gap, want none: only a planner action makes a gap", got)

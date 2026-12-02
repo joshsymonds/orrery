@@ -43,7 +43,6 @@ func anyTryRunningFixture(t *testing.T) *passFixture {
 		passClock()); err != nil {
 		t.Fatalf("StartTry of try 4 under approach: %v", err)
 	}
-	f.retry()
 	f.pass()
 	f.pass()
 	if got := f.lastStart().ID; got != passStep(StageImplement, 4, 0) {

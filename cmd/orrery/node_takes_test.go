@@ -46,10 +46,8 @@ func (k *nodeTakeKeeper) Report(ctx context.Context, host string, req *fleetv1.R
 // has hostAddr's IP among its addresses, so the relay names it as b.
 func startNodeTakeController(t *testing.T, hostAddr string, keeper enginehost.Keeper) string {
 	t.Helper()
-	relayAddr := freeNodeAddr(t)
-	whois := nodeWhoIs{
-		relayAddr: relayAddr,
-		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+	whois := &relayWhoIs{
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
 		peer: nodeAnswer(&tailcfg.Node{
 			Name:         "b.tail1234.ts.net.",
 			ComputedName: "b",
@@ -58,7 +56,7 @@ func startNodeTakeController(t *testing.T, hostAddr string, keeper enginehost.Ke
 	}
 	handler := enginehost.NewHandler(enginehost.ServeConfig{Fleet: &enginehost.Fleet{Keeper: keeper}})
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
-		Address: relayAddr,
+		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: "b", Address: hostAddr}},
 		WhoIs:   whois,
 		Handler: handler,
@@ -67,6 +65,7 @@ func startNodeTakeController(t *testing.T, hostAddr string, keeper enginehost.Ke
 	if err != nil {
 		t.Fatal(err)
 	}
+	relayAddr := relay.Addr().String()
 	relayCtx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- relay.Serve(relayCtx) }()

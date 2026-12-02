@@ -222,9 +222,9 @@ func TestTaskLadderFailurePathsOrchestratorBlocked(t *testing.T) {
 	if task.Build.Attempt != 1 || task.Build.Held != HeldParked || len(task.Rungs) != 0 {
 		t.Errorf("task build %+v rungs %+v, want parked on rung 1 with no rung climbed", task.Build, task.Rungs)
 	}
-	if epic := f.epic(); epic.ParkClass != store.ParkClassTask || !strings.Contains(epic.Parked, "a.go:3 calls b") {
-		t.Errorf("epic parked %q as %q, want a task park with the orchestrator's evidence", epic.Parked,
-			epic.ParkClass)
+	if park := f.task().Park; park.Class != store.ParkClassTask || !strings.Contains(park.Reason, "a.go:3 calls b") {
+		t.Errorf("task parked %q as %q, want a task park with the orchestrator's evidence", park.Reason,
+			park.Class)
 	}
 }
 

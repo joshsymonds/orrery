@@ -1081,8 +1081,12 @@ func TestPassRoleErrorParksTaskHeldParked(t *testing.T) {
 	if got := f.task().Build.Held; got != HeldParked {
 		t.Errorf("build Held = %q, want %q", got, HeldParked)
 	}
-	if got := f.epic().Parked; got != roleErr.Error() {
-		t.Errorf("epic Parked = %q, want the role error %q", got, roleErr.Error())
+	if got := f.epic(); got.Parked != roleErr.Error() || got.ParkClass != store.ParkClassOrchestrator {
+		t.Errorf("epic parked %q as %q, want the role error %q as %q", got.Parked, got.ParkClass, roleErr.Error(),
+			store.ParkClassOrchestrator)
+	}
+	if got := f.task().Park; got.Reason != "" {
+		t.Errorf("task park = %q, want none: a role error parks the epic", got.Reason)
 	}
 	if got := len(f.steps.starts); got != 0 {
 		t.Errorf("Start calls = %d, want none", got)

@@ -2,7 +2,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import * as actions from "./actions";
-import type { Clients } from "./actions";
+import type { Clients, SendOutcome } from "./actions";
 import { Ask, AskLine } from "./ask";
 import { type AskModel, conversationAsk } from "./askmodel";
 import { type AskState, answeredOf, askKey, askView } from "./askstate";
@@ -16,6 +16,7 @@ import { FindBar, type Match } from "./find";
 import { Head, type HeadProps } from "./head";
 import { foldOf } from "./headfold";
 import type { HeldMove } from "./held";
+import type { HostSight } from "./hostreach";
 import { type ContractCalls, Reader, type ReaderHandle } from "./reader";
 import type { Row } from "./rows";
 import type { Sending, SentText } from "./sending";
@@ -36,12 +37,13 @@ interface Reading {
   reader: number;
 }
 
-// ColumnHead is what App gives a column's head for its row and conversation: the strip, the note, the More menu, the middle
-// column's work links, the thing the sheet holds under the head, and the press on the project's name. The column adds the
-// fold, which it reads from its own reader.
+// ColumnHead is what App gives a column's head for its row and conversation: the strip, the host's entry the strip's label
+// reads, the note, the More menu, the middle column's work links, the thing the sheet holds under the head, and the press
+// on the project's name. The column adds the fold, which it reads from its own reader, and the page's clock.
 export type ColumnHead = Pick<
   HeadProps,
   | "host"
+  | "entry"
   | "showStrip"
   | "note"
   | "menu"
@@ -60,6 +62,9 @@ const columnNames = {
 
 // A step keeps no seen mark. Infinity makes no item newer than it, so the step's reader draws no since-you-looked rule.
 const stepSeenAt = Number.POSITIVE_INFINITY;
+
+// noHosts is the host sight of a column given none: no host is listed, so none reads offline.
+const noHosts: HostSight = new Map();
 
 // shellHint is what the reader of a terminal pane with no Claude session says in place of asking for something below.
 const shellHint = "This is a terminal pane with no Claude session in it.";
@@ -166,6 +171,9 @@ export interface ReaderColumnProps {
   // activity is what runs under the conversation, drawn above its composer: the activity lines of its running things.
   // Nothing is drawn without it.
   activity?: ComponentChildren;
+  // sight is each listed host's entry by name: a dock gives its row's host entry, so its send names the host when it is
+  // queued or refused offline. No host is listed when it is not given.
+  sight?: HostSight;
 }
 
 // ReaderColumn draws one reader column: the cursor's, or the pinned row's beside the list. It draws the row's head, the
@@ -219,6 +227,7 @@ export function ReaderColumn({
   holds = true,
   sheet,
   move = "",
+  sight = noHosts,
 }: ReaderColumnProps): JSX.Element {
   const names = columnNames[column];
   const rowKey = row?.key ?? "";
@@ -253,12 +262,13 @@ export function ReaderColumn({
     ask === undefined || model === null || key === null ? null : askFor(ask, model, key, now, narrow);
   // sendRow sends a dock's message to its row; the Dock leads it with the shown row's About, which is cleared once the
   // message is sent.
-  const sendRow = async (entry: Row, text: string, promptId: string): Promise<void> => {
+  const sendRow = async (entry: Row, text: string, promptId: string): Promise<SendOutcome> => {
     const aboutOf = entry.key === rowKey ? about : null;
-    await actions.send(clients, entry, text, promptId);
+    const outcome = await actions.send(clients, entry, text, promptId);
     if (aboutOf !== null) {
       onClearAbout?.();
     }
+    return outcome;
   };
   return (
     <section
@@ -275,6 +285,7 @@ export function ReaderColumn({
           conversation={conversation}
           title={row.label}
           fold={fold}
+          now={now}
           narrow={narrow}
           onBack={onBack}
           onFind={() => openFind({ key: row.key, query: "", current: 0 })}
@@ -365,6 +376,8 @@ export function ReaderColumn({
                 facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
                 now={now}
                 send={(text, promptId) => sendRow(entry, text, promptId)}
+                host={entry.host}
+                hostEntry={sight.get(entry.host)}
                 pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}
                 newPromptId={actions.newPromptId}
                 register={(handle) => registerHandle(handles, entry.key, handle)}

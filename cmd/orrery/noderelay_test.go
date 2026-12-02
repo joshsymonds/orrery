@@ -37,17 +37,27 @@ const (
 // nodeSecret is the fleet secret that the test controller's relay admits calls by, and that agent b's forwarder sets.
 const nodeSecret = "test-fleet-secret"
 
-// nodeWhoIs names each peer of the test relay, as tailscaled's WhoIs names a connection's peer: the relay's own address
+// relayWhoIs names each peer of the test relay, as tailscaled's WhoIs names a connection's peer: the relay's own address
 // is the controller, and every other address is agent b, since agent b's forwarder makes every connection to the relay a
-// test opens. The forwarder dials from whatever port the kernel gives it. Dialing from one fixed port made a second
-// connection reuse the address pair of the first, which the kernel holds in TIME_WAIT for 60 seconds.
-type nodeWhoIs struct {
+// test opens. The relay's own address is the first one asked about: hostrelay.Listen asks about the address it bound
+// before it returns, and no peer can dial that address before then. So the relay listens on port 0 and no test picks
+// a port that another process can take before the relay binds it. The forwarder dials from whatever port the kernel
+// gives it. Dialing from one fixed port made a second connection reuse the address pair of the first, which the kernel
+// holds in TIME_WAIT for 60 seconds.
+type relayWhoIs struct {
+	relay *apitype.WhoIsResponse
+	peer  *apitype.WhoIsResponse
+
+	mu        sync.Mutex
 	relayAddr string
-	relay     *apitype.WhoIsResponse
-	peer      *apitype.WhoIsResponse
 }
 
-func (w nodeWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
+func (w *relayWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.relayAddr == "" {
+		w.relayAddr = addr
+	}
 	if addr == w.relayAddr {
 		return w.relay, nil
 	}
@@ -127,28 +137,12 @@ type nodeRelay struct {
 	sock         string // agent b's sessions.sock
 }
 
-// freeNodeAddr returns a loopback address that no socket holds, for a listener or a client to use.
-func freeNodeAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return addr
-}
-
 // startNodeRelay starts the test controller's relay, which serves a handler of recording fakes, and agent b's
 // sessions.sock, which forwards to the relay as agent b. Both run until the test ends.
 func startNodeRelay(t *testing.T) *nodeRelay {
 	t.Helper()
-	relayAddr := freeNodeAddr(t)
-	whois := nodeWhoIs{
-		relayAddr: relayAddr,
-		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+	whois := &relayWhoIs{
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
 		peer: nodeAnswer(&tailcfg.Node{
 			Name:         "b.tail1234.ts.net.",
 			ComputedName: "b",
@@ -161,7 +155,7 @@ func startNodeRelay(t *testing.T) *nodeRelay {
 	})
 	sessions := nodeSessions{nodeSessionC: "c", nodeStepC: "c"}
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
-		Address: relayAddr,
+		Address: "127.0.0.1:0",
 		Hosts: []hosts.Host{
 			{Name: "b", Address: "b.tail1234.ts.net:7443"},
 			{Name: "c", Address: "c.tail1234.ts.net:7443"},
@@ -174,6 +168,7 @@ func startNodeRelay(t *testing.T) *nodeRelay {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relayAddr := relay.Addr().String()
 	relayCtx, cancelRelay := context.WithCancel(t.Context())
 	relayServed := make(chan error, 1)
 	go func() { relayServed <- relay.Serve(relayCtx) }()

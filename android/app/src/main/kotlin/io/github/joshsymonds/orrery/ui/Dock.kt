@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.KeysResult
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.PendingItem
@@ -73,10 +74,8 @@ private const val INTERRUPT_FAILED = "could not interrupt"
  * box, on one box railed in the state's colour. Each control calls the server on the IO dispatcher, and an IOException
  * from a call is handled where the call is made. The texts a call hands back go into [draft] in send order; what a
  * control could not do is said in a note above the box, or on its row. [onSend] hears each tap on Send, before the
- * request goes out. A pane's dock names [paneHost], the host [paneId] runs on, in each call it makes to the pane.
- *
- * A non-null [unreachableHost] is a host that does not answer: the dock is its one line, `unreachable: <host> does not
- * answer`, with no box, queue, about line or control.
+ * request goes out. [send] takes the whole draft and answers whether the server queued it. A pane's dock names
+ * [paneHost], the host [paneId] runs on, in each call it makes to the pane.
  */
 @Composable
 fun Dock(
@@ -84,7 +83,7 @@ fun Dock(
     nowSeconds: Long,
     client: OrreryClient,
     draft: DockDraft,
-    send: (String) -> Unit,
+    send: (String) -> Boolean,
     modifier: Modifier = Modifier,
     sessionId: String? = null,
     paneId: String? = null,
@@ -100,12 +99,10 @@ fun Dock(
     onDraftPresent: (Boolean) -> Unit = {},
     onSend: () -> Unit = {},
     newPromptId: () -> String = { UUID.randomUUID().toString() },
-    unreachableHost: String? = null,
 ) {
     val dockKey = sessionId ?: paneId ?: facts.name
     val scope = rememberCoroutineScope()
-    val reachable = unreachableHost == null
-    val line = unreachableHost?.let(::unreachableLine) ?: stateLine(facts, nowSeconds, zone)
+    val line = stateLine(facts, nowSeconds, zone)
     val rowNotes = remember(dockKey) { mutableStateMapOf<String, String>() }
     val hiddenRows = remember(dockKey) { mutableStateListOf<String>() }
     var note by remember(dockKey) { mutableStateOf<String?>(null) }
@@ -142,7 +139,12 @@ fun Dock(
             }
             DockKind.PANE -> paneId?.let { id ->
                 scope.launch {
-                    if (callOrNull { client.sendKeys(id, paneHost, listOf(ESCAPE), null) } == null) note = INTERRUPT_FAILED
+                    val answer = callOrNull { client.sendKeys(id, paneHost, listOf(ESCAPE), null) }
+                    note = when (answer) {
+                        null -> INTERRUPT_FAILED
+                        KeysResult.Queued -> DockLines.queued
+                        KeysResult.Sent, KeysResult.PromptChanged -> null
+                    }
                 }
             }
             DockKind.STEP -> scope.launch { withContext(Dispatchers.IO) { stepCalls?.hold() } }
@@ -246,9 +248,10 @@ fun Dock(
         DockStop(SESSION_MORE, facts.name) { stopSession(id) }
     }
 
-    val sendAndHideWaits: (String) -> Unit = { text ->
-        send(text)
+    val sendAndHideWaits: (String) -> Boolean = { text ->
+        val queued = send(text)
         waitsHidden = currentPending
+        queued
     }
 
     val shape = RoundedCornerShape(OrreryTokens.Radius.three)
@@ -271,9 +274,9 @@ fun Dock(
                 line = line,
                 onInterrupt = { interrupt() },
                 onResume = { sessionId?.let { resume(it) } },
-                stop = stop.takeIf { reachable },
+                stop = stop,
             )
-            if (reachable && waits.isNotEmpty()) {
+            if (waits.isNotEmpty()) {
                 DockDivider()
                 Text(
                     text = waits,
@@ -285,7 +288,7 @@ fun Dock(
                     style = OrreryTokens.Type.small,
                 )
             }
-            if (reachable && rows.isNotEmpty()) {
+            if (rows.isNotEmpty()) {
                 DockDivider()
                 DockTray(
                     pane = facts.kind == DockKind.PANE,
@@ -302,7 +305,7 @@ fun Dock(
                     },
                 )
             }
-            if (reachable && about != null && !aboutCleared) {
+            if (about != null && !aboutCleared) {
                 DockDivider()
                 Row(
                     modifier = Modifier
@@ -325,21 +328,19 @@ fun Dock(
                     })
                 }
             }
-            if (reachable) {
-                DockBox(
-                    draft = draft,
-                    client = client,
-                    paneId = paneId ?: sessionId ?: facts.name,
-                    paneHost = paneHost,
-                    edge = edge,
-                    maxFieldHeight = maxFieldHeight,
-                    hint = dockPlaceholder(facts),
-                    onDraftPresent = onDraftPresent,
-                    status = (note ?: stepCalls?.outcome)?.let(::noteLine),
-                    onSend = onSend,
-                    send = sendAndHideWaits,
-                )
-            }
+            DockBox(
+                draft = draft,
+                client = client,
+                paneId = paneId ?: sessionId ?: facts.name,
+                paneHost = paneHost,
+                edge = edge,
+                maxFieldHeight = maxFieldHeight,
+                hint = dockPlaceholder(facts),
+                onDraftPresent = onDraftPresent,
+                status = (note ?: stepCalls?.outcome)?.let(::noteLine),
+                onSend = onSend,
+                send = sendAndHideWaits,
+            )
         }
     }
 }

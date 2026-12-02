@@ -56,9 +56,13 @@ export interface Row {
   started?: number;
   // Whether the pane is unbound (Pane.unbound). Absent reads as false, and always false for a session or headless row.
   unbound?: boolean;
-  // Whether the row's host does not answer: a pane's Pane.unreachable. Absent reads as false, and a session or headless
-  // row is marked by app.tsx from the host status, so it is never set here for one.
+  // Whether the row is offline: a pane's Pane.unreachable, or a row on a host the page judges offline at its clock, which app.tsx
+  // marks. Absent reads as false, and a session or headless row is marked by app.tsx, so it is never set here for one.
   unreachable?: boolean;
+  // The words that say when an offline row's host was last heard, from heardWords: 'offline · last heard 3 min ago'. app.tsx
+  // sets them with unreachable on a row whose host the page judges offline. Absent, or empty, a row that is offline reads
+  // offline alone.
+  heard?: string;
   // The row's context figure, read from its transcript: a Sessions.List row's Session.contextFigure, or a headless
   // session's HeadlessSession.contextFigure. Absent when none was read, and always absent for a pane row.
   contextFigure?: ConversationContext;

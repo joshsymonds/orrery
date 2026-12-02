@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,18 +16,23 @@ import (
 const waitStallCheck = 30 * time.Minute
 
 // fakeClock is the runner's clock in the wait tests. It reads at, and the test moves it on by advance, so no real clock
-// is read.
+// is read. The runner reads it from the goroutine of each ref read as well as from its pass, so mu guards at.
 type fakeClock struct {
+	mu sync.Mutex
 	at time.Time
 }
 
 // now returns the time the clock reads.
 func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.at
 }
 
 // advance moves the clock on by d.
 func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.at = c.at.Add(d)
 }
 

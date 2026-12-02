@@ -29,13 +29,14 @@ type implementerReturn struct {
 	GateChanges []store.GateChange `json:"-"`
 }
 
-// Decide returns the next action for an open task from its view. A stopped or parked build waits until the owner
-// releases it, a waiting build until the tasks it waits for are integrated (decideWait), and an asked build until its
-// question is answered (decideAsked). A parked build's release clears its no verdicts and the orchestrator decisions
-// carried out, since the planner's retry is new input for its unit. A task whose try waits for its change of approach
-// before its first unit (approachAwaited), and a task whose change of approach is checking moves
-// to red before its implementer (approachDue). A unit an infrastructure failure reran waits out its rerun's wait before
-// it begins (faultWaiting). Every other build is decided by its stage (decideStage).
+// Decide returns the next action for an open task from its view. A stopped build waits until the owner releases it, and
+// a parked build waits until the epic is unparked or the park of its own task is released. A waiting build waits until
+// the tasks it waits for are integrated (decideWait), and an asked build until its question is answered (decideAsked).
+// A parked build's release clears its no verdicts and the orchestrator decisions carried out, since the planner's retry
+// is new input for its unit. A task whose try waits for its change of approach before its first unit (approachAwaited),
+// and a task whose change of approach is checking moves to red before its implementer (approachDue). A unit an
+// infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build is decided
+// by its stage (decideStage).
 func Decide(view View) Action {
 	build := view.Task.Build
 	switch build.Held {
@@ -44,12 +45,12 @@ func Decide(view View) Action {
 	case HeldAsked:
 		return decideAsked(view)
 	case HeldStopped:
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return releaseHold(build)
 	case HeldParked:
-		if view.Parked {
+		if view.Parked || view.TaskParked {
 			return Action{Kind: ActNone}
 		}
 		build.NoVerdicts = ""
@@ -136,7 +137,7 @@ func releaseHold(build store.TaskBuild) Action {
 // fail_task ended it on before it started. Its base is the epic's
 // candidate when the epic has one (a red batch's fixes start from it), and otherwise the branch tip.
 func decideFresh(view View) Action {
-	if view.Paused || view.Parked || view.Branch == "" {
+	if unitStopped(view) || view.Branch == "" {
 		return Action{Kind: ActNone}
 	}
 	build := view.Task.Build
@@ -162,7 +163,7 @@ func decideRed(view View) Action {
 	build := view.Task.Build
 	run := view.Run
 	if run == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return Action{
@@ -273,7 +274,7 @@ func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
 	if step == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		if build.Refs == "" {

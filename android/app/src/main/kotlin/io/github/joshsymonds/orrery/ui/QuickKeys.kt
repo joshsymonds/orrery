@@ -53,6 +53,15 @@ private enum class NotSent(val reason: String) {
     NoAnswer("the server did not answer."),
 }
 
+/** What a key came to: sent, queued in the host's inbox for when the host answers, or not sent for [reason]. */
+private sealed interface KeyAnswer {
+    data object Sent : KeyAnswer
+
+    data object Queued : KeyAnswer
+
+    data class Failed(val reason: NotSent) : KeyAnswer
+}
+
 /** Label shown on the button, paired with the tmux key name it posts. */
 private val QUICK_KEYS = listOf(
     "Esc" to "Escape",
@@ -70,7 +79,7 @@ private val QUICK_KEYS = listOf(
  * Ctrl-C is sent, a change of the pane's state or changed time within the window
  * shows what the pane is now. When the window ends with no change seen, one read
  * of the pane shows nothing changed, or what the pane is now. A key not sent says
- * why, in the error tone, until a later key is sent. The row folds away while the
+ * why, in the error tone, until a later key is sent; a key the host queued says 'queued'. The row folds away while the
  * draft has text. [paneHost] is the host the pane runs on, which every pane call names.
  */
 @Composable
@@ -132,9 +141,10 @@ private fun QuickKeysRow(
                         windowClose?.cancel()
                         val sentAt = ReadWindow(label, state, changed)
                         scope.launch {
-                            val notSent = sendKey(client, paneId, paneHost, key)
-                            failure = notSent?.let { "$label was not sent: ${it.reason}" }
-                            if (notSent == null && key in WINDOW_KEYS) {
+                            val answer = sendKey(client, paneId, paneHost, key)
+                            failure = (answer as? KeyAnswer.Failed)?.let { "$label was not sent: ${it.reason.reason}" }
+                            if (answer == KeyAnswer.Queued) result = DockLines.queued
+                            if (answer == KeyAnswer.Sent && key in WINDOW_KEYS) {
                                 windowClose?.cancel()
                                 window = sentAt
                                 windowClose = scope.launch {
@@ -189,17 +199,18 @@ private suspend fun readPane(client: OrreryClient, paneId: String, paneHost: Str
         }
     }
 
-/** Sends [key]; null when it was sent, else why it was not. */
-private suspend fun sendKey(client: OrreryClient, paneId: String, paneHost: String, key: String): NotSent? =
+/** Sends [key]: what the server made of it, or why it was not sent. */
+private suspend fun sendKey(client: OrreryClient, paneId: String, paneHost: String, key: String): KeyAnswer =
     withContext(Dispatchers.IO) {
         try {
             when (client.sendKeys(paneId, paneHost, listOf(key), expectQuestion = null)) {
-                KeysResult.Sent -> null
-                KeysResult.PromptChanged -> NotSent.Refused
+                KeysResult.Sent -> KeyAnswer.Sent
+                KeysResult.Queued -> KeyAnswer.Queued
+                KeysResult.PromptChanged -> KeyAnswer.Failed(NotSent.Refused)
             }
         } catch (e: OrreryCallException) {
-            if (e.code in NO_ANSWER_CODES) NotSent.NoAnswer else NotSent.Refused
+            KeyAnswer.Failed(if (e.code in NO_ANSWER_CODES) NotSent.NoAnswer else NotSent.Refused)
         } catch (e: IOException) {
-            NotSent.NoAnswer
+            KeyAnswer.Failed(NotSent.NoAnswer)
         }
     }

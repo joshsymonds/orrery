@@ -328,10 +328,13 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .glyph[data-state="unreachable"] { color: var(--o-ink-3); }
 
 /* HostLabel: the host a pane, a session, an epic or a step runs on, with the host's icon. Inline it sits on its row; on a
-   card's heading it is drawn once, for the rows under it. The word unreachable sits beside a host that does not answer. */
+   card's heading it is drawn once, for the rows under it. Beside it, when the page knows them, the words that say when the
+   host was last heard, offline once it is, and the host's inbox while it waits. */
 .host-label { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; min-width: 0; color: var(--o-ink-2); font: var(--o-type-small); font-weight: var(--o-font-weight-bold); white-space: nowrap; }
 .host-label .icon { color: var(--o-ink-4); }
 .host-label.heading { color: var(--o-ink-3); font-weight: var(--o-font-weight-regular); }
+.host-label + .heard, .host-label + .inbox-backlog, .heard + .inbox-backlog { margin-left: var(--o-space-8); }
+.heard, .inbox-backlog { color: var(--o-ink-3); font: var(--o-type-small); white-space: nowrap; }
 .host-label + .unreach { margin-left: var(--o-space-8); color: var(--o-ink-3); font: var(--o-type-small); white-space: nowrap; }
 /* The word unreachable in a row, an epic or a step on a host that does not answer, in grey ink wherever it stands. */
 .unreach { color: var(--o-ink-3); }
@@ -1103,8 +1106,6 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .statebar { display: flex; align-items: center; gap: var(--o-space-8); min-width: 0; min-height: var(--o-size-control-desk); padding: var(--o-space-4) var(--o-space-4) var(--o-space-4) var(--o-space-12); font: var(--o-type-small); color: var(--o-ink-2); }
 .statebar .word { flex: none; color: var(--state); font-weight: var(--o-font-weight-bold); }
 .dock-box[data-state="done"] .statebar .word, .dock-box[data-state="idle"] .statebar .word, .dock-box[data-state="stopped"] .statebar .word { color: var(--o-ink-2); font-weight: var(--o-font-weight-regular); }
-/* A conversation on a host that does not answer has this line in place of its dock: grey ink, never stopped's tone. */
-.unreachable-dock .statebar[data-state="unreachable"] .word { color: var(--o-ink-3); font-weight: var(--o-font-weight-regular); }
 .statebar .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .statebar .what .name { color: var(--o-role-ref); }
 .statebar .clock { flex: none; color: var(--state); }
@@ -1364,7 +1365,7 @@ section.page.leave { animation: move-leave var(--o-move-leave); }
      not answer. */
   .convo-head .machine-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--o-space-8) var(--o-space-12); padding: var(--o-space-8) var(--o-layout-page-pad-phone); }
   .convo-head .machine-band .machine-lead { align-self: start; }
-  .convo-head .machine-band .pane-strip-host:not(:has(.unreach)) { display: none; }
+  .convo-head .machine-band .pane-strip-host:not(:has(.offline)) { display: none; }
   .convo-head .machine-band .meter { width: auto; }
   /* The worker session's title row reads as the conversation head's: the crumbs that lead to it share one line, each
      ellipsized, and the page's crumb takes the line under them, whole. */
@@ -2438,6 +2439,10 @@ button.block:hover { --ground: var(--o-surface-raised); }
    to further rows of the same columns. */
 .host-row .stats { display: grid; justify-content: end; min-width: 0; grid-template-columns: repeat(auto-fill, minmax(calc(var(--o-size-meter-bar-width) * 2), var(--o-layout-meter-cell))); gap: var(--o-space-8) var(--o-space-12); }
 .host-row .reach, .host-row .none { color: var(--o-ink-3); font: var(--o-type-small); white-space: nowrap; }
+/* A host's words in its row sit under its label, the last hearing on one line and the inbox on the line under it. */
+.host-row > .heard { grid-column: 2 / -1; grid-row: 2; justify-self: start; margin-left: 0; }
+.host-row > .inbox-backlog { grid-column: 2 / -1; grid-row: 3; justify-self: start; margin-left: 0; }
+.host-row:not(:has(> .heard)) > .inbox-backlog { grid-row: 2; }
 .host-row[data-state="unreachable"] .host-label { color: var(--o-ink-3); font-weight: var(--o-font-weight-regular); }
 
 /* The held card (D12, D14, D15): a card on the side's ground, set into the conversation, with a spine of the open colour down

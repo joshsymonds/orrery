@@ -200,7 +200,7 @@ func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	const preview = "tui preview line"
 	if _, err := client.Run(t.Context(), "-f", tuiNoConfig, "new-session", "-d", "-s", "s1", "-c", dir,
-		"printf '"+preview+"\\n'; sleep 300"); err != nil {
+		"printf '"+preview+"\\n'; exec sleep infinity"); err != nil {
 		t.Fatalf("new-session: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

@@ -31,6 +31,7 @@ private const val TITLE_TAG = "head-title"
 private const val CONTEXT_TAG = "head-context"
 private const val BAND_TAG = "machine-band"
 private const val HOST = "vermissian"
+private const val NOW = 1_700_000_000L
 
 /**
  * The machine's band of the conversation's head, as round 8 draws it on touch (D7; audit 1 H6 and H7): led by the word
@@ -51,11 +52,18 @@ class HeadMachineBandTest {
         HostStat("net", "↓1M ↑298K", null, "ok"),
     )
 
+    // A host that answers its status but was last heard three minutes before the clock, so it is offline.
+    private val offline = presenceOf(
+        listOf(HostEntry(name = HOST, loadPercent = 12.0, memoryPercent = 40.0, reachable = true, heard = NOW - 180)),
+        HOST,
+        NOW,
+    )
+
     private fun setHead(
         fold: HeadFold = HeadFold.OPEN,
         machine: MachineView? = MachineView(HOST, stats, down = false),
         machineShown: Boolean = true,
-        unreachable: Boolean = false,
+        presence: HostPresence? = null,
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -71,7 +79,8 @@ class HeadMachineBandTest {
                     onShow = {},
                     machine = machine,
                     menu = HeadMenu(machineShown = machineShown, onToggleMachine = {}, onArchive = null),
-                    unreachable = unreachable,
+                    presence = presence,
+                    nowSeconds = NOW,
                 )
             }
         }
@@ -158,34 +167,48 @@ class HeadMachineBandTest {
 
     @Test
     fun aDownHostsBandNamesItUnreachableWithNoMetersEvenWithTheMachineHidden() {
-        setHead(machine = MachineView(HOST, emptyList(), down = true), machineShown = false, unreachable = true)
+        setHead(
+            machine = MachineView(HOST, emptyList(), down = true, presence = offline, nowSeconds = NOW),
+            machineShown = false,
+            presence = offline,
+        )
 
         composeRule.onNodeWithTag(BAND_TAG).assertIsDisplayed()
         composeRule.onNode(hasTestTag("machine-host") and hasAnyAncestor(hasTestTag(BAND_TAG)), useUnmergedTree = true)
             .assertIsDisplayed()
-        composeRule.onNode(hasTestTag("host-unreachable") and hasAnyAncestor(hasTestTag(BAND_TAG)))
-            .assertTextEquals("unreachable")
+        composeRule.onNode(hasTestTag("host-offline") and hasAnyAncestor(hasTestTag(BAND_TAG)))
+            .assertTextEquals("offline · last heard 3 min ago")
         composeRule.onAllNodesWithTag("meter:cpu", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onNodeWithTag("head-dir").assertTextEquals("commonframe")
     }
 
     @Test
     fun machineOfTheServingHostIsItsStats() {
-        assertEquals(MachineView(HOST, stats, down = false), machineOf(HOST, HOST, stats, emptyList(), unreachable = false))
-        assertEquals(MachineView(HOST, stats, down = false), machineOf("", HOST, stats, emptyList(), unreachable = false))
+        val live = presenceOf(emptyList(), HOST, NOW)
+        assertEquals(
+            MachineView(HOST, stats, down = false, presence = live, nowSeconds = NOW),
+            machineOf(HOST, HOST, stats, emptyList(), live, NOW),
+        )
+        assertEquals(
+            MachineView(HOST, stats, down = false, presence = live, nowSeconds = NOW),
+            machineOf("", HOST, stats, emptyList(), live, NOW),
+        )
     }
 
     @Test
     fun machineOfAnotherHostIsItsLoadAndMemoryWhileItAnswers() {
         val hosts = listOf(HostEntry("gate-7", loadPercent = 12.6, memoryPercent = 140.0, reachable = true))
+        val presence = presenceOf(hosts, "gate-7", NOW)
 
-        val machine = machineOf("gate-7", HOST, stats, hosts, unreachable = false)
+        val machine = machineOf("gate-7", HOST, stats, hosts, presence, NOW)
 
         assertEquals(
             MachineView(
                 "gate-7",
                 listOf(HostStat("load", "13%", 13.0, "ok"), HostStat("memory", "140%", 100.0, "ok")),
                 down = false,
+                presence = presence,
+                nowSeconds = NOW,
             ),
             machine,
         )
@@ -194,14 +217,28 @@ class HeadMachineBandTest {
     @Test
     fun machineOfAnotherHostItCannotReadHasNoMeters() {
         val silent = listOf(HostEntry("gate-7", loadPercent = 0.0, memoryPercent = 0.0, reachable = false))
+        val gone = presenceOf(silent, "gate-7", NOW)
+        val unlisted = presenceOf(silent, "gate-8", NOW)
 
-        assertEquals(MachineView("gate-7", emptyList(), down = false), machineOf("gate-7", HOST, stats, silent, unreachable = false))
-        assertEquals(MachineView("gate-8", emptyList(), down = false), machineOf("gate-8", HOST, stats, silent, unreachable = false))
+        assertEquals(
+            MachineView("gate-7", emptyList(), down = true, presence = gone, nowSeconds = NOW),
+            machineOf("gate-7", HOST, stats, silent, gone, NOW),
+        )
+        assertEquals(
+            MachineView("gate-8", emptyList(), down = false, presence = unlisted, nowSeconds = NOW),
+            machineOf("gate-8", HOST, stats, silent, unlisted, NOW),
+        )
     }
 
     @Test
     fun machineOfAnUnreadStatusIsNoneAndOfADownHostIsDown() {
-        assertNull(machineOf(HOST, HOST, null, emptyList(), unreachable = false))
-        assertEquals(MachineView(HOST, emptyList(), down = true), machineOf(HOST, "", null, emptyList(), unreachable = true))
+        val live = presenceOf(emptyList(), HOST, NOW)
+        val listed = listOf(HostEntry(name = HOST, loadPercent = 12.0, memoryPercent = 40.0, reachable = true))
+        val flagged = presenceOf(listed, HOST, NOW, flagged = true)
+        assertNull(machineOf(HOST, HOST, null, emptyList(), live, NOW))
+        assertEquals(
+            MachineView(HOST, emptyList(), down = true, presence = flagged, nowSeconds = NOW),
+            machineOf(HOST, "", null, emptyList(), flagged, NOW),
+        )
     }
 }

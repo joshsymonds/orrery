@@ -62,6 +62,38 @@ func (s *Store) CallerSteps(ctx context.Context) ([]CallerStep, error) {
 	return out, nil
 }
 
+// CallerWake is a wake a step with no epic stored for its caller, as CallerWakes lists it. Event is the wake's id, the
+// event the wake is marked under once it is delivered, and Cause is the text the caller is told. Step and Caller are as
+// CallerStep gives them.
+type CallerWake struct {
+	Event  string
+	Cause  string
+	Step   StepRow
+	Caller CallerSession
+}
+
+// CallerWakes returns the wakes stored for the callers of steps, whose caller has a sessions row, and that have no
+// caller_events mark for the wake's id under the caller's row id. It orders them by the time each was stored, then by
+// id.
+func (s *Store) CallerWakes(ctx context.Context) ([]CallerWake, error) {
+	rows, err := sqlcgen.New(s.read).ListCallerWakes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list caller wakes: %w", err)
+	}
+	out := make([]CallerWake, 0, len(rows))
+	for _, row := range rows {
+		step, stepErr := toStepRow(row.Step)
+		if stepErr != nil {
+			return nil, stepErr
+		}
+		out = append(out, CallerWake{Event: row.WakeID, Cause: row.Cause, Step: step, Caller: CallerSession{
+			ID: row.CallerID, Kind: row.CallerKind, Server: row.CallerServer, Pane: row.CallerPane,
+			State: row.CallerState,
+		}})
+	}
+	return out, nil
+}
+
 // MarkCallerEvent records that the event was delivered to the session, at at. A repeat of the mark is a no-op, and it
 // keeps the time of the first. It records no mark while the session's newest engine_prompt carrying the event as its
 // prompt id is an event prompt whose newest state is canceled or discarded: that prompt never reached Claude, so the

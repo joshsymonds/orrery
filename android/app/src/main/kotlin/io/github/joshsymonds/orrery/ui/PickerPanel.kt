@@ -37,7 +37,6 @@ import io.github.joshsymonds.orrery.api.NoAnswerException
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.StartProposal
-import io.github.joshsymonds.orrery.api.reachableOf
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,21 +80,25 @@ private fun statusOrNull(client: OrreryClient): HostStatus? =
         null
     }
 
-/** The names of the hosts whose status says they answer, in the server's order. */
-private fun reachableNames(status: HostStatus?): List<String> =
-    status?.hosts.orEmpty().filter { it.reachable }.map { it.name }
+/** The names of the hosts that are not offline at [nowSeconds] by [presenceOf], in the server's order. */
+private fun reachableNames(status: HostStatus?, nowSeconds: Long): List<String> {
+    val hosts = status?.hosts.orEmpty()
+    return hosts.filter { !presenceOf(hosts, it.name, nowSeconds).offline }.map { it.name }
+}
 
 /**
  * The Starter, a bottom sheet titled Start a session, with the prompt first. Nothing is proposed until the owner
  * submits the prompt: then [OrreryClient.propose] answers the host and folder proposals, and "Finding where to run it…"
- * shows until it does. The proposals on reachable hosts show as a list under the prompt, the top one preselected and setting
- * the place below, and another can be picked. The place is a host, chosen from the reachable hosts that
- * [OrreryClient.host] lists, and a folder, from a proposal or typed. Typing either closes the list until a proposal is
- * picked again. A failed proposal shows one fixed sentence, keeps the prompt, and offers Try again and a typed place.
+ * shows until it does. The proposals on hosts that are not offline at [now] (by [presenceOf]) show as a list under the
+ * prompt, the top one preselected and setting the place below, and another can be picked. The place is a host, chosen
+ * from the hosts that [OrreryClient.host] lists and are not offline at [now], and a folder, from a proposal or typed.
+ * Typing either closes the list until a proposal is picked again. A failed proposal shows one fixed sentence, keeps the
+ * prompt, and offers Try again and a typed place.
  * Start sends the prompt, the folder and the host to [OrreryClient.start] under the one session id this sheet keeps,
  * so a retry starts one session, and reports the session through [onStarted]. A [startIn] that is not blank opens the sheet
  * with that folder typed, on [startHost] or else the serving host. A failure shows one fixed sentence and leaves the
- * sheet usable with what was typed. Dismissing the sheet calls [onClose].
+ * sheet usable with what was typed. Dismissing the sheet calls [onClose]. [now] is the unix seconds the offline judgement
+ * is made at.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +108,7 @@ fun PickerPanel(
     onClose: () -> Unit,
     startIn: String? = null,
     startHost: String? = null,
+    now: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     val typedAtOpen = startIn?.takeIf { it.isNotBlank() }
     var text by remember { mutableStateOf("") }
@@ -120,7 +124,7 @@ fun PickerPanel(
     var askFailed by remember { mutableStateOf(false) }
     val id = remember { newSessionId() }
     val scope = rememberCoroutineScope()
-    val reachable = reachableNames(status)
+    val reachable = reachableNames(status, now())
     val canPropose = text.isNotBlank() && work == StarterWork.IDLE
     val canStart = text.isNotBlank() && folder.isNotBlank() && work == StarterWork.IDLE
     val showPlace = work != StarterWork.PROPOSING && (proposals != null || askFailed || typedAtOpen != null)
@@ -150,7 +154,8 @@ fun PickerPanel(
             if (answered != null) {
                 val (read, found) = answered
                 status = read ?: status
-                val fitting = found.filter { reachableOf(status?.hosts.orEmpty(), it.host) }
+                val at = now()
+                val fitting = found.filter { !presenceOf(status?.hosts.orEmpty(), it.host, at).offline }
                 proposals = fitting
                 listOpen = fitting.isNotEmpty()
                 val top = fitting.firstOrNull()

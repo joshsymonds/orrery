@@ -6,6 +6,9 @@ import { HostEntrySchema, HostStatusResponseSchema, type HostStatusResponse } fr
 import type { Stories } from "./catalog/story";
 import * as hostsview from "./hostsview";
 
+// now is the page's clock in unix seconds, which every story reads its hosts' hearing against.
+const now = 1_790_000_000;
+
 // status is a status of invented hosts, in the order the server lists them.
 function status(...hosts: { name: string; loadPercent: number; memoryPercent: number; reachable: boolean }[]): HostStatusResponse {
   return create(HostStatusResponseSchema, {
@@ -22,6 +25,7 @@ export const HostsView: Stories = {
         { name: "sextant", loadPercent: 40.1, memoryPercent: 61.8, reachable: true },
         { name: "lantern", loadPercent: 3.2, memoryPercent: 18.6, reachable: true },
       )}
+      now={now}
     />
   ),
   "under-load": () => (
@@ -31,6 +35,7 @@ export const HostsView: Stories = {
         { name: "sextant", loadPercent: 171.5, memoryPercent: 61.8, reachable: true },
         { name: "lantern", loadPercent: 3.2, memoryPercent: 18.6, reachable: true },
       )}
+      now={now}
     />
   ),
   "one-unreachable": () => (
@@ -40,6 +45,7 @@ export const HostsView: Stories = {
         { name: "brine", loadPercent: 0, memoryPercent: 0, reachable: false },
         { name: "lantern", loadPercent: 3.2, memoryPercent: 18.6, reachable: true },
       )}
+      now={now}
     />
   ),
 };

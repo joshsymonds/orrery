@@ -55,6 +55,12 @@ func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.EpicRo
 		return
 	}
 	tip := r.ensureBranch(ctx, epic)
+	// ensureBranch may park the epic, so the tasks read the epic as the store holds it now: a task of a parked epic
+	// starts no unit in this pass.
+	if epic, err = r.store.Epic(ctx, id); err != nil {
+		r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
+		return
+	}
 	for _, seq := range seqs(epic) {
 		if epic, err = r.passTask(ctx, epic, seq, tip); err != nil {
 			r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
@@ -229,8 +235,9 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // needs as readRequest gives, and the Runner's clock as the view's Now.
 func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTask, tip string) (View, error) {
 	view := View{
-		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", ReviewGates: epic.ReviewGates,
-		NoVerify: noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate, Now: r.now(),
+		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
+		ReviewGates: epic.ReviewGates,
+		NoVerify:    noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate, Now: r.now(),
 	}
 	if err := r.readUnit(ctx, epic, task, &view); err != nil {
 		return View{}, err

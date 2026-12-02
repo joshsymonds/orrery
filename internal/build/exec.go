@@ -151,8 +151,10 @@ func (r *Runner) startRun(ctx context.Context, epic store.EpicRow, view View, ac
 // startUnit starts the step action names and records its id as the build's step. An orchestrate unit records nothing,
 // since its build's step is the implementer step it decides, and its own step is found by its derived id. A
 // reproduction judge step records nothing either, for the same reason: each judge is found by its derived id. A role
-// error parks the task held parked. A reproduction judge that does not start is a note, and the green run starts once
-// it is kept (reproJudgeRefused). Any other start error started nothing, and is handled as startFault decides.
+// error parks the epic as an orchestrator park, which stops every task, and holds the task's build parked, so the
+// build releases once the epic's park is retried. A reproduction judge that does not start is a note, and the green
+// run starts once it is kept (reproJudgeRefused). Any other start error started nothing, and is handled as startFault
+// decides.
 func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	id, err := r.startStep(ctx, epic, view, action)
@@ -165,10 +167,14 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 		next.Step = id
 		return r.written(ctx, epic.ID, seq, "record step", r.store.SetTaskBuild(ctx, epic.ID, seq, from, next))
 	case errors.As(err, &roleErr):
+		if !r.written(ctx, epic.ID, seq, "park epic on role error",
+			r.store.ParkEpic(ctx, epic.ID, store.ParkClassOrchestrator, err.Error(), r.now())) {
+			return false
+		}
 		next := from
 		next.Held = HeldParked
-		park := r.store.ParkTask(ctx, epic.ID, seq, from, next, store.ParkClassTask, err.Error(), r.now())
-		return r.written(ctx, epic.ID, seq, "park on role error", park)
+		hold := r.store.SetTaskBuild(ctx, epic.ID, seq, from, next)
+		return r.written(ctx, epic.ID, seq, "hold build on role error", hold)
 	case action.Unit == unitReproJudge:
 		return r.execute(ctx, epic, view, reproJudgeRefused(view, err))
 	default:

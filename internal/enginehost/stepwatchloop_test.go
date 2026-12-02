@@ -125,14 +125,25 @@ func newWatchLoopFixture(t *testing.T, caller haikuCaller, sessions *stepLoopSes
 func newWatchLoopFixtureOf(t *testing.T, caller haikuCaller, sessions *stepLoopSessions,
 	modelLimit time.Duration, epic string) *watchLoopFixture {
 	t.Helper()
+	return newWatchLoopFixtureCalled(t, caller, sessions, modelLimit, epic, "")
+}
+
+// newWatchLoopFixtureCalled returns the fixture newWatchLoopFixtureOf returns, with its step row started by the engine
+// session callerID, none when it is empty. The session's row is added with the step.
+func newWatchLoopFixtureCalled(t *testing.T, caller haikuCaller, sessions *stepLoopSessions,
+	modelLimit time.Duration, epic, callerID string) *watchLoopFixture {
+	t.Helper()
 	s, _ := openStore(t)
-	if err := s.ApplyEngine(t.Context(), []store.EngineOp{
-		store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep},
-		store.StepAdd{
-			ID: stepLoopID, Agent: "implementer", Prompt: "do it", Schema: stepLoopSchema, Workspace: "/ws",
-			Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone, Epic: epic,
-		},
-	}, time.Unix(1, 0)); err != nil {
+	ops := []store.EngineOp{store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep}}
+	add := store.StepAdd{
+		ID: stepLoopID, Agent: "implementer", Prompt: "do it", Schema: stepLoopSchema, Workspace: "/ws",
+		Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone, Epic: epic,
+	}
+	if callerID != "" {
+		ops = append(ops, store.EngineAdd{ID: callerID, Dir: "/work", State: "working", Kind: store.KindStep})
+		add.Caller = store.EpicCaller{Session: callerID}
+	}
+	if err := s.ApplyEngine(t.Context(), append(ops, add), time.Unix(1, 0)); err != nil {
 		t.Fatalf("add step row: %v", err)
 	}
 	writer := NewWriter(WriterConfig{Applier: s})

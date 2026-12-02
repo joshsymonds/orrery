@@ -75,7 +75,7 @@ func decideGreen(view View) Action {
 	build := view.Task.Build
 	run := view.Run
 	if run == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		if view.Task.Evidence.Kind == evidence.KindTest {
@@ -228,7 +228,7 @@ func decideReview(view View) Action {
 	gate := view.ReviewGates[build.GatePos]
 	step := view.Step
 	if step == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return Action{
@@ -304,7 +304,7 @@ func decideVerify(view View) Action {
 	}
 	step := view.Step
 	if step == nil {
-		if view.Paused || view.Parked {
+		if unitStopped(view) {
 			return Action{Kind: ActNone}
 		}
 		return Action{

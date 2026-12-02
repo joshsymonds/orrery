@@ -109,7 +109,8 @@ type StepWatch struct {
 	Verdict StepVerdict
 	Doing   string
 	// WakeID and Wake, when Wake is set, add the trigger WakeID with the cause Wake to the step's epic in the same write,
-	// once: a repeat of the write under the same WakeID adds nothing. A step with no epic adds none.
+	// once: a repeat of the write under the same WakeID adds nothing. A step with no epic and a caller stores the wake
+	// for its caller instead, once in the same way (see CallerWakes). A step with neither stores none.
 	WakeID string
 	Wake   string
 }
@@ -145,12 +146,14 @@ type StepEnd struct {
 
 // The faults a step that ended failed names when the engine knows what kept it from its work, which is no failure of
 // the work: StepFaultStart for a step whose session did not start once its row was stored, StepFaultContinue for one
-// whose next prompt could not be sent, and StepFaultGrant for one whose gate's pool grant ended before or while the
-// gate ran. A failed end with any other cause names none.
+// whose next prompt could not be sent, StepFaultGrant for one whose gate's pool grant ended before or while the gate
+// ran, and StepFaultTree for a writing step whose failed round could not be compared with the rounds before it, because
+// the tree its checkout's HEAD holds could not be read. A failed end with any other cause names none.
 const (
 	StepFaultStart    = "start"
 	StepFaultContinue = "continue"
 	StepFaultGrant    = "grant"
+	StepFaultTree     = "tree"
 )
 
 // StepLoop sets a step's loop state: its round, the rounds its loop sent back for failed checks since the last round
@@ -441,10 +444,30 @@ func (op StepWatch) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	}); err != nil {
 		return fmt.Errorf("update watch of step %s: %w", op.ID, err)
 	}
-	if op.Wake == "" || row.Epic == "" {
+	if op.Wake == "" {
 		return nil
 	}
-	return insertTriggerOnce(ctx, queries, row.Epic, op.WakeID, op.Wake, now)
+	if row.Epic != "" {
+		return insertTriggerOnce(ctx, queries, row.Epic, op.WakeID, op.Wake, now)
+	}
+	if row.Caller == "" {
+		return nil
+	}
+	return insertStepCallerWake(ctx, queries, op.ID, op.WakeID, op.Wake, now)
+}
+
+// insertStepCallerWake stores the wake id with cause for the caller of step, once: a repeat under the same id adds
+// nothing. The insert runs with withEpicEvent, so the write calls the OnCallerEvent hook once it commits, which wakes
+// the caller-event delivery to send the wake.
+func insertStepCallerWake(
+	ctx context.Context, queries *sqlcgen.Queries, step, id, cause string, at time.Time,
+) error {
+	if err := queries.InsertStepCallerWakeOnce(withEpicEvent(ctx), sqlcgen.InsertStepCallerWakeOnceParams{
+		Step: step, WakeID: id, Cause: cause, Created: at.Unix(),
+	}); err != nil {
+		return fmt.Errorf("insert wake %s of step %s: %w", id, step, err)
+	}
+	return nil
 }
 
 func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
