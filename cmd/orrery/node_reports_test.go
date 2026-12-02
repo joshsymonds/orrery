@@ -69,16 +69,14 @@ func (c *nodeReportClock) After(d time.Duration) <-chan time.Time {
 // service records each report in the returned keeper. The relay runs until the test ends.
 func startNodeReportController(t *testing.T) (string, *nodeReportKeeper) {
 	t.Helper()
-	relayAddr := freeNodeAddr(t)
-	whois := nodeWhoIs{
-		relayAddr: relayAddr,
-		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
-		peer:      nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
+	whois := &relayWhoIs{
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	keeper := &nodeReportKeeper{reports: make(chan nodeReport, 16)}
 	handler := enginehost.NewHandler(enginehost.ServeConfig{Fleet: &enginehost.Fleet{Keeper: keeper}})
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
-		Address: relayAddr,
+		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: "b", Address: "b.tail1234.ts.net:7443"}},
 		WhoIs:   whois,
 		Handler: handler,
@@ -87,6 +85,7 @@ func startNodeReportController(t *testing.T) (string, *nodeReportKeeper) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relayAddr := relay.Addr().String()
 	relayCtx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- relay.Serve(relayCtx) }()

@@ -152,20 +152,17 @@ type localController struct {
 // desk hub is closed at the end too.
 func startLocalController(t *testing.T) *localController {
 	t.Helper()
-	relayAddr := freeNodeAddr(t)
-	whois := nodeWhoIs{
-		relayAddr: relayAddr,
-		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
-		peer:      nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
+	whois := &relayWhoIs{
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	watch := &watchSignal{signal: make(chan struct{})}
 	ctrl := &localController{
-		relayAddr: relayAddr,
-		calls:     &nodeCalls{},
-		commands:  &localCommands{},
-		router:    &localRouter{seen: make(chan localSeen, 1)},
-		desk:      deskstream.NewHub(localControllerName, nil),
-		watching:  watch.signal,
+		calls:    &nodeCalls{},
+		commands: &localCommands{},
+		router:   &localRouter{seen: make(chan localSeen, 1)},
+		desk:     deskstream.NewHub(localControllerName, nil),
+		watching: watch.signal,
 	}
 	t.Cleanup(ctrl.desk.Close)
 	handler := enginehost.NewHandler(enginehost.ServeConfig{
@@ -174,7 +171,7 @@ func startLocalController(t *testing.T) *localController {
 		Options:  []connect.HandlerOption{connect.WithInterceptors(ctrl.calls.interceptor(), watch)},
 	})
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
-		Address: relayAddr,
+		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: "b", Address: "b.tail1234.ts.net:7443"}},
 		WhoIs:   whois,
 		Handler: handler,
@@ -183,6 +180,7 @@ func startLocalController(t *testing.T) *localController {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctrl.relayAddr = relay.Addr().String()
 	relayCtx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- relay.Serve(relayCtx) }()

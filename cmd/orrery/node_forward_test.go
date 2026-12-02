@@ -41,11 +41,9 @@ func (nodeEpics) EpicListings(context.Context) ([]store.EpicRow, error) {
 // address and the record of its calls. The relay runs until the test ends.
 func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 	t.Helper()
-	relayAddr := freeNodeAddr(t)
-	whois := nodeWhoIs{
-		relayAddr: relayAddr,
-		relay:     nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
-		peer:      nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
+	whois := &relayWhoIs{
+		relay: nodeAnswer(&tailcfg.Node{ComputedName: "orreryd-box"}),
+		peer:  nodeAnswer(&tailcfg.Node{Name: "b.tail1234.ts.net.", ComputedName: "b"}),
 	}
 	calls := &nodeCalls{}
 	handler := enginehost.NewHandler(enginehost.ServeConfig{
@@ -54,7 +52,7 @@ func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 		Options: []connect.HandlerOption{connect.WithInterceptors(calls.interceptor())},
 	})
 	relay, err := hostrelay.Listen(t.Context(), hostrelay.Config{
-		Address: relayAddr,
+		Address: "127.0.0.1:0",
 		Hosts:   []hosts.Host{{Name: "b", Address: "b.tail1234.ts.net:7443"}},
 		WhoIs:   whois,
 		Handler: handler,
@@ -63,6 +61,7 @@ func startNodeForwardController(t *testing.T) (string, *nodeCalls) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relayAddr := relay.Addr().String()
 	relayCtx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() { served <- relay.Serve(relayCtx) }()
