@@ -212,6 +212,9 @@ type Config struct {
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
+	// Controller is the name the controller's own host has in Hosts. A release step that does the controller's work
+	// (releasestep.OnController) runs on that host, and reads its candidate there, whatever host its epic lives on.
+	Controller string
 	// WaitRefs reads the ref conditions of the standing waits from origin (see waitrefs.go). A nil WaitRefs refuses every
 	// read, so a wait that holds a ref condition wakes the planner with that refusal.
 	WaitRefs WaitRefs
@@ -248,6 +251,7 @@ type Runner struct {
 	ending     Ending
 	stateDir   string
 	hosts      hostexec.Hosts
+	controller string
 	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	heldRetry  time.Duration
 	afterFunc  func(time.Duration, func())
@@ -295,7 +299,7 @@ func New(cfg Config) *Runner {
 	runner := &Runner{
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
 		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir,
-		hosts:      cfg.Hosts,
+		hosts: cfg.Hosts, controller: cfg.Controller,
 		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
@@ -349,6 +353,20 @@ func (r *Runner) hostOf(epic store.EpicRow) (hostexec.Host, error) {
 	host, err := r.hosts.Host(epic.Host)
 	if err != nil {
 		return nil, fmt.Errorf("host of epic %s: %w", epic.ID, err)
+	}
+	return host, nil
+}
+
+// hostFor returns the Host the work of a release step of epic runs on: the controller's own host when controller is
+// set, which is the host of a step that does the controller's work (releasestep.OnController), and the epic's host
+// otherwise (hostOf). A controller name that hosts does not resolve is an error.
+func (r *Runner) hostFor(epic store.EpicRow, controller bool) (hostexec.Host, error) {
+	if !controller {
+		return r.hostOf(epic)
+	}
+	host, err := r.hosts.Host(r.controller)
+	if err != nil {
+		return nil, fmt.Errorf("host of the controller %s: %w", r.controller, err)
 	}
 	return host, nil
 }
