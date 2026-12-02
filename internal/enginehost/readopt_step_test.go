@@ -260,12 +260,14 @@ func TestReadoptStepUnattachableHolderIsClearedNotDrained(t *testing.T) {
 		t.Fatalf("Reconcile after the crash: %v", err)
 	}
 
-	waitHolderEnded(t, pids)
-	gateWaitGone(t, pid)
-	requireDirGone(t, holderDir(t, rig.root, stepA))
+	// Reconcile has returned, so what it re-adopted is settled. These are checked before the waits for the holder's end,
+	// so a holder that was attached after all fails here, where a wait for it to end would never return.
 	if restarted.StepLive(stepA) {
 		t.Fatalf("step %s is live after the restart, though its holder cannot be attached", stepA)
 	}
 	requireStepsHeld(t, restarted, 0)
+	waitHolderEnded(t, pids)
+	gateWaitGone(t, pid)
+	requireDirGone(t, holderDir(t, rig.root, stepA))
 	requireUndrained(t, rig, sink, obs)
 }

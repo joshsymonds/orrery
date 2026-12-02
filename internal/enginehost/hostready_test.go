@@ -9,7 +9,7 @@ import (
 )
 
 // readyHost is a host whose readiness the test sets, as a fleet host's Keeper reports it: Set changes it and closes the
-// channel the last Ready returned. Each Ready call is signalled on asked. Only Ready is called on it.
+// channel the last Ready returned. Each Ready call is signaled on asked. Only Ready is called on it.
 type readyHost struct {
 	holderhost.Host
 	mu      sync.Mutex
