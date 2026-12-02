@@ -1322,6 +1322,11 @@ func startSessions(
 		commands, stepCommands, evidence, notices, crons, hostName, opts.orrery, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
+	// A nil *store.Store in the interface would not refuse the Failures RPCs as unavailable, so it stays unset without
+	// a store.
+	if st != nil {
+		cfg.Failures = st
+	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
