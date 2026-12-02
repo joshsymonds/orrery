@@ -77,8 +77,6 @@ type HostPanes interface {
 	// Watch sends a full listing of the host's panes first, then each change, until ctx ends or send fails. It returns the
 	// error that ended the watch.
 	Watch(ctx context.Context, send func(PaneEvent) error) error
-	// Load returns the host's Load.
-	Load(ctx context.Context) (Load, error)
 	// DeclinePane declines the open question of pane on this host's own tmux by sending it a guarded Escape, when the
 	// pane asks the question whose protocol.QuestionHash is questionHash. A refusal wraps ErrQuestionNotOpen or
 	// ErrPaneInMode, and sends nothing.

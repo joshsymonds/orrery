@@ -51,11 +51,6 @@ func (p *fakePanes) Watch(ctx context.Context, send func(node.PaneEvent) error) 
 	return ctx.Err()
 }
 
-// Load returns the host's load: 42.5 percent of its CPUs and 61.25 percent of its memory.
-func (p *fakePanes) Load(context.Context) (node.Load, error) {
-	return node.Load{LoadPercent: 42.5, MemoryPercent: 61.25}, nil
-}
-
 // DeclinePane is not served by the agent's reports, so it fails.
 func (p *fakePanes) DeclinePane(context.Context, string, string) error {
 	return errors.New("fleetagent test: DeclinePane is not served")

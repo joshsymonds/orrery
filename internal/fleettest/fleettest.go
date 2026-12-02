@@ -778,11 +778,6 @@ func (fakePanes) Watch(ctx context.Context, send func(node.PaneEvent) error) err
 	return fmt.Errorf("fleettest: pane watch: %w", ctx.Err())
 }
 
-// Load reports no load.
-func (fakePanes) Load(context.Context) (node.Load, error) {
-	return node.Load{}, nil
-}
-
 // DeclinePane declines nothing, since the fleet's agents list no panes.
 func (fakePanes) DeclinePane(context.Context, string, string) error {
 	return errors.New("fleettest: the fleet's agents list no panes")
