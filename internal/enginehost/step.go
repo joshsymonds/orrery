@@ -193,6 +193,8 @@ type StepStore interface {
 // hostexec.LocalHosts, which every name resolves to the local host.
 // Checks runs the test runs each agent gate step's returns ask for, as node checks of the step (see
 // stepRun.gateReturned). A nil Checks runs none, and such a return ends by its verdict.
+// Upkeep records the upkeep findings each started step's returns carry, under the step's epic (see
+// stepRun.recordUpkeep). A nil Upkeep records none.
 type StepsConfig struct {
 	Sessions     stepSessions
 	Store        StepStore
@@ -212,6 +214,7 @@ type StepsConfig struct {
 	Stored       func()
 	EpicWake     func(epic string)
 	Checks       *NodeChecks
+	Upkeep       UpkeepRecorder
 	// Host is the Steps' own host name, which a start runs on when no epic, host, default or arrived host names another.
 	Host  string
 	Hosts hostexec.Hosts
@@ -253,6 +256,7 @@ type Steps struct {
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
+	upkeep       UpkeepRecorder
 	host         string
 	hosts        hostexec.Hosts
 	placement    HostPlacer
@@ -322,6 +326,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 	if cfg.Checks != nil {
 		steps.checks = cfg.Checks
 	}
+	steps.upkeep = cfg.Upkeep
 	steps.idle = sync.NewCond(&steps.mu)
 	steps.closing = make(chan struct{})
 	return steps
@@ -409,6 +414,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		publish:  s.publish,
 		wake:     s.stored,
 		closing:  s.closing,
+		epic:     start.Epic,
+		upkeep:   s.upkeep,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
@@ -416,9 +423,13 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if hostName == s.host {
 		sessionHost = ""
 	}
+	schema, err := upkeepSchema(start.Schema)
+	if err != nil {
+		return s.refuseStart(ctx, id, nil, err)
+	}
 	step := StepSession{
 		ID: id, Dir: start.Workspace, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
-		Schema: start.Schema, Host: sessionHost, Files: host,
+		Schema: schema, Host: sessionHost, Files: host,
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {

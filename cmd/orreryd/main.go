@@ -1944,7 +1944,8 @@ func (h *sessionHost) newSteps(
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
-		Host: hostName, Hosts: hosts, Placement: placement,
+		Upkeep: st,
+		Host:   hostName, Hosts: hosts, Placement: placement,
 	})
 }
 

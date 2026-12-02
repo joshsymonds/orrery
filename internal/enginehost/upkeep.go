@@ -1,0 +1,194 @@
+package enginehost
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// upkeepKey is the root property a step's return may carry its upkeep findings under.
+const upkeepKey = "upkeep"
+
+// upkeepDescription is the description of the upkeep property a step session's schema gives. It tells the model what
+// upkeep is, and that it changes nothing about the return.
+const upkeepDescription = "Failures or costs you met in this repository outside what you were asked to change, " +
+	"such as a flake your own gate met. Give each with its identity, its package, test, file and kind, a " +
+	"description, and the evidence you saw. Give none when you met none. These change nothing about your return: " +
+	"its status and every other property are judged as if upkeep were absent."
+
+// UpkeepRecorder records a failure in the failure ledger of a repository. *store.Store satisfies it.
+type UpkeepRecorder interface {
+	RecordFailure(ctx context.Context, rec store.FailureRecord, at time.Time) error
+}
+
+// upkeepFinding is one upkeep finding a return carries, spelled as upkeepNode spells it.
+type upkeepFinding struct {
+	Package     string `json:"package"`
+	Test        string `json:"test"`
+	File        string `json:"file"`
+	Kind        string `json:"kind"`
+	Description string `json:"description"`
+	Evidence    string `json:"evidence"`
+}
+
+// upkeepSchema returns schema with the optional root property upkeep added. It is the schema a step session is
+// given, so the model may return upkeep findings; the schema a step row stores stays as the caller gave it. A schema
+// that already declares upkeep is refused, since the engine reads that property out of every return. It returns an
+// error wrapping ErrBadSchema when schema is not a step schema or declares upkeep.
+func upkeepSchema(schema string) (string, error) {
+	root, err := schemaCompile(schema)
+	if err != nil {
+		return "", err
+	}
+	properties, ok := root["properties"].(map[string]any)
+	if !ok {
+		return "", fmt.Errorf("%w: root must declare properties", ErrBadSchema)
+	}
+	if _, declared := properties[upkeepKey]; declared {
+		return "", fmt.Errorf("%w: root property %q is reserved for upkeep findings", ErrBadSchema, upkeepKey)
+	}
+	properties[upkeepKey] = upkeepNode()
+	widened, err := json.Marshal(root)
+	if err != nil {
+		return "", fmt.Errorf("encode step schema with upkeep: %w", err)
+	}
+	return string(widened), nil
+}
+
+// upkeepNode returns the schema node of the upkeep property: an array of objects, each with the string package, test,
+// file, kind, description and evidence it requires, and a kind from store.FailureKinds.
+func upkeepNode() map[string]any {
+	kinds := store.FailureKinds()
+	enum := make([]any, 0, len(kinds))
+	for _, kind := range kinds {
+		enum = append(enum, kind)
+	}
+	text := map[string]any{"type": schemaString}
+	return map[string]any{
+		"type":        schemaArray,
+		"description": upkeepDescription,
+		"items": map[string]any{
+			"type": schemaObject,
+			"properties": map[string]any{
+				"package":     text,
+				"test":        text,
+				"file":        text,
+				"kind":        map[string]any{"type": schemaString, "enum": enum},
+				"description": text,
+				"evidence":    text,
+			},
+			"required": []any{"package", "test", "file", "kind", "description", "evidence"},
+		},
+	}
+}
+
+// splitUpkeep returns value without its upkeep member, and the raw value of that member. Every other member keeps
+// its bytes and its order. found is false, and value is returned as it is, when value is not exactly one JSON object
+// with an upkeep member, so a return without upkeep is read as it was.
+func splitUpkeep(value json.RawMessage) (rest, upkeep json.RawMessage, found bool) {
+	dec := json.NewDecoder(bytes.NewReader(value))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return value, nil, false
+	}
+	var out bytes.Buffer
+	out.WriteByte('{')
+	kept := 0
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return value, nil, false
+		}
+		key, isKey := tok.(string)
+		if !isKey {
+			return value, nil, false
+		}
+		var member json.RawMessage
+		if err = dec.Decode(&member); err != nil {
+			return value, nil, false
+		}
+		if key == upkeepKey {
+			upkeep, found = member, true
+			continue
+		}
+		name, err := json.Marshal(key)
+		if err != nil {
+			return value, nil, false
+		}
+		if kept > 0 {
+			out.WriteByte(',')
+		}
+		out.Write(name)
+		out.WriteByte(':')
+		out.Write(member)
+		kept++
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return value, nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return value, nil, false
+	}
+	if !found {
+		return value, nil, false
+	}
+	out.WriteByte('}')
+	return json.RawMessage(out.Bytes()), upkeep, true
+}
+
+// readUpkeep returns the findings raw holds, which must match the upkeep property's schema node. It returns an error
+// when raw is not an array of findings.
+func readUpkeep(raw json.RawMessage) ([]upkeepFinding, error) {
+	var parsed any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("upkeep is not JSON: %w", err)
+	}
+	if err := schemaValidate("$."+upkeepKey, upkeepNode(), parsed); err != nil {
+		return nil, err
+	}
+	var findings []upkeepFinding
+	if err := json.Unmarshal(raw, &findings); err != nil {
+		return nil, fmt.Errorf("read upkeep findings: %w", err)
+	}
+	return findings, nil
+}
+
+// recordUpkeep takes the upkeep findings out of a step's return value and returns the value without them. That value
+// is what the return is validated, checked, judged and stored as, so a return with upkeep ends exactly as the same
+// return without it. When the step names an epic and a recorder is set, each finding is recorded in the failure ledger
+// under that epic, reported from the step, at the step's revision, with its evidence as the key lines and no item
+// named, so it joins the open item of its identity or makes one. Upkeep that cannot be read, and a write that fails,
+// are logged and change nothing else.
+func (r *stepRun) recordUpkeep(ctx context.Context, value json.RawMessage) json.RawMessage {
+	rest, raw, found := splitUpkeep(value)
+	if !found {
+		return value
+	}
+	findings, err := readUpkeep(raw)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read upkeep of step", "step", r.id, "err", err)
+		return rest
+	}
+	if r.epic == "" || r.upkeep == nil {
+		return rest
+	}
+	at := r.now()
+	for _, finding := range findings {
+		rec := store.FailureRecord{
+			Epic: r.epic, Source: r.id, Commit: r.start, Ruling: store.FailureRulingUpkeep,
+			KeyLines: finding.Evidence,
+			Identity: store.FailureIdentity{
+				Package: finding.Package, Test: finding.Test, File: finding.File, Kind: finding.Kind,
+				Description: finding.Description,
+			},
+		}
+		if err = r.upkeep.RecordFailure(ctx, rec, at); err != nil {
+			r.logger.ErrorContext(ctx, "record upkeep of step", "step", r.id, "err", err)
+		}
+	}
+	return rest
+}
