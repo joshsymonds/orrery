@@ -145,6 +145,10 @@ const apiErrorRateLimit = "rate_limit"
 // each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
 // step is offered again, and a nil wake does nothing.
 type stepRunConfig struct {
+	// closing closes when the Steps that runs the step's loop closes. A step's end bounds its work on its host by it, so
+	// a shutdown never waits on a host that cannot answer (see finishEnd). Nil never closes: a run with no loop, which an
+	// explicit Stop ends, is bounded by its caller's context alone.
+	closing     <-chan struct{}
 	id          string
 	schema      string
 	doneValue   string
@@ -1334,7 +1338,9 @@ func (r *stepRun) finishFault(ctx context.Context, fault, reason string) {
 }
 
 // finishEnd ends the step once. It stores stepEnd and publishes the end once it is stored, stops the session unless
-// limitReleased says a limit released it, runs cleanup and closes ended. A store, stop or cleanup error is logged, since
+// limitReleased says a limit released it, runs cleanup and closes ended. The stop and the cleanup run on the step's host
+// and end when the Steps closes, so a Steps that closes while a step ends does not wait on a host that cannot answer; a
+// worktree left so stays on its host. A store, stop or cleanup error is logged, since
 // nothing above finishEnd can act on it. A ctx that has ended stores no end, so finishEnd does nothing then. It reports
 // whether this call acted.
 func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
@@ -1355,13 +1361,28 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 		} else {
 			r.publish(ctx, r.id)
 		}
+		// The session's stop and the worktree's removal run on the step's host, which may not answer while orreryd shuts
+		// down, so they end when the Steps closes: the end above is stored whatever happens to them.
+		hostCtx, endHost := context.WithCancel(ctx)
+		defer endHost()
+		if r.closing != nil {
+			hostDone := make(chan struct{})
+			defer close(hostDone)
+			go func() {
+				select {
+				case <-r.closing:
+					endHost()
+				case <-hostDone:
+				}
+			}()
+		}
 		if !r.limitReleased {
-			if err := r.sessions.Stop(ctx, r.id); err != nil {
+			if err := r.sessions.Stop(hostCtx, r.id); err != nil {
 				r.logger.ErrorContext(ctx, "stop step session", "step", r.id, "err", err)
 			}
 		}
 		if r.cleanup != nil {
-			if err := r.cleanup(ctx); err != nil {
+			if err := r.cleanup(hostCtx); err != nil {
 				r.logger.ErrorContext(ctx, "clean up step", "step", r.id, "err", err)
 			}
 		}

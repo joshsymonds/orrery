@@ -257,6 +257,11 @@ type Steps struct {
 	hosts        hostexec.Hosts
 	placement    HostPlacer
 
+	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
+	// stepRunConfig.closing).
+	closing   chan struct{}
+	closeOnce sync.Once
+
 	mu       sync.Mutex
 	loops    map[string]context.CancelFunc
 	causes   map[string]context.CancelCauseFunc
@@ -315,6 +320,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		steps.checks = cfg.Checks
 	}
 	steps.idle = sync.NewCond(&steps.mu)
+	steps.closing = make(chan struct{})
 	return steps
 }
 
@@ -399,6 +405,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		judgeBar: s.judgeBarOf(id, start.Task),
 		publish:  s.publish,
 		wake:     s.stored,
+		closing:  s.closing,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
