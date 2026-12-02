@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -452,14 +453,15 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 // passWaits), then their amendments, their flows, and the planner for those given a plan turn or planner-parked. Pass
 // passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
 // pass names, so a wake that names only another epic, or only a closed one, still judges them. A closed epic and a held
-// epic are passed over: neither has a flow decision or a planner pass, and an epic the held pass starts is passed as
-// the store holds it then. An epic whose host drive is under way is passed over too: its wake waits for the drive to
-// end (see driveHost), so the pass goes on to the other epics. The pass runs marked as the pass's (hostexec.WithPass),
-// so a host call made in it outside a drive is visible to a guarded Hosts. Once the planner has been passed, each epic
-// that started nothing and may stall is checked for a stall (see passStalls), with the rows its walk last decided on.
+// epic are passed over: neither has a flow decision or a planner pass. A held epic the held pass starts is passed by a later
+// pass, once its drive has started it and woken it. An epic whose host drive is under way is passed over too: its wake
+// waits for the drive to end (see driveHost), so the pass goes on to the other epics. The pass runs marked as the pass's
+// (hostexec.WithPass), so a host call made in it outside a drive is visible to a guarded Hosts. Once the planner has been
+// passed, each epic that started nothing and may stall is checked for a stall (see passStalls), with the rows its walk
+// last decided on.
 func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	ctx = hostexec.WithPass(ctx)
-	epics = r.passHeld(ctx, epics)
+	r.passHeld(ctx)
 	r.passWaits(ctx)
 	r.passAmendments(ctx, epics)
 	states, statesErr := r.store.OpenNodeRunStates(ctx)
@@ -574,15 +576,19 @@ type flowWalk struct {
 // has no structural action, its build runs go to the builder. An epic that the rows show closed is left with nothing
 // carried out: a close that lands while the pass carries out an action, such as a batch's prepare, ends the epic's
 // running runs, and the walk would read the plan run it ended as a node that ended and start the node after it. A walk
-// that fails has not decided the epic, so it counts as started, and the stall check leaves the epic to a later pass.
-// The walk also returns the rows its last decision read, so the stall check judges the epic on the rows the walk left
-// it as it was on, as well as on the rows it reads itself.
+// that fails has not decided the epic, so it counts as started, and the stall check leaves the epic to a later pass. So
+// does a walk whose decision waits on a host read (see decide): the read's drive is started, and the epic waits undecided
+// for the pass. The walk also returns the rows its last decision read, so the stall check judges the epic on the rows the
+// walk left it as it was on, as well as on the rows it reads itself.
 func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow.Workflow) flowWalk {
 	var done flowWalk
 	for range maxSteps {
-		read, acts, err := r.decide(ctx, epic.ID, flow)
+		read, acts, decided, err := r.decide(ctx, epic.ID, flow)
 		if err != nil {
 			r.logger.ErrorContext(ctx, "decide epic", "epic", epic.ID, "err", err)
+			return flowWalk{started: true}
+		}
+		if !decided {
 			return flowWalk{started: true}
 		}
 		done.decided = &read
@@ -619,41 +625,133 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 
 // decide reads the rows of epic in one read, and then the epic's stall mark, which conclude compares with each gap's last
 // turn. It returns the rows as read, whose epic the actions are carried out for, and the actions flow asks for on the
-// rows. The stranded tasks of the epic are read only when one of its tasks waits on dependencies, since only a build
-// that waits on a dependency reads them (awaitsDependencies).
-func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow) (store.EpicFlow, []Action, error) {
+// rows, with decided set. The stranded tasks of the epic are read only when one of its tasks waits on dependencies, since
+// only a build that waits on a dependency reads them (awaitsDependencies). That read is a host read (strandedRead): when
+// no result is stored for the rows, its drive is started and decide makes no decision, with decided false, so the epic
+// waits undecided for this pass.
+func (r *Runner) decide(
+	ctx context.Context,
+	epic string,
+	flow workflow.Workflow,
+) (store.EpicFlow, []Action, bool, error) {
 	read, err := r.store.EpicFlow(ctx, epic)
 	if err != nil {
-		return store.EpicFlow{}, nil, fmt.Errorf("read epic %s: %w", epic, err)
+		return store.EpicFlow{}, nil, false, fmt.Errorf("read epic %s: %w", epic, err)
 	}
 	rows := flowRows(read)
 	rows.Mark, err = r.store.StallMark(ctx, epic)
 	if err != nil {
-		return store.EpicFlow{}, nil, fmt.Errorf("read stall mark of epic %s: %w", epic, err)
+		return store.EpicFlow{}, nil, false, fmt.Errorf("read stall mark of epic %s: %w", epic, err)
 	}
 	labeled, err := r.checkRunSteps(ctx, epic, read.Runs)
 	if err != nil {
-		return store.EpicFlow{}, nil, err
+		return store.EpicFlow{}, nil, false, err
 	}
 	rows.Steps = append(rows.Steps, labeled...)
 	if awaitsDependencies(read.Epic.Tasks) {
-		host, hostErr := r.hostOf(read.Epic)
-		if hostErr != nil {
-			return store.EpicFlow{}, nil, fmt.Errorf("read stranded tasks of epic %s: %w", epic, hostErr)
+		stranded, ready, strandedErr := r.strandedRead(ctx, read)
+		if strandedErr != nil {
+			return store.EpicFlow{}, nil, false, fmt.Errorf("read stranded tasks of epic %s: %w", epic, strandedErr)
 		}
-		rows.Stranded, err = startStranded(ctx, host, read.Epic, read.Runs)
-		if err != nil {
-			return store.EpicFlow{}, nil, fmt.Errorf("read stranded tasks of epic %s: %w", epic, err)
+		if !ready {
+			return store.EpicFlow{}, nil, false, nil
 		}
+		rows.Stranded = stranded
 		rows.Woken, err = r.store.TriggerIDs(ctx, epic, kinds.LostTriggerPrefix)
 		if err != nil {
-			return store.EpicFlow{}, nil, fmt.Errorf("read the lost-dependency triggers of epic %s: %w", epic, err)
+			return store.EpicFlow{}, nil, false, fmt.Errorf(
+				"read the lost-dependency triggers of epic %s: %w",
+				epic,
+				err,
+			)
 		}
 	}
 	if r.reviewers != nil {
 		rows.Reviewers = r.reviewers.Epic(read.Epic)
 	}
-	return read, Decide(flow, rows, r.kinds), nil
+	return read, Decide(flow, rows, r.kinds), true, nil
+}
+
+// strandedRead returns the stranded tasks of read's epic (startStranded), as a host read on the epic's host (hostRead)
+// stored under the key of its inputs (strandedKey). ready is false while no result is stored for those inputs: the read's
+// drive is started, and the epic waits for it.
+func (r *Runner) strandedRead(ctx context.Context, read store.EpicFlow) (seqs []int64, ready bool, err error) {
+	key, err := strandedKey(read)
+	if err != nil {
+		return nil, false, err
+	}
+	result, ready, err := r.hostRead(ctx, read.Epic, "stranded tasks", key,
+		func(ctx context.Context, host hostexec.Host) ([]byte, error) {
+			stranded, readErr := startStranded(ctx, host, read.Epic, read.Runs)
+			if readErr != nil {
+				return nil, readErr
+			}
+			return json.Marshal(stranded)
+		})
+	if err != nil || !ready {
+		return nil, ready, err
+	}
+	if err = json.Unmarshal(result, &seqs); err != nil {
+		return nil, false, fmt.Errorf("decode the stored stranded tasks of epic %s: %w", read.Epic.ID, err)
+	}
+	return seqs, true, nil
+}
+
+// strandedInputs is what the stranded read of an epic depends on, as strandedKey encodes it: the epic's bases, each task's
+// seq, status, batch and reopen time, and each integrate run's path, state, outcome, start and result. These are the rows
+// startStranded reads, with the epic's bases that a fresh task starts from. Other node runs are not read, so a build that
+// starts or ends does not change the key.
+type strandedInputs struct {
+	Base       string              `json:"base"`
+	StoredBase string              `json:"storedBase"`
+	Candidate  string              `json:"candidate"`
+	Tasks      []strandedTaskInput `json:"tasks"`
+	Runs       []strandedRunInput  `json:"runs"`
+}
+
+// strandedTaskInput is the part of a task the stranded read reads: its seq, status, batch and when a send_back last
+// reopened it (reopenedAt).
+type strandedTaskInput struct {
+	Seq      int64     `json:"seq"`
+	Status   string    `json:"status"`
+	Batch    string    `json:"batch"`
+	Reopened time.Time `json:"reopened"`
+}
+
+// strandedRunInput is the part of an integrate run the stranded read reads.
+type strandedRunInput struct {
+	Path    string    `json:"path"`
+	State   string    `json:"state"`
+	Outcome string    `json:"outcome"`
+	Result  string    `json:"result"`
+	Started time.Time `json:"started"`
+}
+
+// strandedKey returns the key the stranded read of read's epic is stored under: the hex sha256 of its strandedInputs. A
+// result stored under a key is the read's result for those inputs and no others, since any change to one of them gives a
+// new key, so a later pass that finds the same inputs reads the stored result, and one that finds other inputs starts the
+// read again.
+func strandedKey(read store.EpicFlow) (string, error) {
+	inputs := strandedInputs{Base: read.Epic.Base, StoredBase: read.Epic.StoredBase, Candidate: read.Epic.Candidate}
+	for _, task := range read.Epic.Tasks {
+		inputs.Tasks = append(inputs.Tasks, strandedTaskInput{
+			Seq: task.Seq, Status: task.Status, Batch: task.Batch, Reopened: reopenedAt(task).UTC(),
+		})
+	}
+	for _, run := range read.Runs {
+		if run.Kind != kindIntegrate {
+			continue
+		}
+		inputs.Runs = append(inputs.Runs, strandedRunInput{
+			Path: run.Path, State: run.State, Outcome: run.Outcome, Result: run.Result, Started: run.Started.UTC(),
+		})
+	}
+	encoded, err := json.Marshal(inputs)
+	if err != nil {
+		return "", fmt.Errorf("encode the inputs of the stranded read of epic %s: %w", read.Epic.ID, err)
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // awaitsDependencies reports whether one of tasks is open, has not started and depends on other tasks. A build of such

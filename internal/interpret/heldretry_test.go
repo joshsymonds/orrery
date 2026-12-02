@@ -72,11 +72,14 @@ func startHeldRetryRun(t *testing.T, s *store.Store, origin *heldRetryOrigin, ti
 		},
 	})
 	runner.afterFunc = timers.afterFunc
+	run.runner = runner
 	go func() {
 		runner.Run(ctx)
 		close(run.done)
 	}()
 	run.awaitPass()
+	// The start pass's drive is waited for, so the retry its failed start arms is armed when this returns.
+	waitDrives(runner)
 	return run
 }
 
@@ -195,6 +198,7 @@ func TestDesignHeldEpicStartAnsweredBeforeTheAskStartsIt(t *testing.T) {
 		},
 	})
 	runner.afterFunc = timers.afterFunc
+	run.runner = runner
 	go func() {
 		runner.Run(ctx)
 		close(run.done)
@@ -292,11 +296,14 @@ func TestDesignHeldEpicFailingStartToldOncePerFailure(t *testing.T) {
 		},
 	})
 	runner.afterFunc = timers.afterFunc
+	retry.runner = runner
 	go func() {
 		runner.Run(ctx)
 		close(retry.done)
 	}()
 	retry.awaitPass()
+	// The start pass's drive is waited for, so the retry its failed start arms is armed before the first fire.
+	waitDrives(runner)
 	fire := func() {
 		t.Helper()
 		_, funcs := timers.snapshot()
