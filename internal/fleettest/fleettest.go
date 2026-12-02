@@ -72,6 +72,8 @@ type Fleet struct {
 	Holders map[string]*fleethost.Host
 	// Keeper is the controller's record of its hosts, which every agent reports to and takes its work from.
 	Keeper *fleetctl.Keeper
+	// inbox is the fleethost.Keeper of each agent's Holders, which answers as Keeper does and counts each call to a host.
+	inbox *inboxCounter
 	// Roots holds the root of each agent, by the agent's name. An agent's git and file ops act under its own root.
 	Roots map[string]string
 	// StateDirs holds the state directory of each agent, by the agent's name. An agent's holders keep their sessions under
@@ -155,6 +157,7 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 		Hosts:      hostexec.Map{controllerName: hostexec.NewLocal()},
 		Holders:    make(map[string]*fleethost.Host, len(agents)),
 		Keeper:     keeper,
+		inbox:      &inboxCounter{Keeper: keeper, calls: make(map[string]int)},
 		Roots:      make(map[string]string, len(agents)),
 		StateDirs:  make(map[string]string, len(agents)),
 		Origin:     filepath.Join(base, "origin.git"),
@@ -184,6 +187,42 @@ func newHandler(keeper *fleetctl.Keeper, acks *acks) http.Handler {
 	mux.Handle(fleetPath, fleetHandler)
 	mux.Handle(protocol.LinkPath, keeper.LinkHandler())
 	return mux
+}
+
+// inboxCounter is the fleethost.Keeper of the fleet's Holders. It answers each call as Keeper does, and counts the calls that
+// queue work in a host's inbox. Each such call is one round trip through the host's relay, since a host takes its work over
+// its relay and no controller call reaches it any other way.
+type inboxCounter struct {
+	fleethost.Keeper
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+// CallHost queues work in host's inbox, and counts the round trip.
+func (k *inboxCounter) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	k.count(host)
+	res, err := k.Keeper.CallHost(ctx, host, work)
+	if err != nil {
+		return nil, fmt.Errorf("fleettest: call host %s: %w", host, err)
+	}
+	return res, nil
+}
+
+// Link queues work in host's inbox for a link, and counts the round trip.
+func (k *inboxCounter) Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+	k.count(host)
+	conn, res, err := k.Keeper.Link(ctx, host, work)
+	if err != nil {
+		return conn, nil, fmt.Errorf("fleettest: link to host %s: %w", host, err)
+	}
+	return conn, res, nil
+}
+
+// count adds one round trip to host's count.
+func (k *inboxCounter) count(host string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.calls[host]++
 }
 
 // fleetService is the Fleet service of the test controller. Take and Report answer from the Keeper, as the controller's
@@ -223,7 +262,7 @@ func (f *Fleet) startAgent(tb testing.TB, name string) {
 	tb.Helper()
 	f.Roots[name] = tb.TempDir()
 	f.StateDirs[name] = shortDir(tb)
-	f.Holders[name] = fleethost.New(fleethost.Config{Name: name, Keeper: f.Keeper, Clock: f.clock})
+	f.Holders[name] = fleethost.New(fleethost.Config{Name: name, Keeper: f.inbox, Clock: f.clock})
 	f.Hosts[name] = f.Holders[name].Exec()
 	f.serve(tb, name)
 	// The stop is registered once, here. Cleanups run last in first out, so it runs after each cleanup the test registers
@@ -409,6 +448,32 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 		}
 	}
 	<-changed
+}
+
+// RoundTrips returns how many calls have queued work in the inbox of the host named name: each host's Holders reach the host
+// through its inbox, one round trip for each call, so the count is the host's round trips so far.
+func (f *Fleet) RoundTrips(tb testing.TB, name string) int {
+	tb.Helper()
+	f.rig(tb, name)
+	f.inbox.mu.Lock()
+	defer f.inbox.mu.Unlock()
+	return f.inbox.calls[name]
+}
+
+// DialHost dials the address that a fleet host advertises on loopback, port 0, as a dial to the host would, and reports
+// whether a connection was accepted. A host holds no listener, and no listener can be bound to port 0, so a dial to the
+// host is refused and DialHost reports false. It fails the test for a name the fleet does not have.
+func (f *Fleet) DialHost(tb testing.TB, name string) bool {
+	tb.Helper()
+	f.rig(tb, name)
+	conn, err := (&net.Dialer{}).DialContext(tb.Context(), "tcp", net.JoinHostPort("127.0.0.1", "0"))
+	if err != nil {
+		return false
+	}
+	if closeErr := conn.Close(); closeErr != nil {
+		tb.Errorf("close the dial to host %s: %v", name, closeErr)
+	}
+	return true
 }
 
 // AdvanceClock moves the fleet's clock on by d, and fires each Keeper timer it passes. No agent sends a heartbeat meanwhile,

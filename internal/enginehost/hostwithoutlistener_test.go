@@ -1,0 +1,774 @@
+package enginehost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/fleethost"
+	"github.com/joshsymonds/orrery/internal/fleettest"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
+)
+
+// hwlHost is the fleet host that holds no listener in these tests, and hwlController is the controller's own name.
+const (
+	hwlHost       = "b"
+	hwlController = "a"
+)
+
+// hwlRig is a controller that runs its sessions on hwlHost, a fleet host with no listener. The controller's claude does
+// not exist, so no session can run on the controller: each one runs on the host, through the host's relay.
+type hwlRig struct {
+	fleet *fleettest.Fleet
+	m     *Manager
+	store *store.Store
+	path  string
+	// stateA is the controller's state directory. The host's is fleet.StateDirs[hwlHost].
+	stateA string
+}
+
+// newHWLRig starts the fleet of hwlHost, and returns the rig over a new store with a manager on it.
+func newHWLRig(t *testing.T) hwlRig {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatalf("find sh: %v", err)
+	}
+	fleet := startNodeFleet(t, sh)
+	claude := filepath.Join(t.TempDir(), "no-claude")
+	if _, err := os.Stat(claude); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the controller's claude %s exists or cannot be checked: %v, want it absent", claude, err)
+	}
+	s, path := openStore(t)
+	writer := NewWriter(WriterConfig{Applier: s})
+	startRun(t, writer)
+	stateA := holderRoot(t)
+	m := NewManager(Config{
+		Shell:    sh,
+		Claude:   claude,
+		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
+		StateDir: stateA,
+		HostName: hwlController,
+		Hosts:    map[string]holderhost.Host{hwlHost: fleet.Holders[hwlHost]},
+		Writer:   writer,
+		Now:      fixedClock,
+		Notifier: &fakeSink{},
+		Store:    s,
+	})
+	t.Cleanup(m.Close)
+	return hwlRig{fleet: fleet, m: m, store: s, path: path, stateA: stateA}
+}
+
+// hwlDialed checks that no dial reaches hwlHost: the host's advertised address refuses it. It is run at the start and the
+// end of each subtest, and it logs how many dials were accepted of how many tried, and how many round trips the controller
+// has made to the host's inbox so far.
+func (r hwlRig) hwlDialed(t *testing.T) {
+	t.Helper()
+	if r.fleet.DialHost(t, hwlHost) {
+		t.Fatalf("a dial to host %s was accepted: the host holds a listener", hwlHost)
+	}
+	t.Logf("inbound dials to host %s: 0 accepted of 1 tried; round trips through its inbox: %d",
+		hwlHost, r.fleet.RoundTrips(t, hwlHost))
+}
+
+// hwlOverLink fails the test unless the controller made no call to the host's inbox since before: a step on a live session
+// goes over the holder link the host dialed back, not through a new round trip.
+func (r hwlRig) hwlOverLink(t *testing.T, before int, what string) {
+	t.Helper()
+	if after := r.fleet.RoundTrips(t, hwlHost); after != before {
+		t.Fatalf("%s made %d round trips to host %s, want none: it goes over the link the host dialed back",
+			what, after-before, hwlHost)
+	}
+}
+
+// hwlRoundTrips fails the test unless the controller's calls to the host's inbox have grown since before: a step that the
+// host carried out took at least one round trip through its relay.
+func (r hwlRig) hwlRoundTrips(t *testing.T, before int, what string) {
+	t.Helper()
+	if after := r.fleet.RoundTrips(t, hwlHost); after <= before {
+		t.Fatalf(
+			"%s took no round trip to host %s: its inbox saw %d calls before and %d after",
+			what,
+			hwlHost,
+			before,
+			after,
+		)
+	}
+}
+
+// hwlStep starts a step session on hwlHost through the manager, with prompt, in a new directory under the host's root. The
+// step's agent is defined inline, so no agent file is read, and its reply is stored as the session's blocks. It returns the
+// step's id and its directory.
+func (r hwlRig) hwlStep(t *testing.T, prompt string) (string, string) {
+	t.Helper()
+	id, err := newSessionID()
+	if err != nil {
+		t.Fatalf("new step id: %v", err)
+	}
+	dir := filepath.Join(r.fleet.Roots[hwlHost], id)
+	if err := r.hwlHostExec().MkdirAll(t.Context(), dir, 0o750); err != nil {
+		t.Fatalf("make the step directory on %s: %v", hwlHost, err)
+	}
+	if err := r.m.StartStep(t.Context(), StepSession{
+		ID: id, Dir: dir, Prompt: prompt, Agent: inlineAgentName, Agents: inlineAgentsJSON, Schema: stepSchema,
+		Host: hwlHost, Observer: &stepObserver{},
+		Ops: []store.EngineOp{store.StepAdd{ID: id, Agent: inlineAgentName, Prompt: prompt, Schema: stepSchema}},
+	}); err != nil {
+		t.Fatalf("StartStep on %s with prompt %q: %v", hwlHost, prompt, err)
+	}
+	return id, dir
+}
+
+// hwlHolder returns the holder directory of session id on hwlHost.
+func (r hwlRig) hwlHolder(t *testing.T, id string) string {
+	t.Helper()
+	return holderDir(t, r.fleet.StateDirs[hwlHost], id)
+}
+
+// hwlHostExec returns the host's git, file and process operations.
+func (r hwlRig) hwlHostExec() hostexec.Host {
+	return r.fleet.Holders[hwlHost].Exec()
+}
+
+// TestHostWithoutListener runs a step session end to end on a fleet host that holds no listener. Nothing can dial the host:
+// it only reports, and takes its work, through its relay. Each subtest covers one part of a session's life on the host.
+func TestHostWithoutListener(t *testing.T) {
+	t.Parallel()
+	t.Run("placement", func(t *testing.T) {
+		t.Parallel()
+		hwlPlacement(t)
+	})
+	t.Run("launch", func(t *testing.T) {
+		t.Parallel()
+		hwlLaunch(t)
+	})
+	t.Run("say", func(t *testing.T) {
+		t.Parallel()
+		hwlSay(t)
+	})
+	t.Run("interrupt", func(t *testing.T) {
+		t.Parallel()
+		hwlInterrupt(t)
+	})
+	t.Run("stop", func(t *testing.T) {
+		t.Parallel()
+		hwlStop(t)
+	})
+	t.Run("clear", func(t *testing.T) {
+		t.Parallel()
+		hwlClear(t)
+	})
+	t.Run("holder link", func(t *testing.T) {
+		t.Parallel()
+		hwlHolderLink(t)
+	})
+	t.Run("git and file reads", func(t *testing.T) {
+		t.Parallel()
+		hwlGitAndFiles(t)
+	})
+	t.Run("gate run", func(t *testing.T) {
+		t.Parallel()
+		hwlGateRun(t)
+	})
+	t.Run("grants process and holder checks", func(t *testing.T) {
+		t.Parallel()
+		hwlGrants(t)
+	})
+	t.Run("exit records and kill leftovers", func(t *testing.T) {
+		t.Parallel()
+		hwlExitRecords(t)
+	})
+	t.Run("step check kept output", func(t *testing.T) {
+		t.Parallel()
+		hwlStepCheckOutput(t)
+	})
+	t.Run("holder with no exit record", func(t *testing.T) {
+		t.Parallel()
+		hwlNoExitRecord(t)
+	})
+}
+
+// hwlPlacement places work on hwlHost while it reads reachable, and refuses it once it reads unreachable.
+func hwlPlacement(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	rig.hwlDialed(t)
+	placement := NewPlacement(PlacementConfig{
+		Controller: hwlController,
+		Hosts:      map[string]Reacher{hwlHost: rig.fleet.Holders[hwlHost]},
+	})
+	got, err := placement.Place(hwlHost)
+	if err != nil || got != hwlHost {
+		t.Fatalf("Place of reachable host %s = %q, %v; want %q", hwlHost, got, err, hwlHost)
+	}
+	rig.fleet.StopAgent(t, hwlHost)
+	rig.fleet.WaitReach(t, hwlHost, false)
+	if _, err := placement.Place(hwlHost); !errors.Is(err, ErrUnreachableHost) {
+		t.Fatalf("Place of unreachable host %s = %v, want an error matching ErrUnreachableHost", hwlHost, err)
+	}
+	rig.hwlDialed(t)
+}
+
+// hwlLaunch starts a session on hwlHost: its holder lives under the host's state directory, its first reply is stored, and
+// its child runs under the host's environment, while the controller's state directory holds no holder.
+func hwlLaunch(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	rig.hwlDialed(t)
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	id, dir := rig.hwlStep(t, nodePrompt)
+	rig.hwlRoundTrips(t, before, "the launch")
+	if _, err := os.Stat(rig.hwlHolder(t, id)); err != nil {
+		t.Fatalf("holder of %s under host %s's state directory: %v", id, hwlHost, err)
+	}
+	if _, err := os.Stat(holderDir(t, rig.stateA, id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("holder of %s under the controller's state directory: stat = %v, want none", id, err)
+	}
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the first reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1")
+	})
+	stdin, err := os.ReadFile(filepath.Join(dir, "fakeclaude.stdin"))
+	if err != nil {
+		t.Fatalf("prompts the child on %s read: %v", hwlHost, err)
+	}
+	if !strings.Contains(string(stdin), nodePrompt) {
+		t.Fatalf("prompts the child on %s read = %q, want the prompt %q", hwlHost, stdin, nodePrompt)
+	}
+	requireEnviron(t, fakePID(t, dir), nodeEnvB)
+	if host := historyOf(t, rig.path, id).Host; host != hwlHost {
+		t.Fatalf("row host = %q, want %s", host, hwlHost)
+	}
+	rig.hwlDialed(t)
+}
+
+// hwlSay sends a prompt to a live step on hwlHost with Continue, the step's say, and the step replies to it. The prompt goes
+// over the holder link the host dialed back, so it takes no round trip through the host's inbox.
+func hwlSay(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	id, dir := rig.hwlStep(t, "hi")
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the first reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1")
+	})
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	if err := rig.m.Continue(t.Context(), id, StepPrompt{Text: "again"}); err != nil {
+		t.Fatalf("Continue of the live step on %s: %v", hwlHost, err)
+	}
+	rig.hwlOverLink(t, before, "the say")
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the second reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 2")
+	})
+	stdin, err := os.ReadFile(filepath.Join(dir, "fakeclaude.stdin"))
+	if err != nil {
+		t.Fatalf("read the prompts the child on %s read: %v", hwlHost, err)
+	}
+	if !strings.Contains(string(stdin), "again") {
+		t.Fatalf("prompts the child on %s read = %q, want the message %q", hwlHost, stdin, "again")
+	}
+	rig.hwlDialed(t)
+}
+
+// hwlInterrupt interrupts a turn that is running on hwlHost. The interrupt goes over the holder link, the turn ends with an
+// error, and the session stays alive on the host.
+func hwlInterrupt(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	id, dir := rig.hwlStep(t, "HANG")
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the hanging reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake hanging 1")
+	})
+	pid := fakePID(t, dir)
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	if err := rig.m.Interrupt(t.Context(), id); err != nil {
+		t.Fatalf("Interrupt of the turn on %s: %v", hwlHost, err)
+	}
+	rig.hwlOverLink(t, before, "the interrupt")
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the turn ended with an error", func(h store.EngineHistory) bool {
+		return turnEndsWithError(t, h)
+	})
+	requireProcessRunning(t, pid)
+	rig.hwlDialed(t)
+}
+
+// hwlStop stops a session on hwlHost: its child ends, and its holder directory is cleared from the host.
+func hwlStop(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	id, dir := rig.hwlStep(t, "hi")
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the first reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1")
+	})
+	pid := fakePID(t, dir)
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	if err := rig.m.Stop(t.Context(), id); err != nil {
+		t.Fatalf("Stop of the session on %s: %v", hwlHost, err)
+	}
+	rig.hwlRoundTrips(t, before, "the stop")
+	requireGone(t, pid)
+	requireDirGone(t, rig.hwlHolder(t, id))
+	rig.hwlDialed(t)
+}
+
+// hwlClear stops a holder on hwlHost, which leaves its directory in place, and then clears the directory from the host.
+func hwlClear(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	id, dir := rig.hwlStep(t, "hi")
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the first reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1")
+	})
+	pid := fakePID(t, dir)
+	host := rig.fleet.Holders[hwlHost]
+	if err := host.Stop(t.Context(), id); err != nil {
+		t.Fatalf("Stop of holder %s on %s: %v", id, hwlHost, err)
+	}
+	requireGone(t, pid)
+	if _, err := os.Stat(rig.hwlHolder(t, id)); err != nil {
+		t.Fatalf("holder directory of %s after its Stop: %v, want it left in place", id, err)
+	}
+	if err := host.Clear(t.Context(), id); err != nil {
+		t.Fatalf("Clear of holder %s on %s: %v", id, hwlHost, err)
+	}
+	requireDirGone(t, rig.hwlHolder(t, id))
+	rig.hwlDialed(t)
+}
+
+// hwlHolderLink dials the holder link of a live session back through the relay after the link drops. The host dials the
+// link, so the session carries on over the link it dialed, and a message reaches it.
+func hwlHolderLink(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	id, dir := rig.hwlStep(t, "hi")
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the first reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1")
+	})
+	pid := fakePID(t, dir)
+	dials := rig.fleet.LinkDials(t, hwlHost)
+	rig.fleet.CutLinks(t, hwlHost)
+	waittest.Until(t, nil, "the host dials the holder link again", func() bool {
+		return rig.fleet.LinkDials(t, hwlHost) > dials
+	})
+	requireProcessRunning(t, pid)
+	if err := rig.m.Continue(t.Context(), id, StepPrompt{Text: "again"}); err != nil {
+		t.Fatalf("Continue over the re-dialed link to %s: %v", hwlHost, err)
+	}
+	waitHistory(t, engineOf(rig.m), rig.path, id, "the second reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 2")
+	})
+	rig.hwlDialed(t)
+}
+
+// hwlGitAndFiles runs git and reads and writes files on hwlHost, under the host's root.
+func hwlGitAndFiles(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	host := rig.hwlHostExec()
+	repo := filepath.Join(rig.fleet.Roots[hwlHost], "repo")
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	if err := host.MkdirAll(t.Context(), repo, 0o750); err != nil {
+		t.Fatalf("make the repository on %s: %v", hwlHost, err)
+	}
+	if _, err := host.Git(
+		t.Context(),
+		hostexec.GitCall{Dir: repo, Args: []string{"init", "-q", "-b", "main"}},
+	); err != nil {
+		t.Fatalf("git init on %s: %v", hwlHost, err)
+	}
+	out, err := host.Git(t.Context(), hostexec.GitCall{Dir: repo, Args: []string{"rev-parse", "--is-inside-work-tree"}})
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
+		t.Fatalf("git rev-parse on %s = %q, %v; want true", hwlHost, out, err)
+	}
+	note := filepath.Join(repo, "note")
+	const want = "held on " + hwlHost
+	if err := host.WriteFile(t.Context(), note, []byte(want), 0o600); err != nil {
+		t.Fatalf("write a file on %s: %v", hwlHost, err)
+	}
+	data, err := host.ReadFile(t.Context(), note)
+	if err != nil || string(data) != want {
+		t.Fatalf("read the file on %s = %q, %v; want %q", hwlHost, data, err, want)
+	}
+	rig.hwlRoundTrips(t, before, "the git and file reads")
+	rig.hwlDialed(t)
+}
+
+// hwlGateRun runs a gate on hwlHost under a granted pool. The gate's child runs on the host, and the gate returns its exit
+// status with the output the child printed.
+func hwlGateRun(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	dir := filepath.Join(rig.fleet.Roots[hwlHost], "gate")
+	if err := rig.hwlHostExec().MkdirAll(t.Context(), dir, 0o750); err != nil {
+		t.Fatalf("make the gate directory on %s: %v", hwlHost, err)
+	}
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	result, err := runGrantedGate(t.Context(), &fakeGatePools{}, gateGrantRequest(), gateRun{
+		Host:     rig.hwlHostExec(),
+		Argv:     []string{"/bin/sh", "-c", "echo gate-ran; exit 3"},
+		Dir:      dir,
+		Limit:    time.Minute,
+		Name:     "hwl-gate",
+		StateDir: rig.fleet.StateDirs[hwlHost],
+		Environ:  gateEnv(),
+	})
+	if err != nil {
+		t.Fatalf("runGrantedGate on %s: %v", hwlHost, err)
+	}
+	if result.Exit != 3 {
+		t.Fatalf("gate on %s exit = %d, want 3", hwlHost, result.Exit)
+	}
+	if !strings.Contains(result.Stdout, "gate-ran") {
+		t.Fatalf("gate on %s stdout = %q, want the line the child printed", hwlHost, result.Stdout)
+	}
+	rig.hwlRoundTrips(t, before, "the gate run")
+	rig.hwlDialed(t)
+}
+
+// hwlProcesses is the HostProcesses of hwlHost in the grants subtest. It answers as the fleet host does, and it records each
+// ask, so the test sees which host the broker asked.
+type hwlProcesses struct {
+	host *fleethost.Host
+	mu   sync.Mutex
+	asks []string
+}
+
+// ProcessAlive asks the host whether the process with pid lives under start, and records the ask.
+func (p *hwlProcesses) ProcessAlive(ctx context.Context, pid int, start int64) (bool, error) {
+	p.record(fmt.Sprintf("process %d", pid))
+	alive, err := p.host.ProcessAlive(ctx, pid, start)
+	if err != nil {
+		return false, fmt.Errorf("ask host %s whether process %d lives: %w", hwlHost, pid, err)
+	}
+	return alive, nil
+}
+
+// HolderAlive asks the host whether the holder directory dir lives, and records the ask.
+func (p *hwlProcesses) HolderAlive(ctx context.Context, dir string) (bool, error) {
+	p.record("holder " + dir)
+	alive, err := p.host.HolderAlive(ctx, dir)
+	if err != nil {
+		return false, fmt.Errorf("ask host %s whether holder %s lives: %w", hwlHost, dir, err)
+	}
+	return alive, nil
+}
+
+// record notes one ask of the host.
+func (p *hwlProcesses) record(ask string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.asks = append(p.asks, ask)
+}
+
+// askedAbout reports whether the host was asked about ask.
+func (p *hwlProcesses) askedAbout(ask string) bool {
+	return slices.Contains(p.snapshot(), ask)
+}
+
+// snapshot returns a copy of each ask, in order.
+func (p *hwlProcesses) snapshot() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.asks)
+}
+
+// hwlStartedSleep starts a sleep that runs until the test ends, and returns its pid.
+func hwlStartedSleep(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start a client process: %v", err)
+	}
+	pid := cmd.Process.Pid
+	waited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(waited)
+	}()
+	t.Cleanup(func() {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		<-waited
+	})
+	return pid
+}
+
+// hwlEndedPID returns the pid of a process that has already exited.
+func hwlEndedPID(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("run a process that ends: %v", err)
+	}
+	return cmd.Process.Pid
+}
+
+// hwlGrantRow stores a grant of hwlHost that the broker restores, held by member, with its client and holder.
+func hwlGrantRow(id string, client int, holderDir, member string) store.GrantRow {
+	return store.GrantRow{
+		ID:          id,
+		Project:     "hwl",
+		Holder:      holderDir,
+		Host:        hwlHost,
+		ClientPID:   client,
+		ClientStart: 0,
+		Pools:       `[{"name":"gate","host":"` + hwlHost + `","cap":3,"members":["gate-1","gate-2","gate-3"]}]`,
+		Members:     []store.GrantMember{{Host: hwlHost, Pool: "gate", Member: member}},
+		Granted:     fixedClock(),
+	}
+}
+
+// hwlGrants checks the grants a broker restores from its store by their client and holder on hwlHost. A grant whose client or
+// holder lives on the host is kept; a grant that neither keeps alive ends in the store.
+func hwlGrants(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	procs := &hwlProcesses{host: rig.fleet.Holders[hwlHost]}
+	live := hwlStartedSleep(t)
+	dead := hwlEndedPID(t)
+	heldDir := rig.hwlHolder(t, rig.hwlStartHolder(t))
+	emptyDir := filepath.Join(rig.fleet.StateDirs[hwlHost], "no-holder")
+	if err := os.MkdirAll(emptyDir, 0o700); err != nil {
+		t.Fatalf("make a directory with no holder: %v", err)
+	}
+	ctx := t.Context()
+	for _, row := range []store.GrantRow{
+		hwlGrantRow("kept", live, emptyDir, "gate-1"),
+		hwlGrantRow("held", dead, heldDir, "gate-2"),
+		hwlGrantRow("ended", dead, emptyDir, "gate-3"),
+	} {
+		if err := rig.store.AddGrant(ctx, row); err != nil {
+			t.Fatalf("store grant %s: %v", row.ID, err)
+		}
+	}
+	broker := grants.NewBroker(grants.Config{
+		Host:      hwlController,
+		Hosts:     map[string]grants.HostProcesses{hwlHost: procs},
+		Store:     rig.store,
+		Environ:   []string{"PATH=" + os.Getenv("PATH")},
+		Now:       fixedClock,
+		AfterFunc: func(time.Duration, func()) func() bool { return func() bool { return false } },
+	})
+	t.Cleanup(broker.Close)
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	if err := broker.Restore(ctx); err != nil {
+		t.Fatalf("Restore of the stored grants: %v", err)
+	}
+	rig.hwlRoundTrips(t, before, "the grants' process and holder checks")
+	rows, err := rig.store.Grants(ctx)
+	if err != nil {
+		t.Fatalf("read the stored grants: %v", err)
+	}
+	kept := make([]string, 0, len(rows))
+	for _, row := range rows {
+		kept = append(kept, row.ID)
+	}
+	if want := []string{"held", "kept"}; !sameSet(kept, want) {
+		t.Fatalf(
+			"grants after Restore = %v, want %v: the one whose client lives and the one whose holder lives",
+			kept,
+			want,
+		)
+	}
+	if !procs.askedAbout(fmt.Sprintf("process %d", live)) {
+		t.Fatalf("the broker did not ask %s whether client process %d lives: asks %v",
+			hwlHost, live, procs.snapshot())
+	}
+	if !procs.askedAbout("holder " + heldDir) {
+		t.Fatalf("the broker did not ask %s whether holder %s lives: asks %v", hwlHost, heldDir, procs.snapshot())
+	}
+	rig.hwlDialed(t)
+}
+
+// hwlStartHolder starts a session on hwlHost that stays alive, and returns its id.
+func (r hwlRig) hwlStartHolder(t *testing.T) string {
+	t.Helper()
+	id, dir := r.hwlStep(t, "hi")
+	waitHistory(t, engineOf(r.m), r.path, id, "the first reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 1")
+	})
+	fakePID(t, dir)
+	return id
+}
+
+// sameSet reports whether got and want hold the same strings, each once.
+func sameSet(got, want []string) bool {
+	got, want = slices.Clone(got), slices.Clone(want)
+	slices.Sort(got)
+	slices.Sort(want)
+	return slices.Equal(got, want)
+}
+
+// hwlExitRecords runs a gate on hwlHost whose child leaves a background process in its group and exits. The holder keeps the
+// exit record until it is cleared, and the gate kills the leftover process.
+func hwlExitRecords(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	host := rig.hwlHostExec()
+	dir := filepath.Join(rig.fleet.Roots[hwlHost], "leftovers")
+	if err := host.MkdirAll(t.Context(), dir, 0o750); err != nil {
+		t.Fatalf("make the leftover directory on %s: %v", hwlHost, err)
+	}
+	member := filepath.Join(dir, "member")
+	holderDir, err := holder.SessionDir(filepath.Join(rig.fleet.StateDirs[hwlHost], gateHoldersName), "hwl-leftovers")
+	if err != nil {
+		t.Fatalf("holder dir: %v", err)
+	}
+	// The child waits until its holder records it, so the leftover is known to the kill, then it exits.
+	result, err := runGrantedGate(t.Context(), &fakeGatePools{}, gateGrantRequest(), gateRun{
+		Host: host,
+		Argv: []string{"/bin/sh", "-c",
+			`sleep 30 >/dev/null 2>&1 & echo "$!" > "$MEMBER"; ` +
+				`while [ ! -e "$RECORD" ]; do sleep 0.05; done; exit 0`},
+		Dir:      dir,
+		Limit:    time.Minute,
+		Name:     "hwl-leftovers",
+		StateDir: rig.fleet.StateDirs[hwlHost],
+		Environ:  gateEnv("MEMBER="+member, "RECORD="+filepath.Join(holderDir, holder.PidsName)),
+	})
+	if err != nil {
+		t.Fatalf("runGrantedGate on %s: %v", hwlHost, err)
+	}
+	if result.Exit != 0 {
+		t.Fatalf("gate on %s exit = %d, want 0", hwlHost, result.Exit)
+	}
+	exit, found := host.ExitRecord(holderDir)
+	if !found || exit.Code != 0 {
+		t.Fatalf("exit record of the gate on %s = %+v found %t, want exit 0 kept", hwlHost, exit, found)
+	}
+	pid, err := strconv.Atoi(gateWaitFile(t, member, gateReturned()))
+	if err != nil {
+		t.Fatalf("leftover pid in %s: %v", member, err)
+	}
+	gateWaitGone(t, pid)
+	if err := host.Clear(t.Context(), holderDir); err != nil {
+		t.Fatalf("Clear of the gate holder on %s: %v", hwlHost, err)
+	}
+	requireDirGone(t, holderDir)
+	rig.hwlDialed(t)
+}
+
+// hwlStepCheckOutput keeps the output of a failed step check on hwlHost, as the step's loop keeps it, and reads it back from the
+// host through the step check read.
+func hwlStepCheckOutput(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	host := rig.hwlHostExec()
+	stateDir := rig.fleet.StateDirs[hwlHost]
+	run := &stepRun{stepRunConfig: stepRunConfig{id: "hwl-step", host: host, stateDir: stateDir}}
+	kept, err := run.keepGateLog(t.Context(), 1, gateResult{
+		Stdout: "first line\nsecond line\n", Stderr: "failed here\n",
+	})
+	if err != nil {
+		t.Fatalf("keep the check's output on %s: %v", hwlHost, err)
+	}
+	logs, err := (&Steps{gateStateDir: stateDir}).KeptGateLogs()
+	if err != nil {
+		t.Fatalf("find the kept gate logs: %v", err)
+	}
+	row := store.StepRow{ID: "hwl-step", Checks: []store.StepCheck{
+		{Round: 1, Name: "unit", OK: false, Detail: "exit status 1", Log: kept},
+	}}
+	req := &v1.ReadStepCheckRequest{Id: "hwl-step", Check: "unit", Round: 1, Lines: 10}
+	before := rig.fleet.RoundTrips(t, hwlHost)
+	got, err := readStepCheck(t.Context(), host, row, req, hwlKeptLogs{dir: logs})
+	if err != nil {
+		t.Fatalf("read the step check on %s: %v", hwlHost, err)
+	}
+	if !got.GetKept() {
+		t.Fatalf("the check read on %s was not the kept log", hwlHost)
+	}
+	if want := "== stdout ==\nfirst line\nsecond line\n== stderr ==\nfailed here"; got.GetOutput() != want {
+		t.Fatalf("check output = %q, want %q", got.GetOutput(), want)
+	}
+	rig.hwlRoundTrips(t, before, "the step check's read")
+	rig.hwlDialed(t)
+}
+
+// hwlKeptLogs is the directory a step's kept gate logs are in, as keptGateLogs reads it.
+type hwlKeptLogs struct {
+	dir string
+}
+
+// KeptGateLogs returns the directory of the kept logs.
+func (k hwlKeptLogs) KeptGateLogs() (string, error) {
+	return k.dir, nil
+}
+
+// hwlNoExitRecord kills the holders of two sessions on hwlHost before either writes an exit record, so each ends with no
+// exit record. The end of a launched holder reaches the controller as a holder.NoExitRecordError that names the host. The
+// end of a session the manager runs reaches the engine the same way, and the session is recorded lost.
+func hwlNoExitRecord(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	host := rig.hwlHostExec()
+	stateDir := rig.fleet.StateDirs[hwlHost]
+	dir := filepath.Join(rig.fleet.Roots[hwlHost], "orphan")
+	if err := host.MkdirAll(t.Context(), dir, 0o750); err != nil {
+		t.Fatalf("make the orphan directory on %s: %v", hwlHost, err)
+	}
+	const session = "hwl-orphan"
+	held, err := host.Launch(t.Context(), hostexec.Launch{
+		Session: session, StateDir: stateDir, Path: "/bin/sh", Args: []string{"-c", "sleep 60"}, Dir: dir,
+	})
+	if err != nil {
+		t.Fatalf("Launch on %s: %v", hwlHost, err)
+	}
+	holderPath, err := holder.SessionDir(filepath.Join(stateDir, gateHoldersName), session)
+	if err != nil {
+		t.Fatalf("holder dir of %s: %v", session, err)
+	}
+	hwlKillWithoutRecord(t, holderPath)
+	var noRecord *holder.NoExitRecordError
+	if err := held.Wait(); !errors.As(err, &noRecord) || noRecord.Host != hwlHost {
+		t.Fatalf("Wait of the launched holder = %v, want a NoExitRecordError naming %s", err, hwlHost)
+	}
+
+	id, _ := rig.hwlStep(t, "STALL")
+	hwlKillWithoutRecord(t, rig.hwlHolder(t, id))
+	const reason = "its holder ended with no exit record on " + hwlHost
+	waitHistory(
+		t,
+		engineOf(rig.m),
+		rig.path,
+		id,
+		"the session lost with no exit record",
+		func(h store.EngineHistory) bool {
+			return h.State == "lost" && h.Reason == reason
+		},
+	)
+	rig.hwlDialed(t)
+}
+
+// hwlKillWithoutRecord kills the holder whose directory is dir, then its child, once the holder has recorded the child. The
+// holder is killed first, so it cannot write an exit record when its child ends.
+func hwlKillWithoutRecord(t *testing.T, dir string) {
+	t.Helper()
+	var pids holder.Pids
+	waittest.Until(t, nil, "the holder in "+dir+" records its child", func() bool {
+		var err error
+		pids, err = holder.ReadPids(dir)
+		return err == nil
+	})
+	if err := syscall.Kill(pids.Holder, syscall.SIGKILL); err != nil {
+		t.Fatalf("kill holder %d: %v", pids.Holder, err)
+	}
+	if err := syscall.Kill(pids.Child, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("kill child %d: %v", pids.Child, err)
+	}
+	requireGone(t, pids.Holder)
+	requireGone(t, pids.Child)
+}
