@@ -2,8 +2,10 @@ package fleetctl
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
@@ -86,8 +88,19 @@ func (k *Keeper) Heartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat
 
 // Health returns host's newest health message and the time the controller received it. A host that has sent none has an
 // empty Health and the zero time.
-func (k *Keeper) Health(_ context.Context, _ string) (*fleetv1.Health, time.Time, error) {
-	return nil, time.Time{}, errors.New("the health inbox is not built yet")
+func (k *Keeper) Health(ctx context.Context, host string) (*fleetv1.Health, time.Time, error) {
+	row, ok, err := k.cfg.Store.NewestHostHealth(ctx, host)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("read the health of %s: %w", host, err)
+	}
+	health := &fleetv1.Health{}
+	if !ok {
+		return health, time.Time{}, nil
+	}
+	if err = proto.Unmarshal(row.Health, health); err != nil {
+		return nil, time.Time{}, fmt.Errorf("decode the health of %s: %w", host, err)
+	}
+	return health, row.Received, nil
 }
 
 // noteHeard records that host was heard at now, by a report the Keeper has stored. A report after a silence turns the

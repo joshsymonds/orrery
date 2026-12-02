@@ -19,10 +19,12 @@ import (
 
 // Report records one report of host, the host the relay named. A heartbeat is stored as the host's latest, heard at the
 // controller's clock, and its listing syncs the host's pane rows. A pane report replaces that pane in the host's stored
-// heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. The
-// Result of one Work settles that item of the host's inbox, and the Result of a host-work item, whose id begins with 'h',
-// goes to the caller that waits on it. A delta of an open watch goes to the caller that watches it, and a delta that
-// names no open watch is refused with ErrNoWatch.
+// heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. A health
+// is stored as the host's newest health message, received at the controller's clock, and renews its heard time as a
+// heartbeat does, but it leaves the stored heartbeat and the pane rows as they are; a health with no time is refused,
+// since its host time would be unknown. The Result of one Work settles that item of the host's inbox, and the Result of a
+// host-work item, whose id begins with 'h', goes to the caller that waits on it. A delta of an open watch goes to the
+// caller that watches it, and a delta that names no open watch is refused with ErrNoWatch.
 func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
 	switch body := req.GetBody().(type) {
 	case *fleetv1.ReportRequest_Heartbeat:
@@ -37,9 +39,29 @@ func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportReq
 		return k.settle(ctx, host, body.Result)
 	case *fleetv1.ReportRequest_PaneDelta:
 		return k.paneDelta(ctx, host, body.PaneDelta)
+	case *fleetv1.ReportRequest_Health:
+		return k.health(ctx, host, body.Health)
 	default:
 		return fmt.Errorf("report of %s: the report carries no body", host)
 	}
+}
+
+// health stores h as host's newest health message, received now, and renews host's reach as a heartbeat does. It leaves
+// host's stored heartbeat and pane rows alone. A health with no time is refused, naming host.
+func (k *Keeper) health(ctx context.Context, host string, health *fleetv1.Health) error {
+	if health.GetTime() == nil {
+		return fmt.Errorf("report of %s: the health has no time", host)
+	}
+	now := k.cfg.Now()
+	data, err := proto.Marshal(health)
+	if err != nil {
+		return fmt.Errorf("marshal the health of %s: %w", host, err)
+	}
+	if err = k.cfg.Store.SaveHostHealth(ctx, host, health.GetTime().AsTime(), now, data); err != nil {
+		return fmt.Errorf("store the health of %s: %w", host, err)
+	}
+	k.noteHeard(host, now)
+	return nil
 }
 
 // paneDelta passes one delta of an open watch of host to the caller that watches it. The delta waits until the caller takes
