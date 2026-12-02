@@ -180,7 +180,126 @@ message Work {
     // Withdraw tells the host that the controller withdrew the host-work item whose id work names; the host stops that
     // item's run if it is still running and answers with no Result.
     Withdraw withdraw = 36;
+
+    // Cancel names a host-work item the controller cancels. Withdraw is the older form of it, kept until its callers
+    // move.
+    Cancel cancel = 37;
   }
+}
+
+// WorkKind names the kind of a Work, one value for each field of the Work's kind oneof. Each value is the number of the
+// field it names, so WORK_KIND_WITHDRAW is 36 and WORK_KIND_CANCEL is 37, and 1 names no field.
+enum WorkKind {
+  // The Work has no kind.
+  WORK_KIND_UNSPECIFIED = 0;
+
+  // The kind of update_orrery.
+  WORK_KIND_UPDATE_ORRERY = 2;
+
+  // The kind of screen.
+  WORK_KIND_SCREEN = 3;
+
+  // The kind of conversation.
+  WORK_KIND_CONVERSATION = 4;
+
+  // The kind of send_text.
+  WORK_KIND_SEND_TEXT = 5;
+
+  // The kind of send_keys.
+  WORK_KIND_SEND_KEYS = 6;
+
+  // The kind of mark_seen.
+  WORK_KIND_MARK_SEEN = 7;
+
+  // The kind of rename.
+  WORK_KIND_RENAME = 8;
+
+  // The kind of pull_queued.
+  WORK_KIND_PULL_QUEUED = 9;
+
+  // The kind of older.
+  WORK_KIND_OLDER = 10;
+
+  // The kind of watch_conversation.
+  WORK_KIND_WATCH_CONVERSATION = 11;
+
+  // The kind of check_folder.
+  WORK_KIND_CHECK_FOLDER = 12;
+
+  // The kind of launch.
+  WORK_KIND_LAUNCH = 13;
+
+  // The kind of attach.
+  WORK_KIND_ATTACH = 14;
+
+  // The kind of stop.
+  WORK_KIND_STOP = 15;
+
+  // The kind of kill.
+  WORK_KIND_KILL = 16;
+
+  // The kind of clear.
+  WORK_KIND_CLEAR = 17;
+
+  // The kind of stop_orphan.
+  WORK_KIND_STOP_ORPHAN = 18;
+
+  // The kind of gone.
+  WORK_KIND_GONE = 19;
+
+  // The kind of sessions.
+  WORK_KIND_SESSIONS = 20;
+
+  // The kind of end.
+  WORK_KIND_END = 21;
+
+  // The kind of git.
+  WORK_KIND_GIT = 22;
+
+  // The kind of command.
+  WORK_KIND_COMMAND = 23;
+
+  // The kind of file.
+  WORK_KIND_FILE = 24;
+
+  // The kind of gate_launch.
+  WORK_KIND_GATE_LAUNCH = 25;
+
+  // The kind of gate_attach.
+  WORK_KIND_GATE_ATTACH = 26;
+
+  // The kind of gate_stop.
+  WORK_KIND_GATE_STOP = 27;
+
+  // The kind of gate_clear.
+  WORK_KIND_GATE_CLEAR = 28;
+
+  // The kind of exit_record.
+  WORK_KIND_EXIT_RECORD = 29;
+
+  // The kind of kill_leftovers.
+  WORK_KIND_KILL_LEFTOVERS = 30;
+
+  // The kind of process_alive.
+  WORK_KIND_PROCESS_ALIVE = 31;
+
+  // The kind of holder_alive.
+  WORK_KIND_HOLDER_ALIVE = 32;
+
+  // The kind of host_state.
+  WORK_KIND_HOST_STATE = 33;
+
+  // The kind of wake_pane.
+  WORK_KIND_WAKE_PANE = 34;
+
+  // The kind of decline_pane.
+  WORK_KIND_DECLINE_PANE = 35;
+
+  // The kind of withdraw.
+  WORK_KIND_WITHDRAW = 36;
+
+  // The kind of cancel.
+  WORK_KIND_CANCEL = 37;
 }
 
 // UpdateOrrery asks the host to install a build of orrery on itself, by running the install argv.
@@ -358,6 +477,51 @@ message FileSpec {
 
   // The permission that write and mkdir-all use.
   uint32 perm = 8;
+
+  // The method to call as an enum: the same method that op names.
+  FileOperation operation = 9;
+}
+
+// FileOperation names one hostexec.Files method, as the node protocol's FileOp names it.
+enum FileOperation {
+  // The spec names no method.
+  FILE_OPERATION_UNSPECIFIED = 0;
+
+  // ReadFile on the path, as the op read names it.
+  FILE_OPERATION_READ = 1;
+
+  // ReadRooted on the root and name, as the op read-rooted names it.
+  FILE_OPERATION_READ_ROOTED = 2;
+
+  // Stat on the path, as the op stat names it.
+  FILE_OPERATION_STAT = 3;
+
+  // Lstat on the path, as the op lstat names it.
+  FILE_OPERATION_LSTAT = 4;
+
+  // ReadDir on the path, as the op read-dir names it.
+  FILE_OPERATION_READ_DIR = 5;
+
+  // WriteFile on the path with the data and permission, as the op write names it.
+  FILE_OPERATION_WRITE = 6;
+
+  // Symlink of the target at the path, as the op symlink names it.
+  FILE_OPERATION_SYMLINK = 7;
+
+  // MkdirTemp in the path with the pattern, as the op mkdir-temp names it.
+  FILE_OPERATION_MKDIR_TEMP = 8;
+
+  // MkdirAll on the path with the permission, as the op mkdir-all names it.
+  FILE_OPERATION_MKDIR_ALL = 9;
+
+  // Remove on the path, as the op remove names it.
+  FILE_OPERATION_REMOVE = 10;
+
+  // RemoveAll on the path, as the op remove-all names it.
+  FILE_OPERATION_REMOVE_ALL = 11;
+
+  // EvalSymlinks on the path, as the op eval-symlinks names it.
+  FILE_OPERATION_EVAL_SYMLINKS = 12;
 }
 
 // GateLaunch names the gate child a gate_launch Work starts under a holder on the host.
@@ -474,6 +638,12 @@ message Withdraw {
   string work = 1;
 }
 
+// Cancel names a host-work item the controller cancels.
+message Cancel {
+  // The id of the host-work item that is canceled, as the Work that carried it named it.
+  string work = 1;
+}
+
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
 // Result of one Work.
 message ReportRequest {
@@ -568,6 +738,27 @@ message PaneTransition {
 
   // The API error the turn ended with, or empty when it ended without one.
   string api_error = 8;
+
+  // The state the pane was in before the change as an enum: the same state that from names.
+  PaneState from_state = 9;
+
+  // The state the pane is in after the change as an enum: the same state that to names.
+  PaneState to_state = 10;
+}
+
+// PaneState names the state of a Claude Code pane, one value for each protocol.State.
+enum PaneState {
+  // The pane has no state.
+  PANE_STATE_UNSPECIFIED = 0;
+
+  // The pane is working, as protocol.StateWorking is.
+  PANE_STATE_WORKING = 1;
+
+  // The pane is waiting for the owner, as protocol.StateWaiting is.
+  PANE_STATE_WAITING = 2;
+
+  // The pane is done, as protocol.StateDone is.
+  PANE_STATE_DONE = 3;
 }
 
 // PaneDelta is one delta of an open watch_conversation Work, as orrery.v1.Panes.WatchConversation streams it.
@@ -577,6 +768,9 @@ message PaneDelta {
 
   // The delta itself.
   orrery.v1.WatchConversationResponse delta = 2;
+
+  // The sequence number of the delta among the deltas of its watch.
+  uint64 seq = 3;
 }
 
 // Result is the outcome of one Work, named by the Work's id.
@@ -599,6 +793,10 @@ message Result {
 
   // The resolved directory a check_folder Work answers with.
   string folder = 6;
+
+  // The code of a failed call as an enum: the same code that code names. RESULT_CODE_UNSPECIFIED is a Result with no
+  // code.
+  ResultCode result_code = 26;
 
   // The answer of a call that succeeded: the orrery.v1 response of a pane call's kind, or the answer of a host-work kind.
   oneof answer {
@@ -662,6 +860,87 @@ message Result {
   }
 }
 
+// ResultCode names why a failed Result failed: a Connect code name, or a holder class the node protocol names.
+enum ResultCode {
+  // The Result has no code.
+  RESULT_CODE_UNSPECIFIED = 0;
+
+  // The call was canceled, as the Connect code canceled names it.
+  RESULT_CODE_CANCELED = 1;
+
+  // The failure has no code of its own, as the Connect code unknown names it.
+  RESULT_CODE_UNKNOWN = 2;
+
+  // The call's argument is refused, as the Connect code invalid_argument names it.
+  RESULT_CODE_INVALID_ARGUMENT = 3;
+
+  // The call did not finish in time, as the Connect code deadline_exceeded names it.
+  RESULT_CODE_DEADLINE_EXCEEDED = 4;
+
+  // The thing the call names was not found, as the Connect code not_found names it.
+  RESULT_CODE_NOT_FOUND = 5;
+
+  // The call is not served, as the Connect code unimplemented names it.
+  RESULT_CODE_UNIMPLEMENTED = 6;
+
+  // The host did not answer, as the Connect code unavailable names it.
+  RESULT_CODE_UNAVAILABLE = 7;
+
+  // The session's holder has ended, as the node code gone names it.
+  RESULT_CODE_GONE = 8;
+
+  // A live holder could not be attached, as the node code unattachable names it.
+  RESULT_CODE_UNATTACHABLE = 9;
+
+  // A live holder did not answer within the attach's bound, as the node code no-answer names it.
+  RESULT_CODE_NO_ANSWER = 10;
+
+  // The agent refused the call's path, as the node code refused names it.
+  RESULT_CODE_REFUSED = 11;
+
+  // Any other failure, which the Result's detail describes, as the node code failed names it.
+  RESULT_CODE_FAILED = 12;
+
+  // The pane does not ask the question the call names, as the node code question-not-open names it.
+  RESULT_CODE_QUESTION_NOT_OPEN = 13;
+
+  // The pane is in a tmux mode, which would take the call's keys, as the node code pane-in-mode names it.
+  RESULT_CODE_PANE_IN_MODE = 14;
+
+  // The Work was interrupted before it finished.
+  RESULT_CODE_INTERRUPTED = 15;
+
+  // A live holder holds the session, so the call that needs it gone cannot run.
+  RESULT_CODE_HOLDER_LIVE = 16;
+
+  // The thing the call would create already exists, as the Connect code already_exists names it.
+  RESULT_CODE_ALREADY_EXISTS = 17;
+
+  // The caller may not make the call, as the Connect code permission_denied names it.
+  RESULT_CODE_PERMISSION_DENIED = 18;
+
+  // A resource the call needs is used up, as the Connect code resource_exhausted names it.
+  RESULT_CODE_RESOURCE_EXHAUSTED = 19;
+
+  // The host is not in the state the call needs, as the Connect code failed_precondition names it.
+  RESULT_CODE_FAILED_PRECONDITION = 20;
+
+  // The call lost a conflict with another call and was aborted, as the Connect code aborted names it.
+  RESULT_CODE_ABORTED = 21;
+
+  // The call's value is past the range it may take, as the Connect code out_of_range names it.
+  RESULT_CODE_OUT_OF_RANGE = 22;
+
+  // The host hit an internal error, as the Connect code internal names it.
+  RESULT_CODE_INTERNAL = 23;
+
+  // The call's data is lost or corrupt, as the Connect code data_loss names it.
+  RESULT_CODE_DATA_LOSS = 24;
+
+  // The caller has no valid credentials for the call, as the Connect code unauthenticated names it.
+  RESULT_CODE_UNAUTHENTICATED = 25;
+}
+
 // SessionsAnswer is the answer of a sessions Work: the ids of the sessions that have a holder directory on the host.
 message SessionsAnswer {
   // The session ids the host found.
@@ -709,6 +988,24 @@ message Exit {
 
   // Why the cost could not be read for a gate, or empty when it was read.
   string cost_unread = 10;
+
+  // The reason the child ended as an enum: the same reason that reason names.
+  ExitReason exit_reason = 11;
+}
+
+// ExitReason names why a child ended, as a holder's exit record gives it.
+enum ExitReason {
+  // The exit record gives no reason.
+  EXIT_REASON_UNSPECIFIED = 0;
+
+  // The child ended on its own, as the reason exited names it.
+  EXIT_REASON_EXITED = 1;
+
+  // A controller's stop, or a signal to the holder, stopped the child, as the reason stopped names it.
+  EXIT_REASON_STOPPED = 2;
+
+  // A gate child ran past its gate limit, so the holder stopped it, as the reason limit names it.
+  EXIT_REASON_LIMIT = 3;
 }
 
 // GateCost is what a gate cost its holder's scope while it ran.
@@ -770,6 +1067,27 @@ message FileAnswer {
   // The fs error the method returned, as not-exist, exist, permission or not-regular, or empty when it returned none of
   // those.
   string errno = 5;
+
+  // The fs error the method returned as an enum: the same error that errno names.
+  FileErrno error = 6;
+}
+
+// FileErrno names an fs error a file answer carries, as the node protocol's FileErrno names it.
+enum FileErrno {
+  // The answer carries no fs error.
+  FILE_ERRNO_UNSPECIFIED = 0;
+
+  // The path does not exist, as fs.ErrNotExist is.
+  FILE_ERRNO_NOT_EXIST = 1;
+
+  // The path already exists, as fs.ErrExist is.
+  FILE_ERRNO_EXIST = 2;
+
+  // The permission is denied, as fs.ErrPermission is.
+  FILE_ERRNO_PERMISSION = 3;
+
+  // The path is not a regular file, as hostexec.ErrNotRegular is.
+  FILE_ERRNO_NOT_REGULAR = 4;
 }
 
 // FileInfo is a file's fs.FileInfo as the host reports it.
@@ -864,6 +1182,51 @@ message WatchDeskResponse {
 
   // Whether the notice shows without a sound; false on a hello line.
   bool quiet = 6;
+
+  // The line's kind as an enum: the same kind that kind names.
+  DeskLineKind line_kind = 7;
+
+  // The state the notice reports as an enum: the same state that state names.
+  NoticeState notice_state = 8;
+}
+
+// DeskLineKind names the kind of a line of the desk stream, one value for each kind the stream carries.
+enum DeskLineKind {
+  // The line has no kind.
+  DESK_LINE_KIND_UNSPECIFIED = 0;
+
+  // The first line of a stream, which names the host, as the kind hello names it.
+  DESK_LINE_KIND_HELLO = 1;
+
+  // A line carrying one notice, as the kind notice names it.
+  DESK_LINE_KIND_NOTICE = 2;
+}
+
+// NoticeState names the state a notice reports, one value for each state the desk stream carries.
+enum NoticeState {
+  // The notice reports no state, as a hello line does.
+  NOTICE_STATE_UNSPECIFIED = 0;
+
+  // The notice reports that the session or pane waits for the owner, as waiting names it.
+  NOTICE_STATE_WAITING = 1;
+
+  // The notice reports that the session or pane is done, as done names it.
+  NOTICE_STATE_DONE = 2;
+
+  // The notice reports that an account is limited, as limited names it.
+  NOTICE_STATE_LIMITED = 3;
+
+  // The notice reports an alert that is firing, as firing names it.
+  NOTICE_STATE_FIRING = 4;
+
+  // The notice reports that the session failed, as failed names it.
+  NOTICE_STATE_FAILED = 5;
+
+  // The notice reports that the session was interrupted, as interrupted names it.
+  NOTICE_STATE_INTERRUPTED = 6;
+
+  // The notice reports that the session was lost, as lost names it.
+  NOTICE_STATE_LOST = 7;
 }
 
 // HostsListRequest asks for every hosts.toml host. It has no fields.
