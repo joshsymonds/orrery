@@ -43,7 +43,14 @@ func queueHeldSend(t *testing.T, st *store.Store, text string) string {
 	if err != nil {
 		t.Fatalf("marshal the held send: %v", err)
 	}
-	id, err := st.QueueWork(t.Context(), paneHost, "send_text", body, inboxNow())
+	id, err := st.QueueWork(
+		t.Context(),
+		paneHost,
+		fleetv1.WorkKind_WORK_KIND_SEND_TEXT,
+		store.WorkOwner{},
+		body,
+		inboxNow(),
+	)
 	if err != nil {
 		t.Fatalf("QueueWork send_text: %v", err)
 	}

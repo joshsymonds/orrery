@@ -151,12 +151,16 @@ func (s *Store) SyncServer(ctx context.Context, host, server string, panes []Pan
 	})
 }
 
-// pruneRetention prunes events older than EventRetention, then removes each engine session with no event at or
-// after the same cutoff and no id in live, with its unfinished text and failure markers.
+// pruneRetention prunes events older than EventRetention and the inbox items settled before the same cutoff, then
+// removes each engine session with no event at or after the same cutoff and no id in live, with its unfinished text and
+// failure markers. An inbox item that no Result has settled is never pruned.
 func pruneRetention(ctx context.Context, queries *sqlcgen.Queries, now time.Time, live []string) error {
 	cutoff := now.Add(-EventRetention).Unix()
 	if err := queries.PruneEvents(ctx, cutoff); err != nil {
 		return fmt.Errorf("prune events: %w", err)
+	}
+	if err := queries.PruneSettledInbox(ctx, cutoff); err != nil {
+		return fmt.Errorf("prune settled inbox items: %w", err)
 	}
 	liveJSON, err := json.Marshal(live)
 	if err != nil {

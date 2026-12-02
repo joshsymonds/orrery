@@ -5,21 +5,32 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
+// WorkOwner names the epic_host_calls row that owns a Work's inbox item: the epic the row is for, and the row's seq.
+// The zero value names no row, and the item is stored with no owner.
+type WorkOwner struct {
+	Epic string
+	Seq  int64
+}
+
 // InboxItem is one item of a host's inbox. ID is the item's id, which the host names in its Result. Host is the host
-// whose inbox holds it, Kind the kind of work and Work the marshaled orrery.fleet.v1.Work. Queued is when the item was
-// queued. Taken and Settled are when the host took the item and when its Result arrived, zero when not yet; Result is
-// the marshaled orrery.fleet.v1.Result, nil when the item is not settled.
+// whose inbox holds it, Kind the kind of work, Owner the row that owns it, and Work the marshaled
+// orrery.fleet.v1.Work. Queued is when the item was queued. Taken and Settled are when the host took the item and when
+// its Result arrived, zero when not yet; Result is the marshaled orrery.fleet.v1.Result, nil when the item is not
+// settled.
 type InboxItem struct {
 	ID      int64
 	Host    string
-	Kind    string
+	Kind    fleetv1.WorkKind
+	Owner   WorkOwner
 	Work    []byte
 	Queued  time.Time
 	Taken   time.Time
@@ -34,15 +45,20 @@ type InboxStat struct {
 	FirstQueued time.Time
 }
 
-// QueueWork adds work of kind to the inbox of host, queued at now, and returns the id the new item takes. The item
-// starts untaken and unsettled.
-func (s *Store) QueueWork(ctx context.Context, host, kind string, work []byte, now time.Time) (int64, error) {
+// QueueWork adds work of kind, owned by owner, to the inbox of host, queued at now, and returns the id the new item
+// takes. The item starts untaken and unsettled.
+func (s *Store) QueueWork(
+	ctx context.Context,
+	host string,
+	kind fleetv1.WorkKind,
+	owner WorkOwner,
+	work []byte,
+	now time.Time,
+) (int64, error) {
 	var id int64
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		var insertErr error
-		id, insertErr = queries.InsertInboxItem(ctx, sqlcgen.InsertInboxItemParams{
-			Host: host, Kind: kind, Work: work, Queued: now.Unix(),
-		})
+		id, insertErr = queries.InsertInboxItem(ctx, insertInboxParams(host, kind, owner, work, now))
 		if insertErr != nil {
 			return fmt.Errorf("insert inbox item: %w", insertErr)
 		}
@@ -54,13 +70,15 @@ func (s *Store) QueueWork(ctx context.Context, host, kind string, work []byte, n
 	return id, nil
 }
 
-// QueueWorkSettling adds work of kind to the inbox of host, queued at now, and settles each item of supersedes in the
-// same write, so the queued item and the settles land together or not at all. It returns the id of the new item. Each
-// superseded item is settled with the bytes resultOf returns for it, given the new item's id and its own; an item host
-// does not hold unsettled is left as it is, as SettleWork leaves it.
+// QueueWorkSettling adds work of kind, owned by owner, to the inbox of host, queued at now, and settles each item of
+// supersedes in the same write, so the queued item and the settles land together or not at all. It returns the id of
+// the new item. Each superseded item is settled with the bytes resultOf returns for it, given the new item's id and its
+// own; an item host does not hold unsettled is left as it is, as SettleWork leaves it.
 func (s *Store) QueueWorkSettling(
 	ctx context.Context,
-	host, kind string,
+	host string,
+	kind fleetv1.WorkKind,
+	owner WorkOwner,
 	work []byte,
 	now time.Time,
 	supersedes []int64,
@@ -69,9 +87,7 @@ func (s *Store) QueueWorkSettling(
 	var id int64
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		var insertErr error
-		id, insertErr = queries.InsertInboxItem(ctx, sqlcgen.InsertInboxItemParams{
-			Host: host, Kind: kind, Work: work, Queued: now.Unix(),
-		})
+		id, insertErr = queries.InsertInboxItem(ctx, insertInboxParams(host, kind, owner, work, now))
 		if insertErr != nil {
 			return fmt.Errorf("insert inbox item: %w", insertErr)
 		}
@@ -94,6 +110,23 @@ func (s *Store) QueueWorkSettling(
 	return id, nil
 }
 
+// insertInboxParams returns the row of an inbox item of host, of kind and owned by owner, queued at now. The owner's
+// columns are NULL when owner names no row.
+func insertInboxParams(
+	host string,
+	kind fleetv1.WorkKind,
+	owner WorkOwner,
+	work []byte,
+	now time.Time,
+) sqlcgen.InsertInboxItemParams {
+	params := sqlcgen.InsertInboxItemParams{Host: host, Kind: int64(kind), Work: work, Queued: now.Unix()}
+	if owner.Epic != "" {
+		params.OwnerEpic = owner.Epic
+		params.OwnerSeq = owner.Seq
+	}
+	return params
+}
+
 // UnsettledWork returns the items of host's inbox that no Result has settled, in id order, taken or not.
 func (s *Store) UnsettledWork(ctx context.Context, host string) ([]InboxItem, error) {
 	rows, err := sqlcgen.New(s.read).ListUnsettledInbox(ctx, host)
@@ -105,6 +138,24 @@ func (s *Store) UnsettledWork(ctx context.Context, host string) ([]InboxItem, er
 		item, convErr := inboxItemOf(row)
 		if convErr != nil {
 			return nil, fmt.Errorf("read unsettled work of %s: %w", host, convErr)
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// UnsettledWorkAll returns the items of every host's inbox that no Result has settled, in id order, taken or not. It
+// reads them in one query, so the items of each host come back in the order UnsettledWork gives them.
+func (s *Store) UnsettledWorkAll(ctx context.Context) ([]InboxItem, error) {
+	rows, err := sqlcgen.New(s.read).ListUnsettledInboxAllByID(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list unsettled work of every host: %w", err)
+	}
+	items := make([]InboxItem, 0, len(rows))
+	for _, row := range rows {
+		item, convErr := inboxItemOf(row)
+		if convErr != nil {
+			return nil, fmt.Errorf("read unsettled work of every host: %w", convErr)
 		}
 		items = append(items, item)
 	}
@@ -251,10 +302,43 @@ func inboxItemOf(row sqlcgen.HostInbox) (InboxItem, error) {
 	if err != nil {
 		return InboxItem{}, fmt.Errorf("item %d result: %w", row.ID, err)
 	}
+	owner, err := ownerOf(row)
+	if err != nil {
+		return InboxItem{}, fmt.Errorf("item %d owner: %w", row.ID, err)
+	}
+	kind, err := workKindOfRow(row.Kind)
+	if err != nil {
+		return InboxItem{}, fmt.Errorf("item %d kind: %w", row.ID, err)
+	}
 	return InboxItem{
-		ID: row.ID, Host: row.Host, Kind: row.Kind, Work: row.Work, Queued: time.Unix(row.Queued, 0),
-		Taken: taken, Settled: settled, Result: result,
+		ID: row.ID, Host: row.Host, Kind: kind, Owner: owner, Work: row.Work,
+		Queued: time.Unix(row.Queued, 0), Taken: taken, Settled: settled, Result: result,
 	}, nil
+}
+
+// workKindOfRow returns the WorkKind that a host_inbox row's kind column holds, which is the number of the kind. It
+// fails when the number does not fit a WorkKind.
+func workKindOfRow(kind int64) (fleetv1.WorkKind, error) {
+	if kind < math.MinInt32 || kind > math.MaxInt32 {
+		return fleetv1.WorkKind_WORK_KIND_UNSPECIFIED, fmt.Errorf("kind %d does not fit a WorkKind", kind)
+	}
+	return fleetv1.WorkKind(kind), nil
+}
+
+// ownerOf returns the WorkOwner that a host_inbox row names, which is the zero value when the row has no owner.
+func ownerOf(row sqlcgen.HostInbox) (WorkOwner, error) {
+	if row.OwnerEpic == nil {
+		return WorkOwner{}, nil
+	}
+	epic, ok := row.OwnerEpic.(string)
+	if !ok {
+		return WorkOwner{}, fmt.Errorf("epic holds %T, want string", row.OwnerEpic)
+	}
+	seq, ok := row.OwnerSeq.(int64)
+	if !ok {
+		return WorkOwner{}, fmt.Errorf("seq holds %T, want int64", row.OwnerSeq)
+	}
+	return WorkOwner{Epic: epic, Seq: seq}, nil
 }
 
 // nullableUnix converts a nullable unix-seconds column to a time, and a NULL to the zero time.

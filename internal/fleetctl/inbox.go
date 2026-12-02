@@ -12,7 +12,7 @@ import (
 )
 
 // kindUpdateOrrery is the kind of the inbox item that asks a host to install a build of orrery.
-const kindUpdateOrrery = "update_orrery"
+const kindUpdateOrrery = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
 
 // unknownResultMessage is what the Keeper logs for a Result that settles no unsettled item of its host.
 const unknownResultMessage = "result for unknown or settled work"
@@ -338,7 +338,7 @@ func (k *Keeper) unsettled(ctx context.Context, host string) ([]store.InboxItem,
 
 // mayTake reports whether open may send an item of kind now. An open Take of a behind host sends only update_orrery. The
 // behind state is read under k.mu at each item, so a heartbeat that makes the host behind ends the pass at its next item.
-func (k *Keeper) mayTake(open *take, kind string) bool {
+func (k *Keeper) mayTake(open *take, kind fleetv1.WorkKind) bool {
 	if kind == kindUpdateOrrery {
 		return true
 	}
@@ -384,10 +384,18 @@ func (k *Keeper) QueueUpdate(
 		return "", false, fmt.Errorf("marshal update of %s: %w", host, err)
 	}
 	superseded := supersededIDs(supersedes, unsettledUpdates)
-	id, err := k.cfg.Store.QueueWorkSettling(ctx, host, kindUpdateOrrery, body, k.cfg.Now(), superseded,
+	id, err := k.cfg.Store.QueueWorkSettling(
+		ctx,
+		host,
+		kindUpdateOrrery,
+		store.WorkOwner{},
+		body,
+		k.cfg.Now(),
+		superseded,
 		func(queued, old int64) ([]byte, error) {
 			return supersededResult(old, queued, target)
-		})
+		},
+	)
 	if err != nil {
 		return "", false, fmt.Errorf("queue update on %s: %w", host, err)
 	}
