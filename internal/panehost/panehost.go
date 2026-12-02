@@ -43,8 +43,6 @@ type Config struct {
 	Ticks <-chan time.Time
 	// Watch, when non-nil, runs the registry watch in place of panewatch.Run. It is a test seam: production leaves it nil.
 	Watch func(ctx context.Context, cfg panewatch.Config) error
-	// Load reads the host's load. Production takes hostload.Local.
-	Load func() (node.Load, error)
 	// Claude is the path of the claude binary that runs each summary of the host's panes.
 	Claude string
 	// Models maps each proxy context name to its summary model, as summary.Config.Models does.
@@ -156,11 +154,6 @@ func (h *Host) Handler() http.Handler {
 		Now:  h.cfg.Now,
 	})
 	return handler
-}
-
-// Load returns the host's load, as Config.Load reads it.
-func (h *Host) Load(_ context.Context) (node.Load, error) {
-	return h.cfg.Load()
 }
 
 // endOf returns err, the error that the registry watch ended with, unless ctx's end caused it.

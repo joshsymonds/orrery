@@ -471,11 +471,6 @@ func (idlePanes) Watch(ctx context.Context, _ func(node.PaneEvent) error) error 
 	return ctx.Err()
 }
 
-// Load reports no load.
-func (idlePanes) Load(context.Context) (node.Load, error) {
-	return node.Load{}, nil
-}
-
 // DeclinePane declines nothing, since the host has no pane that asks a question.
 func (idlePanes) DeclinePane(context.Context, string, string) error {
 	return node.ErrQuestionNotOpen

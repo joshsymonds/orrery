@@ -476,8 +476,8 @@ func newNodeAgent(
 }
 
 // nodePanes returns the panes of this machine that the agent serves: a panehost.Host over the session registry under
-// HOME, which is made if it is missing, and over the default tmux server cfg names. Its load is this machine's load,
-// and its summaries run claude. Its watch runs once serveAgent runs it.
+// HOME, which is made if it is missing, and over the default tmux server cfg names. Its summaries run claude. Its watch
+// runs once serveAgent runs it.
 func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(string) string) (*panehost.Host, error) {
 	home := getenv("HOME")
 	if home == "" {
@@ -497,7 +497,6 @@ func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(s
 		Home:          home,
 		Proc:          paneregistry.SystemProc(),
 		DefaultServer: cfg.server,
-		Load:          hostload.Local,
 		Claude:        claude,
 		Logger:        logger,
 	})
