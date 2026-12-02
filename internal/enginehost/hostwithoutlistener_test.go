@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,16 +77,18 @@ func newHWLRig(t *testing.T) hwlRig {
 	return hwlRig{fleet: fleet, m: m, store: s, path: path, stateA: stateA}
 }
 
-// hwlDialed checks that no dial reaches hwlHost: the host's advertised address refuses it. It is run at the start and the
-// end of each subtest, and it logs how many dials were accepted of how many tried, and how many round trips the controller
+// hwlDialed checks that no connection reaches hwlHost: the listener at the host's advertised address has counted none. It is
+// run at the start and the end of each subtest, and it logs the count that it read, and how many round trips the controller
 // has made to the host's inbox so far.
 func (r hwlRig) hwlDialed(t *testing.T) {
 	t.Helper()
-	if r.fleet.DialHost(t, hwlHost) {
-		t.Fatalf("a dial to host %s was accepted: the host holds a listener", hwlHost)
+	inbound := r.fleet.InboundConns(t, hwlHost)
+	if inbound != 0 {
+		t.Fatalf("%d connections reached host %s at its advertised address %s, want none",
+			inbound, hwlHost, r.fleet.AdvertisedAddress(t, hwlHost))
 	}
-	t.Logf("inbound dials to host %s: 0 accepted of 1 tried; round trips through its inbox: %d",
-		hwlHost, r.fleet.RoundTrips(t, hwlHost))
+	t.Logf("inbound connections to host %s at %s: %d; round trips through its inbox: %d",
+		hwlHost, r.fleet.AdvertisedAddress(t, hwlHost), inbound, r.fleet.RoundTrips(t, hwlHost))
 }
 
 // hwlOverLink fails the test unless the controller made no call to the host's inbox since before: a step on a live session
@@ -146,10 +150,16 @@ func (r hwlRig) hwlHostExec() hostexec.Host {
 	return r.fleet.Holders[hwlHost].Exec()
 }
 
-// TestHostWithoutListener runs a step session end to end on a fleet host that holds no listener. Nothing can dial the host:
-// it only reports, and takes its work, through its relay. Each subtest covers one part of a session's life on the host.
+// TestHostWithoutListener runs a step session end to end on a fleet host that holds no listener. Nothing dials the host: it
+// only reports, and takes its work, through its relay. The host's advertised address is held by a listener that counts each
+// dial and closes it unserved, so a dial that reaches the host fails the subtest. Each subtest covers one part of a session's
+// life on the host.
 func TestHostWithoutListener(t *testing.T) {
 	t.Parallel()
+	t.Run("listener probe", func(t *testing.T) {
+		t.Parallel()
+		hwlListener(t)
+	})
 	t.Run("placement", func(t *testing.T) {
 		t.Parallel()
 		hwlPlacement(t)
@@ -202,6 +212,39 @@ func TestHostWithoutListener(t *testing.T) {
 		t.Parallel()
 		hwlNoExitRecord(t)
 	})
+}
+
+// hwlListener shows that the count of hwlDialed is live. It dials the host's advertised address once, and sees the connection
+// closed with no byte served. The count goes up by exactly one, so the zero counts that every other subtest checks are not
+// the trivial result of a listener that counts nothing.
+func hwlListener(t *testing.T) {
+	t.Helper()
+	rig := newHWLRig(t)
+	rig.hwlDialed(t)
+	addr := rig.fleet.AdvertisedAddress(t, hwlHost)
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatalf("dial the advertised address %s of host %s: %v", addr, hwlHost, err)
+	}
+	buf := make([]byte, 1)
+	n, readErr := conn.Read(buf)
+	if closeErr := conn.Close(); closeErr != nil {
+		t.Fatalf("close the dial to host %s: %v", hwlHost, closeErr)
+	}
+	if n != 0 || !errors.Is(readErr, io.EOF) {
+		t.Fatalf(
+			"read from the dial to host %s = %d bytes, %v; want no byte and io.EOF from a connection closed unserved",
+			hwlHost,
+			n,
+			readErr,
+		)
+	}
+	inbound := rig.fleet.InboundConns(t, hwlHost)
+	if inbound != 1 {
+		t.Fatalf("connections counted at host %s after one dial = %d, want 1", hwlHost, inbound)
+	}
+	t.Logf("one dial to host %s at %s: closed unserved, with %d byte read; connections counted: %d",
+		hwlHost, addr, n, inbound)
 }
 
 // hwlPlacement places work on hwlHost while it reads reachable, and refuses it once it reads unreachable.
