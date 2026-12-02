@@ -226,7 +226,8 @@ func (e *Exec) SessionDir(holders, session string) (string, error) {
 
 // Launch starts the child cfg describes under a holder on the host, and returns it once the holder is attached. A launch
 // needs a state directory, which the holder's directory is computed from, and it fails on a LimitSignal, which is a test seam
-// that does not travel to the host.
+// that does not travel to the host. A host whose gate holder of the session is live already answers RESULT_CODE_HOLDER_LIVE,
+// and Launch reattaches that holder under cfg's scope rather than failing.
 func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	host := e.host
 	switch {
@@ -255,7 +256,11 @@ func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, 
 		Tail:     int64(cfg.Tail),
 	}
 	work := &fleetv1.Work{Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: spec}}}
-	if _, err = host.call(ctx, "gate launch", work); err != nil {
+	res, err := host.call(ctx, "gate launch", work)
+	if res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE {
+		return e.Reattach(ctx, dir, cfg.Scope)
+	}
+	if err != nil {
 		return nil, err
 	}
 	process, err := host.attachGate(ctx, host.newGateLink(dir, cfg.Scope))
@@ -314,7 +319,7 @@ func (e *Exec) KillLeftovers(dir string) error {
 }
 
 // send runs work for op on the host once, through the Keeper, and returns the Result the host gives it. A Result that is not
-// ok is the error it names.
+// ok is returned with the error it names, so a caller may accept a failed Result that carries an answer it adopts.
 func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	res, err := h.cfg.Keeper.CallHost(ctx, h.cfg.Name, work)
 	if err != nil {
@@ -323,14 +328,14 @@ func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv
 	if res.GetOk() {
 		return res, nil
 	}
-	return nil, h.failure(op, res)
+	return res, h.failure(op, res)
 }
 
 // call runs work for op on the host, and while the Keeper refuses it because the host holds no open Take or is behind, waits
 // until the host is ready and asks again. The call ends only when the host answers or ctx ends: a host that reads offline is
 // waited for like any other, so a caller that cannot end its ctx is held until its host returns or the caller stops. A failure
-// the host gave ends the call with that failure. When ctx ends first, the error is the refusal that matches
-// holderhost.ErrUnreachable, joined with ctx's error.
+// the host gave ends the call with that failure, returned with the Result that carries it. When ctx ends first, the error is
+// the refusal that matches holderhost.ErrUnreachable, joined with ctx's error.
 func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	for {
 		res, err := h.send(ctx, op, work)

@@ -21,6 +21,10 @@ import (
 // holdersName is the subdirectory of the state directory that holds each session's holder directory.
 const holdersName = "holders"
 
+// CodeHolderLive is the code of a launch that a live holder answers: the session's holder holds its lock, so the launch
+// does not start another. It is not a failure. The controller takes the live holder over and attaches it.
+const CodeHolderLive Code = "holder-live"
+
 // AgentConfig configures an Agent: the holders of this machine that it serves, the state directory those holders live in,
 // the scope they run in, and its logger.
 type AgentConfig struct {
@@ -198,7 +202,8 @@ func (a *Agent) sessions(ctx context.Context) Response {
 // launch starts the session that req's Launch describes under a holder on this machine, and then detaches the launch's
 // own process and keeps the holder attached. The launch's step flag and its claude agent, agents and schema options pass
 // to the holder unchanged, so a step or a session that names those options runs on this machine too. A launch that names
-// no spec is refused, and so is a session whose holder is live, since a launch clears the holder it finds.
+// no spec is refused. A session whose holder is live answers CodeHolderLive, and so does a holder launch that reports
+// the session's lock held, since the launch does not start a second holder over a live one.
 func (a *Agent) launch(ctx context.Context, req Request) Response {
 	spec := req.Launch
 	if spec == nil {
@@ -213,10 +218,7 @@ func (a *Agent) launch(ctx context.Context, req Request) Response {
 		return failed(err)
 	}
 	if live {
-		return Response{
-			Code:    CodeFailed,
-			Message: fmt.Sprintf("node: session %s already has a live holder", req.Session),
-		}
+		return holderLive(req.Session)
 	}
 	sess, err := a.cfg.Holders.Launch(ctx, holderhost.Spec{
 		Session: req.Session,
@@ -229,6 +231,9 @@ func (a *Agent) launch(ctx context.Context, req Request) Response {
 		Step:    spec.Step,
 	})
 	if err != nil {
+		if errors.Is(err, holder.ErrLocked) {
+			return holderLive(req.Session)
+		}
 		return failed(err)
 	}
 	if err = sess.Detach(); err != nil {
@@ -236,6 +241,12 @@ func (a *Agent) launch(ctx context.Context, req Request) Response {
 	}
 	a.keep(ctx, req.Session)
 	return Response{}
+}
+
+// holderLive returns the Response that a launch of session answers when a live holder already holds it. Its code is
+// CodeHolderLive, and its message names the session.
+func holderLive(session string) Response {
+	return Response{Code: CodeHolderLive, Message: fmt.Sprintf("node: session %s already has a live holder", session)}
 }
 
 // act runs the holder op that stops, kills, clears or stops the orphan of session id, as Holders does it. The session must

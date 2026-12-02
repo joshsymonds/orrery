@@ -260,8 +260,8 @@ func fileErrno(err error) FileErrno {
 
 // gateLaunch starts the child that gate describes under a holder, and detaches from it, as the agent's Local launches it.
 // The gate's directory and its state directory must lie in the agent's allowed directories. A gate whose session has a
-// live holder is refused, since a launch clears the holder it finds. An empty gate directory is the agent's working
-// directory, which the child inherits, so that is the directory checked.
+// live holder answers CodeHolderLive, and starts no child. An empty gate directory is the agent's working directory,
+// which the child inherits, so that is the directory checked.
 func (a *Agent) gateLaunch(ctx context.Context, gate *GateSpec) Response {
 	if gate == nil {
 		return Response{Code: CodeFailed, Message: "node: gate launch names no gate"}
@@ -286,10 +286,7 @@ func (a *Agent) gateLaunch(ctx context.Context, gate *GateSpec) Response {
 		return failed(err)
 	}
 	if live {
-		return Response{
-			Code:    CodeFailed,
-			Message: fmt.Sprintf("node: session %s already has a live holder", gate.Session),
-		}
+		return holderLive(gate.Session)
 	}
 	held, err := a.cfg.Local.Launch(ctx, hostexec.Launch{
 		Scope:    gate.Scope,
