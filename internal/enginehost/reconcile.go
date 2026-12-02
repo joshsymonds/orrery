@@ -174,7 +174,7 @@ func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[st
 			m.watchHost(ctx, held, changed)
 			continue
 		}
-		ids, err := held.host.Sessions(ctx)
+		ids, err := sessionsOf(ctx, held)
 		if err != nil {
 			m.logger.WarnContext(ctx, "read holders dir", "host", held.name, "err", err)
 			unlisted[held.name] = true
@@ -195,6 +195,29 @@ func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[st
 		}
 	}
 	return settled, unlisted, readErr
+}
+
+// readyHost is a holderhost.Host that reports whether it is ready to take work: a remote host's fleethost.Host is one. A host
+// that is not ready answers no host op until it is, so a pass does not wait on it (see sessionsOf).
+type readyHost interface {
+	Ready() (bool, <-chan struct{})
+}
+
+// sessionsOf returns the ids that have a holder directory on held. A remote host that is not ready to take work is not asked:
+// it answers with an error that matches holderhost.ErrUnreachable at once, as a host with no open Take did before its work
+// waited for it, so the pass that asked leaves the host as it is and watches its reach.
+func sessionsOf(ctx context.Context, held placedHost) ([]string, error) {
+	if ready, isReady := held.host.(readyHost); isReady {
+		if open, _ := ready.Ready(); !open {
+			return nil, fmt.Errorf("list the holders of %s: the host is not ready to take work: %w",
+				held.name, holderhost.ErrUnreachable)
+		}
+	}
+	ids, err := held.host.Sessions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the holders of %s: %w", held.name, err)
+	}
+	return ids, nil
 }
 
 // leftAlone reports whether a pass leaves row as it is. That is so when row's host names no host this controller runs
@@ -261,7 +284,7 @@ func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-cha
 // reconcileSessionOnReach). A host whose holders cannot be listed is left for the next change of its reach. It stops once
 // the manager has closed.
 func (m *Manager) reconcileReachable(ctx context.Context, held placedHost) {
-	ids, err := held.host.Sessions(ctx)
+	ids, err := sessionsOf(ctx, held)
 	if err != nil {
 		m.logger.WarnContext(ctx, "read holders dir", "host", held.name, "err", err)
 		return
