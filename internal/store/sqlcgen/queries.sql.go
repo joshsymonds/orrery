@@ -6222,14 +6222,16 @@ func (q *Queries) InsertHostCall(ctx context.Context, arg InsertHostCallParams) 
 }
 
 const insertInboxItem = `-- name: InsertInboxItem :one
-INSERT INTO host_inbox (host, kind, work, queued) VALUES (?, ?, ?, ?) RETURNING id
+INSERT INTO host_inbox (host, kind, work, queued, owner_epic, owner_seq) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
 `
 
 type InsertInboxItemParams struct {
-	Host   string
-	Kind   string
-	Work   []byte
-	Queued int64
+	Host      string
+	Kind      int64
+	Work      []byte
+	Queued    int64
+	OwnerEpic interface{}
+	OwnerSeq  interface{}
 }
 
 func (q *Queries) InsertInboxItem(ctx context.Context, arg InsertInboxItemParams) (int64, error) {
@@ -6238,6 +6240,8 @@ func (q *Queries) InsertInboxItem(ctx context.Context, arg InsertInboxItemParams
 		arg.Kind,
 		arg.Work,
 		arg.Queued,
+		arg.OwnerEpic,
+		arg.OwnerSeq,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -15901,7 +15905,7 @@ func (q *Queries) ListUnservedEpicBriefs(ctx context.Context, epic string) ([]Li
 }
 
 const listUnsettledInbox = `-- name: ListUnsettledInbox :many
-SELECT id, host, kind, work, queued, taken, settled, result FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id
 `
 
 func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostInbox, error) {
@@ -15922,6 +15926,8 @@ func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostIn
 			&i.Taken,
 			&i.Settled,
 			&i.Result,
+			&i.OwnerEpic,
+			&i.OwnerSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -15937,7 +15943,7 @@ func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostIn
 }
 
 const listUnsettledInboxAll = `-- name: ListUnsettledInboxAll :many
-SELECT id, host, kind, work, queued, taken, settled, result FROM host_inbox WHERE settled IS NULL ORDER BY host, id
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq FROM host_inbox WHERE settled IS NULL ORDER BY host, id
 `
 
 func (q *Queries) ListUnsettledInboxAll(ctx context.Context) ([]HostInbox, error) {
@@ -15958,6 +15964,46 @@ func (q *Queries) ListUnsettledInboxAll(ctx context.Context) ([]HostInbox, error
 			&i.Taken,
 			&i.Settled,
 			&i.Result,
+			&i.OwnerEpic,
+			&i.OwnerSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnsettledInboxAllByID = `-- name: ListUnsettledInboxAllByID :many
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq FROM host_inbox WHERE settled IS NULL ORDER BY id
+`
+
+func (q *Queries) ListUnsettledInboxAllByID(ctx context.Context) ([]HostInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledInboxAllByID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostInbox
+	for rows.Next() {
+		var i HostInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.Kind,
+			&i.Work,
+			&i.Queued,
+			&i.Taken,
+			&i.Settled,
+			&i.Result,
+			&i.OwnerEpic,
+			&i.OwnerSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -16725,6 +16771,15 @@ DELETE FROM events WHERE events.at < ? AND events.seq < (SELECT MAX(newest.seq) 
 
 func (q *Queries) PruneEvents(ctx context.Context, at int64) error {
 	_, err := q.db.ExecContext(ctx, pruneEvents, at)
+	return err
+}
+
+const pruneSettledInbox = `-- name: PruneSettledInbox :exec
+DELETE FROM host_inbox WHERE settled IS NOT NULL AND settled < ?1
+`
+
+func (q *Queries) PruneSettledInbox(ctx context.Context, cutoff interface{}) error {
+	_, err := q.db.ExecContext(ctx, pruneSettledInbox, cutoff)
 	return err
 }
 

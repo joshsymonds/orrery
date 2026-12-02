@@ -18,8 +18,8 @@ import (
 // nodeImportPath is the import path of the internal/node package, which panehosts.go must not import.
 const nodeImportPath = "github.com/joshsymonds/orrery/internal/node"
 
-// inboxRow is one row of a host's inbox, as the store file holds it: the item's id and kind, the marshaled Result of
-// the item, nil until one settles it, and the time the item settled, which is NULL until then.
+// inboxRow is one row of a host's inbox, as the store file holds it: the item's id and the name of its kind, the
+// marshaled Result of the item, nil until one settles it, and the time the item settled, which is NULL until then.
 type inboxRow struct {
 	id      int64
 	kind    string
@@ -54,9 +54,11 @@ func (r *paneWorkRig) inboxRows(t *testing.T, host string) []inboxRow {
 	var out []inboxRow
 	for rows.Next() {
 		var row inboxRow
-		if err = rows.Scan(&row.id, &row.kind, &row.result, &row.settled); err != nil {
+		var kind int64
+		if err = rows.Scan(&row.id, &kind, &row.result, &row.settled); err != nil {
 			t.Fatalf("read the inbox of %s: %v", host, err)
 		}
+		row.kind = kindNameOf(kind)
 		out = append(out, row)
 	}
 	if err = rows.Err(); err != nil {

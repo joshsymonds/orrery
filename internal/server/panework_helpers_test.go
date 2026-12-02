@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -197,7 +198,7 @@ func (r *paneWorkRig) openWatches(t *testing.T) []string {
 	}
 	var ids []string
 	for _, item := range items {
-		if item.Kind == "watch_conversation" {
+		if item.Kind == fleetv1.WorkKind_WORK_KIND_WATCH_CONVERSATION {
 			ids = append(ids, strconv.FormatInt(item.ID, 10))
 		}
 	}
@@ -231,8 +232,9 @@ func (r *paneWorkRig) reportHeard(t *testing.T) {
 	}
 }
 
-// inboxKinds returns how many items of each kind host has queued in the rig's inbox, settled or not. A kind with none is
-// absent. It reads the store's file, since the store offers no count of settled items.
+// inboxKinds returns how many items of each kind host has queued in the rig's inbox, settled or not, keyed by the name
+// of the kind, as the Work's oneof field names it. A kind with none is absent. It reads the store's file, since the
+// store offers no count of settled items.
 func (r *paneWorkRig) inboxKinds(t *testing.T, host string) map[string]int {
 	t.Helper()
 	db, err := sql.Open("sqlite3", r.path)
@@ -257,17 +259,23 @@ func (r *paneWorkRig) inboxKinds(t *testing.T, host string) map[string]int {
 	}()
 	counts := make(map[string]int)
 	for rows.Next() {
-		var kind string
+		var kind int64
 		var n int
 		if err = rows.Scan(&kind, &n); err != nil {
 			t.Fatalf("read the inbox of %s: %v", host, err)
 		}
-		counts[kind] = n
+		counts[kindNameOf(kind)] = n
 	}
 	if err = rows.Err(); err != nil {
 		t.Fatalf("read the inbox of %s: %v", host, err)
 	}
 	return counts
+}
+
+// kindNameOf returns the name of the inbox kind that a host_inbox row stores as kind, which is the number of a
+// WorkKind.
+func kindNameOf(kind int64) string {
+	return strings.ToLower(strings.TrimPrefix(fleetv1.WorkKind(kind).String(), "WORK_KIND_"))
 }
 
 // inboxQueued returns the items each kind gained between the inbox counts before and after, and a kind that gained none is

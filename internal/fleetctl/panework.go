@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -12,6 +13,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // CallTimeout is how long a Call or a Send waits for its host to answer. A Call that waits this long fails with an
@@ -76,7 +78,7 @@ func (e *BehindError) Is(target error) bool {
 var ErrNoWatch = errors.New("no open watch for the pane delta")
 
 // kindWatch is the kind of the inbox item that asks a host to stream the deltas of one pane's conversation.
-const kindWatch = "watch_conversation"
+const kindWatch = fleetv1.WorkKind_WORK_KIND_WATCH_CONVERSATION
 
 // codeUnavailable is the Connect code the Result of a withdrawn item carries.
 const codeUnavailable = "unavailable"
@@ -117,7 +119,7 @@ func (k *Keeper) Call(ctx context.Context, host string, work *fleetv1.Work) (*fl
 		return nil, fmt.Errorf("call on %s: %w", host, err)
 	}
 	if !callKind(kind) {
-		return nil, fmt.Errorf("call on %s: %s is not a call", host, kind)
+		return nil, fmt.Errorf("call on %s: %s is not a call", host, kindName(kind))
 	}
 	waiting := newWaiter(host)
 	id, queued, err := k.queueOpen(ctx, host, kind, body, waiting)
@@ -150,7 +152,7 @@ func (k *Keeper) Send(
 		return "", false, nil, fmt.Errorf("send to %s: %w", host, err)
 	}
 	if !sendKind(kind) {
-		return "", false, nil, fmt.Errorf("send to %s: %s is not a send", host, kind)
+		return "", false, nil, fmt.Errorf("send to %s: %s is not a send", host, kindName(kind))
 	}
 	waiting := newWaiter(host)
 	itemID, open, err := k.queueAny(ctx, host, kind, body, waiting)
@@ -266,7 +268,8 @@ func (k *Keeper) endSendWait(id int64, waiting *waiter) *fleetv1.Result {
 // under k.mu, so no Take can send the item before it is registered.
 func (k *Keeper) queueOpen(
 	ctx context.Context,
-	host, kind string,
+	host string,
+	kind fleetv1.WorkKind,
 	body []byte,
 	waiting *waiter,
 ) (int64, bool, error) {
@@ -291,7 +294,8 @@ func (k *Keeper) queueOpen(
 // It reports whether host held an open Take.
 func (k *Keeper) queueAny(
 	ctx context.Context,
-	host, kind string,
+	host string,
+	kind fleetv1.WorkKind,
 	body []byte,
 	waiting *waiter,
 ) (int64, bool, error) {
@@ -324,14 +328,15 @@ func (k *Keeper) refuseBehind(ctx context.Context, host string) error {
 // with open as its Take. The caller holds k.mu.
 func (k *Keeper) enqueueLocked(
 	ctx context.Context,
-	host, kind string,
+	host string,
+	kind fleetv1.WorkKind,
 	body []byte,
 	waiting *waiter,
 	open *take,
 ) (int64, error) {
-	id, err := k.cfg.Store.QueueWork(ctx, host, kind, body, k.cfg.Now())
+	id, err := k.cfg.Store.QueueWork(ctx, host, kind, store.WorkOwner{}, body, k.cfg.Now())
 	if err != nil {
-		return 0, fmt.Errorf("queue %s for %s: %w", kind, host, err)
+		return 0, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
 	if open != nil {
 		waiting.take = open
@@ -422,70 +427,67 @@ func (k *Keeper) unavailable(ctx context.Context, host string) error {
 }
 
 // encodeWork returns the inbox kind that work is queued under, and the marshaled work the inbox stores.
-func encodeWork(work *fleetv1.Work) (string, []byte, error) {
-	kind, err := kindOf(work)
+func encodeWork(work *fleetv1.Work) (fleetv1.WorkKind, []byte, error) {
+	kind, err := workKindOf(work)
 	if err != nil {
-		return "", nil, err
+		return fleetv1.WorkKind_WORK_KIND_UNSPECIFIED, nil, err
 	}
 	body, err := proto.Marshal(work)
 	if err != nil {
-		return "", nil, fmt.Errorf("marshal %s work: %w", kind, err)
+		return fleetv1.WorkKind_WORK_KIND_UNSPECIFIED, nil, fmt.Errorf("marshal %s work: %w", kindName(kind), err)
 	}
 	return kind, body, nil
 }
 
-// kindOf returns the inbox kind of work, which is the name of its oneof kind. It fails when work has no kind.
+// workKindOf returns the kind of work, which is the number of the field of its oneof kind that work sets: a WorkKind
+// takes the number of the field it names. It fails when work has no kind.
+func workKindOf(work *fleetv1.Work) (fleetv1.WorkKind, error) {
+	msg := work.ProtoReflect()
+	field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("kind"))
+	if field == nil {
+		return fleetv1.WorkKind_WORK_KIND_UNSPECIFIED, errors.New("work carries no kind")
+	}
+	return fleetv1.WorkKind(field.Number()), nil
+}
+
+// kindName returns the name of kind, the name of the Work's oneof field that kind is the number of. It is how a kind
+// is named in messages and by the host-work code.
+func kindName(kind fleetv1.WorkKind) string {
+	return strings.ToLower(strings.TrimPrefix(kind.String(), "WORK_KIND_"))
+}
+
+// kindOf returns the name of the kind of work, as kindName gives it. It fails when work has no kind.
 func kindOf(work *fleetv1.Work) (string, error) {
-	switch work.GetKind().(type) {
-	case *fleetv1.Work_UpdateOrrery:
-		return kindUpdateOrrery, nil
-	case *fleetv1.Work_Screen:
-		return "screen", nil
-	case *fleetv1.Work_Conversation:
-		return "conversation", nil
-	case *fleetv1.Work_SendText:
-		return "send_text", nil
-	case *fleetv1.Work_SendKeys:
-		return "send_keys", nil
-	case *fleetv1.Work_MarkSeen:
-		return "mark_seen", nil
-	case *fleetv1.Work_Rename:
-		return "rename", nil
-	case *fleetv1.Work_PullQueued:
-		return "pull_queued", nil
-	case *fleetv1.Work_Older:
-		return "older", nil
-	case *fleetv1.Work_WatchConversation:
-		return kindWatch, nil
-	case *fleetv1.Work_CheckFolder:
-		return "check_folder", nil
-	case nil:
+	kind, err := workKindOf(work)
+	if err != nil {
+		return "", err
 	}
-	if kind, ok := hostWorkKind(work); ok {
-		return kind, nil
-	}
-	return "", errors.New("work carries no kind")
+	return kindName(kind), nil
 }
 
 // callKind reports whether kind is the kind of a Work a Call runs.
-func callKind(kind string) bool {
+func callKind(kind fleetv1.WorkKind) bool {
 	switch kind {
-	case "screen", "conversation", "older", "pull_queued", "check_folder":
+	case fleetv1.WorkKind_WORK_KIND_SCREEN, fleetv1.WorkKind_WORK_KIND_CONVERSATION, fleetv1.WorkKind_WORK_KIND_OLDER,
+		fleetv1.WorkKind_WORK_KIND_PULL_QUEUED, fleetv1.WorkKind_WORK_KIND_CHECK_FOLDER:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // sendKind reports whether kind is the kind of a Work a Send queues.
-func sendKind(kind string) bool {
+func sendKind(kind fleetv1.WorkKind) bool {
 	switch kind {
-	case "send_text", "send_keys", "mark_seen", "rename":
+	case fleetv1.WorkKind_WORK_KIND_SEND_TEXT, fleetv1.WorkKind_WORK_KIND_SEND_KEYS,
+		fleetv1.WorkKind_WORK_KIND_MARK_SEEN, fleetv1.WorkKind_WORK_KIND_RENAME:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // needsCaller reports whether an item of kind is sent only while a caller waits for it: a call's or a watch's.
-func needsCaller(kind string) bool {
+func needsCaller(kind fleetv1.WorkKind) bool {
 	return callKind(kind) || kind == kindWatch
 }

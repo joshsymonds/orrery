@@ -79,18 +79,6 @@ func hostKind(kind string) bool {
 	return false
 }
 
-// hostWorkKind returns the kind of work when work is host work. The fleet protocol names each kind of a Work by its oneof
-// field, so the kind is the name of the field that work sets, and it is host work when hostKind names it.
-func hostWorkKind(work *fleetv1.Work) (string, bool) {
-	msg := work.ProtoReflect()
-	field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("kind"))
-	if field == nil {
-		return "", false
-	}
-	kind := string(field.Name())
-	return kind, hostKind(kind)
-}
-
 // linkKind reports whether kind is the kind of a host-work Work that needs the connection the host dials for it.
 func linkKind(kind string) bool {
 	switch kind {

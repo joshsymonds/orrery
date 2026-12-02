@@ -173,13 +173,13 @@ func unsettledIDs(t *testing.T, st *store.Store) []string {
 
 // queueRaw queues work of kind in host's inbox through the store, as a controller that has since restarted left it: no
 // Keeper holds a caller for it. It returns the item's id in decimal.
-func queueRaw(t *testing.T, st *store.Store, host, kind string, work *fleetv1.Work) string {
+func queueRaw(t *testing.T, st *store.Store, host string, kind fleetv1.WorkKind, work *fleetv1.Work) string {
 	t.Helper()
 	body, err := proto.Marshal(work)
 	if err != nil {
 		t.Fatalf("marshal %s work: %v", kind, err)
 	}
-	id, err := st.QueueWork(t.Context(), host, kind, body, inboxNow())
+	id, err := st.QueueWork(t.Context(), host, kind, store.WorkOwner{}, body, inboxNow())
 	if err != nil {
 		t.Fatalf("QueueWork %s: %v", kind, err)
 	}
@@ -331,9 +331,9 @@ func TestPaneWorkKeeperCallAnswered(t *testing.T) {
 func TestPaneWorkKeeperOrphanNotSent(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
-	orphanCall := queueRaw(t, rig.store, "b", "screen", screenWork())
-	orphanWatch := queueRaw(t, rig.store, "b", "watch_conversation", watchWork())
-	send := queueRaw(t, rig.store, "b", "send_text", sendTextWork("hi"))
+	orphanCall := queueRaw(t, rig.store, "b", fleetv1.WorkKind_WORK_KIND_SCREEN, screenWork())
+	orphanWatch := queueRaw(t, rig.store, "b", fleetv1.WorkKind_WORK_KIND_WATCH_CONVERSATION, watchWork())
+	send := queueRaw(t, rig.store, "b", fleetv1.WorkKind_WORK_KIND_SEND_TEXT, sendTextWork("hi"))
 
 	rig.keeper = rig.newKeeper()
 	takeCtx, cancelTake := context.WithCancel(t.Context())
