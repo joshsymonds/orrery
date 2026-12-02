@@ -232,7 +232,8 @@ type Config struct {
 // hands build runs to the builder and passes the planner for the epics whose plan run is running.
 //
 // The fields from signal down are the wakes Run passes on: mu guards them, and Wake, which any goroutine may call, sets
-// them under mu only. signal is a one-slot channel Wake fills, and woken the epics to pass next.
+// them under mu only. signal is a one-slot channel Wake fills, and woken the epics to pass next. drives are the epics
+// whose one host drive is under way (see driveHost), which mu guards too.
 type Runner struct {
 	store      Store
 	planner    Planner
@@ -267,6 +268,7 @@ type Runner struct {
 	mu     sync.Mutex
 	signal chan struct{}
 	woken  map[string]struct{}
+	drives map[string]chan struct{}
 
 	// heldMu guards heldPending, the held epics with a retry armed (retryHeld) that has not fired yet. The timer that
 	// clears an epic's mark runs on its own goroutine.
@@ -300,6 +302,7 @@ func New(cfg Config) *Runner {
 		},
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),
+		drives:      make(map[string]chan struct{}),
 		heldPending: make(map[string]struct{}),
 		waitRefs:    cfg.WaitRefs,
 		refChecks:   make(map[refKey]int64),
@@ -347,11 +350,13 @@ func (r *Runner) hostOf(epic store.EpicRow) (hostexec.Host, error) {
 	return host, nil
 }
 
-// Run recovers the planner's turns a previous orreryd left running, then passes every open epic at once. With
+// Run ends the host calls a previous orreryd left under way (see endOrphanedCalls), recovers the planner's turns a
+// previous orreryd left running, then passes every open epic at once. With
 // Config.Ticks set, it then passes every open epic once per value it receives. Without it, it passes the epics a Wake
 // named since its last pass, each once in sorted order, and nothing on a clock of its own, until ctx ends.
 // Config.Passed is called after each pass. Run then waits for the planner's turns and returns.
 func (r *Runner) Run(ctx context.Context) {
+	r.endOrphanedCalls(ctx)
 	r.planner.Recover(ctx)
 	// The pass below reads every open epic, so a wake that came before it is covered by it.
 	r.takeWoken()
@@ -448,9 +453,12 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.EpicRow 
 // passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
 // pass names, so a wake that names only another epic, or only a closed one, still judges them. A closed epic and a held
 // epic are passed over: neither has a flow decision or a planner pass, and an epic the held pass starts is passed as
-// the store holds it then. Once the planner has been passed, each epic that started nothing and may stall is checked
-// for a stall (see passStalls), with the rows its walk last decided on.
+// the store holds it then. An epic whose host drive is under way is passed over too: its wake waits for the drive to
+// end (see driveHost), so the pass goes on to the other epics. The pass runs marked as the pass's (hostexec.WithPass),
+// so a host call made in it outside a drive is visible to a guarded Hosts. Once the planner has been passed, each epic
+// that started nothing and may stall is checked for a stall (see passStalls), with the rows its walk last decided on.
 func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
+	ctx = hostexec.WithPass(ctx)
 	epics = r.passHeld(ctx, epics)
 	r.passWaits(ctx)
 	r.passAmendments(ctx, epics)
@@ -462,7 +470,7 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	planned := make(map[string]bool)
 	var candidates []stallable
 	for _, epic := range epics {
-		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld {
+		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld || r.driving(epic.ID) {
 			continue
 		}
 		flow, loadErr := loadFlow(epic)
@@ -559,8 +567,10 @@ type flowWalk struct {
 }
 
 // walkFlow carries out the actions flow asks for on epic. It reports whether epic's plan run was given its turn, and
-// whether the pass started anything for epic: a structural action carried out, or a build run handed to the builder
-// (see deliver). Each structural action is carried out and the rows read again, at most maxSteps times. Once a decision
+// whether the pass started anything for epic: a structural action carried out, a host drive started, or a build run
+// handed to the builder (see deliver). Each structural action is carried out and the rows read again, at most maxSteps
+// times. A structural action whose work reaches the epic's host is not carried out by the pass: it starts the epic's
+// host drive (see driveHost), and the walk ends there, since the drive decides the epic when it ends. Once a decision
 // has no structural action, its build runs go to the builder. An epic that the rows show closed is left with nothing
 // carried out: a close that lands while the pass carries out an action, such as a batch's prepare, ends the epic's
 // running runs, and the walk would read the plan run it ended as a node that ended and start the node after it. A walk
@@ -584,6 +594,17 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 			var handed bool
 			done.planTurn, handed = r.deliver(ctx, epic.ID, acts)
 			done.started = done.started || handed
+			return done
+		}
+		if hostWork(act) {
+			started, driveErr := r.driveHost(ctx, read, hostCallName(act), func(ctx context.Context) error {
+				return r.carry(ctx, read.Epic, act)
+			})
+			if driveErr != nil {
+				r.logger.ErrorContext(ctx, "start host call", "epic", epic.ID, "action", act.Kind, "err", driveErr)
+				return flowWalk{started: true}
+			}
+			done.started = started
 			return done
 		}
 		if err = r.carry(ctx, read.Epic, act); err != nil {

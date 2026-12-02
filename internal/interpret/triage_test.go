@@ -293,24 +293,24 @@ func TestTriageFlakeRerunsAGateNode(t *testing.T) {
 	cfg := nodeConfig(s, fakes)
 	cfg.Getenv = roleFile(t, fmt.Sprintf("judge = %q\n", judgeAgent))
 	runner := New(cfg)
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	check := workID(t, s, "lint", "check")
 	endCheckWith(t, s, check, store.NodeCheckEnd{Exit: 1, Stdout: "--- FAIL: TestRace (0.01s)\n"})
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 
 	start := triageStartAt(t, fakes.steps, base)
 	if start.Task != "lint" || start.ID != workID(t, s, "lint", "triage check") {
 		t.Errorf("start = %+v, want the triage of check labeled lint", start)
 	}
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	if n := triageStarts(fakes.steps); n != 1 {
 		t.Fatalf("triage starts = %d, want one: a running triage waits", n)
 	}
 	endTriage(t, s, start.ID, kinds.TriageFlake, "--- FAIL: TestRace (0.01s)", "")
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	rerun := workID(t, s, "lint", "check rerun")
 	nodeEndCheck(t, s, rerun, 0, "")
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	if run := runAt(t, s, "lint"); run.State != store.NodeEnded || run.Outcome != outcomePassed {
 		t.Errorf("node lint = %+v, want ended passed on its rerun", run)
 	}

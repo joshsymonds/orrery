@@ -68,8 +68,17 @@ func (r *Runner) passStalls(ctx context.Context, candidates []stallable) {
 // trigger nor park: the wait is what it waits on, and once the wait ends the next pass judges it as any other idle epic.
 // An epic with no park in its slot whose open tasks are all held parked on their own task parks is waiting on the
 // planner's answer to those parks, so it is not idle either, on any pass (awaitingTaskParks).
-// amending reports whether one of the epic's amendments is checking or capturing.
+// amending reports whether one of the epic's amendments is checking or capturing. An epic with a host call under way is
+// not judged at all: it waits on that call, and the call's end decides it (see driveHost). The call is read before the
+// flow, so a call that ended has its work's writes in the flow read after it.
 func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending bool) error {
+	_, open, err := r.store.OpenHostCall(ctx, candidate.epic)
+	if err != nil {
+		return fmt.Errorf("read host call of epic %s: %w", candidate.epic, err)
+	}
+	if open {
+		return nil
+	}
 	if candidate.decided != nil && !stallIdle(*candidate.decided, amending) {
 		return nil
 	}

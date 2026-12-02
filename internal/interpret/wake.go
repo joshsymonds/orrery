@@ -1,7 +1,6 @@
 package interpret
 
 import (
-	"maps"
 	"slices"
 )
 
@@ -24,11 +23,19 @@ func (r *Runner) wakeLocked(epics []string) {
 	}
 }
 
-// takeWoken returns the woken epics, sorted, and empties the woken set.
+// takeWoken returns the woken epics, sorted, and removes them from the woken set, except the epics whose drive is under
+// way: the pass does not decide those, so their wakes stay until the drive ends (see endDrive).
 func (r *Runner) takeWoken() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	epics := slices.Sorted(maps.Keys(r.woken))
-	clear(r.woken)
+	var epics []string
+	for epic := range r.woken {
+		if _, driving := r.drives[epic]; driving {
+			continue
+		}
+		epics = append(epics, epic)
+		delete(r.woken, epic)
+	}
+	slices.Sort(epics)
 	return epics
 }

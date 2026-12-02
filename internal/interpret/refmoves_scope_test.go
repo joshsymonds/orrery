@@ -54,12 +54,12 @@ func TestRefMovesScopeCheckNodeIgnoresOtherWorktreesMoves(t *testing.T) {
 			createNodeEpic(t, s, repo, base, nodeCommandFlow)
 			nodeEpicBranch(t, repo, "b.go")
 			runner := runNodes(s, newNodeFakes(s))
-			runner.Pass(ctx)
+			runner.passSettled(ctx)
 			check := workID(t, s, "tests", "check")
 
 			tc.move(t, repo)
 			nodeEndCheck(t, s, check, 0, "")
-			runner.Pass(ctx)
+			runner.passSettled(ctx)
 
 			if run := runAt(t, s, "tests"); run.State != store.NodeEnded || run.Outcome != "passed" {
 				t.Errorf("node tests = %+v, want ended passed", run)

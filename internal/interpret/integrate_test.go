@@ -125,9 +125,9 @@ func newIntegrateWorld(t *testing.T, opts ...integrateOption) *integrateWorld {
 func (w *integrateWorld) pass() {
 	w.t.Helper()
 	if w.viaRunner {
-		w.runner.Pass(context.Background())
+		w.runner.passSettled(context.Background())
 	} else {
-		w.runner.passFlow(context.Background(), epicOf(w.t, w.s), integrateFlow())
+		w.runner.passFlowSettled(context.Background(), epicOf(w.t, w.s), integrateFlow())
 	}
 	if w.logs.Len() > 0 {
 		w.t.Fatalf("pass logged an error: %s", w.logs.String())

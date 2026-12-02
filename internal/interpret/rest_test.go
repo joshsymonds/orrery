@@ -123,8 +123,11 @@ func TestPassReadsNoEpicAtRest(t *testing.T) {
 	reads := w.countReads()
 
 	w.pass()
-	if reads.states != 1 {
-		t.Errorf("first pass read the node run states %d times, want once", reads.states)
+	// A pass that starts a drive is followed by the pass the drive's wake brings, which reads the states again, so the first
+	// settled pass reads them twice; that second pass decides the clean epic.
+	if reads.states != 2 {
+		t.Errorf("first pass read the node run states %d times, want twice: the clean epic's drive wakes a second pass",
+			reads.states)
 	}
 	for id, n := range reads.flows {
 		if id != clean {

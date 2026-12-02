@@ -107,13 +107,13 @@ func reviewKillRoles(t *testing.T, r *buildRig) {
 
 // reviewKillPass signals daemon to run its flow one pass at a time, each pass awaited in ack, until done reports true.
 // A state the flow does not reach within reviewKillPassLimit passes fails the test.
-func reviewKillPass(t *testing.T, daemon *orreryProcess, ack string, done func() bool) {
+func (r *buildRig) reviewKillPass(t *testing.T, daemon *orreryProcess, ack string, done func() bool) {
 	t.Helper()
 	for range reviewKillPassLimit {
 		if done() {
 			return
 		}
-		signalPass(t, daemon, ack)
+		r.signalPass(t, daemon, ack)
 	}
 	if !done() {
 		t.Fatalf("the flow reached no such state of epic %s in %d passes", buildRigEpic, reviewKillPassLimit)
@@ -180,7 +180,7 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	reviewKillPass(t, daemon, ack, func() bool { return len(r.epicSteps(t)) > 0 })
+	r.reviewKillPass(t, daemon, ack, func() bool { return len(r.epicSteps(t)) > 0 })
 	steps := r.epicSteps(t)
 	if len(steps) != 1 {
 		t.Fatalf("labeled steps of epic %s = %d, want the reviewer's one step", buildRigEpic, len(steps))
@@ -206,7 +206,7 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 		node.GetRevision() != r.base {
 		t.Fatalf("review node after the restart = %+v, want it running at base %s", node, r.base)
 	}
-	reviewKillPass(t, restarted, restartedAck, func() bool {
+	r.reviewKillPass(t, restarted, restartedAck, func() bool {
 		for _, end := range r.reviewKillStepEnds(t) {
 			if end == "" {
 				return true
@@ -235,7 +235,7 @@ func TestReviewKillSigkillResumesReviewFromStore(t *testing.T) {
 	if end := r.awaitEnd(t, restarted, resumed).GetEnd(); end != "done" {
 		t.Fatalf("reviewer step %s ended %q, want done", resumed, end)
 	}
-	reviewKillPass(t, restarted, restartedAck, func() bool {
+	r.reviewKillPass(t, restarted, restartedAck, func() bool {
 		node := r.reviewKillNode(t, reviewKillConcludeNode)
 		return node != nil && node.GetState() == store.NodeEnded
 	})

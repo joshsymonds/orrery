@@ -167,11 +167,11 @@ func releaseRunOf(epic *v1.StoredEpic, part string, position int64) (*v1.EpicRel
 // passReleaseUntil signals daemon, which runs with --flow-ticks at ack, to run its flow one pass at a time until done
 // reports true, as passUntil does. what names the state it waits for. It has no deadline of its own: each pass is
 // awaited in ack, and an orreryd that exits fails the test from its watcher, which the next pass's wait ends on.
-func passReleaseUntil(t *testing.T, daemon *orreryProcess, ack, what string, done func() bool) {
+func (r *buildRig) passReleaseUntil(t *testing.T, daemon *orreryProcess, ack, what string, done func() bool) {
 	t.Helper()
 	for !done() {
 		stopIfFailed(t)
-		signalPass(t, daemon, ack)
+		r.signalPass(t, daemon, ack)
 	}
 	t.Logf("reached %s", what)
 }
@@ -185,7 +185,7 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	passReleaseUntil(t, daemon, ack, "the release step to start", func() bool { return len(r.epicSteps(t)) == 1 })
+	r.passReleaseUntil(t, daemon, ack, "the release step to start", func() bool { return len(r.epicSteps(t)) == 1 })
 	step := r.epicSteps(t)[0]
 	wt := filepath.Join(r.stateDir, releaseWorktrees, step.GetId(), releaseWorktreeName)
 	if step.GetAgent() != releaseAgent || step.GetReadOnly() || step.GetTask() != "" ||
@@ -206,7 +206,7 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 		t.Fatalf("release step %s ended %q, want done", step.GetId(), end)
 	}
 
-	passReleaseUntil(t, daemon, ack, "the judge to start", func() bool { return len(r.epicSteps(t)) == 2 })
+	r.passReleaseUntil(t, daemon, ack, "the judge to start", func() bool { return len(r.epicSteps(t)) == 2 })
 	run, ok := releaseRunOf(r.releaseEpic(t), store.ReleasePartStep, 1)
 	if !ok || !run.GetPassed() || run.GetEnd() != "done" || run.GetEvidence() != releaseEvidence ||
 		len(run.GetCommits()) != 1 || run.GetHead() != run.GetCommits()[0] || run.GetHead() == r.base {
@@ -237,7 +237,7 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	})
 	stepReadoptTouch(t, filepath.Join(judge.GetWorktree(), "fakeclaude.release"))
 	r.awaitEnd(t, daemon, judge.GetId())
-	passReleaseUntil(t, daemon, ack, "the judge's run to be recorded", func() bool {
+	r.passReleaseUntil(t, daemon, ack, "the judge's run to be recorded", func() bool {
 		_, recorded := releaseRunOf(r.releaseEpic(t), store.ReleasePartJudge, 0)
 		return recorded
 	})
@@ -247,7 +247,7 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	}
 
 	// orreryd's Ending is the store's EndEpic: the passed judge ends the epic released with one tell that names no gap.
-	passReleaseUntil(t, daemon, ack, "the judge's ending to release the epic", func() bool {
+	r.passReleaseUntil(t, daemon, ack, "the judge's ending to release the epic", func() bool {
 		return r.releaseEpic(t).GetPhase() == releasedPhase
 	})
 	released := r.releaseEpic(t)
@@ -276,14 +276,14 @@ func TestReleaseStepNotDoneStopsRelease(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	passReleaseUntil(t, daemon, ack, "the release step to start", func() bool { return len(r.epicSteps(t)) == 1 })
+	r.passReleaseUntil(t, daemon, ack, "the release step to start", func() bool { return len(r.epicSteps(t)) == 1 })
 	step := r.epicSteps(t)[0]
 	r.awaitEnd(t, daemon, step.GetId())
 	if end := r.stepRow(t, step.GetId()).GetEnd(); end == "done" {
 		t.Fatalf("release step %s ended done, want a step that does not end done", step.GetId())
 	}
 
-	passReleaseUntil(t, daemon, ack, "the release to stop", func() bool {
+	r.passReleaseUntil(t, daemon, ack, "the release to stop", func() bool {
 		return r.releaseEpic(t).GetPhase() == store.PhaseStopped
 	})
 	epic := r.releaseEpic(t)

@@ -81,7 +81,7 @@ func newMetWorld(t *testing.T) *metWorld {
 // pass runs one Runner.Pass over the test epic and fails the test on any logged error.
 func (w *metWorld) pass() {
 	w.t.Helper()
-	w.runner.Pass(context.Background())
+	w.runner.passSettled(context.Background())
 	if w.logs.Len() > 0 {
 		w.t.Fatalf("pass logged an error: %s", w.logs.String())
 	}

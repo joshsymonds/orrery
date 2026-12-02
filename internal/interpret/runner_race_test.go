@@ -58,7 +58,7 @@ func TestTurnCommittedAfterEpicReadBuildsItsTasks(t *testing.T) {
 		cfg.Planner, cfg.Builder = planner, builder
 		return New(cfg)
 	}
-	runWith(s, &fakePlanner{known: []string{runEpic}}, &fakeBuilder{}).Pass(ctx)
+	runWith(s, &fakePlanner{known: []string{runEpic}}, &fakeBuilder{}).passSettled(ctx)
 	turn, err := s.ClaimTurn(ctx, runEpic, runClock())
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
@@ -67,7 +67,7 @@ func TestTurnCommittedAfterEpicReadBuildsItsTasks(t *testing.T) {
 	hook := &turnCommit{Store: s, s: s, turn: turn.Seq, plan: runPlan("complete")}
 	builder := &fakeBuilder{}
 	runner := runWith(hook, &fakePlanner{known: []string{runEpic}}, builder)
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	if hook.err != nil {
 		t.Fatalf("CompleteTurn between the reads: %v", hook.err)
 	}
@@ -78,7 +78,7 @@ func TestTurnCommittedAfterEpicReadBuildsItsTasks(t *testing.T) {
 		}
 	}
 
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	if want := []taskPass{{epic: runEpic, seqs: []int64{1, 2}}}; !reflect.DeepEqual(builder.passes, want) {
 		t.Errorf("PassTasks calls = %+v, want %+v", builder.passes, want)
 	}

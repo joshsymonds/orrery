@@ -266,11 +266,11 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	lines := filepath.Join(r.f.root, "gate.lines")
 	release := filepath.Join(r.f.root, "gate.release")
 	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release))
-	daemon, _ := r.startPassDaemon(t, "first")
+	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	// A gate still held at the end of a failed test exits at once, so its holder is not left waiting.
 	t.Cleanup(func() { stepReadoptTouch(t, release) })
-	waitUntil(t, func() bool { return gateRunCount(t, lines) == 1 })
+	r.passUntil(t, daemon, ack, func() bool { return gateRunCount(t, lines) == 1 })
 	pinned := r.pinnedCandidates(t)
 	if len(pinned) != 1 {
 		t.Fatalf("candidate refs before the kill = %d, want 1", len(pinned))
@@ -288,7 +288,7 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 
 	stepReadoptTouch(t, release)
 	waitUntil(t, func() bool { return r.checkEnded(t, doneID) })
-	signalPass(t, restarted, restartedAck)
+	r.passUntil(t, restarted, restartedAck, func() bool { return r.integrateRun(t).State == store.NodeEnded })
 	if run := r.integrateRun(t); run.State != store.NodeEnded || run.Outcome != "passed" {
 		t.Fatalf("integrate run %q with outcome %q, want ended passed; output %q", run.State, run.Outcome, run.Output)
 	}
@@ -322,10 +322,10 @@ func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 	lines := filepath.Join(r.f.root, "gate.lines")
 	release := filepath.Join(r.f.root, "gate.release")
 	integrateKillSeed(t, r, integrateKillGateOf(r.f.shell, lines, release))
-	daemon, _ := r.startPassDaemon(t, "first")
+	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	t.Cleanup(func() { stepReadoptTouch(t, release) })
-	waitUntil(t, func() bool { return gateRunCount(t, lines) == 1 })
+	r.passUntil(t, daemon, ack, func() bool { return gateRunCount(t, lines) == 1 })
 	run := r.integrateRun(t)
 	doneID, rerunID, thirdID := integrateKillCheckID(run), integrateKillRerunID(run), integrateKillThirdID(run)
 
@@ -336,7 +336,7 @@ func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 	if lost := r.checkNotRun(t, doneID); lost != store.LostAtRestart {
 		t.Fatalf("Done gate check not run = %q after the restart, want %q", lost, store.LostAtRestart)
 	}
-	signalPass(t, restarted, restartedAck)
+	r.signalPass(t, restarted, restartedAck)
 	if !slices.ContainsFunc(r.checkRows(t), func(check sqlcgen.EpicNodeCheck) bool { return check.ID == rerunID }) {
 		t.Fatalf("no Done gate rerun stored by the pass after the check was lost")
 	}
@@ -349,7 +349,7 @@ func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 	if lost := r.checkNotRun(t, rerunID); lost != store.LostAtRestart {
 		t.Fatalf("Done gate rerun not run = %q after the second restart, want %q", lost, store.LostAtRestart)
 	}
-	signalPass(t, again, againAck)
+	r.passUntil(t, again, againAck, func() bool { return r.integrateRun(t).State == store.NodeEnded })
 	if slices.ContainsFunc(r.checkRows(t), func(check sqlcgen.EpicNodeCheck) bool { return check.ID == thirdID }) {
 		t.Fatalf("a third Done gate run was stored after two losses in a row, want none")
 	}
