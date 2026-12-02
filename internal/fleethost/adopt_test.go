@@ -70,7 +70,10 @@ func TestNodeAnswersOnceControllerAdoptsLiveHolder(t *testing.T) {
 		t.Fatal("session ended before its first line")
 	}
 	if first.Start != 0 {
-		t.Fatalf("first line starts at offset %d, want 0: the adopted holder's stdout replays from its start", first.Start)
+		t.Fatalf(
+			"first line starts at offset %d, want 0: the adopted holder's stdout replays from its start",
+			first.Start,
+		)
 	}
 	if err = sess.Detach(); err != nil {
 		t.Fatalf("Detach: %v", err)

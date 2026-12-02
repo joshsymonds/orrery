@@ -36,7 +36,7 @@ func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Sessi
 		return nil, err
 	}
 	if res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE {
-		if err = holderErr(h, op, res); err != nil {
+		if err := holderErr(h, op, res); err != nil {
 			return nil, err
 		}
 	}

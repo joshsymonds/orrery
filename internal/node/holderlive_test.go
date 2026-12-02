@@ -94,7 +94,10 @@ func TestNodeAnswersOnceGateLaunchOverLiveHolder(t *testing.T) {
 	g.awaitStarted(t)
 	before := v2Pids(t, dir)
 
-	work := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: protoGate(spec)}}}
+	work := &fleetv1.Work{
+		Id:   answerID,
+		Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: protoGate(spec)}},
+	}
 	wantResult(t, agent.Answer(t.Context(), work), &fleetv1.Result{
 		Id:         answerID,
 		Code:       string(CodeHolderLive),
@@ -102,7 +105,11 @@ func TestNodeAnswersOnceGateLaunchOverLiveHolder(t *testing.T) {
 		Detail:     "node: session gate-live already has a live holder",
 	})
 	if after := v2Pids(t, dir); after != before {
-		t.Fatalf("pids after the refused launch = %+v, want %+v: the live holder's child is started once", after, before)
+		t.Fatalf(
+			"pids after the refused launch = %+v, want %+v: the live holder's child is started once",
+			after,
+			before,
+		)
 	}
 	if live, err := holder.Live(dir); err != nil || !live {
 		t.Fatalf("holder live = %v, %v after the refused launch, want the holder still live", live, err)
