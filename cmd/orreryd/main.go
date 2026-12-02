@@ -1092,6 +1092,10 @@ type sessionHost struct {
 	// startBroker).
 	fleetHosts map[string]*fleethost.Host
 
+	// passHosts is the Hosts that startSessions gives the components the interpreter's pass reaches: the hosts of the
+	// session, with each host call the pass makes reported (see guardPassHosts). It is nil without a store.
+	passHosts hostexec.Hosts
+
 	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
 	captureWorktrees atomic.Pointer[enginehost.Captures]
 
@@ -1269,9 +1273,13 @@ func startSessions(
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(opts.orrery, remotes),
 		})
 		host.startBroker(ctx, hostName, st, logger)
-		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under.
-		host.newNodeChecks(st, stateDir, opts, childEnviron, hosts, hostName, logger)
-		steps := host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, getenv, logger)
+		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
+		// checks are the first component the pass reaches, so they are given the one value every such component gets.
+		host.newNodeChecks(st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName, logger)
+		steps := host.newSteps(
+			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, getenv,
+			logger,
+		)
 		host.steps = steps
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st)
@@ -1285,14 +1293,14 @@ func startSessions(
 		host.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
-		host.startEvidence(ctx, st, stateDir, opts, childEnviron, hosts, logger)
+		host.startEvidence(ctx, st, stateDir, opts, childEnviron, host.passHosts, logger)
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(opts.orrery, remotes), getenv, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, hostName,
-			rootListers(remotes), logger,
+			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts), stateDir,
+			host.passHosts, hostName, rootListers(remotes), logger,
 		)
 		host.wakeOnTake(ctx, opts, st, logger)
 		host.startSummaries(ctx, st, haiku, logger)
@@ -2338,6 +2346,23 @@ func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slo
 		Passes: passes, NewTimer: opts.callerEventTimer, Logger: logger,
 	})
 	st.OnCallerEvent(h.callerEvents.Wake)
+}
+
+// guardPassHosts returns hosts with each host call the interpreter's pass makes reported. The components the pass
+// reaches are given the result: the node checks, the steps, the evidence runner, the flow and its resolver. Each host
+// call the pass makes is logged as an error that names the host and the op, as a guard rail: a pass must not block on a
+// host, so a call it makes is a defect to find, not a behavior to keep.
+func guardPassHosts(ctx context.Context, logger *slog.Logger, hosts hostexec.Hosts) hostexec.Hosts {
+	return hostexec.GuardPass(hosts, func(host, op string) {
+		logger.ErrorContext(ctx, "host call made in the interpreter pass", "host", host, "op", op)
+	})
+}
+
+// passHostsOf sets h.passHosts to guardPassHosts of hosts, and returns it. startSessions calls it once, so every
+// component the pass reaches is given h.passHosts, the same value.
+func (h *sessionHost) passHostsOf(ctx context.Context, logger *slog.Logger, hosts hostexec.Hosts) hostexec.Hosts {
+	h.passHosts = guardPassHosts(ctx, logger, hosts)
+	return h.passHosts
 }
 
 // wrapHost returns host as the hostWrap seam wraps it under name, or host itself when no seam is set. startSessions
