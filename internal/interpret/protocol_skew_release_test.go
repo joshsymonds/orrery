@@ -165,7 +165,10 @@ func TestProtocolSkewUpdatesRelease(t *testing.T) {
 		}
 		w := newSourceWorld(t, "", projectFile(steps...))
 		w.createEpic(runEpic, store.PhaseClean, withSource(store.ReleaseSourceProject, steps...)...)
-		ending := w.runner.ending.(*recordingEnding)
+		ending, ok := w.runner.ending.(*recordingEnding)
+		if !ok {
+			t.Fatalf("the runner's Ending is %T, want the recording Ending the world sets", w.runner.ending)
+		}
 
 		// The epic's host answers until the update raises the controller's protocol. Then its calls wait, as a host
 		// behind the protocol does, until the hosts step reports the protocol.
