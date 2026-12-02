@@ -71,3 +71,36 @@ func TestPlannerPromptsTightened(t *testing.T) {
 		}
 	})
 }
+
+// TestPlannerRoleFilesIncludeWhatTheChangeReaches asserts that the role text tells the planner to put in a task's files
+// the implementations and fakes of a changed interface, the lists the repository keeps by hand of what the task adds or
+// removes, the tests that observe the moved behavior's timing, and the documents that name a renamed or removed symbol,
+// and says why.
+func TestPlannerRoleFilesIncludeWhatTheChangeReaches(t *testing.T) {
+	t.Parallel()
+	// The sentences role.md gives the planner about the files a task's change reaches beyond the ones its
+	// deliverable names, which an implementer would otherwise stop and ask for.
+	sentences := map[string]string{
+		"implementations and fakes of a changed interface": "A task's files also include every implementation and " +
+			"every fake of an interface whose methods the task adds or changes, found by searching the repository for " +
+			"the interface's name and for types that declare its methods.",
+		"lists the repository keeps by hand": "A task's files also include every list the repository keeps by hand of " +
+			"the kind of thing the task adds, renames or removes, such as a test that names every table, kind or field, " +
+			"found by searching for an existing member of that list.",
+		"tests that observe the moved behavior's timing": "A task's files also include the existing tests that observe " +
+			"the behavior the task moves by when or where it happens, such as a test that reads its effect right after " +
+			"the call that causes it or waits on a timer the task removes, found by searching the tests for the calls " +
+			"that cause it.",
+		"documents that name a renamed or removed symbol": "A task's files also include every document that names a " +
+			"symbol the task renames or removes, found by searching the repository's documentation for that name.",
+		"why the files belong to the task": "These files are as much the task's as the ones its deliverable names: an " +
+			"implementer that meets one missing from its list stops and asks for it, and each stop costs a turn of the " +
+			"task.",
+	}
+	for name, sentence := range sentences {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assertRoleHasSentence(t, sentence)
+		})
+	}
+}
