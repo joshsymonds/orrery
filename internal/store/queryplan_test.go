@@ -84,8 +84,9 @@ func TestReaderQueryPlans(t *testing.T) {
 			"ListDesignApproachChoices", "GetDesign", "GetLoneContract", "ListDesignContracts", "ListDesignEdges",
 			"ListContractRowWrites", "ListContractStates",
 		},
-		"HostReports": {"ListHostReports"},
-		"InboxStats":  {"InboxStats"},
+		"HostReports":       {"ListHostReports"},
+		"NewestHostHealths": {"ListNewestHostHealth"},
+		"InboxStats":        {"InboxStats"},
 		"PinsSnapshot": {
 			"ListAccountPins", "GetAccountDefault", "ListConversationDirs",
 		},

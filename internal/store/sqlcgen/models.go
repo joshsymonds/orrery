@@ -1240,6 +1240,14 @@ type Hold struct {
 	Since  int64
 }
 
+type HostHealth struct {
+	ID       int64
+	Host     string
+	HostTime int64
+	Received int64
+	Health   []byte
+}
+
 type HostInbox struct {
 	ID      int64
 	Host    string

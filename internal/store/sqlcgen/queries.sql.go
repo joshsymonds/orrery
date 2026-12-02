@@ -3140,6 +3140,23 @@ func (q *Queries) GetLoneContract(ctx context.Context, id string) (GetLoneContra
 	return i, err
 }
 
+const getNewestHostHealth = `-- name: GetNewestHostHealth :one
+SELECT id, host, host_time, received, health FROM host_health WHERE host = ? ORDER BY id DESC LIMIT 1
+`
+
+func (q *Queries) GetNewestHostHealth(ctx context.Context, host string) (HostHealth, error) {
+	row := q.db.QueryRowContext(ctx, getNewestHostHealth, host)
+	var i HostHealth
+	err := row.Scan(
+		&i.ID,
+		&i.Host,
+		&i.HostTime,
+		&i.Received,
+		&i.Health,
+	)
+	return i, err
+}
+
 const getNoticeIDFloor = `-- name: GetNoticeIDFloor :one
 SELECT high FROM pending_notice_ids WHERE id = 1
 `
@@ -6219,6 +6236,27 @@ func (q *Queries) InsertHostCall(ctx context.Context, arg InsertHostCallParams) 
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
+}
+
+const insertHostHealth = `-- name: InsertHostHealth :exec
+INSERT INTO host_health (host, host_time, received, health) VALUES (?, ?, ?, ?)
+`
+
+type InsertHostHealthParams struct {
+	Host     string
+	HostTime int64
+	Received int64
+	Health   []byte
+}
+
+func (q *Queries) InsertHostHealth(ctx context.Context, arg InsertHostHealthParams) error {
+	_, err := q.db.ExecContext(ctx, insertHostHealth,
+		arg.Host,
+		arg.HostTime,
+		arg.Received,
+		arg.Health,
+	)
+	return err
 }
 
 const insertInboxItem = `-- name: InsertInboxItem :one
@@ -12860,6 +12898,39 @@ func (q *Queries) ListLoneContracts(ctx context.Context) ([]ListLoneContractsRow
 	return items, nil
 }
 
+const listNewestHostHealth = `-- name: ListNewestHostHealth :many
+SELECT id, host, host_time, received, health FROM host_health WHERE id IN (SELECT MAX(id) FROM host_health GROUP BY host) ORDER BY host
+`
+
+func (q *Queries) ListNewestHostHealth(ctx context.Context) ([]HostHealth, error) {
+	rows, err := q.db.QueryContext(ctx, listNewestHostHealth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostHealth
+	for rows.Next() {
+		var i HostHealth
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.HostTime,
+			&i.Received,
+			&i.Health,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNoticeHistorySince = `-- name: ListNoticeHistorySince :many
 SELECT id, pane, session, epic, alert, state, title, body, block, block_ref, time, read, host, design, design_epic, design_contract, design_question, design_step, message, account FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC
 `
@@ -16725,6 +16796,15 @@ DELETE FROM events WHERE events.at < ? AND events.seq < (SELECT MAX(newest.seq) 
 
 func (q *Queries) PruneEvents(ctx context.Context, at int64) error {
 	_, err := q.db.ExecContext(ctx, pruneEvents, at)
+	return err
+}
+
+const pruneHostHealth = `-- name: PruneHostHealth :exec
+DELETE FROM host_health WHERE received < ?
+`
+
+func (q *Queries) PruneHostHealth(ctx context.Context, received int64) error {
+	_, err := q.db.ExecContext(ctx, pruneHostHealth, received)
 	return err
 }
 
