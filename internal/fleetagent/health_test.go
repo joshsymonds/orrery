@@ -21,8 +21,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 )
 
-// healthNow is the fake clock's time: it stamps each health message, and it is the time the status command's cache reads.
-var healthNow = time.Date(2026, time.December, 2, 9, 30, 0, 0, time.UTC)
+// healthTime is the fake clock's time. It stamps each health message, and it is the time the status command's cache
+// reads.
+func healthTime() time.Time {
+	return time.Date(2026, time.December, 2, 9, 30, 0, 0, time.UTC)
+}
 
 // healthCPUs is the number of CPUs the test host reads its load over, and healthUID is the user whose gate slice the
 // test host reads.
@@ -42,7 +45,7 @@ const fiveStatsOutput = `[
 
 // fakeNow is the fake clock's time as the host reads it.
 func fakeNow() time.Time {
-	return healthNow
+	return healthTime()
 }
 
 // writeStatusScript writes an executable host status command that prints output and exits with status, and returns its
@@ -184,7 +187,7 @@ func TestHealthInboxAgentSendsHealthEachTick(t *testing.T) {
 	})
 	defer stop()
 	want := &fleetv1.Health{
-		Time:     timestamppb.New(healthNow),
+		Time:     timestamppb.New(healthTime()),
 		Stats:    wantStats(),
 		Readings: wantReadings(),
 		Build:    testBuild,
@@ -250,7 +253,7 @@ func TestHealthInboxAgentReadingsFailureKeepsStats(t *testing.T) {
 	})
 	defer stop()
 	want := &fleetv1.Health{
-		Time:           timestamppb.New(healthNow),
+		Time:           timestamppb.New(healthTime()),
 		Stats:          wantStats(),
 		ReadingsUnread: err.Error(),
 		Build:          testBuild,
