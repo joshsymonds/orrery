@@ -1363,19 +1363,8 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 		}
 		// The session's stop and the worktree's removal run on the step's host, which may not answer while orreryd shuts
 		// down, so they end when the Steps closes: the end above is stored whatever happens to them.
-		hostCtx, endHost := context.WithCancel(ctx)
+		hostCtx, endHost := cancelOnClose(ctx, r.closing)
 		defer endHost()
-		if r.closing != nil {
-			hostDone := make(chan struct{})
-			defer close(hostDone)
-			go func() {
-				select {
-				case <-r.closing:
-					endHost()
-				case <-hostDone:
-				}
-			}()
-		}
 		if !r.limitReleased {
 			if err := r.sessions.Stop(hostCtx, r.id); err != nil {
 				r.logger.ErrorContext(ctx, "stop step session", "step", r.id, "err", err)

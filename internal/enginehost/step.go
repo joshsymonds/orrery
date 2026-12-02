@@ -258,9 +258,12 @@ type Steps struct {
 	placement    HostPlacer
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
-	// stepRunConfig.closing).
+	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
 	closing   chan struct{}
 	closeOnce sync.Once
+	// purposes counts the purpose calls under way, which Close waits for. A call is added under mu, and only while
+	// closing is open (see askStepPurpose).
+	purposes sync.WaitGroup
 
 	mu       sync.Mutex
 	loops    map[string]context.CancelFunc

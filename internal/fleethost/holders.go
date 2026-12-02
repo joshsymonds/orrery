@@ -114,6 +114,13 @@ func (h *Host) Reach() (bool, <-chan struct{}) {
 	return h.cfg.Keeper.Reach(h.cfg.Name)
 }
 
+// Ready reports whether the host is ready to take work now, holding an open Take and not behind, and returns a channel
+// that closes at the next change in that. A host heard again is reachable before its Take opens, and a call to it until
+// then is refused. The Keeper answers it.
+func (h *Host) Ready() (bool, <-chan struct{}) {
+	return h.cfg.Keeper.Ready(h.cfg.Name)
+}
+
 // Heard returns the time the host was last heard from, or the zero time when it has never been heard. The Keeper answers it.
 func (h *Host) Heard() time.Time {
 	return h.cfg.Keeper.Heard(h.cfg.Name)

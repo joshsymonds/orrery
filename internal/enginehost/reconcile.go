@@ -237,8 +237,9 @@ func (m *Manager) watchHost(ctx context.Context, held placedHost, changed <-chan
 	go m.watchReach(ctx, held, changed)
 }
 
-// watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable. Once that
-// reconcile is done, it resumes each row pending on the host (see resumeHostBacks). It ends when ctx ends.
+// watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable and is ready to
+// take work (see awaitHostReady). Once that reconcile is done, it resumes each row pending on the host (see
+// resumeHostBacks). It ends when ctx ends.
 func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}) {
 	defer m.watchers.Done()
 	for {
@@ -249,9 +250,39 @@ func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-cha
 		}
 		var reachable bool
 		reachable, changed = held.host.Reach()
-		if reachable {
+		if reachable && awaitHostReady(ctx, held.host, changed) {
 			m.reconcileReachable(ctx, held)
 			m.resumeHostBacks(ctx, held)
+		}
+	}
+}
+
+// hostReadier is a host that tells when it is ready to take work, as fleethost.Host does. A host heard again reads
+// reachable before it can take work: its heartbeat and its Take arrive apart, and a call before its Take opens is
+// refused. A host that is not a hostReadier takes work whenever it is reachable.
+type hostReadier interface {
+	Ready() (bool, <-chan struct{})
+}
+
+// awaitHostReady waits until host, which read reachable, is ready to take work, and reports true then. It reports false
+// when reach, the channel of the host's next change of reach, closes first, so the caller reads the host's reach again,
+// or when ctx ends.
+func awaitHostReady(ctx context.Context, host holderhost.Host, reach <-chan struct{}) bool {
+	readier, ok := host.(hostReadier)
+	if !ok {
+		return true
+	}
+	for {
+		ready, changed := readier.Ready()
+		if ready {
+			return true
+		}
+		select {
+		case <-changed:
+		case <-reach:
+			return false
+		case <-ctx.Done():
+			return false
 		}
 	}
 }

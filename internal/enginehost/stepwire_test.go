@@ -64,13 +64,9 @@ func newStepWireFixture(t *testing.T, haiku *Haiku) *stepWireFixture {
 		NewTimer:     timers.newTimer,
 		GateStateDir: gateShortStateDir(t),
 	})
-	t.Cleanup(func() {
-		steps.mu.Lock()
-		defer steps.mu.Unlock()
-		for _, cancel := range steps.loops {
-			cancel()
-		}
-	})
+	// Close cancels each loop and each purpose call, and waits for them, so none writes to a directory its test is
+	// removing.
+	t.Cleanup(steps.Close)
 	f := &stepWireFixture{steps: steps, sessions: sessions, store: s, clock: clock, timers: timers}
 	clock.onSet = func(time.Time) { stepWireFireArmed(t, f) }
 	return f
