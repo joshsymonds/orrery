@@ -100,6 +100,7 @@ func checkDeclined(t *testing.T, got *fleetv1.Result, id string) {
 	t.Helper()
 	if got.GetId() != id || got.GetOk() || got.GetBuild() != testBuild ||
 		!strings.Contains(got.GetDetail(), "work "+id) || !strings.Contains(got.GetDetail(), testBuild) {
-		t.Errorf("answer = %v, want a failed Result of work %s whose detail names the id and build %s", got, id, testBuild)
+		t.Errorf("answer = %v, want a failed Result of work %s whose detail names the id and build %s",
+			got, id, testBuild)
 	}
 }
