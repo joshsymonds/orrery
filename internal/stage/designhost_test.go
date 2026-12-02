@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -56,6 +57,11 @@ func (f *hostStarter) Start(ctx context.Context, start enginehost.StepStart) (st
 type fleetReacher struct {
 	keeper *fleetctl.Keeper
 	host   string
+}
+
+// Heard returns when the host was last heard from, as the fleet's Keeper reads it.
+func (r fleetReacher) Heard() time.Time {
+	return r.keeper.Heard(r.host)
 }
 
 // Reach reports whether the host is reachable now, and returns the channel that closes at its next change.

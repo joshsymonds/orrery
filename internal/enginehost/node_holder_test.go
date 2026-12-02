@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -11,24 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
-
-	"tailscale.com/client/tailscale/apitype"
-	"tailscale.com/tailcfg"
 
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// nodeController is the controller's node name on the tailnet, which the agent of host b admits.
-const nodeController = "controller"
-
-// nodeLogin is the login that the controller's node and the agent's node are both signed in as.
-const nodeLogin = "owner@example.com"
-
-// nodeSecret is the fleet secret that the agent of host b admits, and that the controller's clients of host b send.
-const nodeSecret = "fleet-secret-for-enginehost-tests"
 
 // nodePrompt is the prompt the Start test sends to b, which the fake claude on b must read.
 const nodePrompt = "prompt for the agent of b"
@@ -36,33 +22,6 @@ const nodePrompt = "prompt for the agent of b"
 // nodeEnvB is the environment entry only the agent of b gives its sessions, so a child that runs under b's environment
 // has it, and one that runs under the controller's does not.
 const nodeEnvB = "ORRERY_TEST_NODE=b"
-
-// nodeWhoIs answers WhoIs as tailscaled does for the rig: the address own is the agent's own node, and every other
-// address is the controller's node. Both are signed in as nodeLogin.
-type nodeWhoIs struct {
-	own string
-}
-
-// WhoIs names the node at addr, as nodeWhoIs describes.
-func (w nodeWhoIs) WhoIs(_ context.Context, addr string) (*apitype.WhoIsResponse, error) {
-	name := nodeController
-	if addr == w.own {
-		name = "b"
-	}
-	return &apitype.WhoIsResponse{
-		Node:        &tailcfg.Node{ComputedName: name},
-		UserProfile: &tailcfg.UserProfile{LoginName: nodeLogin},
-	}, nil
-}
-
-// neverClock is the clock of the client in these tests. Its timers never fire, so no wait of the client is cut short by
-// a real timer: each op ends when the agent answers, or when its connection fails.
-type neverClock struct{}
-
-// After returns a channel that never receives.
-func (neverClock) After(time.Duration) <-chan time.Time {
-	return make(chan time.Time)
-}
 
 // nodeRig is a controller whose host b is the fleet's host b. The agent runs b's holders, in b's own state directory,
 // under b's own environment and the fake claude, while the controller's claude does not exist.
