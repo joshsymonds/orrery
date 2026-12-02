@@ -5,17 +5,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/joshsymonds/orrery/internal/exectest"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
@@ -32,13 +37,10 @@ type conformanceEnv struct {
 	orrery string
 	// launched holds the session directories that a case launched through host, so runCase clears them while host serves.
 	launched *[]string
-	// passBound lets the Bound of the call in flight pass, so a case can hold a call past it. Local has no Bound, so its
-	// passBound does nothing.
-	passBound func(t *testing.T)
 }
 
-// conformanceCase is one case of the table. Each case runs once against hostexec.NewLocal and once against a RemoteHost, on
-// a fresh env of its own, and must pass under both.
+// conformanceCase is one case of the table. Each case runs once against hostexec.NewLocal and once against an agentHost,
+// on a fresh env of its own, and must pass under both.
 type conformanceCase struct {
 	name string
 	run  func(t *testing.T, env conformanceEnv)
@@ -51,7 +53,7 @@ func conformanceCaseTable() []conformanceCase {
 		{"git failure", caseGitFailure},
 		{"git that cannot start", caseGitCannotStart},
 		{"git with a wait delay", caseGitWaitDelay},
-		{"git past the bound", caseGitPastBound},
+		{"git held past its wait", caseGitHeldPastWait},
 		{"read file", caseReadFile},
 		{"read rooted", caseReadRooted},
 		{"stat and lstat", caseStatAndLstat},
@@ -79,12 +81,11 @@ func localEnv(t *testing.T) conformanceEnv {
 	t.Helper()
 	orrery := hostOrrery(t)
 	return conformanceEnv{
-		host:      &hostexec.Local{Orrery: orrery},
-		root:      t.TempDir(),
-		state:     gatesDir(t, shortStateDir(t)),
-		orrery:    orrery,
-		launched:  new([]string),
-		passBound: func(*testing.T) {},
+		host:     &hostexec.Local{Orrery: orrery},
+		root:     t.TempDir(),
+		state:    gatesDir(t, shortStateDir(t)),
+		orrery:   orrery,
+		launched: new([]string),
 	}
 }
 
@@ -101,44 +102,35 @@ func hostOrrery(t *testing.T) string {
 	return path
 }
 
-// remoteEnv returns the env of a RemoteHost over an agent that serves on a loopback listener until the test ends. The
-// agent's allowed directories are the env's root and the agent's state directory, and the Client reaches the agent
-// through the fake WhoIs of the agent tests. The env's state directory is the gates directory under the agent's state
-// directory, as gates lie on a host, so a gate's holder is not one that the agent finds by its session. The Client's
-// clock fires each retry wait as soon as it is set, until the test ends.
+// remoteEnv returns the env of an agentHost: an Agent whose Answer and Link serve the case's calls, with the env's root
+// and the agent's state directory as its allowed directories. The env's state directory is the gates directory under
+// the agent's state directory, as gates lie on a host, so a gate's holder is not one that the agent finds by its session.
+// No listener serves the agent, since a case calls Answer and Link directly.
 func remoteEnv(t *testing.T) conformanceEnv {
 	t.Helper()
 	orrery := hostOrrery(t)
-	addr, dirs := startV2AgentOn(t, &hostexec.Local{Orrery: orrery})
-	clock := newManualClock()
-	ctx, cancel := context.WithCancel(context.Background())
-	fired := make(chan struct{})
-	go func() {
-		defer close(fired)
-		fireRetries(ctx, clock)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-fired
+	local, stateDir := nodeLocal(t)
+	root := t.TempDir()
+	agent, err := NewAgent(AgentConfig{
+		Controller: testController,
+		WhoIs:      peerWhoIs{},
+		Holders:    local,
+		StateDir:   stateDir,
+		Roots:      []string{root},
+		ConfigDir:  t.TempDir(),
+		ClaudeDir:  t.TempDir(),
+		Secret:     testSecret,
+		Local:      &hostexec.Local{Orrery: orrery},
 	})
-	client := NewClient(ClientConfig{
-		Name:    "remote",
-		Address: addr,
-		Dial:    (&net.Dialer{}).DialContext,
-		Bound:   testBound,
-		Clock:   clock,
-		Secret:  testSecret,
-	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return conformanceEnv{
-		host:     NewRemoteHost(client),
-		root:     dirs.root,
-		state:    gatesDir(t, dirs.state),
+		host:     agentHost{agent: agent},
+		root:     root,
+		state:    gatesDir(t, stateDir),
 		orrery:   orrery,
 		launched: new([]string),
-		passBound: func(t *testing.T) {
-			t.Helper()
-			clock.await(testBound).fire()
-		},
 	}
 }
 
@@ -152,45 +144,432 @@ func gatesDir(t *testing.T, state string) string {
 	return dir
 }
 
-// fireRetries fires each retry wait that clock sets, at once, until ctx ends. A Client waits a retry interval between
-// the questions its end watch asks of a gate's holder, so firing it asks again at once, and no case waits on time.
-func fireRetries(ctx context.Context, clock *manualClock) {
-	for {
-		clock.mu.Lock()
-		var due []*manualTimer
-		clock.pending = slices.DeleteFunc(clock.pending, func(timer *manualTimer) bool {
-			if timer.d != testBound/retriesPerBound {
-				return false
-			}
-			due = append(due, timer)
-			return true
-		})
-		clock.mu.Unlock()
-		for _, timer := range due {
-			timer.fire()
-		}
-		select {
-		case <-clock.set:
-		case <-ctx.Done():
-			return
-		}
-	}
+// agentHost is the hostexec.Host of an Agent. Each call is a Work that Agent.Answer runs, or a link that Agent.Link serves,
+// and each Result is turned into the value or the error that hostexec.Local returns for the same call. The held calls
+// attach to a gate's holder through a holder.Link whose connections the agent splices.
+type agentHost struct {
+	agent *Agent
 }
 
-// TestRemoteHostConformance runs each case of the table against hostexec.NewLocal and against a RemoteHost, and each case
+// Compile-time check that agentHost is a hostexec.Host.
+var _ hostexec.Host = agentHost{}
+
+// TestRemoteHostConformance runs each case of the table against hostexec.NewLocal and against an agentHost, and each case
 // must pass under both. The held cases wait only on the child's own steps, through FIFOs, and never on a real clock.
 func TestRemoteHostConformance(t *testing.T) {
 	for _, c := range conformanceCaseTable() {
 		t.Run(c.name, func(t *testing.T) {
 			t.Run("Local", func(t *testing.T) { runCase(t, c, localEnv(t)) })
-			t.Run("RemoteHost", func(t *testing.T) { runCase(t, c, remoteEnv(t)) })
+			t.Run("Agent", func(t *testing.T) { runCase(t, c, remoteEnv(t)) })
 		})
 	}
 }
 
+// answer runs work on the agent through Answer, and returns its Result and the error of a failed Result.
+func (h agentHost) answer(ctx context.Context, work *fleetv1.Work) (*fleetv1.Result, error) {
+	res := h.agent.Answer(ctx, work)
+	return res, resultErr(res)
+}
+
+// resultErr returns the error of a failed Result, which matches holder.ErrGone when the agent found no holder, as Local's
+// call does for the same session. It returns nil for an ok Result.
+func resultErr(res *fleetv1.Result) error {
+	if res.GetOk() {
+		return nil
+	}
+	err := fmt.Errorf("agent refused the work with code %s: %s", res.GetCode(), res.GetDetail())
+	if res.GetCode() == string(CodeGone) || res.GetCode() == connect.CodeNotFound.String() {
+		return fmt.Errorf("%w: %w", holder.ErrGone, err)
+	}
+	return err
+}
+
+// exitCause returns the cause of a run that ended with code: the exit status, or a kill when a signal ended it, which is
+// the code -1.
+func exitCause(code int64) error {
+	if code < 0 {
+		return errors.New("killed by a signal")
+	}
+	return fmt.Errorf("exit status %d", code)
+}
+
+// Git runs the git call on the agent, and returns git's stdout untrimmed, as Local does. A run that git ended with a
+// non-zero exit or a kill returns a *hostexec.GitError with the stdout and stderr git wrote. A git that could not start
+// returns an error that is not one.
+func (h agentHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	spec := &fleetv1.GitSpec{
+		Dir:       call.Dir,
+		Args:      call.Args,
+		Env:       call.Env,
+		Stdin:     call.Stdin,
+		Remote:    call.Remote,
+		WaitDelay: int64(call.WaitDelay),
+	}
+	res, err := h.answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Git{Git: &fleetv1.Git{Git: spec}}})
+	if err != nil {
+		return nil, err
+	}
+	git := res.GetGit()
+	switch {
+	case !git.GetStarted():
+		return nil, fmt.Errorf("git could not start: %s", res.GetDetail())
+	case git.GetExitCode() != 0:
+		return git.GetStdout(), &hostexec.GitError{
+			Args:     call.Args,
+			ExitCode: int(git.GetExitCode()),
+			Stdout:   git.GetStdout(),
+			Stderr:   git.GetStderr(),
+			Err:      exitCause(git.GetExitCode()),
+		}
+	}
+	return git.GetStdout(), nil
+}
+
+// Command runs the program call on the agent, and returns its stdout untrimmed. A program that exited non-zero, or was
+// killed, returns a *hostexec.CommandError, and a program that could not start returns an error that is not one.
+func (h agentHost) Command(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	spec := &fleetv1.CommandSpec{Dir: call.Dir, Argv: call.Argv}
+	res, err := h.answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{Command: spec}}})
+	if err != nil {
+		return nil, err
+	}
+	command := res.GetCommand()
+	switch {
+	case !command.GetStarted():
+		return nil, fmt.Errorf("command could not start: %s", res.GetDetail())
+	case command.GetExitCode() != 0:
+		return command.GetStdout(), &hostexec.CommandError{
+			Argv:     call.Argv,
+			ExitCode: int(command.GetExitCode()),
+			Stdout:   command.GetStdout(),
+			Stderr:   command.GetStderr(),
+			Err:      exitCause(command.GetExitCode()),
+		}
+	}
+	return command.GetStdout(), nil
+}
+
+// errnoErr returns the error that errno names for op on where: the fs error of its kind, as os returns it, or
+// hostexec.ErrNotRegular.
+func errnoErr(errno FileErrno, op, where string) error {
+	var kind error
+	switch errno {
+	case ErrnoNotExist:
+		kind = fs.ErrNotExist
+	case ErrnoExist:
+		kind = fs.ErrExist
+	case ErrnoPermission:
+		kind = fs.ErrPermission
+	case ErrnoNotRegular:
+		return fmt.Errorf("%w: %s", hostexec.ErrNotRegular, where)
+	default:
+		return fmt.Errorf("%s %s: the agent names an unknown errno %q", op, where, errno)
+	}
+	return &fs.PathError{Op: op, Path: where, Err: kind}
+}
+
+// file runs the file op spec on the agent, and returns its answer. An op that the agent answers with an errno fails with
+// the fs error of that kind, so errors.Is holds as it does for Local.
+func (h agentHost) file(
+	ctx context.Context, op string, spec *fleetv1.FileSpec, where string,
+) (*fleetv1.FileAnswer, error) {
+	res, err := h.answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{File: spec}}})
+	if err != nil {
+		return nil, err
+	}
+	if errno := res.GetFile().GetErrno(); errno != "" {
+		return nil, errnoErr(FileErrno(errno), op, where)
+	}
+	return res.GetFile(), nil
+}
+
+// answerInfo is the fs.FileInfo and fs.DirEntry of a file that the agent described, as its FileInfo proto carries it.
+type answerInfo struct {
+	info *fleetv1.FileInfo
+}
+
+// Name returns the base name of the file.
+func (i answerInfo) Name() string { return i.info.GetName() }
+
+// Size returns the length of the file in bytes.
+func (i answerInfo) Size() int64 { return i.info.GetSize() }
+
+// Mode returns the file mode bits of the file.
+func (i answerInfo) Mode() fs.FileMode { return fs.FileMode(i.info.GetMode()) }
+
+// ModTime returns the modification time of the file.
+func (i answerInfo) ModTime() time.Time { return i.info.GetModTime().AsTime() }
+
+// IsDir reports whether the file is a directory.
+func (i answerInfo) IsDir() bool { return i.info.GetIsDir() }
+
+// Sys returns nil, since the agent sends no underlying system data.
+func (i answerInfo) Sys() any { return nil }
+
+// Type returns the type bits of the entry's mode.
+func (i answerInfo) Type() fs.FileMode { return i.Mode().Type() }
+
+// Info returns the file info that the agent described for the entry.
+func (i answerInfo) Info() (fs.FileInfo, error) { return i, nil }
+
+// info returns the fs.FileInfo that a stat or lstat op answers with.
+func (h agentHost) info(ctx context.Context, op string, spec *fleetv1.FileSpec, where string) (fs.FileInfo, error) {
+	res, err := h.file(ctx, op, spec, where)
+	if err != nil {
+		return nil, err
+	}
+	if res.GetInfo() == nil {
+		return nil, fmt.Errorf("%s %s: the answer names no file info", op, where)
+	}
+	return answerInfo{info: res.GetInfo()}, nil
+}
+
+// ReadFile reads the file at path on the agent.
+func (h agentHost) ReadFile(ctx context.Context, path string) ([]byte, error) {
+	res, err := h.file(ctx, "read", &fleetv1.FileSpec{Op: string(FileRead), Path: path}, path)
+	if err != nil {
+		return nil, err
+	}
+	return res.GetData(), nil
+}
+
+// ReadRooted reads the regular file name inside root on the agent.
+func (h agentHost) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
+	where := filepath.Join(root, name)
+	res, err := h.file(ctx, "read", &fleetv1.FileSpec{Op: string(FileReadRooted), Root: root, Name: name}, where)
+	if err != nil {
+		return nil, err
+	}
+	return res.GetData(), nil
+}
+
+// Stat describes the file at path on the agent, following symlinks.
+func (h agentHost) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
+	return h.info(ctx, "stat", &fleetv1.FileSpec{Op: string(FileStat), Path: path}, path)
+}
+
+// Lstat describes the file at path on the agent without following a final symlink.
+func (h agentHost) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
+	return h.info(ctx, "lstat", &fleetv1.FileSpec{Op: string(FileLstat), Path: path}, path)
+}
+
+// ReadDir lists the directory at path on the agent.
+func (h agentHost) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) {
+	res, err := h.file(ctx, "readdir", &fleetv1.FileSpec{Op: string(FileReadDir), Path: path}, path)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]fs.DirEntry, 0, len(res.GetEntries()))
+	for _, entry := range res.GetEntries() {
+		entries = append(entries, answerInfo{info: entry})
+	}
+	return entries, nil
+}
+
+// WriteFile writes data to the file at path on the agent, creating it with perm when it is missing.
+func (h agentHost) WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error {
+	spec := &fleetv1.FileSpec{Op: string(FileWrite), Path: path, Data: data, Perm: uint32(perm)}
+	_, err := h.file(ctx, "write", spec, path)
+	return err
+}
+
+// Symlink makes link a symbolic link to target on the agent.
+func (h agentHost) Symlink(ctx context.Context, target, link string) error {
+	spec := &fleetv1.FileSpec{Op: string(FileSymlink), Path: link, Target: target}
+	_, err := h.file(ctx, "symlink", spec, link)
+	return err
+}
+
+// MkdirTemp makes a new directory in dir on the agent, named from pattern, and returns its path.
+func (h agentHost) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
+	spec := &fleetv1.FileSpec{Op: string(FileMkdirTemp), Path: dir, Pattern: pattern}
+	res, err := h.file(ctx, "mkdirtemp", spec, dir)
+	if err != nil {
+		return "", err
+	}
+	return res.GetPath(), nil
+}
+
+// MkdirAll makes path and any missing parents of it on the agent.
+func (h agentHost) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
+	spec := &fleetv1.FileSpec{Op: string(FileMkdirAll), Path: path, Perm: uint32(perm)}
+	_, err := h.file(ctx, "mkdir", spec, path)
+	return err
+}
+
+// Remove removes the file or empty directory at path on the agent.
+func (h agentHost) Remove(ctx context.Context, path string) error {
+	_, err := h.file(ctx, "remove", &fleetv1.FileSpec{Op: string(FileRemove), Path: path}, path)
+	return err
+}
+
+// RemoveAll removes path and everything under it on the agent. A path that does not exist is not an error.
+func (h agentHost) RemoveAll(ctx context.Context, path string) error {
+	_, err := h.file(ctx, "removeall", &fleetv1.FileSpec{Op: string(FileRemoveAll), Path: path}, path)
+	return err
+}
+
+// EvalSymlinks returns path on the agent with every symlink in it resolved.
+func (h agentHost) EvalSymlinks(ctx context.Context, path string) (string, error) {
+	res, err := h.file(ctx, "evalsymlinks", &fleetv1.FileSpec{Op: string(FileEvalSymlinks), Path: path}, path)
+	if err != nil {
+		return "", err
+	}
+	return res.GetPath(), nil
+}
+
+// SessionDir returns the directory of session's holder files under holders, as holder.SessionDir computes it. The hosts
+// share the state layout, so the path is the same on the agent's machine.
+func (agentHost) SessionDir(holders, session string) (string, error) {
+	return holder.SessionDir(holders, session)
+}
+
+// Launch starts the child cfg describes under a holder on the agent. It clears the session's directory, has the agent
+// launch the gate, and attaches to the gate's holder through a link, and returns the child's Held once the attach succeeds.
+func (h agentHost) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
+	dir, err := holder.SessionDir(filepath.Join(cfg.StateDir, holdersName), cfg.Session)
+	if err != nil {
+		return nil, err
+	}
+	clearWork := &fleetv1.Work{Kind: &fleetv1.Work_GateClear{GateClear: &fleetv1.GateClear{HolderDir: dir}}}
+	if _, err = h.answer(ctx, clearWork); err != nil {
+		return nil, err
+	}
+	spec := &fleetv1.GateSpec{
+		Scope:    cfg.Scope,
+		StateDir: cfg.StateDir,
+		Session:  cfg.Session,
+		Path:     cfg.Path,
+		Args:     cfg.Args,
+		Dir:      cfg.Dir,
+		Env:      cfg.Env,
+		Limit:    int64(cfg.Limit),
+		Tail:     int64(cfg.Tail),
+	}
+	launchWork := &fleetv1.Work{Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: spec}}}
+	if _, err = h.answer(ctx, launchWork); err != nil {
+		return nil, err
+	}
+	return h.attach(ctx, dir)
+}
+
+// Reattach takes over the gate holder that serves dir, through a link that the agent serves. The agent's Link takes no
+// scope, so scope is not sent.
+func (h agentHost) Reattach(ctx context.Context, dir, _ string) (hostexec.Held, error) {
+	return h.attach(ctx, dir)
+}
+
+// attach takes over the gate holder in dir through a holderLink, as holder.ReattachLink does, and returns the holder's
+// process. A holder that has ended fails with an error matching ErrGone.
+func (h agentHost) attach(ctx context.Context, dir string) (hostexec.Held, error) {
+	link := &holderLink{agent: h.agent, dir: dir, done: make(chan struct{})}
+	process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
+	if err != nil {
+		return nil, err
+	}
+	return process, nil
+}
+
+// Stop ends the gate holder that serves dir on the agent, and leaves dir in place. A dir with no holder is not an error.
+func (h agentHost) Stop(ctx context.Context, dir string) error {
+	_, err := h.answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{HolderDir: dir}}})
+	return err
+}
+
+// Clear stops the gate holder that serves dir on the agent, if one does, and removes dir with everything in it.
+func (h agentHost) Clear(ctx context.Context, dir string) error {
+	_, err := h.answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_GateClear{GateClear: &fleetv1.GateClear{HolderDir: dir}}})
+	return err
+}
+
+// ExitRecord returns the exit record that the holder of dir left on the agent, and false when the agent's answer names
+// none. A failed answer reads as no record, since ExitRecord has no error to return.
+func (h agentHost) ExitRecord(dir string) (hostexec.Exit, bool) {
+	work := &fleetv1.Work{Kind: &fleetv1.Work_ExitRecord{ExitRecord: &fleetv1.ExitRecord{HolderDir: dir}}}
+	res, err := h.answer(context.Background(), work)
+	if err != nil || !res.GetExitRecord().GetWritten() {
+		return hostexec.Exit{}, false
+	}
+	return exitOfAnswer(res.GetExitRecord().GetExit()), true
+}
+
+// exitOfAnswer returns the holder.Exit that an Exit of an answer carries. It is the inverse of the agent's own conversion.
+func exitOfAnswer(e *fleetv1.Exit) hostexec.Exit {
+	exit := hostexec.Exit{
+		Reason:      e.GetReason(),
+		Code:        int(e.GetCode()),
+		Signal:      e.GetSignal(),
+		StdoutEnd:   e.GetStdoutEnd(),
+		Stdout:      e.GetStdout(),
+		Stderr:      e.GetStderr(),
+		KeyLines:    e.GetKeyLines(),
+		MemoryKills: int(e.GetMemoryKills()),
+		CostUnread:  e.GetCostUnread(),
+	}
+	if cost := e.GetCost(); cost != nil {
+		exit.Cost = &holder.GateCost{CPUUsec: cost.GetCpuUsec(), PeakBytes: cost.GetPeakBytes()}
+	}
+	return exit
+}
+
+// KillLeftovers kills the processes that the child of the gate holder dir left running on the agent's machine.
+func (h agentHost) KillLeftovers(dir string) error {
+	work := &fleetv1.Work{Kind: &fleetv1.Work_KillLeftovers{KillLeftovers: &fleetv1.KillLeftovers{HolderDir: dir}}}
+	_, err := h.answer(context.Background(), work)
+	return err
+}
+
+// holderLink is the holder.Link of a gate holder that an agent serves. Dial links a gate_attach of the holder through
+// Agent.Link, and Done closes once the holder has ended.
+type holderLink struct {
+	agent *Agent
+	dir   string
+	// once starts the end watch on the first call of Done.
+	once sync.Once
+	// done closes once the holder has ended, and exit and found are set before it closes.
+	done  chan struct{}
+	exit  holder.Exit
+	found bool
+}
+
+// Compile-time check that *holderLink is a holder.Link.
+var _ holder.Link = (*holderLink)(nil)
+
+// Dial links a gate_attach of the holder in dir, and returns the controller end of the link once the agent has spliced
+// the holder onto the other end. The connection outlives ctx, as the splice of Agent.Link does. A link the agent refuses
+// fails with the error of its Result, which matches ErrGone for a holder that has ended.
+func (l *holderLink) Dial(ctx context.Context) (net.Conn, error) {
+	agentEnd, controllerEnd := net.Pipe()
+	dial := func(context.Context) (net.Conn, error) { return agentEnd, nil }
+	res := l.agent.Link(context.WithoutCancel(ctx), gateAttachWork(linkID, l.dir), dial)
+	if err := resultErr(res); err != nil {
+		return nil, errors.Join(err, agentEnd.Close(), controllerEnd.Close())
+	}
+	return controllerEnd, nil
+}
+
+// Done returns the channel that closes once the holder has ended. The first call starts the watch.
+func (l *holderLink) Done() <-chan struct{} {
+	l.once.Do(func() { go l.watch() })
+	return l.done
+}
+
+// watch waits until the holder in dir has ended, as holder.Ended reports it, and records the exit record it left. A dir
+// with no holder ends with no record, and so does one whose record cannot be read.
+func (l *holderLink) watch() {
+	defer close(l.done)
+	if exit, found, err := holder.Ended(context.Background(), l.dir); err == nil {
+		l.exit, l.found = exit, found
+	}
+}
+
+// Exit returns the exit record the holder left, and whether it left one. It is meaningful once Done has closed.
+func (l *holderLink) Exit() (holder.Exit, bool) {
+	return l.exit, l.found
+}
+
 // runCase runs c on env's host, and then clears each session that c launched through it. The clearing happens in the
-// test's body, not in a cleanup: the context of the agent that serves a RemoteHost ends before any cleanup runs, so the
-// agent would already refuse the clear.
+// test's body, not in a cleanup, so that the case's own context is still live when the clear is answered.
 func runCase(t *testing.T, c conformanceCase, env conformanceEnv) {
 	t.Helper()
 	defer clearLaunched(t, env)
@@ -335,10 +714,10 @@ func caseGitWaitDelay(t *testing.T, env conformanceEnv) {
 	}
 }
 
-// caseGitPastBound holds a git run past the client's Bound, then releases it. The run answers with git's stdout, and git ran
-// once: the Bound passes while git runs, and the answer still arrives, with no second run. Local has no Bound, and runs the
+// caseGitHeldPastWait holds a git run until the case releases it, after the caller has waited for the run to start. The
+// run answers with git's stdout, and git ran once: the answer arrives once git ends, with no second run. Local runs the
 // same case.
-func caseGitPastBound(t *testing.T, env conformanceEnv) {
+func caseGitHeldPastWait(t *testing.T, env conformanceEnv) {
 	t.Helper()
 	repo := conformanceRepo(t, env)
 	g := newV2Gate(t)
@@ -361,14 +740,13 @@ func caseGitPastBound(t *testing.T, env conformanceEnv) {
 		answered <- answer{out: out, err: err}
 	}()
 	g.awaitStarted(t)
-	env.passBound(t)
 	g.releaseChild(t)
 	got := <-answered
 	if got.err != nil {
-		t.Fatalf("git past the bound: %v", got.err)
+		t.Fatalf("git held past its wait: %v", got.err)
 	}
 	if string(got.out) != "out\n" {
-		t.Fatalf("git past the bound = %q, want %q", got.out, "out\n")
+		t.Fatalf("git held past its wait = %q, want %q", got.out, "out\n")
 	}
 	if lines := v2ReadLines(t, runs); len(lines) != 1 {
 		t.Fatalf("git ran %d times, want once", len(lines))
@@ -871,7 +1249,7 @@ func caseKillLeftovers(t *testing.T, env conformanceEnv) {
 
 // caseLaunchHostOrrery launches hostexec.Orrery with the arguments of a release step, as the controller names Orrery's
 // own binary, and the child the holder runs is the orrery the host's Local runs, with those arguments. The case never
-// names that binary's path to the host: for a RemoteHost it is known only to the agent.
+// names that binary's path to the host: for an agentHost it is known only to the agent.
 func caseLaunchHostOrrery(t *testing.T, env conformanceEnv) {
 	t.Helper()
 	g := newV2Gate(t)

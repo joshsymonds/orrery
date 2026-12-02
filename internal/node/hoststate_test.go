@@ -2,52 +2,63 @@ package node
 
 import (
 	"context"
-	"reflect"
 	"strings"
 	"testing"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 )
 
-// TestHostStateServedReadsAgentState serves a host state from an agent whose HostState samples it. A Client of the agent
-// reads back the state that the agent sampled, field for field.
-func TestHostStateServedReadsAgentState(t *testing.T) {
-	want := grants.HostState{
-		PressureSomeAvg10: 1.5,
-		PressureRead:      true,
-		MemTotal:          8 << 30,
-		MemAvailable:      3 << 30,
-		CPUs:              4,
-		GateSliceCPUUsec:  900,
-		GateSliceMemory:   1 << 20,
-		Scopes:            map[string]uint64{"gate-a.scope": 4096},
-	}
-	addr := startConfiguredAgent(t, AgentConfig{
-		HostState: func(context.Context) (grants.HostState, error) { return want, nil },
-	})
-
-	got, err := newTestClient(addr).HostState(t.Context())
-	if err != nil {
-		t.Fatalf("host state: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("host state = %+v, want %+v", got, want)
-	}
+// hostStateWork returns the host-state Work that the host-state tests answer.
+func hostStateWork() *fleetv1.Work {
+	return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
 }
 
-// TestHostStateServedWithoutSamplerRefused asks, through a Client, an agent with no HostState for its host state. The agent
-// refuses the op, so the Client's HostState returns an error that holds the agent's message, and the zero state.
-func TestHostStateServedWithoutSamplerRefused(t *testing.T) {
-	addr := startConfiguredAgent(t, AgentConfig{})
+// TestHostStateServedReadsAgentState answers a host-state Work from an agent whose HostState samples the host. The Result
+// carries the state that the agent sampled, field for field.
+func TestHostStateServedReadsAgentState(t *testing.T) {
+	rig := newAnswerRig(t, AgentConfig{
+		HostState: func(context.Context) (grants.HostState, error) {
+			return grants.HostState{
+				PressureSomeAvg10: 1.5,
+				PressureRead:      true,
+				MemTotal:          8 << 30,
+				MemAvailable:      3 << 30,
+				CPUs:              4,
+				GateSliceCPUUsec:  900,
+				GateSliceMemory:   1 << 20,
+				Scopes:            map[string]uint64{"gate-a.scope": 4096},
+			}, nil
+		},
+	})
 
-	got, err := newTestClient(addr).HostState(t.Context())
-	if err == nil {
-		t.Fatal("host state with no HostState: err = nil, want the agent's refusal")
+	wantResult(t, rig.answer(t, hostStateWork()), &fleetv1.Result{
+		Id: answerID,
+		Ok: true,
+		Answer: &fleetv1.Result_HostState{HostState: &fleetv1.HostStateAnswer{
+			PressureSomeAvg10: 1.5,
+			PressureRead:      true,
+			MemTotal:          8 << 30,
+			MemAvailable:      3 << 30,
+			Cpus:              4,
+			GateSliceCpuUsec:  900,
+			GateSliceMemory:   1 << 20,
+			Scopes:            map[string]uint64{"gate-a.scope": 4096},
+		}},
+	})
+}
+
+// TestHostStateServedWithoutSamplerRefused answers a host-state Work with an agent that has no HostState. The agent refuses
+// the op, so the Result fails with the agent's message and carries no state.
+func TestHostStateServedWithoutSamplerRefused(t *testing.T) {
+	rig := newAnswerRig(t, AgentConfig{})
+
+	got := rig.answer(t, hostStateWork())
+	wantCode(t, got, CodeFailed)
+	if !strings.Contains(got.GetDetail(), "agent serves no host state") {
+		t.Fatalf("host state with no HostState: detail = %q, want the agent's message", got.GetDetail())
 	}
-	if !strings.Contains(err.Error(), "agent serves no host state") {
-		t.Fatalf("host state with no HostState: err = %v, want the agent's message", err)
-	}
-	if !reflect.DeepEqual(got, grants.HostState{}) {
-		t.Fatalf("host state with no HostState = %+v, want the zero state", got)
+	if got.GetHostState() != nil {
+		t.Fatalf("host state with no HostState = %v, want no state", got.GetHostState())
 	}
 }

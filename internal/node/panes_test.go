@@ -15,9 +15,9 @@ import (
 
 	"connectrpc.com/connect"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -109,39 +109,39 @@ func (p *fakeHostPanes) DeclinePane(_ context.Context, pane, questionHash string
 	return p.declineErr
 }
 
-// TestNodeDeclinePane declines a pane's question through a Client. The agent hands the pane and question hash to its
-// HostPanes, and each refusal it answers keeps its meaning through the Client: a question not open, a pane in a tmux
-// mode, and any other failure, which is a refusal.
+// TestNodeDeclinePane answers a decline-pane Work through the agent. The agent hands the pane and question hash to its
+// HostPanes, and each refusal the HostPanes gives keeps its code in the Result: a pane in a tmux mode, and any other
+// failure, which is a refusal. An agent with no panes refuses the op. A question not open is answered in
+// TestAnswerWorkWakeDeclineAndState.
 func TestNodeDeclinePane(t *testing.T) {
+	declineWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_DeclinePane{DeclinePane: &fleetv1.DeclinePane{
+		Pane: fakePane, QuestionHash: "h-ask",
+	}}}
 	for _, tc := range []struct {
 		name       string
 		declineErr error
-		want       error
+		code       Code
 	}{
 		{name: "declined"},
-		{name: "question not open", declineErr: fmt.Errorf("guard: %w", ErrQuestionNotOpen), want: ErrQuestionNotOpen},
-		{name: "pane in a tmux mode", declineErr: fmt.Errorf("copy mode: %w", ErrPaneInMode), want: ErrPaneInMode},
-		{name: "other failure", declineErr: errors.New("tmux is gone"), want: ErrRefused},
+		{name: "pane in a tmux mode", declineErr: fmt.Errorf("copy mode: %w", ErrPaneInMode), code: CodePaneInMode},
+		{name: "other failure", declineErr: errors.New("tmux is gone"), code: CodeFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			panes := &fakeHostPanes{declineErr: tc.declineErr}
-			client := newTestClient(startPanesAgent(t, panes))
-			err := client.DeclinePane(t.Context(), fakePane, "h-ask")
-			if tc.want == nil && err != nil {
-				t.Fatalf("DeclinePane: %v", err)
+			rig := newAnswerRig(t, AgentConfig{Panes: panes})
+			got := rig.answer(t, declineWork)
+			if tc.code == "" {
+				wantResult(t, got, &fleetv1.Result{Id: answerID, Ok: true})
+			} else {
+				wantCode(t, got, tc.code)
 			}
-			if tc.want != nil && !errors.Is(err, tc.want) {
-				t.Fatalf("DeclinePane error = %v, want %v", err, tc.want)
-			}
-			if got, want := panes.declined, [][2]string{{fakePane, "h-ask"}}; !slices.Equal(got, want) {
-				t.Fatalf("declined = %v, want %v", got, want)
+			if want := [][2]string{{fakePane, "h-ask"}}; !slices.Equal(panes.declined, want) {
+				t.Fatalf("declined = %v, want %v", panes.declined, want)
 			}
 		})
 	}
-	client := newTestClient(startPanesAgent(t, nil))
-	if err := client.DeclinePane(t.Context(), fakePane, "h-ask"); !errors.Is(err, ErrRefused) {
-		t.Fatalf("DeclinePane on an agent with no panes = %v, want ErrRefused", err)
-	}
+	rig := newAnswerRig(t, AgentConfig{})
+	wantCode(t, rig.answer(t, declineWork), CodeFailed)
 }
 
 // fakeEvents returns the events that the fake watch sends: a full listing, then a change that moved the pane's state,
@@ -197,29 +197,82 @@ func startPanesAgent(t *testing.T, panes HostPanes) string {
 	return ln.Addr().String()
 }
 
-// newTestClient returns a Client of the agent at addr, with testBound and a manualClock, so that no test waits on a
-// real timer.
-func newTestClient(addr string) *Client {
-	return NewClient(ClientConfig{
-		Name:    "remote",
-		Address: addr,
-		Dial:    (&net.Dialer{}).DialContext,
-		Bound:   testBound,
-		Clock:   newManualClock(),
-		Secret:  testSecret,
-	})
-}
-
-// panesOf returns the orrery.v1.Panes client of client's agent, whose every request takes an OpPanes connection, so a
+// panesOf returns the orrery.v1.Panes client of the agent at addr, whose every request takes an OpPanes connection, so a
 // test can call the agent's Panes handler for its unary calls and streams.
-func panesOf(client *Client) orreryv1connect.PanesClient {
-	return orreryv1connect.NewPanesClient(&http.Client{Transport: panesTransport{c: client}}, "http://"+client.cfg.Name)
+func panesOf(addr string) orreryv1connect.PanesClient {
+	return orreryv1connect.NewPanesClient(&http.Client{Transport: panesTransport{addr: addr}}, "http://remote")
 }
 
-// TestNodePanesCall makes a unary call and opens a WatchConversation stream through the Panes client of a Client. Each
-// reaches the fake handler, and the Connect error that the handler answers keeps its code through the Client.
+// panesTransport is the http.RoundTripper of panesOf. Each request dials the agent at addr and sends the OpPanes Request
+// line on the connection, as a controller does. The agent answers that line with a Response line, and then the HTTP
+// request that follows it is answered by the agent's Panes handler.
+type panesTransport struct {
+	addr string
+}
+
+// RoundTrip sends req on a new connection to the agent's Panes handler, as panesTransport describes. The response body
+// owns the connection until it is closed.
+func (t panesTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	conn, err := (&net.Dialer{}).DialContext(req.Context(), "tcp", t.addr)
+	if err != nil {
+		return nil, err
+	}
+	reader := bufio.NewReader(conn)
+	if err = openPanes(conn, reader); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	out := req.Clone(req.Context())
+	out.Close = true
+	if err = out.Write(conn); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	resp, err := http.ReadResponse(reader, req)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+	resp.Body = connBody{ReadCloser: resp.Body, conn: conn}
+	return resp, nil
+}
+
+// openPanes sends the OpPanes Request line on conn, and reads the Response line that answers it. The line must carry no
+// Code, since the agent serves no HTTP on a connection it refused.
+func openPanes(conn net.Conn, reader *bufio.Reader) error {
+	line, err := json.Marshal(Request{Version: Version, Secret: testSecret, Op: OpPanes})
+	if err != nil {
+		return err
+	}
+	if _, err = conn.Write(append(line, '\n')); err != nil {
+		return fmt.Errorf("send the OpPanes request: %w", err)
+	}
+	answer, err := reader.ReadBytes('\n')
+	if err != nil {
+		return fmt.Errorf("read the OpPanes response: %w", err)
+	}
+	var resp Response
+	if err = json.Unmarshal(answer, &resp); err != nil {
+		return fmt.Errorf("decode the OpPanes response: %w", err)
+	}
+	if resp.Code != "" {
+		return fmt.Errorf("agent refused panes with code %s: %s", resp.Code, resp.Message)
+	}
+	return nil
+}
+
+// connBody is the body of a response that panesTransport read from its connection. Closing it closes the connection too.
+type connBody struct {
+	io.ReadCloser
+	conn net.Conn
+}
+
+// Close closes the body and then its connection.
+func (b connBody) Close() error {
+	return errors.Join(b.ReadCloser.Close(), b.conn.Close())
+}
+
+// TestNodePanesCall makes a unary call and opens a WatchConversation stream through the Panes client of the agent. Each
+// reaches the fake handler, and the Connect error that the handler answers keeps its code through the transport.
 func TestNodePanesCall(t *testing.T) {
-	panes := panesOf(newTestClient(startPanesAgent(t, &fakeHostPanes{})))
+	panes := panesOf(startPanesAgent(t, &fakeHostPanes{}))
 	ctx := t.Context()
 
 	shown, err := panes.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{Pane: fakePane}))
@@ -253,98 +306,57 @@ func TestNodePanesCall(t *testing.T) {
 	}
 }
 
-// TestNodePanesWatch opens the pane watch of a Client and reads the events that the agent's watch sends, in order.
-// Close ends the watch, and the agent's watch ends once the controller has disconnected.
+// TestNodePanesWatch opens the pane watch of the agent and reads the events that its watch sends, in order. Closing the
+// connection ends the watch, and the agent's watch ends once the controller has disconnected.
 func TestNodePanesWatch(t *testing.T) {
 	panes := &fakeHostPanes{events: fakeEvents(), ended: make(chan struct{}, 1)}
-	watch, err := newTestClient(startPanesAgent(t, panes)).WatchPanes(t.Context())
-	if err != nil {
-		t.Fatalf("watch panes: %v", err)
+	addr := startPanesAgent(t, panes)
+	resp, reader, conn := openStream(t, addr, Request{Version: Version, Secret: testSecret, Op: OpWatchPanes})
+	if resp.Code != "" {
+		t.Fatalf("watch panes: %+v", resp)
 	}
+	events := json.NewDecoder(reader)
 	for i, want := range panes.events {
-		got, nextErr := watch.Next()
-		if nextErr != nil {
-			t.Fatalf("event %d: %v", i, nextErr)
+		var got PaneEvent
+		if err := events.Decode(&got); err != nil {
+			t.Fatalf("event %d: %v", i, err)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("event %d = %+v, want %+v", i, got, want)
 		}
 	}
-	if err = watch.Close(); err != nil {
+	if err := conn.Close(); err != nil {
 		t.Fatalf("close the watch: %v", err)
 	}
 	<-panes.ended
 }
 
-// TestNodePanesLoad asks a Client for the host's load, which the agent's HostPanes answers. A load above 100 comes
-// through unchanged, since LoadPercent is uncapped.
+// TestNodePanesLoad asks the agent for the host's load, which its HostPanes answers. A load above 100 comes through
+// unchanged, since LoadPercent is uncapped.
 func TestNodePanesLoad(t *testing.T) {
 	want := Load{LoadPercent: 250, MemoryPercent: 61.5}
-	got, err := newTestClient(startPanesAgent(t, &fakeHostPanes{load: want})).Load(t.Context())
-	if err != nil {
-		t.Fatalf("load: %v", err)
+	addr := startPanesAgent(t, &fakeHostPanes{load: want})
+	resp := ask(t, addr, Request{Version: Version, Secret: testSecret, Op: OpLoad})
+	if resp.Code != "" || resp.Load == nil {
+		t.Fatalf("load = %+v, want the load", resp)
 	}
-	if got != want {
+	if got := *resp.Load; got != want {
 		t.Fatalf("load = %+v, want %+v", got, want)
 	}
 }
 
-// TestNodePanesListPanes lists the panes of an agent through ListPanes, over the OpPanes transport. The agent lists the
-// one pane the fake lists, and ListPanes returns it.
+// TestNodePanesListPanes lists the panes of an agent through the Panes client, over the OpPanes transport. The agent lists
+// the one pane the fake lists.
 func TestNodePanesListPanes(t *testing.T) {
-	client := newTestClient(startPanesAgent(t, &fakeHostPanes{}))
+	client := panesOf(startPanesAgent(t, &fakeHostPanes{}))
 
-	listed, err := client.ListPanes(t.Context())
+	listed, err := client.List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("list panes: %v", err)
 	}
-	if len(listed) != 1 || listed[0].GetId() != fakePane {
-		t.Fatalf("listed panes = %v, want only %s", listed, fakePane)
-	}
-}
-
-// TestNodePanesBound makes each pane call to an agent that accepts its connection and never answers. Each call closes
-// the connection once the clock passes Bound, and fails with an error that matches holderhost.ErrUnreachable.
-func TestNodePanesBound(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		call func(context.Context, *Client) error
-	}{
-		{name: "load", call: func(ctx context.Context, client *Client) error {
-			_, err := client.Load(ctx)
-			return err
-		}},
-		{name: "watch", call: func(ctx context.Context, client *Client) error {
-			_, err := client.WatchPanes(ctx)
-			return err
-		}},
-		{name: "unary call", call: func(ctx context.Context, client *Client) error {
-			_, err := client.ListPanes(ctx)
-			return err
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			addr, accepted, closed := silentAgent(t)
-			clock := newManualClock()
-			client := NewClient(ClientConfig{
-				Name:    "silent",
-				Address: addr,
-				Dial:    (&net.Dialer{}).DialContext,
-				Bound:   testBound,
-				Clock:   clock,
-				Secret:  testSecret,
-			})
-			errs := make(chan error, 1)
-			go func() { errs <- tc.call(t.Context(), client) }()
-			<-accepted
-			clock.await(testBound).fire()
-			if err := <-errs; !errors.Is(err, holderhost.ErrUnreachable) {
-				t.Fatalf("%s = %v, want an error matching holderhost.ErrUnreachable", tc.name, err)
-			}
-			if err := <-closed; err != nil {
-				t.Fatalf("the client's close of the silent connection: %v", err)
-			}
-		})
+	panes := listed.Msg.GetPanes()
+	if len(panes) != 1 || panes[0].GetId() != fakePane {
+		t.Fatalf("listed panes = %v, want only %s", panes, fakePane)
 	}
 }
 
@@ -381,80 +393,6 @@ func TestNodePanesPipelined(t *testing.T) {
 	if httpResp.StatusCode != http.StatusNotFound {
 		t.Fatalf("HTTP status = %d, want %d for a path the Panes service does not serve", httpResp.StatusCode,
 			http.StatusNotFound)
-	}
-}
-
-// handshakeAgent accepts a connection, answers its OpPanes Request with no Code, and then reads the HTTP request that
-// follows without answering it. It sends on requested once that request's headers are read, or the error that stopped
-// reading them, and it sends on closed the error of reading the connection to its end.
-func handshakeAgent(t *testing.T) (string, <-chan error, <-chan error) {
-	t.Helper()
-	ln := listenLoopback(t)
-	t.Cleanup(func() {
-		if err := ln.Close(); err != nil {
-			t.Errorf("close the handshake agent: %v", err)
-		}
-	})
-	requested := make(chan error, 1)
-	closed := make(chan error, 1)
-	go func() {
-		conn, err := ln.Accept()
-		if err != nil {
-			requested <- err
-			return
-		}
-		reader := bufio.NewReader(conn)
-		if _, err = reader.ReadBytes('\n'); err != nil {
-			requested <- err
-			return
-		}
-		if _, err = conn.Write([]byte("{}\n")); err != nil {
-			requested <- err
-			return
-		}
-		if _, err = http.ReadRequest(reader); err != nil {
-			requested <- err
-			return
-		}
-		requested <- nil
-		_, readErr := io.Copy(io.Discard, reader)
-		closed <- errors.Join(readErr, conn.Close())
-	}()
-	return ln.Addr().String(), requested, closed
-}
-
-// TestNodePanesHeadersBound makes a unary call to an agent that answers the OpPanes Request and then never answers the
-// HTTP request. The call closes the connection once the clock passes Bound, and fails with an error that matches
-// holderhost.ErrUnreachable.
-func TestNodePanesHeadersBound(t *testing.T) {
-	addr, requested, closed := handshakeAgent(t)
-	clock := newManualClock()
-	client := NewClient(ClientConfig{
-		Name:    "silent",
-		Address: addr,
-		Dial:    (&net.Dialer{}).DialContext,
-		Bound:   testBound,
-		Clock:   clock,
-		Secret:  testSecret,
-	})
-	errs := make(chan error, 1)
-	go func() {
-		_, err := client.ListPanes(t.Context())
-		errs <- err
-	}()
-	if err := <-requested; err != nil {
-		t.Fatalf("the agent reads the HTTP request: %v", err)
-	}
-	// The handshake's bound is still pending, since its answer has come, and the headers' bound was set before the
-	// request was written. Each await claims one of the two pending timers, so firing both fires the headers' bound,
-	// and the handshake's bound has no effect once its call has returned.
-	clock.await(testBound).fire()
-	clock.await(testBound).fire()
-	if err := <-errs; !errors.Is(err, holderhost.ErrUnreachable) {
-		t.Fatalf("list = %v, want an error matching holderhost.ErrUnreachable", err)
-	}
-	if err := <-closed; err != nil {
-		t.Fatalf("the client's close of the connection: %v", err)
 	}
 }
 

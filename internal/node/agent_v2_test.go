@@ -19,7 +19,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // v1Version is the protocol version an older controller names, which the agent refuses.
@@ -71,12 +70,6 @@ func (d v2Dirs) named() []v2Named {
 // and Claude directory are the directories it returns, and its holders are nodeLocal's, which run the fake claude.
 func startV2Agent(t *testing.T) (string, v2Dirs) {
 	t.Helper()
-	return startV2AgentOn(t, nil)
-}
-
-// startV2AgentOn is startV2Agent with host as the agent's hostexec.Local, which a nil host leaves to the agent's default.
-func startV2AgentOn(t *testing.T, host *hostexec.Local) (string, v2Dirs) {
-	t.Helper()
 	local, stateDir := nodeLocal(t)
 	dirs := v2Dirs{root: t.TempDir(), state: stateDir, config: t.TempDir(), claude: t.TempDir()}
 	ln := listenLoopback(t)
@@ -89,7 +82,6 @@ func startV2AgentOn(t *testing.T, host *hostexec.Local) (string, v2Dirs) {
 		ConfigDir:  dirs.config,
 		ClaudeDir:  dirs.claude,
 		Secret:     testSecret,
-		Local:      host,
 	})
 	if err != nil {
 		t.Fatal(err)

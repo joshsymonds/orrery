@@ -2,9 +2,10 @@ package node
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // TestAgentWakePaneCallsWakePane asks an agent to wake a pane. Its WakePane is called with the request's server, pane and
@@ -40,19 +41,20 @@ func TestAgentWakePaneCallsWakePane(t *testing.T) {
 	}
 }
 
-// TestAgentWakePaneWithoutWakerRefused asks, through a Client, an agent with no WakePane to wake a pane. The agent refuses
-// the op, so the error of the Client's WakePane wraps ErrRefused and holds the agent's message.
+// TestAgentWakePaneWithoutWakerRefused answers a wake-pane Work with an agent that has no WakePane. The agent refuses the op,
+// so the Result fails with the agent's message and reports no wake.
 func TestAgentWakePaneWithoutWakerRefused(t *testing.T) {
-	addr := startConfiguredAgent(t, AgentConfig{})
+	rig := newAnswerRig(t, AgentConfig{})
+	work := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_WakePane{WakePane: &fleetv1.WakePane{
+		Server: "work", Pane: "%4", Text: "continue",
+	}}}
 
-	woke, err := newTestClient(addr).WakePane(t.Context(), "work", "%4", "continue")
-	if !errors.Is(err, ErrRefused) {
-		t.Fatalf("wake-pane with no waker: err = %v, want one that wraps ErrRefused", err)
+	got := rig.answer(t, work)
+	wantCode(t, got, CodeFailed)
+	if !strings.Contains(got.GetDetail(), "agent wakes no panes") {
+		t.Fatalf("wake-pane with no waker: detail = %q, want the agent's message", got.GetDetail())
 	}
-	if !strings.Contains(err.Error(), "agent wakes no panes") {
-		t.Fatalf("wake-pane with no waker: err = %v, want the agent's message", err)
-	}
-	if woke {
+	if got.GetWakePane().GetWoke() {
 		t.Fatal("wake-pane with no waker reports that it typed the text")
 	}
 }
