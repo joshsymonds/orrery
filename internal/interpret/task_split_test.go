@@ -327,7 +327,7 @@ func runTaskSplit(t *testing.T) (*taskSplitWorld, taskSplitStages) {
 	t.Helper()
 	ctx := context.Background()
 	w := newTaskSplitWorld(t)
-	w.runner().Pass(ctx)
+	w.runner().passDrives(ctx)
 	var stages taskSplitStages
 	stages.beforeClimb = len(w.steps.starts)
 	w.climb(1, 2)
@@ -343,9 +343,9 @@ func runTaskSplit(t *testing.T) (*taskSplitWorld, taskSplitStages) {
 		Kind: store.ActionSplit, Task: 1, Split: taskSplitParts(), Reason: "the change is too wide for one task",
 	}, store.EpicActionInput{Kind: store.ActionRetryEpic, Reason: "the split replaces the parked task"})
 	w.carryOut()
-	w.runner().Pass(ctx)
+	w.runner().passDrives(ctx)
 	stages.afterSplit = len(w.steps.starts)
-	w.runner().Pass(ctx)
+	w.runner().passDrives(ctx)
 	stages.afterRestart = len(w.steps.starts)
 	return w, stages
 }

@@ -67,8 +67,8 @@ func (flowWakeStepsPlanner) WaitTurns() {}
 // flowWakeStepsBuilder is the builder of the test interpreter. It has no build runs to pass.
 type flowWakeStepsBuilder struct{}
 
-// PassTasks does nothing: the builder has no build runs to pass.
-func (flowWakeStepsBuilder) PassTasks(context.Context, string, []int64) {}
+// PassTasks does nothing: the builder has no build runs to pass, so it moves nothing.
+func (flowWakeStepsBuilder) PassTasks(context.Context, string, []int64) bool { return false }
 
 // flowWakeStepsFlow is the test interpreter a step test runs: its runner, the store it counts reads through, the signal
 // each of its passes sends once it returns, and the means to stop it.
