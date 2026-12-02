@@ -239,7 +239,8 @@ type Config struct {
 //
 // The fields from signal down are the wakes Run passes on: mu guards them, and Wake, which any goroutine may call, sets
 // them under mu only. signal is a one-slot channel Wake fills, and woken the epics to pass next. drives are the epics
-// whose one host drive is under way (see driveHost), which mu guards too.
+// whose one host drive is under way (see driveHost), which mu guards too, and cancels holds the cancel of each such
+// drive's work. stopped is set once the Runner stops its drives (see stopDrives), after which it starts none.
 type Runner struct {
 	store      Store
 	planner    Planner
@@ -272,10 +273,12 @@ type Runner struct {
 	refJudged   bool
 	refLocks    refLocks
 
-	mu     sync.Mutex
-	signal chan struct{}
-	woken  map[string]struct{}
-	drives map[string]chan struct{}
+	mu      sync.Mutex
+	signal  chan struct{}
+	woken   map[string]struct{}
+	drives  map[string]chan struct{}
+	cancels map[string]context.CancelCauseFunc
+	stopped bool
 
 	// heldMu guards heldPending, the held epics with a retry armed (retryHeld) that has not fired yet. The timer that
 	// clears an epic's mark runs on its own goroutine.
@@ -310,6 +313,7 @@ func New(cfg Config) *Runner {
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),
 		drives:      make(map[string]chan struct{}),
+		cancels:     make(map[string]context.CancelCauseFunc),
 		heldPending: make(map[string]struct{}),
 		waitRefs:    cfg.WaitRefs,
 		refChecks:   make(map[refKey]int64),
@@ -372,10 +376,10 @@ func (r *Runner) hostFor(epic store.EpicRow, controller bool) (hostexec.Host, er
 }
 
 // Run ends the host calls a previous orreryd left under way (see endOrphanedCalls), recovers the planner's turns a
-// previous orreryd left running, then passes every open epic at once. With
-// Config.Ticks set, it then passes every open epic once per value it receives. Without it, it passes the epics a Wake
-// named since its last pass, each once in sorted order, and nothing on a clock of its own, until ctx ends.
-// Config.Passed is called after each pass. Run then waits for the planner's turns and returns.
+// previous orreryd left running, then passes every open epic at once. With Config.Ticks set, it then passes every open
+// epic once per value it receives. Without it, it passes the epics a Wake named since its last pass, each once in
+// sorted order, and nothing on a clock of its own, until ctx ends. Config.Passed is called after each pass. When ctx
+// ends, Run cancels the work of every drive under way (see stopDrives), waits for the planner's turns and returns.
 func (r *Runner) Run(ctx context.Context) {
 	r.endOrphanedCalls(ctx)
 	r.planner.Recover(ctx)
@@ -391,8 +395,9 @@ func (r *Runner) Run(ctx context.Context) {
 }
 
 // WaitDrives returns once no drive is under way. Run returns while a drive runs on (see driveHost), since a drive's host
-// call outlives the pass and stopping the Runner does not cancel it, so a caller that closes the store after Run waits
-// for the drives first: a drive's store writes must not land after the store closes.
+// call outlives the pass. Stopping the Runner ends the drives too: Run cancels their work before it returns (see
+// stopDrives), and each drive ends once its work returns. So a caller that closes the store after Run waits for the
+// drives first: a drive's store writes must not land after the store closes.
 func (r *Runner) WaitDrives() {
 	for {
 		r.mu.Lock()
@@ -409,12 +414,13 @@ func (r *Runner) WaitDrives() {
 	}
 }
 
-// runTicks passes every open epic once per value Config.Ticks sends, until ctx ends, and then waits for the planner's
-// turns.
+// runTicks passes every open epic once per value Config.Ticks sends, until ctx ends, and then stops the drives and
+// waits for the planner's turns.
 func (r *Runner) runTicks(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			r.stopDrives()
 			r.planner.WaitTurns()
 			return
 		case <-r.ticks:
@@ -424,9 +430,9 @@ func (r *Runner) runTicks(ctx context.Context) {
 	}
 }
 
-// runWakes passes the epics woken since its last pass, each once, until ctx ends, and then waits for the planner's turns.
-// It waits on a wake and on ctx. A wake that arrives during a pass is passed after it, since the signal it leaves is
-// taken on the next turn of the loop. A pass never starts once ctx has ended.
+// runWakes passes the epics woken since its last pass, each once, until ctx ends, and then stops the drives and waits
+// for the planner's turns. It waits on a wake and on ctx. A wake that arrives during a pass is passed after it, since
+// the signal it leaves is taken on the next turn of the loop. A pass never starts once ctx has ended.
 func (r *Runner) runWakes(ctx context.Context) {
 	for {
 		select {
@@ -434,6 +440,7 @@ func (r *Runner) runWakes(ctx context.Context) {
 		case <-r.signal:
 		}
 		if ctx.Err() != nil {
+			r.stopDrives()
 			r.planner.WaitTurns()
 			return
 		}
