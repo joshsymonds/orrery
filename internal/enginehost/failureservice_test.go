@@ -236,7 +236,8 @@ func TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords(t *testing.T) {
 		t.Fatalf("GetFailure after reopen: %v", err)
 	}
 	if item := got.Msg.GetItem(); item.GetState() != store.FailureOpen || item.GetWords() != words {
-		t.Errorf("GetFailure after reopen is %q with words %q, want open with %q", item.GetState(), item.GetWords(), words)
+		t.Errorf("GetFailure after reopen is %q with words %q, want open with %q",
+			item.GetState(), item.GetWords(), words)
 	}
 	if len(got.Msg.GetOccurrences()) != 2 {
 		t.Errorf("GetFailure after reopen has %d occurrences, want 2", len(got.Msg.GetOccurrences()))
