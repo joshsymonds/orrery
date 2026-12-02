@@ -53,7 +53,8 @@ func TestHealthInboxStoreNewestRow(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, path := openEpicCallStore(t)
-	saveHostHealth(t, s, hostHealthOmega, time.Unix(hostHealthAt, 0), time.Unix(hostHealthAt, 0), "first health of omega")
+	first := time.Unix(hostHealthAt, 0)
+	saveHostHealth(t, s, hostHealthOmega, first, first, "first health of omega")
 	newest := store.HostHealth{
 		Host:     hostHealthOmega,
 		HostTime: time.Unix(hostHealthAt+5, 0),

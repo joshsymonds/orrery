@@ -59,8 +59,8 @@ func (s *Store) NewestHostHealth(ctx context.Context, host string) (HostHealth, 
 	return hostHealthOf(row), true, nil
 }
 
-// NewestHostHealths returns the newest health message stored for every host, one to each host, in host order. It reads on
-// the store's read connection and returns an error that matches ErrUnavailable when the store file is missing or the
+// NewestHostHealths returns the newest health message stored for every host, one to each host, in host order. It reads
+// on the store's read connection and returns an error that matches ErrUnavailable when the store file is missing or the
 // database is busy, as HostReports does.
 func (r *Reader) NewestHostHealths(ctx context.Context) ([]HostHealth, error) {
 	var inbox []HostHealth
