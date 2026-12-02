@@ -591,6 +591,19 @@ type EpicGateList struct {
 	Gate     string
 }
 
+type EpicHostCall struct {
+	Epic      string
+	Seq       int64
+	Call      string
+	Key       string
+	Host      string
+	StartedAt int64
+	EndedAt   sql.NullInt64
+	Outcome   string
+	Detail    string
+	Result    []byte
+}
+
 type EpicLedger struct {
 	Epic       string
 	ID         string

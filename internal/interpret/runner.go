@@ -134,6 +134,12 @@ type Store interface {
 	StallsOfPark(ctx context.Context, epic string, park int64) ([]store.EpicStall, error)
 	HaltStall(ctx context.Context, epic, tell string, mark store.StallMark, at time.Time) error
 	RetryableRuns(ctx context.Context, epic string) (rerun, loops []string, err error)
+	StartHostCall(ctx context.Context, call store.HostCall, at time.Time) (int64, error)
+	EndHostCall(ctx context.Context, epic string, seq int64, end store.HostCallEnd, at time.Time) error
+	OpenHostCalls(ctx context.Context) ([]store.HostCall, error)
+	OpenHostCall(ctx context.Context, epic string) (store.HostCall, bool, error)
+	HostCallResult(ctx context.Context, epic, key string) (store.HostCall, bool, error)
+	EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.

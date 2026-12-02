@@ -16,8 +16,8 @@ import (
 )
 
 // epicTableColumns returns, keyed by table, the columns in declaration order of every table migrations 00014, 00016,
-// 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
-// create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
+// 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079, 00081 and
+// 00186 create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
 // 00083, 00085, 00157, 00161, 00165, 00177, 00181, 00182, 00183 and 00184 add to epic tables.
 func epicTableColumns() map[string][]string {
@@ -220,6 +220,10 @@ func epicTableColumns() map[string][]string {
 		// the park, is dropped by 00130_drop_park_bound.sql and added back by 00170_park_state_hand_over.sql.
 		"epic_parks": {
 			"epic", "seq", "class", "subject", "chain", "reason", "created", "stored_base", "candidate", "state",
+		},
+		// The host calls an epic's host work runs off the interpreter's pass, from 00186_epic_host_calls.sql.
+		"epic_host_calls": {
+			"epic", "seq", "call", "key", "host", "started_at", "ended_at", "outcome", "detail", "result",
 		},
 		"engine_rate_limits": {"session_id", "status", "kind", "resets_at", "at"},
 		"evidence_runs": {

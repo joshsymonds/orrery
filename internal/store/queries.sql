@@ -2961,3 +2961,32 @@ FROM host_inbox WHERE taken IS NULL GROUP BY host ORDER BY host;
 
 -- name: ListUnsettledInboxAll :many
 SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY host, id;
+
+-- name: InsertHostCall :one
+INSERT INTO epic_host_calls (epic, seq, call, key, host, started_at)
+VALUES (
+    sqlc.arg(epic),
+    (SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM epic_host_calls WHERE epic = sqlc.arg(epic)),
+    sqlc.arg(call), sqlc.arg(key), sqlc.arg(host), sqlc.arg(started_at)
+)
+RETURNING seq;
+
+-- name: EndHostCall :execrows
+UPDATE epic_host_calls
+SET ended_at = sqlc.arg(ended_at), outcome = sqlc.arg(outcome), detail = sqlc.arg(detail), result = sqlc.arg(result)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND outcome = '';
+
+-- name: ListOpenHostCalls :many
+SELECT * FROM epic_host_calls WHERE outcome = '' ORDER BY epic, seq;
+
+-- name: GetOpenHostCall :one
+SELECT * FROM epic_host_calls WHERE epic = sqlc.arg(epic) AND outcome = '' ORDER BY seq DESC LIMIT 1;
+
+-- name: GetHostCallResult :one
+SELECT * FROM epic_host_calls
+WHERE epic = sqlc.arg(epic) AND key = sqlc.arg(key) AND outcome = 'done'
+ORDER BY seq DESC LIMIT 1;
+
+-- name: EndOpenHostCalls :exec
+UPDATE epic_host_calls SET ended_at = sqlc.arg(ended_at), outcome = 'failed', detail = sqlc.arg(detail)
+WHERE outcome = '';
