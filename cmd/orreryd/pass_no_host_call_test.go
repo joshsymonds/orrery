@@ -287,6 +287,8 @@ type passRig struct {
 	replies     *sync.WaitGroup
 	recorder    *passCallRecorder
 	host        *sessionHost
+	// stop stops host once, so a test may stop it before the rig's cleanup does.
+	stop func() error
 }
 
 // startPassRig stores the controller's epics and the remote hosts' epics, puts the three fake hosts behind a real
@@ -342,6 +344,7 @@ func startPassRig(t *testing.T) *passRig {
 		t.Fatalf("startSessions: %v", err)
 	}
 	rig.host = host
+	rig.stop = sync.OnceValue(host.stop)
 
 	// The fake hosts come up once the controller runs, as a host does: each reports its heartbeat and opens its Take
 	// then. A host the controller has not heard is not reconciled at startup, so startup does not wait on any of them.
@@ -361,7 +364,7 @@ func startPassRig(t *testing.T) *passRig {
 			}
 		}
 		rig.replies.Wait()
-		if err := host.stop(); err != nil {
+		if err := rig.stop(); err != nil {
 			t.Errorf("stop sessions: %v", err)
 		}
 	})

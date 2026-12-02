@@ -2030,7 +2030,8 @@ func (h *sessionHost) startFlow(
 	h.subscribeFlowWake(st, flow.Wake)
 	go func() {
 		flow.Run(flowCtx)
-		// A drive outlives Run, so the flow is done only when its drives are: the store closes after flowDone.
+		// Run cancels the drives it leaves under way when the flow stops, and each ends once its work returns, so the flow is
+		// done only when its drives have ended: the store closes after flowDone.
 		flow.WaitDrives()
 		close(h.flowDone)
 	}()

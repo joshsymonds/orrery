@@ -610,27 +610,28 @@ func TestStartVerifierCarriesAgentSchemaCheckAndFinding(t *testing.T) {
 	}
 }
 
-func TestStartHandsEngineUncanceledContextWhenRunnerContextIsCanceled(t *testing.T) {
+func TestStartHandsEngineRunnerContextSoStopEndsHostCalls(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t)
 	task := startFindingTask(setup.base, setup.base)
 	id := StepID(setup.epic.ID, task.Seq, StageVerify, 1, 0, 0, 1)
-	steps := &startSteps{}
+	errCut := errors.New("start cut short")
+	steps := &startSteps{err: errCut}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	got, err := startRunner(setup, steps, &startEvidence{}).startStep(
 		ctx, setup.epic, View{Task: task},
 		Action{Kind: ActStartStep, Unit: StageVerify, ID: id},
 	)
-	if err != nil {
-		t.Fatalf("startStep with a canceled context = %v, want nil", err)
-	}
-	if got != id {
-		t.Errorf("startStep with a canceled context id = %s, want %s", got, id)
-	}
 	onlyStart(t, steps)
-	if steps.ctxErr != nil {
-		t.Errorf("Start received a canceled context (%v), want one that runs the start to its end", steps.ctxErr)
+	if !errors.Is(steps.ctxErr, context.Canceled) {
+		t.Errorf("Start received context error %v, want the Runner's canceled context", steps.ctxErr)
+	}
+	if !errors.Is(err, errCut) {
+		t.Errorf("startStep error = %v, want the start's error %v returned", err, errCut)
+	}
+	if got != "" {
+		t.Errorf("startStep id = %q, want none when the start fails", got)
 	}
 }
 

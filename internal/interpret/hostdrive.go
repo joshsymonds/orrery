@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,9 +10,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// orphanedCallDetail is the detail of a host call a previous orreryd left under way: the Runner ends it failed when it
-// starts, so its epic is decided again.
+// orphanedCallDetail is the detail of a host call orreryd left under way when it stopped: the Runner ends it failed
+// when it starts, so its epic is decided again, and a drive whose work a stop cancelled ends failed with it too (see
+// runDrive).
 const orphanedCallDetail = "orreryd stopped while the call was under way"
+
+// errRunnerStopped is the cause stopDrives cancels a drive's work with. A drive whose work returns with it as the cause
+// ends its call failed with orphanedCallDetail.
+var errRunnerStopped = errors.New("the interpreter stopped")
 
 // hostDriver is the drive API of a Runner: the methods that start an epic's host work as its one background drive, read
 // the result a drive stored, and report whether a drive is under way.
@@ -70,7 +76,7 @@ func hostCallName(act Action) string {
 // wakes its epic when the work moved the epic's revision past the one read decided on (see runDrive). A drive wakes its
 // epic whatever its outcome when a wake for the epic arrived while it ran (see takeWoken), and a failed drive with no
 // such wake does not wake it, as a failed carry waits for the next wake. A drive has no timeout. An epic waits on its
-// drive until work returns or the epic is stopped.
+// drive until work returns or the Runner is stopped, which cancels the work and ends the drive (see stopDrives).
 func (r *Runner) driveHost(
 	ctx context.Context, read store.EpicFlow, call string, work func(ctx context.Context) error,
 ) (started bool, err error) {
@@ -80,11 +86,15 @@ func (r *Runner) driveHost(
 	})
 }
 
-// startDrive starts spec as the one background drive of its epic, and reports started, as driveHost does: it starts nothing
-// and reports false while the epic has a drive under way (see driving). Its call is stored under way with spec's call and
-// key (store.StartHostCall), and spec's work runs on hostexec.OffPass of ctx, so the drive outlives the pass that started it.
+// startDrive starts spec as the one background drive of its epic, and reports started, as driveHost does: it starts
+// nothing and reports false while the epic has a drive under way (see driving), or once the Runner has stopped (see
+// stopDrives). Its call is stored under way with spec's call and key (store.StartHostCall). spec's work runs on
+// hostexec.OffPass of ctx, so the drive outlives the pass that started it, under a context of its own that stopDrives
+// cancels.
 func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err error) {
-	if !r.beginDrive(spec.epic) {
+	work, cancel := context.WithCancelCause(hostexec.OffPass(ctx))
+	if !r.beginDrive(spec.epic, cancel) {
+		cancel(nil)
 		return false, nil
 	}
 	call := store.HostCall{Epic: spec.epic, Call: spec.call, Key: spec.key, Host: spec.host}
@@ -93,27 +103,32 @@ func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err 
 		r.endDrive(spec.epic, false)
 		return false, fmt.Errorf("start host call %s of epic %s: %w", spec.call, spec.epic, err)
 	}
-	go r.runDrive(hostexec.OffPass(ctx), spec, seq)
+	go r.runDrive(work, spec, seq)
 	return true, nil
 }
 
-// runDrive runs spec's work on ctx and ends call seq of spec's epic with the outcome the work returned: done with the result it
-// returned, or failed with its error. Then it ends the epic's drive, which wakes the epic when the drive ended done and
-// either wakeDone is set or the work moved the epic's revision past decided, the revision the walk decided on (see
-// driveHost). Its store writes run on ctx, which the pass does not cancel. A call's start and end do not move the
-// revision (epic_host_calls is uncounted), so only the work's writes, and any other write to the epic, do.
+// runDrive runs spec's work on ctx and ends call seq of spec's epic with the outcome the work returned: done with the
+// result it returned, or failed with its error. A work that returns after stopDrives cancelled ctx ends failed with
+// orphanedCallDetail, whatever it returned, so the next start decides the epic again, and it wakes nothing. Then it
+// ends the epic's drive, which wakes the epic when the drive ended done and either wakeDone is set or the work moved
+// the epic's revision past decided, the revision the walk decided on (see driveHost). Its store writes run on
+// context.WithoutCancel of ctx, so they land after a stop. A call's start and end do not move the revision
+// (epic_host_calls is uncounted), so only the work's writes, and any other write to the epic, do.
 func (r *Runner) runDrive(ctx context.Context, spec drive, seq int64) {
-	end := store.HostCallEnd{Outcome: store.HostCallDone}
 	result, err := spec.work(ctx)
-	if err != nil {
+	stores := context.WithoutCancel(ctx)
+	end := store.HostCallEnd{Outcome: store.HostCallDone, Result: result}
+	switch {
+	case errors.Is(context.Cause(ctx), errRunnerStopped):
+		end = store.HostCallEnd{Outcome: store.HostCallFailed, Detail: orphanedCallDetail}
+		r.logger.InfoContext(stores, "host call stopped with orreryd", "epic", spec.epic, "call", spec.call)
+	case err != nil:
 		end = store.HostCallEnd{Outcome: store.HostCallFailed, Detail: err.Error()}
-		r.logger.ErrorContext(ctx, "host call failed", "epic", spec.epic, "call", spec.call, "err", err)
-	} else {
-		end.Result = result
+		r.logger.ErrorContext(stores, "host call failed", "epic", spec.epic, "call", spec.call, "err", err)
 	}
-	wake := end.Outcome == store.HostCallDone && (spec.wakeDone || r.movedSince(ctx, spec.epic, spec.decided))
-	if err = r.store.EndHostCall(ctx, spec.epic, seq, end, r.now()); err != nil {
-		r.logger.ErrorContext(ctx, "end host call", "epic", spec.epic, "call", spec.call, "err", err)
+	wake := end.Outcome == store.HostCallDone && (spec.wakeDone || r.movedSince(stores, spec.epic, spec.decided))
+	if err = r.store.EndHostCall(stores, spec.epic, seq, end, r.now()); err != nil {
+		r.logger.ErrorContext(stores, "end host call", "epic", spec.epic, "call", spec.call, "err", err)
 	}
 	r.endDrive(spec.epic, wake)
 }
@@ -165,30 +180,48 @@ func (r *Runner) driving(epic string) bool {
 	return ok
 }
 
-// beginDrive marks epic as having a drive under way, and reports false, marking nothing, when it has one already.
-func (r *Runner) beginDrive(epic string) bool {
+// beginDrive marks epic as having a drive under way, whose work cancel cancels, and reports false, marking nothing,
+// when it has one already or the Runner has stopped (see stopDrives).
+func (r *Runner) beginDrive(epic string, cancel context.CancelCauseFunc) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.drives[epic]; ok {
+	if _, ok := r.drives[epic]; ok || r.stopped {
 		return false
 	}
 	r.drives[epic] = make(chan struct{})
+	r.cancels[epic] = cancel
 	return true
 }
 
 // endDrive marks the drive of epic as ended. It wakes epic when wake is set, or when a wake for epic arrived while the
 // drive ran: such a wake is kept in the woken set until the drive ends (see takeWoken). The drive's done channel closes
-// last, so a caller that waits for the drive finds the wake already made.
+// last, so a caller that waits for the drive finds the wake already made. It releases the drive's context, which its
+// work has finished with.
 func (r *Runner) endDrive(epic string, wake bool) {
 	r.mu.Lock()
 	done := r.drives[epic]
 	delete(r.drives, epic)
+	cancel := r.cancels[epic]
+	delete(r.cancels, epic)
 	_, held := r.woken[epic]
 	r.mu.Unlock()
+	cancel(nil)
 	if wake || held {
 		r.Wake([]string{epic})
 	}
 	close(done)
+}
+
+// stopDrives stops the Runner's drives: it cancels the work of every drive under way with errRunnerStopped as the
+// cause, and makes the Runner start no drive from now on. A drive whose work then returns ends failed (see runDrive),
+// so WaitDrives returns once every drive has ended.
+func (r *Runner) stopDrives() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stopped = true
+	for _, cancel := range r.cancels {
+		cancel(errRunnerStopped)
+	}
 }
 
 // endOrphanedCalls ends the host calls a previous orreryd left under way as failed, with orphanedCallDetail, so the
