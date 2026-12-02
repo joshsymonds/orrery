@@ -247,9 +247,10 @@ func newPeerWithEvidence(
 	steps enginev1connect.StepsClient,
 	epics enginev1connect.EpicsClient,
 	evidence enginev1connect.EvidenceClient,
+	opts ...Option,
 ) *peer {
 	t.Helper()
-	server, err := NewServer(steps, epics, nil, evidence)
+	server, err := NewServer(steps, epics, nil, evidence, opts...)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
@@ -417,6 +418,8 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"evidence_get",
 		"evidence_list",
 		"evidence_run",
+		"failure_get",
+		"failure_list",
 		"step_check",
 		"step_list",
 		"step_result",

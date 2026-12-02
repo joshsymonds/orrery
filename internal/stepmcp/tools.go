@@ -23,12 +23,14 @@ import (
 type Option func(*serverOptions)
 
 // serverOptions is what the options of NewServer set. A nil crons leaves the cron tools to answer each call with a tool
-// error, a nil designs leaves the design tools to answer each call with a tool error, and a nil stage leaves the stage
-// tools to answer each call with a tool error.
+// error, a nil designs leaves the design tools to answer each call with a tool error, a nil stage leaves the stage
+// tools to answer each call with a tool error, and a nil failures leaves the failure tools to answer each call that the
+// ledger is unavailable.
 type serverOptions struct {
-	crons   enginev1connect.CronsClient
-	designs enginev1connect.DesignsClient
-	stage   enginev1connect.StageClient
+	crons    enginev1connect.CronsClient
+	designs  enginev1connect.DesignsClient
+	stage    enginev1connect.StageClient
+	failures enginev1connect.FailuresClient
 }
 
 // WithCrons returns the option that makes the cron tools call crons.
@@ -52,9 +54,17 @@ func WithStage(stage enginev1connect.StageClient) Option {
 	}
 }
 
+// WithFailures returns the option that makes the failure tools call failures.
+func WithFailures(failures enginev1connect.FailuresClient) Option {
+	return func(opts *serverOptions) {
+		opts.failures = failures
+	}
+}
+
 // NewServer returns the MCP server "orrery" whose step tools call steps, whose epic tools call epics, whose contract
 // tools call contracts, whose evidence tools call evidence, whose cron tools call the crons that opts set, whose
-// design tools call the designs that opts set and whose stage tools call the stage that opts set.
+// design tools call the designs that opts set, whose stage tools call the stage that opts set and whose failure tools
+// call the failures that opts set.
 func NewServer(
 	steps enginev1connect.StepsClient,
 	epics enginev1connect.EpicsClient,
@@ -66,13 +76,13 @@ func NewServer(
 	for _, opt := range opts {
 		opt(&set)
 	}
-	return newServer(steps, epics, contracts, evidence, set.crons, set.designs, set.stage, rpcretry.SystemClock{})
+	return assembleServer(steps, epics, contracts, evidence, set, rpcretry.SystemClock{})
 }
 
 // newServer returns the MCP server "orrery" whose step tools call steps and time their retries on clock, whose epic
 // tools call epics, whose contract tools call contracts, whose evidence tools call evidence, whose cron tools call
 // crons, whose design tools call designs, whose stage tools call stage, and whose record tools call stage and
-// contracts. A tool name that two tools share is an error.
+// contracts. Its failure tools answer that the ledger is unavailable, since it has no failures client.
 func newServer(
 	steps enginev1connect.StepsClient,
 	epics enginev1connect.EpicsClient,
@@ -81,6 +91,22 @@ func newServer(
 	crons enginev1connect.CronsClient,
 	designs enginev1connect.DesignsClient,
 	stage enginev1connect.StageClient,
+	clock rpcretry.Clock,
+) (*Server, error) {
+	return assembleServer(steps, epics, contracts, evidence, serverOptions{
+		crons: crons, designs: designs, stage: stage,
+	}, clock)
+}
+
+// assembleServer returns the MCP server "orrery" that NewServer and newServer build from set: its step tools call steps
+// and time their retries on clock, and the other tools call the clients they are given. A tool name that two tools
+// share is an error.
+func assembleServer(
+	steps enginev1connect.StepsClient,
+	epics enginev1connect.EpicsClient,
+	contracts enginev1connect.ContractsClient,
+	evidence enginev1connect.EvidenceClient,
+	set serverOptions,
 	clock rpcretry.Clock,
 ) (*Server, error) {
 	stepList, err := stepTools(steps, clock)
@@ -99,23 +125,28 @@ func newServer(
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	cronList, err := cronTools(crons)
+	cronList, err := cronTools(set.crons)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	designList, err := designTools(designs)
+	designList, err := designTools(set.designs)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	stageList, err := stageTools(stage)
+	stageList, err := stageTools(set.stage)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	recordList, err := recordTools(stage, contracts)
+	recordList, err := recordTools(set.stage, contracts)
 	if err != nil {
 		return nil, fmt.Errorf("new orrery server: %w", err)
 	}
-	tools := slices.Concat(stepList, epicList, contractList, evidenceList, cronList, designList, stageList, recordList)
+	failureList, err := failureTools(set.failures)
+	if err != nil {
+		return nil, fmt.Errorf("new orrery server: %w", err)
+	}
+	tools := slices.Concat(stepList, epicList, contractList, evidenceList, cronList, designList, stageList, recordList,
+		failureList)
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
 		if names[tool.Name] {
