@@ -5,12 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,10 +97,54 @@ type nodeAgentFleet struct {
 	relayAddr string
 }
 
+// nodeAgentLog is the log of an agent test: an io.Writer that writes each line it is given to the test's log, so the
+// lines of a node or of the controller show under the test. Its cleanup closes it, and a write after that is dropped,
+// so no line reaches t.Log once the test has completed.
+type nodeAgentLog struct {
+	t      *testing.T
+	mu     sync.Mutex
+	closed bool
+}
+
+// newNodeAgentLog returns a nodeAgentLog over t. Its cleanup runs after the cleanups that t registers later, since
+// cleanups run last-registered first, so a node or relay that logs until its own cleanup logs to the test's log.
+func newNodeAgentLog(t *testing.T) *nodeAgentLog {
+	t.Helper()
+	l := &nodeAgentLog{t: t}
+	t.Cleanup(l.close)
+	return l
+}
+
+// Write logs p, without its final newline, to the test's log. Once the log is closed, Write drops p and still reports
+// success.
+func (l *nodeAgentLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.closed {
+		l.t.Log(strings.TrimSuffix(string(p), "\n"))
+	}
+	return len(p), nil
+}
+
+// close drops every write after it.
+func (l *nodeAgentLog) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.closed = true
+}
+
+// logger returns an slog logger over the log, in the form that serveNode builds for its own lines.
+func (l *nodeAgentLog) logger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(l, nil))
+}
+
 // startNodeAgentController starts the controller of the agent tests: a store, a Keeper over it, and a relay that admits
-// agent b and serves the Keeper's Fleet service. The relay runs until the test ends.
+// agent b and serves the Keeper's Fleet service. The Keeper and the relay log to the test. The relay runs until the test
+// ends.
 func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 	t.Helper()
+	// The log's cleanup is registered first, so it runs after the store's and the relay's.
+	logger := newNodeAgentLog(t).logger()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)
 	st, err := store.Open(t.Context(), path, storetest.NoSync())
@@ -113,8 +158,9 @@ func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 	})
 	keeper := &nodeAgentKeeper{
 		Keeper: fleetctl.New(fleetctl.Config{
-			Store: st,
-			Now:   func() time.Time { return time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC) },
+			Store:  st,
+			Now:    func() time.Time { return time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC) },
+			Logger: logger,
 			// The Keeper's timers never fire, so no call ends on a bound: each call ends with the host's answer.
 			After: func(time.Duration) <-chan time.Time { return make(chan time.Time) },
 		}),
@@ -136,6 +182,7 @@ func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 		WhoIs:   whois,
 		Handler: handler,
 		Secret:  nodeAgentSecret,
+		Logger:  logger,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -245,13 +292,15 @@ func startNodeAgentOn(
 	clock := &nodeReportClock{timers: make(chan nodeTimer, 4)}
 	cfg.seams = nodeSeams{stateDir: stateDir, claude: claude, clock: clock, build: nodeAgentBuild}
 	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": nodeAgentLookPath(t, "sh")})
+	// The node's log is registered before the node's cleanup, so it runs after the node has stopped.
+	logs := newNodeAgentLog(t)
 	// The node outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still stop it.
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	var serveErr error
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		serveErr = serveNode(ctx, cfg, io.Discard, getenv)
+		serveErr = serveNode(ctx, cfg, logs, getenv)
 	}()
 	stopped := false
 	run := nodeAgentRun{
