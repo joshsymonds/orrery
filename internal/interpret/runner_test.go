@@ -337,7 +337,7 @@ func TestCompletedTurnPassesTasksThenEndsPlan(t *testing.T) {
 			t.Fatalf("AcceptTask %d: %v", seq, err)
 		}
 	}
-	runner.Pass(ctx)
+	runner.passDrives(ctx)
 	plan := runAt(t, s, "plan")
 	if plan.State != store.NodeEnded || plan.Outcome != "complete" || !plan.Ended.Equal(runClock()) {
 		t.Errorf("plan = %+v, want ended complete at the clock", plan)
@@ -349,7 +349,7 @@ func TestCompletedTurnPassesTasksThenEndsPlan(t *testing.T) {
 	}
 	settled := runsOf(t, s)
 
-	runner.Pass(ctx)
+	runner.passDrives(ctx)
 	if !reflect.DeepEqual(runsOf(t, s), settled) {
 		t.Errorf("node runs changed on a later pass: %+v, want %+v", runsOf(t, s), settled)
 	}
@@ -372,7 +372,9 @@ func TestTasksPlannedBeforeAnyPlanRunGetChildren(t *testing.T) {
 	createRunEpic(t, s, planBuildPin())
 	completeTurn(t, s, runPlan("work"))
 	planner, builder := &fakePlanner{known: []string{runEpic}}, &fakeBuilder{}
-	newRunner(s, planner, builder).Pass(context.Background())
+	runner := newRunner(s, planner, builder)
+	// The build drive the pass starts is waited on, so its PassTasks call is in builder.passes when the test reads it.
+	runner.passDrives(context.Background())
 
 	want := []store.NodeRun{
 		{

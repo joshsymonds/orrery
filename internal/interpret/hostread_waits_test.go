@@ -3,6 +3,7 @@ package interpret
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -61,14 +62,25 @@ func (h *enteredHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, e
 	return h.Host.Git(ctx, call)
 }
 
-// createAmendedEpic stores the epic id on host, at base in repo, with the Requirements of nodeRequirements, pinned to the
-// built-in workflow. Its plan and build are faked, so its flow starts no host work of its own, and only its amendment
-// reaches the host.
+// amendmentOf returns amendment seq of epic as epic holds it, or the zero amendment when epic holds none with seq.
+func amendmentOf(epic store.EpicRow, seq int64) store.EvidenceAmendment {
+	for _, amended := range epic.Amendments {
+		if amended.Seq == seq {
+			return amended
+		}
+	}
+	return store.EvidenceAmendment{}
+}
+
+// createAmendedEpic stores the epic id on host, at base in repo, with the Requirements of nodeRequirements, pinned to
+// planBuildPin. Its flow starts no host work and no evidence run of its own, so only its amendment reaches the host. An
+// amendment waits for the evidence runs its epic has under way (store.applyAmendment), so the built-in epic's red node,
+// which a pass starts once the amendment's drive has ended, would hold the amendment in checking.
 func createAmendedEpic(t *testing.T, s *store.Store, id, host, repo, base string) {
 	t.Helper()
 	if err := s.CreateEpic(t.Context(), store.EpicRow{
 		ID: id, Host: host, Repository: repo, Base: base, Title: "Amend the evidence", Phase: runPhase,
-		Created: runClock(), Changed: runClock(), Requirements: nodeRequirements(), Workflow: builtinPin(t),
+		Created: runClock(), Changed: runClock(), Requirements: nodeRequirements(), Workflow: planBuildPin(),
 	}); err != nil {
 		t.Fatalf("CreateEpic %s: %v", id, err)
 	}
@@ -204,9 +216,11 @@ func TestPassMakesNoHostCallWaitsAndAmendments(t *testing.T) {
 			waitDrives(runner)
 		})
 
-		// The red run starts at the base and fails, so the amendment is applied, and since the epic's stored base has moved
-		// past its base, it captures its green run and reproduction at the stored base. Those reproduce on the held host,
-		// which is shut only from the capture on, so the red run runs through it.
+		// The red run starts at the base and fakeEvidence stores it, and judging it fails applies the amendment. The applied
+		// amendment, whose stored base is past its base, captures its green run and reproduction at the stored base, through
+		// the held host, so that capture is the first call on it. The host is shut only once the amendment is applied and
+		// capturing, with its green run not stored and no host call under way: the pass that starts the capture drive is
+		// then the one that reaches the held host.
 		amended, err := s.AmendEvidence(ctx, driveHeld, store.Amendment{
 			Requirement: "R1", Item: amendedTestItem("b.go"), Reason: "the test moved",
 		}, store.Maker{By: store.MakerOwner}, runClock())
@@ -216,6 +230,21 @@ func TestPassMakesNoHostCallWaitsAndAmendments(t *testing.T) {
 		runner.passDrives(ctx)
 		judge(t, s, amended.RedRun, 1, evidence.VerdictFails)
 		runner.passDrives(ctx)
+		epic, err := s.Epic(ctx, driveHeld)
+		if err != nil {
+			t.Fatalf("Epic before the host shuts: %v", err)
+		}
+		applied := amendmentOf(epic, amended.Seq)
+		if applied.State != store.AmendmentCapturing {
+			t.Fatalf("amendment A%d of the held epic before its host shuts is %q, want %q: applied and capturing",
+				amended.Seq, applied.State, store.AmendmentCapturing)
+		}
+		if _, err = s.EvidenceRun(ctx, applied.GreenRun); !errors.Is(err, store.ErrNoEvidenceRun) {
+			t.Fatalf("green run %s before the host shuts: error %v, want it not stored", applied.GreenRun, err)
+		}
+		if _, open, err := s.OpenHostCall(ctx, driveHeld); err != nil || open {
+			t.Fatalf("host call under way before the host shuts = %t (error %v), want none", open, err)
+		}
 		held.shut.Store(true)
 
 		passed := make(chan struct{})
@@ -223,7 +252,36 @@ func TestPassMakesNoHostCallWaitsAndAmendments(t *testing.T) {
 			defer close(passed)
 			runner.Pass(ctx)
 		}()
-		<-held.entered
+		// The test waits for the capture's call to enter the held host, or for the pass to end. The drive the pass started
+		// runs off the pass, so when the pass ends first, the test waits on that drive as well: it either enters the held
+		// host, or ends without it, which fails the test with what the pass did. The test never waits on a host the drive
+		// did not reach.
+		select {
+		case <-held.entered:
+		case <-passed:
+			underWay := runner.driving(driveHeld)
+			drained := make(chan struct{})
+			go func() {
+				waitDrive(runner, driveHeld)
+				close(drained)
+			}()
+			select {
+			case <-held.entered:
+			case <-drained:
+				mu.Lock()
+				reported := slices.Clone(reports)
+				mu.Unlock()
+				after, err := s.Epic(ctx, driveHeld)
+				if err != nil {
+					t.Fatalf("Epic after the pass: %v", err)
+				}
+				t.Fatalf(
+					"the pass ended without entering %s: it reported host calls %v, "+
+						"a drive was under way when it ended %t, and amendment A%d is %q",
+					heldHost, reported, underWay, amended.Seq, amendmentOf(after, amended.Seq).State,
+				)
+			}
+		}
 		call, open, err := s.OpenHostCall(ctx, driveHeld)
 		if err != nil {
 			t.Fatalf("OpenHostCall: %v", err)
