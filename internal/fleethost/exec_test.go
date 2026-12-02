@@ -148,6 +148,11 @@ func (*localKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time
 	return nil, time.Time{}, errors.New("fake host: no heartbeat")
 }
 
+// Health has no health message to return, since the fake host sends none.
+func (*localKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
+	return &fleetv1.Health{}, time.Time{}, nil
+}
+
 // git answers a git Work with the run's result: a run that ended, with its exit code, is ok, and a run that could not start
 // says so in the answer and names its error in the Detail.
 func (k *localKeeper) git(ctx context.Context, spec *fleetv1.GitSpec) *fleetv1.Result {
@@ -485,6 +490,11 @@ func (*downKeeper) Heard(string) time.Time {
 // Heartbeat has no heartbeat to return.
 func (*downKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time.Time, error) {
 	return nil, time.Time{}, errors.New("down host: no heartbeat")
+}
+
+// Health has no health message to return, since the down host sends none.
+func (*downKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
+	return &fleetv1.Health{}, time.Time{}, nil
 }
 
 // newHost returns the Host of a host named h1 that keeper answers, on the test clock.
@@ -1079,6 +1089,11 @@ func (*offlineKeeper) Heard(string) time.Time {
 // Heartbeat has no heartbeat to return.
 func (*offlineKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time.Time, error) {
 	return nil, time.Time{}, errors.New("offline host: no heartbeat")
+}
+
+// Health has no health message to return, since the offline host sends none.
+func (*offlineKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
+	return &fleetv1.Health{}, time.Time{}, nil
 }
 
 // TestExecWaitsOnAnOfflineHost checks that a host op whose Keeper refuses it, for a host that reads offline and holds no open

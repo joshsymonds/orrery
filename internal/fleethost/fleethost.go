@@ -40,6 +40,9 @@ type Keeper interface {
 	Heard(host string) time.Time
 	// Heartbeat returns host's stored heartbeat and the time it was heard.
 	Heartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat, time.Time, error)
+	// Health returns host's newest health message and the time the controller received it. A host that has sent none has an
+	// empty Health and the zero time.
+	Health(ctx context.Context, host string) (*fleetv1.Health, time.Time, error)
 }
 
 // Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's
