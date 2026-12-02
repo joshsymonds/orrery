@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // The states a failure item is in: FailureOpen, FailureFixing, FailureClosed and FailureSetAside.
@@ -78,8 +81,8 @@ type FailureRecord struct {
 	Ruling string
 	// KeyLines are the lines that name the failure in the gate's output.
 	KeyLines string
-	// Item is the id of the ledger item the occurrence is recorded under. RecordFailure finds or makes that item from
-	// Identity, so a caller leaves Item zero.
+	// Item, when not zero, is the id of the open ledger item of the epic's repository the occurrence joins. Otherwise
+	// RecordFailure finds or makes the item from Identity, so a caller leaves Item zero.
 	Item int64
 	// Identity is what the failure is keyed by.
 	Identity FailureIdentity
@@ -131,46 +134,295 @@ type FailureItem struct {
 	Changed time.Time
 }
 
-// failureUnsupported is the error a stub method returns. It names the method and wraps errors.ErrUnsupported.
-func failureUnsupported(method string) error {
-	return fmt.Errorf("failure ledger: %s: %w", method, errors.ErrUnsupported)
+// ErrFailureStateUnknown is returned when an item is asked to move to a state that is not one of the four failure
+// states.
+var ErrFailureStateUnknown = errors.New("unknown failure state")
+
+// validFailureState reports whether state is one of the four states a failure item may be in.
+func validFailureState(state string) bool {
+	switch state {
+	case FailureOpen, FailureFixing, FailureClosed, FailureSetAside:
+		return true
+	default:
+		return false
+	}
 }
 
-// LedgerRepository returns the repository epic belongs to, which is the repository its failures are recorded under. It
-// is a stub: it fails with an error that wraps errors.ErrUnsupported.
-func (s *Store) LedgerRepository(_ context.Context, _ string) (string, error) {
-	return "", failureUnsupported("LedgerRepository")
+// LedgerRepository returns the repository epic's failures are recorded under: the repository of the newest version of
+// the contract whose id is epic's id, or epic's own repository when the epic has no contract. It returns an error that
+// matches
+// ErrNoEpic when no epic has that id.
+func (s *Store) LedgerRepository(ctx context.Context, epic string) (string, error) {
+	return ledgerRepository(ctx, sqlcgen.New(s.read), epic)
 }
 
-// RecordFailure records one occurrence of a failure at time at under the repository of rec's epic. It finds the ledger
-// item of rec.Identity there, or makes it, and stores the occurrence unless rec.Source already reported that item. It
-// is a stub: it fails with an error that wraps errors.ErrUnsupported.
-func (s *Store) RecordFailure(_ context.Context, _ FailureRecord, _ time.Time) error {
-	return failureUnsupported("RecordFailure")
+// ledgerRepository returns the repository epic's failures are recorded under, as queries reads it. See
+// LedgerRepository.
+func ledgerRepository(ctx context.Context, queries *sqlcgen.Queries, epic string) (string, error) {
+	repository, err := queries.GetNewestContractRepository(ctx, epic)
+	if err == nil {
+		return repository, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read the contract of epic %s: %w", epic, err)
+	}
+	repository, err = queries.GetEpicRepository(ctx, epic)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("epic %s: %w", epic, ErrNoEpic)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the repository of epic %s: %w", epic, err)
+	}
+	return repository, nil
 }
 
-// OpenFailureItems returns the items of repository that are in state FailureOpen, most recently changed first. It is a
-// stub: it fails with an error that wraps errors.ErrUnsupported.
-func (s *Store) OpenFailureItems(_ context.Context, _ string) ([]FailureItem, error) {
-	return []FailureItem{}, failureUnsupported("OpenFailureItems")
+// RecordFailure records one occurrence of a failure at time at under the repository of rec's epic, in one store write.
+// The occurrence joins the item rec.Item names when that item is of the repository and open. Otherwise it joins the
+// item of the repository keyed by rec.Identity's package, test, file, sign and kind, in any state: a closed item is
+// reopened,
+// and a set aside or fixing item gains the occurrence and keeps its state. Otherwise the item is created open with
+// rec.Identity. The item keeps rec.Identity's description, stored on each occurrence and never compared. A repeat of
+// rec.Source for the item writes nothing. It returns an error that matches ErrNoEpic when no epic has rec.Epic.
+func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Time) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		repository, err := ledgerRepository(ctx, queries, rec.Epic)
+		if err != nil {
+			return err
+		}
+		item, err := failureItemToJoin(ctx, queries, repository, rec, at)
+		if err != nil {
+			return err
+		}
+		joined, err := queries.InsertFailureOccurrenceOnce(ctx, sqlcgen.InsertFailureOccurrenceOnceParams{
+			Item: item.ID, Epic: rec.Epic, Source: rec.Source, CommitID: rec.Commit, Ruling: rec.Ruling,
+			KeyLines: rec.KeyLines, Description: rec.Identity.Description, Created: at.Unix(),
+		})
+		if err != nil {
+			return fmt.Errorf("record an occurrence of failure item %d: %w", item.ID, err)
+		}
+		if joined == 0 {
+			return nil
+		}
+		state, words := item.State, item.Words
+		if state == FailureClosed {
+			state, words = FailureOpen, ""
+		}
+		if err = queries.JoinFailureItem(ctx, sqlcgen.JoinFailureItemParams{
+			State: state, Words: words, Description: rec.Identity.Description, Changed: at.Unix(), ID: item.ID,
+		}); err != nil {
+			return fmt.Errorf("join failure item %d: %w", item.ID, err)
+		}
+		return nil
+	})
+}
+
+// failureItemToJoin returns the ledger item of repository that rec's occurrence joins, as queries reads and writes it.
+// It is the open item rec.Item names when that item is of repository, and otherwise the item keyed by rec.Identity,
+// which is
+// created open when no item has that key. The item is returned as it was before the occurrence.
+func failureItemToJoin(
+	ctx context.Context, queries *sqlcgen.Queries, repository string, rec FailureRecord, at time.Time,
+) (sqlcgen.FailureItem, error) {
+	if rec.Item != 0 {
+		named, err := queries.GetFailureItem(ctx, rec.Item)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return sqlcgen.FailureItem{}, fmt.Errorf("read failure item %d: %w", rec.Item, err)
+		}
+		if err == nil && named.Repository == repository && named.State == FailureOpen {
+			return named, nil
+		}
+	}
+	key := sqlcgen.GetFailureItemIDParams{
+		Repository: repository, Package: rec.Identity.Package, Test: rec.Identity.Test, File: rec.Identity.File,
+		Sign: rec.Identity.Sign, Kind: rec.Identity.Kind,
+	}
+	id, err := queries.GetFailureItemID(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		if err = queries.InsertFailureItemOnce(ctx, sqlcgen.InsertFailureItemOnceParams{
+			Repository:  repository,
+			Package:     key.Package,
+			Test:        key.Test,
+			File:        key.File,
+			Sign:        key.Sign,
+			Kind:        key.Kind,
+			Description: rec.Identity.Description,
+			State:       FailureOpen,
+			Created:     at.Unix(),
+			Changed:     at.Unix(),
+		}); err != nil {
+			return sqlcgen.FailureItem{}, fmt.Errorf("create failure item of %s: %w", key.Test, err)
+		}
+		id, err = queries.GetFailureItemID(ctx, key)
+	}
+	if err != nil {
+		return sqlcgen.FailureItem{}, fmt.Errorf("find failure item of %s: %w", key.Test, err)
+	}
+	item, err := queries.GetFailureItem(ctx, id)
+	if err != nil {
+		return sqlcgen.FailureItem{}, fmt.Errorf("read failure item %d: %w", id, err)
+	}
+	return item, nil
+}
+
+// OpenFailureItems returns the items of repository that are in state FailureOpen, most recently changed first, each
+// with
+// its occurrence count and newest occurrence.
+func (s *Store) OpenFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
+	var items []FailureItem
+	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
+		rows, err := queries.ListOpenFailureItems(ctx, repository)
+		if err != nil {
+			return fmt.Errorf("list open failure items of %s: %w", repository, err)
+		}
+		items, err = failureItemsOf(ctx, queries, rows)
+		return err
+	})
+	return items, err
 }
 
 // FailureItems returns the items of repository, most recently changed first, or of every repository when repository is
-// empty. It is a stub: it fails with an error that wraps errors.ErrUnsupported.
-func (s *Store) FailureItems(_ context.Context, _ string) ([]FailureItem, error) {
-	return []FailureItem{}, failureUnsupported("FailureItems")
+// empty, each with its occurrence count and newest occurrence.
+func (s *Store) FailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
+	var items []FailureItem
+	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
+		rows, err := queries.ListFailureItems(ctx, repository)
+		if err != nil {
+			return fmt.Errorf("list failure items of %s: %w", repository, err)
+		}
+		items, err = failureItemsOf(ctx, queries, rows)
+		return err
+	})
+	return items, err
 }
 
-// FailureItemOccurrences returns the item with id and its occurrences, oldest first. It fails with
-// ErrFailureItemNotFound when no item has that id. It is a stub: it fails with an error that wraps
-// errors.ErrUnsupported.
-func (s *Store) FailureItemOccurrences(_ context.Context, id int64) (FailureItem, []FailureOccurrence, error) {
-	return FailureItem{ID: id}, []FailureOccurrence{}, failureUnsupported("FailureItemOccurrences")
+// FailureItemOccurrences returns the item with id, with its occurrence count and newest occurrence, and its
+// occurrences,
+// oldest first. It returns an error that matches ErrFailureItemNotFound when no item has that id.
+func (s *Store) FailureItemOccurrences(ctx context.Context, id int64) (FailureItem, []FailureOccurrence, error) {
+	var (
+		item        FailureItem
+		occurrences []FailureOccurrence
+	)
+	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
+		row, err := queries.GetFailureItem(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("failure item %d: %w", id, ErrFailureItemNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("read failure item %d: %w", id, err)
+		}
+		if item, err = failureItemWithOccurrences(ctx, queries, row); err != nil {
+			return err
+		}
+		rows, err := queries.ListFailureOccurrences(ctx, id)
+		if err != nil {
+			return fmt.Errorf("list occurrences of failure item %d: %w", id, err)
+		}
+		occurrences = make([]FailureOccurrence, 0, len(rows))
+		for _, row := range rows {
+			occurrences = append(occurrences, failureOccurrenceOf(row))
+		}
+		return nil
+	})
+	if err != nil {
+		return FailureItem{}, nil, err
+	}
+	return item, occurrences, nil
 }
 
-// SetFailureState moves the item with id to state, with the words given, at time at. It fails with
-// ErrFailureItemNotFound when no item has that id. It is a stub: it fails with an error that wraps
-// errors.ErrUnsupported.
-func (s *Store) SetFailureState(_ context.Context, _ int64, _, _ string, _ time.Time) error {
-	return failureUnsupported("SetFailureState")
+// SetFailureState moves the item with id to state, and sets its words to words, at time at, in one store write. It
+// returns an error that matches ErrFailureStateUnknown for a state that is not one of the four, and one that matches
+// ErrFailureItemNotFound when no item has id.
+func (s *Store) SetFailureState(ctx context.Context, id int64, state, words string, at time.Time) error {
+	if !validFailureState(state) {
+		return fmt.Errorf("failure state %q: %w", state, ErrFailureStateUnknown)
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		moved, err := queries.SetFailureItemState(ctx, sqlcgen.SetFailureItemStateParams{
+			State: state, Words: words, Changed: at.Unix(), ID: id,
+		})
+		if err != nil {
+			return fmt.Errorf("set state of failure item %d: %w", id, err)
+		}
+		if moved == 0 {
+			return fmt.Errorf("failure item %d: %w", id, ErrFailureItemNotFound)
+		}
+		return nil
+	})
+}
+
+// readFailureLedger runs read on the store's read pool in one read transaction, so the reads it makes see one state of
+// the ledger.
+func (s *Store) readFailureLedger(ctx context.Context, read func(queries *sqlcgen.Queries) error) error {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("begin failure ledger read: %w", err)
+	}
+	if err = read(sqlcgen.New(tx)); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("end failure ledger read: %w", err)
+	}
+	return nil
+}
+
+// failureItemsOf returns rows as items, each with its occurrence count and newest occurrence, read with queries. It is
+// empty, not nil, for no rows.
+func failureItemsOf(ctx context.Context, queries *sqlcgen.Queries, rows []sqlcgen.FailureItem) ([]FailureItem, error) {
+	items := make([]FailureItem, 0, len(rows))
+	for _, row := range rows {
+		item, err := failureItemWithOccurrences(ctx, queries, row)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// failureItemWithOccurrences returns row as an item, with its occurrence count and newest occurrence read with queries.
+func failureItemWithOccurrences(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	row sqlcgen.FailureItem,
+) (FailureItem, error) {
+	item := failureItemOf(row)
+	count, err := queries.CountFailureOccurrences(ctx, row.ID)
+	if err != nil {
+		return FailureItem{}, fmt.Errorf("count occurrences of failure item %d: %w", row.ID, err)
+	}
+	item.Occurrences = int(count)
+	newest, err := queries.GetNewestFailureOccurrence(ctx, row.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return FailureItem{}, fmt.Errorf("read newest occurrence of failure item %d: %w", row.ID, err)
+	}
+	if err == nil {
+		item.Newest = failureOccurrenceOf(newest)
+	}
+	return item, nil
+}
+
+// failureItemOf returns row as an item, without its occurrences.
+func failureItemOf(row sqlcgen.FailureItem) FailureItem {
+	return FailureItem{
+		ID:         row.ID,
+		Repository: row.Repository,
+		Identity: FailureIdentity{
+			Package: row.Package, Test: row.Test, File: row.File, Sign: row.Sign, Kind: row.Kind,
+			Description: row.Description,
+		},
+		State:   row.State,
+		Words:   row.Words,
+		Created: time.Unix(row.Created, 0),
+		Changed: time.Unix(row.Changed, 0),
+	}
+}
+
+// failureOccurrenceOf returns row as an occurrence.
+func failureOccurrenceOf(row sqlcgen.FailureOccurrence) FailureOccurrence {
+	return FailureOccurrence{
+		ID: row.ID, Item: row.Item, Epic: row.Epic, Source: row.Source, Commit: row.CommitID, Ruling: row.Ruling,
+		KeyLines: row.KeyLines, Description: row.Description, Created: time.Unix(row.Created, 0),
+	}
 }
