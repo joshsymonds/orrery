@@ -592,7 +592,10 @@ func TestPassMakesNoHostCallCarry(t *testing.T) {
 			t.Fatalf("host calls of the held epic = %+v, want the orphan failed with %q", rows, orphanedCallDetail)
 		}
 		if rows[1].call != "work gate prepare" || rows[1].outcome != "failed" || rows[1].detail != orphanedCallDetail {
-			t.Errorf("host calls of the held epic = %+v, want the epic decided again: a new prepare the stop ended", rows)
+			t.Errorf(
+				"host calls of the held epic = %+v, want the epic decided again: a new prepare the stop ended",
+				rows,
+			)
 		}
 	})
 

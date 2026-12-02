@@ -624,7 +624,7 @@ func TestStartHandsEngineRunnerContextSoStopEndsHostCalls(t *testing.T) {
 		Action{Kind: ActStartStep, Unit: StageVerify, ID: id},
 	)
 	onlyStart(t, steps)
-	if steps.ctxErr != context.Canceled {
+	if !errors.Is(steps.ctxErr, context.Canceled) {
 		t.Errorf("Start received context error %v, want the Runner's canceled context", steps.ctxErr)
 	}
 	if !errors.Is(err, errCut) {
