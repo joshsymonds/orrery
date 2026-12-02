@@ -2990,3 +2990,43 @@ ORDER BY seq DESC LIMIT 1;
 -- name: EndOpenHostCalls :exec
 UPDATE epic_host_calls SET ended_at = sqlc.arg(ended_at), outcome = 'failed', detail = sqlc.arg(detail)
 WHERE outcome = '';
+
+-- name: GetEpicRepository :one
+SELECT repository FROM epics WHERE id = sqlc.arg(id);
+
+-- name: InsertFailureItemOnce :exec
+INSERT OR IGNORE INTO failure_items (repository, package, test, file, sign, kind, description, state, words, created, changed)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetFailureItemID :one
+SELECT id FROM failure_items
+WHERE repository = sqlc.arg(repository) AND package = sqlc.arg(package) AND test = sqlc.arg(test)
+  AND file = sqlc.arg(file) AND sign = sqlc.arg(sign) AND kind = sqlc.arg(kind);
+
+-- name: GetFailureItem :one
+SELECT * FROM failure_items WHERE id = sqlc.arg(id);
+
+-- name: ListFailureItems :many
+SELECT * FROM failure_items
+WHERE CAST(sqlc.arg(repository) AS TEXT) = '' OR repository = CAST(sqlc.arg(repository) AS TEXT)
+ORDER BY changed DESC, id DESC;
+
+-- name: ListOpenFailureItems :many
+SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open' ORDER BY changed DESC, id DESC;
+
+-- name: CountFailureOccurrences :one
+SELECT COUNT(*) FROM failure_occurrences WHERE item = sqlc.arg(item);
+
+-- name: InsertFailureOccurrenceOnce :execrows
+INSERT OR IGNORE INTO failure_occurrences (item, epic, source, commit_id, ruling, key_lines, description, created)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListFailureOccurrences :many
+SELECT * FROM failure_occurrences WHERE item = sqlc.arg(item) ORDER BY created, id;
+
+-- name: GetNewestFailureOccurrence :one
+SELECT * FROM failure_occurrences WHERE item = sqlc.arg(item) ORDER BY created DESC, id DESC LIMIT 1;
+
+-- name: SetFailureItemState :execrows
+UPDATE failure_items SET state = sqlc.arg(state), words = sqlc.arg(words), changed = sqlc.arg(changed)
+WHERE id = sqlc.arg(id);

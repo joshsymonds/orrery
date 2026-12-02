@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package orrery.engine.v1;
+
+// Failures serves the failure ledger: each gate failure an epic did not cause, recorded once per repository by what
+// failed. orreryd serves it on the same private socket as Epics.
+service Failures {
+  // ListFailures returns the ledger items of a repository, or of every repository when repository is empty.
+  rpc ListFailures(ListFailuresRequest) returns (ListFailuresResponse);
+
+  // GetFailure returns one ledger item by its id, with its occurrences.
+  rpc GetFailure(GetFailureRequest) returns (GetFailureResponse);
+
+  // ReopenFailure moves a ledger item back to open with the words given, and returns it.
+  rpc ReopenFailure(ReopenFailureRequest) returns (ReopenFailureResponse);
+}
+
+// FailureIdentity is what a ledger item is keyed by, with the description the failure gave.
+message FailureIdentity {
+  // The package the failure is in.
+  string package = 1;
+
+  // The test the failure is in; empty when it is in none.
+  string test = 2;
+
+  // The file the failure names; empty when it names none.
+  string file = 3;
+
+  // The sign the failure is keyed by, as the gate reports it.
+  string sign = 4;
+
+  // The kind of the failure, such as assertion or build.
+  string kind = 5;
+
+  // What the failure said.
+  string description = 6;
+}
+
+// FailureOccurrence is one report of a ledger item.
+message FailureOccurrence {
+  // The occurrence's id.
+  int64 id = 1;
+
+  // The epic whose gate reported the failure.
+  string epic = 2;
+
+  // The source the failure was reported from; a source reports an item once.
+  string source = 3;
+
+  // The commit the gate ran on.
+  string commit = 4;
+
+  // What the triage ruled the failure.
+  string ruling = 5;
+
+  // The lines that name the failure in the gate's output.
+  string key_lines = 6;
+
+  // What the failure said in this report.
+  string description = 7;
+
+  // When the failure was reported, in unix seconds.
+  int64 created = 8;
+}
+
+// FailureItem is one ledger item: a failure a repository's gates reported, with its state and its newest occurrence.
+message FailureItem {
+  // The item's id.
+  int64 id = 1;
+
+  // The repository the failure was recorded under.
+  string repository = 2;
+
+  // What the item is keyed by.
+  FailureIdentity identity = 3;
+
+  // The item's state: open, fixing, closed or set_aside.
+  string state = 4;
+
+  // The words the item's last state change was made with.
+  string words = 5;
+
+  // How many occurrences the item has.
+  int64 occurrence_count = 6;
+
+  // The item's newest occurrence.
+  FailureOccurrence newest = 7;
+
+  // When the item was first recorded, in unix seconds.
+  int64 created = 8;
+
+  // When the item last changed, in unix seconds.
+  int64 changed = 9;
+}
+
+// ListFailuresRequest asks for the ledger items of one repository.
+message ListFailuresRequest {
+  // The repository whose items are listed; empty lists the items of every repository.
+  string repository = 1;
+}
+
+// ListFailuresResponse carries the ledger items listed by ListFailures.
+message ListFailuresResponse {
+  // The ledger items, most recently changed first.
+  repeated FailureItem items = 1;
+}
+
+// GetFailureRequest asks for one ledger item.
+message GetFailureRequest {
+  // The id of the item to read.
+  int64 item = 1;
+}
+
+// GetFailureResponse carries the ledger item with its occurrences.
+message GetFailureResponse {
+  // The ledger item.
+  FailureItem item = 1;
+
+  // The item's occurrences, oldest first.
+  repeated FailureOccurrence occurrences = 2;
+}
+
+// ReopenFailureRequest asks for a ledger item to be reopened.
+message ReopenFailureRequest {
+  // The id of the item to reopen.
+  int64 item = 1;
+
+  // The words the item is reopened with.
+  string words = 2;
+}
+
+// ReopenFailureResponse carries the ledger item reopened by ReopenFailure.
+message ReopenFailureResponse {
+  // The ledger item, now open.
+  FailureItem item = 1;
+}
