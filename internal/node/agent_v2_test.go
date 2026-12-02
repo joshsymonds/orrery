@@ -1,7 +1,6 @@
 package node
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -20,9 +19,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
-
-// v1Version is the protocol version an older controller names, which the agent refuses.
-const v1Version = "node.v1"
 
 // v2GateLimit is the limit of each gate the v2 tests launch. A gate with a limit keeps its session directory once its
 // child ends, so the tests need one. The limit is the holder's own timer, which no test waits on. It is far longer than any
@@ -66,36 +62,23 @@ func (d v2Dirs) named() []v2Named {
 	return []v2Named{{"roots", d.root}, {"state dir", d.state}, {"config dir", d.config}, {"claude dir", d.claude}}
 }
 
-// startV2Agent serves an Agent over a loopback listener until the test ends. Its roots, state directory, config directory
-// and Claude directory are the directories it returns, and its holders are nodeLocal's, which run the fake claude.
-func startV2Agent(t *testing.T) (string, v2Dirs) {
+// startV2Agent returns an Agent whose roots, state directory, config directory and Claude directory are the directories it
+// returns, and whose holders are nodeLocal's, which run the fake claude.
+func startV2Agent(t *testing.T) (*Agent, v2Dirs) {
 	t.Helper()
 	local, stateDir := nodeLocal(t)
 	dirs := v2Dirs{root: t.TempDir(), state: stateDir, config: t.TempDir(), claude: t.TempDir()}
-	ln := listenLoopback(t)
 	agent, err := NewAgent(AgentConfig{
-		Controller: testController,
-		WhoIs:      peerWhoIs{own: ln.Addr().String()},
-		Holders:    local,
-		StateDir:   stateDir,
-		Roots:      []string{dirs.root},
-		ConfigDir:  dirs.config,
-		ClaudeDir:  dirs.claude,
-		Secret:     testSecret,
+		Holders:   local,
+		StateDir:  stateDir,
+		Roots:     []string{dirs.root},
+		ConfigDir: dirs.config,
+		ClaudeDir: dirs.claude,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- agent.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		cancel()
-		if serveErr := <-served; serveErr != nil {
-			t.Error(serveErr)
-		}
-	})
-	return ln.Addr().String(), dirs
+	return agent, dirs
 }
 
 // v2Sibling makes the directory beside dir, which lies outside dir though it shares dir's name, so that a check on name
@@ -114,19 +97,16 @@ func v2Sibling(t *testing.T, dir string) string {
 	return sibling
 }
 
-// v2Call sends req from the controller to the agent at addr, with the fleet secret and the agent's version, and returns
-// the Response.
-func v2Call(t *testing.T, addr string, req Request) Response {
+// v2Call answers req with the agent, as its op answers it, and returns the Response.
+func v2Call(t *testing.T, agent *Agent, req Request) Response {
 	t.Helper()
-	req.Version = Version
-	req.Secret = testSecret
-	return ask(t, addr, req)
+	return call(t, agent, req)
 }
 
-// v2File calls the file op spec at the agent at addr.
-func v2File(t *testing.T, addr string, spec FileSpec) Response {
+// v2File calls the file op spec on the agent.
+func v2File(t *testing.T, agent *Agent, spec FileSpec) Response {
 	t.Helper()
-	return v2Call(t, addr, Request{Op: OpFile, File: &spec})
+	return v2Call(t, agent, Request{Op: OpFile, File: &spec})
 }
 
 // v2GitEnv is the environment of each git run the v2 tests make, with the global and system config of git left out, so
@@ -135,11 +115,11 @@ func v2GitEnv(extra ...string) []string {
 	return append([]string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}, extra...)
 }
 
-// v2Git calls the git op spec at the agent at addr, in the environment that v2GitEnv gives with spec's own Env after it.
-func v2Git(t *testing.T, addr string, spec GitSpec) Response {
+// v2Git calls the git op spec on the agent, in the environment that v2GitEnv gives with spec's own Env after it.
+func v2Git(t *testing.T, agent *Agent, spec GitSpec) Response {
 	t.Helper()
 	spec.Env = v2GitEnv(spec.Env...)
-	return v2Call(t, addr, Request{Op: OpGit, Git: &spec})
+	return v2Call(t, agent, Request{Op: OpGit, Git: &spec})
 }
 
 // v2InitRepo makes an empty git repository in dir, which must exist.
@@ -191,10 +171,10 @@ func v2GateSpec(dir, stateDir string, g v2Gate, session, script string) GateSpec
 	}
 }
 
-// v2Launch launches the gate that spec describes through the agent at addr, and fails the test when the launch is refused.
-func v2Launch(t *testing.T, addr string, spec GateSpec) {
+// v2Launch launches the gate that spec describes on the agent, and fails the test when the launch is refused.
+func v2Launch(t *testing.T, agent *Agent, spec GateSpec) {
 	t.Helper()
-	if resp := v2Call(t, addr, Request{Op: OpGateLaunch, Gate: &spec}); resp.Code != "" {
+	if resp := v2Call(t, agent, Request{Op: OpGateLaunch, Gate: &spec}); resp.Code != "" {
 		t.Fatalf("gate launch %s: %+v", spec.Session, resp)
 	}
 }
@@ -337,14 +317,14 @@ func v2WaitExit(t *testing.T, pid int) {
 // TestNodeV2OpsGitAnswersExitCodeStdoutAndStderr runs git through the agent. A run that succeeds answers with its stdout
 // untrimmed and exit code 0. A run that fails answers with its exit code, stdout and stderr, as git wrote them.
 func TestNodeV2OpsGitAnswersExitCodeStdoutAndStderr(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	repo := filepath.Join(dirs.root, "repo")
 	if err := os.Mkdir(repo, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	v2InitRepo(t, repo)
 	t.Run("success", func(t *testing.T) {
-		resp := v2Git(t, addr, GitSpec{Dir: repo, Args: []string{"hash-object", "--stdin"}, Stdin: []byte("hello\n")})
+		resp := v2Git(t, agent, GitSpec{Dir: repo, Args: []string{"hash-object", "--stdin"}, Stdin: []byte("hello\n")})
 		if resp.Code != "" || resp.Git == nil || !resp.Git.Started {
 			t.Fatalf("git answered %+v, want a started run", resp)
 		}
@@ -362,7 +342,7 @@ func TestNodeV2OpsGitAnswersExitCodeStdoutAndStderr(t *testing.T) {
 			}
 		}
 		// GIT_TRACE makes git write its trace to stderr, so this failure has stderr as well as stdout.
-		resp := v2Git(t, addr, GitSpec{
+		resp := v2Git(t, agent, GitSpec{
 			Dir:  repo,
 			Args: []string{"diff", "--no-index", "--exit-code", before, after},
 			Env:  []string{"GIT_TRACE=1"},
@@ -379,7 +359,7 @@ func TestNodeV2OpsGitAnswersExitCodeStdoutAndStderr(t *testing.T) {
 		}
 	})
 	t.Run("exit code 128", func(t *testing.T) {
-		resp := v2Git(t, addr, GitSpec{Dir: repo, Args: []string{"rev-parse", "--verify", "no-such-ref"}})
+		resp := v2Git(t, agent, GitSpec{Dir: repo, Args: []string{"rev-parse", "--verify", "no-such-ref"}})
 		if resp.Git == nil || resp.Git.ExitCode != 128 || len(resp.Git.Stdout) != 0 {
 			t.Fatalf("git answered %+v, want exit 128 and no stdout", resp)
 		}
@@ -392,7 +372,7 @@ func TestNodeV2OpsGitAnswersExitCodeStdoutAndStderr(t *testing.T) {
 // TestNodeV2OpsFileReadsAnswerEachMethod runs the file ops that read a file or describe it, and checks what each answers.
 // A missing path answers its fs error as an errno, and so does a rooted read of a symlink, which is not regular.
 func TestNodeV2OpsFileReadsAnswerEachMethod(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	file := filepath.Join(dirs.root, "f")
 	link := filepath.Join(dirs.root, "link")
 	if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
@@ -402,39 +382,39 @@ func TestNodeV2OpsFileReadsAnswerEachMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("read", func(t *testing.T) {
-		resp := v2File(t, addr, FileSpec{Op: FileRead, Path: file})
+		resp := v2File(t, agent, FileSpec{Op: FileRead, Path: file})
 		if resp.Code != "" || resp.File == nil || string(resp.File.Data) != "hello" {
 			t.Fatalf("read answered %+v, want the file's data", resp)
 		}
 	})
 	t.Run("read rooted", func(t *testing.T) {
-		resp := v2File(t, addr, FileSpec{Op: FileReadRooted, Root: dirs.root, Name: "f"})
+		resp := v2File(t, agent, FileSpec{Op: FileReadRooted, Root: dirs.root, Name: "f"})
 		if resp.File == nil || string(resp.File.Data) != "hello" {
 			t.Fatalf("read rooted answered %+v, want the file's data", resp)
 		}
-		resp = v2File(t, addr, FileSpec{Op: FileReadRooted, Root: dirs.root, Name: "link"})
+		resp = v2File(t, agent, FileSpec{Op: FileReadRooted, Root: dirs.root, Name: "link"})
 		if resp.Code != "" || resp.File == nil || resp.File.Errno != ErrnoNotRegular {
 			t.Fatalf("read rooted of a symlink answered %+v, want errno %q", resp, ErrnoNotRegular)
 		}
 	})
 	t.Run("stat", func(t *testing.T) {
-		resp := v2File(t, addr, FileSpec{Op: FileStat, Path: file})
+		resp := v2File(t, agent, FileSpec{Op: FileStat, Path: file})
 		if resp.File == nil || resp.File.Info == nil || resp.File.Info.Name != "f" || resp.File.Info.Size != 5 {
 			t.Fatalf("stat answered %+v, want the file's info", resp)
 		}
-		resp = v2File(t, addr, FileSpec{Op: FileStat, Path: filepath.Join(dirs.root, "missing")})
+		resp = v2File(t, agent, FileSpec{Op: FileStat, Path: filepath.Join(dirs.root, "missing")})
 		if resp.Code != "" || resp.File == nil || resp.File.Errno != ErrnoNotExist {
 			t.Fatalf("stat of a missing path answered %+v, want errno %q", resp, ErrnoNotExist)
 		}
 	})
 	t.Run("lstat", func(t *testing.T) {
-		resp := v2File(t, addr, FileSpec{Op: FileLstat, Path: link})
+		resp := v2File(t, agent, FileSpec{Op: FileLstat, Path: link})
 		if resp.File == nil || resp.File.Info == nil || resp.File.Info.Mode&fs.ModeSymlink == 0 {
 			t.Fatalf("lstat answered %+v, want the link itself", resp)
 		}
 	})
 	t.Run("read dir and eval symlinks", func(t *testing.T) {
-		resp := v2File(t, addr, FileSpec{Op: FileReadDir, Path: dirs.root})
+		resp := v2File(t, agent, FileSpec{Op: FileReadDir, Path: dirs.root})
 		var names []string
 		if resp.File != nil {
 			for _, entry := range resp.File.Entries {
@@ -444,7 +424,7 @@ func TestNodeV2OpsFileReadsAnswerEachMethod(t *testing.T) {
 		if !slices.Equal(names, []string{"f", "link"}) {
 			t.Fatalf("read dir listed %v, want [f link]", names)
 		}
-		resolved := v2File(t, addr, FileSpec{Op: FileEvalSymlinks, Path: link})
+		resolved := v2File(t, agent, FileSpec{Op: FileEvalSymlinks, Path: link})
 		want, err := filepath.EvalSymlinks(file)
 		if err != nil {
 			t.Fatal(err)
@@ -458,37 +438,37 @@ func TestNodeV2OpsFileReadsAnswerEachMethod(t *testing.T) {
 // TestNodeV2OpsFileWritesApplyEachMethod runs the file ops that write or remove a path, and checks what each leaves on
 // disk. A write into a missing directory answers ErrnoNotExist, and a symlink over an existing path answers ErrnoExist.
 func TestNodeV2OpsFileWritesApplyEachMethod(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	w := filepath.Join(dirs.root, "w")
-	if resp := v2File(t, addr, FileSpec{Op: FileWrite, Path: w, Data: []byte("data"), Perm: 0o600}); resp.Code != "" {
+	if resp := v2File(t, agent, FileSpec{Op: FileWrite, Path: w, Data: []byte("data"), Perm: 0o600}); resp.Code != "" {
 		t.Fatalf("write: %+v", resp)
 	}
 	if got, err := os.ReadFile(w); err != nil || string(got) != "data" {
 		t.Fatalf("written file = %q, %v; want data", got, err)
 	}
-	resp := v2File(t, addr, FileSpec{Op: FileWrite, Path: filepath.Join(dirs.root, "gone", "x"), Data: []byte("x")})
+	resp := v2File(t, agent, FileSpec{Op: FileWrite, Path: filepath.Join(dirs.root, "gone", "x"), Data: []byte("x")})
 	if resp.Code != "" || resp.File == nil || resp.File.Errno != ErrnoNotExist {
 		t.Fatalf("write into a missing directory answered %+v, want errno %q", resp, ErrnoNotExist)
 	}
-	made := v2File(t, addr, FileSpec{Op: FileSymlink, Target: "w", Path: filepath.Join(dirs.root, "made")})
+	made := v2File(t, agent, FileSpec{Op: FileSymlink, Target: "w", Path: filepath.Join(dirs.root, "made")})
 	if made.Code != "" || made.File == nil {
 		t.Fatalf("symlink: %+v", made)
 	}
 	if target, err := os.Readlink(filepath.Join(dirs.root, "made")); err != nil || target != "w" {
 		t.Fatalf("link points to %q, %v; want w", target, err)
 	}
-	again := v2File(t, addr, FileSpec{Op: FileSymlink, Target: "w", Path: filepath.Join(dirs.root, "made")})
+	again := v2File(t, agent, FileSpec{Op: FileSymlink, Target: "w", Path: filepath.Join(dirs.root, "made")})
 	if again.File == nil || again.File.Errno != ErrnoExist {
 		t.Fatalf("symlink over an existing link answered %+v, want errno %q", again, ErrnoExist)
 	}
-	v2FileMakesAndRemoves(t, addr, dirs, w)
+	v2FileMakesAndRemoves(t, agent, dirs, w)
 }
 
 // v2FileMakesAndRemoves runs the mkdir-temp, mkdir-all, remove and remove-all ops under dirs.root, and checks each. w is
 // a file that the test made, and that remove takes.
-func v2FileMakesAndRemoves(t *testing.T, addr string, dirs v2Dirs, w string) {
+func v2FileMakesAndRemoves(t *testing.T, agent *Agent, dirs v2Dirs, w string) {
 	t.Helper()
-	temp := v2File(t, addr, FileSpec{Op: FileMkdirTemp, Path: dirs.root, Pattern: "t-*"})
+	temp := v2File(t, agent, FileSpec{Op: FileMkdirTemp, Path: dirs.root, Pattern: "t-*"})
 	if temp.Code != "" || temp.File == nil || filepath.Dir(temp.File.Path) != dirs.root {
 		t.Fatalf("mkdir-temp answered %+v, want a directory in %s", temp, dirs.root)
 	}
@@ -496,25 +476,25 @@ func v2FileMakesAndRemoves(t *testing.T, addr string, dirs v2Dirs, w string) {
 		t.Fatalf("mkdir-temp made no directory at %s: %v", temp.File.Path, err)
 	}
 	nested := filepath.Join(dirs.root, "a", "b")
-	if resp := v2File(t, addr, FileSpec{Op: FileMkdirAll, Path: nested, Perm: 0o700}); resp.Code != "" {
+	if resp := v2File(t, agent, FileSpec{Op: FileMkdirAll, Path: nested, Perm: 0o700}); resp.Code != "" {
 		t.Fatalf("mkdir-all: %+v", resp)
 	}
 	if info, err := os.Stat(nested); err != nil || !info.IsDir() {
 		t.Fatalf("mkdir-all made no directory at %s: %v", nested, err)
 	}
-	if resp := v2File(t, addr, FileSpec{Op: FileRemove, Path: w}); resp.Code != "" {
+	if resp := v2File(t, agent, FileSpec{Op: FileRemove, Path: w}); resp.Code != "" {
 		t.Fatalf("remove: %+v", resp)
 	}
 	v2Absent(t, w)
-	again := v2File(t, addr, FileSpec{Op: FileRemove, Path: w})
+	again := v2File(t, agent, FileSpec{Op: FileRemove, Path: w})
 	if again.File == nil || again.File.Errno != ErrnoNotExist {
 		t.Fatalf("remove of a missing file answered %+v, want errno %q", again, ErrnoNotExist)
 	}
-	if resp := v2File(t, addr, FileSpec{Op: FileRemoveAll, Path: filepath.Join(dirs.root, "a")}); resp.Code != "" {
+	if resp := v2File(t, agent, FileSpec{Op: FileRemoveAll, Path: filepath.Join(dirs.root, "a")}); resp.Code != "" {
 		t.Fatalf("remove-all: %+v", resp)
 	}
 	v2Absent(t, filepath.Join(dirs.root, "a"))
-	if resp := v2File(t, addr, FileSpec{Op: FileRemoveAll, Path: filepath.Join(dirs.root, "a")}); resp.Code != "" {
+	if resp := v2File(t, agent, FileSpec{Op: FileRemoveAll, Path: filepath.Join(dirs.root, "a")}); resp.Code != "" {
 		t.Fatalf("remove-all of a missing path answered %+v, want no code", resp)
 	}
 }
@@ -522,12 +502,12 @@ func v2FileMakesAndRemoves(t *testing.T, addr string, dirs v2Dirs, w string) {
 // TestNodeV2OpsFileOpsAllowedInEachDir writes a file with the file op into each directory the agent allows, which shows
 // that none of them is refused.
 func TestNodeV2OpsFileOpsAllowedInEachDir(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	for _, named := range dirs.named() {
 		t.Run(named.name, func(t *testing.T) {
 			path := filepath.Join(named.dir, "allowed")
 			spec := FileSpec{Op: FileWrite, Path: path, Data: []byte("ok"), Perm: 0o600}
-			if resp := v2File(t, addr, spec); resp.Code != "" {
+			if resp := v2File(t, agent, spec); resp.Code != "" {
 				t.Fatalf("write in %s answered %+v, want no code", named.dir, resp)
 			}
 			if got, err := os.ReadFile(path); err != nil || string(got) != "ok" {
@@ -540,22 +520,22 @@ func TestNodeV2OpsFileOpsAllowedInEachDir(t *testing.T) {
 // TestNodeV2OpsRefusesPathsOutsideEachAllowedDir names a path beside each directory the agent allows, with a file op, a
 // git op and a gate launch. Each is refused with CodeRefused, and nothing it names is made.
 func TestNodeV2OpsRefusesPathsOutsideEachAllowedDir(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	for _, named := range dirs.named() {
 		t.Run(named.name, func(t *testing.T) {
 			outside := v2Sibling(t, named.dir)
 			t.Run("file op", func(t *testing.T) {
-				resp := v2File(t, addr, FileSpec{Op: FileWrite, Path: filepath.Join(outside, "f"), Data: []byte("x")})
+				resp := v2File(t, agent, FileSpec{Op: FileWrite, Path: filepath.Join(outside, "f"), Data: []byte("x")})
 				v2Refused(t, resp)
 				v2Absent(t, filepath.Join(outside, "f"))
 			})
 			t.Run("git op", func(t *testing.T) {
-				v2Refused(t, v2Git(t, addr, GitSpec{Dir: outside, Args: []string{"init", "-q"}}))
+				v2Refused(t, v2Git(t, agent, GitSpec{Dir: outside, Args: []string{"init", "-q"}}))
 				v2Absent(t, filepath.Join(outside, ".git"))
 			})
 			t.Run("gate launch", func(t *testing.T) {
 				spec := v2GateSpec(outside, dirs.state, newV2Gate(t), "refused", "exit 0")
-				v2Refused(t, v2Call(t, addr, Request{Op: OpGateLaunch, Gate: &spec}))
+				v2Refused(t, v2Call(t, agent, Request{Op: OpGateLaunch, Gate: &spec}))
 				v2Absent(t, v2HolderDir(dirs.state, "refused"))
 			})
 		})
@@ -566,7 +546,7 @@ func TestNodeV2OpsRefusesPathsOutsideEachAllowedDir(t *testing.T) {
 // symlink whose target lies outside, whether the target is absolute or climbs out with "..". A symlink that stays inside
 // the root is allowed.
 func TestNodeV2OpsRefusesSymlinksOutOfRoots(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	outside := v2Sibling(t, dirs.root)
 	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("s"), 0o600); err != nil {
 		t.Fatal(err)
@@ -576,21 +556,21 @@ func TestNodeV2OpsRefusesSymlinksOutOfRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("read through a link out", func(t *testing.T) {
-		v2Refused(t, v2File(t, addr, FileSpec{Op: FileRead, Path: filepath.Join(escape, "secret")}))
+		v2Refused(t, v2File(t, agent, FileSpec{Op: FileRead, Path: filepath.Join(escape, "secret")}))
 	})
 	t.Run("absolute target out", func(t *testing.T) {
 		link := filepath.Join(dirs.root, "abs")
-		v2Refused(t, v2File(t, addr, FileSpec{Op: FileSymlink, Target: filepath.Join(outside, "secret"), Path: link}))
+		v2Refused(t, v2File(t, agent, FileSpec{Op: FileSymlink, Target: filepath.Join(outside, "secret"), Path: link}))
 		v2Absent(t, link)
 	})
 	t.Run("relative target climbing out", func(t *testing.T) {
 		link := filepath.Join(dirs.root, "climb")
 		target := "../" + filepath.Base(outside) + "/secret"
-		v2Refused(t, v2File(t, addr, FileSpec{Op: FileSymlink, Target: target, Path: link}))
+		v2Refused(t, v2File(t, agent, FileSpec{Op: FileSymlink, Target: target, Path: link}))
 		v2Absent(t, link)
 	})
 	t.Run("target inside the root", func(t *testing.T) {
-		resp := v2File(t, addr, FileSpec{Op: FileSymlink, Target: "x", Path: filepath.Join(dirs.root, "inner")})
+		resp := v2File(t, agent, FileSpec{Op: FileSymlink, Target: "x", Path: filepath.Join(dirs.root, "inner")})
 		if resp.Code != "" {
 			t.Fatalf("symlink inside the root answered %+v, want no code", resp)
 		}
@@ -600,10 +580,10 @@ func TestNodeV2OpsRefusesSymlinksOutOfRoots(t *testing.T) {
 // TestNodeV2OpsRefusesGateStateDirOutside launches a gate whose state directory lies outside the agent's allowed
 // directories, and it is refused, so the holder directory the launch would have made does not exist.
 func TestNodeV2OpsRefusesGateStateDirOutside(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	outside := v2Sibling(t, dirs.state)
 	spec := v2GateSpec(dirs.root, outside, newV2Gate(t), "lost", "exit 0")
-	v2Refused(t, v2Call(t, addr, Request{Op: OpGateLaunch, Gate: &spec}))
+	v2Refused(t, v2Call(t, agent, Request{Op: OpGateLaunch, Gate: &spec}))
 	v2Absent(t, v2HolderDir(outside, "lost"))
 }
 
@@ -611,7 +591,7 @@ func TestNodeV2OpsRefusesGateStateDirOutside(t *testing.T) {
 // It checks each in what the child and the holder show, refuses a second launch of the live session, and then reads the
 // exit record that the child's end left.
 func TestNodeV2OpsGateLaunchCarriesLaunchAndAnswersExitRecord(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	g := newV2Gate(t)
 	scope, scopeRecord := v2FakeScope(t)
 	work := filepath.Join(dirs.root, "work")
@@ -625,14 +605,14 @@ func TestNodeV2OpsGateLaunchCarriesLaunchAndAnswersExitRecord(t *testing.T) {
 	spec.Env = append(spec.Env, "RECORD="+record, "MARK=carried")
 	spec.Tail = 8
 	spec.Scope = scope
-	v2Launch(t, addr, spec)
+	v2Launch(t, agent, spec)
 	dir := v2HolderDir(dirs.state, session)
 	g.awaitStarted(t)
 	v2CheckCarried(t, record, work, session, scopeRecord, dir)
-	v2RefuseLiveLaunch(t, addr, spec, dir)
+	v2RefuseLiveLaunch(t, agent, spec, dir)
 	g.releaseChild(t)
 	v2WaitExit(t, v2HolderPID(t, dir))
-	v2CheckExited(t, addr, dir)
+	v2CheckExited(t, agent, dir)
 }
 
 // v2Pids returns the pids record of the holder directory dir.
@@ -678,9 +658,9 @@ func v2CheckCarried(t *testing.T, record, work, session, scopeRecord, dir string
 
 // v2RefuseLiveLaunch launches spec again while the holder of its session lives, and checks that the launch is refused and
 // that the live holder keeps running.
-func v2RefuseLiveLaunch(t *testing.T, addr string, spec GateSpec, dir string) {
+func v2RefuseLiveLaunch(t *testing.T, agent *Agent, spec GateSpec, dir string) {
 	t.Helper()
-	resp := v2Call(t, addr, Request{Op: OpGateLaunch, Gate: &spec})
+	resp := v2Call(t, agent, Request{Op: OpGateLaunch, Gate: &spec})
 	if resp.Code != CodeFailed {
 		t.Fatalf("second launch of a live session answered %+v, want code %q", resp, CodeFailed)
 	}
@@ -691,9 +671,9 @@ func v2RefuseLiveLaunch(t *testing.T, addr string, spec GateSpec, dir string) {
 
 // v2CheckExited checks the exit record that the child's end left in dir: the child exited by itself with status 0, and the
 // record keeps the last 8 bytes of its stdout, as its gate tail asks.
-func v2CheckExited(t *testing.T, addr, dir string) {
+func v2CheckExited(t *testing.T, agent *Agent, dir string) {
 	t.Helper()
-	resp := v2Call(t, addr, Request{Op: OpExitRecord, HolderDir: dir})
+	resp := v2Call(t, agent, Request{Op: OpExitRecord, HolderDir: dir})
 	if resp.Code != "" || resp.Exit == nil {
 		t.Fatalf("exit-record answered %+v, want the record", resp)
 	}
@@ -705,10 +685,10 @@ func v2CheckExited(t *testing.T, addr, dir string) {
 // TestNodeV2OpsKillsLeftoversOfGateChild leaves a process running in a gate child's process group. It kills the gate's
 // holder first, so the holder does not kill the group when its child ends. The kill-leftovers op then kills the process.
 func TestNodeV2OpsKillsLeftoversOfGateChild(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	g := newV2Gate(t)
 	const session = "leftovers"
-	v2Launch(t, addr, v2GateSpec(dirs.root, dirs.state, g, session, v2LeftoverScript))
+	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2LeftoverScript))
 	dir := v2HolderDir(dirs.state, session)
 	g.awaitStarted(t)
 	member := v2ReadPID(t, g.member)
@@ -727,7 +707,7 @@ func TestNodeV2OpsKillsLeftoversOfGateChild(t *testing.T) {
 	if exectest.KilledOrGone(t, member) {
 		t.Fatalf("member %d is gone though its holder died without signaling the group", member)
 	}
-	if resp := v2Call(t, addr, Request{Op: OpKillLeftovers, HolderDir: dir}); resp.Code != "" {
+	if resp := v2Call(t, agent, Request{Op: OpKillLeftovers, HolderDir: dir}); resp.Code != "" {
 		t.Fatalf("kill-leftovers: %+v", resp)
 	}
 	// The kill is queued once kill-leftovers answers, so the member reads as killed at once, without a wait that a missing
@@ -740,70 +720,47 @@ func TestNodeV2OpsKillsLeftoversOfGateChild(t *testing.T) {
 // TestNodeV2OpsGateStopLeavesDirAndClearRemovesIt stops a running gate, which leaves its directory with the exit record of
 // the stop. Clear then removes the directory, and the record with it.
 func TestNodeV2OpsGateStopLeavesDirAndClearRemovesIt(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	g := newV2Gate(t)
 	const session = "stopped"
-	v2Launch(t, addr, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
+	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
 	dir := v2HolderDir(dirs.state, session)
 	g.awaitStarted(t)
-	if resp := v2Call(t, addr, Request{Op: OpGateStop, HolderDir: dir}); resp.Code != "" {
+	if resp := v2Call(t, agent, Request{Op: OpGateStop, HolderDir: dir}); resp.Code != "" {
 		t.Fatalf("gate-stop: %+v", resp)
 	}
 	if _, err := os.Lstat(dir); err != nil {
 		t.Fatalf("gate-stop removed %s: %v", dir, err)
 	}
-	stopped := v2Call(t, addr, Request{Op: OpExitRecord, HolderDir: dir})
+	stopped := v2Call(t, agent, Request{Op: OpExitRecord, HolderDir: dir})
 	if stopped.Exit == nil || stopped.Exit.Reason != holder.ReasonStopped {
 		t.Fatalf("exit record after gate-stop = %+v, want a stopped record", stopped)
 	}
-	if resp := v2Call(t, addr, Request{Op: OpGateClear, HolderDir: dir}); resp.Code != "" {
+	if resp := v2Call(t, agent, Request{Op: OpGateClear, HolderDir: dir}); resp.Code != "" {
 		t.Fatalf("gate-clear: %+v", resp)
 	}
 	v2Absent(t, dir)
-	if resp := v2Call(t, addr, Request{Op: OpExitRecord, HolderDir: dir}); resp.Exit != nil {
+	if resp := v2Call(t, agent, Request{Op: OpExitRecord, HolderDir: dir}); resp.Exit != nil {
 		t.Fatalf("exit record of a cleared directory = %+v, want none", resp.Exit)
-	}
-}
-
-// TestNodeV2OpsGateAttachSplicesOntoHolder attaches to a running gate through the agent. The splice carries the holder's
-// wire, so the holder answers the attach as it answers a session's.
-func TestNodeV2OpsGateAttachSplicesOntoHolder(t *testing.T) {
-	addr, dirs := startV2Agent(t)
-	g := newV2Gate(t)
-	const session = "attached"
-	v2Launch(t, addr, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
-	g.awaitStarted(t)
-	resp, reader, conn := openStream(t, addr, Request{
-		Version:   Version,
-		Secret:    testSecret,
-		Op:        OpGateAttach,
-		HolderDir: v2HolderDir(dirs.state, session),
-	})
-	if resp.Code != "" {
-		t.Fatalf("gate-attach: %+v", resp)
-	}
-	spliceAttach(t, conn, reader, 0)
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
 	}
 }
 
 // TestNodeV2OpsHolderAliveFollowsHolder answers whether the holder of a gate lives. It does while the gate runs, and does
 // not once the gate is stopped.
 func TestNodeV2OpsHolderAliveFollowsHolder(t *testing.T) {
-	addr, dirs := startV2Agent(t)
+	agent, dirs := startV2Agent(t)
 	g := newV2Gate(t)
 	const session = "alive"
-	v2Launch(t, addr, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
+	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
 	dir := v2HolderDir(dirs.state, session)
 	g.awaitStarted(t)
-	if resp := v2Call(t, addr, Request{Op: OpHolderAlive, HolderDir: dir}); resp.Code != "" || !resp.Alive {
+	if resp := v2Call(t, agent, Request{Op: OpHolderAlive, HolderDir: dir}); resp.Code != "" || !resp.Alive {
 		t.Fatalf("holder-alive of a running gate = %+v, want alive", resp)
 	}
-	if resp := v2Call(t, addr, Request{Op: OpGateStop, HolderDir: dir}); resp.Code != "" {
+	if resp := v2Call(t, agent, Request{Op: OpGateStop, HolderDir: dir}); resp.Code != "" {
 		t.Fatalf("gate-stop: %+v", resp)
 	}
-	if resp := v2Call(t, addr, Request{Op: OpHolderAlive, HolderDir: dir}); resp.Code != "" || resp.Alive {
+	if resp := v2Call(t, agent, Request{Op: OpHolderAlive, HolderDir: dir}); resp.Code != "" || resp.Alive {
 		t.Fatalf("holder-alive after gate-stop = %+v, want not alive", resp)
 	}
 }
@@ -811,9 +768,9 @@ func TestNodeV2OpsHolderAliveFollowsHolder(t *testing.T) {
 // TestNodeV2OpsProcessAliveMatchesPidAndStart checks processes against their pid and start time on this machine. The test's
 // own process is alive under its own start time and not under another, and a process that has exited is not alive.
 func TestNodeV2OpsProcessAliveMatchesPidAndStart(t *testing.T) {
-	addr, _ := startV2Agent(t)
+	agent, _ := startV2Agent(t)
 	alive := func(p int, s int64) bool {
-		return v2Call(t, addr, Request{Op: OpProcessAlive, PID: p, Start: s}).Alive
+		return v2Call(t, agent, Request{Op: OpProcessAlive, PID: p, Start: s}).Alive
 	}
 	self := os.Getpid()
 	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", self))
@@ -836,20 +793,5 @@ func TestNodeV2OpsProcessAliveMatchesPidAndStart(t *testing.T) {
 	}
 	if alive(done.Process.Pid, 1) {
 		t.Fatalf("exited process %d is alive", done.Process.Pid)
-	}
-}
-
-// TestNodeV2OpsRefusesVersionOtherThanV2 answers a Request that names node.v1 with CodeVersion, and a message that names both
-// versions.
-func TestNodeV2OpsRefusesVersionOtherThanV2(t *testing.T) {
-	addr, _ := startV2Agent(t)
-	resp := ask(t, addr, Request{Version: v1Version, Secret: testSecret, Op: OpPing})
-	if resp.Code != CodeVersion {
-		t.Fatalf("a node.v1 request got %+v, want code %q", resp, CodeVersion)
-	}
-	for _, name := range []string{Version, v1Version} {
-		if !strings.Contains(resp.Message, name) {
-			t.Fatalf("message %q does not name %s", resp.Message, name)
-		}
 	}
 }

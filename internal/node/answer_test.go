@@ -29,21 +29,17 @@ type answerRig struct {
 }
 
 // newAnswerRig returns the rig of an Agent configured as extra says. The rest of the configuration is what the Answer
-// tests need: the controller, the holders of nodeLocal, the state directory, a root, and config and Claude directories of
-// their own.
+// tests need: the holders of nodeLocal, the state directory, a root, and config and Claude directories of their own.
 func newAnswerRig(t *testing.T, extra AgentConfig) answerRig {
 	t.Helper()
 	local, stateDir := nodeLocal(t)
 	root := t.TempDir()
 	cfg := extra
-	cfg.Controller = testController
-	cfg.WhoIs = peerWhoIs{}
 	cfg.Holders = local
 	cfg.StateDir = stateDir
 	cfg.Roots = []string{root}
 	cfg.ConfigDir = t.TempDir()
 	cfg.ClaudeDir = t.TempDir()
-	cfg.Secret = testSecret
 	agent, err := NewAgent(cfg)
 	if err != nil {
 		t.Fatal(err)

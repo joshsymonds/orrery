@@ -69,10 +69,10 @@ var ErrPaneInMode = errors.New("pane is in a tmux mode")
 // Message says why.
 var ErrRefused = errors.New("node: agent refused the op")
 
-// HostPanes serves the panes of one host to a controller: the panes of this machine's own tmux servers. An AgentConfig
-// names one, and the agent's pane ops answer with it.
+// HostPanes is the panes of one host: the panes of this machine's own tmux servers. An AgentConfig names one, and the
+// agent's decline-pane op answers with it.
 type HostPanes interface {
-	// Handler serves orrery.v1.Panes for this host's own panes. It is what an OpPanes connection carries.
+	// Handler serves orrery.v1.Panes for this host's own panes.
 	Handler() http.Handler
 	// Watch sends a full listing of the host's panes first, then each change, until ctx ends or send fails. It returns the
 	// error that ended the watch.

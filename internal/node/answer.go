@@ -15,10 +15,10 @@ import (
 )
 
 // Answer runs the host-work item work and returns the Result it answers with. It serves the host-work kinds from launch on,
-// except attach, gate_attach and gone, which Link serves. Each kind has the outcome and the checks of the node.v2 op of
-// the same name, since it runs the same method of the agent that the op runs. A Response with a Code becomes a failed
-// Result, whose code is that Code and whose detail is its message. Any other kind is answered failed with code
-// unimplemented, which names the kind.
+// except attach, gate_attach and gone, which Link serves. Each kind has the outcome and the checks of the op of the same
+// name, since it runs the same method of the agent that the op runs. A Response with a Code becomes a failed Result, whose
+// code is that Code and whose detail is its message. Any other kind is answered failed with code unimplemented, which
+// names the kind.
 func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
 	req, ok := requestOf(work)
 	if !ok {
@@ -32,8 +32,8 @@ func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result 
 	return result
 }
 
-// serve returns the Response to req, which Answer serves. Git, command and end are the ops that the listener runs on a
-// connection, and here they run on ctx alone. Every other op is answered as answer gives it.
+// serve returns the Response to req, which Answer serves. Git, command and end run on ctx alone, since a Work has no
+// connection whose end would end them. Every other op is answered as answer gives it.
 func (a *Agent) serve(ctx context.Context, req Request) Response {
 	switch req.Op {
 	case OpGit:

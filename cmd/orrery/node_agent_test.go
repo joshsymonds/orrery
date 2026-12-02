@@ -442,8 +442,7 @@ func TestNodeAgentServeWakesAPane(t *testing.T) {
 
 // TestNodeAgentServeNeedsItsFlagsAndSecretFile runs orrery node through run with each start that the verb refuses. A
 // missing --controller or --relay is a usage error that names the flag. A --secret-file that is unset or that
-// node.ReadSecret refuses fails with an error that names the flag or the file. None of them starts an agent. The node
-// takes no --listen, so parseNode refuses it as an unknown flag, and the test checks that before any run starts.
+// node.ReadSecret refuses fails with an error that names the flag or the file. None of them starts an agent.
 func TestNodeAgentServeNeedsItsFlagsAndSecretFile(t *testing.T) {
 	secret := nodeAgentSecretFile(t, nodeAgentSecret)
 	loose := filepath.Join(t.TempDir(), "loose-secret")
@@ -484,10 +483,6 @@ func TestNodeAgentServeNeedsItsFlagsAndSecretFile(t *testing.T) {
 				t.Errorf("stderr = %q, want it to name %q", stderr.String(), tc.want)
 			}
 		})
-	}
-	listen := append(slices.Clone(full), "--listen", "127.0.0.1:0")
-	if _, err := parseNode(listen); err == nil || !strings.Contains(err.Error(), "-listen") {
-		t.Errorf("parseNode(--listen) = %v, want an unknown-flag error that names -listen", err)
 	}
 }
 

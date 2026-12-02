@@ -20,18 +20,15 @@ import (
 const linkID = "h5"
 
 // newLinkAgent returns an Agent over holders and stateDir, whose roots are roots, and the channel on which its keepers
-// report their attaches. It serves no listener, since a link test calls Link directly.
+// report their attaches. A link test calls Link directly.
 func newLinkAgent(t *testing.T, holders holderhost.Host, stateDir string, roots ...string) (*Agent, <-chan string) {
 	t.Helper()
 	kept := make(chan string, 64)
 	agent, err := NewAgent(AgentConfig{
-		Controller: testController,
-		WhoIs:      peerWhoIs{},
-		Holders:    holders,
-		StateDir:   stateDir,
-		Roots:      roots,
-		Secret:     testSecret,
-		Logger:     slog.New(keptLog{kept: kept}),
+		Holders:  holders,
+		StateDir: stateDir,
+		Roots:    roots,
+		Logger:   slog.New(keptLog{kept: kept}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -61,9 +58,12 @@ func pipeLink(t *testing.T) (func(context.Context) (net.Conn, error), net.Conn) 
 	return func(context.Context) (net.Conn, error) { return host, nil }, controller
 }
 
-// attachWork returns the attach Work that id names, which splices onto the holder of session at offset.
-func attachWork(id, session string, offset int64) *fleetv1.Work {
-	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: session, Offset: offset}}}
+// attachWork returns the attach Work of linkID, which splices onto the holder of session at offset.
+func attachWork(session string, offset int64) *fleetv1.Work {
+	return &fleetv1.Work{
+		Id:   linkID,
+		Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: session, Offset: offset}},
+	}
 }
 
 // gateAttachWork returns the gate_attach Work that id names, which splices onto the holder of the gate directory dir.
@@ -85,7 +85,7 @@ func TestHostLinkAttachSplicesHolder(t *testing.T) {
 	launchLinkSession(t, agent, kept, "s1")
 
 	dial, controller := pipeLink(t)
-	res := agent.Link(t.Context(), attachWork(linkID, "s1", 0), dial)
+	res := agent.Link(t.Context(), attachWork("s1", 0), dial)
 	if !res.GetOk() || res.GetId() != linkID || res.GetCode() != "" {
 		t.Fatalf("attach = %+v, want the ok Result of work %s", res, linkID)
 	}
@@ -140,7 +140,7 @@ func TestHostLinkGoneStreamsSpool(t *testing.T) {
 	// The child's two lines are read through an attach, which waits until the holder has spooled them. The keeper then
 	// attaches again once the splice ends, so the holder is stopped only after both.
 	attachDial, attached := pipeLink(t)
-	if res := agent.Link(t.Context(), attachWork(linkID, "ended", 0), attachDial); !res.GetOk() {
+	if res := agent.Link(t.Context(), attachWork("ended", 0), attachDial); !res.GetOk() {
 		t.Fatalf("attach = %+v, want the ok Result of work %s", res, linkID)
 	}
 	frames := spliceAttach(t, attached, bufio.NewReader(attached), 0)
