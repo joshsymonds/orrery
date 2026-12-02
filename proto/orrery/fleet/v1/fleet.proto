@@ -176,6 +176,10 @@ message Work {
 
     // DeclinePane asks the host to decline the open question on one of its panes with a guarded Escape.
     DeclinePane decline_pane = 35;
+
+    // Withdraw tells the host that the controller withdrew the host-work item whose id work names; the host stops that
+    // item's run if it is still running and answers with no Result.
+    Withdraw withdraw = 36;
   }
 }
 
@@ -462,6 +466,12 @@ message DeclinePane {
 
   // The protocol question hash of the question to decline. The pane must still ask that question.
   string question_hash = 2;
+}
+
+// Withdraw names a host-work item the controller withdrew after the host's open Take sent it.
+message Withdraw {
+  // The id of the host-work item that is withdrawn, as the Work that carried it named it.
+  string work = 1;
 }
 
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the

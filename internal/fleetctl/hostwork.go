@@ -27,14 +27,17 @@ const hostPrefix = "h"
 // hostWait is the caller waiting on one host-work item of a host. The item is queued on the open Take of its host, sent by
 // that Take once, and answered by the Result the host reports for its id. link is set for a Link, which also waits for the
 // connection the host dials for the item, conn. wake is signaled, without blocking, when result or conn is set, so the
-// caller checks them again. The fields id, host, take, link and work are set when the item is queued, and result and conn
-// are set under the Keeper's mu. The item is removed from the Keeper when its caller ends the wait.
+// caller checks them again. The fields id, host, take, link and work are set when the item is queued, sent is set under the
+// Keeper's mu when the Take sends it, and result and conn are set under the Keeper's mu too. The item is removed from the
+// Keeper when its caller ends the wait. A withdraw Work that queueWithdrawLocked queues is a hostWait with no caller: nothing
+// waits on it, and no Result is expected for it.
 type hostWait struct {
 	id     string
 	host   string
 	work   *fleetv1.Work
 	take   *take
 	link   bool
+	sent   bool
 	result *fleetv1.Result
 	conn   net.Conn
 	wake   chan struct{}
@@ -111,7 +114,9 @@ func (k *Keeper) hostTimeout(kind string) <-chan time.Time {
 // open Take after the stored items of the inbox that are due. The wait ends when the Result comes, or when the item is
 // withdrawn: when ctx ends, when its Take ends or is replaced, or when CallTimeout passes, which bounds every kind but git,
 // command and end. A withdrawn item is never redelivered, and CallHost fails with an *UnavailableError that names host and
-// when it was last heard. CallHost refuses at once with an *UnavailableError when host holds no open Take.
+// when it was last heard. CallHost refuses at once with an *UnavailableError when host holds no open Take. An item that
+// host's open Take already sent is withdrawn on the host too: a withdraw Work that names it is sent on that Take, and the
+// host stops the item's run.
 func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	kind, err := kindOf(work)
 	if err != nil {
@@ -191,7 +196,8 @@ func (k *Keeper) queueHost(host string, work *fleetv1.Work, link bool) (*hostWai
 
 // awaitHost waits until the item of waiting is answered, and reports true then, with the item removed from the Keeper. It
 // reports false when the item is withdrawn first: when ctx ends, when its Take ends or is replaced, or when timeout passes.
-// A withdrawn item is removed too, so no Take sends it, and no Result or dial reaches it.
+// A withdrawn item is removed too, so no Take sends it, and no Result or dial reaches it. An item that its Take already sent
+// is withdrawn on the host too, by a withdraw Work that forgetHostLocked queues on that Take.
 func (k *Keeper) awaitHost(ctx context.Context, waiting *hostWait, timeout <-chan time.Time) bool {
 	for {
 		if k.endHostWait(waiting, false) {
@@ -218,18 +224,47 @@ func (k *Keeper) endHostWait(waiting *hostWait, withdraw bool) bool {
 	defer k.mu.Unlock()
 	answered := waiting.answered()
 	if answered || withdraw {
-		k.forgetHostLocked(waiting)
+		k.forgetHostLocked(waiting, withdraw && !answered)
 	}
 	return answered
 }
 
 // forgetHostLocked removes waiting from the Keeper: from the items that wait for a Result or a dial, and from its host's
-// queue, when no Take has sent it yet. The caller holds k.mu.
-func (k *Keeper) forgetHostLocked(waiting *hostWait) {
+// queue, when no Take has sent it yet. When withdrawn is set and a Take has sent waiting, the host still runs it, so it is
+// withdrawn on the host too: queueWithdrawLocked queues a withdraw Work for it on that Take, when that Take is still the
+// host's open Take. The caller holds k.mu.
+func (k *Keeper) forgetHostLocked(waiting *hostWait, withdrawn bool) {
 	delete(k.hostWaits, waiting.id)
 	k.hostQueue[waiting.host] = slices.DeleteFunc(k.hostQueue[waiting.host], func(queued *hostWait) bool {
 		return queued == waiting
 	})
+	if withdrawn && waiting.sent {
+		k.queueWithdrawLocked(waiting)
+	}
+}
+
+// queueWithdrawLocked queues on the open Take of waiting's host a withdraw Work that names waiting's id, under its own next
+// id 'h' followed by a number, and wakes that Take to send it. It queues nothing when the Take that sent waiting is no longer
+// the host's open Take, since that Take has ended or been replaced, and the host's stream has ended with it. The withdraw
+// Work registers no waiter: nothing waits for the Result the host answers with, and the host sends none for a withdrawn run.
+// The caller holds k.mu.
+func (k *Keeper) queueWithdrawLocked(waiting *hostWait) {
+	if k.takes[waiting.host] != waiting.take {
+		return
+	}
+	k.hostSeq++
+	id := hostPrefix + strconv.FormatInt(k.hostSeq, 10)
+	withdraw := &hostWait{
+		id:   id,
+		host: waiting.host,
+		work: &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Withdraw{Withdraw: &fleetv1.Withdraw{Work: waiting.id}}},
+		take: waiting.take,
+	}
+	k.hostQueue[waiting.host] = append(k.hostQueue[waiting.host], withdraw)
+	select {
+	case waiting.take.wake <- struct{}{}:
+	default:
+	}
 }
 
 // sendHostWork sends each host-work item queued for host that open's Take sends, in the order they were queued, until none is
@@ -251,9 +286,9 @@ func (k *Keeper) sendHostWork(
 	}
 }
 
-// nextHostWork pops the first host-work item queued for host, under k.mu, and returns its Work. An item queued on an earlier
-// Take is dropped rather than sent, since its caller withdraws it when that Take is replaced. It reports false when none is
-// left, or when open has ended.
+// nextHostWork pops the first host-work item queued for host, under k.mu, marks it sent, and returns its Work. An item queued
+// on an earlier Take is dropped rather than sent, since its caller withdraws it when that Take is replaced. It reports false
+// when none is left, or when open has ended.
 func (k *Keeper) nextHostWork(ctx context.Context, host string, open *take) (*fleetv1.Work, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -261,6 +296,7 @@ func (k *Keeper) nextHostWork(ctx context.Context, host string, open *take) (*fl
 		next := k.hostQueue[host][0]
 		k.hostQueue[host] = k.hostQueue[host][1:]
 		if next.take == open {
+			next.sent = true
 			return next.work, true
 		}
 	}

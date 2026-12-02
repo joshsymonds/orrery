@@ -33,7 +33,8 @@ func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result 
 }
 
 // serve returns the Response to req, which Answer serves. Git, command and end run on ctx alone, since a Work has no
-// connection whose end would end them. Every other op is answered as answer gives it.
+// connection whose end would end them: the run ends when its ctx ends, which on a host is when the controller withdraws the
+// item or the Take stream that delivered it ends. Every other op is answered as answer gives it.
 func (a *Agent) serve(ctx context.Context, req Request) Response {
 	switch req.Op {
 	case OpGit:
