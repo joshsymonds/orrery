@@ -650,6 +650,17 @@ func (q *Queries) CountEvidenceCapturesOfStep(ctx context.Context, step string) 
 	return count, err
 }
 
+const countFailureOccurrences = `-- name: CountFailureOccurrences :one
+SELECT COUNT(*) FROM failure_occurrences WHERE item = ?1
+`
+
+func (q *Queries) CountFailureOccurrences(ctx context.Context, item int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailureOccurrences, item)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countHolderPromptsUnanswered = `-- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = ?1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
@@ -2566,6 +2577,17 @@ func (q *Queries) GetEpicQuestion(ctx context.Context, arg GetEpicQuestionParams
 	return i, err
 }
 
+const getEpicRepository = `-- name: GetEpicRepository :one
+SELECT repository FROM epics WHERE id = ?1
+`
+
+func (q *Queries) GetEpicRepository(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getEpicRepository, id)
+	var repository string
+	err := row.Scan(&repository)
+	return repository, err
+}
+
 const getEpicReview = `-- name: GetEpicReview :one
 SELECT epic, frozen, clean FROM epic_reviews WHERE epic = ?
 `
@@ -2868,6 +2890,59 @@ func (q *Queries) GetEvidenceRunState(ctx context.Context, id string) (string, e
 	return state, err
 }
 
+const getFailureItem = `-- name: GetFailureItem :one
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items WHERE id = ?1
+`
+
+func (q *Queries) GetFailureItem(ctx context.Context, id int64) (FailureItem, error) {
+	row := q.db.QueryRowContext(ctx, getFailureItem, id)
+	var i FailureItem
+	err := row.Scan(
+		&i.ID,
+		&i.Repository,
+		&i.Package,
+		&i.Test,
+		&i.File,
+		&i.Sign,
+		&i.Kind,
+		&i.Description,
+		&i.State,
+		&i.Words,
+		&i.Created,
+		&i.Changed,
+	)
+	return i, err
+}
+
+const getFailureItemID = `-- name: GetFailureItemID :one
+SELECT id FROM failure_items
+WHERE repository = ?1 AND package = ?2 AND test = ?3
+  AND file = ?4 AND sign = ?5 AND kind = ?6
+`
+
+type GetFailureItemIDParams struct {
+	Repository string
+	Package    string
+	Test       string
+	File       string
+	Sign       string
+	Kind       string
+}
+
+func (q *Queries) GetFailureItemID(ctx context.Context, arg GetFailureItemIDParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getFailureItemID,
+		arg.Repository,
+		arg.Package,
+		arg.Test,
+		arg.File,
+		arg.Sign,
+		arg.Kind,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getHeadlineDueSession = `-- name: GetHeadlineDueSession :one
 SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary, sessions.headline_at, CAST(COALESCE((
     SELECT MAX(events.at) FROM events
@@ -3136,6 +3211,27 @@ func (q *Queries) GetLoneContract(ctx context.Context, id string) (GetLoneContra
 		&i.State,
 		&i.Epic,
 		&i.EpicPhase,
+	)
+	return i, err
+}
+
+const getNewestFailureOccurrence = `-- name: GetNewestFailureOccurrence :one
+SELECT id, item, epic, source, commit_id, ruling, key_lines, description, created FROM failure_occurrences WHERE item = ?1 ORDER BY created DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) GetNewestFailureOccurrence(ctx context.Context, item int64) (FailureOccurrence, error) {
+	row := q.db.QueryRowContext(ctx, getNewestFailureOccurrence, item)
+	var i FailureOccurrence
+	err := row.Scan(
+		&i.ID,
+		&i.Item,
+		&i.Epic,
+		&i.Source,
+		&i.CommitID,
+		&i.Ruling,
+		&i.KeyLines,
+		&i.Description,
+		&i.Created,
 	)
 	return i, err
 }
@@ -6056,6 +6152,75 @@ func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunPa
 		arg.Retried,
 	)
 	return err
+}
+
+const insertFailureItemOnce = `-- name: InsertFailureItemOnce :exec
+INSERT OR IGNORE INTO failure_items (repository, package, test, file, sign, kind, description, state, words, created, changed)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertFailureItemOnceParams struct {
+	Repository  string
+	Package     string
+	Test        string
+	File        string
+	Sign        string
+	Kind        string
+	Description string
+	State       string
+	Words       string
+	Created     int64
+	Changed     int64
+}
+
+func (q *Queries) InsertFailureItemOnce(ctx context.Context, arg InsertFailureItemOnceParams) error {
+	_, err := q.db.ExecContext(ctx, insertFailureItemOnce,
+		arg.Repository,
+		arg.Package,
+		arg.Test,
+		arg.File,
+		arg.Sign,
+		arg.Kind,
+		arg.Description,
+		arg.State,
+		arg.Words,
+		arg.Created,
+		arg.Changed,
+	)
+	return err
+}
+
+const insertFailureOccurrenceOnce = `-- name: InsertFailureOccurrenceOnce :execrows
+INSERT OR IGNORE INTO failure_occurrences (item, epic, source, commit_id, ruling, key_lines, description, created)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertFailureOccurrenceOnceParams struct {
+	Item        int64
+	Epic        string
+	Source      string
+	CommitID    string
+	Ruling      string
+	KeyLines    string
+	Description string
+	Created     int64
+}
+
+func (q *Queries) InsertFailureOccurrenceOnce(ctx context.Context, arg InsertFailureOccurrenceOnceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertFailureOccurrenceOnce,
+		arg.Item,
+		arg.Epic,
+		arg.Source,
+		arg.CommitID,
+		arg.Ruling,
+		arg.KeyLines,
+		arg.Description,
+		arg.Created,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertGateCost = `-- name: InsertGateCost :exec
@@ -12012,6 +12177,85 @@ func (q *Queries) ListEvidenceRuns(ctx context.Context, epic string) ([]Evidence
 	return items, nil
 }
 
+const listFailureItems = `-- name: ListFailureItems :many
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items
+WHERE CAST(?1 AS TEXT) = '' OR repository = CAST(?1 AS TEXT)
+ORDER BY changed DESC, id DESC
+`
+
+func (q *Queries) ListFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
+	rows, err := q.db.QueryContext(ctx, listFailureItems, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailureItem
+	for rows.Next() {
+		var i FailureItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Package,
+			&i.Test,
+			&i.File,
+			&i.Sign,
+			&i.Kind,
+			&i.Description,
+			&i.State,
+			&i.Words,
+			&i.Created,
+			&i.Changed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFailureOccurrences = `-- name: ListFailureOccurrences :many
+SELECT id, item, epic, source, commit_id, ruling, key_lines, description, created FROM failure_occurrences WHERE item = ?1 ORDER BY created, id
+`
+
+func (q *Queries) ListFailureOccurrences(ctx context.Context, item int64) ([]FailureOccurrence, error) {
+	rows, err := q.db.QueryContext(ctx, listFailureOccurrences, item)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailureOccurrence
+	for rows.Next() {
+		var i FailureOccurrence
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Epic,
+			&i.Source,
+			&i.CommitID,
+			&i.Ruling,
+			&i.KeyLines,
+			&i.Description,
+			&i.Created,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGrantMembers = `-- name: ListGrantMembers :many
 SELECT host, member, grant_id, pool, position FROM grant_members ORDER BY grant_id, position
 `
@@ -13398,6 +13642,46 @@ func (q *Queries) ListOpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, erro
 			&i.Capture,
 			&i.Gatherer,
 			&i.Retried,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenFailureItems = `-- name: ListOpenFailureItems :many
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items WHERE repository = ?1 AND state = 'open' ORDER BY changed DESC, id DESC
+`
+
+func (q *Queries) ListOpenFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenFailureItems, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailureItem
+	for rows.Next() {
+		var i FailureItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Package,
+			&i.Test,
+			&i.File,
+			&i.Sign,
+			&i.Kind,
+			&i.Description,
+			&i.State,
+			&i.Words,
+			&i.Created,
+			&i.Changed,
 		); err != nil {
 			return nil, err
 		}
@@ -18204,6 +18488,31 @@ type SetEvidenceRunJudgeParams struct {
 func (q *Queries) SetEvidenceRunJudge(ctx context.Context, arg SetEvidenceRunJudgeParams) error {
 	_, err := q.db.ExecContext(ctx, setEvidenceRunJudge, arg.JudgeStep, arg.ID)
 	return err
+}
+
+const setFailureItemState = `-- name: SetFailureItemState :execrows
+UPDATE failure_items SET state = ?1, words = ?2, changed = ?3
+WHERE id = ?4
+`
+
+type SetFailureItemStateParams struct {
+	State   string
+	Words   string
+	Changed int64
+	ID      int64
+}
+
+func (q *Queries) SetFailureItemState(ctx context.Context, arg SetFailureItemStateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setFailureItemState,
+		arg.State,
+		arg.Words,
+		arg.Changed,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setIntegrateRunWork = `-- name: SetIntegrateRunWork :exec

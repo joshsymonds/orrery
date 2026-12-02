@@ -1406,6 +1406,33 @@ CREATE TABLE epic_host_calls (
     result BLOB,
     PRIMARY KEY (epic, seq)
 );
+CREATE TABLE failure_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repository TEXT NOT NULL,
+    package TEXT NOT NULL,
+    test TEXT NOT NULL,
+    file TEXT NOT NULL,
+    sign TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    description TEXT NOT NULL,
+    state TEXT NOT NULL,
+    words TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    UNIQUE (repository, package, test, file, sign, kind)
+);
+CREATE TABLE failure_occurrences (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item INTEGER NOT NULL REFERENCES failure_items(id),
+    epic TEXT NOT NULL,
+    source TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    ruling TEXT NOT NULL,
+    key_lines TEXT NOT NULL,
+    description TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    UNIQUE (source, item)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1490,6 +1517,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (171,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (172,184,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (173,185,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (174,186,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (175,187,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

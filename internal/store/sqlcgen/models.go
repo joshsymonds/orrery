@@ -1190,6 +1190,33 @@ type EvidenceRun struct {
 	Retried     int64
 }
 
+type FailureItem struct {
+	ID          int64
+	Repository  string
+	Package     string
+	Test        string
+	File        string
+	Sign        string
+	Kind        string
+	Description string
+	State       string
+	Words       string
+	Created     int64
+	Changed     int64
+}
+
+type FailureOccurrence struct {
+	ID          int64
+	Item        int64
+	Epic        string
+	Source      string
+	CommitID    string
+	Ruling      string
+	KeyLines    string
+	Description string
+	Created     int64
+}
+
 type GateCost struct {
 	ID        int64
 	Project   string
