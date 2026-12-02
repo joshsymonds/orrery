@@ -19,23 +19,22 @@ import (
 // wireFingerprints pins, for each FleetProtocolVersion, the fingerprint of the wire that version speaks: the descriptor of
 // the fleet proto and the Work id form the Keeper gives. A change to either changes the fingerprint, and then
 // FleetProtocolVersion is raised and its row is added here.
-var wireFingerprints = map[uint32]string{
-	2: "f546851bc9be977b8e3b70f0336d67e809512778ac0b563d627395cf06961f80",
+func wireFingerprints() map[uint32]string {
+	return map[uint32]string{
+		2: "f546851bc9be977b8e3b70f0336d67e809512778ac0b563d627395cf06961f80",
+	}
 }
 
-// wireIDSamples are the host-work numbers whose ids the fingerprint records, so that the id form is read from the ids the
-// Keeper gives, not from a copy of them.
-var wireIDSamples = []int64{1, 10, 255}
-
 // wireFingerprint returns the fingerprint of a wire: the sha256, in hex, of the deterministic marshal of fd followed by the
-// Work id form. The id form is the decimal inbox id, and the host-work id that hostID gives for each of wireIDSamples.
+// Work id form. The id form is the decimal inbox id, and the host-work id that hostID gives for each of the numbers 1, 10
+// and 255, so that the id form is read from the ids the Keeper gives, not from a copy of them.
 func wireFingerprint(fd *descriptorpb.FileDescriptorProto, hostID func(int64) string) (string, error) {
 	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(fd)
 	if err != nil {
 		return "", fmt.Errorf("marshal the fleet proto descriptor: %w", err)
 	}
 	ids := "inbox:decimal"
-	for _, seq := range wireIDSamples {
+	for _, seq := range []int64{1, 10, 255} {
 		ids += " " + hostID(seq)
 	}
 	sum := sha256.Sum256(append(raw, ids...))
@@ -49,16 +48,17 @@ func checkWire(version uint32, fd *descriptorpb.FileDescriptorProto, hostID func
 	if err != nil {
 		return err
 	}
-	want, ok := wireFingerprints[version]
-	if ok && got == want {
+	want, pinned := wireFingerprints()[version]
+	if pinned && got == want {
 		return nil
 	}
-	if !ok {
-		return fmt.Errorf("the fleet wire fingerprints to %s, and wireFingerprints has no row for FleetProtocolVersion %d: "+
-			"raise FleetProtocolVersion and add a row for the new version", got, version)
+	const advice = "raise FleetProtocolVersion and add a row for the new version to wireFingerprints"
+	if !pinned {
+		return fmt.Errorf("the fleet wire fingerprints to %s, and wireFingerprints has no row for "+
+			"FleetProtocolVersion %d: %s", got, version, advice)
 	}
-	return fmt.Errorf("the fleet wire fingerprints to %s, but wireFingerprints pins %s for FleetProtocolVersion %d: "+
-		"raise FleetProtocolVersion and add a row for the new version", got, want, version)
+	return fmt.Errorf("the fleet wire fingerprints to %s, but wireFingerprints pins %s for "+
+		"FleetProtocolVersion %d: %s", got, want, version, advice)
 }
 
 // probeFieldNumber is the highest field number a message can take, which no message of the fleet proto uses.
@@ -78,7 +78,8 @@ func TestFleetProtocolCoversWire(t *testing.T) {
 	// against the current version reports the changed fingerprint.
 	reportsChange := func(t *testing.T, changed *descriptorpb.FileDescriptorProto, hostID func(int64) string) {
 		t.Helper()
-		current, err := wireFingerprint(protodesc.ToFileDescriptorProto(fleetv1.File_orrery_fleet_v1_fleet_proto), hostIDForm)
+		currentFD := protodesc.ToFileDescriptorProto(fleetv1.File_orrery_fleet_v1_fleet_proto)
+		current, err := wireFingerprint(currentFD, hostIDForm)
 		if err != nil {
 			t.Fatal(err)
 		}
