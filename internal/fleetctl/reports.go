@@ -48,16 +48,16 @@ func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportReq
 
 // health stores h as host's newest health message, received now, and renews host's reach as a heartbeat does. It leaves
 // host's stored heartbeat and pane rows alone. A health with no time is refused, naming host.
-func (k *Keeper) health(ctx context.Context, host string, h *fleetv1.Health) error {
-	if h.GetTime() == nil {
+func (k *Keeper) health(ctx context.Context, host string, health *fleetv1.Health) error {
+	if health.GetTime() == nil {
 		return fmt.Errorf("report of %s: the health has no time", host)
 	}
 	now := k.cfg.Now()
-	data, err := proto.Marshal(h)
+	data, err := proto.Marshal(health)
 	if err != nil {
 		return fmt.Errorf("marshal the health of %s: %w", host, err)
 	}
-	if err = k.cfg.Store.SaveHostHealth(ctx, host, h.GetTime().AsTime(), now, data); err != nil {
+	if err = k.cfg.Store.SaveHostHealth(ctx, host, health.GetTime().AsTime(), now, data); err != nil {
 		return fmt.Errorf("store the health of %s: %w", host, err)
 	}
 	k.noteHeard(host, now)
