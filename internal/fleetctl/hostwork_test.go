@@ -22,9 +22,11 @@ func sessionsWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
 }
 
-// emptyHeartbeat returns the report of a heartbeat with no panes, as a host sends it.
+// emptyHeartbeat returns the report of a heartbeat with no panes that speaks the controller's protocol, as a host sends it.
 func emptyHeartbeat() *fleetv1.ReportRequest {
-	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: &fleetv1.Heartbeat{}}}
+	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
+		Heartbeat: &fleetv1.Heartbeat{Protocol: fleetctl.ProtocolVersion},
+	}}
 }
 
 // startCallHost runs a CallHost of work on paneHost in its own goroutine, and returns the channel its answer comes on.

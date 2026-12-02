@@ -120,9 +120,9 @@ func (k *Keeper) hostTimeout(kind string) <-chan time.Time {
 // open Take after the stored items of the inbox that are due. The wait ends when the Result comes, or when the item is
 // withdrawn: when ctx ends, when its Take ends or is replaced, or when CallTimeout passes, which bounds every kind but git,
 // command and end. A withdrawn item is never redelivered, and CallHost fails with an *UnavailableError that names host and
-// when it was last heard. CallHost refuses at once with an *UnavailableError when host holds no open Take. An item that
-// host's open Take already sent is withdrawn on the host too: a withdraw Work that names it is sent on that Take, and the
-// host stops the item's run.
+// when it was last heard. CallHost refuses at once with an *UnavailableError when host holds no open Take, and with a
+// *BehindError, which queues nothing, when host is behind. An item that host's open Take already sent is withdrawn on the
+// host too: a withdraw Work that names it is sent on that Take, and the host stops the item's run.
 func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	kind, err := kindOf(work)
 	if err != nil {
@@ -131,7 +131,10 @@ func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) 
 	if !hostKind(kind) {
 		return nil, fmt.Errorf("call host %s: %s is not host work", host, kind)
 	}
-	waiting, queued := k.queueHost(host, work, false)
+	waiting, queued, err := k.queueHost(ctx, host, work, false)
+	if err != nil {
+		return nil, err
+	}
 	if !queued {
 		return nil, k.unavailable(ctx, host)
 	}
@@ -146,7 +149,8 @@ func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) 
 // Work as CallHost does, and it registers a pending link for the Work's id, which the host dials at protocol.LinkPath
 // followed by that id. It returns the connection once the host's upgrade arrives together with the Work's ok Result. It
 // returns an error carrying the Result's code and detail when a failed Result arrives first, and an *UnavailableError when
-// the Work is withdrawn, which includes the host not dialing within CallTimeout.
+// the Work is withdrawn, which includes the host not dialing within CallTimeout. A behind host is refused with a *BehindError,
+// as CallHost refuses it.
 func (k *Keeper) Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
 	kind, err := kindOf(work)
 	if err != nil {
@@ -155,7 +159,10 @@ func (k *Keeper) Link(ctx context.Context, host string, work *fleetv1.Work) (net
 	if !linkKind(kind) {
 		return nil, nil, fmt.Errorf("link on %s: %s is not a link", host, kind)
 	}
-	waiting, queued := k.queueHost(host, work, true)
+	waiting, queued, err := k.queueHost(ctx, host, work, true)
+	if err != nil {
+		return nil, nil, err
+	}
 	if !queued {
 		return nil, nil, k.unavailable(ctx, host)
 	}
@@ -176,14 +183,18 @@ func (k *Keeper) Link(ctx context.Context, host string, work *fleetv1.Work) (net
 }
 
 // queueHost queues work on host's open Take as a host-work item, under the next id 'h' followed by a number, and registers
-// its waiter. It queues nothing and reports false when host holds no open Take. The Take is read and the item registered
-// under k.mu, so the Take cannot send the item before its waiter is in place.
-func (k *Keeper) queueHost(host string, work *fleetv1.Work, link bool) (*hostWait, bool) {
+// its waiter. It queues nothing and reports false when host holds no open Take, and it queues nothing and fails with a
+// *BehindError when host is behind. The Take is read and the item registered under k.mu, so the Take cannot send the item
+// before its waiter is in place.
+func (k *Keeper) queueHost(ctx context.Context, host string, work *fleetv1.Work, link bool) (*hostWait, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if err := k.checkBehind(ctx, host); err != nil {
+		return nil, false, err
+	}
 	open := k.takes[host]
 	if open == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	k.hostSeq++
 	id := hostIDForm(k.hostSeq)
@@ -197,7 +208,7 @@ func (k *Keeper) queueHost(host string, work *fleetv1.Work, link bool) (*hostWai
 	}
 	k.hostWaits[id] = waiting
 	k.hostQueue[host] = append(k.hostQueue[host], waiting)
-	return waiting, true
+	return waiting, true, nil
 }
 
 // awaitHost waits until the item of waiting is answered, and reports true then, with the item removed from the Keeper. It
@@ -294,11 +305,12 @@ func (k *Keeper) sendHostWork(
 
 // nextHostWork pops the first host-work item queued for host, under k.mu, marks it sent, and returns its Work. An item queued
 // on an earlier Take is dropped rather than sent, since its caller withdraws it when that Take is replaced. It reports false
-// when none is left, or when open has ended.
+// when none is left, when open has ended, or when open's host is behind, which takes no host work until it reports the
+// controller's protocol.
 func (k *Keeper) nextHostWork(ctx context.Context, host string, open *take) (*fleetv1.Work, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	for len(k.hostQueue[host]) > 0 && !open.ended(ctx) {
+	for len(k.hostQueue[host]) > 0 && !open.ended(ctx) && !open.behind {
 		next := k.hostQueue[host][0]
 		k.hostQueue[host] = k.hostQueue[host][1:]
 		if next.take == open {

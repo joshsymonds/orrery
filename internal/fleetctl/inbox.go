@@ -17,12 +17,15 @@ const kindUpdateOrrery = "update_orrery"
 // unknownResultMessage is what the Keeper logs for a Result that settles no unsettled item of its host.
 const unknownResultMessage = "result for unknown or settled work"
 
-// take is one open Take of a host. wake is signaled, without blocking, when work is queued for the host, and replaced is
-// closed when a later Take of the host replaces this one. exited is closed when the Take returns.
+// take is one open Take of a host. wake is signaled, without blocking, when work is queued for the host or the host's behind
+// state changes, and replaced is closed when a later Take of the host replaces this one. exited is closed when the Take
+// returns. behind is whether the host's stored heartbeat reports a protocol other than ProtocolVersion, and Keeper.mu guards
+// it.
 type take struct {
 	wake     chan struct{}
 	replaced chan struct{}
 	exited   chan struct{}
+	behind   bool
 }
 
 // ended reports whether the Take has ended: its ctx is done, or a later Take of its host has replaced it.
@@ -44,15 +47,24 @@ func (t *take) ended(ctx context.Context) bool {
 // are due, once, and is never stored. Items the stream does not settle stay unsettled, so the next Take of the host
 // sends them again, except a call or a watch that no caller waits on through this Take, which is withdrawn rather than
 // sent.
+//
+// A host that is behind, whose stored heartbeat reports a protocol other than ProtocolVersion, takes only its unsettled
+// update_orrery items, which keep their decimal ids. Its other items stay unsettled, and host work waits, until its heartbeat
+// reports ProtocolVersion, which wakes the Take.
 func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error {
-	open := k.openTake(host)
-	defer k.closeTake(host, open)
-	if fn := k.takeOpened.Load(); fn != nil {
-		(*fn)(host)
+	open, ready, err := k.openTake(ctx, host)
+	if err != nil {
+		return err
 	}
-	var last int64
+	defer k.closeTake(host, open)
+	if ready {
+		k.callReady(host)
+	}
+	// handled holds the id of each item this Take has sent, or has withdrawn unsent, so a later pass leaves it alone. A
+	// behind host's pass skips the items it may not send, and they stay out of handled until they are sent.
+	handled := make(map[int64]bool)
 	for {
-		err := k.sendQueued(ctx, host, open, &last, send)
+		err = k.sendQueued(ctx, host, open, handled, send)
 		if err == nil {
 			err = k.sendHostWork(ctx, host, open, send)
 		}
@@ -73,27 +85,89 @@ func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeR
 	}
 }
 
-// openTake makes the open Take of host, and ends the one it replaces. The new Take is registered before it reads the
-// inbox, so an item queued after that read wakes it.
-func (k *Keeper) openTake(host string) *take {
-	open := &take{wake: make(chan struct{}, 1), replaced: make(chan struct{}), exited: make(chan struct{})}
+// openTake makes the open Take of host, and ends the one it replaces. The new Take is registered, with the host's behind
+// state as its stored heartbeat reports it, before it reads the inbox, so an item queued after that read wakes it. It
+// reports whether the host is ready to take work, which is when it is not behind.
+func (k *Keeper) openTake(ctx context.Context, host string) (*take, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if prev := k.takes[host]; prev != nil {
+	_, behind, err := k.storedBehind(ctx, host)
+	if err != nil {
+		return nil, false, err
+	}
+	open := &take{
+		wake:     make(chan struct{}, 1),
+		replaced: make(chan struct{}),
+		exited:   make(chan struct{}),
+		behind:   behind,
+	}
+	prev := k.takes[host]
+	wasReady := prev != nil && !prev.behind
+	if prev != nil {
 		close(prev.replaced)
 	}
 	k.takes[host] = open
-	return open
+	if ready := !behind; ready != wasReady {
+		k.turnReadyLocked(host)
+	}
+	return open, !behind, nil
 }
 
-// closeTake removes open as the open Take of host, unless a later Take has replaced it, and marks open exited.
+// closeTake removes open as the open Take of host, unless a later Take has replaced it, and marks open exited. A host that
+// was ready stops being ready when its open Take is removed.
 func (k *Keeper) closeTake(host string, open *take) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.takes[host] == open {
 		delete(k.takes, host)
+		if !open.behind {
+			k.turnReadyLocked(host)
+		}
 	}
 	close(open.exited)
+}
+
+// Ready reports whether host is ready to take work: it holds an open Take and is not behind. It also returns a channel that
+// closes at the next change in that, such as a Take that ends, or a heartbeat that moves a behind host's protocol to match.
+func (k *Keeper) Ready(host string) (bool, <-chan struct{}) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	open := k.takes[host]
+	changed := k.readies[host]
+	if changed == nil {
+		changed = make(chan struct{})
+		k.readies[host] = changed
+	}
+	return open != nil && !open.behind, changed
+}
+
+// turnReadyLocked closes the channel that Ready returned for host, if there is one, and forgets it, so the next Ready starts
+// the channel of the next change. The caller holds k.mu.
+func (k *Keeper) turnReadyLocked(host string) {
+	if changed := k.readies[host]; changed != nil {
+		close(changed)
+		delete(k.readies, host)
+	}
+}
+
+// noteProtocol records that host's stored heartbeat now reports protocol. When that moves an open Take of host into or out of
+// being behind, the Take is woken to send what the new state allows, and the host's readiness changes. It reports whether the
+// host became ready, so the caller calls the OnReady hook once it holds no lock.
+func (k *Keeper) noteProtocol(host string, protocol uint32) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	open := k.takes[host]
+	behind := protocol != ProtocolVersion
+	if open == nil || open.behind == behind {
+		return false
+	}
+	open.behind = behind
+	k.turnReadyLocked(host)
+	select {
+	case open.wake <- struct{}{}:
+	default:
+	}
+	return !behind
 }
 
 // wakeHost signals the open Take of host that work was queued for it. A signal already pending covers this one, since
@@ -109,14 +183,15 @@ func (k *Keeper) wakeHost(host string) {
 	}
 }
 
-// sendQueued sends each unsettled item of host's inbox with an id above last, in id order, marking each untaken one
-// taken as it is sent. last is the id of the last item the Take sent, and it advances as items go. It sends nothing once
-// open has ended. A call or a watch that no caller waits on through open is withdrawn, not sent.
+// sendQueued sends each unsettled item of host's inbox that handled does not hold, in id order, marking each untaken one
+// taken as it is sent, and adds each item it sends or withdraws to handled. While open's host is behind, it sends only the
+// update_orrery items, and leaves the others unhandled for a later pass. It sends nothing once open has ended. A call or a
+// watch that no caller waits on through open is withdrawn, not sent.
 func (k *Keeper) sendQueued(
 	ctx context.Context,
 	host string,
 	open *take,
-	last *int64,
+	handled map[int64]bool,
 	send func(*fleetv1.TakeResponse) error,
 ) error {
 	items, err := k.unsettled(ctx, host)
@@ -124,11 +199,14 @@ func (k *Keeper) sendQueued(
 		return err
 	}
 	for _, item := range items {
-		if item.ID <= *last {
+		if handled[item.ID] {
 			continue
 		}
 		if open.ended(ctx) {
 			return nil
+		}
+		if !k.mayTake(open, item.Kind) {
+			continue
 		}
 		if needsCaller(item.Kind) {
 			waited, waitErr := k.waitedOn(ctx, host, item.ID, open)
@@ -136,14 +214,14 @@ func (k *Keeper) sendQueued(
 				return waitErr
 			}
 			if !waited {
-				*last = item.ID
+				handled[item.ID] = true
 				continue
 			}
 		}
 		if sendErr := k.sendItem(ctx, host, item, send); sendErr != nil {
 			return sendErr
 		}
-		*last = item.ID
+		handled[item.ID] = true
 	}
 	return nil
 }
@@ -256,6 +334,17 @@ func (k *Keeper) unsettled(ctx context.Context, host string) ([]store.InboxItem,
 		return nil, fmt.Errorf("list work of %s: %w", host, err)
 	}
 	return items, nil
+}
+
+// mayTake reports whether open may send an item of kind now. An open Take of a behind host sends only update_orrery. The
+// behind state is read under k.mu at each item, so a heartbeat that makes the host behind ends the pass at its next item.
+func (k *Keeper) mayTake(open *take, kind string) bool {
+	if kind == kindUpdateOrrery {
+		return true
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return !open.behind
 }
 
 // QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the

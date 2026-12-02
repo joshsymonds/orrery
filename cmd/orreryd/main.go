@@ -2040,24 +2040,25 @@ func (h *sessionHost) startFlow(
 	}()
 }
 
-// takeHooks is what wakeOnTake sets its hook on: the fleetctl Keeper of opts.fleet.
-type takeHooks interface {
-	OnTakeOpened(fn func(host string))
+// readyHooks is what wakeOnTake sets its hook on: the fleetctl Keeper of opts.fleet.
+type readyHooks interface {
+	OnReady(fn func(host string))
 }
 
-// wakeOnTake wakes the flow for the epics stored on a host each time that host opens its Take, so work a pass left for a
-// host that could take none, as a host op that failed while the host was offline, is taken up again once the host can
-// take work. It does nothing when opts.fleet has no Keeper that takes the hook. A failure to list the epics is logged,
-// and that wake is skipped.
+// wakeOnTake wakes the flow for the epics stored on a host each time that host becomes ready to take work: when its Take
+// opens while it is not behind, or when its heartbeat moves it to the controller's protocol. So work a pass left for a host
+// that could take none, as a host op that failed while the host was offline or behind, is taken up again once the host can
+// take work. It does nothing when opts.fleet has no Keeper that takes the hook. A failure to list the epics is logged, and
+// that wake is skipped.
 func (h *sessionHost) wakeOnTake(ctx context.Context, opts options, st *store.Store, logger *slog.Logger) {
 	if opts.fleet == nil {
 		return
 	}
-	keeper, ok := opts.fleet.Keeper.(takeHooks)
+	keeper, ok := opts.fleet.Keeper.(readyHooks)
 	if !ok {
 		return
 	}
-	keeper.OnTakeOpened(func(name string) {
+	keeper.OnReady(func(name string) {
 		epics, err := st.Epics(ctx)
 		if err != nil {
 			logger.WarnContext(ctx, "list epics to wake for a host's take", "host", name, "err", err)

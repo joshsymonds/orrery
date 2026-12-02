@@ -481,13 +481,13 @@ func TestUpdateSupersedesInboxSettlesNamedItems(t *testing.T) {
 	}
 }
 
-// TestHostTakesCallsTheTakeOpenedHook checks that each Take calls the hook OnTakeOpened set with the host it takes for,
-// once its stream is open, so a caller hears that the host can take work again, and that a cleared hook is not called.
+// TestHostTakesCallsTheTakeOpenedHook checks that each Take calls the hook OnReady set with the host it takes for, once its
+// stream is open, so a caller hears that the host can take work again, and that a cleared hook is not called.
 func TestHostTakesCallsTheTakeOpenedHook(t *testing.T) {
 	t.Parallel()
 	keeper, _, _ := testKeeper(t, io.Discard)
 	opened := make(chan string, 2)
-	keeper.OnTakeOpened(func(host string) { opened <- host })
+	keeper.OnReady(func(host string) { opened <- host })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	_, done := startTake(ctx, keeper, "c")
@@ -497,7 +497,7 @@ func TestHostTakesCallsTheTakeOpenedHook(t *testing.T) {
 	cancel()
 	<-done
 
-	keeper.OnTakeOpened(nil)
+	keeper.OnReady(nil)
 	again, cancelAgain := context.WithCancel(t.Context())
 	got, doneAgain := startTake(again, keeper, "c")
 	second := queueUpdate(t, keeper, "c", "2222")
