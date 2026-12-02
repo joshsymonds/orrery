@@ -193,9 +193,11 @@ func answerDelivered(
 		// this build, under a host-work id. The Work fails on its own and the stream goes on, so the controller's other
 		// work still reaches this host.
 		return sendResult(ctx, cfg, &fleetv1.Result{
-			Id:     id,
-			Build:  cfg.Build,
-			Detail: fmt.Sprintf("this build cannot carry out work %s (kind %T): %v", id, work.GetKind(), err),
+			Id:    id,
+			Build: cfg.Build,
+			Detail: fmt.Sprintf(
+				"this build cannot carry out work %s (kind %T, build %s): %v", id, work.GetKind(), cfg.Build, err,
+			),
 		})
 	}
 	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
@@ -348,7 +350,7 @@ func keepsDone(work *fleetv1.Work) bool {
 // the Work's id and the build this host runs, and whether the Work is answered at all: a Work that yields no Result yet
 // is not answered. started is whether the done file marks an install that has started. A pane call goes through the
 // host's Panes handler, which run holds, and a check_folder resolves against the host's roots. A kind of Work that the
-// host does not know answers a failed Result naming the kind.
+// host does not know answers a failed Result naming the Work's id and this build.
 func carryOut(
 	ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, path string, started bool,
 ) (*fleetv1.Result, bool, error) {
@@ -381,7 +383,7 @@ func carryOut(
 		result := &fleetv1.Result{
 			Id:     id,
 			Build:  cfg.Build,
-			Detail: fmt.Sprintf("work kind %T is not known to this host", work.GetKind()),
+			Detail: fmt.Sprintf("work %s is of a kind not known to this host, build %s", id, cfg.Build),
 		}
 		return result, true, nil
 	}
