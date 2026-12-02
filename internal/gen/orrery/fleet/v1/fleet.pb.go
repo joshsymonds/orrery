@@ -401,6 +401,24 @@ const (
 	ResultCode_RESULT_CODE_INTERRUPTED ResultCode = 15
 	// A live holder holds the session, so the call that needs it gone cannot run.
 	ResultCode_RESULT_CODE_HOLDER_LIVE ResultCode = 16
+	// The thing the call would create already exists, as the Connect code already_exists names it.
+	ResultCode_RESULT_CODE_ALREADY_EXISTS ResultCode = 17
+	// The caller may not make the call, as the Connect code permission_denied names it.
+	ResultCode_RESULT_CODE_PERMISSION_DENIED ResultCode = 18
+	// A resource the call needs is used up, as the Connect code resource_exhausted names it.
+	ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED ResultCode = 19
+	// The host is not in the state the call needs, as the Connect code failed_precondition names it.
+	ResultCode_RESULT_CODE_FAILED_PRECONDITION ResultCode = 20
+	// The call lost a conflict with another call and was aborted, as the Connect code aborted names it.
+	ResultCode_RESULT_CODE_ABORTED ResultCode = 21
+	// The call's value is past the range it may take, as the Connect code out_of_range names it.
+	ResultCode_RESULT_CODE_OUT_OF_RANGE ResultCode = 22
+	// The host hit an internal error, as the Connect code internal names it.
+	ResultCode_RESULT_CODE_INTERNAL ResultCode = 23
+	// The call's data is lost or corrupt, as the Connect code data_loss names it.
+	ResultCode_RESULT_CODE_DATA_LOSS ResultCode = 24
+	// The caller has no valid credentials for the call, as the Connect code unauthenticated names it.
+	ResultCode_RESULT_CODE_UNAUTHENTICATED ResultCode = 25
 )
 
 // Enum value maps for ResultCode.
@@ -423,25 +441,43 @@ var (
 		14: "RESULT_CODE_PANE_IN_MODE",
 		15: "RESULT_CODE_INTERRUPTED",
 		16: "RESULT_CODE_HOLDER_LIVE",
+		17: "RESULT_CODE_ALREADY_EXISTS",
+		18: "RESULT_CODE_PERMISSION_DENIED",
+		19: "RESULT_CODE_RESOURCE_EXHAUSTED",
+		20: "RESULT_CODE_FAILED_PRECONDITION",
+		21: "RESULT_CODE_ABORTED",
+		22: "RESULT_CODE_OUT_OF_RANGE",
+		23: "RESULT_CODE_INTERNAL",
+		24: "RESULT_CODE_DATA_LOSS",
+		25: "RESULT_CODE_UNAUTHENTICATED",
 	}
 	ResultCode_value = map[string]int32{
-		"RESULT_CODE_UNSPECIFIED":       0,
-		"RESULT_CODE_CANCELED":          1,
-		"RESULT_CODE_UNKNOWN":           2,
-		"RESULT_CODE_INVALID_ARGUMENT":  3,
-		"RESULT_CODE_DEADLINE_EXCEEDED": 4,
-		"RESULT_CODE_NOT_FOUND":         5,
-		"RESULT_CODE_UNIMPLEMENTED":     6,
-		"RESULT_CODE_UNAVAILABLE":       7,
-		"RESULT_CODE_GONE":              8,
-		"RESULT_CODE_UNATTACHABLE":      9,
-		"RESULT_CODE_NO_ANSWER":         10,
-		"RESULT_CODE_REFUSED":           11,
-		"RESULT_CODE_FAILED":            12,
-		"RESULT_CODE_QUESTION_NOT_OPEN": 13,
-		"RESULT_CODE_PANE_IN_MODE":      14,
-		"RESULT_CODE_INTERRUPTED":       15,
-		"RESULT_CODE_HOLDER_LIVE":       16,
+		"RESULT_CODE_UNSPECIFIED":         0,
+		"RESULT_CODE_CANCELED":            1,
+		"RESULT_CODE_UNKNOWN":             2,
+		"RESULT_CODE_INVALID_ARGUMENT":    3,
+		"RESULT_CODE_DEADLINE_EXCEEDED":   4,
+		"RESULT_CODE_NOT_FOUND":           5,
+		"RESULT_CODE_UNIMPLEMENTED":       6,
+		"RESULT_CODE_UNAVAILABLE":         7,
+		"RESULT_CODE_GONE":                8,
+		"RESULT_CODE_UNATTACHABLE":        9,
+		"RESULT_CODE_NO_ANSWER":           10,
+		"RESULT_CODE_REFUSED":             11,
+		"RESULT_CODE_FAILED":              12,
+		"RESULT_CODE_QUESTION_NOT_OPEN":   13,
+		"RESULT_CODE_PANE_IN_MODE":        14,
+		"RESULT_CODE_INTERRUPTED":         15,
+		"RESULT_CODE_HOLDER_LIVE":         16,
+		"RESULT_CODE_ALREADY_EXISTS":      17,
+		"RESULT_CODE_PERMISSION_DENIED":   18,
+		"RESULT_CODE_RESOURCE_EXHAUSTED":  19,
+		"RESULT_CODE_FAILED_PRECONDITION": 20,
+		"RESULT_CODE_ABORTED":             21,
+		"RESULT_CODE_OUT_OF_RANGE":        22,
+		"RESULT_CODE_INTERNAL":            23,
+		"RESULT_CODE_DATA_LOSS":           24,
+		"RESULT_CODE_UNAUTHENTICATED":     25,
 	}
 )
 
@@ -6444,7 +6480,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x16PANE_STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12PANE_STATE_WORKING\x10\x01\x12\x16\n" +
 	"\x12PANE_STATE_WAITING\x10\x02\x12\x13\n" +
-	"\x0fPANE_STATE_DONE\x10\x03*\xf3\x03\n" +
+	"\x0fPANE_STATE_DONE\x10\x03*\x8c\x06\n" +
 	"\n" +
 	"ResultCode\x12\x1b\n" +
 	"\x17RESULT_CODE_UNSPECIFIED\x10\x00\x12\x18\n" +
@@ -6464,7 +6500,16 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x1dRESULT_CODE_QUESTION_NOT_OPEN\x10\r\x12\x1c\n" +
 	"\x18RESULT_CODE_PANE_IN_MODE\x10\x0e\x12\x1b\n" +
 	"\x17RESULT_CODE_INTERRUPTED\x10\x0f\x12\x1b\n" +
-	"\x17RESULT_CODE_HOLDER_LIVE\x10\x10*q\n" +
+	"\x17RESULT_CODE_HOLDER_LIVE\x10\x10\x12\x1e\n" +
+	"\x1aRESULT_CODE_ALREADY_EXISTS\x10\x11\x12!\n" +
+	"\x1dRESULT_CODE_PERMISSION_DENIED\x10\x12\x12\"\n" +
+	"\x1eRESULT_CODE_RESOURCE_EXHAUSTED\x10\x13\x12#\n" +
+	"\x1fRESULT_CODE_FAILED_PRECONDITION\x10\x14\x12\x17\n" +
+	"\x13RESULT_CODE_ABORTED\x10\x15\x12\x1c\n" +
+	"\x18RESULT_CODE_OUT_OF_RANGE\x10\x16\x12\x18\n" +
+	"\x14RESULT_CODE_INTERNAL\x10\x17\x12\x19\n" +
+	"\x15RESULT_CODE_DATA_LOSS\x10\x18\x12\x1f\n" +
+	"\x1bRESULT_CODE_UNAUTHENTICATED\x10\x19*q\n" +
 	"\n" +
 	"ExitReason\x12\x1b\n" +
 	"\x17EXIT_REASON_UNSPECIFIED\x10\x00\x12\x16\n" +

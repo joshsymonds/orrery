@@ -912,6 +912,33 @@ enum ResultCode {
 
   // A live holder holds the session, so the call that needs it gone cannot run.
   RESULT_CODE_HOLDER_LIVE = 16;
+
+  // The thing the call would create already exists, as the Connect code already_exists names it.
+  RESULT_CODE_ALREADY_EXISTS = 17;
+
+  // The caller may not make the call, as the Connect code permission_denied names it.
+  RESULT_CODE_PERMISSION_DENIED = 18;
+
+  // A resource the call needs is used up, as the Connect code resource_exhausted names it.
+  RESULT_CODE_RESOURCE_EXHAUSTED = 19;
+
+  // The host is not in the state the call needs, as the Connect code failed_precondition names it.
+  RESULT_CODE_FAILED_PRECONDITION = 20;
+
+  // The call lost a conflict with another call and was aborted, as the Connect code aborted names it.
+  RESULT_CODE_ABORTED = 21;
+
+  // The call's value is past the range it may take, as the Connect code out_of_range names it.
+  RESULT_CODE_OUT_OF_RANGE = 22;
+
+  // The host hit an internal error, as the Connect code internal names it.
+  RESULT_CODE_INTERNAL = 23;
+
+  // The call's data is lost or corrupt, as the Connect code data_loss names it.
+  RESULT_CODE_DATA_LOSS = 24;
+
+  // The caller has no valid credentials for the call, as the Connect code unauthenticated names it.
+  RESULT_CODE_UNAUTHENTICATED = 25;
 }
 
 // SessionsAnswer is the answer of a sessions Work: the ids of the sessions that have a holder directory on the host.
