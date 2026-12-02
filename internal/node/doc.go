@@ -9,7 +9,7 @@
 //     uses both, and ReadSecret and SecretMatches check the fleet secret that each call carries.
 //   - HostPanes is the panes of one host. AgentConfig's Panes answers the decline-pane op with it. Load, PaneSnapshot,
 //     PaneTransition and PaneEvent are the values it reports.
-//   - AgentConfig's WakePane and HostState answer the wake-pane and host-state ops.
+//   - AgentConfig's WakePane answers the wake-pane op.
 //
 // A session is never relaunched on another host, and internal/node never imports internal/enginehost.
 package node

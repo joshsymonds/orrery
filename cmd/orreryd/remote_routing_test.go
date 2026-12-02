@@ -531,7 +531,7 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 // reconnect after a relay restart.
 func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, fire func()) {
 	t.Helper()
-	probe := &fleetv1.Work{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}}
 	for {
 		_, err := keeper.CallHost(t.Context(), host, probe)
 		switch {

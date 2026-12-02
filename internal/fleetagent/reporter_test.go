@@ -193,7 +193,7 @@ func fullListing(panes ...node.PaneSnapshot) node.PaneEvent {
 }
 
 // checkHeartbeat fails the test unless hb carries the test host's state: its full pane listing, each pane with its
-// tmux server and transcript, its load and memory, its folders and roots, its build and the protocol version.
+// tmux server and transcript, its folders and roots, its build and the protocol version.
 func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 	t.Helper()
 	wantPanes := []*fleetv1.HostPane{
@@ -219,12 +219,6 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 		if !proto.Equal(panes[i], wantPanes[i]) {
 			t.Errorf("pane %d = %v, want %v", i, panes[i], wantPanes[i])
 		}
-	}
-	if hb.GetLoadPercent() != 42.5 {
-		t.Errorf("load = %v, want 42.5", hb.GetLoadPercent())
-	}
-	if hb.GetMemoryPercent() != 61.25 {
-		t.Errorf("memory = %v, want 61.25", hb.GetMemoryPercent())
 	}
 	if want := []string{"/work/a", "/work/a/api"}; !slices.Equal(hb.GetFolders(), want) {
 		t.Errorf("folders = %v, want %v", hb.GetFolders(), want)

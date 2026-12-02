@@ -33,8 +33,8 @@ func isHostWork(work *fleetv1.Work) bool {
 	case *fleetv1.Work_Launch, *fleetv1.Work_Stop, *fleetv1.Work_Kill, *fleetv1.Work_Clear, *fleetv1.Work_StopOrphan,
 		*fleetv1.Work_Sessions, *fleetv1.Work_End, *fleetv1.Work_Git, *fleetv1.Work_Command, *fleetv1.Work_File,
 		*fleetv1.Work_GateLaunch, *fleetv1.Work_GateStop, *fleetv1.Work_GateClear, *fleetv1.Work_ExitRecord,
-		*fleetv1.Work_KillLeftovers, *fleetv1.Work_ProcessAlive, *fleetv1.Work_HolderAlive, *fleetv1.Work_HostState,
-		*fleetv1.Work_WakePane, *fleetv1.Work_DeclinePane:
+		*fleetv1.Work_KillLeftovers, *fleetv1.Work_ProcessAlive, *fleetv1.Work_HolderAlive, *fleetv1.Work_WakePane,
+		*fleetv1.Work_DeclinePane:
 		return true
 	default:
 		return false

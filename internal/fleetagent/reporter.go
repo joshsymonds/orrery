@@ -30,8 +30,8 @@ import (
 const panesBase = "http://panes"
 
 // Report reports the host's state to the controller until ctx ends, or until the host's pane watch ends with an error.
-// Each fleetctl.HeartbeatInterval on cfg.Clock it sends a heartbeat: the host's full pane listing, its load and memory,
-// its folders and roots, its build and the protocol version. A heartbeat that cannot be built is logged and not sent.
+// Each fleetctl.HeartbeatInterval on cfg.Clock it sends a heartbeat: the host's full pane listing, its folders and
+// roots, its build and the protocol version. A heartbeat that cannot be built is logged and not sent.
 // Then, whether or not the heartbeat was sent, it sends a Health: the host's clock, the stats of cfg.HostStatus, its
 // readings from cfg.Readings, and its build and the protocol version. Each pane change that cfg.Panes.Watch delivers is
 // sent as a PaneReport, with the transition the change made when it moved the pane's state. A report that fails is
@@ -238,26 +238,20 @@ func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, str
 	}, ""
 }
 
-// buildHeartbeat returns the host's heartbeat: its panes, its load and memory, its folders and roots, its build and the
-// protocol version. It fails when the host's panes or load cannot be read.
+// buildHeartbeat returns the host's heartbeat: its panes, its folders and roots, its build and the protocol version. It
+// fails when the host's panes cannot be listed.
 func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, error) {
 	listed, err := r.listPanes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	load, err := r.cfg.Panes.Load(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("fleetagent: read the load: %w", err)
-	}
 	folders, roots := r.cfg.Folders()
 	return &fleetv1.Heartbeat{
-		Panes:         r.hostPanes(ctx, listed),
-		LoadPercent:   load.LoadPercent,
-		MemoryPercent: load.MemoryPercent,
-		Folders:       folders,
-		Roots:         roots,
-		Build:         r.cfg.Build,
-		Protocol:      fleetctl.ProtocolVersion,
+		Panes:    r.hostPanes(ctx, listed),
+		Folders:  folders,
+		Roots:    roots,
+		Build:    r.cfg.Build,
+		Protocol: fleetctl.ProtocolVersion,
 	}, nil
 }
 

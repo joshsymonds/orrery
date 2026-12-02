@@ -19,10 +19,6 @@ const (
 	// newer health replaces them, so an entry that carries them fails the test.
 	healthOlderLoad   = 12.5
 	healthOlderMemory = 7.75
-	// healthHeartbeatLoad and healthHeartbeatMemory are the load and memory of host b's stored heartbeat, which differ
-	// from the readings of its newest health, so a choice that takes its load from the heartbeat fails the test.
-	healthHeartbeatLoad   = 1.5
-	healthHeartbeatMemory = 2.25
 	// healthBFolder is the folder host b's stored heartbeat reports, which the picker offers for host b.
 	healthBFolder = "/b/health-project"
 )
@@ -61,15 +57,13 @@ func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 }
 
 // TestHealthInboxHostsViewHostWithoutHealth answers Host.Status over a host that has a stored heartbeat but no health
-// message. The entry reads heard 0, unreachable, with both percents 0, although the heartbeat carries percents.
+// message. The entry reads heard 0, unreachable, with both percents 0.
 func TestHealthInboxHostsViewHostWithoutHealth(t *testing.T) {
 	t.Parallel()
 	file := loadHostsFile(t, routingController, []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}})
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
-	saveReport(t, s, storedReport{
-		host: statusHostB, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat(statusBLoad, statusBMemory),
-	})
+	saveReport(t, s, storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat()})
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
@@ -96,14 +90,13 @@ func TestHealthInboxPickerReadsNewestHealth(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	saveReport(t, s, storedReport{
-		host: routingHost, heard: time.Unix(reportUnix, 0),
-		heartbeat: statusHeartbeat(healthHeartbeatLoad, healthHeartbeatMemory, healthBFolder),
+		host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat(healthBFolder),
 	})
 	saveHealth(t, s, routingHost, time.Unix(reportUnix-30, 0), healthOlderLoad, healthOlderMemory)
 	saveHealth(t, s, routingHost, time.Unix(reportUnix, 0), statusBLoad, statusBMemory)
 	saveReport(t, s, storedReport{
 		host: proposeUnreachable, heard: time.Unix(reportStaleUnix, 0),
-		heartbeat: statusHeartbeat(statusCLoad, statusCMemory, "/stale/dir-c1"),
+		heartbeat: statusHeartbeat("/stale/dir-c1"),
 	})
 	saveHealth(t, s, proposeUnreachable, time.Unix(reportUnix, 0), statusCLoad, statusCMemory)
 	saveHealth(t, s, proposeUnreachable, time.Unix(reportStaleUnix, 0), statusCLoad, statusCMemory)
