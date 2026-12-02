@@ -36,12 +36,14 @@ func (o *heldOrigin) OriginHead(_ context.Context, _ hostexec.Host, _ string) (s
 }
 
 // heldRun is a Runner over a store that Run drives on its own goroutine. Passed reports each pass on passed, so
-// awaitPass waits for the pass that has just run, and pass sends one tick and waits for the pass it starts.
+// awaitPass waits for the pass that has just run, and pass sends one tick and waits for the pass it starts. runner is the
+// Runner, whose drives pass waits for.
 type heldRun struct {
 	ticks  chan time.Time
 	passed chan struct{}
 	done   chan struct{}
 	cancel context.CancelFunc
+	runner *Runner
 }
 
 // startHeldRun starts a Runner over s with origin as its OriginHead and waits for its start pass. With ticks set, the
@@ -61,11 +63,14 @@ func startHeldRun(t *testing.T, s *store.Store, origin *heldOrigin, ticks chan t
 			}
 		},
 	})
+	run.runner = runner
 	go func() {
 		runner.Run(ctx)
 		close(run.done)
 	}()
 	run.awaitPass()
+	// The start pass's drives are waited for, so the held epics it started are in the store when this returns.
+	waitDrives(runner)
 	if ticks == nil {
 		// The writes of the start pass are not wakes: the hook is set once that pass has reported, so only the writes the
 		// test makes after it wake the runner.
@@ -79,10 +84,12 @@ func (h *heldRun) awaitPass() {
 	<-h.passed
 }
 
-// pass sends one tick and waits for the pass it starts.
+// pass sends one tick, waits for the pass it starts, and waits for the drives that pass started, so the held epics it
+// started, and the work of its drives, are in the store when it returns.
 func (h *heldRun) pass() {
 	h.ticks <- time.Time{}
 	h.awaitPass()
+	waitDrives(h.runner)
 }
 
 // stop cancels the runner and waits for Run to return.
@@ -195,6 +202,9 @@ func TestDesignHeldEpicStartsFromOriginHead(t *testing.T) {
 	}
 
 	heldStartRelease(t, s, heldStartPredecessor)
+	// The first pass starts the held epic's drive, which fetches and starts the epic. The next pass passes the epic it
+	// started, so its plan run starts.
+	run.pass()
 	run.pass()
 	run.stop()
 
@@ -306,6 +316,7 @@ func TestDesignHeldEpicStartsOnClosedWake(t *testing.T) {
 		t.Fatalf("EndEpic %s closed shipped: %v", heldStartPredecessor, err)
 	}
 	run.awaitPass()
+	waitDrives(run.runner)
 	run.stop()
 	if row := heldStartEpicRow(t, s); row.Phase != runPhase || row.Base != heldStartCommit {
 		t.Errorf("epic phase = %q, base = %q after the closed wake, want %q and %q",

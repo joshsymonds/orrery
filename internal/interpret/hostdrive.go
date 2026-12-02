@@ -2,16 +2,12 @@ package interpret
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// errHostDrive is what hostRead returns until its read is built: nothing is started and nothing is read.
-var errHostDrive = errors.New("host drive: not built yet")
 
 // orphanedCallDetail is the detail of a host call a previous orreryd left under way: the Runner ends it failed when it
 // starts, so its epic is decided again.
@@ -32,6 +28,20 @@ type hostDriver interface {
 
 // Compile-time check that a Runner has the drive API.
 var _ hostDriver = (*Runner)(nil)
+
+// drive is one background drive an epic starts (startDrive): the call it is stored as, the key of the read it keeps ("" for
+// work), the revision of the epic's flow the walk decided on, and its work. The work returns the result of a read, which
+// the drive stores with its call, and nil for work.
+type drive struct {
+	epic, host, call, key string
+	// decided is the revision the drive's flow was decided on, which a drive that ends done wakes its epic past (see
+	// runDrive). It is unused when wakeDone is set.
+	decided int64
+	// wakeDone wakes the epic when the drive ends done whatever the store moved. A read's result is what the epic's next
+	// pass decides on, and no revision moves for it; a held epic's start has no decided revision to be past.
+	wakeDone bool
+	work     func(ctx context.Context) ([]byte, error)
+}
 
 // hostWork reports whether carrying act runs host work, which the pass hands to a drive (driveHost) rather than
 // carrying out itself: a work action, a gap review's included, and a batch, which reads the host to join and compose
@@ -64,36 +74,48 @@ func hostCallName(act Action) string {
 func (r *Runner) driveHost(
 	ctx context.Context, read store.EpicFlow, call string, work func(ctx context.Context) error,
 ) (started bool, err error) {
-	epic := read.Epic.ID
-	if !r.beginDrive(epic) {
+	return r.startDrive(ctx, drive{
+		epic: read.Epic.ID, host: read.Epic.Host, call: call, decided: read.Epic.Revision,
+		work: func(ctx context.Context) ([]byte, error) { return nil, work(ctx) },
+	})
+}
+
+// startDrive starts spec as the one background drive of its epic, and reports started, as driveHost does: it starts nothing
+// and reports false while the epic has a drive under way (see driving). Its call is stored under way with spec's call and
+// key (store.StartHostCall), and spec's work runs on hostexec.OffPass of ctx, so the drive outlives the pass that started it.
+func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err error) {
+	if !r.beginDrive(spec.epic) {
 		return false, nil
 	}
-	seq, err := r.store.StartHostCall(ctx, store.HostCall{Epic: epic, Call: call, Host: read.Epic.Host}, r.now())
+	call := store.HostCall{Epic: spec.epic, Call: spec.call, Key: spec.key, Host: spec.host}
+	seq, err := r.store.StartHostCall(ctx, call, r.now())
 	if err != nil {
-		r.endDrive(epic, false)
-		return false, fmt.Errorf("start host call %s of epic %s: %w", call, epic, err)
+		r.endDrive(spec.epic, false)
+		return false, fmt.Errorf("start host call %s of epic %s: %w", spec.call, spec.epic, err)
 	}
-	go r.runDrive(hostexec.OffPass(ctx), epic, call, seq, read.Epic.Revision, work)
+	go r.runDrive(hostexec.OffPass(ctx), spec, seq)
 	return true, nil
 }
 
-// runDrive runs work on ctx and ends call seq of epic with the outcome work returned. Then it ends the epic's drive,
-// which wakes the epic when the work moved the epic's revision past decided, the revision the walk decided on (see
+// runDrive runs spec's work on ctx and ends call seq of spec's epic with the outcome the work returned: done with the result it
+// returned, or failed with its error. Then it ends the epic's drive, which wakes the epic when the drive ended done and
+// either wakeDone is set or the work moved the epic's revision past decided, the revision the walk decided on (see
 // driveHost). Its store writes run on ctx, which the pass does not cancel. A call's start and end do not move the
 // revision (epic_host_calls is uncounted), so only the work's writes, and any other write to the epic, do.
-func (r *Runner) runDrive(
-	ctx context.Context, epic, call string, seq int64, decided int64, work func(ctx context.Context) error,
-) {
+func (r *Runner) runDrive(ctx context.Context, spec drive, seq int64) {
 	end := store.HostCallEnd{Outcome: store.HostCallDone}
-	if err := work(ctx); err != nil {
+	result, err := spec.work(ctx)
+	if err != nil {
 		end = store.HostCallEnd{Outcome: store.HostCallFailed, Detail: err.Error()}
-		r.logger.ErrorContext(ctx, "host call failed", "epic", epic, "call", call, "err", err)
+		r.logger.ErrorContext(ctx, "host call failed", "epic", spec.epic, "call", spec.call, "err", err)
+	} else {
+		end.Result = result
 	}
-	moved := r.movedSince(ctx, epic, decided)
-	if err := r.store.EndHostCall(ctx, epic, seq, end, r.now()); err != nil {
-		r.logger.ErrorContext(ctx, "end host call", "epic", epic, "call", call, "err", err)
+	wake := end.Outcome == store.HostCallDone && (spec.wakeDone || r.movedSince(ctx, spec.epic, spec.decided))
+	if err = r.store.EndHostCall(ctx, spec.epic, seq, end, r.now()); err != nil {
+		r.logger.ErrorContext(ctx, "end host call", "epic", spec.epic, "call", spec.call, "err", err)
 	}
-	r.endDrive(epic, end.Outcome == store.HostCallDone && moved)
+	r.endDrive(spec.epic, wake)
 }
 
 // movedSince reports whether the store moved epic's revision past decided, the revision of the flow the walk decided
@@ -107,18 +129,35 @@ func (r *Runner) movedSince(ctx context.Context, epic string, decided int64) boo
 	return row.Revision != decided
 }
 
-// hostRead returns the result a read under key stored for epic, with ready true, when the epic has one. Otherwise it
-// starts a drive (driveHost) under call that runs read on the epic's host and stores its result under key
-// (store.HostCallResult returns it on a later call). It returns result nil and ready false while the drive runs or when
-// it starts. A read that failed stores nothing, so the next call starts it again. key must not be "", which is work's
-// key.
+// hostRead returns the result a read under key stored for epic, with ready true, when the epic has one (HostCallResult).
+// Otherwise it starts the read as the epic's drive (startDrive) under call: the drive runs read on the epic's host, stores
+// its result under key, and wakes the epic when it ends done, so a later pass finds the result and decides the epic from
+// it. It returns result nil and ready false while the drive runs or when it starts, and the epic waits undecided for
+// the pass. A read that failed stores nothing, so a later pass starts it again. key must not be "", which is work's key,
+// and HostCallResult refuses it.
 func (r *Runner) hostRead(
-	_ context.Context, _ store.EpicRow, _, _ string, _ func(ctx context.Context, host hostexec.Host) ([]byte, error),
+	ctx context.Context, epic store.EpicRow, call, key string,
+	read func(ctx context.Context, host hostexec.Host) ([]byte, error),
 ) (result []byte, ready bool, err error) {
-	return nil, false, errHostDrive
+	stored, ok, err := r.store.HostCallResult(ctx, epic.ID, key)
+	if err != nil {
+		return nil, false, fmt.Errorf("read the stored result of %s of epic %s: %w", call, epic.ID, err)
+	}
+	if ok {
+		return stored.Result, true, nil
+	}
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return nil, false, fmt.Errorf("start %s of epic %s: %w", call, epic.ID, err)
+	}
+	_, err = r.startDrive(ctx, drive{
+		epic: epic.ID, host: epic.Host, call: call, key: key, wakeDone: true,
+		work: func(ctx context.Context) ([]byte, error) { return read(ctx, host) },
+	})
+	return nil, false, err
 }
 
-// driving reports whether epic has a drive under way: one that driveHost started and that has not ended.
+// driving reports whether epic has a drive under way: one that startDrive started and that has not ended.
 func (r *Runner) driving(epic string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

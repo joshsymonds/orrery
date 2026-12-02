@@ -23,21 +23,21 @@ const (
 // zero.
 const defaultHeldRetry = time.Minute
 
-// passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on, and returns
-// epics with each epic it started replaced by its row as the store holds it now. A held epic starts when its newest
-// held question was answered start, or when its predecessors have all shipped (store.ShippedPhase). A held epic that does not start
+// passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on. A held epic starts
+// when its newest held question was answered start, or when its predecessors have all shipped (store.ShippedPhase). Its
+// start is its drive (startHeld): the pass does not wait for the fetch, so a fetch that hangs holds no other epic's pass,
+// and the epic is passed by a later pass, once its drive has started it and woken it. A held epic that does not start
 // tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
-// in every pass, so a held epic starts on the pass that sees its last predecessor ship. A held epic whose fetch, start,
-// ask or overtake fails is logged, stays held, and is tried again after the held retry: until that retry fires, no pass
-// fetches, starts, asks or overtakes for it (retryHeld). A start that fails again the same way, with nothing changed,
+// in every pass, so a held epic's drive starts on the pass that sees its last predecessor ship. A held epic whose fetch,
+// start, ask or overtake fails is logged, stays held, and is tried again after the held retry: until that retry fires, no
+// pass fetches, starts, asks or overtakes for it (retryHeld). A start that fails again the same way, with nothing changed,
 // is told to the epic's steering conversation once (heldStartFailed).
-func (r *Runner) passHeld(ctx context.Context, epics []store.EpicRow) []store.EpicRow {
+func (r *Runner) passHeld(ctx context.Context) {
 	held, err := r.store.HeldEpics(ctx)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "list held epics", "err", err)
-		return epics
+		return
 	}
-	var started []string
 	for _, epic := range held {
 		if r.retryPending(epic.ID) {
 			continue
@@ -46,19 +46,32 @@ func (r *Runner) passHeld(ctx context.Context, epics []store.EpicRow) []store.Ep
 			r.tellHeld(ctx, epic)
 			continue
 		}
-		if err = r.startHeldEpic(ctx, epic); err != nil {
-			r.logger.ErrorContext(ctx, "start held epic", "epic", epic.ID, "err", err)
-			r.heldStartFailed(ctx, epic, err)
-			r.retryHeld(epic.ID)
-			continue
-		}
-		r.clearHeldFailure(epic.ID)
-		started = append(started, epic.ID)
+		r.startHeld(ctx, epic)
 	}
-	if len(started) == 0 {
-		return epics
+}
+
+// startHeld starts held epic as its drive (startDrive) under the call 'held start': the drive fetches origin's default branch
+// of the epic's repository on the epic's host, and starts the epic from the commit it returns (startHeldEpic), then wakes the
+// epic, which a later pass passes. A start that fails is handled as heldStartFailed handles it, and its retry is armed
+// (retryHeld), so the held pass tries the epic again once the retry fires. A drive that cannot start is logged and retried
+// the same way. An epic whose drive is under way is left to it.
+func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
+	_, err := r.startDrive(ctx, drive{
+		epic: epic.ID, host: epic.Host, call: "held start", wakeDone: true,
+		work: func(ctx context.Context) ([]byte, error) {
+			if err := r.startHeldEpic(ctx, epic); err != nil {
+				r.heldStartFailed(ctx, epic, err)
+				r.retryHeld(epic.ID)
+				return nil, err
+			}
+			r.clearHeldFailure(epic.ID)
+			return nil, nil
+		},
+	})
+	if err != nil {
+		r.logger.ErrorContext(ctx, "start held epic", "epic", epic.ID, "err", err)
+		r.retryHeld(epic.ID)
 	}
-	return r.replaceEpics(ctx, epics, started)
 }
 
 // startsHeld reports whether a held epic starts on this pass: its newest held question was answered start, or it has a
@@ -290,31 +303,4 @@ func (r *Runner) retryPending(epic string) bool {
 	defer r.heldMu.Unlock()
 	_, pending := r.heldPending[epic]
 	return pending
-}
-
-// replaceEpics returns epics with each epic named by started replaced by its row as the store holds it now. An epic
-// started that epics does not list is appended. A read that fails is logged and returns epics, and the epics started
-// are then passed by the next pass that reads them.
-func (r *Runner) replaceEpics(ctx context.Context, epics []store.EpicRow, started []string) []store.EpicRow {
-	rows, err := r.store.Epics(ctx)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "list epics", "err", err)
-		return epics
-	}
-	named := make(map[string]bool, len(started))
-	for _, id := range started {
-		named[id] = true
-	}
-	out := make([]store.EpicRow, 0, len(epics)+len(started))
-	for _, epic := range epics {
-		if !named[epic.ID] {
-			out = append(out, epic)
-		}
-	}
-	for _, row := range rows {
-		if named[row.ID] {
-			out = append(out, row)
-		}
-	}
-	return out
 }
