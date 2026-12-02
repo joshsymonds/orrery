@@ -3215,6 +3215,17 @@ func (q *Queries) GetLoneContract(ctx context.Context, id string) (GetLoneContra
 	return i, err
 }
 
+const getNewestContractRepository = `-- name: GetNewestContractRepository :one
+SELECT repository FROM contract_versions WHERE contract = ?1 ORDER BY version DESC LIMIT 1
+`
+
+func (q *Queries) GetNewestContractRepository(ctx context.Context, contract string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getNewestContractRepository, contract)
+	var repository string
+	err := row.Scan(&repository)
+	return repository, err
+}
+
 const getNewestFailureOccurrence = `-- name: GetNewestFailureOccurrence :one
 SELECT id, item, epic, source, commit_id, ruling, key_lines, description, created FROM failure_occurrences WHERE item = ?1 ORDER BY created DESC, id DESC LIMIT 1
 `
@@ -6984,6 +6995,31 @@ func (q *Queries) InsertToldEpicTell(ctx context.Context, arg InsertToldEpicTell
 		arg.Seq,
 		arg.Text,
 		arg.At,
+	)
+	return err
+}
+
+const joinFailureItem = `-- name: JoinFailureItem :exec
+UPDATE failure_items SET state = ?1, words = ?2, description = ?3,
+    changed = ?4
+WHERE id = ?5
+`
+
+type JoinFailureItemParams struct {
+	State       string
+	Words       string
+	Description string
+	Changed     int64
+	ID          int64
+}
+
+func (q *Queries) JoinFailureItem(ctx context.Context, arg JoinFailureItemParams) error {
+	_, err := q.db.ExecContext(ctx, joinFailureItem,
+		arg.State,
+		arg.Words,
+		arg.Description,
+		arg.Changed,
+		arg.ID,
 	)
 	return err
 }

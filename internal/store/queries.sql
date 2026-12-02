@@ -3030,3 +3030,11 @@ SELECT * FROM failure_occurrences WHERE item = sqlc.arg(item) ORDER BY created D
 -- name: SetFailureItemState :execrows
 UPDATE failure_items SET state = sqlc.arg(state), words = sqlc.arg(words), changed = sqlc.arg(changed)
 WHERE id = sqlc.arg(id);
+
+-- name: JoinFailureItem :exec
+UPDATE failure_items SET state = sqlc.arg(state), words = sqlc.arg(words), description = sqlc.arg(description),
+    changed = sqlc.arg(changed)
+WHERE id = sqlc.arg(id);
+
+-- name: GetNewestContractRepository :one
+SELECT repository FROM contract_versions WHERE contract = sqlc.arg(contract) ORDER BY version DESC LIMIT 1;
