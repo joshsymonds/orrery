@@ -59,21 +59,15 @@ type Config struct {
 // queued for it. Its methods answer the Fleet RPCs a host calls and the Hosts RPCs the controller's clients call.
 type Keeper struct {
 	cfg Config
-	// mu guards takes, the open Take of each host, and waiters, the caller waiting on each item of an inbox. It is held
-	// across the store writes that queue, settle and withdraw items, and across the reads a Take sends from, so an item's
-	// waiter is in place before any Take can send the item. It also guards the behind state of each open Take, and readies,
-	// the channel that Ready returns for each host until that channel closes.
+	// mu guards takes, the open Take of each host, and waiters, the caller waiting on each item of an inbox by the item's store
+	// id, for host work and pane work alike. It is held across the store writes that queue, settle, claim and cancel items, so
+	// an item's waiter is in place before any Take can send the item, and a Take's decision to send an item and a cancel of
+	// it cannot both happen. It also guards the behind state of each open Take, and readies, the channel that Ready returns
+	// for each host until that channel closes.
 	mu      sync.Mutex
 	takes   map[string]*take
 	waiters map[int64]*waiter
 	readies map[string]chan struct{}
-	// hostSeq numbers the host-work items that CallHost and Link queue, so the next one is 'h' followed by hostSeq+1. Each
-	// such item is held in memory only, so hostQueue holds, for each host, those no Take has sent yet, in the order they
-	// were queued, and hostWaits holds each one that no Result, dial or withdrawal has ended, by its id. All three are
-	// guarded by mu.
-	hostSeq   int64
-	hostQueue map[string][]*hostWait
-	hostWaits map[string]*hostWait
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
@@ -117,13 +111,11 @@ func New(cfg Config) *Keeper {
 		cfg.After = time.After
 	}
 	keeper := &Keeper{
-		cfg:       cfg,
-		takes:     make(map[string]*take),
-		waiters:   make(map[int64]*waiter),
-		readies:   make(map[string]chan struct{}),
-		watches:   make(map[string]*reachWatch),
-		hostQueue: make(map[string][]*hostWait),
-		hostWaits: make(map[string]*hostWait),
+		cfg:     cfg,
+		takes:   make(map[string]*take),
+		waiters: make(map[int64]*waiter),
+		readies: make(map[string]chan struct{}),
+		watches: make(map[string]*reachWatch),
 	}
 	keeper.seedHeard()
 	return keeper
