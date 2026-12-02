@@ -3,6 +3,8 @@ package hostexec
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -34,8 +36,25 @@ func NewLocal() *Local {
 // Git runs git -C call.Dir call.Args... with argv and no shell, in the host's environment plus call.Env. It feeds
 // call.Stdin to git and captures git's stdout and stderr. A Remote call disables git's prompt, runs in a process group
 // of its own, and has that group killed when ctx ends. A non-zero exit or a kill returns a *GitError; a git that could
-// not start returns a wrapped error that is not one.
+// not start returns a wrapped error that is not one. A git worktree command that changes a repository's worktrees runs
+// under that repository's worktree lock (see lockWorktrees).
 func (*Local) Git(ctx context.Context, call GitCall) ([]byte, error) {
+	if !changesWorktrees(call.Args) {
+		return runGit(ctx, call)
+	}
+	unlock, err := lockWorktrees(call.Dir)
+	if err != nil {
+		return nil, err
+	}
+	out, err := runGit(ctx, call)
+	if unlockErr := unlock(); unlockErr != nil {
+		return out, errors.Join(err, unlockErr)
+	}
+	return out, err
+}
+
+// runGit runs git as Git does, with no lock.
+func runGit(ctx context.Context, call GitCall) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git")
 	cmd.Args = append(cmd.Args, "-C", call.Dir)
 	cmd.Args = append(cmd.Args, call.Args...)
@@ -66,6 +85,47 @@ func (*Local) Git(ctx context.Context, call GitCall) ([]byte, error) {
 		}
 	}
 	return out, fmt.Errorf("hostexec: git %s: %w", strings.Join(call.Args, " "), err)
+}
+
+// changesWorktrees reports whether args is a git worktree command that adds, removes, moves or prunes a worktree, and so
+// changes the repository's .git/worktrees directory.
+func changesWorktrees(args []string) bool {
+	if len(args) < 2 || args[0] != "worktree" {
+		return false
+	}
+	switch args[1] {
+	case "add", "remove", "move", "prune":
+		return true
+	}
+	return false
+}
+
+// lockWorktrees takes the lock that runs the commands changing the worktrees of the repository at dir one at a time, and
+// returns its release. git creates .git/worktrees for an add and removes it once its last worktree is removed, so an add
+// that runs beside a remove can find the directory gone between the two and fail with "could not create directory of
+// '.git/worktrees/<name>'". The lock is an exclusive flock on a file in the temporary directory named by a hash of dir's
+// absolute path, so it holds across every process of this user on this machine, and the kernel releases it when its
+// holder exits. Closing the file releases it. Every caller names the repository itself as dir.
+func lockWorktrees(dir string) (func() error, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err)
+	}
+	sum := sha256.Sum256([]byte(abs))
+	path := filepath.Join(os.TempDir(), "orrery-worktrees-"+hex.EncodeToString(sum[:8])+".lock")
+	file, err := os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err)
+	}
+	if err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, errors.Join(fmt.Errorf("hostexec: worktree lock of %s: %w", dir, err), file.Close())
+	}
+	return func() error {
+		if closeErr := file.Close(); closeErr != nil {
+			return fmt.Errorf("hostexec: release the worktree lock of %s: %w", dir, closeErr)
+		}
+		return nil
+	}, nil
 }
 
 // commandWaitDelay bounds how long Command waits, once its ctx ends, for the program's output to finish, so a child that

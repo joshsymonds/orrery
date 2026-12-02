@@ -25,16 +25,30 @@ type stepPurposeReply struct {
 
 // askStepPurpose asks haiku for the purpose of the step id that start started, from its prompt, and stores the answer,
 // in a goroutine the caller does not wait on. A start that names a purpose, or a step with no haiku caller, asks
-// nothing. The goroutine is counted in s.calls from here until it returns, so the work is seen as under way until then.
-// Its context is detached from cancellation, since the call and its write outlive the start that made them.
+// nothing, and nor does a start once Close has begun. The goroutine is counted in s.calls from here until it returns, so
+// the work is seen as under way until then, and in s.purposes, which Close waits for. Its context is detached from the
+// start's cancellation, since the call and its write outlive the start that made them, and ends when Close begins, so
+// Close does not wait on a Haiku call to answer.
 func (s *Steps) askStepPurpose(ctx context.Context, id string, start StepStart, haiku haikuCaller) {
 	if start.Purpose != "" || haiku == nil {
 		return
 	}
+	s.mu.Lock()
+	select {
+	case <-s.closing:
+		s.mu.Unlock()
+		return
+	default:
+	}
+	s.purposes.Add(1)
+	s.mu.Unlock()
 	done := s.calls.enter()
 	go func() {
 		defer done()
-		s.storeStepPurpose(context.WithoutCancel(ctx), id, start.Prompt, haiku)
+		defer s.purposes.Done()
+		callCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.closing)
+		defer cancel()
+		s.storeStepPurpose(callCtx, id, start.Prompt, haiku)
 	}()
 }
 

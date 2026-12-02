@@ -44,6 +44,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
@@ -1142,6 +1143,9 @@ type sessionHost struct {
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
 	relayDone chan error
+	// relayDraining is set once shutdown starts. From then on the relay serves only what a host needs to finish the work
+	// the shutdown's phases send it, and answers every other call unavailable (see drainingRelay).
+	relayDraining atomic.Bool
 	// callerEvents is the caller-event delivery. Its Wake asks for a round. stopCallerEvents cancels its Run, which closes
 	// callerEventsDone when it returns.
 	callerEvents     *enginehost.CallerEvents
@@ -1437,7 +1441,7 @@ func (h *sessionHost) startRelay(
 		Address: opts.relayListen,
 		Hosts:   file.Hosts,
 		WhoIs:   whoIs,
-		Handler: enginehost.NewRelayHandler(cfg),
+		Handler: drainingRelay(enginehost.NewRelayHandler(cfg), &h.relayDraining),
 		Secret:  secret,
 		Logger:  logger,
 	}
@@ -1449,7 +1453,9 @@ func (h *sessionHost) startRelay(
 	if err != nil {
 		return fmt.Errorf("relay listener: %w", err)
 	}
-	relayCtx, cancel := context.WithCancel(ctx)
+	// The relay outlives ctx, which a signal ends: stop ends it once the shutdown's phases are done, so the hosts can still
+	// answer the host work those phases send them (see stop).
+	relayCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h.stopRelay = cancel
 	h.relayDone = make(chan error, 1)
 	go func() { h.relayDone <- relay.Serve(relayCtx) }()
@@ -1713,12 +1719,22 @@ func (h *sessionHost) stopBroker() {
 	h.broker.Close()
 }
 
-// stop stops the broker, then the relay when one listens, then serving the session socket, and then shuts the sessions
-// down. Serve's shutdown closes the connections of the Acquire calls still blocked, and an Acquire whose context ends
-// would end its grant, so the broker closes first. The relay stops before the session socket, since its calls reach the
-// same services. It returns the errors the relay and the session service ended with, if any.
+// stop stops the broker, sets the relay draining, stops serving the session socket, shuts the sessions down, and then
+// stops the relay when one listens. Serve's shutdown closes the connections of the Acquire calls still blocked, and an
+// Acquire whose context ends would end its grant, so the broker closes first. The relay's calls reach the same services
+// as the session socket, so it drains before the socket stops: from then on it refuses every call but the hosts' own,
+// and no host starts new work. Those calls stay served through the shutdown, since the steps, captures, gates and
+// sessions that end in it do their last work on their hosts, removing a worktree or stopping a holder, and a host
+// reaches orreryd only through the relay. It returns the errors the relay and the session service ended with, if any.
 func (h *sessionHost) stop() error {
 	h.phase("broker", h.stopBroker)
+	h.relayDraining.Store(true)
+	var serveErr error
+	h.phase("session socket", func() {
+		h.stopServe()
+		serveErr = <-h.serveDone
+	})
+	h.shutdown()
 	var relayErr error
 	if h.stopRelay != nil {
 		h.phase("relay", func() {
@@ -1728,16 +1744,26 @@ func (h *sessionHost) stop() error {
 			}
 		})
 	}
-	var serveErr error
-	h.phase("session socket", func() {
-		h.stopServe()
-		serveErr = <-h.serveDone
-	})
-	h.shutdown()
 	if serveErr != nil {
 		serveErr = fmt.Errorf("session service: %w", serveErr)
 	}
 	return errors.Join(relayErr, serveErr)
+}
+
+// drainingRelay returns next, which serves the relay's calls, refusing each call but a host's own once draining is set.
+// A host's own calls are the Fleet service, through which it takes its work and reports its results, and the holder
+// links it dials back for that work (protocol.LinkPath). Every other call, as a host's CLI or MCP call that would start
+// new work, is answered 503, which a Connect client reads as unavailable.
+func drainingRelay(next http.Handler, draining *atomic.Bool) http.Handler {
+	fleet := "/" + fleetv1connect.FleetName + "/"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hosts := strings.HasPrefix(r.URL.Path, fleet) || strings.HasPrefix(r.URL.Path, protocol.LinkPath)
+		if draining.Load() && !hosts {
+			http.Error(w, "orreryd is shutting down", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // sessionState returns the state directory getenv names and the environment of every child a holder runs: sessions,

@@ -147,6 +147,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		return nil, err
 	}
 	cfg := stepRunConfig{
+		closing:    s.closing,
 		id:         row.ID,
 		schema:     row.Schema,
 		doneValue:  row.DoneValue,
@@ -349,13 +350,18 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 	}
 }
 
-// Close cancels every loop and waits until no loop is left. Without a gate scope the cancel kills any gate a loop is
-// running. With one, each loop is canceled with errGateDetach, which leaves its gate running under its holder for a
-// restarted Steps to re-adopt. Each step row stays open, for Reconcile to settle after a restart.
+// Close cancels every loop and waits until no loop is left, then waits until no purpose call is under way. Without a
+// gate scope the cancel kills any gate a loop is running. With one, each loop is canceled with errGateDetach, which
+// leaves its gate running under its holder for a restarted Steps to re-adopt. Each step row stays open, for Reconcile to
+// settle after a restart. Close first closes the Steps' closing channel, so a step that is ending as it closes does not
+// wait on a host that cannot answer (see finishEnd), a purpose call under way is cancelled, and no start asks for a
+// purpose after it (see askStepPurpose).
 func (s *Steps) Close() {
+	if s.closing != nil {
+		s.closeOnce.Do(func() { close(s.closing) })
+	}
 	defer s.calls.enter()()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	var cause error
 	if s.gateScope != "" {
 		cause = errGateDetach
@@ -366,4 +372,23 @@ func (s *Steps) Close() {
 		}
 		s.idle.Wait()
 	}
+	s.mu.Unlock()
+	s.purposes.Wait()
+}
+
+// cancelOnClose returns a context of ctx that is also cancelled once closing closes, and the func that cancels it, which
+// the caller calls once it is done with the context. A nil closing never closes.
+func cancelOnClose(ctx context.Context, closing <-chan struct{}) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	if closing == nil {
+		return ctx, cancel
+	}
+	go func() {
+		select {
+		case <-closing:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
 }
