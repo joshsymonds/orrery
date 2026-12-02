@@ -86,7 +86,7 @@ func (k *Keeper) Heartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat
 
 // Health returns host's newest health message and the time the controller received it. A host that has sent none has an
 // empty Health and the zero time.
-func (k *Keeper) Health(ctx context.Context, host string) (*fleetv1.Health, time.Time, error) {
+func (k *Keeper) Health(_ context.Context, _ string) (*fleetv1.Health, time.Time, error) {
 	return nil, time.Time{}, errors.New("the health inbox is not built yet")
 }
 

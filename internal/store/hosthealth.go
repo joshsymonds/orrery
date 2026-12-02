@@ -23,19 +23,19 @@ var errHealthInboxUnbuilt = errors.New("the health inbox is not built yet")
 // SaveHostHealth stores health as a new health message of host, sent at hostTime by the host's clock and received at
 // received by the controller's. In the same write it prunes every host's rows received before received minus
 // EventRetention. The marshaled health is stored as given.
-func (s *Store) SaveHostHealth(ctx context.Context, host string, hostTime, received time.Time, health []byte) error {
+func (s *Store) SaveHostHealth(_ context.Context, _ string, _, _ time.Time, _ []byte) error {
 	return errHealthInboxUnbuilt
 }
 
 // NewestHostHealth returns the newest health message stored for host, the one with the highest ID. The bool is false,
 // with no error, when host has none.
-func (s *Store) NewestHostHealth(ctx context.Context, host string) (HostHealth, bool, error) {
+func (s *Store) NewestHostHealth(_ context.Context, _ string) (HostHealth, bool, error) {
 	return HostHealth{}, false, errHealthInboxUnbuilt
 }
 
 // NewestHostHealths returns the newest health message stored for every host, one to each host, in host order. It reads on
 // the store's read connection and returns an error that matches ErrUnavailable when the store file is missing or the
 // database is busy, as HostReports does.
-func (r *Reader) NewestHostHealths(ctx context.Context) ([]HostHealth, error) {
+func (r *Reader) NewestHostHealths(_ context.Context) ([]HostHealth, error) {
 	return nil, errHealthInboxUnbuilt
 }
