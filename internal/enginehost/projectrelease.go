@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -204,21 +205,29 @@ func stringList(field string, value any) ([]string, error) {
 	return list, nil
 }
 
+// ErrReleaseStepsUnread marks a read of the project file's release steps that failed on the host, before the file could
+// be parsed: the commit did not resolve, or the file could not be read. A file that refuses its steps does not match it.
+var ErrReleaseStepsUnread = errors.New("the project file's release steps could not be read")
+
 // ProjectReleaseSteps reads .orrery/project.toml at commit, never the working tree, and returns its release steps in
 // file order with Source project, and its then. commit is resolved to a commit, and the file is read as
 // applyProjectRelease reads the base. found is false, with a nil error, for a commit with no project file or a file with
-// no release table. A file that is not TOML, or whose release is malformed, is refused with its parse error, and one
-// that names a removed kind with that kind's refusal.
+// no release table. A commit that does not resolve, or a file that cannot be read, is an error that matches
+// ErrReleaseStepsUnread. A file that is not TOML, or whose release is malformed, is refused with its parse error, and
+// one that names a removed kind with that kind's refusal.
 func ProjectReleaseSteps(
 	ctx context.Context, host hostexec.Host, repository, commit string,
 ) ([]store.EpicReleaseStep, string, bool, error) {
 	resolved, err := stepGitResolve(ctx, host, repository, commit)
 	if err != nil {
-		return nil, "", false, fmt.Errorf("resolve commit: %w", err)
+		return nil, "", false, fmt.Errorf("resolve commit: %w: %w", ErrReleaseStepsUnread, err)
 	}
 	data, found, err := baseReader(ctx, host, repository, resolved)(projectFileRel)
-	if err != nil || !found {
-		return nil, "", false, err
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read the project file: %w: %w", ErrReleaseStepsUnread, err)
+	}
+	if !found {
+		return nil, "", false, nil
 	}
 	parsed, then, hasRelease, err := parseProjectRelease(data)
 	if err != nil || !hasRelease {

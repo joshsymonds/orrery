@@ -1,12 +1,15 @@
 package interpret
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -339,5 +342,65 @@ func TestReleaseKindsGenericEngineSwapCarriesOn(t *testing.T) {
 	wantSteps := withSource(store.ReleaseSourceProject, steps...)
 	if got := flow.Epic.ReleaseSteps; !reflect.DeepEqual(got, wantSteps) {
 		t.Errorf("release steps = %+v, want the candidate's %+v", got, wantSteps)
+	}
+}
+
+// unreadHosts is the hosts of a release whose epic's host cannot answer a git call, as a host whose build is older than
+// the controller's cannot answer the controller's host work during the release that updates it.
+type unreadHosts struct{}
+
+// Host returns a Local whose git calls fail.
+func (unreadHosts) Host(string) (hostexec.Host, error) {
+	return unreadHost{Local: hostexec.NewLocal()}, nil
+}
+
+// unreadHost is a Local whose git calls fail.
+type unreadHost struct {
+	*hostexec.Local
+}
+
+// Git fails with a host that cannot carry the call out.
+func (unreadHost) Git(context.Context, hostexec.GitCall) ([]byte, error) {
+	return nil, errors.New("this build cannot carry out work h1")
+}
+
+// TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead: a release whose candidate's steps were read when the
+// candidate was recorded goes on by those stored steps when a step's start cannot read them again on the epic's host, as
+// a release that updates its controller before its hosts meets at its hosts step. Step 5 starts as the stored step,
+// nothing stops the release, and the runner logs why it kept the stored steps.
+func TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead(t *testing.T) {
+	t.Parallel()
+	steps := []store.EpicReleaseStep{
+		sourceCommand("one"), sourceCommand("two"), sourceCommand("three"), sourceCommand("four"),
+		sourceCommand("five"),
+	}
+	w := newSourceWorld(t, "", projectFile(steps...))
+	w.createEpic(runEpic, store.PhaseClean, withSource(store.ReleaseSourceProject, steps...)...)
+	w.pass()
+	run := runAt(t, w.s, releaseNodePath)
+
+	ctx := w.t.Context()
+	for position := range int64(4) {
+		passed := store.ReleaseRun{
+			Part: store.ReleasePartStep, Position: position + 1, Attempt: run.Attempt, Step: steps[position].Step,
+			Start: run.Revision, Head: run.Revision, End: releaseDone, Passed: true, At: runClock(),
+		}
+		if err := w.s.RecordRelease(ctx, runEpic, passed); err != nil {
+			t.Fatalf("RecordRelease step %d: %v", position+1, err)
+		}
+	}
+	w.runner.hosts = unreadHosts{}
+	w.pass()
+
+	flow := w.flowOf(runEpic)
+	if flow.Epic.Phase == store.PhaseStopped {
+		t.Fatalf("release stopped, want it to go on by its stored steps")
+	}
+	wantCheck := sourceCheck(w, 5, steps[4], run.Revision)
+	if len(w.fakes.checks.calls) != 2 || !reflect.DeepEqual(w.fakes.checks.calls[1], wantCheck) {
+		t.Errorf("check starts = %+v, want step 5 started as the stored %+v", w.fakes.checks.calls, wantCheck)
+	}
+	if !strings.Contains(w.logs.String(), "release goes on by its stored steps") {
+		t.Errorf("logs = %q, want the line naming why the release kept its stored steps", w.logs.String())
 	}
 }

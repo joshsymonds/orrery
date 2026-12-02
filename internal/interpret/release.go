@@ -249,7 +249,7 @@ func (r *Runner) recordCandidate(ctx context.Context, epic store.EpicRow, act Ac
 	if removeErr := r.removeIntegrator(ctx, epic, act.Run); removeErr != nil {
 		return removeErr
 	}
-	epic, current, err := r.takeProjectSteps(ctx, epic, act, act.Run.Revision, at)
+	epic, current, err := r.takeProjectSteps(ctx, epic, act, act.Run.Revision, at, false)
 	if err != nil || !current {
 		return err
 	}

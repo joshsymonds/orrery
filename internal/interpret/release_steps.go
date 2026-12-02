@@ -100,6 +100,13 @@ func takesProjectSteps(steps []store.EpicReleaseStep) bool {
 	})
 }
 
+// keepsStoredSteps reports whether a release may go on by steps, its stored steps, when its candidate's steps cannot be
+// read at a step's start: each step came from the project file, and this engine refuses none of them (refusedStep).
+func keepsStoredSteps(steps []store.EpicReleaseStep) bool {
+	return len(steps) > 0 && allSource(steps, store.ReleaseSourceProject) &&
+		!slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool { return refusedStep(step) != "" })
+}
+
 // allSource reports whether every step of steps has source as its source.
 func allSource(steps []store.EpicReleaseStep, source string) bool {
 	return !slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool { return step.Source != source })
@@ -116,9 +123,13 @@ func kindRemoved(kind string) bool {
 // stored (store.ReplaceReleaseSteps) when they, or the then, differ from the stored ones; a run keeps its position, so
 // a step already met stays met. A file that refuses, by a parse error or a kind the engine no longer carries out, or
 // that holds no release table, stops the release at the run act names with its reason (store.StopRelease), and current
-// is false, so the caller goes no further. Any other epic returns unchanged and current.
+// is false, so the caller goes no further. A read that fails on the host (enginehost.ErrReleaseStepsUnread) stops the
+// release the same way, except at a step's start (atStart) when the epic holds the file's steps from candidate's
+// record and this engine refuses none of them (keepsStoredSteps): the release then goes on by those steps, so a host
+// that cannot answer the read yet, as one whose build is older than the controller's during the release that updates
+// it, does not stop the release that would update it. Any other epic returns unchanged and current.
 func (r *Runner) takeProjectSteps(
-	ctx context.Context, epic store.EpicRow, act Action, candidate string, at time.Time,
+	ctx context.Context, epic store.EpicRow, act Action, candidate string, at time.Time, atStart bool,
 ) (store.EpicRow, bool, error) {
 	if !takesProjectSteps(epic.ReleaseSteps) {
 		return epic, true, nil
@@ -128,6 +139,11 @@ func (r *Runner) takeProjectSteps(
 		return epic, false, fmt.Errorf("read release steps of epic %s at candidate %s: %w", epic.ID, candidate, err)
 	}
 	steps, then, found, err := enginehost.ProjectReleaseSteps(ctx, host, epic.Repository, candidate)
+	if atStart && errors.Is(err, enginehost.ErrReleaseStepsUnread) && keepsStoredSteps(epic.ReleaseSteps) {
+		r.logger.WarnContext(ctx, "release goes on by its stored steps: the candidate's steps could not be read",
+			"epic", epic.ID, "candidate", candidate, "err", err)
+		return epic, true, nil
+	}
 	reason := ""
 	switch {
 	case err != nil:
@@ -165,7 +181,7 @@ func (r *Runner) takeStartSteps(
 	if err != nil {
 		return epic, false, err
 	}
-	return r.takeProjectSteps(ctx, epic, act, candidate, at)
+	return r.takeProjectSteps(ctx, epic, act, candidate, at, true)
 }
 
 // readStartStep returns the release step at position of epic as the steps the release now holds give it, with the epic
