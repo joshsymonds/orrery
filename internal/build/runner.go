@@ -27,9 +27,10 @@ const taskOpen = "open"
 const maxActions = 8
 
 // PassTasks ensures the branch of epic id, then carries out the actions of each open task of the epic among seqs, as
-// a pass does for each open task of the epic. A seq that is not an open task of the epic moves nothing.
-func (r *Runner) PassTasks(ctx context.Context, id string, seqs []int64) {
-	r.passEpic(ctx, id, func(epic store.EpicRow) []int64 {
+// a pass does for each open task of the epic. A seq that is not an open task of the epic moves nothing. It reports
+// whether the pass moved the build: it carried out an action or parked the epic, and reports false when it did neither.
+func (r *Runner) PassTasks(ctx context.Context, id string, seqs []int64) bool {
+	return r.passEpic(ctx, id, func(epic store.EpicRow) []int64 {
 		return slices.DeleteFunc(openSeqs(epic), func(seq int64) bool { return !slices.Contains(seqs, seq) })
 	})
 }
@@ -47,54 +48,65 @@ func (r *Runner) pass(ctx context.Context) {
 }
 
 // passEpic ensures the branch of epic id, then carries out the actions of each task seqs picks from the epic, in the
-// order it picks them.
-func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.EpicRow) []int64) {
+// order it picks them. It reports whether the pass moved the epic: it created or adopted the branch, parked the epic,
+// or carried out an action of a task. A read that fails after a write may have moved the epic, so it reports true too.
+func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.EpicRow) []int64) bool {
 	epic, err := r.store.Epic(ctx, id)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
-		return
+		return false
 	}
 	tip := r.ensureBranch(ctx, epic)
 	// ensureBranch may park the epic, so the tasks read the epic as the store holds it now: a task of a parked epic
 	// starts no unit in this pass.
-	if epic, err = r.store.Epic(ctx, id); err != nil {
+	after, err := r.store.Epic(ctx, id)
+	if err != nil {
 		r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
-		return
+		return true
 	}
+	moved := after.Branch != epic.Branch || after.Parked != epic.Parked
+	epic = after
 	for _, seq := range seqs(epic) {
-		if epic, err = r.passTask(ctx, epic, seq, tip); err != nil {
+		var acted bool
+		epic, acted, err = r.passTask(ctx, epic, seq, tip)
+		moved = moved || acted
+		if err != nil {
 			r.logger.ErrorContext(ctx, "read build epic", "epic", id, "err", err)
-			return
+			return true
 		}
 	}
+	return moved
 }
 
 // passTask carries out the actions Decide gives open task seq of epic at tip, one at a time, up to maxActions. An
 // action that changed anything is followed by a read of the epic, so the next action sees what the last one stored.
-// A failed read of the epic is returned, since the epic may have changed in a way the pass cannot see. A task whose
-// view cannot be read is logged and waits for the next pass. An action that changed nothing is followed by afterAction,
-// which parks a task whose action failed again with nothing changed.
-func (r *Runner) passTask(ctx context.Context, epic store.EpicRow, seq int64, tip string) (store.EpicRow, error) {
+// It reports whether any action changed anything. A failed read of the epic is returned, since the epic may have
+// changed in a way the pass cannot see. A task whose view cannot be read is logged and waits for the next pass. An
+// action that changed nothing is followed by afterAction, which parks a task whose action failed again with nothing
+// changed.
+func (r *Runner) passTask(ctx context.Context, epic store.EpicRow, seq int64, tip string) (store.EpicRow, bool, error) {
+	var acted bool
 	for range maxActions {
 		task, found := taskOf(epic, seq)
 		if !found || task.Status != taskOpen {
-			return epic, nil
+			return epic, acted, nil
 		}
 		view, err := r.view(ctx, epic, task, tip)
 		if err != nil {
 			r.logger.ErrorContext(ctx, "read task build", "epic", epic.ID, "task", seq, "err", err)
-			return epic, nil
+			return epic, acted, nil
 		}
 		if !r.execute(ctx, epic, view, Decide(view)) {
 			r.afterAction(ctx, epic, view)
-			return epic, nil
+			return epic, acted, nil
 		}
+		acted = true
 		r.stuck.forget(epic.ID, seq)
 		if epic, err = r.store.Epic(ctx, epic.ID); err != nil {
-			return epic, fmt.Errorf("read epic %s: %w", epic.ID, err)
+			return epic, acted, fmt.Errorf("read epic %s: %w", epic.ID, err)
 		}
 	}
-	return epic, nil
+	return epic, acted, nil
 }
 
 // openSeqs returns the seqs of the open tasks of epic, in order.

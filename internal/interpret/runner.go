@@ -176,9 +176,10 @@ type Planner interface {
 	WaitTurns()
 }
 
-// Builder is the build the interpreter passes build runs to.
+// Builder is the build the interpreter passes build runs to. PassTasks carries out the build's actions for the open
+// tasks among seqs of epic, and reports whether it moved the build: an action carried out, or the epic parked.
 type Builder interface {
-	PassTasks(ctx context.Context, id string, seqs []int64)
+	PassTasks(ctx context.Context, id string, seqs []int64) bool
 }
 
 // Reviewers reads the epic-stage reviewers enabled for an epic, and starts the step of one reviewer, verifier or closure
@@ -368,6 +369,25 @@ func (r *Runner) Run(ctx context.Context) {
 		return
 	}
 	r.runWakes(ctx)
+}
+
+// WaitDrives returns once no drive is under way. Run returns while a drive runs on (see driveHost), since a drive's host
+// call outlives the pass and stopping the Runner does not cancel it, so a caller that closes the store after Run waits
+// for the drives first: a drive's store writes must not land after the store closes.
+func (r *Runner) WaitDrives() {
+	for {
+		r.mu.Lock()
+		var done chan struct{}
+		for _, d := range r.drives {
+			done = d
+			break
+		}
+		r.mu.Unlock()
+		if done == nil {
+			return
+		}
+		<-done
+	}
 }
 
 // runTicks passes every open epic once per value Config.Ticks sends, until ctx ends, and then waits for the planner's
@@ -573,13 +593,13 @@ type flowWalk struct {
 // handed to the builder (see deliver). Each structural action is carried out and the rows read again, at most maxSteps
 // times. A structural action whose work reaches the epic's host is not carried out by the pass: it starts the epic's
 // host drive (see driveHost), and the walk ends there, since the drive decides the epic when it ends. Once a decision
-// has no structural action, its build runs go to the builder. An epic that the rows show closed is left with nothing
-// carried out: a close that lands while the pass carries out an action, such as a batch's prepare, ends the epic's
-// running runs, and the walk would read the plan run it ended as a node that ended and start the node after it. A walk
-// that fails has not decided the epic, so it counts as started, and the stall check leaves the epic to a later pass. So
-// does a walk whose decision waits on a host read (see decide): the read's drive is started, and the epic waits undecided
-// for the pass. The walk also returns the rows its last decision read, so the stall check judges the epic on the rows the
-// walk left it as it was on, as well as on the rows it reads itself.
+// has no structural action, its build runs go to the builder as the epic's drive, and the walk ends there too. An epic
+// that the rows show closed is left with nothing carried out: a close that lands while the pass carries out an action,
+// such as a batch's prepare, ends the epic's running runs, and the walk would read the plan run it ended as a node that
+// ended and start the node after it. A walk that fails has not decided the epic, so it counts as started, and the stall
+// check leaves the epic to a later pass. So does a walk whose decision waits on a host read (see decide): the read's
+// drive is started, and the epic waits undecided for the pass. The walk also returns the rows its last decision read, so
+// the stall check judges the epic on the rows the walk left it as it was on, as well as on the rows it reads itself.
 func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow.Workflow) flowWalk {
 	var done flowWalk
 	for range maxSteps {
@@ -597,9 +617,12 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 		}
 		act, structural := firstStructural(acts)
 		if !structural {
-			var handed bool
-			done.planTurn, handed = r.deliver(ctx, epic.ID, acts)
-			done.started = done.started || handed
+			planTurn, started, deliverErr := r.deliver(ctx, read, acts)
+			if deliverErr != nil {
+				r.logger.ErrorContext(ctx, "start build drive", "epic", epic.ID, "err", deliverErr)
+				return flowWalk{planTurn: planTurn, started: true}
+			}
+			done.planTurn, done.started = planTurn, done.started || started
 			return done
 		}
 		if hostWork(act) {
@@ -909,11 +932,13 @@ func (r *Runner) conclude(ctx context.Context, epic string, act Action, at time.
 	return nil
 }
 
-// deliver hands the build runs of acts to the builder. It reports whether acts gives a plan run its turn, and whether
-// it handed a build run over, which starts the pass's work for the epic. A plan run's turn is not counted as a start: a
-// running plan run is given its turn on every pass, and the planner claims one only for a pending trigger, which the
-// stall check reads as a reason the epic is not idle (see stallIdle).
-func (r *Runner) deliver(ctx context.Context, epic string, acts []Action) (planTurn, handed bool) {
+// deliver hands the build runs of acts to the builder as the epic's drive (see driveHost), so the builder's pass, its
+// branch read and its step starts run off the pass, and a host that hangs holds only this epic. The drive wakes the
+// epic when the builder reports that it moved the build (see Builder). It reports whether acts gives a plan run its
+// turn, and whether the drive started, which starts the pass's work for the epic. A plan run's turn is not counted as a
+// start: a running plan run is given its turn on every pass, and the planner claims one only for a pending trigger,
+// which the stall check reads as a reason the epic is not idle (see stallIdle).
+func (r *Runner) deliver(ctx context.Context, read store.EpicFlow, acts []Action) (planTurn, started bool, err error) {
 	var seqs []int64
 	for _, act := range acts {
 		if act.Kind != ActRun {
@@ -926,10 +951,19 @@ func (r *Runner) deliver(ctx context.Context, epic string, acts []Action) (planT
 			seqs = append(seqs, act.Task)
 		}
 	}
-	if len(seqs) > 0 {
-		r.builder.PassTasks(ctx, epic, seqs)
+	if len(seqs) == 0 {
+		return planTurn, false, nil
 	}
-	return planTurn, len(seqs) > 0
+	epic := read.Epic.ID
+	started, err = r.driveHost(
+		ctx, read, hostCallName(Action{Kind: ActRun, NodeKind: kindBuild}), func(ctx context.Context) error {
+			if r.builder.PassTasks(ctx, epic, seqs) {
+				r.Wake([]string{epic})
+			}
+			return nil
+		},
+	)
+	return planTurn, started, err
 }
 
 // loadFlow returns the flow epic runs. An epic with no pinned text runs the built-in epic. Any other epic runs its

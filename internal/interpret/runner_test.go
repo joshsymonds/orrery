@@ -68,13 +68,14 @@ type taskPass struct {
 	seqs []int64
 }
 
-// fakeBuilder records each PassTasks call.
+// fakeBuilder records each PassTasks call. It moves nothing, so the pass reports no move.
 type fakeBuilder struct {
 	passes []taskPass
 }
 
-func (b *fakeBuilder) PassTasks(_ context.Context, id string, seqs []int64) {
+func (b *fakeBuilder) PassTasks(_ context.Context, id string, seqs []int64) bool {
 	b.passes = append(b.passes, taskPass{epic: id, seqs: seqs})
+	return false
 }
 
 // parkCounter is the store a test wraps to count the epic parks the runner writes, and their reasons.
@@ -319,7 +320,8 @@ func TestCompletedTurnPassesTasksThenEndsPlan(t *testing.T) {
 	runner.Pass(ctx)
 	completeTurn(t, s, runPlan("complete"))
 
-	runner.Pass(ctx)
+	// A pass that starts the build drive is waited on, so its PassTasks call is in builder.passes when it returns.
+	runner.passDrives(ctx)
 	if want := []taskPass{{epic: runEpic, seqs: []int64{1, 2}}}; !reflect.DeepEqual(builder.passes, want) {
 		t.Fatalf("PassTasks calls = %+v, want %+v", builder.passes, want)
 	}
