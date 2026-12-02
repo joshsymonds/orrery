@@ -142,6 +142,8 @@ type Store interface {
 	OpenHostCall(ctx context.Context, epic string) (store.HostCall, bool, error)
 	HostCallResult(ctx context.Context, epic, key string) (store.HostCall, bool, error)
 	EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error
+	LedgerRepository(ctx context.Context, epic string) (string, error)
+	OpenFailureItems(ctx context.Context, repository string) ([]store.FailureItem, error)
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.
