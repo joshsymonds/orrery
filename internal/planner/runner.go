@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -128,6 +129,8 @@ type Runner struct {
 	originHead func(ctx context.Context, repository string) (string, error)
 	fetchLimit time.Duration
 	turns      sync.WaitGroup
+	// stops tracks the step stops a pass starts off the pass (see stopOffPass), until WaitTurns returns.
+	stops sync.WaitGroup
 }
 
 // New returns a Runner for cfg.
@@ -176,9 +179,10 @@ func (r *Runner) PassOnly(ctx context.Context, open func(epic string) bool) {
 	r.pass(ctx, open)
 }
 
-// WaitTurns waits until every turn the runner started has settled.
+// WaitTurns waits until every turn the runner started has settled, and every step stop a pass started has returned.
 func (r *Runner) WaitTurns() {
 	r.turns.Wait()
+	r.stops.Wait()
 }
 
 // pass carries out every pending action, then decides each epic with pending triggers that open reports true for, or
@@ -232,12 +236,23 @@ func (r *Runner) carryOutActions(ctx context.Context) {
 			continue
 		}
 		for _, id := range stop {
-			if stopErr := r.steps.Stop(ctx, id); stopErr != nil {
-				r.logger.ErrorContext(ctx, "stop step of carried out planner action", "epic", action.Epic,
-					"step", id, "err", stopErr)
-			}
+			r.stopOffPass(ctx, action.Epic, id)
 		}
 	}
+}
+
+// stopOffPass stops step id, which a carried out action returned, on a goroutine of its own. A stop ends the step's
+// session and removes its worktree on the step's host, so the pass does not make it: the goroutine runs on
+// hostexec.OffPass of ctx, which outlives the pass as an interpreter drive does, and WaitTurns waits for it. A stop
+// that fails is logged.
+func (r *Runner) stopOffPass(ctx context.Context, epic, id string) {
+	r.stops.Add(1)
+	go func() {
+		defer r.stops.Done()
+		if err := r.steps.Stop(hostexec.OffPass(ctx), id); err != nil {
+			r.logger.ErrorContext(ctx, "stop step of carried out planner action", "epic", epic, "step", id, "err", err)
+		}
+	}()
 }
 
 // claim claims a turn for epic. It returns false when no turn is claimed: an epic that is not claimable is left

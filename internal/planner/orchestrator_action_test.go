@@ -8,8 +8,23 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// stopMarkSteps is fakeSteps, which records whether a Stop it is given runs on the pass's context.
+type stopMarkSteps struct {
+	*fakeSteps
+	marked atomic.Bool
+}
+
+// Stop records whether ctx is the pass's, then stops the step as fakeSteps does.
+func (s *stopMarkSteps) Stop(ctx context.Context, id string) error {
+	if hostexec.InPass(ctx) {
+		s.marked.Store(true)
+	}
+	return s.fakeSteps.Stop(ctx, id)
+}
 
 // closeActionPlan is a planner return with no task or question that closes its epic as abandoned.
 const closeActionPlan = `{"status":"done","decisions":[],"tasks":[],"outline":"close the epic","questions":[],` +
@@ -73,13 +88,14 @@ func TestOrchestratorActionIsCarriedOutByTheNextPass(t *testing.T) {
 }
 
 // TestOrchestratorActionCloseStopsTheRunningStep checks that a close action the next pass carries out ends the running
-// turn, and stops the step that turn runs through Steps.Stop.
+// turn, and stops the step that turn runs through Steps.Stop off the pass, so the stop does not run on the pass's
+// context.
 func TestOrchestratorActionCloseStopsTheRunningStep(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
-	steps := newFakeSteps()
+	steps := &stopMarkSteps{fakeSteps: newFakeSteps()}
 	var reads atomic.Int64
 	runner := New(runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
 
@@ -107,8 +123,13 @@ func TestOrchestratorActionCloseStopsTheRunningStep(t *testing.T) {
 		t.Fatalf("SetTurnStep: %v", err)
 	}
 
-	runner.Pass(ctx)
+	runner.Pass(hostexec.WithPass(ctx))
+	// The stop runs off the pass, so Pass returns before it: WaitTurns waits until the stop has returned.
+	runner.WaitTurns()
 	if got, want := steps.stopCalls(), []string{stepID}; !reflect.DeepEqual(got, want) {
 		t.Errorf("stopped steps = %q, want %q", got, want)
+	}
+	if steps.marked.Load() {
+		t.Errorf("the close's stop ran on the pass's context, want it off the pass")
 	}
 }
