@@ -26,10 +26,19 @@ const codeUnavailable = "unavailable"
 const endRetry = node.DefaultBound / 5
 
 // Launch starts the session that spec describes under a holder on the host, and returns it as a session. The host's launch
-// Work starts the holder, and the session reads the holder over a link that attaches it at offset 0.
+// Work starts the holder, and the session reads the holder over a link that attaches it at offset 0. A host whose holder of
+// the session is live already answers RESULT_CODE_HOLDER_LIVE, which is not a failure: Launch adopts that holder and
+// attaches it the same way.
 func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
-	if err := act(ctx, h, fmt.Sprintf("launch %q", spec.Session), launchWork(spec)); err != nil {
+	op := fmt.Sprintf("launch %q", spec.Session)
+	res, err := call(ctx, h, op, launchWork(spec))
+	if err != nil {
 		return nil, err
+	}
+	if res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE {
+		if failure := holderErr(h, op, res); failure != nil {
+			return nil, failure
+		}
 	}
 	process, _, err := holder.ReattachLink(ctx, newLink(h, spec.Session), 0, holder.WireVersion)
 	if err != nil {

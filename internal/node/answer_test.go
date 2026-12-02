@@ -209,8 +209,8 @@ func TestAnswerWorkEndNoExitRecord(t *testing.T) {
 }
 
 // TestAnswerWorkGate runs a gate through Answer. It launches the gate and checks that its holder lives, and that a second
-// launch of the live session is refused. Gate-stop ends the holder, which leaves its exit record, and gate-clear removes the
-// directory with that record.
+// launch of the live session answers HOLDER_LIVE. Gate-stop ends the holder, which leaves its exit record, and gate-clear
+// removes the directory with that record.
 func TestAnswerWorkGate(t *testing.T) {
 	rig := newAnswerRig(t, AgentConfig{})
 	g := newV2Gate(t)
@@ -222,7 +222,7 @@ func TestAnswerWorkGate(t *testing.T) {
 	wantResult(t, rig.answer(t, launchWork), &fleetv1.Result{Id: answerID, Ok: true})
 	dir := v2HolderDir(rig.state, session)
 	g.awaitStarted(t)
-	wantCode(t, rig.answer(t, launchWork), CodeFailed)
+	wantCode(t, rig.answer(t, launchWork), CodeHolderLive)
 
 	aliveWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_HolderAlive{
 		HolderAlive: &fleetv1.HolderAlive{HolderDir: dir},

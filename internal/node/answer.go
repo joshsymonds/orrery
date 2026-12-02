@@ -26,6 +26,9 @@ func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result 
 	}
 	resp := a.serve(ctx, req)
 	result := &fleetv1.Result{Id: work.GetId(), Ok: resp.Code == "", Code: string(resp.Code), Detail: resp.Message}
+	if resp.Code == CodeHolderLive {
+		result.ResultCode = fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE
+	}
 	if resp.Code == "" {
 		setAnswer(result, work, resp)
 	}

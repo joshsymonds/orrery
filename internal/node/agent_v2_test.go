@@ -656,16 +656,16 @@ func v2CheckCarried(t *testing.T, record, work, session, scopeRecord, dir string
 	}
 }
 
-// v2RefuseLiveLaunch launches spec again while the holder of its session lives, and checks that the launch is refused and
-// that the live holder keeps running.
+// v2RefuseLiveLaunch launches spec again while the holder of its session lives, and checks that the launch answers
+// CodeHolderLive and that the live holder keeps running.
 func v2RefuseLiveLaunch(t *testing.T, agent *Agent, spec GateSpec, dir string) {
 	t.Helper()
 	resp := v2Call(t, agent, Request{Op: OpGateLaunch, Gate: &spec})
-	if resp.Code != CodeFailed {
-		t.Fatalf("second launch of a live session answered %+v, want code %q", resp, CodeFailed)
+	if resp.Code != CodeHolderLive {
+		t.Fatalf("second launch of a live session answered %+v, want code %q", resp, CodeHolderLive)
 	}
 	if live, err := holder.Live(dir); err != nil || !live {
-		t.Fatalf("holder live = %v, %v after the refused launch; want the holder still live", live, err)
+		t.Fatalf("holder live = %v, %v after the HOLDER_LIVE answer; want the holder still live", live, err)
 	}
 }
 
