@@ -312,6 +312,7 @@ func amendmentRecomputesGreenAtTheStoredBase(images *worldImages) func(t *testin
 				t.Fatalf("Epic: %v", err)
 			}
 			w.runner.passAmendments(ctx, []store.EpicRow{epic})
+			waitDrives(w.runner)
 			if w.logs.Len() > 0 {
 				t.Fatalf("pass logged an error: %s", w.logs.String())
 			}
@@ -399,7 +400,7 @@ func TestAmendmentWhoseRedCannotStartIsRefused(t *testing.T) {
 	amended := amendR1(t, w.s, amendedTestItem("cmd/quiet_test.go"))
 	cfg := nodeConfig(w.s, w.fakes)
 	cfg.Evidence = refusingEvidence{w.fakes.evidence}
-	New(cfg).Pass(context.Background())
+	New(cfg).passDrives(context.Background())
 
 	stored := firstAmendment(t, w.s)
 	want := "the red run " + amended.RedRun + " of the new item at the epic's base " + w.base + " could not start: " +

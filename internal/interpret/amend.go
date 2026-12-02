@@ -13,11 +13,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// passAmendments drives each open evidence amendment of the epics a pass read, before their flows are decided: it starts
-// the work the amendment's state waits on, under the ids the amendment names, and then settles the amendment by that
-// work. Both are repeatable, so a restart that finds an amendment checking or capturing starts nothing twice: a run or
-// check stored under its id is that work, and a settle whose work has not ended writes nothing. An amendment of an epic
-// the pass did not read waits for a later pass. A failure is logged, and the next pass drives the amendment again.
+// passAmendments carries on each open evidence amendment of the epics a pass read, before their flows are decided (see
+// passAmendment). An amendment's host work runs off the pass, as its epic's one host drive (startAmendment), and only
+// while that work is not stored: an amendment whose work is all stored is settled on the pass by the store. Both are
+// repeatable, so a restart that finds an amendment checking or capturing starts nothing twice: a run or check stored
+// under its id is that work, and a settle whose work has not ended writes nothing. An amendment of an epic the pass did
+// not read waits for a later pass. An amendment whose host work is not stored starts no drive while its epic has one
+// under way (driveHost), so it waits for a later pass too. A failure is logged, and a later pass carries the amendment
+// on again.
 func (r *Runner) passAmendments(ctx context.Context, epics []store.EpicRow) {
 	amendments, err := r.store.OpenAmendments(ctx)
 	if err != nil {
@@ -36,11 +39,110 @@ func (r *Runner) passAmendments(ctx context.Context, epics []store.EpicRow) {
 		if !ok {
 			continue
 		}
-		if err = r.driveAmendment(ctx, epic, amended); err != nil {
+		if err = r.passAmendment(ctx, epic, amended); err != nil {
 			r.logger.ErrorContext(ctx, "drive evidence amendment", "epic", amended.Epic, "amendment", amended.Seq,
 				"err", err)
 		}
 	}
+}
+
+// passAmendment carries on amended, an open amendment of epic, on the pass. While its host work is not stored (its run,
+// its reproduction check, see amendmentWorkStored), it starts the drive of that work (startAmendment), since starting it
+// is host work. Once that work is stored, the pass settles the amendment by the store (settleOnPass), and starts the drive
+// only when the judge of its reproduction has to start, which is host work too. So an amendment that would only settle
+// starts no drive, and an epic whose amendment is deferred is not left with a drive under way that decides nothing.
+func (r *Runner) passAmendment(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
+	stored, err := r.amendmentWorkStored(ctx, amended)
+	if err != nil {
+		return err
+	}
+	if !stored {
+		return r.startAmendment(ctx, epic, amended)
+	}
+	judgeToStart, err := r.settleOnPass(ctx, epic, amended)
+	if err != nil || !judgeToStart {
+		return err
+	}
+	return r.startAmendment(ctx, epic, amended)
+}
+
+// amendmentWorkStored reports whether the host work of amended that its state waits on is stored: its red run while it
+// is checking, and its green run and, for a test item, its reproduction check while it is capturing. A run or check
+// stored under its id is returned as it is, with no host call (see Evidence.RunAmendment and amendmentRepro), so a drive
+// that starts it would only settle the amendment. A run is read whether or not it has ended: an amendment's run is for
+// its new item, which the epic's current runs (EpicFlow) leave out until the item is applied.
+func (r *Runner) amendmentWorkStored(ctx context.Context, amended store.EvidenceAmendment) (bool, error) {
+	run := amended.RedRun
+	if amended.State == store.AmendmentCapturing {
+		run = amended.GreenRun
+	}
+	_, err := r.store.EvidenceRun(ctx, run)
+	if errors.Is(err, store.ErrNoEvidenceRun) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read evidence run %s: %w", run, err)
+	}
+	if amended.State != store.AmendmentCapturing || amended.ReproCheck == "" {
+		return true, nil
+	}
+	_, err = r.store.NodeCheck(ctx, amended.ReproCheck)
+	if errors.Is(err, store.ErrNoNodeCheck) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read reproduction of amendment %d: %w", amended.Seq, err)
+	}
+	return true, nil
+}
+
+// settleOnPass settles amended on the pass by its stored work, as settleAmendment does in a drive, except that it starts
+// no judge: starting one is host work, so it is left to a drive. It reports true when the judge of the amendment's
+// reproduction has to start. Otherwise it records the ruling of each judge whose step has ended, and settles the
+// amendment again whenever a ruling is recorded.
+func (r *Runner) settleOnPass(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) (bool, error) {
+	for {
+		err := r.store.SettleAmendment(ctx, epic.ID, amended.Seq, r.now())
+		switch {
+		case err == nil, errors.Is(err, store.ErrAmendmentDeferred):
+			return false, nil
+		case !errors.Is(err, store.ErrAmendmentJudging):
+			return false, fmt.Errorf("settle amendment %d: %w", amended.Seq, err)
+		}
+		ruling, step, err := r.amendmentJudgeStep(ctx, epic, amended)
+		if err != nil {
+			return false, err
+		}
+		if step == nil {
+			return true, nil
+		}
+		if step.End == "" {
+			return false, nil
+		}
+		if recordErr := r.recordJudgeRuling(ctx, epic, ruling, *step, r.now()); recordErr != nil {
+			return false, recordErr
+		}
+	}
+}
+
+// startAmendment starts the drive of amended, which is the epic's one host drive (driveHost) and runs driveAmendment off
+// the pass. The drive starts on the epic's flow as the store holds it now, so its end wakes the epic when its work moved
+// the epic's revision. An epic with a drive under way starts nothing (see driveHost).
+func (r *Runner) startAmendment(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
+	flow, err := r.store.EpicFlow(ctx, epic.ID)
+	if err != nil {
+		return fmt.Errorf("read epic %s: %w", epic.ID, err)
+	}
+	_, err = r.driveHost(ctx, flow, amendmentCallName(amended), func(ctx context.Context) error {
+		return r.driveAmendment(ctx, epic, amended)
+	})
+	return err
+}
+
+// amendmentCallName names the host call an amendment's drive is, as its epic_host_calls row names it: the state the
+// amendment is in, checking for its red run and capturing for its green run and reproduction.
+func amendmentCallName(amended store.EvidenceAmendment) string {
+	return "amendment " + amended.State
 }
 
 // driveAmendment starts the work of amended and settles it. A checking amendment runs the red run of its new item at
@@ -99,17 +201,39 @@ func (r *Runner) settleAmendment(ctx context.Context, epic store.EpicRow, amende
 
 // amendmentJudge carries on the judge of the reproduction of amended, a capturing amendment whose reproduction ran and
 // exited 0 without timing out and whose rulings do not settle it yet. The judge numbered by how many rulings the
-// reproduction has decides, under its derived id (store.AmendmentJudgeID), labeled with the amendment
-// (amendmentLabel): one with no step starts (judgeReproduction), one whose step runs waits, and one whose step has ended
-// has its ruling recorded (recordJudgeRuling). It reports whether it recorded a ruling.
+// reproduction has decides (amendmentJudgeStep): one with no step starts (judgeReproduction), one whose step runs waits,
+// and one whose step has ended has its ruling recorded (recordJudgeRuling). It reports whether it recorded a ruling.
 func (r *Runner) amendmentJudge(
 	ctx context.Context,
 	epic store.EpicRow,
 	amended store.EvidenceAmendment,
 ) (bool, error) {
+	ruling, step, err := r.amendmentJudgeStep(ctx, epic, amended)
+	if err != nil {
+		return false, err
+	}
+	if step != nil {
+		if step.End == "" {
+			return false, nil
+		}
+		return true, r.recordJudgeRuling(ctx, epic, ruling, *step, r.now())
+	}
+	judged, err := r.amendmentJudgment(ctx, epic, amended)
+	if err != nil {
+		return false, err
+	}
+	return r.judgeReproduction(ctx, epic, judged, ruling, store.AmendmentJudgeID(amended, ruling.Judge), r.now())
+}
+
+// amendmentJudgeStep returns the ruling that the judge of amended's reproduction is for, numbered by how many rulings the
+// reproduction has, and the step of that judge as the store holds it, labeled with the amendment (amendmentLabel) and
+// under its derived id (store.AmendmentJudgeID). The step is nil when the judge has not started.
+func (r *Runner) amendmentJudgeStep(
+	ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment,
+) (store.ReproRuling, *store.StepRow, error) {
 	rulings, err := r.store.ReproRulings(ctx, epic.ID)
 	if err != nil {
-		return false, fmt.Errorf("read the rulings of amendment %d: %w", amended.Seq, err)
+		return store.ReproRuling{}, nil, fmt.Errorf("read the rulings of amendment %d: %w", amended.Seq, err)
 	}
 	ruling := store.ReproRuling{
 		Check: amended.ReproCheck, Judge: int64(len(store.CheckRulings(rulings, amended.ReproCheck))),
@@ -117,19 +241,12 @@ func (r *Runner) amendmentJudge(
 	id := store.AmendmentJudgeID(amended, ruling.Judge)
 	labeled, err := r.store.LabelledSteps(ctx, epic.ID, amendmentLabel(amended))
 	if err != nil {
-		return false, fmt.Errorf("read the judge steps of amendment %d: %w", amended.Seq, err)
+		return store.ReproRuling{}, nil, fmt.Errorf("read the judge steps of amendment %d: %w", amended.Seq, err)
 	}
 	if i := slices.IndexFunc(labeled, func(row store.StepRow) bool { return row.ID == id }); i >= 0 {
-		if labeled[i].End == "" {
-			return false, nil
-		}
-		return true, r.recordJudgeRuling(ctx, epic, ruling, labeled[i], r.now())
+		return ruling, &labeled[i], nil
 	}
-	judged, err := r.amendmentJudgment(ctx, epic, amended)
-	if err != nil {
-		return false, err
-	}
-	return r.judgeReproduction(ctx, epic, judged, ruling, id, r.now())
+	return ruling, nil, nil
 }
 
 // amendmentJudgment returns what the judge of amended's reproduction rules on: the reproduction the amendment ran at the

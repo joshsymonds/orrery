@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -88,10 +89,10 @@ type refKey struct {
 	seq  int64
 }
 
-// passRefs starts a read of the ref conditions of each wait a read is due for, each on a goroutine of its own (readWait),
-// so the pass never waits on origin. A read is due when a wait is judged for the first time, which covers its store and
-// orreryd's start, when its check count has moved since the read last made for it, and at a moment (refMoment). A wait
-// with a condition that could not be read is read no more (waitUnread).
+// passRefs starts a read of the ref conditions of each wait a read is due for (startReads), so the pass never waits on
+// origin. A read is due when a wait is judged for the first time, which covers its store and orreryd's start, when its
+// check count has moved since the read last made for it, and at a moment (refMoment). A wait with a condition that could
+// not be read is read no more (waitUnread).
 func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store.EpicRow, moment bool) {
 	rows := make(map[string]store.EpicRow, len(epics))
 	for _, epic := range epics {
@@ -113,9 +114,7 @@ func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store
 		if waitUnread(wait) {
 			continue
 		}
-		// The read's context is not cancelled with the pass's, so a shutdown does not cut a read short and record the cut as
-		// the condition's failure, which would stop the reads of that wait for good.
-		go r.readWait(context.WithoutCancel(ctx), epic, wait)
+		r.startReads(ctx, epic, wait)
 	}
 	for key := range r.refChecks {
 		if !standing[key] {
@@ -124,20 +123,43 @@ func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store
 	}
 }
 
-// readWait reads each ref condition of wait, in order, for the epic that holds it. It runs on its own goroutine.
-func (r *Runner) readWait(ctx context.Context, epic store.EpicRow, wait store.Wait) {
+// startReads starts the read of each ref condition of wait that has no read under way, each on a goroutine of its own
+// (readRef), so each condition has one read under way at a time. A condition whose read is under way is due again once
+// that read ends: the pass forgets the wait's check count, so the next pass reads the condition again, and the read that
+// ends wakes the epic for that pass (readRef).
+func (r *Runner) startReads(ctx context.Context, epic store.EpicRow, wait store.Wait) {
+	due := false
 	for i, condition := range wait.Until {
-		if condition.Epic == "" {
-			r.readRef(ctx, epic, wait.Seq, i, condition)
+		if condition.Epic != "" {
+			continue
 		}
+		if !r.refLocks.beginRead(refRead{epic: wait.Epic, seq: wait.Seq, i: i}) {
+			due = true
+			continue
+		}
+		// The read is not the pass's (hostexec.OffPass), so a host call it makes is not one the pass made. It is not
+		// cancelled with the pass's, so a shutdown does not cut a read short and record the cut as the condition's failure,
+		// which would stop the reads of that wait for good.
+		go r.readRef(hostexec.OffPass(ctx), epic, wait.Seq, i, condition)
+	}
+	if due {
+		delete(r.refChecks, refKey{epic: wait.Epic, seq: wait.Seq})
 	}
 }
 
 // readRef reads the ref condition at index i of the wait seq of epic, and records what the read saw (Store.WakeWait).
-// The read holds the lock of its checkout, so two reads of one checkout run one after the other, and it takes the wait as
-// the store holds it then: a wait that is no longer standing, or that a read made unreadable, is not read. A reading that
-// holds the condition, or says it could not be read, wakes the planner when the wait's last reading was neither.
+// It runs on its own goroutine. The read holds the lock of its checkout, so two reads of one checkout run one after the
+// other, and it takes the wait as the store holds it then: a wait that is no longer standing, or that a read made
+// unreadable, is not read. A reading that holds the condition, or says it could not be read, wakes the planner when the
+// wait's last reading was neither. When the read ends, it wakes epic if the pass found the condition due again while the
+// read ran (see startReads).
 func (r *Runner) readRef(ctx context.Context, epic store.EpicRow, seq int64, i int, condition store.WaitCondition) {
+	read := refRead{epic: epic.ID, seq: seq, i: i}
+	defer func() {
+		if r.refLocks.endRead(read) {
+			r.Wake([]string{epic.ID})
+		}
+	}()
 	unlock := r.refLocks.lock(epic.Host + "\x00" + condition.Repository)
 	defer unlock()
 	wait, found, err := r.store.StandingWait(ctx, epic.ID)
@@ -187,11 +209,46 @@ func waitUnread(wait store.Wait) bool {
 	return slices.ContainsFunc(wait.Seen, store.ReadingUnread)
 }
 
+// refRead names the read of one ref condition of a standing wait: the wait's epic and seq, and the condition's index in
+// the wait's Until.
+type refRead struct {
+	epic string
+	seq  int64
+	i    int
+}
+
 // refLocks holds one lock per checkout that a read reads, so the reads of one checkout run one after another, as git's
-// ref locks need. The zero value is ready to use.
+// ref locks need, and the reads under way, one per ref condition (beginRead). The zero value is ready to use.
 type refLocks struct {
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+	// reads holds each read under way, and whether the pass found it due again while it ran.
+	reads map[refRead]bool
+}
+
+// beginRead marks the read of read under way, and reports true. When a read of read is under way already, it marks that
+// read due again and reports false: the read is then made once the one under way ends (see endRead).
+func (l *refLocks) beginRead(read refRead) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.reads == nil {
+		l.reads = make(map[refRead]bool)
+	}
+	if _, under := l.reads[read]; under {
+		l.reads[read] = true
+		return false
+	}
+	l.reads[read] = false
+	return true
+}
+
+// endRead ends the read under way of read, and reports whether the pass found it due again while it ran.
+func (l *refLocks) endRead(read refRead) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	due := l.reads[read]
+	delete(l.reads, read)
+	return due
 }
 
 // lock takes the lock of key, and returns the func that releases it.

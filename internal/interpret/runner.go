@@ -116,6 +116,7 @@ type Store interface {
 	SettleAmendment(ctx context.Context, epic string, seq int64, at time.Time) error
 	StopAmendment(ctx context.Context, epic string, seq int64, reason string, at time.Time) error
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
+	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
 	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
