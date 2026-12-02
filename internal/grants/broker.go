@@ -51,7 +51,7 @@ var ErrBadHost = errors.New("bad host")
 var memberNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // HostProcesses is the processes of one host other than the broker's own: whether a process lives under the start time
-// its grant recorded, and whether a holder directory lives there. A node.Client is one.
+// its grant recorded, and whether a holder directory lives there. A *fleethost.Host is one.
 type HostProcesses interface {
 	// ProcessAlive reports whether the process with pid lives under the start time start. A start of 0 is a start time
 	// the broker could not read, and asks only whether pid lives.

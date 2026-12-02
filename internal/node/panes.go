@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -53,6 +54,9 @@ type PaneEvent struct {
 	Transition *PaneTransition `json:"transition,omitempty"`
 }
 
+// DefaultBound is how long a host op waits for its host's answer when the op has no context of its own to wait within.
+const DefaultBound = 15 * time.Second
+
 // ErrQuestionNotOpen reports a pane decline whose pane does not ask the question it names, or whose guard refused it.
 // Nothing is sent to the pane.
 var ErrQuestionNotOpen = errors.New("question not open")
@@ -60,6 +64,10 @@ var ErrQuestionNotOpen = errors.New("question not open")
 // ErrPaneInMode reports a pane decline of a pane in a tmux mode, such as copy mode, which would take the Escape in
 // place of the pane. Nothing is sent to the pane.
 var ErrPaneInMode = errors.New("pane is in a tmux mode")
+
+// ErrRefused is the error of an op that an agent answered with a Code, so that the agent refused it. The Response's
+// Message says why.
+var ErrRefused = errors.New("node: agent refused the op")
 
 // HostPanes serves the panes of one host to a controller: the panes of this machine's own tmux servers. An AgentConfig
 // names one, and the agent's pane ops answer with it.

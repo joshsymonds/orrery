@@ -6,7 +6,7 @@ import (
 )
 
 // PaneWaker is an agent that types text into a pane of its host's tmux server when the pane is idle, and reports
-// whether it did. *node.Client satisfies it.
+// whether it did. *fleethost.Host satisfies it.
 type PaneWaker interface {
 	WakePane(ctx context.Context, server, pane, text string) (bool, error)
 }

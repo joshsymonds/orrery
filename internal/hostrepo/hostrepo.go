@@ -29,7 +29,7 @@ const (
 )
 
 // RootLister lists a host's roots: the absolute directories whose folders the host's agent reports, under which a
-// checkout may be found. *node.Client satisfies it.
+// checkout may be found. *fleethost.Host satisfies it.
 type RootLister interface {
 	Roots(ctx context.Context) ([]string, error)
 }
