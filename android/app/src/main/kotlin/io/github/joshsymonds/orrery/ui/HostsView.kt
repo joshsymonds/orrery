@@ -49,7 +49,7 @@ private suspend fun fetchHosts(client: OrreryClient): List<HostEntry>? =
 
 /**
  * The hosts view, opened from the inbox head's Hosts action under the title "Hosts". It lists each host in the server's
- * order: its name, with what its presence says at [now] (the words offline or last heard, and its inbox while it waits),
+ * order: its name, with what its presence says at [now] (its offline words with when it was last heard, and its inbox while it waits),
  * then its load percent and its memory percent, which an offline host does not show, so it shows no numbers. It reads
  * Host.Status when it opens and every [HOSTS_POLL_MILLIS] while it is started, and [onBack] returns to the inbox.
  */

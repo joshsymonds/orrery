@@ -82,7 +82,7 @@ private val MACHINE_INSET: Dp = OrreryTokens.Space.twelve + OrreryTokens.Space.t
 /**
  * What the machine's band draws for a conversation: the [host] it runs on, its [stats] as meters, and whether the host is
  * [down], which draws the host's label with its offline words and no meters. [presence] at [nowSeconds] is the host's
- * presence, whose words the band's label draws: a quiet host's 'last heard <age>' under its meters.
+ * presence, whose words the band's label draws: a waiting host's inbox words under its meters.
  */
 internal data class MachineView(
     val host: String,
@@ -137,7 +137,7 @@ private fun entryStats(entry: HostEntry): List<HostStat> = listOf(
  * columns that begins by saying what it is, the word "machine", then each of the host's meters stacked, its name over its
  * value over its bar, in its series colour in turn. The host's name is not drawn: the band names the machine, and the
  * title row names no host while the band is drawn. A host with words to say draws its label under the word: a
- * [MachineView.down] host its offline words and no meters, a quiet host its 'last heard <age>' beside its meters. It is
+ * [MachineView.down] host its offline words and no meters, a waiting host its inbox words beside its meters. It is
  * information: nothing in it is pressed.
  */
 @Composable

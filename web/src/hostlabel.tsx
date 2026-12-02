@@ -1,6 +1,6 @@
 // HostLabel: the host a pane, a session, an epic or a step runs on, drawn with the host's icon. Inline it sits on its own
 // row; on a card's heading it is drawn once, for the rows under it. Given the host's entry and the page's clock, it says
-// when the host was last heard, marked offline once the page judges it so, and how much of its inbox the host waits on.
+// when an offline host was last heard, and how much of its inbox a live host waits on.
 
 import type { JSX } from "preact";
 

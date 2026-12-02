@@ -2,11 +2,9 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
@@ -37,7 +35,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 // The conversation head, the epic's title row and a step's title row say a host's presence in words: an offline host with
-// when it was last heard, and a quiet host 'last heard <age>'. Invented hosts, a fake clock NOW, and checks read semantics
+// when it was last heard. Invented hosts, a fake clock NOW, and checks read semantics
 // only, never pixels.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -60,14 +58,12 @@ class HostsDroidOfflineHeadTest {
         const val GOAL = "synthetic goal text"
         const val HEAD = "head"
         const val OFFLINE = "host-offline"
-        const val QUIET = "host-heard"
 
         // Invented hosts. The serving host answers now; the second is the host each screen runs on.
         const val SERVING = "example-serving"
         const val REMOTE = "example-remote"
 
         const val OFFLINE_AGO_THREE_MINUTES = "offline · last heard 3 min ago"
-        const val QUIET_AGO_THIRTY_SECONDS = "last heard 30 s ago"
     }
 
     @get:Rule
@@ -248,7 +244,6 @@ class HostsDroidOfflineHeadTest {
             composeRule.awaitExactlyOne(hasTestTag(OFFLINE) and hasAnyAncestor(hasTestTag(HEAD)))
             composeRule.onNode(hasTestTag(OFFLINE) and hasAnyAncestor(hasTestTag(HEAD)))
                 .assertTextEquals(OFFLINE_AGO_THREE_MINUTES)
-            composeRule.onAllNodesWithTag(QUIET).assertCountEquals(0)
         }
     }
 
@@ -283,19 +278,6 @@ class HostsDroidOfflineHeadTest {
 
             composeRule.awaitExactlyOne(hasTestTag(OFFLINE))
             composeRule.onNodeWithTag(OFFLINE).assertTextEquals(OFFLINE_AGO_THREE_MINUTES)
-        }
-    }
-
-    @Test
-    fun aPaneHeadOnAHostHeardThirtySecondsAgoDrawsLastHeardAndNoOfflineMark() {
-        FakeOrreryServer().use { server ->
-            servePane(server, remoteHeard = NOW - 30)
-            setPane(server)
-
-            composeRule.awaitExactlyOne(hasTestTag(QUIET) and hasAnyAncestor(hasTestTag(HEAD)))
-            composeRule.onNode(hasTestTag(QUIET) and hasAnyAncestor(hasTestTag(HEAD)))
-                .assertTextEquals(QUIET_AGO_THIRTY_SECONDS)
-            composeRule.onAllNodesWithTag(OFFLINE).assertCountEquals(0)
         }
     }
 }

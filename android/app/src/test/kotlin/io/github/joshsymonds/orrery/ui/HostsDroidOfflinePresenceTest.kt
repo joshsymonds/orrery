@@ -95,17 +95,15 @@ class HostsDroidOfflinePresenceTest {
         val presence = presenceOf(listOf(entry(heard = NOW - 5)), HOST, NOW)
 
         assertFalse(presence.offline)
-        assertFalse(presence.quiet)
         assertNull(presenceWords(presence, NOW))
     }
 
     @Test
-    fun `quiet host heard 30 s ago reads 'last heard 30 s ago'`() {
-        val presence = presenceOf(listOf(entry(heard = NOW - 30)), HOST, NOW)
+    fun `live host heard 59 s ago reads no words`() {
+        val presence = presenceOf(listOf(entry(heard = NOW - 59)), HOST, NOW)
 
-        assertTrue(presence.quiet)
         assertFalse(presence.offline)
-        assertEquals("last heard 30 s ago", presenceWords(presence, NOW))
+        assertNull(presenceWords(presence, NOW))
     }
 
     @Test
@@ -137,7 +135,6 @@ class HostsDroidOfflinePresenceTest {
         val presence = presenceOf(listOf(entry(heard = 0L)), HOST, NOW)
 
         assertFalse(presence.offline)
-        assertFalse(presence.quiet)
         assertNull(presenceWords(presence, NOW))
     }
 

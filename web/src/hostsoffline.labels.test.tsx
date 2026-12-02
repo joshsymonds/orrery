@@ -98,13 +98,12 @@ function textOf(row: HTMLElement, selector: string): string {
   return one(row, selector).textContent ?? "";
 }
 
-test("HostsOffline labels: the hosts view says when each host was last heard, and the host heard 25 s ago turns offline once the clock is 40 s on", () =>
+test("HostsOffline labels: the hosts view says when an offline host was last heard and nothing of a live one's hearing, and the host heard 25 s ago turns offline once the clock is 40 s on", () =>
   drawn(<HostsView status={hosts} now={now} />, (container, redraw) => {
     const [halyard, brine, sextant] = rowsOf(container);
-    assertNone(halyard.querySelector(".heard"), "a host heard 5 s ago says nothing of its hearing yet");
+    assertNone(halyard.querySelector(".heard"), "a host heard 5 s ago says nothing of its hearing");
     assert.equal(halyard.getAttribute("data-state"), "reachable");
-    assert.equal(textOf(brine, ".heard"), "last heard 25 s ago", "a host heard 25 s ago says so");
-    assert.equal(brine.querySelector(".heard")?.classList.contains("offline"), false, "a host heard 25 s ago is not marked offline");
+    assertNone(brine.querySelector(".heard"), "a live host heard 25 s ago says nothing of its hearing");
     assert.equal(brine.getAttribute("data-state"), "reachable", "a host heard 25 s ago is live");
     assert.equal(brine.querySelectorAll(".meter").length, 2, "a live host draws its meters");
     assert.equal(textOf(sextant, ".heard"), "offline · last heard 3 min ago", "a host heard 3 min ago is offline and says so");
@@ -113,7 +112,7 @@ test("HostsOffline labels: the hosts view says when each host was last heard, an
 
     redraw(<HostsView status={hosts} now={now + 40} />);
     const later = rowsOf(container);
-    assert.equal(textOf(later[0], ".heard"), "last heard 45 s ago", "the host heard 5 s ago is 45 s unheard and says so");
+    assertNone(later[0].querySelector(".heard"), "the host heard 5 s ago is 45 s unheard, live, and says nothing of it");
     assert.equal(later[1].getAttribute("data-state"), "unreachable", "the host heard 25 s ago is 65 s unheard, so it turns offline");
     assert.equal(textOf(later[1], ".heard"), "offline · last heard 1 min ago", "it says when it was last heard");
     assert.equal(later[1].querySelector(".heard")?.classList.contains("offline"), true, "its words are marked offline");
@@ -170,7 +169,7 @@ test("HostsOffline labels: a card head names its offline host beside it, 'offlin
   );
 });
 
-test("HostsOffline labels: the conversation strip of an offline host names it with its offline words and draws no meters, and a live host's strip draws its meters beside 'last heard 25 s ago'", async () => {
+test("HostsOffline labels: the conversation strip of an offline host names it with its offline words and draws no meters, and a live host's strip draws its meters and no hearing words", async () => {
   await drawn(<PaneStrip host={{ host: "sextant", stats: meters }} band entry={stale} now={now} />, (container) => {
     const band = one(container, ".machine-band");
     assert.equal(textOf(band, ".pane-strip-host .heard"), "offline · last heard 3 min ago", "the strip says when its host was last heard");
@@ -178,7 +177,7 @@ test("HostsOffline labels: the conversation strip of an offline host names it wi
   });
   await drawn(<PaneStrip host={{ host: "brine", stats: meters }} band entry={hosts.hosts[1]} now={now} />, (container) => {
     const band = one(container, ".machine-band");
-    assert.equal(textOf(band, ".pane-strip-host .heard"), "last heard 25 s ago", "a live host's strip says when it was last heard");
+    assertNone(band.querySelector(".pane-strip-host .heard"), "a live host's strip says nothing of when it was last heard");
     assert.equal(band.querySelectorAll(".meter").length, 2, "a live host's strip draws its meters");
   });
 });

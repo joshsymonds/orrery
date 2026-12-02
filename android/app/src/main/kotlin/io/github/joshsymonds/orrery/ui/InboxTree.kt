@@ -497,7 +497,7 @@ private fun unreachableOf(pane: Pane, serving: String, hosts: List<HostEntry>): 
  */
 private fun rowPresenceOf(hosts: List<HostEntry>, host: String, nowSeconds: Long, flagged: Boolean): HostPresence {
     val presence = presenceOf(hosts, host, nowSeconds, flagged)
-    return if (flagged && !presence.offline) presence.copy(offline = true, quiet = false) else presence
+    return if (flagged && !presence.offline) presence.copy(offline = true) else presence
 }
 
 /** Whether a row or epic waits on you: an epic with a need while live and not archived, or a proposed contract. */

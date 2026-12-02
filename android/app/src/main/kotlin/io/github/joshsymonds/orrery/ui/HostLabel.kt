@@ -23,8 +23,7 @@ val HostRingColourKey = SemanticsPropertyKey<Color>("HostRingColour")
  * A host's label: the host icon in the faint ink, then the host's [name] in bold, on one line, its node tagged
  * "host-label". [modifier] is applied to that node ahead of its own tag, so a caller's test tag names the label's node
  * instead. [presence] is the host's presence at [nowSeconds], and its words follow the name in the grey ink: an offline host
- * its dashed ring and 'offline · last heard <age>' (on a node tagged "host-offline"), a quiet host 'last heard <age>' with no
- * ring (on "host-heard"), and a host waiting on its inbox 'inbox <queued> · oldest <age>' (on "host-inbox"). A null
+ * its dashed ring and 'offline · last heard <age>' (on a node tagged "host-offline"), and a host waiting on its inbox 'inbox <queued> · oldest <age>' (on "host-inbox"). A null
  * [presence] draws none of those.
  */
 @Composable
@@ -56,20 +55,19 @@ internal fun HostLabel(
 }
 
 /**
- * Whether [presence] has words for a host's label at [nowSeconds] beyond its name: its offline or quiet words, or its
- * inbox words.
+ * Whether [presence] has words for a host's label at [nowSeconds] beyond its name: its offline words, or its inbox words.
  */
 internal fun presenceMarked(presence: HostPresence, nowSeconds: Long): Boolean =
     presenceWords(presence, nowSeconds) != null || inboxWords(presence) != null
 
 /**
- * The words a host's [presence] draws after its name, on the host's label or after a title row's host line: its offline or
- * quiet words, then its inbox words.
+ * The words a host's [presence] draws after its name, on the host's label or after a title row's host line: its offline
+ * words, then its inbox words.
  */
 @Composable
 internal fun PresenceMarks(presence: HostPresence, nowSeconds: Long) {
     presenceWords(presence, nowSeconds)?.let { words ->
-        GreyMark(tag = if (presence.offline) "host-offline" else "host-heard", words = words, ring = presence.offline)
+        GreyMark(tag = "host-offline", words = words, ring = true)
     }
     inboxWords(presence)?.let { words -> GreyMark(tag = "host-inbox", words = words, ring = false) }
 }

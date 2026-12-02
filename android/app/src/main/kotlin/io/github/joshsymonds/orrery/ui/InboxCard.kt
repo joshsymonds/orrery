@@ -37,7 +37,7 @@ import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 /**
  * A project's card: a head with the fold control, the folder, the name, the path with home as ~, and the card's host
  * as a HostLabel, drawn once on the head for every card, the serving host's included, with the host's presence at
- * [nowSeconds] (its offline words, when it was last heard, or its inbox). Folded, the head also says how
+ * [nowSeconds] (its offline words with when it was last heard, or its inbox). Folded, the head also says how
  * many things wait on you (only when [waiting] is not zero) and how many conversations the project holds, and nothing
  * else is drawn. Open, its conversations sit on the card's ground, with no line, then the ended line, which shows the
  * count of ended conversations and opens to them. Each conversation is drawn by [convo], with whether its fold is open

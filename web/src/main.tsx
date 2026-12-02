@@ -299,7 +299,8 @@ export function start(
   };
 
   // loadHostStatus reads Host.Status. A refused or failed read hands App null and reports nothing. A read that lands
-  // while the last one is in flight is left to the next tick.
+  // while the last one is in flight is left to the next tick. A landed read moves the page's clock to now, so each host's
+  // heard is judged against the time it was read at, not the tick's time before the read.
   const loadHostStatus = async () => {
     if (hostLoading) {
       return;
@@ -311,6 +312,7 @@ export function start(
         return;
       }
       host = status;
+      now = Math.floor(Date.now() / 1000);
       draw();
       if (status !== null) {
         build.served(status.pageBuild);

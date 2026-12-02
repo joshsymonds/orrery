@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The offline words on Android, on invented hosts and a fixed clock [NOW] that each screen takes as its now parameter. A
- * host heard 180 s before now is offline, one heard 30 s before is quiet, and one waiting on its inbox says how many and
+ * host heard 180 s before now is offline, one heard 30 s before is live and says nothing of it, and one waiting on its inbox says how many and
  * how old. The hosts view draws each host's words and keeps the meters of a host that is not offline. An inbox on an
  * offline host draws the offline words on the card head, the conversation row, the hung epic row and the step line. Checks
  * read semantics only: the text a node says, its tags, and a state glyph's words and colour.
@@ -62,18 +62,17 @@ class HostsDroidOfflineRowsTest {
         const val EPIC_ID = "lighthouse/offline-epic"
         const val STEP_ID = "offline-step"
 
-        // Invented hosts, as the server lists them: the serving host answers, one is quiet, one is offline, one is waiting.
+        // Invented hosts, as the server lists them: the serving host answers, one was heard 30 s ago, one is offline, one is waiting.
         const val SERVING = "example-serving"
-        const val QUIET = "example-quiet"
+        const val RECENT = "example-recent"
         const val OFFLINE_HOST = "example-offline"
         const val WAITING = "example-waiting"
 
         const val OFFLINE_LAST_HEARD = "offline · last heard 3 min ago"
-        const val QUIET_LAST_HEARD = "last heard 30 s ago"
+        const val LAST_HEARD = "last heard"
         const val INBOX_WORDS = "inbox 4 · oldest 2 min"
         const val OFFLINE_GLYPH = "offline"
         const val HOST_OFFLINE = "host-offline"
-        const val HOST_HEARD = "host-heard"
         const val HOST_INBOX = "host-inbox"
         const val HOST_METERS = "host-meters"
         const val CARD_HEAD = "card-host:$OFFLINE_HOST|/home/user/lighthouse"
@@ -123,7 +122,7 @@ class HostsDroidOfflineRowsTest {
         HostStatusResponse.newBuilder()
             .setHost(SERVING)
             .addHosts(hostEntry(SERVING, heard = NOW - 5))
-            .addHosts(hostEntry(QUIET, heard = NOW - 30))
+            .addHosts(hostEntry(RECENT, heard = NOW - 30))
             .addHosts(hostEntry(OFFLINE_HOST, heard = NOW - 180))
             .addHosts(hostEntry(WAITING, heard = NOW - 5, inboxQueued = 4, inboxOldestAge = 130, waiting = true))
             .build()
@@ -148,21 +147,19 @@ class HostsDroidOfflineRowsTest {
             assertEquals(1, countNodes(inRow(OFFLINE_HOST, hasTestTag(HOST_OFFLINE))))
             assertEquals(1, countNodes(inRow(OFFLINE_HOST, hasText(OFFLINE_LAST_HEARD))))
             assertEquals("an offline host shows no meters", 0, countNodes(inRow(OFFLINE_HOST, hasTestTag(HOST_METERS))))
-            assertEquals("an offline host is not quiet", 0, countNodes(inRow(OFFLINE_HOST, hasTestTag(HOST_HEARD))))
         }
     }
 
     @Test
-    fun theHostsViewDrawsAQuietHostAsLastHeardWithItsMeters() {
+    fun theHostsViewDrawsAHostHeardThirtySecondsAgoAsLiveWithNoWordsAndItsMeters() {
         FakeOrreryServer().use { server ->
             server.respond(HOST_STATUS, hostStatus())
             setHosts(server)
             composeRule.awaitUntil("the hosts are read") { countNodes(hasTestTag("host-row:$WAITING")) == 1 }
 
-            assertEquals(1, countNodes(inRow(QUIET, hasText(QUIET_LAST_HEARD))))
-            assertEquals(1, countNodes(inRow(QUIET, hasTestTag(HOST_HEARD))))
-            assertEquals("a quiet host is not offline", 0, countNodes(inRow(QUIET, hasTestTag(HOST_OFFLINE))))
-            assertEquals("a quiet host keeps its meters", 1, countNodes(inRow(QUIET, hasTestTag(HOST_METERS))))
+            assertEquals("a live host says nothing of its hearing", 0, countNodes(inRow(RECENT, hasText(LAST_HEARD, substring = true))))
+            assertEquals("a live host is not offline", 0, countNodes(inRow(RECENT, hasTestTag(HOST_OFFLINE))))
+            assertEquals("a live host keeps its meters", 1, countNodes(inRow(RECENT, hasTestTag(HOST_METERS))))
         }
     }
 

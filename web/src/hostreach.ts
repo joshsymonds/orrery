@@ -1,5 +1,5 @@
-// Each listed host's entry, and the page's judgement of it on the page's clock: whether the host is offline, and when it was
-// last heard. A host the status does not list is not known to be offline, and reads as live.
+// Each listed host's entry, and the page's judgement of it on the page's clock: whether the host is offline, and, once it
+// is, when it was last heard. A host the status does not list is not known to be offline, and reads as live.
 
 import type { HostEntry, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 
@@ -20,9 +20,6 @@ const secondsPerDay = secondsPerHour * hoursPerDay;
 
 // heartbeatSeconds is how long a host may go unheard before the page judges it offline: the server's one minute.
 const heartbeatSeconds = 60;
-
-// heartbeatGraceSeconds is how long a host may go unheard before the page says when it was last heard: one heartbeat.
-const heartbeatGraceSeconds = 10;
 
 // span reads a duration of seconds as a whole number of its largest unit: s under a minute, min under an hour, h under a
 // day, and d after.
@@ -59,9 +56,8 @@ export function heardAgo(heard: number, now: number): string {
   return `${span(Math.max(0, now - heard))} ago`;
 }
 
-// heardWords is the line that says when the page last heard entry, or '' when there is nothing to say. An offline host
-// says so with the time it was last heard, or that it never was. A live host says when it was last heard once more than
-// one heartbeat has passed. An undefined entry says nothing.
+// heardWords is the line that says an offline host is offline, with the time it was last heard or that it never was, or
+// '' for a live host or an undefined entry: a live host says nothing of when it was last heard.
 export function heardWords(entry: HostEntry | undefined, now: number): string {
   if (entry === undefined) {
     return "";
@@ -70,7 +66,7 @@ export function heardWords(entry: HostEntry | undefined, now: number): string {
   if (hostOffline(entry, now)) {
     return heard > 0 ? `offline · last heard ${heardAgo(heard, now)}` : "offline · never heard";
   }
-  return heard > 0 && now - heard > heartbeatGraceSeconds ? `last heard ${heardAgo(heard, now)}` : "";
+  return "";
 }
 
 // inboxWords is the line that says how much of its inbox a live host is waiting on, and how old the oldest item is, or ''

@@ -63,13 +63,13 @@ const status: HostStatusResponse = create(HostStatusResponseSchema, {
 // ageCases are a host heard the given seconds before now, with the judgement and the words the page draws for it.
 const ageCases = [
   { age: 5, offline: false, words: "", ago: "5 s ago" },
-  { age: 25, offline: false, words: "last heard 25 s ago", ago: "25 s ago" },
-  { age: 59, offline: false, words: "last heard 59 s ago", ago: "59 s ago" },
+  { age: 25, offline: false, words: "", ago: "25 s ago" },
+  { age: 59, offline: false, words: "", ago: "59 s ago" },
   { age: 61, offline: true, words: "offline · last heard 1 min ago", ago: "1 min ago" },
   { age: 180, offline: true, words: "offline · last heard 3 min ago", ago: "3 min ago" },
 ];
 
-test("HostsOffline sight: a host the server lists as reachable goes offline after 60 s unheard, and says it was last heard after 10 s", () => {
+test("HostsOffline sight: a host the server lists as reachable goes offline after 60 s unheard, and says when it was last heard only once offline", () => {
   for (const { age, offline, words, ago } of ageCases) {
     const host = entry({ name: "dock", heard: now - age });
     assert.equal(hostOffline(host, now), offline, `offline judgement at ${age} s since heard`);
