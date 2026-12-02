@@ -189,15 +189,32 @@ func (r *buildRig) startPassDaemon(t *testing.T, name string) (*orreryProcess, s
 	return daemon, ack
 }
 
-// signalPass signals daemon to run one pass of its flow, and waits until the pass has logged its line in ack. The line
-// is written after the pass returns, so the store holds the pass's writes once the wait ends.
-func signalPass(t *testing.T, daemon *orreryProcess, ack string) {
+// signalPass signals daemon to run one pass of its flow, and waits until the pass has logged its line in ack, and until
+// no host call is under way. The line is written after the pass returns. A host call the pass started runs as the
+// epic's drive off the pass (see interpret's driveHost), so the wait for the calls is what leaves the store holding
+// their writes. A tick passes no epic for the wake a drive's end leaves, so the test signals the next pass itself.
+func (r *buildRig) signalPass(t *testing.T, daemon *orreryProcess, ack string) {
 	t.Helper()
 	before := passCount(t, ack)
 	if err := daemon.cmd.Process.Signal(syscall.SIGUSR1); err != nil {
 		t.Fatalf("signal orreryd to run a pass: %v", err)
 	}
 	waitUntil(t, func() bool { return passCount(t, ack) > before })
+	waitUntil(t, func() bool { return r.openHostCalls(t) == 0 })
+}
+
+// openHostCalls returns how many host calls of the rig's store are under way.
+func (r *buildRig) openHostCalls(t *testing.T) int {
+	t.Helper()
+	db := r.openReadOnlyStore(t)
+	calls, readErr := sqlcgen.New(db).ListOpenHostCalls(t.Context())
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatalf("close store read-only: %v", closeErr)
+	}
+	if readErr != nil {
+		t.Fatalf("list open host calls: %v", readErr)
+	}
+	return len(calls)
 }
 
 // passCount returns how many passes the daemon has logged in ack: each pass appends one line.
@@ -273,6 +290,20 @@ func (r *buildRig) findNodeRun(t *testing.T, path string) (sqlcgen.EpicNodeRun, 
 	return sqlcgen.EpicNodeRun{}, false
 }
 
+// nodeEnded reports whether the node run at path is stored and ended.
+func (r *buildRig) nodeEnded(t *testing.T, path string) bool {
+	t.Helper()
+	run, ok := r.findNodeRun(t, path)
+	return ok && run.State == store.NodeEnded
+}
+
+// nodeParked reports whether the node run at path is stored and parked.
+func (r *buildRig) nodeParked(t *testing.T, path string) bool {
+	t.Helper()
+	run, ok := r.findNodeRun(t, path)
+	return ok && run.State == store.NodeParked
+}
+
 // attemptEnded reports whether the current attempt of the node run at path is over: its check has ended, or the epic is
 // parked, so no pass starts it. A check that ran ends, and so does one that could not start, with its not-run reason. A
 // node run not stored yet has not ended.
@@ -283,13 +314,6 @@ func (r *buildRig) attemptEnded(t *testing.T, path string) bool {
 	}
 	run, ok := r.findNodeRun(t, path)
 	return ok && r.checkEnded(t, store.NodeWorkID(run.ID, run.Attempt, nodeCheckPart))
-}
-
-// awaitAttemptEnd waits until the current attempt of the node run at path is over, as attemptEnded gives. Each way it
-// ends is terminal, so a check that never starts, or a park that stops it, ends the wait for the caller to assert on.
-func (r *buildRig) awaitAttemptEnd(t *testing.T, path string) {
-	t.Helper()
-	waitUntil(t, func() bool { return r.attemptEnded(t, path) })
 }
 
 // attemptState describes the node run at path, the check of its current attempt and the epic's park, for a failure
@@ -321,13 +345,15 @@ func TestWorkflowNodesSigkillCommandRunsOnce(t *testing.T) {
 	release := filepath.Join(r.f.root, "command.release")
 	script := fmt.Sprintf("echo run >> '%s'; while [ ! -e '%s' ]; do sleep 0.05; done", lines, release)
 	seedNodesEpic(t, r, nodesCommandText([]string{r.f.shell, "-c", script}), nil)
-	daemon, _ := r.startPassDaemon(t, "first")
+	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 	// A command still held at the end of a failed test exits at once, so its holder is not left waiting.
 	t.Cleanup(func() { stepReadoptTouch(t, release) })
-	// The command holds once it has written its line, so the wait ends on that line, or on an attempt that ended
+	// The command holds once it has written its line, so the passes end on that line, or on an attempt that ended
 	// without it.
-	waitUntil(t, func() bool { return gateRunCount(t, lines) > 0 || r.attemptEnded(t, nodesCommandNode) })
+	r.passUntil(t, daemon, ack, func() bool {
+		return gateRunCount(t, lines) > 0 || r.attemptEnded(t, nodesCommandNode)
+	})
 	if n := gateRunCount(t, lines); n != 1 {
 		t.Fatalf("command lines once it started = %d, want 1; %s", n, r.attemptState(t, nodesCommandNode))
 	}
@@ -343,7 +369,7 @@ func TestWorkflowNodesSigkillCommandRunsOnce(t *testing.T) {
 
 	stepReadoptTouch(t, release)
 	r.awaitCheck(t, nodesCommandNode)
-	signalPass(t, restarted, restartedAck)
+	r.passUntil(t, restarted, restartedAck, func() bool { return r.nodeEnded(t, nodesCommandNode) })
 	if run := r.nodeRun(t, nodesCommandNode); run.State != store.NodeEnded || run.Outcome != "passed" {
 		t.Fatalf("command node %q with outcome %q, want ended passed; output %q", run.State, run.Outcome, run.Output)
 	}
@@ -367,11 +393,11 @@ func TestWorkflowNodesGateRetryAfterRestartRunsEachAttemptOnce(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	r.awaitAttemptEnd(t, nodesGateNode)
+	r.passUntil(t, daemon, ack, func() bool { return r.attemptEnded(t, nodesGateNode) })
 	if n := gateRunCount(t, lines); n != 1 {
 		t.Fatalf("gate lines once its first attempt ended = %d, want 1; %s", n, r.attemptState(t, nodesGateNode))
 	}
-	signalPass(t, daemon, ack)
+	r.passUntil(t, daemon, ack, func() bool { return r.nodeParked(t, nodesGateNode) })
 	if run := r.nodeRun(t, nodesGateNode); run.State != store.NodeParked || r.epic(t).GetParked() == "" {
 		t.Fatalf("gate node %q with the epic parked %q, want both parked", run.State, r.epic(t).GetParked())
 	}
@@ -398,13 +424,12 @@ func TestWorkflowNodesGateRetryAfterRestartRunsEachAttemptOnce(t *testing.T) {
 
 	stepReadoptTouch(t, allow)
 	r.retryNode(t, nodesGateNode)
-	signalPass(t, restarted, restartedAck)
-	r.awaitAttemptEnd(t, nodesGateNode)
+	r.passUntil(t, restarted, restartedAck, func() bool { return r.attemptEnded(t, nodesGateNode) })
 	if n := gateRunCount(t, lines); n != 2 {
 		t.Fatalf("gate lines once the retried attempt ended = %d, want one per attempt, 2; %s", n,
 			r.attemptState(t, nodesGateNode))
 	}
-	signalPass(t, restarted, restartedAck)
+	r.passUntil(t, restarted, restartedAck, func() bool { return r.nodeEnded(t, nodesGateNode) })
 	if run := r.nodeRun(t, nodesGateNode); run.State != store.NodeEnded || run.Outcome != "passed" || run.Attempt != 1 {
 		t.Fatalf("gate node %q with outcome %q at attempt %d, want ended passed at its next attempt, 1",
 			run.State, run.Outcome, run.Attempt)

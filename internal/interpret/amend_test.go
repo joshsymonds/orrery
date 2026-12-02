@@ -113,7 +113,19 @@ func (w *amendWorld) pass(t *testing.T) {
 	t.Helper()
 	runner := runNodes(w.s, w.fakes)
 	runner.logger = slog.New(slog.NewTextHandler(w.logs, nil))
-	runner.Pass(context.Background())
+	runner.passSettled(context.Background())
+	if w.logs.Len() > 0 {
+		t.Fatalf("pass logged an error: %s", w.logs.String())
+	}
+}
+
+// passOnce is pass with a single pass: the drives it starts finish, and the pass their wakes leave is not run (see
+// passDrives), so the state it leaves is the one a single pass left before host work moved off the pass.
+func (w *amendWorld) passOnce(t *testing.T) {
+	t.Helper()
+	runner := runNodes(w.s, w.fakes)
+	runner.logger = slog.New(slog.NewTextHandler(w.logs, nil))
+	runner.passDrives(context.Background())
 	if w.logs.Len() > 0 {
 		t.Fatalf("pass logged an error: %s", w.logs.String())
 	}
@@ -128,7 +140,7 @@ func TestAmendmentAppliedOnceItsRedFailsAtTheBase(t *testing.T) {
 	item := amendedTestItem("cmd/quiet_test.go")
 	amended := amendR1(t, w.s, item)
 
-	w.pass(t)
+	w.passOnce(t)
 	want := []evidenceCall{{
 		id: amended.RedRun, epic: runEpic, item: "R1", revision: w.base, phase: evidence.PhaseRed, spec: item,
 	}}

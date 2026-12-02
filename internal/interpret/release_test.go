@@ -85,6 +85,7 @@ func newReleaseWorldIn(t *testing.T, ending Ending, repo string) *releaseWorld {
 	runner.logger = slog.New(slog.NewTextHandler(logs, nil))
 	ordered := &orderedSteps{fakeSteps: fakes.steps, store: s}
 	runner.steps = ordered
+	fakes.steps.wake = runner.Wake
 	return &releaseWorld{
 		t: t, s: s, path: path, repo: repo, state: state, fakes: fakes, ordered: ordered, runner: runner,
 		logs: logs,
@@ -160,7 +161,7 @@ func execStoreFile(t *testing.T, path, query string, args ...any) {
 func (w *releaseWorld) pass() string {
 	w.t.Helper()
 	w.logs.Reset()
-	w.runner.Pass(w.t.Context())
+	w.runner.passSettled(w.t.Context())
 	return w.logs.String()
 }
 

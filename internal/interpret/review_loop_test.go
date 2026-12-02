@@ -384,7 +384,7 @@ func reviewLoopDrive(
 	// Nothing writes between one pass's last read of the flow and the next pass, so that read is the next one's before.
 	before := reviewLoopFlowOf(t, s)
 	for range reviewLoopPasses {
-		runner.Pass(context.Background())
+		runner.passSettled(context.Background())
 		reviewLoopAnswer(t, s, script)
 		causes = append(causes, turn(t, s)...)
 		after := reviewLoopFlowOf(t, s)

@@ -228,13 +228,13 @@ func (r *buildRig) task(t *testing.T) *v1.EpicTask {
 // awaitStep runs daemon's flow, a pass at a time, until task 1 holds step id as its build's current step.
 func (r *buildRig) awaitStep(t *testing.T, daemon *orreryProcess, ack string, id string) {
 	t.Helper()
-	passUntil(t, daemon, ack, func() bool { return r.taskAlive(t).GetStep() == id })
+	r.passUntil(t, daemon, ack, func() bool { return r.taskAlive(t).GetStep() == id })
 }
 
 // awaitGreen runs daemon's flow, a pass at a time, until task 1 is at green.
 func (r *buildRig) awaitGreen(t *testing.T, daemon *orreryProcess, ack string) {
 	t.Helper()
-	passUntil(t, daemon, ack, func() bool { return r.taskAlive(t).GetStage() == build.StageGreen })
+	r.passUntil(t, daemon, ack, func() bool { return r.taskAlive(t).GetStage() == build.StageGreen })
 }
 
 // taskAlive returns task 1, failing the test at once when the task has failed: a failed task starts no step and
@@ -252,10 +252,10 @@ func (r *buildRig) taskAlive(t *testing.T) *v1.EpicTask {
 // true. Each pass is awaited in ack, so done reads the store after the pass's writes. A pass that has nothing to do
 // changes nothing, so the loop also waits for work outside the flow, such as a fake claude's turn. It has no deadline
 // of its own.
-func passUntil(t *testing.T, daemon *orreryProcess, ack string, done func() bool) {
+func (r *buildRig) passUntil(t *testing.T, daemon *orreryProcess, ack string, done func() bool) {
 	t.Helper()
 	for !done() {
-		signalPass(t, daemon, ack)
+		r.signalPass(t, daemon, ack)
 	}
 }
 

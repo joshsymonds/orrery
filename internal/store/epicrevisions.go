@@ -21,11 +21,12 @@ var ErrEpicWriteOutsideWrite = errors.New("table written outside a store write")
 
 // revisionUncounted reports whether table is one of the tables with an epic column whose writes move no revision: the
 // revisions themselves, the steps, which a list of the epics carries by their running steps and a count of their ended
-// ones, and the notice bookkeeping, which no epic read answers. The pre-update hook asks it for every written row, so it
-// allocates nothing.
+// ones, the notice bookkeeping, which no epic read answers, and the host calls, which the drive that writes them wakes
+// its epic for itself (see interpret's driveHost) and which no epic read answers. The pre-update hook asks it for every
+// written row, so it allocates nothing.
 func revisionUncounted(table string) bool {
 	switch table {
-	case "epic_revisions", "pending_notices", "pushed_epic_notices", "steps":
+	case "epic_revisions", "pending_notices", "pushed_epic_notices", "steps", "epic_host_calls":
 		return true
 	default:
 		return false

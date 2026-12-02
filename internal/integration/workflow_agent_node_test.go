@@ -131,6 +131,7 @@ func TestWorkflowAgentNodeStepDonePassesNode(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
+	r.passUntil(t, daemon, ack, func() bool { return len(r.epicSteps(t)) > 0 })
 	step := r.awaitEpicStep(t)
 	r.requireAgentStep(t, step, r.nodeRun(t, agentNode))
 	requireAgentClaude(t, step, agentNodeDonePrompt)
@@ -138,7 +139,7 @@ func TestWorkflowAgentNodeStepDonePassesNode(t *testing.T) {
 	if end := r.awaitEnd(t, daemon, step.GetId()).GetEnd(); end != "done" {
 		t.Fatalf("step %s ended %q, want done", step.GetId(), end)
 	}
-	signalPass(t, daemon, ack)
+	r.signalPass(t, daemon, ack)
 	if run := r.nodeRun(t, agentNode); run.State != store.NodeEnded || run.Outcome != "passed" {
 		t.Fatalf("agent node %q with outcome %q, want ended passed; output %q", run.State, run.Outcome, run.Output)
 	}
@@ -154,6 +155,7 @@ func TestWorkflowAgentNodeStepNotDoneFailsAndParks(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
+	r.passUntil(t, daemon, ack, func() bool { return len(r.epicSteps(t)) > 0 })
 	step := r.awaitEpicStep(t)
 	// This step ends at once and its worktree goes with it, so only the stored step is checked here; the done test
 	// checks what the fake claude was started with.
@@ -161,7 +163,7 @@ func TestWorkflowAgentNodeStepNotDoneFailsAndParks(t *testing.T) {
 	if end := r.awaitEnd(t, daemon, step.GetId()).GetEnd(); end == "done" {
 		t.Fatalf("step %s ended done, want a step that does not end done", step.GetId())
 	}
-	signalPass(t, daemon, ack)
+	r.signalPass(t, daemon, ack)
 	if run := r.nodeRun(t, agentNode); run.State != store.NodeParked || run.Outcome != "failed" {
 		t.Fatalf("agent node %q with outcome %q, want parked failed; output %q", run.State, run.Outcome, run.Output)
 	}

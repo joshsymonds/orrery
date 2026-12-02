@@ -833,7 +833,7 @@ func TestReleaseIntegratorRestartFindsStepByID(t *testing.T) {
 	fakes := newNodeFakes(w.s)
 	cfg := nodeConfig(w.s, fakes)
 	cfg.StateDir, cfg.Getenv, cfg.Ending = w.state, releaseRoles(t), &recordingEnding{}
-	New(cfg).Pass(t.Context())
+	New(cfg).passSettled(t.Context())
 	if len(fakes.steps.calls) != 0 {
 		t.Errorf("starts after the restart = %+v, want none: the round is running", fakes.steps.calls)
 	}

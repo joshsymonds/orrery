@@ -269,7 +269,7 @@ func TestNewEpicOnBuiltInCapturesRedThenStartsPlan(t *testing.T) {
 	runner := New(Config{
 		Store: s, Planner: planner, Builder: builder, Checks: &fakeChecks{store: s}, Now: runClock,
 	})
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 
 	got := runsOf(t, s)
 	// The cost run's refs are the snapshot of the repository, which this test does not fix.
@@ -297,7 +297,9 @@ func TestNewEpicOnBuiltInCapturesRedThenStartsPlan(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("node runs = %+v, want %+v", got, want)
 	}
-	if wantNamed := [][]string{{runEpic}}; !reflect.DeepEqual(planner.named, wantNamed) {
+	// Each host call the walk starts is a drive, and the pass its end wakes decides the epic again, so the planner is passed
+	// on each of the four passes that settle the epic, and only the last gives the epic its turn.
+	if wantNamed := [][]string{nil, nil, nil, {runEpic}}; !reflect.DeepEqual(planner.named, wantNamed) {
 		t.Errorf("PassOnly named %v, want %v", planner.named, wantNamed)
 	}
 	if len(builder.passes) != 0 {

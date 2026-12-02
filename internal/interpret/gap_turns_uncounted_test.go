@@ -52,7 +52,7 @@ func uncountedDrive(
 	before := reviewLoopFlowOf(t, s)
 	for range reviewLoopPasses {
 		clock.tick()
-		runner.Pass(context.Background())
+		runner.passSettled(context.Background())
 		reviewLoopAnswer(t, s, script)
 		gapTurnPlanBefore(t, s)
 		after := reviewLoopFlowOf(t, s)

@@ -199,7 +199,7 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	path := fmt.Sprintf("%s/R%d.1/rerun", concludeNodeKind, turn)
 	base := epicOf(t, s).StoredBase
 
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	if plan := runAt(t, s, "conclude/G1/fix"); plan.State != store.NodeEnded {
 		t.Fatalf("gap round plan = %+v, want it ended", plan)
 	}
@@ -216,7 +216,7 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 	}
 
 	reviewLoopAnswer(t, s, []reviewLoopEnd{{path: path, part: "reviewer 1", end: "done", status: "done"}})
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	if run = runAt(t, s, path); run.State != store.NodeEnded || run.Outcome != "passed" {
 		t.Fatalf("rerun run = %+v, want it ended passed", run)
 	}
@@ -229,7 +229,7 @@ func TestRerunReviewRunsReviewerAgainGapTurn(t *testing.T) {
 		t.Errorf("verdicts = %+v, want %+v", review.Verdicts, holds)
 	}
 
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	if phase := epicOf(t, s).Phase; phase != "clean" {
 		t.Errorf("epic phase = %q, want clean", phase)
 	}
@@ -247,8 +247,8 @@ func TestConcludeWaitsOnPendingActionGapTurn(t *testing.T) {
 	gapTurnWantPending(t, s, "gap reviewer:"+testParsimony+": ")
 	gapTurnClaim(t, s, gapTurnRerunPlan())
 
-	runner.Pass(ctx)
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
+	runner.passSettled(ctx)
 	for _, run := range runsOf(t, s) {
 		if strings.HasPrefix(run.Path, "conclude/R") || run.Path == "conclude/G2/fix" {
 			t.Errorf("node run %s started while the rerun_review action is pending", run.Path)

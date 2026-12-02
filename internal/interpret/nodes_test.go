@@ -253,6 +253,9 @@ type fakeSteps struct {
 	refuse   error
 	calls    []enginehost.StepStart
 	verified string
+	// wake, when set, is called with the epic of each step Start stores: orreryd wakes an epic when its step ends, so a
+	// step the fake ends at once wakes its epic from the drive that started it.
+	wake func(epics []string)
 }
 
 // asBeforeReturn is the verification return that decides a commit as it was decided before a choice was made: it names
@@ -291,6 +294,9 @@ func (f *fakeSteps) Start(ctx context.Context, start enginehost.StepStart) (stri
 	if err := f.store.ApplyEngine(ctx, ops, runClock()); err != nil {
 		return "", fmt.Errorf("store step %s: %w", start.ID, err)
 	}
+	if f.wake != nil {
+		f.wake([]string{start.Epic})
+	}
 	return start.ID, nil
 }
 
@@ -319,7 +325,9 @@ func nodeConfig(st Store, fakes nodeFakes) Config {
 
 // runNodes returns a runner over st with fakes, configured by nodeConfig.
 func runNodes(st Store, fakes nodeFakes) *Runner {
-	return New(nodeConfig(st, fakes))
+	r := New(nodeConfig(st, fakes))
+	fakes.steps.wake = r.Wake
+	return r
 }
 
 // endCounter is the store a test wraps to record the node ends the runner writes: the plain ones and those that wake
@@ -577,23 +585,23 @@ func TestPassCarriesOutNodeWorkOnce(t *testing.T) {
 
 	// Each node's work is started, then a restarted runner passes while that work still runs, before it ends. The calls
 	// below hold one start per node, so a restart starts nothing again.
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	lint := workID(t, s, "lint", "check")
-	runNodes(s, fakes).Pass(ctx)
+	runNodes(s, fakes).passSettled(ctx)
 	nodeEndCheck(t, s, lint, 0, "")
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	tests := workID(t, s, "tests", "check")
-	runNodes(s, fakes).Pass(ctx)
+	runNodes(s, fakes).passSettled(ctx)
 	nodeEndCheck(t, s, tests, 0, "")
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	evidenceRun := workID(t, s, "evidence", "R1")
-	runNodes(s, fakes).Pass(ctx)
+	runNodes(s, fakes).passSettled(ctx)
 	nodeEndEvidence(t, s, evidenceRun)
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	step := workID(t, s, "review", "step")
-	runNodes(s, fakes).Pass(ctx)
+	runNodes(s, fakes).passSettled(ctx)
 	nodeEndStep(t, s, step)
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 
 	wantChecks := []store.NodeCheck{
 		{
@@ -646,7 +654,7 @@ func TestOwnedRecordsAnEmptyArrayWhenNothingChanged(t *testing.T) {
 	nodeEpicBranch(t, repo)
 	s := openRunStore(t)
 	createNodeEpic(t, s, repo, base, nodeOwnedFlow)
-	runNodes(s, newNodeFakes(s)).Pass(ctx)
+	runNodes(s, newNodeFakes(s)).passSettled(ctx)
 
 	run := runAt(t, s, "owned")
 	if run.Result != `[]` {
@@ -667,11 +675,11 @@ func TestFailedTopLevelCheckParksAndTells(t *testing.T) {
 	s, dbPath := openNodeStore(t)
 	createNodeEpic(t, s, repo, base, nodeLintFlow)
 	runner := runNodes(s, newNodeFakes(s))
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	check := workID(t, s, "lint", "check")
 
 	nodeEndCheck(t, s, check, 1, "lint failed")
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 
 	reason := "workflow node lint failed: " + refusedTriage + "\nlint failed"
 	if run := runAt(
@@ -704,18 +712,18 @@ func TestFailedPlanBodyCheckEndsWithItsTrigger(t *testing.T) {
 	counter := &endCounter{Store: s}
 	runner := runNodes(counter, newNodeFakes(s))
 
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	completeTurn(t, s, runPlan("work"))
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	for seq := int64(1); seq <= 2; seq++ {
 		if err := s.AcceptTask(ctx, runEpic, seq, store.TaskBuild{}, "reviewed"); err != nil {
 			t.Fatalf("AcceptTask %d: %v", seq, err)
 		}
 	}
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 	check := workID(t, s, "plan/S2/lint", "check")
 	nodeEndCheck(t, s, check, 1, "lint failed")
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
 
 	output := refusedTriage + "\nlint failed"
 	lint := runAt(t, s, "plan/S2/lint")
@@ -795,7 +803,7 @@ func TestEvidenceAtHeadRunsGreenAtBranchHead(t *testing.T) {
 	s := openRunStore(t)
 	createNodeEpic(t, s, repo, base, nodeEvidenceHeadFlow)
 	fakes := newNodeFakes(s)
-	runNodes(s, fakes).Pass(ctx)
+	runNodes(s, fakes).passSettled(ctx)
 
 	wantEvidence := []evidenceCall{{
 		id: workID(t, s, "evidence", "R1"), epic: runEpic, item: "R1", revision: head, phase: evidence.PhaseGreen,
@@ -833,13 +841,13 @@ func TestRefusedAgentStartParksAndTells(t *testing.T) {
 			fakes.steps.refuse = tc.err
 			runner := runNodes(s, fakes)
 
-			runner.Pass(ctx)
+			runner.passSettled(ctx)
 			refusal := "not run: " + tc.err.Error()
 			if run := runAt(t, s, "review"); run.State != store.NodeRunning || run.Result != refusal {
 				t.Errorf("node review = %+v, want running with result %q", run, refusal)
 			}
 
-			runner.Pass(ctx)
+			runner.passSettled(ctx)
 			reason := "workflow node review failed: " + refusal
 			if run := runAt(t, s, "review"); run.State != store.NodeParked || run.Outcome != "failed" ||
 				run.Output != refusal {
@@ -874,8 +882,8 @@ func TestOtherAgentStartErrorIsRetried(t *testing.T) {
 	fakes.steps.refuse = errors.New("spawn claude: no such file")
 	runner := runNodes(s, fakes)
 
-	runner.Pass(ctx)
-	runner.Pass(ctx)
+	runner.passSettled(ctx)
+	runner.passSettled(ctx)
 
 	if run := runAt(t, s, "review"); run.State != store.NodeRunning || run.Result != "" {
 		t.Errorf("node review = %+v, want running with no result", run)

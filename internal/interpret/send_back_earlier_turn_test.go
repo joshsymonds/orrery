@@ -121,7 +121,7 @@ func TestSendBackEarlierTurnUntouchedTaskIsNotRestarted(t *testing.T) {
 // passIn carries one pass out on the test epic with flow, and fails the test when the pass logged an error.
 func (w *integrateWorld) passIn(flow workflow.Workflow) {
 	w.t.Helper()
-	w.runner.passFlow(context.Background(), epicOf(w.t, w.s), flow)
+	w.runner.passFlowSettled(context.Background(), epicOf(w.t, w.s), flow)
 	if w.logs.Len() > 0 {
 		w.t.Fatalf("pass logged an error: %s", w.logs.String())
 	}

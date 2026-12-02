@@ -199,7 +199,7 @@ func TestIntegrateJudgeThatDoesNotStartIsARuling(t *testing.T) {
 	w := toBuiltReproduction(t)
 	w.fakes.steps.refuse = errors.New("the engine is restarting")
 	nodeEndCheck(t, w.s, reproCheckOf(t, w), 0, "")
-	w.runner.Pass(context.Background())
+	w.runner.passSettled(context.Background())
 	if !strings.Contains(w.logs.String(), "the engine is restarting") {
 		t.Fatalf("pass logs = %q, want the start error that may pass", w.logs.String())
 	}

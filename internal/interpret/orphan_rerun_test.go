@@ -3,6 +3,8 @@ package interpret
 import (
 	"context"
 	"database/sql"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,8 +91,9 @@ func (w *integrateWorld) requireRerunGate(path, candidate string) {
 }
 
 // requirePassedRerun fails unless the batch at path ended passed at attempt 1, the epic's branch and stored base are at
-// candidate, the epic has no candidate, and the pending triggers grew by one from pending.
-func (w *integrateWorld) requirePassedRerun(path, candidate string, pending int) {
+// candidate, the epic has no candidate, and a pending trigger is the one the passed batch writes, which wakes the planner.
+// The settled passes may park the epic too, once the batch's drives have ended, so the triggers are not counted.
+func (w *integrateWorld) requirePassedRerun(path, candidate string) {
 	w.t.Helper()
 	if run := runAt(w.t, w.s, path); run.State != store.NodeEnded || run.Outcome != outcomePassed || run.Attempt != 1 {
 		w.t.Errorf("batch = %+v, want ended passed at attempt 1", run)
@@ -101,8 +104,15 @@ func (w *integrateWorld) requirePassedRerun(path, candidate string, pending int)
 	if tip := w.git("rev-parse", integrateBranch); tip != candidate {
 		w.t.Errorf("branch = %s, want the candidate %s", tip, candidate)
 	}
-	if got := w.pending(); got != pending+1 {
-		w.t.Errorf("pending triggers = %d, want %d: the passed rerun wakes the planner once", got, pending+1)
+	history, err := w.s.EpicHistory(context.Background(), runEpic)
+	if err != nil {
+		w.t.Fatalf("EpicHistory: %v", err)
+	}
+	passed := "workflow node " + path + " passed:"
+	if !slices.ContainsFunc(history.Triggers, func(trigger store.EpicTrigger) bool {
+		return trigger.State == triggerPending && strings.HasPrefix(trigger.Cause, passed)
+	}) {
+		w.t.Errorf("no pending trigger says %q, want the passed rerun to wake the planner", passed)
 	}
 }
 
@@ -136,9 +146,8 @@ func TestPlanWaitsForTheRetryItsCompleteTurnReturns(t *testing.T) {
 	w.carryOut(actions[0])
 	w.pass()
 	w.requireRerunGate(secondBuiltBatch, candidate)
-	pending := w.pending()
 	w.greenBatch(secondBuiltBatch)
-	w.requirePassedRerun(secondBuiltBatch, candidate, pending)
+	w.requirePassedRerun(secondBuiltBatch, candidate)
 	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeRunning {
 		t.Errorf("plan = %+v once the rerun passed, want running until the planner's next turn", plan)
 	}
@@ -186,9 +195,8 @@ func TestOrphanedBatchRerunIsDrivenToItsEnd(t *testing.T) {
 
 	w.pass()
 	w.requireRerunGate(secondBuiltBatch, candidate)
-	pending := w.pending()
 	w.greenBatch(secondBuiltBatch)
-	w.requirePassedRerun(secondBuiltBatch, candidate, pending)
+	w.requirePassedRerun(secondBuiltBatch, candidate)
 	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeEnded || plan.Outcome != "complete" {
 		t.Errorf("plan = %+v, want it kept ended complete", plan)
 	}
@@ -218,9 +226,8 @@ func TestOrphanedBatchRerunAtTheLandedStoredBaseEndsGreenThere(t *testing.T) {
 
 	w.pass()
 	w.requireRerunGate(secondBuiltBatch, candidate)
-	pending := w.pending()
 	w.greenBatch(secondBuiltBatch)
-	w.requirePassedRerun(secondBuiltBatch, candidate, pending)
+	w.requirePassedRerun(secondBuiltBatch, candidate)
 	read, err := w.s.EpicFlow(ctx, runEpic)
 	if err != nil {
 		t.Fatalf("EpicFlow: %v", err)

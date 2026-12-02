@@ -90,7 +90,7 @@ func TestEvidenceBriefEvidenceNodeFilesABriefAtBaseAndAtHead(t *testing.T) {
 			createNodeEpic(t, s, repo, base, tc.flow)
 			ev, wakes := briefEvidence(t, s)
 
-			briefRunner(s, ev).Pass(t.Context())
+			briefRunner(s, ev).passSettled(t.Context())
 
 			revision := base
 			if tc.phase == evidence.PhaseGreen {

@@ -155,7 +155,7 @@ func TestEpicBaseLegacyOwnedStartsFromTheSyncedBase(t *testing.T) {
 	nodeEpicBranch(t, repo, "b.go")
 	s := openRunStore(t)
 	createNodeEpic(t, s, repo, synced, nodeOwnedFlow)
-	runNodes(s, newNodeFakes(s)).Pass(ctx)
+	runNodes(s, newNodeFakes(s)).passSettled(ctx)
 
 	if got, want := runAt(t, s, "owned").Result, `["b.go"]`; got != want {
 		t.Errorf("owned result = %q, want %q", got, want)

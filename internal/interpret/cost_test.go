@@ -68,7 +68,7 @@ func TestCostCheckRunsFirstDoneGate(t *testing.T) {
 	s := openRunStore(t)
 	createCostEpic(t, s, repo, base, []reviewers.Reviewer{gateOutputReviewer("budget", reviewers.StageEpic)})
 	fakes := newNodeFakes(s)
-	runNodes(s, fakes).Pass(ctx)
+	runNodes(s, fakes).passSettled(ctx)
 
 	want := []store.NodeCheck{{
 		ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
@@ -92,7 +92,7 @@ func TestReviewersHaveNoRepository_BaseGateRunsForAGateOutputReviewerAtAnyStage(
 		gateOutputReviewer("budget", reviewers.StageTask),
 	})
 	fakes := newNodeFakes(s)
-	runNodes(s, fakes).Pass(ctx)
+	runNodes(s, fakes).passSettled(ctx)
 
 	want := []store.NodeCheck{{
 		ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
@@ -127,7 +127,7 @@ func TestReviewersHaveNoRepository_BaseGateRecordsNotRunWithoutGateOutput(t *tes
 			s := openRunStore(t)
 			createCostEpic(t, s, repo, base, tc.revs)
 			fakes := newNodeFakes(s)
-			runNodes(s, fakes).Pass(ctx)
+			runNodes(s, fakes).passSettled(ctx)
 
 			want := []store.NodeCheck{{
 				ID: workID(t, s, "cost", "check"), Epic: runEpic, Path: "cost", Revision: base,
