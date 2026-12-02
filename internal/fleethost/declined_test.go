@@ -48,6 +48,11 @@ func (*declinedKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *
 	return nil, nil, errors.New("declinedKeeper: a declined work is not linked")
 }
 
+// Ready reports the host ready, with the change channel of the test.
+func (k *declinedKeeper) Ready(string) (bool, <-chan struct{}) {
+	return true, k.changed
+}
+
 // Reach reports the host reachable, with the change channel of the test.
 func (k *declinedKeeper) Reach(string) (bool, <-chan struct{}) {
 	return true, k.changed

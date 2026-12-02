@@ -23,8 +23,8 @@ const holdersName = "holders"
 // opBound is how long an op that has no context of its own waits for the host. It is the Bound that node.Client defaults to.
 const opBound = node.DefaultBound
 
-// retryWait is how long a host op waits before it asks the host again once the host could not be reached. It is the
-// interval node.Client waits between its retries, which is its Bound divided by five.
+// retryWait is how long the end watch of a gate waits before it asks the host again, unless the gate's connection closes
+// first. It is the interval node.Client waits between its retries, which is its Bound divided by five.
 const retryWait = node.DefaultBound / 5
 
 // Exec is the git, file-system and process operations of one remote host. It has the methods of hostexec.Host, which it
@@ -326,19 +326,19 @@ func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv
 	return nil, h.failure(op, res)
 }
 
-// call runs work for op on the host, and while the host cannot be reached, asks again after each retry wait until the host
-// answers, ctx ends, or the host is offline: not heard within the time after which the controller counts a host offline
-// (Reach). An offline host fails the call with the unreachable error, which callers take as a host to come back to, so a
-// caller that cannot end its ctx, as a flow pass cannot, is not held by a host that is gone. A failure the host gave
-// ends the call with that failure.
+// call runs work for op on the host, and while the Keeper refuses it because the host holds no open Take or is behind, waits
+// until the host is ready and asks again. The call ends only when the host answers or ctx ends: a host that reads offline is
+// waited for like any other, so a caller that cannot end its ctx is held until its host returns or the caller stops. A failure
+// the host gave ends the call with that failure. When ctx ends first, the error is the refusal that matches
+// holderhost.ErrUnreachable, joined with ctx's error.
 func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	for {
 		res, err := h.send(ctx, op, work)
 		if !errors.Is(err, holderhost.ErrUnreachable) {
 			return res, err
 		}
-		if pauseErr := h.pause(ctx); pauseErr != nil {
-			return nil, errors.Join(err, pauseErr)
+		if waitErr := h.awaitReady(ctx); waitErr != nil {
+			return nil, errors.Join(err, waitErr)
 		}
 	}
 }
@@ -369,23 +369,20 @@ func (h *Host) missing(op string) error {
 	return h.opErr(op, errors.New("the answer names no result of its kind"))
 }
 
-// pause waits one retry wait on the clock, or until the host's reach changes, and returns nil. It returns an error matching
-// holderhost.ErrUnreachable instead when the host is offline, as Reach reads it, so a host that is gone ends the wait, and
-// ctx's error when ctx has ended.
-func (h *Host) pause(ctx context.Context) error {
+// awaitReady waits until the Keeper reports the host ready to take work, and returns nil then. It returns ctx's error, wrapped,
+// when ctx ends first. A host that is ready at the call is returned at once, so the caller asks it again with no wait.
+func (h *Host) awaitReady(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("fleethost: retry of %s: %w", h.cfg.Name, err)
+		return fmt.Errorf("fleethost: wait for %s: %w", h.cfg.Name, err)
 	}
-	reachable, changed := h.cfg.Keeper.Reach(h.cfg.Name)
-	if !reachable {
-		return fmt.Errorf("fleethost: retry of %s: the host is offline: %w", h.cfg.Name, holderhost.ErrUnreachable)
+	ready, changed := h.cfg.Keeper.Ready(h.cfg.Name)
+	if ready {
+		return nil
 	}
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("fleethost: retry of %s: %w", h.cfg.Name, ctx.Err())
+		return fmt.Errorf("fleethost: wait for %s to be ready: %w", h.cfg.Name, ctx.Err())
 	case <-changed:
-		return nil
-	case <-h.cfg.Clock.After(retryWait):
 		return nil
 	}
 }
@@ -557,7 +554,7 @@ func (h *Host) gateEnded(ctx context.Context, dir string) (*holder.Exit, bool, e
 }
 
 // attachGate takes over the gate holder that link reaches, as holder.ReattachLink does. While the host cannot be reached, it
-// attaches again after each retry wait, until the host answers, ctx ends, or the host is offline, as call does.
+// waits until the host is ready and attaches again, until the host answers or ctx ends, as call does.
 func (h *Host) attachGate(ctx context.Context, link *gateLink) (*holder.Process, error) {
 	for {
 		process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
@@ -567,8 +564,8 @@ func (h *Host) attachGate(ctx context.Context, link *gateLink) (*holder.Process,
 		if !errors.Is(err, holderhost.ErrUnreachable) {
 			return nil, fmt.Errorf("fleethost: attach the gate holder: %w", err)
 		}
-		if pauseErr := h.pause(ctx); pauseErr != nil {
-			return nil, errors.Join(err, pauseErr)
+		if waitErr := h.awaitReady(ctx); waitErr != nil {
+			return nil, errors.Join(err, waitErr)
 		}
 	}
 }

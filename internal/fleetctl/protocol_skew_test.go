@@ -90,9 +90,9 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 			t.Fatalf("first Work = %s, want the marker update %s", got.GetId(), marker)
 		}
 
-		// The host work is queued while the host is still ready. CallHost starts its timer once it has queued the item, so
-		// receiving the timer shows the item is queued before the heartbeat below.
-		startCallHost(ctx, rig.keeper, sessionsWork())
+		// The host work is queued while the host is still ready. A Link starts its timer once it has queued the item, and a
+		// CallHost of a sessions item starts none, so receiving the timer shows the item is queued before the heartbeat below.
+		startLink(ctx, rig.keeper, attachWork())
 		<-rig.timers
 		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
 		held := queueHeldSend(t, rig.store, "held")
@@ -132,7 +132,7 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		}
 		if !errors.Is(err, holderhost.ErrUnreachable) {
 			t.Fatalf("CallHost error %v does not match holderhost.ErrUnreachable, "+
-				"so a host op would fail rather than wait", err)
+				"so a host op would fail rather than wait for the host to be ready", err)
 		}
 		var unavailable *fleetctl.UnavailableError
 		if errors.As(err, &unavailable) {

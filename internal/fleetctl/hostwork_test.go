@@ -17,7 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// sessionsWork returns the Work of a sessions host-work kind, without an id. A CallHost of it waits within CallTimeout.
+// sessionsWork returns the Work of a sessions host-work kind, without an id. A CallHost of it waits without a bound.
 func sessionsWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
 }
@@ -34,6 +34,17 @@ func startCallHost(ctx context.Context, keeper *fleetctl.Keeper, work *fleetv1.W
 	answers := make(chan callAnswer, 1)
 	go func() {
 		result, err := keeper.CallHost(ctx, paneHost, work)
+		answers <- callAnswer{result: result, err: err}
+	}()
+	return answers
+}
+
+// startLink runs a Link of work on paneHost in its own goroutine, and returns the channel its answer comes on. The answer's
+// result is the Link's Result, and its err is the Link's error.
+func startLink(ctx context.Context, keeper *fleetctl.Keeper, work *fleetv1.Work) <-chan callAnswer {
+	answers := make(chan callAnswer, 1)
+	go func() {
+		_, result, err := keeper.Link(ctx, paneHost, work)
 		answers <- callAnswer{result: result, err: err}
 	}()
 	return answers
@@ -78,7 +89,8 @@ func inboxRows(t *testing.T, path string) int {
 }
 
 // TestHostWorkCallAnswers checks that CallHost gives its host-work Work the id 'h' and a number, sends it on the host's open
-// Take within CallTimeout, and answers with the Result the host reports for that id.
+// Take, and answers with the Result the host reports for that id. A sessions item is not a link kind, so CallHost starts no
+// timer for it.
 func TestHostWorkCallAnswers(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
@@ -89,9 +101,6 @@ func TestHostWorkCallAnswers(t *testing.T) {
 	if !proto.Equal(sent, withID(sessionsWork(), "h1")) {
 		t.Fatalf("sent %v, want the sessions Work under the first host-work id h1", sent)
 	}
-	if timer := <-rig.timers; timer.duration != fleetctl.CallTimeout {
-		t.Fatalf("CallHost's timer = %v, want CallTimeout %v", timer.duration, fleetctl.CallTimeout)
-	}
 	want := &fleetv1.Result{Id: "h1", Ok: true, Detail: "two sessions"}
 	reportFrom(t, rig.keeper, reportOf(want))
 	answer := <-answers
@@ -100,6 +109,12 @@ func TestHostWorkCallAnswers(t *testing.T) {
 	}
 	if !proto.Equal(answer.result, want) {
 		t.Fatalf("CallHost answered %v, want the Result %v", answer.result, want)
+	}
+	// The answer comes after CallHost has passed its wait, so a timer it would have started is already on the channel.
+	select {
+	case timer := <-rig.timers:
+		t.Fatalf("CallHost started a timer of %v for a sessions item, want none", timer.duration)
+	default:
 	}
 	endTake(t, cancelTake, takeErr)
 }
@@ -192,9 +207,14 @@ func commandWork() *fleetv1.Work {
 	}}}
 }
 
-// fileWork returns the Work of a file host-work kind, without an id. A CallHost of it waits within CallTimeout.
+// fileWork returns the Work of a file host-work kind, without an id. A CallHost of it waits without a bound.
 func fileWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{}}}
+}
+
+// gateAttachWork returns the Work of a gate_attach link kind, without an id. A Link of it waits within CallTimeout.
+func gateAttachWork() *fleetv1.Work {
+	return &fleetv1.Work{Kind: &fleetv1.Work_GateAttach{GateAttach: &fleetv1.GateAttach{HolderDir: "/holder"}}}
 }
 
 // withdrawWork returns the withdraw Work of the host-work item that item names, without an id.
@@ -224,21 +244,39 @@ func TestHostWorkRunEndsWithdrawSent(t *testing.T) {
 		}
 		endTake(t, cancelTake, takeErr)
 	})
-	t.Run("timeout_after_send", func(t *testing.T) {
+	t.Run("link_timeout_after_send", func(t *testing.T) {
 		t.Parallel()
 		rig := newPaneRig(t)
 		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-		answers := startCallHost(t.Context(), rig.keeper, fileWork())
+		answers := startLink(t.Context(), rig.keeper, gateAttachWork())
 		sent := <-works
 		timer := <-rig.timers
 		if timer.duration != fleetctl.CallTimeout {
-			t.Fatalf("CallHost's timer = %v, want CallTimeout %v", timer.duration, fleetctl.CallTimeout)
+			t.Fatalf("Link's timer = %v, want CallTimeout %v", timer.duration, fleetctl.CallTimeout)
 		}
 		close(timer.fire)
 		unavailableOf(t, (<-answers).err)
 		want := withID(withdrawWork(sent.GetId()), "h2")
 		if got := <-works; !proto.Equal(got, want) {
 			t.Fatalf("next Work = %v, want the withdraw %v of item %s", got, want, sent.GetId())
+		}
+		endTake(t, cancelTake, takeErr)
+	})
+	t.Run("file_has_no_timer_after_send", func(t *testing.T) {
+		t.Parallel()
+		rig := newPaneRig(t)
+		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+		answers := startCallHost(t.Context(), rig.keeper, fileWork())
+		sent := <-works
+		reportFrom(t, rig.keeper, reportOf(&fleetv1.Result{Id: sent.GetId(), Ok: true, Detail: "file"}))
+		if answer := <-answers; answer.err != nil {
+			t.Fatalf("CallHost: %v", answer.err)
+		}
+		// The answer comes after CallHost has passed its wait, so a timer it would have started is already on the channel.
+		select {
+		case timer := <-rig.timers:
+			t.Fatalf("CallHost started a timer of %v for a file item, want none", timer.duration)
+		default:
 		}
 		endTake(t, cancelTake, takeErr)
 	})

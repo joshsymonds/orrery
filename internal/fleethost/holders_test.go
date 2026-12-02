@@ -151,6 +151,11 @@ func (k *fakeKeeper) Link(ctx context.Context, _ string, work *fleetv1.Work) (ne
 	return nil, nil, fmt.Errorf("fake keeper: no host links a work of kind %T", work.GetKind())
 }
 
+// Ready answers the reach field as the host's readiness, with a channel that never closes.
+func (k *fakeKeeper) Ready(string) (bool, <-chan struct{}) {
+	return k.reach, make(chan struct{})
+}
+
 // Reach answers the reach field, with a channel that never closes.
 func (k *fakeKeeper) Reach(string) (bool, <-chan struct{}) {
 	return k.reach, make(chan struct{})
