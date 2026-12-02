@@ -39,10 +39,12 @@ const (
 	// QuestionHash. A refusal answers CodeQuestionNotOpen or CodePaneInMode.
 	OpDeclinePane Op = "decline-pane"
 	// OpGit runs the request's Git as git -C Dir with its argv, env and stdin, and answers with the run's Git result. The
-	// run ends with the agent's ctx, so the agent kills git as Local kills git when its ctx ends.
+	// run ends with the agent's ctx, which on a host is when the controller withdraws the item or the Take stream that
+	// delivered it ends, so the agent kills git as Local kills git when its ctx ends.
 	OpGit Op = "git"
 	// OpCommand runs the request's Command as one argv in its Dir, with no shell, and answers with the run's Command result.
-	// The run ends with the agent's ctx, so the agent kills the program as Local kills a command when its ctx ends.
+	// The run ends with the agent's ctx, which on a host is when the controller withdraws the item or the Take stream that
+	// delivered it ends, so the agent kills the program as Local kills a command when its ctx ends.
 	OpCommand Op = "command"
 	// OpFile runs the one file-system method the request's File names, and answers with its File result.
 	OpFile Op = "file"

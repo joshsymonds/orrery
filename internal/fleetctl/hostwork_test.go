@@ -182,3 +182,106 @@ func TestHostWorkNotStored(t *testing.T) {
 	}
 	endTake(t, cancelTake, takeErr)
 }
+
+// commandWork returns the Work of a command host-work kind, without an id. A CallHost of it waits without a bound.
+func commandWork() *fleetv1.Work {
+	return &fleetv1.Work{Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{
+		Command: &fleetv1.CommandSpec{Dir: "/", Argv: []string{"true"}},
+	}}}
+}
+
+// fileWork returns the Work of a file host-work kind, without an id. A CallHost of it waits within CallTimeout.
+func fileWork() *fleetv1.Work {
+	return &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{}}}
+}
+
+// withdrawWork returns the withdraw Work of the host-work item that item names, without an id.
+func withdrawWork(item string) *fleetv1.Work {
+	return &fleetv1.Work{Kind: &fleetv1.Work_Withdraw{Withdraw: &fleetv1.Withdraw{Work: item}}}
+}
+
+// TestHostWorkRunEndsWithdrawSent checks that a host-work item its host's open Take already sent is withdrawn on the host too:
+// when its caller stops waiting for it, a withdraw Work that names it is sent on that Take. An item no Take has sent yet is
+// withdrawn with nothing sent, and a Result for a withdrawn item reaches no caller.
+func TestHostWorkRunEndsWithdrawSent(t *testing.T) {
+	t.Parallel()
+	t.Run("caller_ctx_ends_after_send", func(t *testing.T) {
+		t.Parallel()
+		rig := newPaneRig(t)
+		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+		ctx, cancel := context.WithCancel(t.Context())
+		answers := startCallHost(ctx, rig.keeper, commandWork())
+		sent := <-works
+		cancel()
+		if unavailable := unavailableOf(t, (<-answers).err); unavailable.Host != paneHost {
+			t.Fatalf("UnavailableError names host %s, want %s", unavailable.Host, paneHost)
+		}
+		want := withID(withdrawWork(sent.GetId()), "h2")
+		if got := <-works; !proto.Equal(got, want) {
+			t.Fatalf("next Work = %v, want the withdraw %v of item %s", got, want, sent.GetId())
+		}
+		endTake(t, cancelTake, takeErr)
+	})
+	t.Run("timeout_after_send", func(t *testing.T) {
+		t.Parallel()
+		rig := newPaneRig(t)
+		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+		answers := startCallHost(t.Context(), rig.keeper, fileWork())
+		sent := <-works
+		timer := <-rig.timers
+		if timer.duration != fleetctl.CallTimeout {
+			t.Fatalf("CallHost's timer = %v, want CallTimeout %v", timer.duration, fleetctl.CallTimeout)
+		}
+		close(timer.fire)
+		unavailableOf(t, (<-answers).err)
+		want := withID(withdrawWork(sent.GetId()), "h2")
+		if got := <-works; !proto.Equal(got, want) {
+			t.Fatalf("next Work = %v, want the withdraw %v of item %s", got, want, sent.GetId())
+		}
+		endTake(t, cancelTake, takeErr)
+	})
+	t.Run("withdrawn_before_send", func(t *testing.T) {
+		t.Parallel()
+		rig := newPaneRig(t)
+		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+		// The Take sends the stored update blocker, and cannot reach the host-work queue until the test receives it. So the
+		// host-work item below is withdrawn while no Take has sent it.
+		blocker := queueUpdate(t, rig.keeper, paneHost, "0001")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := rig.keeper.CallHost(ctx, paneHost, sessionsWork())
+		unavailableOf(t, err)
+		if got := <-works; got.GetId() != blocker {
+			t.Fatalf("next Work = %s, want the stored update %s", got.GetId(), blocker)
+		}
+		fence := queueUpdate(t, rig.keeper, paneHost, "0002")
+		if got := <-works; got.GetId() != fence {
+			t.Fatalf("next Work = %s, want the fence %s: the withdrawn item or a withdraw was sent", got.GetId(), fence)
+		}
+		endTake(t, cancelTake, takeErr)
+	})
+	t.Run("late_result_dropped", func(t *testing.T) {
+		t.Parallel()
+		rig := newPaneRig(t)
+		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
+		ctx, cancel := context.WithCancel(t.Context())
+		answers := startCallHost(ctx, rig.keeper, sessionsWork())
+		sent := <-works
+		cancel()
+		unavailableOf(t, (<-answers).err)
+		if got := <-works; !proto.Equal(got, withID(withdrawWork(sent.GetId()), "h2")) {
+			t.Fatalf("next Work = %v, want the withdraw of item %s", got, sent.GetId())
+		}
+		// The host answers the withdrawn item late. No caller waits for it, so the Result reaches none, and a fresh call
+		// answers with its own Result.
+		reportFrom(t, rig.keeper, reportOf(&fleetv1.Result{Id: sent.GetId(), Ok: true, Detail: "late"}))
+		fresh := startCallHost(t.Context(), rig.keeper, sessionsWork())
+		freshSent := <-works
+		want := &fleetv1.Result{Id: freshSent.GetId(), Ok: true, Detail: "fresh"}
+		reportFrom(t, rig.keeper, reportOf(want))
+		if answer := <-fresh; answer.err != nil || !proto.Equal(answer.result, want) {
+			t.Fatalf("fresh CallHost = %v, %v, want the Result %v", answer.result, answer.err, want)
+		}
+		endTake(t, cancelTake, takeErr)
+	})
+}
