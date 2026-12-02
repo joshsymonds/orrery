@@ -190,10 +190,10 @@ subcommands:
                                                 with --fleet-secret, the file holding the secret each hosts.toml agent takes
   gateway [--listen ADDR] [--capacity N]        serve the Claude gateway on loopback ADDR, N requests at once (default
                                                 34), until SIGINT or SIGTERM
-  node --controller NAME --relay HOST:PORT --listen HOST:PORT --secret-file PATH [--root DIR]...
+  node --controller NAME --relay HOST:PORT --secret-file PATH [--root DIR]...
         [--holder-scope PATH]
-                                                serve node.v1 on the tailnet ADDR to the controller NAME, for the
-                                                calls that carry the fleet secret in PATH, until SIGINT or SIGTERM
+                                                run the host of the controller NAME, which takes its work through the
+                                                relay at HOST:PORT with the fleet secret in PATH, until SIGINT or SIGTERM
   release-step KIND -candidate SHA [FLAGS] [-- RUN...]
                                                 orreryd's: carry out the release step KIND (push-main, tag or
                                                 command) at SHA in this worktree; exits 0 only when its
@@ -481,8 +481,8 @@ func (c unreachableCrons) CronCall(
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
 // pools reads orreryd's pool status, routes imports a routes file, and evidence runs an item's evidence or reads it
-// back. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and node serves
-// node.v1 itself. Both are dispatched here only to keep dispatch under its complexity limit.
+// back. gateway and node are not among those: gateway serves the Claude traffic gateway itself, and node runs the host
+// itself. Both are dispatched here only to keep dispatch under its complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,

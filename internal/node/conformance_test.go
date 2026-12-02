@@ -3,7 +3,6 @@ package node
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -112,15 +111,12 @@ func remoteEnv(t *testing.T) conformanceEnv {
 	local, stateDir := nodeLocal(t)
 	root := t.TempDir()
 	agent, err := NewAgent(AgentConfig{
-		Controller: testController,
-		WhoIs:      peerWhoIs{},
-		Holders:    local,
-		StateDir:   stateDir,
-		Roots:      []string{root},
-		ConfigDir:  t.TempDir(),
-		ClaudeDir:  t.TempDir(),
-		Secret:     testSecret,
-		Local:      &hostexec.Local{Orrery: orrery},
+		Holders:   local,
+		StateDir:  stateDir,
+		Roots:     []string{root},
+		ConfigDir: t.TempDir(),
+		ClaudeDir: t.TempDir(),
+		Local:     &hostexec.Local{Orrery: orrery},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -751,42 +747,6 @@ func caseGitHeldPastWait(t *testing.T, env conformanceEnv) {
 	if lines := v2ReadLines(t, runs); len(lines) != 1 {
 		t.Fatalf("git ran %d times, want once", len(lines))
 	}
-}
-
-// TestNodeGitRunEndsWithController holds a git run open through the agent, then closes the controller's connection while the
-// run is held. The agent ends the run with the connection, so the process group of git is killed, and the shell git runs
-// is gone though nothing released it.
-func TestNodeGitRunEndsWithController(t *testing.T) {
-	addr, dirs := startV2Agent(t)
-	repo := filepath.Join(dirs.root, "repo")
-	if err := os.Mkdir(repo, 0o700); err != nil {
-		t.Fatalf("mkdir %s: %v", repo, err)
-	}
-	v2InitRepo(t, repo)
-	g := newV2Gate(t)
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	hold := `!echo $$ > "$PID"; echo ready > "$STARTED"; read -r _ < "$RELEASE"; echo out`
-	conn := dialController(t, addr)
-	req := Request{
-		Version: Version,
-		Secret:  testSecret,
-		Op:      OpGit,
-		Git: &GitSpec{
-			Dir:    repo,
-			Args:   []string{"-c", "alias.hold=" + hold, "hold"},
-			Env:    v2GitEnv("PID="+pidFile, "STARTED="+g.started, "RELEASE="+g.release),
-			Remote: true,
-		},
-	}
-	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		t.Fatalf("send the git request: %v", err)
-	}
-	g.awaitStarted(t)
-	pid := v2ReadPID(t, pidFile)
-	if err := conn.Close(); err != nil {
-		t.Fatalf("close the controller's connection: %v", err)
-	}
-	v2WaitExit(t, pid)
 }
 
 // caseReadFile reads a file, and reads a missing one, which fails matching fs.ErrNotExist.

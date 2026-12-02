@@ -364,8 +364,6 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 	relayAddr := relay.Addr().String()
 	root, stateDir := f.Roots[name], f.StateDirs[name]
 	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: controllerName,
-		WhoIs:      fleetWhoIs{name: name},
 		Holders: holderhost.NewLocal(holderhost.LocalConfig{
 			Shell:    f.opts.Shell,
 			Claude:   f.opts.Claude,
@@ -376,7 +374,6 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		Roots:    []string{root},
 		Local:    hostexec.NewLocal(),
 		WakePane: f.opts.WakePane,
-		Secret:   fleetSecret,
 	})
 	if err != nil {
 		tb.Fatalf("new agent %s: %v", name, err)

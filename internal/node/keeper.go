@@ -3,9 +3,6 @@ package node
 import (
 	"context"
 	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 
 	"github.com/joshsymonds/orrery/internal/holder"
 )
@@ -18,25 +15,6 @@ const keptMessage = "node: keeping holder"
 type keeper struct {
 	cancel context.CancelFunc
 	done   chan struct{}
-}
-
-// keepHolders starts a keeper on each holder under the state directory's holders directory, as Serve starts. A holder that
-// is not live has no keeper, and its keeper ends at once.
-func (a *Agent) keepHolders(ctx context.Context) {
-	if a.cfg.StateDir == "" {
-		return
-	}
-	entries, err := os.ReadDir(filepath.Join(a.cfg.StateDir, holdersName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		a.cfg.Logger.WarnContext(ctx, "node: read the holders directory", "err", err)
-		return
-	}
-	for _, entry := range entries {
-		a.keep(ctx, entry.Name())
-	}
 }
 
 // keep starts the keeper of session id, unless a keeper already runs on it or a splice is open on it. The keeper runs until
@@ -57,13 +35,11 @@ func (a *Agent) keep(ctx context.Context, id string) {
 	kctx, cancel := context.WithCancel(ctx)
 	k := &keeper{cancel: cancel, done: make(chan struct{})}
 	a.keepers[id] = k
-	a.keeping.Add(1)
 	go a.runKeeper(kctx, id, dir, k)
 }
 
 // runKeeper keeps the holder in dir attached until k's context ends, the holder ends, or a later attach replaces the keeper.
 func (a *Agent) runKeeper(ctx context.Context, id, dir string, k *keeper) {
-	defer a.keeping.Done()
 	defer close(k.done)
 	defer k.cancel()
 	defer a.forget(id, k)

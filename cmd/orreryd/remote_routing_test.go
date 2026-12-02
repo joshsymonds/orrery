@@ -307,9 +307,9 @@ type relayAgent struct {
 func (a *relayAgent) start(t *testing.T) {
 	t.Helper()
 	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: routingNode, WhoIs: routingWhoIs{}, Holders: a.cfg.holders, StateDir: a.cfg.stateDir,
+		Holders: a.cfg.holders, StateDir: a.cfg.stateDir,
 		Roots: a.cfg.roots, ConfigDir: a.cfg.configDir, ClaudeDir: a.cfg.claudeDir, ManagedDir: agents.ManagedDir,
-		Local: hostexec.NewLocal(), Secret: a.cfg.secret,
+		Local: hostexec.NewLocal(),
 	})
 	if err != nil {
 		t.Fatalf("new agent %s: %v", a.cfg.name, err)

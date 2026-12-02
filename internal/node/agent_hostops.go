@@ -1,13 +1,10 @@
 package node
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -80,23 +77,6 @@ func (a *Agent) command(ctx context.Context, spec *CommandSpec) Response {
 	default:
 		return Response{Command: &CommandResult{Started: false}, Message: err.Error()}
 	}
-}
-
-// commandRun answers the command op req with the program run that command makes. The controller sends nothing after its
-// Request line, so a read of reader that ends, with EOF or an error, is the controller's connection closing. That ends the
-// run's ctx, which kills the program as Local's ctx does, so a program whose controller has gone does not outlive it.
-func (a *Agent) commandRun(ctx context.Context, conn net.Conn, reader *bufio.Reader, req Request) {
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		defer cancel()
-		if _, err := io.Copy(io.Discard, reader); err != nil {
-			a.cfg.Logger.DebugContext(
-				ctx, "node: command's controller", "remote", conn.RemoteAddr().String(), "err", err,
-			)
-		}
-	}()
-	a.reply(ctx, conn, a.command(runCtx, req.Command))
 }
 
 // file answers with the result of the file-system method that spec names, which the agent's Local calls inside its
@@ -346,18 +326,6 @@ func (a *Agent) sessionLive(stateDir, session string) (bool, error) {
 		return false, fmt.Errorf("node: holder of session %s: %w", session, err)
 	}
 	return live, nil
-}
-
-// gateAttach splices conn onto the holder socket of the gate directory that req names, as attach splices a session's
-// holder. The splice is keyed by the directory's base name, which is the session's name for a gate under the state
-// directory, so no keeper of that session attaches while the splice is open. The splice carries bytes only, so req's
-// Scope is not needed to make it.
-func (a *Agent) gateAttach(ctx context.Context, conn net.Conn, reader *bufio.Reader, req Request) {
-	if err := a.checkPaths(req.HolderDir); err != nil {
-		a.reply(ctx, conn, refusal(err))
-		return
-	}
-	a.spliceHolder(ctx, conn, reader, filepath.Base(req.HolderDir), req.HolderDir)
 }
 
 // gateStop ends the holder of the gate directory dir and leaves dir in place, as the agent's Local stops it.

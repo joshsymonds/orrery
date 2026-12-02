@@ -76,8 +76,6 @@ type nodeConfig struct {
 
 // nodeSeams are the test seams of orrery node. Each zero field takes the production value.
 type nodeSeams struct {
-	// whoIs names each peer. Nil takes node.Tailnet().
-	whoIs node.WhoIs
 	// stateDir is the state directory that holds the holders. Empty takes the directory of the store file.
 	stateDir string
 	// claude is the claude binary the holders run. Empty takes nodeClaude.
@@ -92,7 +90,7 @@ type nodeSeams struct {
 	unitState func(ctx context.Context, unit string) (string, error)
 }
 
-// runNode runs `orrery node`, which serves node.v1 to the controller its flags name, until SIGINT or SIGTERM. The tmux
+// runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
 // server named by the global flags is the one its panes are of. It also serves the daemon socket that the global
 // --socket names, the notices.sock beside it, and the sessions.sock beside it, which forwards to --relay.
 func runNode(ctx context.Context, opts globals, args []string, stderr io.Writer, getenv func(string) string) error {
@@ -168,7 +166,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	if err != nil {
 		return err
 	}
-	agent, host, err := newNodeAgent(ctx, cfg, stateDir, secret, logger, getenv)
+	agent, host, err := newNodeAgent(ctx, cfg, stateDir, logger, getenv)
 	if err != nil {
 		return err
 	}
@@ -379,9 +377,9 @@ func nodeStateDirOf(cfg nodeConfig, getenv func(string) string) (string, error) 
 
 // newNodeAgent returns the agent that cfg describes, and the panes of this machine that it serves. Its holders are a
 // holderhost.Local over stateDir, with the environment, shell and scope that orreryd's local holders run with, so a
-// restart finds the holders a previous run left. Its WhoIs is node.Tailnet() unless a test sets one.
+// restart finds the holders a previous run left.
 func newNodeAgent(
-	ctx context.Context, cfg nodeConfig, stateDir, secret string, logger *slog.Logger, getenv func(string) string,
+	ctx context.Context, cfg nodeConfig, stateDir string, logger *slog.Logger, getenv func(string) string,
 ) (*node.Agent, *panehost.Host, error) {
 	claude := cfg.seams.claude
 	if claude == "" {
@@ -413,13 +411,7 @@ func newNodeAgent(
 	if err != nil {
 		return nil, nil, err
 	}
-	whoIs := cfg.seams.whoIs
-	if whoIs == nil {
-		whoIs = node.Tailnet()
-	}
 	agent, err := node.NewAgent(node.AgentConfig{
-		Controller: cfg.controller,
-		WhoIs:      whoIs,
 		Holders:    holders,
 		StateDir:   stateDir,
 		Scope:      cfg.holderScope,
@@ -429,7 +421,6 @@ func newNodeAgent(
 		ClaudeDir:  claudeDir,
 		ManagedDir: agents.ManagedDir,
 		Local:      hostexec.NewLocal(),
-		Secret:     secret,
 		WakePane:   cli.WakePane,
 		HostState: func(context.Context) (grants.HostState, error) {
 			return hostload.LocalState()

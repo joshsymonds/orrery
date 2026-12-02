@@ -11,7 +11,7 @@ import (
 // it resolves a step's agents and stamp. The home's .claude/agents links into a store outside every allowed directory,
 // as home-manager links it into the nix store, and the root holds a link out of it.
 type readAboveRootsFixture struct {
-	addr    string
+	agent   *Agent
 	home    string
 	mid     string // the folder between home and the root
 	root    string
@@ -20,7 +20,7 @@ type readAboveRootsFixture struct {
 }
 
 // startReadAboveRoots makes the folders of a readAboveRootsFixture, with a settings file in each .claude and in the
-// managed directory, and a private file beside each, and serves its agent until the test ends.
+// managed directory, and a private file beside each, and returns an Agent over them.
 func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 	t.Helper()
 	base := t.TempDir()
@@ -57,7 +57,12 @@ func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 			t.Fatal(err)
 		}
 	}
-	f.addr = startConfiguredAgent(t, AgentConfig{Roots: []string{f.root}, ManagedDir: f.managed})
+	local, _ := nodeLocal(t)
+	agent, err := NewAgent(AgentConfig{Holders: local, Roots: []string{f.root}, ManagedDir: f.managed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.agent = agent
 	return f
 }
 
@@ -85,7 +90,7 @@ func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 		{Op: FileRead, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
 	} {
 		t.Run(string(spec.Op)+" "+spec.Path+spec.Root, func(t *testing.T) {
-			if resp := v2File(t, f.addr, spec); resp.Code != "" {
+			if resp := v2File(t, f.agent, spec); resp.Code != "" {
 				t.Fatalf("%s answered %+v, want no code", spec.Op, resp)
 			}
 		})
@@ -110,7 +115,7 @@ func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 		{Op: FileRead, Path: filepath.Join(f.root, "escape")},
 	} {
 		t.Run(string(spec.Op)+" "+spec.Path+spec.Root, func(t *testing.T) {
-			v2Refused(t, v2File(t, f.addr, spec))
+			v2Refused(t, v2File(t, f.agent, spec))
 		})
 	}
 	for _, path := range []string{
@@ -119,16 +124,16 @@ func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 		filepath.Join(f.managed, "made.json"),
 	} {
 		t.Run("write "+path, func(t *testing.T) {
-			v2Refused(t, v2File(t, f.addr, FileSpec{Op: FileWrite, Path: path, Data: []byte("x"), Perm: 0o600}))
+			v2Refused(t, v2File(t, f.agent, FileSpec{Op: FileWrite, Path: path, Data: []byte("x"), Perm: 0o600}))
 			v2Absent(t, path)
 		})
 		t.Run("mkdir-all "+path, func(t *testing.T) {
-			v2Refused(t, v2File(t, f.addr, FileSpec{Op: FileMkdirAll, Path: path, Perm: 0o700}))
+			v2Refused(t, v2File(t, f.agent, FileSpec{Op: FileMkdirAll, Path: path, Perm: 0o700}))
 			v2Absent(t, path)
 		})
 	}
 	settings := filepath.Join(f.mid, ".claude", "settings.local.json")
-	v2Refused(t, v2File(t, f.addr, FileSpec{Op: FileRemove, Path: settings}))
+	v2Refused(t, v2File(t, f.agent, FileSpec{Op: FileRemove, Path: settings}))
 	if _, err := os.Stat(settings); err != nil {
 		t.Fatalf("refused remove took %s: %v", settings, err)
 	}
