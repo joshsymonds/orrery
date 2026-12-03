@@ -23,8 +23,10 @@ const readyHost = "h1"
 const behindProtocol = fleetctl.ProtocolVersion + 1
 
 // readyClock is the clock of the Keeper and the Host of these tests. It moves only when a test advances it, and a timer that
-// it starts fires once it has moved to the timer's time, so no wait of a test runs on the wall clock.
+// it starts fires once it has moved to the timer's time, so no wait of a test runs on the wall clock. Now signals queued each
+// time the Keeper reads it, which it does under its lock as it queues a host op, before the op is stored.
 type readyClock struct {
+	queued chan struct{}
 	mu     sync.Mutex
 	now    time.Time
 	timers []readyTimer
@@ -38,14 +40,29 @@ type readyTimer struct {
 
 // newReadyClock returns a readyClock at a fixed time, with no timers set.
 func newReadyClock() *readyClock {
-	return &readyClock{now: time.Date(2026, time.December, 2, 9, 0, 0, 0, time.UTC)}
+	return &readyClock{queued: make(chan struct{}, 64), now: time.Date(2026, time.December, 2, 9, 0, 0, 0, time.UTC)}
 }
 
-// Now returns the clock's time.
+// Now returns the clock's time, and signals queued.
 func (c *readyClock) Now() time.Time {
+	select {
+	case c.queued <- struct{}{}:
+	default:
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now
+}
+
+// drain drops each signal that queued holds, so that the next one is the Keeper's next queueing.
+func (c *readyClock) drain() {
+	for {
+		select {
+		case <-c.queued:
+		default:
+			return
+		}
+	}
 }
 
 // After sets a timer that fires d after the clock's time, and returns the channel it fires on.
@@ -73,19 +90,11 @@ func (c *readyClock) advance(d time.Duration) {
 	c.timers = pending
 }
 
-// watchedKeeper is the fleetctl Keeper of these tests. It tells the test each time a host op's CallHost is refused, and each
-// time that op waits on the host's readiness, so the test knows a call is waiting before it moves on.
-type watchedKeeper struct {
-	*fleetctl.Keeper
-	refused chan struct{}
-	waiting chan struct{}
-}
+// Compile-time check that the fleetctl Keeper is a fleethost.Keeper.
+var _ fleethost.Keeper = (*fleetctl.Keeper)(nil)
 
-// Compile-time check that *watchedKeeper is a fleethost.Keeper.
-var _ fleethost.Keeper = (*watchedKeeper)(nil)
-
-// newReadyKeeper returns a watchedKeeper over a new store, whose clock and timers are clock.
-func newReadyKeeper(t *testing.T, clock *readyClock) *watchedKeeper {
+// newReadyKeeper returns a fleetctl Keeper over a new store, whose clock and timers are clock.
+func newReadyKeeper(t *testing.T, clock *readyClock) *fleetctl.Keeper {
 	t.Helper()
 	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "orrery.db"), storetest.NoSync())
 	if err != nil {
@@ -96,33 +105,16 @@ func newReadyKeeper(t *testing.T, clock *readyClock) *watchedKeeper {
 			t.Errorf("close the store: %v", err)
 		}
 	})
-	keeper := fleetctl.New(fleetctl.Config{
+	return fleetctl.New(fleetctl.Config{
 		Store:  st,
 		Now:    clock.Now,
 		After:  clock.After,
 		Logger: slog.New(slog.DiscardHandler),
 	})
-	return &watchedKeeper{Keeper: keeper, refused: make(chan struct{}, 8), waiting: make(chan struct{}, 8)}
-}
-
-// CallHost runs the Keeper's CallHost, and signals refused when it refuses the call.
-func (k *watchedKeeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
-	res, err := k.Keeper.CallHost(ctx, host, work)
-	if err != nil {
-		k.refused <- struct{}{}
-	}
-	return res, err
-}
-
-// Ready runs the Keeper's Ready, and signals waiting once it has answered.
-func (k *watchedKeeper) Ready(host string) (bool, <-chan struct{}) {
-	ready, changed := k.Keeper.Ready(host)
-	k.waiting <- struct{}{}
-	return ready, changed
 }
 
 // reportHeartbeat reports a heartbeat of readyHost that speaks protocol, so the Keeper hears the host at the clock's time.
-func reportHeartbeat(t *testing.T, keeper *watchedKeeper, protocol uint32) {
+func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, protocol uint32) {
 	t.Helper()
 	req := &fleetv1.ReportRequest{
 		Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: &fleetv1.Heartbeat{Protocol: protocol}},
@@ -134,7 +126,7 @@ func reportHeartbeat(t *testing.T, keeper *watchedKeeper, protocol uint32) {
 
 // openReadyTake runs a Take of readyHost on keeper in its own goroutine. It returns the channel that each Work the Take sends
 // comes on, the cancel that ends the Take, and the channel that the Take's return value comes on.
-func openReadyTake(t *testing.T, keeper *watchedKeeper) (<-chan *fleetv1.Work, context.CancelFunc, <-chan error) {
+func openReadyTake(t *testing.T, keeper *fleetctl.Keeper) (<-chan *fleetv1.Work, context.CancelFunc, <-chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	works := make(chan *fleetv1.Work)
@@ -161,8 +153,21 @@ func endReadyTake(t *testing.T, cancel context.CancelFunc, done <-chan error) {
 	}
 }
 
+// receiveReadyWork returns the next Work the Take sends, and fails the test when the op answers first, since the op then ended
+// without its Work being sent.
+func receiveReadyWork(t *testing.T, works <-chan *fleetv1.Work, answers <-chan aliveAnswer) *fleetv1.Work {
+	t.Helper()
+	select {
+	case work := <-works:
+		return work
+	case answer := <-answers:
+		t.Fatalf("ProcessAlive answered %v, %v before the host took it", answer.alive, answer.err)
+	}
+	return nil
+}
+
 // reportResult reports res from readyHost to keeper, and fails the test when the report is refused.
-func reportResult(t *testing.T, keeper *watchedKeeper, res *fleetv1.Result) {
+func reportResult(t *testing.T, keeper *fleetctl.Keeper, res *fleetv1.Result) {
 	t.Helper()
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: res}}
 	if err := keeper.Report(t.Context(), readyHost, req); err != nil {
@@ -202,9 +207,9 @@ func startGit(ctx context.Context, host *fleethost.Host) <-chan gitAnswer {
 	return answers
 }
 
-// TestPassMakesNoHostCallHostWaitsReady checks that a host op the Keeper refuses, for a host with no open Take or a host that is
-// behind, waits for the host to be ready and asks again. It does not ask on a timer or give up on a host that reads offline: a
-// host op ends only when the host answers or its ctx ends, so a slow git holds only its own call.
+// TestPassMakesNoHostCallHostWaitsReady checks that a host op for a host with no open Take, or for a host that is behind, is stored
+// in the host's inbox and waits there, unrefused, until the host can take it, and is then sent. A host op ends only when the host
+// answers or its ctx ends: it does not ask on a timer or give up on a host that reads offline, so a slow git holds only its own call.
 func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 	t.Parallel()
 	t.Run("no_take_waits_until_take_opens", func(t *testing.T) {
@@ -212,23 +217,22 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 		clock := newReadyClock()
 		keeper := newReadyKeeper(t, clock)
 		reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
+		clock.drain()
 		host := fleethost.New(fleethost.Config{Name: readyHost, Keeper: keeper, Clock: clock})
 		answers := startProcessAlive(t.Context(), host)
-		<-keeper.refused
-		<-keeper.waiting
+		// The op is stored while the Keeper's lock is held for the read of the clock, so Ready, which takes that lock, answers
+		// once the op is stored, and reports that no Take is open.
+		<-clock.queued
+		if ready, _ := keeper.Ready(readyHost); ready {
+			t.Fatal("Ready = true with no open Take, want false")
+		}
 
 		clock.advance(fleetctl.OfflineAfter + time.Second)
 		if reachable, _ := keeper.Reach(readyHost); reachable {
 			t.Fatalf("the host reads reachable %v after OfflineAfter of silence, want offline", fleetctl.OfflineAfter)
 		}
-		select {
-		case answer := <-answers:
-			t.Fatalf("ProcessAlive ended with %v while the host had no open Take, want it to wait", answer.err)
-		default:
-		}
-
 		works, cancelTake, takeDone := openReadyTake(t, keeper)
-		work := <-works
+		work := receiveReadyWork(t, works, answers)
 		if work.GetProcessAlive() == nil {
 			t.Fatalf("the Take sent %v, want the ProcessAlive Work", work)
 		}
@@ -244,19 +248,17 @@ func TestPassMakesNoHostCallHostWaitsReady(t *testing.T) {
 		clock := newReadyClock()
 		keeper := newReadyKeeper(t, clock)
 		reportHeartbeat(t, keeper, behindProtocol)
+		clock.drain()
 		host := fleethost.New(fleethost.Config{Name: readyHost, Keeper: keeper, Clock: clock})
 		works, cancelTake, takeDone := openReadyTake(t, keeper)
 		answers := startProcessAlive(t.Context(), host)
-		<-keeper.refused
-		<-keeper.waiting
-
-		select {
-		case work := <-works:
-			t.Fatalf("the behind host was sent %v, want no host work until it reports the controller's protocol", work)
-		default:
+		<-clock.queued
+		if ready, _ := keeper.Ready(readyHost); ready {
+			t.Fatal("Ready = true for a behind host, want false")
 		}
+
 		reportHeartbeat(t, keeper, fleetctl.ProtocolVersion)
-		work := <-works
+		work := receiveReadyWork(t, works, answers)
 		if work.GetProcessAlive() == nil {
 			t.Fatalf("the Take sent %v, want the ProcessAlive Work", work)
 		}

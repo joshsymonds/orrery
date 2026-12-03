@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -92,16 +93,23 @@ const (
 	detailUnwaited   = "no caller waits on the item through the host's open take"
 )
 
-// waiter is the caller waiting on one item of a host's inbox. It is registered under Keeper.mu when the item is queued,
-// and removed when the item settles: by its Result, which sets result, or by withdrawal, which leaves result nil. done is
-// closed when that happens. take is the open Take the item was queued to, for a call or a watch. deltas carries each
-// delta of a watch to the watch's caller, and is nil for a call or a send.
+// waiter is the caller waiting on one item of a host's inbox, keyed by the item's store id. It is registered under Keeper.mu
+// when the item is queued, and removed when the item settles: by its Result, which sets result, or by withdrawal, which leaves
+// result nil. done is closed when that happens. take is the open Take a call or a watch was queued to, and nil for host work,
+// which no Take withdraws. deltas carries each delta of a watch to the watch's caller, and is nil for any other item.
+//
+// A link is host work whose caller also waits for the connection the host dials for the item: link is set, and dialed is closed
+// when the dial delivers conn. A link's waiter stays registered after its Result, since the dial may still come, until the Link
+// that waits on it ends.
 type waiter struct {
 	host   string
 	take   *take
 	result *fleetv1.Result
 	done   chan struct{}
 	deltas chan *orreryv1.WatchConversationResponse
+	link   bool
+	conn   net.Conn
+	dialed chan struct{}
 }
 
 // newWaiter returns the waiter of an item of host that has not settled.
@@ -346,12 +354,15 @@ func (k *Keeper) enqueueLocked(
 }
 
 // finishLocked ends the wait of waiting on item id, which the Result settles, or which is withdrawn when result is nil. It
-// does nothing when waiting no longer waits on id. The caller holds k.mu.
+// does nothing when waiting no longer waits on id. A link's waiter stays registered, for the dial, until its Link ends it. The
+// caller holds k.mu.
 func (k *Keeper) finishLocked(id int64, waiting *waiter, result *fleetv1.Result) {
 	if k.waiters[id] != waiting {
 		return
 	}
-	delete(k.waiters, id)
+	if !waiting.link {
+		delete(k.waiters, id)
+	}
 	waiting.result = result
 	close(waiting.done)
 }
@@ -388,17 +399,6 @@ func (k *Keeper) withdrawLocked(ctx context.Context, host string, id int64, reas
 		return fmt.Errorf("withdraw work %d of %s: %w", id, host, err)
 	}
 	return nil
-}
-
-// waitedOn reports whether item id of host, an item of a call or a watch, still has a caller waiting on it through open,
-// the Take that would send it. When none does, it withdraws the item, so no Take sends it, and reports false.
-func (k *Keeper) waitedOn(ctx context.Context, host string, id int64, open *take) (bool, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if waiting := k.waiters[id]; waiting != nil && waiting.take == open {
-		return true, nil
-	}
-	return false, k.withdrawLocked(ctx, host, id, detailUnwaited)
 }
 
 // openWatch returns the waiter of the open watch id of host, or nil when host has no open watch with that id.
@@ -454,15 +454,6 @@ func workKindOf(work *fleetv1.Work) (fleetv1.WorkKind, error) {
 // is named in messages and by the host-work code.
 func kindName(kind fleetv1.WorkKind) string {
 	return strings.ToLower(strings.TrimPrefix(kind.String(), "WORK_KIND_"))
-}
-
-// kindOf returns the name of the kind of work, as kindName gives it. It fails when work has no kind.
-func kindOf(work *fleetv1.Work) (string, error) {
-	kind, err := workKindOf(work)
-	if err != nil {
-		return "", err
-	}
-	return kindName(kind), nil
 }
 
 // callKind reports whether kind is the kind of a Work a Call runs.

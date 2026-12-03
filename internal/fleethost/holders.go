@@ -123,6 +123,38 @@ func (h *Host) Reach() (bool, <-chan struct{}) {
 	return h.cfg.Keeper.Reach(h.cfg.Name)
 }
 
+// Ready reports whether the host is ready to take work: it holds an open Take and is not behind. It also returns a channel that
+// closes at the next change in that. The Keeper answers it.
+func (h *Host) Ready() (bool, <-chan struct{}) {
+	return h.cfg.Keeper.Ready(h.cfg.Name)
+}
+
+// untilNotReady returns a context that ends when parent ends or when the host's readiness falls, which is when its open Take
+// ends or the host turns behind, and the func that releases it. The func must be called once the context is no longer used. A
+// host that is not ready when the context starts is not treated as falling: its readiness has not fallen, and a Work for it
+// waits as any other Work does.
+func (h *Host) untilNotReady(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	ready, changed := h.Ready()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+			}
+			var now bool
+			now, changed = h.Ready()
+			if ready && !now {
+				cancel()
+				return
+			}
+			ready = now
+		}
+	}()
+	return ctx, cancel
+}
+
 // Heard returns the time the host was last heard from, or the zero time when it has never been heard. The Keeper answers it.
 func (h *Host) Heard() time.Time {
 	return h.cfg.Keeper.Heard(h.cfg.Name)
@@ -330,6 +362,18 @@ func (l *link) Done() <-chan struct{} {
 	return l.done
 }
 
+// endAnswer asks the host for the holder's end with an end Work, and returns the Result the host gives it. The Keeper's error
+// is returned when the host's readiness falls before it answers, since the Work is then cancelled.
+func (l *link) endAnswer() (*fleetv1.Result, error) {
+	ctx, stop := l.host.untilNotReady(context.Background())
+	defer stop()
+	res, err := l.host.cfg.Keeper.CallHost(ctx, l.host.cfg.Name, endWork(l.id))
+	if err != nil {
+		return nil, fmt.Errorf("end watch of %s: %w", l.id, err)
+	}
+	return res, nil
+}
+
 // Exit returns the holder's exit record, and whether the holder wrote one. It is meaningful once Done has closed.
 func (l *link) Exit() (holder.Exit, bool) {
 	return l.exit, l.found
@@ -342,14 +386,14 @@ func (l *link) HostLeft() (string, bool) {
 }
 
 // watchEnd asks the host for the holder's end with an end Work, until the end is known. The Work waits as long as the holder
-// runs. The Keeper giving an error, or a Result that settles the Work as withdrawn, means the host left: no host answered
-// the Work, so done closes with no exit record and HostLeft reports the host left. An answer that the holder is gone closes
-// done with no exit record. Any other failed answer is asked again after endRetry on the clock, with left set, as
-// node.Client's end watch does.
+// runs, and as long as the host stays ready to take work: when the host's open Take ends, the Work is cancelled, and the end
+// watch takes it as the host having left. The host having left is an error from endAnswer, or a Result that settles the Work
+// as withdrawn: no host answered the Work, so done closes with no exit record and HostLeft reports the host left. An answer
+// that the holder is gone closes done with no exit record. Any other failed answer is asked again after endRetry on the clock,
+// with left set, as node.Client's end watch does.
 func (l *link) watchEnd() {
-	ctx := context.Background()
 	for {
-		res, err := l.host.cfg.Keeper.CallHost(ctx, l.host.cfg.Name, endWork(l.id))
+		res, err := l.endAnswer()
 		switch {
 		case err != nil || res == nil || withdrawn(res):
 			l.host.cfg.Logger.Debug("fleethost: end watch: the host left", "host", l.host.cfg.Name,
