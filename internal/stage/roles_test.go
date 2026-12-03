@@ -212,3 +212,19 @@ func TestStageRolesTextsNameNoClaudeHome(t *testing.T) {
 		}
 	}
 }
+
+// TestSteelmanDiscoveryChecksTheDesignsOrder checks that the steelman role asks a discovery pass to judge each edge of
+// the design's order: whether the later contract needs the earlier one's behavior or only its interfaces, which could
+// ship first as a contract of their own.
+func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
+	t.Parallel()
+	for _, phrase := range []string{
+		"When the prompt gives the design's order, check each edge",
+		"An edge that waits on a whole contract for its interfaces alone is a finding",
+		"shortens the design's critical path",
+	} {
+		if !strings.Contains(steelmanContract, phrase) {
+			t.Errorf("the steelman role does not say %q", phrase)
+		}
+	}
+}
