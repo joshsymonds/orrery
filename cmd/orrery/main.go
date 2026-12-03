@@ -183,11 +183,6 @@ subcommands:
   failures show ITEM                            print a ledger item's identity, description, state and words, then
                                                 each of its occurrences
   failures reopen ITEM WORDS...                 reopen a ledger item with WORDS; print its new state
-  upkeep                                        list each upkeep authorization, its repository, live or revoked,
-                                                when granted, its words, and its upkeep epics with their phases
-  upkeep grant REPOSITORY WORDS...              grant REPOSITORY standing upkeep with WORDS; print the reply
-  upkeep revoke REPOSITORY WORDS...             revoke REPOSITORY's upkeep with WORDS; print the reply, which names
-                                                any live upkeep epic
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends
@@ -352,7 +347,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runEpic(ctx, opts, args, stdin, stdout, stderr, getenv)
 	case "contract", cronVerb:
 		return contractOrCron(ctx, opts, name, args, stdout, getenv)
-	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName, upkeepName:
+	case "run", "gate", "evidence", routesName, "gateway", "node", "pools", failuresName:
 		return orreryCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "hold", stepName:
 		return runOwnerAction(ctx, opts, name, args, stdout, stderr, getenv)
@@ -389,7 +384,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, upkeepName, "debug":
+	case "epic", "contract", cronVerb, "session", routesName, stepName, "evidence", failuresName, "debug":
 		return true
 	}
 	return false
@@ -490,10 +485,10 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, failures reads or reopens the failure ledger, upkeep
-// grants, revokes or lists the upkeep authorizations, and evidence runs an item's evidence or reads it back. gateway and
-// node are not among those: gateway serves the Claude traffic gateway itself, and node runs the host itself. Both are
-// dispatched here only to keep dispatch under its complexity limit.
+// pools reads orreryd's pool status, routes imports a routes file, failures reads or reopens the failure ledger, and
+// evidence runs an item's evidence or reads it back. gateway and node are not among those: gateway serves the Claude
+// traffic gateway itself, and node runs the host itself. Both are dispatched here only to keep dispatch under its
+// complexity limit.
 func orreryCommand(
 	ctx context.Context,
 	opts globals,
@@ -518,8 +513,6 @@ func orreryCommand(
 		return runNode(ctx, opts, args, stderr, getenv)
 	case failuresName:
 		return runFailures(ctx, opts, args, stdout, stderr, getenv)
-	case upkeepName:
-		return runUpkeep(ctx, opts, args, stdout, stderr, getenv)
 	default:
 		return runEvidence(ctx, opts, args, stdout, stderr, getenv)
 	}
@@ -784,7 +777,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
 // beside the daemon socket opts names: Engine, Steps, Pools, Notices, Changes, PaneSends, Fleet, the Epics client as
-// both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands, AccountCommands and Upkeep. None carries a
+// both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands and AccountCommands. None carries a
 // caller header, so a command serve forwards is the owner's. A daemon socket that does not resolve leaves them all nil,
 // and each service they back answers unavailable.
 func serveSessionConfig(opts globals, getenv func(string) string) server.Config {
@@ -808,7 +801,6 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		ContractCommands: enginev1connect.NewContractsClient(sessionClient, cli.SessionBaseURL),
 		StageCommands:    enginev1connect.NewStageClient(sessionClient, cli.SessionBaseURL),
 		AccountCommands:  enginev1connect.NewAccountsClient(sessionClient, cli.SessionBaseURL),
-		Upkeep:           enginev1connect.NewUpkeepClient(sessionClient, cli.SessionBaseURL),
 	}
 }
 
