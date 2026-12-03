@@ -155,7 +155,8 @@ func readoptTriageCheck(
 }
 
 // recordTriage records the triage act names once the try of its step that act names has ended, as kinds.JudgeTriage
-// judges the step's row against the triaged check.
+// judges the step's row against the triaged check. Once stored, an environment or flake verdict is also recorded in
+// the failure ledger, best-effort (recordTriageFailure).
 func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	row, err := r.taskStep(ctx, epic.ID, act.Path, act.IDs[0])
 	if err != nil {
@@ -167,7 +168,11 @@ func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Actio
 	}
 	triage := kinds.JudgeTriage(check, row)
 	triage.Check, triage.Path, triage.Step = check.ID, act.Path, row.ID
-	return r.storeTriage(ctx, epic, triage, at)
+	if err = r.storeTriage(ctx, epic, triage, at); err != nil {
+		return err
+	}
+	r.recordTriageFailure(ctx, epic, act, check, row, triage, at)
+	return nil
 }
 
 // refuseTriage records the triage act names as change with reason, the triage whose step could never start. Its step is

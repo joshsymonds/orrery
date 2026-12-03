@@ -69,13 +69,15 @@ const (
 // verdict and the findings its reviewer's walk settled. GapReview ends the gap round's review run at Path, whose
 // Attempt ended passed with Output, Verdicts and Ledger, through the store, which does not move the epic's phase.
 // Rebuild turns the build run at Path of Task, which ended at Attempt, running at its next attempt. GapTask ends the
-// task Task, whose stored build is Build, as a gap for Reason.
+// task Task, whose stored build is Build, as a gap for Reason. An end that is a cost run's carries the Failures its
+// checks record in the ledger, once the end is written.
 type Action struct {
 	Kind        ActionKind
 	Runs        []store.NodeRun
 	Trigger     *store.NodeTrigger
 	Triggers    []store.NodeTrigger
 	Ends        []store.NodeEnd
+	Failures    []store.FailureRecord
 	Path        string
 	Round       int64
 	Reason      string
@@ -564,7 +566,11 @@ func (p pass) end(def workflow.Node, run store.NodeRun, act kinds.Action, at sco
 	if act.Outcome == outcomeFailed {
 		return p.failed(def, run, act.Output, at)
 	}
-	return []Action{{Kind: ActEnd, Ends: p.endsUnder(run.Path, act.Outcome, act.Output)}}
+	end := Action{Kind: ActEnd, Ends: p.endsUnder(run.Path, act.Outcome, act.Output)}
+	if def.Kind == kindCost {
+		end.Failures = baseCostFailures(p.rows, run.Path)
+	}
+	return []Action{end}
 }
 
 // failed decides a check node run that ended failed with output, by where it sits. At the top level an evidence node at

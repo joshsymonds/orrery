@@ -55,6 +55,7 @@ type Store interface {
 	EndBatch(ctx context.Context, epic string, end store.BatchEnd, trigger *store.NodeTrigger, at time.Time) error
 	RecordIntegrateRound(ctx context.Context, epic string, round store.IntegrateRound, at time.Time) error
 	RecordGateTriage(ctx context.Context, epic string, triage store.GateTriage, at time.Time) error
+	RecordFailure(ctx context.Context, rec store.FailureRecord, at time.Time) error
 	ComposeIntegrateRound(
 		ctx context.Context, epic, path string, attempt, task, round int64, commit, result string, at time.Time,
 	) error
@@ -854,6 +855,9 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 			err = r.store.EndNodesTelling(ctx, epic.ID, act.Ends, act.Tell, at)
 		default:
 			err = r.store.EndNodes(ctx, epic.ID, act.Ends, at)
+		}
+		if err == nil {
+			r.recordFailures(ctx, act.Failures, at)
 		}
 	case ActRound, ActPark, ActParkNode, ActRebuild:
 		err = r.moveRun(ctx, epic.ID, act, at)
