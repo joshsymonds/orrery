@@ -44,35 +44,37 @@ func newOwnerKeeper(
 	}
 }
 
-// call queues an item of kind on host, owned by the row ctx carries, and waits until a Result settles the item, or
-// until ctx ends, which returns the cause of ctx. The item stores the kind's name as its Work, since the owner tests
-// read no Work.
-func (k *ownerKeeper) call(ctx context.Context, host string, kind fleetv1.WorkKind) (*fleetv1.Result, error) {
+// call queues a gate launch on the held host, owned by the row ctx carries, and waits until a Result settles the item, or
+// until ctx ends, which returns the cause of ctx. The item stores the kind's name as its Work, since the owner tests read
+// no Work.
+func (k *ownerKeeper) call(ctx context.Context) error {
 	owner, _ := fleetctl.OwnerOf(ctx)
+	kind := fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH
 	k.mu.Lock()
 	id, err := k.store.QueueWork(
-		ctx, host, kind, store.WorkOwner{Epic: owner.Epic, Seq: owner.Seq}, []byte(kind.String()), runClock(),
+		ctx, heldHost, kind, store.WorkOwner{Epic: owner.Epic, Seq: owner.Seq}, []byte(kind.String()), runClock(),
 	)
 	if err != nil {
 		k.mu.Unlock()
-		return nil, fmt.Errorf("queue %s on %s: %w", kind, host, err)
+		return fmt.Errorf("queue %s on %s: %w", kind, heldHost, err)
 	}
 	waiter := make(chan *fleetv1.Result, 1)
 	k.waiters[id] = waiter
 	k.mu.Unlock()
 	k.queued <- id
 	select {
-	case result := <-waiter:
-		return result, nil
+	case <-waiter:
+		return nil
 	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+		return context.Cause(ctx)
 	}
 }
 
-// answer settles the unsettled item id of host with result. The Result goes to the call that waits on the item, or,
-// when no call waits since its process went, to the owned handler with the item's owner. It fails when host holds no
-// unsettled item id.
-func (k *ownerKeeper) answer(ctx context.Context, host string, id int64, result *fleetv1.Result) error {
+// answer settles the unsettled item id of the held host with result. The Result goes to the call that waits on the item,
+// or, when no call waits since its process went, to the owned handler with the item's owner. It fails when the held host
+// holds no unsettled item id.
+func (k *ownerKeeper) answer(ctx context.Context, id int64, result *fleetv1.Result) error {
+	host := heldHost
 	items, err := k.store.UnsettledWork(ctx, host)
 	if err != nil {
 		return fmt.Errorf("list work of %s: %w", host, err)
@@ -134,6 +136,7 @@ func okResult() *fleetv1.Result {
 
 // stopAtCleanup stops r's drives when the test ends, so a call the test left waiting on the keeper ends with it.
 func stopAtCleanup(t *testing.T, r *Runner) {
+	t.Helper()
 	t.Cleanup(r.stopDrives)
 }
 
@@ -146,8 +149,7 @@ func startOwnerWork(t *testing.T, r *Runner, s *store.Store, keeper *ownerKeeper
 		t.Fatalf("EpicFlow: %v", err)
 	}
 	started, err := r.driveHost(t.Context(), read, "work gate prepare", func(ctx context.Context) error {
-		_, err := keeper.call(ctx, heldHost, fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH)
-		return err
+		return keeper.call(ctx)
 	})
 	if err != nil || !started {
 		t.Fatalf("driveHost = started %v, err %v, want a drive started", started, err)
@@ -226,7 +228,7 @@ func TestResultWakesOwnerDriveWorkIsOwned(t *testing.T) {
 	if n := keeper.waiting(); n != 1 {
 		t.Errorf("calls waiting on the host = %d, want the drive's own one", n)
 	}
-	if err = keeper.answer(ctx, heldHost, id, okResult()); err != nil {
+	if err = keeper.answer(ctx, id, okResult()); err != nil {
 		t.Fatalf("answer: %v", err)
 	}
 	waitDrive(rig.runner, driveHeld)
@@ -248,7 +250,7 @@ func TestResultWakesOwnerDriveRowSurvivesRestart(t *testing.T) {
 
 	// orreryd restarts: the first Runner's drive is gone with the process, and a new Runner starts over the same store.
 	restarted := restartRig(t, s, keeper)
-	if !restarted.runner.driving(driveHeld) {
+	if !restarted.runner.busy(ctx, driveHeld) {
 		t.Fatal("the restarted Runner does not count the epic's drive under way")
 	}
 	restarted.pass(ctx)
@@ -300,7 +302,7 @@ func TestResultWakesOwnerResultAfterRestartEndsRow(t *testing.T) {
 			id := <-keeper.queued
 
 			restarted := restartRig(t, s, keeper)
-			if err := keeper.answer(ctx, heldHost, id, tc.result); err != nil {
+			if err := keeper.answer(ctx, id, tc.result); err != nil {
 				t.Fatalf("answer: %v", err)
 			}
 
@@ -316,7 +318,7 @@ func TestResultWakesOwnerResultAfterRestartEndsRow(t *testing.T) {
 			if woken := restarted.runner.takeWoken(); !slices.Contains(woken, driveHeld) {
 				t.Errorf("woken after the Result = %v, want the epic woken", woken)
 			}
-			if restarted.runner.driving(driveHeld) {
+			if restarted.runner.busy(ctx, driveHeld) {
 				t.Error("the epic has a call under way after its Result ended the call")
 			}
 		})
@@ -341,7 +343,7 @@ func TestResultWakesOwnerReadRowAfterRestartReadsAgain(t *testing.T) {
 	)
 	keeper := newOwnerKeeper(s, nil)
 	read := func(ctx context.Context, _ hostexec.Host) ([]byte, error) {
-		if _, err := keeper.call(ctx, heldHost, fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH); err != nil {
+		if err := keeper.call(ctx); err != nil {
 			return nil, err
 		}
 		return []byte("read answer"), nil
@@ -354,7 +356,7 @@ func TestResultWakesOwnerReadRowAfterRestartReadsAgain(t *testing.T) {
 	id := <-keeper.queued
 
 	restarted := restartRig(t, s, keeper)
-	if err = keeper.answer(ctx, heldHost, id, okResult()); err != nil {
+	if err = keeper.answer(ctx, id, okResult()); err != nil {
 		t.Fatalf("answer: %v", err)
 	}
 	lost := ownedCallRow(t, path, driveHeld, 1)
@@ -366,7 +368,7 @@ func TestResultWakesOwnerReadRowAfterRestartReadsAgain(t *testing.T) {
 		t.Fatalf("hostRead after the lost answer = ready %v, err %v, want the read started again", ready, err)
 	}
 	id = <-keeper.queued
-	if err = keeper.answer(ctx, heldHost, id, okResult()); err != nil {
+	if err = keeper.answer(ctx, id, okResult()); err != nil {
 		t.Fatalf("answer of the new read: %v", err)
 	}
 	waitDrive(restarted.runner, driveHeld)
@@ -405,7 +407,7 @@ func TestResultWakesOwnerOffPassOwnerTakesResult(t *testing.T) {
 		t.Errorf("calls waiting on the host = %d, want the held epic's one", n)
 	}
 
-	if err := keeper.answer(ctx, heldHost, id, okResult()); err != nil {
+	if err := keeper.answer(ctx, id, okResult()); err != nil {
 		t.Fatalf("answer: %v", err)
 	}
 	waitDrive(rig.runner, driveHeld)

@@ -767,9 +767,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Logger:     logger,
 	}, viewing), serveRelay(opts, home, logger, mirror))
 	router := hub.router
-	// The Fleet service records each host's seen panes on the router and streams the desk's lines.
-	opts.fleet = &enginehost.Fleet{Router: router, Desk: desk}
-	opts.owned = &hub.owned
+	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
+	// settle a drive's Work go to the hub's owned relay, which the flow sets (see ownedRelay).
+	opts.fleet, opts.owned = &enginehost.Fleet{Router: router, Desk: desk}, &hub.owned
 	// callerWake holds the caller-event wake once startSessions has returned the host, so the pane observer does nothing
 	// until then.
 	var callerWake atomic.Pointer[func()]

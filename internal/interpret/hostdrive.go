@@ -182,18 +182,21 @@ func (r *Runner) hostRead(
 	return nil, false, err
 }
 
-// driving reports whether epic has a drive under way: one that startDrive started and that has not ended, or a host
-// call under way that no drive in this process holds, which a restart left owning a Work whose Result has not settled
-// (see endOrphanedCalls). Either way the epic has a call under way, so no pass starts a second drive for it. A failed
-// read of the store reports driving, so the epic waits for a pass that can read it.
+// driving reports whether epic has a drive under way: one that startDrive started and that has not ended.
 func (r *Runner) driving(epic string) bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	_, ok := r.drives[epic]
-	r.mu.Unlock()
-	if ok {
+	return ok
+}
+
+// busy reports whether epic has a host call under way that a pass must not start a second drive beside: a drive under way
+// (see driving), or a call a restart left owning a Work whose Result has not settled (see endOrphanedCalls). A failed read of
+// the store reports busy, so the epic waits for a pass that can read it.
+func (r *Runner) busy(ctx context.Context, epic string) bool {
+	if r.driving(epic) {
 		return true
 	}
-	ctx := context.Background()
 	_, open, err := r.store.OpenHostCall(ctx, epic)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read the host call under way of an epic", "epic", epic, "err", err)

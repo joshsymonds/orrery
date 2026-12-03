@@ -519,7 +519,7 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	planned := make(map[string]bool)
 	var candidates []stallable
 	for _, epic := range epics {
-		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld || r.driving(epic.ID) {
+		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld || r.busy(ctx, epic.ID) {
 			continue
 		}
 		flow, loadErr := loadFlow(epic)
