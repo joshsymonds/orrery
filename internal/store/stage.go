@@ -26,6 +26,9 @@ const (
 	StageMakerOwnerServe        = "owner_serve"
 	StageMakerOwnerConversation = "owner_conversation"
 	StageMakerConversation      = "conversation"
+	// StageMakerUpkeep is the maker of a contract state an upkeep authorization made, the value of contract_states'
+	// maker.
+	StageMakerUpkeep = "upkeep_authorization"
 )
 
 // The places an owner gave the words of an answer or a thread line in, the values of design_questions' and design_log's
