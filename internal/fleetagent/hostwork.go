@@ -41,80 +41,128 @@ func isHostWork(work *fleetv1.Work) bool {
 	}
 }
 
-// hostRun is one host-work run that a Take stream started. cancel ends its run's ctx.
+// hostRun is one host-work run that the node carries out. cancel ends its run's ctx. canceled is whether a cancel Work named
+// the item while the run was live. returned is whether the run's Answer has returned, so that the Result it settles the
+// item with is on its way and no cancel may settle the item again.
 type hostRun struct {
-	cancel context.CancelFunc
+	cancel   context.CancelFunc
+	canceled bool
+	returned bool
 }
 
-// hostRuns holds the host-work runs that one Take stream started, by the id of their Work. A Withdraw that names an id
-// cancels its run, and the run is removed when it returns. A run returns on its own goroutine, so mu guards runs.
+// hostRuns holds the host-work items of the node process, which every Take stream of the process shares. runs holds the
+// items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. given
+// holds the ids whose Result has been reported. A run returns on its own goroutine, so mu guards both maps and the fields
+// of each hostRun.
 type hostRuns struct {
-	mu   sync.Mutex
-	runs map[string]*hostRun
+	mu    sync.Mutex
+	runs  map[string]*hostRun
+	given map[string]bool
 }
 
-// newHostRuns returns the hostRuns of a Take stream that has started no run.
+// newHostRuns returns the hostRuns of a node process that has carried out no host work.
 func newHostRuns() *hostRuns {
-	return &hostRuns{runs: map[string]*hostRun{}}
+	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]bool{}}
 }
 
-// start carries out work, a host-work item that the stream delivered, on its own goroutine. Its run's ctx is derived from
-// streamCtx, so it ends with the stream, and it is kept by the id of work until the run returns. A Withdraw that names the
-// id ends it too.
-func (r *hostRuns) start(ctx, streamCtx context.Context, cfg Config, work *fleetv1.Work) {
-	runCtx, cancel := context.WithCancel(streamCtx)
-	run := &hostRun{cancel: cancel}
+// start carries out work, a host-work item that a Take stream delivered, on its own goroutine, unless its run is live: a
+// Work delivered while its run is live joins that run and starts nothing. The run's ctx derives from ctx, the Take's, so the
+// run goes on past the stream that delivered it, and it ends only with a cancel that names the item or with the Take.
+func (r *hostRuns) start(ctx context.Context, cfg Config, work *fleetv1.Work) {
 	id := work.GetId()
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.runs[id] != nil {
+		cfg.Logger.InfoContext(ctx, "fleetagent: host work is already running", "id", id)
+		return
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	run := &hostRun{cancel: cancel}
 	r.runs[id] = run
-	r.mu.Unlock()
 	go func() {
-		defer r.finish(id, run)
-		answerHostWork(ctx, runCtx, cfg, work)
+		defer cancel()
+		cfg.Logger.InfoContext(ctx, "fleetagent: carrying out host work", "id", id)
+		r.finish(ctx, cfg, id, run, hostWorkResult(runCtx, cfg, work))
 	}()
 }
 
-// finish removes run from the runs that are kept by id, unless a later run took its id, and cancels its ctx, which releases
-// the ctx once run has returned.
-func (r *hostRuns) finish(id string, run *hostRun) {
+// finish settles the run of the item id, whose Answer returned result. A cancel that named the item while the run was live
+// settles it canceled, whatever the Answer returned. Otherwise result is the Result of the item, and it is sent through
+// Report on ctx, the Take's, so it reaches the controller on whichever stream is open then. When the Take ended first, no
+// Result is sent: the item stays unsettled, and the controller sends it again to the next Take. A Result that cannot be sent
+// is logged, and the item is carried out again when the controller sends it again.
+func (r *hostRuns) finish(ctx context.Context, cfg Config, id string, run *hostRun, result *fleetv1.Result) {
 	r.mu.Lock()
-	if r.runs[id] == run {
-		delete(r.runs, id)
-	}
+	run.returned = true
+	canceled := run.canceled
 	r.mu.Unlock()
-	run.cancel()
-}
-
-// withdraw ends the run of the host-work item that id names, which a Withdraw of the stream names. An id with no running run
-// is logged at Info and ignored, since the run has already returned.
-func (r *hostRuns) withdraw(ctx context.Context, cfg Config, id string) {
-	r.mu.Lock()
-	run := r.runs[id]
-	r.mu.Unlock()
-	if run == nil {
-		cfg.Logger.InfoContext(ctx, "fleetagent: withdrawn host work is not running", "id", id)
-		return
-	}
-	cfg.Logger.InfoContext(ctx, "fleetagent: withdrawing host work", "id", id)
-	run.cancel()
-}
-
-// answerHostWork carries out work, a host-work item, on runCtx, and sends the Result it answers with through Report on ctx.
-// runCtx ends with the Take stream that delivered the item, or with a Withdraw that names it. A run that ended before it
-// answered sends no Result, and a run that finished on its own sends its Result on ctx, which is not ended with the run, so
-// the Result reaches the controller. A Result that cannot be sent is logged and dropped. A host-work kind keeps no done
-// file, so a later delivery of the item answers it again.
-func answerHostWork(ctx, runCtx context.Context, cfg Config, work *fleetv1.Work) {
-	id := work.GetId()
-	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out host work", "id", id)
-	result := hostWorkResult(runCtx, cfg, work)
-	if runCtx.Err() != nil {
+	switch {
+	case canceled:
+		result = canceledResult(id)
+	case ctx.Err() != nil:
 		cfg.Logger.InfoContext(ctx, "fleetagent: host work stopped, no result sent", "id", id)
+		r.end(id, false)
 		return
 	}
 	result.Build = cfg.Build
 	if err := sendResult(ctx, cfg, result); err != nil {
 		cfg.Logger.WarnContext(ctx, "fleetagent: host-work result not sent", "id", id, "error", err)
+		r.end(id, false)
+		return
+	}
+	r.end(id, true)
+}
+
+// end removes the live run of the item id. given is whether the item's Result was reported, which records it in given.
+func (r *hostRuns) end(id string, given bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.runs, id)
+	if given {
+		r.given[id] = true
+	}
+}
+
+// cancel settles the item that a cancel Work names, id, as the controller cancelled it. A live run is stopped, and its finish
+// settles the item canceled. A run whose Answer has returned has its Result on its way, and an item that has been given its
+// Result is settled already, so neither is answered again. Any other item is one the node has not run, and it is answered
+// canceled here, through Report on ctx. While that Result is sent, a Work delivered for the item joins the placeholder run,
+// as it would join a live run, and starts nothing. A Result that cannot be sent is returned, and the item is answered again
+// when the controller sends the cancel again.
+func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
+	r.mu.Lock()
+	if run := r.runs[id]; run != nil {
+		if !run.returned {
+			run.canceled = true
+			run.cancel()
+		}
+		r.mu.Unlock()
+		return nil
+	}
+	if r.given[id] {
+		r.mu.Unlock()
+		return nil
+	}
+	r.runs[id] = &hostRun{returned: true}
+	r.mu.Unlock()
+	result := canceledResult(id)
+	result.Build = cfg.Build
+	if err := sendResult(ctx, cfg, result); err != nil {
+		r.end(id, false)
+		return err
+	}
+	r.end(id, true)
+	return nil
+}
+
+// canceledResult returns the Result that answers the host-work item id as the controller cancelled it. It is not ok, its
+// code is canceled, and its detail says the controller cancelled it.
+func canceledResult(id string) *fleetv1.Result {
+	return &fleetv1.Result{
+		Id:         id,
+		Code:       connect.CodeCanceled.String(),
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_CANCELED,
+		Detail:     fmt.Sprintf("fleetagent: the controller cancelled work %s", id),
 	}
 }
 

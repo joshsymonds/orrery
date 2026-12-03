@@ -51,8 +51,9 @@ func Take(ctx context.Context, cfg Config) error {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	run := newRunner(cfg)
+	runs := newHostRuns()
 	for {
-		if err := takeStream(ctx, cfg, run); ctx.Err() == nil {
+		if err := takeStream(ctx, cfg, run, runs); ctx.Err() == nil {
 			cfg.Logger.WarnContext(ctx, "fleetagent: take stream ended", "error", err)
 		}
 		select {
@@ -68,8 +69,8 @@ func Take(ctx context.Context, cfg Config) error {
 // stream. The stream is received on its own goroutine, so that while it waits for its next Work, the started installs
 // the stream delivered are checked every unitWatch and answered once their units have ended. Every Work is answered on
 // the goroutine that serves the stream, so a Work is never answered twice at once, and a done file is never written by
-// two answers at once.
-func takeStream(ctx context.Context, cfg Config, run *runner) error {
+// two answers at once. runs holds the host-work items of the process, which outlive the stream.
+func takeStream(ctx context.Context, cfg Config, run *runner, runs *hostRuns) error {
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream, err := cfg.Fleet.Take(streamCtx, connect.NewRequest(&fleetv1.TakeRequest{}))
@@ -84,7 +85,7 @@ func takeStream(ctx context.Context, cfg Config, run *runner) error {
 			cfg.Logger.DebugContext(ctx, "fleetagent: close the take stream", "error", closeErr)
 		}
 	}()
-	return serveWorks(ctx, streamCtx, cfg, run, recv)
+	return serveWorks(ctx, cfg, run, runs, recv)
 }
 
 // streamReceiver receives one Take stream on its own goroutine. Each Work the stream delivers is sent on works.
@@ -123,21 +124,20 @@ func (r *streamReceiver) halt() {
 
 // serveWorks answers the Works that recv delivers, in order, and checks the units of the installs they started every
 // unitWatch on cfg.Clock while any is pending. An install that must wait for another to end is held in waiting, and
-// startNext starts it. A host-work item runs on a ctx derived from streamCtx, which ends with the stream, and a Withdraw
+// startNext starts it. A host-work item runs on a ctx derived from ctx, the Take's, so it outlives the stream, and a cancel
 // that the stream delivers ends its run. Every other Work runs on ctx. It returns once the stream has ended, or with the
 // error that ended it.
-func serveWorks(ctx, streamCtx context.Context, cfg Config, run *runner, recv *streamReceiver) error {
+func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, recv *streamReceiver) error {
 	// started holds the Works this stream delivered whose installs have started and have no Result yet, by id. waiting
-	// holds the Works whose installs are delivered and have not started, by id. runs holds the host-work runs this stream
-	// started. tick fires the next check, and is nil while nothing is pending.
+	// holds the Works whose installs are delivered and have not started, by id. tick fires the next check, and is nil
+	// while nothing is pending.
 	started := map[string]*fleetv1.Work{}
 	waiting := map[string]*fleetv1.Work{}
-	runs := newHostRuns()
 	var tick <-chan time.Time
 	for {
 		select {
 		case work := <-recv.works:
-			if err := answerDelivered(ctx, streamCtx, cfg, run, work, started, waiting, runs); err != nil {
+			if err := answerDelivered(ctx, cfg, run, runs, work, started, waiting); err != nil {
 				return err
 			}
 		case <-tick:
@@ -160,26 +160,27 @@ func serveWorks(ctx, streamCtx context.Context, cfg Config, run *runner, recv *s
 	}
 }
 
-// answerDelivered answers work, which the stream delivered. A Withdraw names a host-work item that runs on this stream: it
-// ends that run, if one is running, and keeps no done file and sends no Result. A host-work kind is answered on its own
-// goroutine by answerHostWork, on a run that ends with streamCtx or with a Withdraw that names its id, and it keeps no done
-// file. A link Work, an attach, gate_attach or gone, starts over its holder link on its own goroutine, and keeps no done
-// file either: its id is a host-work id, which donePath does not take. A watch starts on its own goroutine, which answers
-// it when it ends. Either way answerDelivered returns at once. An install that work starts when it is carried out waits in
-// waiting, for startNext. Any other Work is answered by takeWork, and it is recorded in started when its install has
-// started and yields no Result yet, and removed from started otherwise. Only a Work that keeps a done file has its file
-// read.
+// answerDelivered answers work, which the stream delivered. A cancel names a host-work item: runs.cancel settles that item
+// canceled unless it has its Result already, and the cancel is answered ok. A host-work kind is carried out by runs.start,
+// which keeps its run by id for the process, so a run goes on past the stream and a Work for a live run starts nothing.
+// Neither a cancel nor a host-work kind keeps a done file, so these checks come before donePath. A link Work, an attach,
+// gate_attach or gone, starts over its holder link on its own goroutine, and keeps no done file either: its id is a
+// host-work id, which donePath does not take. A watch starts on its own goroutine, which answers it when it ends. Either
+// way answerDelivered returns at once. An install that work starts when it is carried out waits in waiting, for startNext.
+// Any other Work is answered by takeWork, and it is recorded in started when its install has started and yields no Result
+// yet, and removed from started otherwise. Only a Work that keeps a done file has its file read.
 func answerDelivered(
-	ctx, streamCtx context.Context, cfg Config, run *runner, work *fleetv1.Work,
-	started, waiting map[string]*fleetv1.Work, runs *hostRuns,
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work,
+	started, waiting map[string]*fleetv1.Work,
 ) error {
-	// A host-work id is an h followed by decimal, so these checks come before donePath, which needs a decimal id.
-	if _, ok := work.GetKind().(*fleetv1.Work_Withdraw); ok {
-		runs.withdraw(ctx, cfg, work.GetWithdraw().GetWork())
-		return nil
+	if _, ok := work.GetKind().(*fleetv1.Work_Cancel); ok {
+		if err := runs.cancel(ctx, cfg, work.GetCancel().GetWork()); err != nil {
+			return err
+		}
+		return sendResult(ctx, cfg, &fleetv1.Result{Id: work.GetId(), Ok: true, Build: cfg.Build})
 	}
 	if isHostWork(work) {
-		runs.start(ctx, streamCtx, cfg, work)
+		runs.start(ctx, cfg, work)
 		return nil
 	}
 	if isLink(work) {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -121,9 +122,6 @@ func TestTakeHostWorkUnimplemented(t *testing.T) {
 	}
 }
 
-// runWorkID is the id of the command host-work item of the run tests, whose run ends with its ctx.
-const runWorkID = "h1"
-
 // endingHostWork is the HostWork of the run tests. Its Answer of a command blocks until its ctx ends, then records the id of
 // the command on ended, and returns its Result. Any other Work is answered at once. Link is not called in these tests, so the
 // embedded nil HostWork supplies it.
@@ -159,58 +157,39 @@ func startRunTake(t *testing.T, server *takeServer, host fleetagent.HostWork) (c
 	return cancel, done
 }
 
-// TestHostWorkRunEnds checks that a host-work run ends when its controller withdraws it or ends the Take stream that delivered
-// it, and that a withdrawn run sends no Result. A Withdraw of no running run is ignored, and a run that finishes on its own
-// reports its Result.
+// TestHostWorkRunEnds checks that a host-work run that finishes on its own reports its Result, and that a cancel which names
+// an item that has been given its Result sends no second Result for it: the cancel is answered ok, and nothing else is sent.
+// The stream that delivers a cancel is opened after the item's Result has been reported.
 func TestHostWorkRunEnds(t *testing.T) {
 	t.Parallel()
-	command := &fleetv1.Work{Id: runWorkID, Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{
-		Command: &fleetv1.CommandSpec{Dir: "/", Argv: []string{"true"}},
-	}}}
-	t.Run("withdraw_ends_run", func(t *testing.T) {
+	t.Run("cancel_after_result_sends_no_second_result", func(t *testing.T) {
 		t.Parallel()
-		withdraw := &fleetv1.Work{Id: "h2", Kind: &fleetv1.Work_Withdraw{Withdraw: &fleetv1.Withdraw{Work: runWorkID}}}
-		quick := &fleetv1.Work{Id: "h3", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
-		server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
-		server.streams <- takeStream{works: []*fleetv1.Work{command, withdraw, quick}, hold: true}
-		host := endingHostWork{ended: make(chan string, 1)}
-		cancel, done := startRunTake(t, server, host)
-		if got := <-host.ended; got != runWorkID {
-			t.Fatalf("run ended for work %s, want %s", got, runWorkID)
+		quick := &fleetv1.Work{Id: "h1", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		cancelWork := &fleetv1.Work{Id: "h2", Kind: &fleetv1.Work_Cancel{Cancel: &fleetv1.Cancel{Work: "h1"}}}
+		server := &takeServer{streams: make(chan takeStream, 2), reports: make(chan *fleetv1.ReportRequest, 16)}
+		server.streams <- takeStream{works: []*fleetv1.Work{quick}}
+		server.streams <- takeStream{works: []*fleetv1.Work{cancelWork}, hold: true}
+		clock := newFakeClock()
+		cfg := fleetagent.Config{
+			Host:     testHost,
+			Fleet:    newTakeClient(t, server),
+			Build:    testBuild,
+			StateDir: t.TempDir(),
+			Clock:    clock,
+			HostWork: endingHostWork{ended: make(chan string, 1)},
 		}
-		// The withdrawn run answers after its ctx ends, and sends no Result. The Result of the later Work is the first report.
-		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h3")) {
-			t.Fatalf("first report = %v, want the Result of work h3: the withdrawn run %s sends none", got, runWorkID)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- fleetagent.Take(ctx, cfg) }()
+		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h1")) {
+			t.Fatalf("first report = %v, want the Result of work h1", got)
 		}
-		cancel()
-		if err := <-done; err != nil {
-			t.Fatalf("Take: %v", err)
-		}
-	})
-	t.Run("stream_end_ends_run", func(t *testing.T) {
-		t.Parallel()
-		server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
-		// The stream is not held, so the controller ends it after the command.
-		server.streams <- takeStream{works: []*fleetv1.Work{command}}
-		host := endingHostWork{ended: make(chan string, 1)}
-		cancel, done := startRunTake(t, server, host)
-		if got := <-host.ended; got != runWorkID {
-			t.Fatalf("run ended for work %s, want %s", got, runWorkID)
-		}
-		cancel()
-		if err := <-done; err != nil {
-			t.Fatalf("Take: %v", err)
-		}
-	})
-	t.Run("withdraw_of_unknown_item_ignored", func(t *testing.T) {
-		t.Parallel()
-		withdraw := &fleetv1.Work{Id: "h1", Kind: &fleetv1.Work_Withdraw{Withdraw: &fleetv1.Withdraw{Work: "h9"}}}
-		quick := &fleetv1.Work{Id: "h2", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
-		server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
-		server.streams <- takeStream{works: []*fleetv1.Work{withdraw, quick}, hold: true}
-		cancel, done := startRunTake(t, server, endingHostWork{ended: make(chan string, 1)})
-		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h2")) {
-			t.Fatalf("first report = %v, want the Result of work h2 after the ignored withdraw", got)
+		// The first stream has ended, and the Take waits to reconnect. The reconnect delivers the cancel, which finds h1 given.
+		(<-clock.waits).ch <- time.Time{}
+		got := (<-server.reports).GetResult()
+		if got.GetId() != "h2" || !got.GetOk() || got.GetBuild() != testBuild {
+			t.Fatalf("second report = %v, want the ok Result of the cancel h2 and no second Result of h1", got)
 		}
 		cancel()
 		if err := <-done; err != nil {
