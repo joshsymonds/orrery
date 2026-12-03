@@ -51,8 +51,8 @@ var ErrBadID = errors.New("session id must be 32 lowercase hex digits")
 // start stores nothing.
 var ErrUnknownHost = errors.New("session host is not one this controller runs sessions on")
 
-// ErrHostUnreachable reports a command to a session whose host reads unreachable now (see holderhost.Host.Reach), or a
-// Start naming such a host. The command stores and sends nothing, and the session stays where it is.
+// ErrHostUnreachable reports a command refused because its session's host reads unreachable now (see holderhost.Host.Reach).
+// Start, Say and resume no longer refuse so: they queue their work for an unheard host and wait for it as for any other.
 var ErrHostUnreachable = errors.New("session host is unreachable")
 
 // ErrBadAnswer reports an Answer that fits neither the options of the open question nor allow or deny for the open
@@ -494,23 +494,6 @@ func hostReachable(host holderhost.Host) bool {
 	return reachable
 }
 
-// heardHost is a holderhost.Host that names itself and reports when it was last heard from. A remote host's fleethost.Host
-// is one. The controller's own Local is always reachable, so it is not.
-type heardHost interface {
-	Name() string
-	Heard() time.Time
-}
-
-// unreachableErr returns the error that refuses work on host, which reads unreachable now. It matches ErrHostUnreachable.
-// When host reports when it was last heard, the error also names host and that time, in fleetctl.UnavailableError's words.
-func unreachableErr(host holderhost.Host) error {
-	heard, ok := host.(heardHost)
-	if !ok {
-		return ErrHostUnreachable
-	}
-	return fmt.Errorf("%w: %s", ErrHostUnreachable, unreachableText(heard.Name(), heard.Heard()))
-}
-
 // SessionReach is the reach of a session: the orrery name of the host its row names, and whether that host reads reachable
 // now (see holderhost.Host.Reach). A host that names no host this controller runs sessions on reads unreachable.
 type SessionReach struct {
@@ -647,10 +630,10 @@ func (m *Manager) execute(
 	close(at.done)
 }
 
-// start starts the session id as req describes. It checks req, the host req names, that the manager is open and that the host
-// reads reachable, then records the row with the name of its host, then spawns the process on that host and sends the first
-// prompt. The directory of req is stat'ed on this machine only when req names the controller's own host (see
-// checkStart). A host that reads unreachable refuses the start with ErrHostUnreachable before anything is stored.
+// start starts the session id as req describes. It checks req, the host req names and that the manager is open, then records
+// the row with the name of its host, then spawns the process on that host and sends the first prompt. The directory of req is
+// stat'ed on this machine only when req names the controller's own host (see checkStart). A host that reads unreachable does
+// not refuse the start: the spawn's host work waits in the host's inbox until the host answers.
 func (m *Manager) start(ctx context.Context, id string, req StartRequest) (string, error) {
 	place, hostErr := m.resolveHost(req.Host)
 	// A name that resolves to no host keeps the controller's directory check, so its refusal is the one a start gave.
@@ -662,9 +645,6 @@ func (m *Manager) start(ctx context.Context, id string, req StartRequest) (strin
 	}
 	if err := m.checkOpen(); err != nil {
 		return "", err
-	}
-	if !hostReachable(place.host) {
-		return "", fmt.Errorf("start session %s on %s: %w", id, place.name, unreachableErr(place.host))
 	}
 	// The lock of the host is held from the row to the registered process, so a reconcile of the host (see
 	// reconcileSessionOnReach) never reads the new holder before its session is live.
@@ -862,15 +842,13 @@ func (m *Manager) promptRecorded(ctx context.Context, id, promptID string) (bool
 }
 
 // say delivers the message of req as Say does, without the check of its prompt id. A session that is not live is resumed
-// first, and a live one whose host reads unreachable is refused with ErrHostUnreachable before anything is sent. A session
-// that ends between the lookup and the delivery is resumed once more, then the delivery fails.
+// first. A live one whose host reads unreachable is delivered to all the same: the delivery's host work waits in the host's
+// inbox until the host answers. A session that ends between the lookup and the delivery is resumed once more, then the
+// delivery fails.
 func (m *Manager) say(ctx context.Context, req SayRequest) error {
 	live, err := m.live(req.ID)
-	switch {
-	case errors.Is(err, ErrNoSession):
+	if errors.Is(err, ErrNoSession) {
 		live, err = m.resumeSession(ctx, req.ID, nil)
-	case err == nil && !hostReachable(live.host):
-		err = unreachableErr(live.host)
 	}
 	if err != nil {
 		return fmt.Errorf("say to session %s: %w", req.ID, err)
@@ -1816,8 +1794,9 @@ func (m *Manager) hostOf(row store.EngineRow) (placedHost, error) {
 // resume starts the process of row, an engine row that is not live, on the host row names, and registers it live. It
 // checks that the manager is open first, then checks the row's host and directory. The directory is stat'ed on this
 // machine only when the row's host is the controller's own Local (see checkHostDir). A row whose host this controller
-// does not run sessions on, or whose host reads unreachable, is refused before anything starts, and so is left as it
-// is. A failed directory check or spawn records the row failed.
+// does not run sessions on is refused before anything starts, and so is left as it is. A host that reads unreachable does
+// not refuse the resume: its spawn's host work waits in the host's inbox until the host answers. A failed directory check
+// or spawn records the row failed.
 func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession, error) {
 	if err := m.checkOpen(); err != nil {
 		return nil, err
@@ -1825,9 +1804,6 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	place, hostErr := m.resolveHost(row.Host)
 	if hostErr != nil {
 		return nil, hostErr
-	}
-	if !hostReachable(place.host) {
-		return nil, fmt.Errorf("resume session %s on %s: %w", row.ID, place.name, unreachableErr(place.host))
 	}
 	if err := checkHostDir(row.Dir, m.dirHere(place)); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))

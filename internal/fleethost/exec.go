@@ -12,7 +12,6 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 )
@@ -318,9 +317,12 @@ func (e *Exec) KillLeftovers(dir string) error {
 	return err
 }
 
-// send runs work for op on the host once, through the Keeper, and returns the Result the host gives it. A Result that is not
-// ok is returned with the error it names, so a caller may accept a failed Result that carries an answer it adopts.
-func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
+// call runs work for op on the host through the Keeper, and returns the Result the host gives it. The Keeper stores the Work
+// whether or not the host holds an open Take and whether or not it is behind, and the call waits for the host's answer however
+// long the host is away, so it ends only when the host answers or ctx ends. A Result that is not ok is returned with the error
+// it names, so a caller may accept a failed Result that carries an answer it adopts. When ctx ends first, the error matches
+// holderhost.ErrUnreachable and names the host.
+func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	res, err := h.cfg.Keeper.CallHost(ctx, h.cfg.Name, work)
 	if err != nil {
 		return nil, h.opErr(op, err)
@@ -329,23 +331,6 @@ func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv
 		return res, nil
 	}
 	return res, h.failure(op, res)
-}
-
-// call runs work for op on the host, and while the Keeper refuses it because the host holds no open Take or is behind, waits
-// until the host is ready and asks again. The call ends only when the host answers or ctx ends: a host that reads offline is
-// waited for like any other, so a caller that cannot end its ctx is held until its host returns or the caller stops. A failure
-// the host gave ends the call with that failure, returned with the Result that carries it. When ctx ends first, the error is
-// the refusal that matches holderhost.ErrUnreachable, joined with ctx's error.
-func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
-	for {
-		res, err := h.send(ctx, op, work)
-		if !errors.Is(err, holderhost.ErrUnreachable) {
-			return res, err
-		}
-		if waitErr := h.awaitReady(ctx); waitErr != nil {
-			return nil, errors.Join(err, waitErr)
-		}
-	}
 }
 
 // failure returns the error of a Result that is not ok, for op on the host. The Code of the Result names a holder class, as
@@ -372,24 +357,6 @@ func (h *Host) opErr(op string, err error) error {
 // missing returns the error of an answer that carries no result of op's kind.
 func (h *Host) missing(op string) error {
 	return h.opErr(op, errors.New("the answer names no result of its kind"))
-}
-
-// awaitReady waits until the Keeper reports the host ready to take work, and returns nil then. It returns ctx's error, wrapped,
-// when ctx ends first. A host that is ready at the call is returned at once, so the caller asks it again with no wait.
-func (h *Host) awaitReady(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("fleethost: wait for %s: %w", h.cfg.Name, err)
-	}
-	ready, changed := h.cfg.Keeper.Ready(h.cfg.Name)
-	if ready {
-		return nil
-	}
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("fleethost: wait for %s to be ready: %w", h.cfg.Name, ctx.Err())
-	case <-changed:
-		return nil
-	}
 }
 
 // bound returns a context that ends once opBound has passed on the clock, or once parent ends, and the func that releases
@@ -558,21 +525,14 @@ func (h *Host) gateEnded(ctx context.Context, dir string) (*holder.Exit, bool, e
 	return &exit, true, nil
 }
 
-// attachGate takes over the gate holder that link reaches, as holder.ReattachLink does. While the host cannot be reached, it
-// waits until the host is ready and attaches again, until the host answers or ctx ends, as call does.
+// attachGate takes over the gate holder that link reaches, as holder.ReattachLink does. The link's dial waits for the host
+// however long it is away, so the attach ends only when the host answers or ctx ends.
 func (h *Host) attachGate(ctx context.Context, link *gateLink) (*holder.Process, error) {
-	for {
-		process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
-		if err == nil {
-			return process, nil
-		}
-		if !errors.Is(err, holderhost.ErrUnreachable) {
-			return nil, fmt.Errorf("fleethost: attach the gate holder: %w", err)
-		}
-		if waitErr := h.awaitReady(ctx); waitErr != nil {
-			return nil, errors.Join(err, waitErr)
-		}
+	process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
+	if err != nil {
+		return nil, fmt.Errorf("fleethost: attach the gate holder: %w", err)
 	}
+	return process, nil
 }
 
 // gateLink is the holder.Link of one gate's holder on the host, the holder that serves the directory holderDir names. Dial

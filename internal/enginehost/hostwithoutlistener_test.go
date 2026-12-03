@@ -247,7 +247,8 @@ func hwlListener(t *testing.T) {
 		hwlHost, addr, n, inbound)
 }
 
-// hwlPlacement places work on hwlHost while it reads reachable, and refuses it once it reads unreachable.
+// hwlPlacement places work on hwlHost while it reads reachable, and places it once it reads unreachable too: work for an
+// unheard host waits in its inbox, so the placement does not refuse it.
 func hwlPlacement(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
@@ -262,8 +263,9 @@ func hwlPlacement(t *testing.T) {
 	}
 	rig.fleet.StopAgent(t, hwlHost)
 	rig.fleet.WaitReach(t, hwlHost, false)
-	if _, err := placement.Place(hwlHost); !errors.Is(err, ErrUnreachableHost) {
-		t.Fatalf("Place of unreachable host %s = %v, want an error matching ErrUnreachableHost", hwlHost, err)
+	if got, err = placement.Place(hwlHost); err != nil || got != hwlHost {
+		t.Fatalf("Place of unreachable host %s = %q, %v; want %q placed, as its work waits for it",
+			hwlHost, got, err, hwlHost)
 	}
 	rig.hwlDialed(t)
 }

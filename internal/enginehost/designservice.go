@@ -242,8 +242,7 @@ func ideaTimes(seconds []int64) []time.Time {
 
 // placeHost returns the orrery name of the host a design that names named runs its steps on: the name the Placement
 // places it on. With no Placement a design names no host, so it stores "" when it names none, and a named host is
-// refused as unknown. A host the Placement refuses is InvalidArgument when it is unknown and FailedPrecondition when it
-// is unreachable, and the message names the host.
+// refused as unknown. A host the Placement refuses is InvalidArgument, and the message names the host.
 func (s *designService) placeHost(named string) (string, error) {
 	if s.designs.Placement == nil {
 		if named != "" {
@@ -255,8 +254,6 @@ func (s *designService) placeHost(named string) (string, error) {
 	switch {
 	case errors.Is(err, ErrUnknownHost):
 		return "", refuseEpic(connect.CodeInvalidArgument, "host: "+err.Error())
-	case errors.Is(err, ErrUnreachableHost):
-		return "", refuseEpic(connect.CodeFailedPrecondition, "host: "+err.Error())
 	case err != nil:
 		return "", epicStoreError(err)
 	}

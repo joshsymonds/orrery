@@ -122,9 +122,32 @@ func TestStepStartDefaultHostNamedReachable(t *testing.T) {
 	}
 }
 
-// TestStepStartDefaultHostRefusesUnknownAndUnreachable covers a start that names an unknown host, a named host that
-// cannot be reached, and a default host that cannot be reached. Each is refused naming its host, and stores nothing.
-func TestStepStartDefaultHostRefusesUnknownAndUnreachable(t *testing.T) {
+// startQueuedOn stops the agent of host, which then reads unreachable, and starts start, which runs on host. The start is
+// not refused: its host work waits in host's inbox until the agent returns, and then the start completes and its row stores
+// host.
+func (r defaultHostRig) startQueuedOn(t *testing.T, host string, start StepStart) {
+	t.Helper()
+	r.fleet.StopAgent(t, host)
+	r.fleet.WaitReach(t, host, false)
+	var id string
+	answer := queuedCall(t, r.fleet, host, func() error {
+		var err error
+		id, err = r.steps.Start(t.Context(), start)
+		return err
+	})
+	r.fleet.RestartAgent(t, host)
+	if err := <-answer; err != nil {
+		t.Fatalf("Start on unreachable host %s after the host returned: %v", host, err)
+	}
+	if got := r.rowHost(t, id); got != host {
+		t.Errorf("row host of step %s = %q, want %q", id, got, host)
+	}
+}
+
+// TestStepStartDefaultHostRefusesUnknownPlacesUnreachable covers a start that names an unknown host, a named host that
+// reads unreachable, and a default host that reads unreachable. The unknown host is refused naming it, and stores nothing.
+// The unreachable hosts are placed: their start waits for them, and completes once they return.
+func TestStepStartDefaultHostRefusesUnknownPlacesUnreachable(t *testing.T) {
 	t.Parallel()
 	t.Run("unknown named host", func(t *testing.T) {
 		t.Parallel()
@@ -133,21 +156,17 @@ func TestStepStartDefaultHostRefusesUnknownAndUnreachable(t *testing.T) {
 		start.Host = "c"
 		f.refused(t, start, ErrUnknownHost, "c")
 	})
-	t.Run("unreachable named host", func(t *testing.T) {
+	t.Run("unreachable named host is placed", func(t *testing.T) {
 		t.Parallel()
 		f := newDefaultHostRig(t, "b")
-		f.fleet.StopAgent(t, "a")
-		f.fleet.WaitReach(t, "a", false)
-		start := stepStartWriting(defaultHostWorkspace(t, f.fleet, "b"))
+		start := stepStartWriting(defaultHostWorkspace(t, f.fleet, "a"))
 		start.Host = "a"
-		f.refused(t, start, ErrUnreachableHost, "a")
+		f.startQueuedOn(t, "a", start)
 	})
-	t.Run("unreachable default host", func(t *testing.T) {
+	t.Run("unreachable default host is placed", func(t *testing.T) {
 		t.Parallel()
 		f := newDefaultHostRig(t, "b")
-		f.fleet.StopAgent(t, "b")
-		f.fleet.WaitReach(t, "b", false)
-		f.refused(t, stepStartWriting(defaultHostWorkspace(t, f.fleet, "a")), ErrUnreachableHost, "b")
+		f.startQueuedOn(t, "b", stepStartWriting(defaultHostWorkspace(t, f.fleet, "b")))
 	})
 }
 
