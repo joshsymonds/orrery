@@ -85,10 +85,9 @@ func execRaw(t *testing.T, path, query string, args ...any) int64 {
 // grantUpkeep inserts a live upkeep authorization for repository and returns its id.
 func grantUpkeep(t *testing.T, path, repository string) int64 {
 	t.Helper()
-	return execRaw(t, path,
-		`INSERT INTO upkeep_authorizations (repository, words, granted) VALUES (?, 'Keep the ledger clear', 1700000400)`,
-		repository,
-	)
+	query := "INSERT INTO upkeep_authorizations (repository, words, granted) " +
+		"VALUES (?, 'Keep the ledger clear', 1700000400)"
+	return execRaw(t, path, query, repository)
 }
 
 // createLedger creates the epic whose gate reports the failures the upkeep epics fix, as an accepted epic of

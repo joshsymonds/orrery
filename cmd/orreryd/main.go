@@ -2824,9 +2824,6 @@ func (h *sessionHost) shutdown() {
 		if h.designNoticesDone != nil {
 			h.phase("design notices", func() { <-h.designNoticesDone })
 		}
-		if h.upkeepNoticesDone != nil {
-			h.phase("upkeep notices", func() { <-h.upkeepNoticesDone })
-		}
 		h.phase("due pass", func() {
 			h.stopDue()
 			<-h.dueDone
@@ -2875,6 +2872,9 @@ func (h *sessionHost) shutdown() {
 		h.phase("captures", h.captures.Close)
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
+	}
+	if h.upkeepNoticesDone != nil {
+		h.phase("upkeep notices", func() { <-h.upkeepNoticesDone })
 	}
 	if h.writer != nil {
 		h.phase("writer", func() {

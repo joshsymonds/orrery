@@ -17,9 +17,9 @@ func (s *Store) UpkeepNotices(ctx context.Context) ([]UpkeepNotice, error) {
 	}
 	notices := make([]UpkeepNotice, 0, len(rows))
 	for _, row := range rows {
-		notice, err := upkeepNoticeOf(row)
-		if err != nil {
-			return nil, err
+		notice, decodeErr := upkeepNoticeOf(row)
+		if decodeErr != nil {
+			return nil, decodeErr
 		}
 		notices = append(notices, notice)
 	}
