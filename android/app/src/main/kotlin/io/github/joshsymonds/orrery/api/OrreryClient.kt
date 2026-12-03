@@ -113,6 +113,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifactRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceRun as EvidenceRunProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.OpenRequest as OpenRequestProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest
@@ -502,6 +503,8 @@ data class HostStat(val label: String, val value: String, val percent: Double?, 
  * One host's status from the host status: its [name], its load and memory percents, and whether its agent answered.
  * [heard] is the unix seconds the host was last heard from, 0 when never. [inboxQueued] is the number of its untaken
  * inbox items, [inboxOldestAge] the seconds since the oldest of them was queued, and [waiting] whether it holds any.
+ * [stats] are the host's status command stats from its newest Health, empty when [statsUnread] says why; [statsUnread]
+ * is "" when the stats were read.
  */
 data class HostEntry(
     val name: String,
@@ -512,6 +515,8 @@ data class HostEntry(
     val inboxQueued: Int = 0,
     val inboxOldestAge: Long = 0L,
     val waiting: Boolean = false,
+    val stats: List<HostStat> = emptyList(),
+    val statsUnread: String = "",
 )
 
 /**
@@ -1615,14 +1620,7 @@ class OrreryClient(
         } ?: return null
         return HostStatus(
             host = response.host,
-            stats = response.statsList.map { stat ->
-                HostStat(
-                    label = stat.label,
-                    value = stat.value,
-                    percent = if (stat.hasPercent()) stat.percent else null,
-                    level = stat.level,
-                )
-            },
+            stats = hostStatsOf(response.statsList),
             hosts = response.hostsList.map { entry ->
                 HostEntry(
                     name = entry.name,
@@ -1633,8 +1631,20 @@ class OrreryClient(
                     inboxQueued = entry.inboxQueued,
                     inboxOldestAge = entry.inboxOldestAge,
                     waiting = entry.waiting,
+                    stats = hostStatsOf(entry.statsList),
+                    statsUnread = entry.statsUnread,
                 )
             },
+        )
+    }
+
+    /** The stats of a host's status command as served, each percent null when the command printed none. */
+    private fun hostStatsOf(stats: List<HostStatProto>): List<HostStat> = stats.map { stat ->
+        HostStat(
+            label = stat.label,
+            value = stat.value,
+            percent = if (stat.hasPercent()) stat.percent else null,
+            level = stat.level,
         )
     }
 

@@ -49,8 +49,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * R3 end to end, on invented hosts with one unreachable. The inbox head's Hosts action opens the hosts view, which lists
- * each host's load percent, memory percent and reach, and the unreachable host with no numbers. A pane's head and band,
- * and a session's, draw their host's label and no host meter. Every screen runs on the fixed clock [NOW].
+ * each host's stats and reach, and the unreachable host with no numbers. A pane's head and band, and a session's, draw
+ * their host's label and no host meter. Every screen runs on the fixed clock [NOW].
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -100,21 +100,31 @@ class HostsDroidHostsViewTest {
     private fun inRow(name: String, matcher: SemanticsMatcher): SemanticsMatcher =
         matcher and hasAnyAncestor(hasTestTag("host-row:$name"))
 
-    private fun hostEntry(name: String, load: Double, memory: Double, reachable: Boolean): HostEntryProto =
+    private fun hostEntry(
+        name: String,
+        load: Double,
+        memory: Double,
+        reachable: Boolean,
+        stats: List<HostStatProto> = emptyList(),
+    ): HostEntryProto =
         HostEntryProto.newBuilder()
             .setName(name)
             .setLoadPercent(load)
             .setMemoryPercent(memory)
             .setReachable(reachable)
+            .addAllStats(stats)
             .build()
 
-    /** The Host.Status the server answers: the serving host's own stat, and the three hosts in the server's order. */
+    private fun stat(label: String, value: String, percent: Double): HostStatProto =
+        HostStatProto.newBuilder().setLabel(label).setValue(value).setPercent(percent).setLevel("ok").build()
+
+    /** The Host.Status the server answers: the serving host's own stat, and the three hosts in the server's order, each with its stats. */
     private fun hostStatus(): HostStatusResponse =
         HostStatusResponse.newBuilder()
             .setHost(SERVING)
             .addStats(HostStatProto.newBuilder().setLabel("cpu").setValue("37%").setPercent(37.2).setLevel("ok"))
-            .addHosts(hostEntry(SERVING, 37.2, 58.9, true))
-            .addHosts(hostEntry(ANSWERING, 84.6, 3.4, true))
+            .addHosts(hostEntry(SERVING, 37.2, 58.9, true, listOf(stat("cpu", "37%", 37.2), stat("ram", "59%", 58.9))))
+            .addHosts(hostEntry(ANSWERING, 84.6, 3.4, true, listOf(stat("cpu", "85%", 84.6), stat("ram", "3%", 3.4))))
             .addHosts(hostEntry(SILENT, 55.0, 60.0, false))
             .build()
 
@@ -250,7 +260,7 @@ class HostsDroidHostsViewTest {
             composeRule.tapInboxAction("open-hosts")
 
             composeRule.awaitUntil("the hosts view lists $SILENT") { countNodes(hasTestTag("host-row:$SILENT")) == 1 }
-            // A reachable host shows its load and memory percents, rounded, and no offline words.
+            // A reachable host shows its stats' values, and no offline words.
             assertEquals(1, countNodes(inRow(SERVING, hasText("37%"))))
             assertEquals(1, countNodes(inRow(SERVING, hasText("59%"))))
             assertEquals(0, countNodes(inRow(SERVING, hasText("offline", substring = true))))
