@@ -39,6 +39,8 @@ const (
 	FailuresGetFailureProcedure = "/orrery.engine.v1.Failures/GetFailure"
 	// FailuresReopenFailureProcedure is the fully-qualified name of the Failures's ReopenFailure RPC.
 	FailuresReopenFailureProcedure = "/orrery.engine.v1.Failures/ReopenFailure"
+	// FailuresSetFailureProcedure is the fully-qualified name of the Failures's SetFailure RPC.
+	FailuresSetFailureProcedure = "/orrery.engine.v1.Failures/SetFailure"
 )
 
 // FailuresClient is a client for the orrery.engine.v1.Failures service.
@@ -49,6 +51,9 @@ type FailuresClient interface {
 	GetFailure(context.Context, *connect.Request[v1.GetFailureRequest]) (*connect.Response[v1.GetFailureResponse], error)
 	// ReopenFailure moves a ledger item back to open with the words given, and returns it.
 	ReopenFailure(context.Context, *connect.Request[v1.ReopenFailureRequest]) (*connect.Response[v1.ReopenFailureResponse], error)
+	// SetFailure moves a ledger item to open, fixing, closed or set_aside with the words and the maker given, and returns
+	// it.
+	SetFailure(context.Context, *connect.Request[v1.SetFailureRequest]) (*connect.Response[v1.SetFailureResponse], error)
 }
 
 // NewFailuresClient constructs a client for the orrery.engine.v1.Failures service. By default, it
@@ -80,6 +85,12 @@ func NewFailuresClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 			connect.WithSchema(failuresMethods.ByName("ReopenFailure")),
 			connect.WithClientOptions(opts...),
 		),
+		setFailure: connect.NewClient[v1.SetFailureRequest, v1.SetFailureResponse](
+			httpClient,
+			baseURL+FailuresSetFailureProcedure,
+			connect.WithSchema(failuresMethods.ByName("SetFailure")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -88,6 +99,7 @@ type failuresClient struct {
 	listFailures  *connect.Client[v1.ListFailuresRequest, v1.ListFailuresResponse]
 	getFailure    *connect.Client[v1.GetFailureRequest, v1.GetFailureResponse]
 	reopenFailure *connect.Client[v1.ReopenFailureRequest, v1.ReopenFailureResponse]
+	setFailure    *connect.Client[v1.SetFailureRequest, v1.SetFailureResponse]
 }
 
 // ListFailures calls orrery.engine.v1.Failures.ListFailures.
@@ -105,6 +117,11 @@ func (c *failuresClient) ReopenFailure(ctx context.Context, req *connect.Request
 	return c.reopenFailure.CallUnary(ctx, req)
 }
 
+// SetFailure calls orrery.engine.v1.Failures.SetFailure.
+func (c *failuresClient) SetFailure(ctx context.Context, req *connect.Request[v1.SetFailureRequest]) (*connect.Response[v1.SetFailureResponse], error) {
+	return c.setFailure.CallUnary(ctx, req)
+}
+
 // FailuresHandler is an implementation of the orrery.engine.v1.Failures service.
 type FailuresHandler interface {
 	// ListFailures returns the ledger items of a repository, or of every repository when repository is empty.
@@ -113,6 +130,9 @@ type FailuresHandler interface {
 	GetFailure(context.Context, *connect.Request[v1.GetFailureRequest]) (*connect.Response[v1.GetFailureResponse], error)
 	// ReopenFailure moves a ledger item back to open with the words given, and returns it.
 	ReopenFailure(context.Context, *connect.Request[v1.ReopenFailureRequest]) (*connect.Response[v1.ReopenFailureResponse], error)
+	// SetFailure moves a ledger item to open, fixing, closed or set_aside with the words and the maker given, and returns
+	// it.
+	SetFailure(context.Context, *connect.Request[v1.SetFailureRequest]) (*connect.Response[v1.SetFailureResponse], error)
 }
 
 // NewFailuresHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -140,6 +160,12 @@ func NewFailuresHandler(svc FailuresHandler, opts ...connect.HandlerOption) (str
 		connect.WithSchema(failuresMethods.ByName("ReopenFailure")),
 		connect.WithHandlerOptions(opts...),
 	)
+	failuresSetFailureHandler := connect.NewUnaryHandler(
+		FailuresSetFailureProcedure,
+		svc.SetFailure,
+		connect.WithSchema(failuresMethods.ByName("SetFailure")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.engine.v1.Failures/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FailuresListFailuresProcedure:
@@ -148,6 +174,8 @@ func NewFailuresHandler(svc FailuresHandler, opts ...connect.HandlerOption) (str
 			failuresGetFailureHandler.ServeHTTP(w, r)
 		case FailuresReopenFailureProcedure:
 			failuresReopenFailureHandler.ServeHTTP(w, r)
+		case FailuresSetFailureProcedure:
+			failuresSetFailureHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -167,4 +195,8 @@ func (UnimplementedFailuresHandler) GetFailure(context.Context, *connect.Request
 
 func (UnimplementedFailuresHandler) ReopenFailure(context.Context, *connect.Request[v1.ReopenFailureRequest]) (*connect.Response[v1.ReopenFailureResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Failures.ReopenFailure is not implemented"))
+}
+
+func (UnimplementedFailuresHandler) SetFailure(context.Context, *connect.Request[v1.SetFailureRequest]) (*connect.Response[v1.SetFailureResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Failures.SetFailure is not implemented"))
 }

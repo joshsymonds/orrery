@@ -58,6 +58,14 @@ func (f *fakeFailures) ReopenFailure(
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("reopen is not served to the failure tools"))
 }
 
+// SetFailure answers every set as unimplemented: the failure tools only read the ledger.
+func (f *fakeFailures) SetFailure(
+	_ context.Context,
+	_ *connect.Request[v1.SetFailureRequest],
+) (*connect.Response[v1.SetFailureResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("set is not served to the failure tools"))
+}
+
 // listRequests is a copy of the ListFailures requests the fake received.
 func (f *fakeFailures) listRequests() []*v1.ListFailuresRequest {
 	f.mu.Lock()
