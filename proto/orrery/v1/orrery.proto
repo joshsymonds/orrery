@@ -1581,7 +1581,8 @@ message HostEntry {
   // Whether the host was heard within 60 s. It is false, with both percents 0, when it was not.
   bool reachable = 4;
 
-  // The unix seconds the host was last heard from, or 0 when it has never been heard.
+  // The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+  // stats came from was received.
   int64 heard = 5;
 
   // The number of the host's untaken inbox items.
@@ -1592,6 +1593,15 @@ message HostEntry {
 
   // Whether the host is waiting on its inbox: true while it holds untaken items.
   bool waiting = 8;
+
+  // The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+  // the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+  // gives. Empty when stats_unread says why.
+  repeated HostStat stats = 9;
+
+  // Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+  // Empty when the stats were read.
+  string stats_unread = 10;
 }
 
 // RegisterRequest asks for a push subscription to be stored.
