@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -400,4 +401,56 @@ func TestFailureLedgerRecordsUpkeepFindings_FailedWriteChangesNothing(t *testing
 	}
 	requireSameRow(t, got, want)
 	upkeepItems(t, f.store, 0)
+}
+
+// TestFailureLedgerRecordsUpkeepFindings_ReadoptedStepRecorded: a step started under an epic is rebuilt by a restart,
+// and a return it makes after the restart carries a finding, which is recorded under the step's epic as a step started
+// in this controller's life records it.
+func TestFailureLedgerRecordsUpkeepFindings_ReadoptedStepRecorded(t *testing.T) {
+	t.Parallel()
+	haiku := NewHaiku(HaikuConfig{
+		Claude:  haikuWriteFake(t, haikuDir(t), haikuFake{stdout: stepReadoptMetLine}),
+		Environ: haikuEnviron(),
+	})
+	rig := newStepsRig(t, haiku)
+	upkeepCreateEpic(t, rig.store)
+	start := stepStartReadOnly(stepGitTestRepo(t), "")
+	start.Epic = upkeepEpic
+	id := rig.startStalled(t, start)
+	pid := fakePID(t, filepath.Join(rig.worktrees, id))
+
+	rig.crash()
+	restarted, steps := rig.restart(t, rig.environ, slog.New(slog.DiscardHandler))
+	// The restarted Steps records upkeep in the store, as StepsConfig.Upkeep sets it for the Steps of a controller.
+	steps.upkeep = rig.store
+	if err := steps.Readopt(t.Context(), restarted); err != nil {
+		t.Fatalf("Readopt: %v", err)
+	}
+	if err := restarted.Reconcile(t.Context()); err != nil {
+		t.Fatalf("Reconcile of the manager: %v", err)
+	}
+	if err := steps.Reconcile(t.Context()); err != nil {
+		t.Fatalf("Reconcile of the steps: %v", err)
+	}
+	requireProcessRunning(t, pid)
+	if !restarted.StepLive(id) {
+		t.Fatalf("step %s is not live after the restart", id)
+	}
+
+	run := stepsRunOf(t, steps, id)
+	withUpkeep := upkeepAppend(json.RawMessage(`{"status":"done"}`), upkeepFlakyFindings())
+	run.Return(session.TurnEnded{StructuredOutput: withUpkeep})
+	stepStartAwait(t, engineOf(rig.manager, rig.steps, restarted, steps, run), "step "+id+" to end", func() bool {
+		row, err := steps.Status(t.Context(), id)
+		return err == nil && row.End != ""
+	})
+
+	row, err := steps.Status(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if row.End != stepDefaultDone || row.Status != stepDefaultDone {
+		t.Fatalf("end = %q status %q, want done done", row.End, row.Status)
+	}
+	requireUpkeepOccurrence(t, rig.store, upkeepFlakyIdentity(), id, row.Revision)
 }
