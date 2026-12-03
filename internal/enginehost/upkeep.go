@@ -37,22 +37,31 @@ type upkeepFinding struct {
 }
 
 // upkeepSchema returns schema with the optional root property upkeep added. It is the schema a step session is
-// given, so the model may return upkeep findings; the schema a step row stores stays as the caller gave it. A schema
-// that already declares upkeep is refused, since the engine reads that property out of every return. It returns an
-// error wrapping ErrBadSchema when schema is not a step schema or declares upkeep.
+// given, so the model may return upkeep findings; the schema a step row stores stays as the caller gave it. A step's
+// start checks schema as a step schema first (see checkStepSchema); a row written otherwise is widened the same way.
+// A schema that already declares upkeep is refused, since the engine reads that property out of every return. It
+// returns an error wrapping ErrBadSchema when schema is not a JSON object, its properties are not an object, or it
+// declares upkeep.
 func upkeepSchema(schema string) (string, error) {
-	root, err := schemaCompile(schema)
-	if err != nil {
-		return "", err
+	var parsed any
+	if err := json.Unmarshal([]byte(schema), &parsed); err != nil {
+		return "", fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
 	}
-	properties, ok := root["properties"].(map[string]any)
+	root, ok := parsed.(map[string]any)
 	if !ok {
-		return "", fmt.Errorf("%w: root must declare properties", ErrBadSchema)
+		return "", fmt.Errorf("%w: root must be an object", ErrBadSchema)
+	}
+	properties := map[string]any{}
+	if declared, present := root["properties"]; present {
+		if properties, ok = declared.(map[string]any); !ok {
+			return "", fmt.Errorf("%w: root properties must be an object", ErrBadSchema)
+		}
 	}
 	if _, declared := properties[upkeepKey]; declared {
 		return "", fmt.Errorf("%w: root property %q is reserved for upkeep findings", ErrBadSchema, upkeepKey)
 	}
 	properties[upkeepKey] = upkeepNode()
+	root["properties"] = properties
 	widened, err := json.Marshal(root)
 	if err != nil {
 		return "", fmt.Errorf("encode step schema with upkeep: %w", err)
