@@ -143,9 +143,11 @@ func sessionsWork(id string) *fleetv1.Work {
 	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
 }
 
-// fileWork is the file Work of op, which the file op names: its spec names a path and no more.
-func fileWork(op string) *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{File: &fleetv1.FileSpec{Op: op, Path: "/x"}}}}
+// fileWork is the file Work of operation, which the file operation names: its spec names a path and no more.
+func fileWork(operation fleetv1.FileOperation) *fleetv1.Work {
+	return &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{File: &fleetv1.FileSpec{
+		Operation: operation, Path: "/x",
+	}}}}
 }
 
 // harmlessWorks returns one Work of each kind that is carried out again when it is delivered again, with ids from 11 on, in
@@ -159,8 +161,12 @@ func harmlessWorks(root string) []*fleetv1.Work {
 		{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}},
 		{Kind: &fleetv1.Work_ExitRecord{ExitRecord: &fleetv1.ExitRecord{}}},
 		{Kind: &fleetv1.Work_KillLeftovers{KillLeftovers: &fleetv1.KillLeftovers{}}},
-		fileWork("read"), fileWork("read-rooted"), fileWork("stat"), fileWork("lstat"), fileWork("read-dir"),
-		fileWork("eval-symlinks"),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_STAT),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_LSTAT),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ_DIR),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS),
 		{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: "%3"}}},
 		{Kind: &fleetv1.Work_Conversation{Conversation: &orreryv1.ConversationRequest{Pane: "%3"}}},
 		{Kind: &fleetv1.Work_Older{Older: &orreryv1.OlderRequest{Pane: "%3"}}},
@@ -188,8 +194,12 @@ func effectWorks() []*fleetv1.Work {
 		{Kind: &fleetv1.Work_StopOrphan{StopOrphan: &fleetv1.StopOrphan{}}},
 		{Kind: &fleetv1.Work_Git{Git: &fleetv1.Git{}}},
 		{Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{}}},
-		fileWork("write"), fileWork("symlink"), fileWork("mkdir-temp"), fileWork("mkdir-all"), fileWork("remove"),
-		fileWork("remove-all"),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_WRITE),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_SYMLINK),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_REMOVE),
+		fileWork(fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL),
 		{Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{}}},
 		{Kind: &fleetv1.Work_GateStop{GateStop: &fleetv1.GateStop{}}},
 		{Kind: &fleetv1.Work_GateClear{GateClear: &fleetv1.GateClear{}}},

@@ -119,7 +119,7 @@ func TestFleetServiceWatchDesk(t *testing.T) {
 		if !stream.Receive() {
 			t.Fatalf("no hello line: %v", stream.Err())
 		}
-		wantHello := &fleetv1.WatchDeskResponse{Kind: deskstream.KindHello, Host: "c"}
+		wantHello := &fleetv1.WatchDeskResponse{LineKind: fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO, Host: "c"}
 		if !proto.Equal(stream.Msg(), wantHello) {
 			t.Errorf("hello line = %v, want %v", stream.Msg(), wantHello)
 		}
@@ -128,12 +128,12 @@ func TestFleetServiceWatchDesk(t *testing.T) {
 			t.Fatalf("no notice line: %v", stream.Err())
 		}
 		wantNotice := &fleetv1.WatchDeskResponse{
-			Kind:  deskstream.KindNotice,
-			Host:  "c",
-			State: "waiting",
-			Title: "orrery · s:1",
-			Body:  "Which branch?",
-			Quiet: true,
+			LineKind:    fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE,
+			Host:        "c",
+			NoticeState: fleetv1.NoticeState_NOTICE_STATE_WAITING,
+			Title:       "orrery · s:1",
+			Body:        "Which branch?",
+			Quiet:       true,
 		}
 		if !proto.Equal(stream.Msg(), wantNotice) {
 			t.Errorf("notice line = %v, want %v", stream.Msg(), wantNotice)

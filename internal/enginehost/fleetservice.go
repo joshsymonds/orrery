@@ -195,16 +195,51 @@ func (s *fleetService) WatchDesk(
 				return errors.Join(connect.NewError(connect.CodeInternal, fmt.Errorf("decode desk line: %w", err)))
 			}
 			if err := stream.Send(&fleetv1.WatchDeskResponse{
-				Kind:  line.Kind,
-				Host:  line.Host,
-				State: line.State,
-				Title: line.Title,
-				Body:  line.Body,
-				Quiet: line.Quiet,
+				LineKind:    deskLineKindOf(line.Kind),
+				Host:        line.Host,
+				NoticeState: noticeStateOf(line.State),
+				Title:       line.Title,
+				Body:        line.Body,
+				Quiet:       line.Quiet,
 			}); err != nil {
 				return fmt.Errorf("send desk line: %w", err)
 			}
 		}
+	}
+}
+
+// deskLineKindOf returns the DeskLineKind of the desk line kind, or DESK_LINE_KIND_UNSPECIFIED when kind names none.
+func deskLineKindOf(kind string) fleetv1.DeskLineKind {
+	switch kind {
+	case deskstream.KindHello:
+		return fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO
+	case deskstream.KindNotice:
+		return fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE
+	default:
+		return fleetv1.DeskLineKind_DESK_LINE_KIND_UNSPECIFIED
+	}
+}
+
+// noticeStateOf returns the NoticeState of the state a notice reports, or NOTICE_STATE_UNSPECIFIED when state is none of
+// the states the desk stream carries.
+func noticeStateOf(state string) fleetv1.NoticeState {
+	switch state {
+	case string(protocol.StateWaiting):
+		return fleetv1.NoticeState_NOTICE_STATE_WAITING
+	case string(protocol.StateDone):
+		return fleetv1.NoticeState_NOTICE_STATE_DONE
+	case limitQuestionState:
+		return fleetv1.NoticeState_NOTICE_STATE_LIMITED
+	case "firing":
+		return fleetv1.NoticeState_NOTICE_STATE_FIRING
+	case stateFailed:
+		return fleetv1.NoticeState_NOTICE_STATE_FAILED
+	case stateInterrupted:
+		return fleetv1.NoticeState_NOTICE_STATE_INTERRUPTED
+	case stateLost:
+		return fleetv1.NoticeState_NOTICE_STATE_LOST
+	default:
+		return fleetv1.NoticeState_NOTICE_STATE_UNSPECIFIED
 	}
 }
 

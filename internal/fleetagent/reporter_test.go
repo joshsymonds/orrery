@@ -315,7 +315,8 @@ func TestHostReportsPaneReportOnChange(t *testing.T) {
 				Transcript: "/home/u/.claude/projects/a.jsonl",
 			},
 			Transition: &fleetv1.PaneTransition{
-				From: "working", To: "done", Cwd: "/work/a", BaseUrl: "https://api.example",
+				FromState: fleetv1.PaneState_PANE_STATE_WORKING, ToState: fleetv1.PaneState_PANE_STATE_DONE,
+				Cwd: "/work/a", BaseUrl: "https://api.example",
 				Transcript: "/home/u/.claude/projects/a.jsonl", LastMessage: "tests pass",
 			},
 		}}},

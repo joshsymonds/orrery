@@ -255,13 +255,28 @@ func paneOf(host string, snapshot node.PaneSnapshot) store.Pane {
 // transitionOf returns the node.PaneTransition of one reported transition.
 func transitionOf(change *fleetv1.PaneTransition) *node.PaneTransition {
 	return &node.PaneTransition{
-		From:        protocol.State(change.GetFrom()),
-		To:          protocol.State(change.GetTo()),
+		From:        paneStateName(change.GetFromState()),
+		To:          paneStateName(change.GetToState()),
 		Cwd:         change.GetCwd(),
 		BaseURL:     change.GetBaseUrl(),
 		Transcript:  change.GetTranscript(),
 		LastMessage: change.GetLastMessage(),
 		Failed:      change.GetFailed(),
 		APIError:    change.GetApiError(),
+	}
+}
+
+// paneStateName returns the protocol.State of state, or "" when state is PANE_STATE_UNSPECIFIED or names none of the three
+// pane states.
+func paneStateName(state fleetv1.PaneState) protocol.State {
+	switch state {
+	case fleetv1.PaneState_PANE_STATE_WORKING:
+		return protocol.StateWorking
+	case fleetv1.PaneState_PANE_STATE_WAITING:
+		return protocol.StateWaiting
+	case fleetv1.PaneState_PANE_STATE_DONE:
+		return protocol.StateDone
+	default:
+		return ""
 	}
 }

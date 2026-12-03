@@ -129,7 +129,7 @@ func awaitKept(t *testing.T, kept <-chan string, id string) {
 // exitStopped reports whether exit is the exit record of a child that a stop ended: the holder wrote the record, and it says
 // the child was stopped.
 func exitStopped(exit *fleetv1.ExitAnswer) bool {
-	return exit.GetWritten() && exit.GetExit().GetReason() == holder.ReasonStopped
+	return exit.GetWritten() && exit.GetExit().GetExitReason() == fleetv1.ExitReason_EXIT_REASON_STOPPED
 }
 
 // spliceAttach speaks the holder wire over the splice that conn is: it greets the holder, attaches at offset, and returns

@@ -116,7 +116,7 @@ func commandCause(code int) error {
 
 // ReadFile reads the file at path on the host.
 func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	spec := &fleetv1.FileSpec{Op: "read", Operation: fleetv1.FileOperation_FILE_OPERATION_READ, Path: path}
+	spec := &fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_READ, Path: path}
 	answer, err := e.host.file(ctx, "read", spec, path)
 	if err != nil {
 		return nil, err
@@ -128,7 +128,6 @@ func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
 // hostexec.ErrNotRegular.
 func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
 	spec := &fleetv1.FileSpec{
-		Op:        "read-rooted",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
 		Root:      root,
 		Name:      name,
@@ -143,7 +142,6 @@ func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error
 // Stat describes the file at path on the host, following symlinks.
 func (e *Exec) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
 	return e.host.info(ctx, "stat", &fleetv1.FileSpec{
-		Op:        "stat",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_STAT,
 		Path:      path,
 	}, path)
@@ -152,7 +150,6 @@ func (e *Exec) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
 // Lstat describes the file at path on the host without following a final symlink.
 func (e *Exec) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
 	return e.host.info(ctx, "lstat", &fleetv1.FileSpec{
-		Op:        "lstat",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_LSTAT,
 		Path:      path,
 	}, path)
@@ -160,7 +157,7 @@ func (e *Exec) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
 
 // ReadDir lists the directory at path on the host.
 func (e *Exec) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) {
-	spec := &fleetv1.FileSpec{Op: "read-dir", Operation: fleetv1.FileOperation_FILE_OPERATION_READ_DIR, Path: path}
+	spec := &fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_READ_DIR, Path: path}
 	answer, err := e.host.file(ctx, "readdir", spec, path)
 	if err != nil {
 		return nil, err
@@ -176,7 +173,6 @@ func (e *Exec) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) 
 // WriteFile writes data to the file at path on the host, creating it with perm when it is missing.
 func (e *Exec) WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error {
 	spec := &fleetv1.FileSpec{
-		Op:        "write",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_WRITE,
 		Path:      path,
 		Data:      data,
@@ -189,7 +185,6 @@ func (e *Exec) WriteFile(ctx context.Context, path string, data []byte, perm fs.
 // Symlink makes link a symbolic link to target on the host.
 func (e *Exec) Symlink(ctx context.Context, target, link string) error {
 	spec := &fleetv1.FileSpec{
-		Op:        "symlink",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_SYMLINK,
 		Path:      link,
 		Target:    target,
@@ -201,7 +196,6 @@ func (e *Exec) Symlink(ctx context.Context, target, link string) error {
 // MkdirTemp makes a new directory in dir on the host, named from pattern, and returns its path.
 func (e *Exec) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
 	spec := &fleetv1.FileSpec{
-		Op:        "mkdir-temp",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP,
 		Path:      dir,
 		Pattern:   pattern,
@@ -216,7 +210,6 @@ func (e *Exec) MkdirTemp(ctx context.Context, dir, pattern string) (string, erro
 // MkdirAll makes path and any missing parents of it on the host.
 func (e *Exec) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
 	spec := &fleetv1.FileSpec{
-		Op:        "mkdir-all",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL,
 		Path:      path,
 		Perm:      uint32(perm),
@@ -228,7 +221,6 @@ func (e *Exec) MkdirAll(ctx context.Context, path string, perm fs.FileMode) erro
 // Remove removes the file or empty directory at path on the host.
 func (e *Exec) Remove(ctx context.Context, path string) error {
 	_, err := e.host.file(ctx, "remove", &fleetv1.FileSpec{
-		Op:        "remove",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE,
 		Path:      path,
 	}, path)
@@ -238,7 +230,6 @@ func (e *Exec) Remove(ctx context.Context, path string) error {
 // RemoveAll removes path and everything under it on the host. A path that does not exist is not an error.
 func (e *Exec) RemoveAll(ctx context.Context, path string) error {
 	_, err := e.host.file(ctx, "removeall", &fleetv1.FileSpec{
-		Op:        "remove-all",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL,
 		Path:      path,
 	}, path)
@@ -248,7 +239,6 @@ func (e *Exec) RemoveAll(ctx context.Context, path string) error {
 // EvalSymlinks returns path on the host with every symlink in it resolved.
 func (e *Exec) EvalSymlinks(ctx context.Context, path string) (string, error) {
 	spec := &fleetv1.FileSpec{
-		Op:        "eval-symlinks",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS,
 		Path:      path,
 	}
@@ -539,7 +529,7 @@ func (h *Host) exitRecord(ctx context.Context, dir string) (holder.Exit, bool, e
 // exitOf returns the holder.Exit that the exit record exit holds.
 func exitOf(exit *fleetv1.Exit) holder.Exit {
 	out := holder.Exit{
-		Reason:      exit.GetReason(),
+		Reason:      holderReason(exit.GetExitReason()),
 		Code:        int(exit.GetCode()),
 		Signal:      exit.GetSignal(),
 		StdoutEnd:   exit.GetStdoutEnd(),
@@ -553,6 +543,20 @@ func exitOf(exit *fleetv1.Exit) holder.Exit {
 		out.Cost = &holder.GateCost{CPUUsec: cost.GetCpuUsec(), PeakBytes: cost.GetPeakBytes()}
 	}
 	return out
+}
+
+// holderReason returns the reason the holder's exit record gives for reason, which is "" when reason names none.
+func holderReason(reason fleetv1.ExitReason) string {
+	switch reason {
+	case fleetv1.ExitReason_EXIT_REASON_EXITED:
+		return holder.ReasonExited
+	case fleetv1.ExitReason_EXIT_REASON_STOPPED:
+		return holder.ReasonStopped
+	case fleetv1.ExitReason_EXIT_REASON_LIMIT:
+		return holder.ReasonLimit
+	default:
+		return ""
+	}
 }
 
 // gateEnded reports whether the gate holder of dir has ended on the host, and the exit record it left once it has, or nil

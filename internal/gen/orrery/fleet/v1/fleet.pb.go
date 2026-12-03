@@ -2420,12 +2420,10 @@ func (x *File) GetFile() *FileSpec {
 	return nil
 }
 
-// FileSpec names one file-system method and the arguments it reads. The method reads only the fields its op names, and
-// ignores the rest.
+// FileSpec names one file-system method and the arguments it reads. The method reads only the fields its operation
+// names, and ignores the rest.
 type FileSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The method to call, as the node protocol's FileOp names it.
-	Op string `protobuf:"bytes,1,opt,name=op,proto3" json:"op,omitempty"`
 	// The path the method acts on, and for symlink the link.
 	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// The root that read-rooted opens name inside.
@@ -2440,7 +2438,7 @@ type FileSpec struct {
 	Data []byte `protobuf:"bytes,7,opt,name=data,proto3" json:"data,omitempty"`
 	// The permission that write and mkdir-all use.
 	Perm uint32 `protobuf:"varint,8,opt,name=perm,proto3" json:"perm,omitempty"`
-	// The method to call as an enum: the same method that op names.
+	// The method to call, as the node protocol's FileOp names it.
 	Operation     FileOperation `protobuf:"varint,9,opt,name=operation,proto3,enum=orrery.fleet.v1.FileOperation" json:"operation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2474,13 +2472,6 @@ func (x *FileSpec) ProtoReflect() protoreflect.Message {
 // Deprecated: Use FileSpec.ProtoReflect.Descriptor instead.
 func (*FileSpec) Descriptor() ([]byte, []int) {
 	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
-}
-
-func (x *FileSpec) GetOp() string {
-	if x != nil {
-		return x.Op
-	}
-	return ""
 }
 
 func (x *FileSpec) GetPath() string {
@@ -3628,10 +3619,6 @@ func (x *PaneReport) GetTransition() *PaneTransition {
 // PaneTransition is a change of one pane's state, with the facts of the update that caused it.
 type PaneTransition struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The state the pane was in before the change.
-	From string `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
-	// The state the pane is in after the change.
-	To string `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
 	// The pane's working directory that the update carried.
 	Cwd string `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	// The base URL that the update carried.
@@ -3644,9 +3631,9 @@ type PaneTransition struct {
 	Failed bool `protobuf:"varint,7,opt,name=failed,proto3" json:"failed,omitempty"`
 	// The API error the turn ended with, or empty when it ended without one.
 	ApiError string `protobuf:"bytes,8,opt,name=api_error,json=apiError,proto3" json:"api_error,omitempty"`
-	// The state the pane was in before the change as an enum: the same state that from names.
+	// The state the pane was in before the change.
 	FromState PaneState `protobuf:"varint,9,opt,name=from_state,json=fromState,proto3,enum=orrery.fleet.v1.PaneState" json:"from_state,omitempty"`
-	// The state the pane is in after the change as an enum: the same state that to names.
+	// The state the pane is in after the change.
 	ToState       PaneState `protobuf:"varint,10,opt,name=to_state,json=toState,proto3,enum=orrery.fleet.v1.PaneState" json:"to_state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3680,20 +3667,6 @@ func (x *PaneTransition) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PaneTransition.ProtoReflect.Descriptor instead.
 func (*PaneTransition) Descriptor() ([]byte, []int) {
 	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{39}
-}
-
-func (x *PaneTransition) GetFrom() string {
-	if x != nil {
-		return x.From
-	}
-	return ""
-}
-
-func (x *PaneTransition) GetTo() string {
-	if x != nil {
-		return x.To
-	}
-	return ""
 }
 
 func (x *PaneTransition) GetCwd() string {
@@ -4353,8 +4326,6 @@ func (x *ExitAnswer) GetWritten() bool {
 // Exit is the exit record a holder wrote: how its child ended.
 type Exit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The reason the child ended, such as exited, limit or stopped.
-	Reason string `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The child's exit status, or -1 when a signal ended it.
 	Code int64 `protobuf:"varint,2,opt,name=code,proto3" json:"code,omitempty"`
 	// The signal that ended the child, or empty.
@@ -4373,7 +4344,7 @@ type Exit struct {
 	Cost *GateCost `protobuf:"bytes,9,opt,name=cost,proto3" json:"cost,omitempty"`
 	// Why the cost could not be read for a gate, or empty when it was read.
 	CostUnread string `protobuf:"bytes,10,opt,name=cost_unread,json=costUnread,proto3" json:"cost_unread,omitempty"`
-	// The reason the child ended as an enum: the same reason that reason names.
+	// The reason the child ended, such as exited, limit or stopped.
 	ExitReason    ExitReason `protobuf:"varint,11,opt,name=exit_reason,json=exitReason,proto3,enum=orrery.fleet.v1.ExitReason" json:"exit_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4407,13 +4378,6 @@ func (x *Exit) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Exit.ProtoReflect.Descriptor instead.
 func (*Exit) Descriptor() ([]byte, []int) {
 	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{44}
-}
-
-func (x *Exit) GetReason() string {
-	if x != nil {
-		return x.Reason
-	}
-	return ""
 }
 
 func (x *Exit) GetCode() int64 {
@@ -4701,10 +4665,7 @@ type FileAnswer struct {
 	Info *FileInfo `protobuf:"bytes,3,opt,name=info,proto3" json:"info,omitempty"`
 	// What read-dir lists.
 	Entries []*FileInfo `protobuf:"bytes,4,rep,name=entries,proto3" json:"entries,omitempty"`
-	// The fs error the method returned, as not-exist, exist, permission or not-regular, or empty when it returned none of
-	// those.
-	Errno string `protobuf:"bytes,5,opt,name=errno,proto3" json:"errno,omitempty"`
-	// The fs error the method returned as an enum: the same error that errno names.
+	// The fs error the method returned, or FILE_ERRNO_UNSPECIFIED when it returned none of the kinds FileErrno names.
 	Error         FileErrno `protobuf:"varint,6,opt,name=error,proto3,enum=orrery.fleet.v1.FileErrno" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4766,13 +4727,6 @@ func (x *FileAnswer) GetEntries() []*FileInfo {
 		return x.Entries
 	}
 	return nil
-}
-
-func (x *FileAnswer) GetErrno() string {
-	if x != nil {
-		return x.Errno
-	}
-	return ""
 }
 
 func (x *FileAnswer) GetError() FileErrno {
@@ -5194,25 +5148,22 @@ func (*WatchDeskRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{55}
 }
 
-// WatchDeskResponse is one line of the desk stream. The first line of a stream is the hello line, kind hello, with
-// only host set; each later line is a notice, kind notice, with state, title, body and quiet set as the notice has them.
+// WatchDeskResponse is one line of the desk stream. The first line of a stream is the hello line, of line_kind
+// DESK_LINE_KIND_HELLO, with only host set; each later line is a notice, of line_kind DESK_LINE_KIND_NOTICE, with
+// notice_state, title, body and quiet set as the notice has them.
 type WatchDeskResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The line's kind: hello or notice.
-	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The orrery name of the host the line comes from.
 	Host string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
-	// The state the notice reports, such as waiting, done or limited; empty on a hello line.
-	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
 	// The notice's title; empty on a hello line.
 	Title string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
 	// The notice's body; empty on a hello line.
 	Body string `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
 	// Whether the notice shows without a sound; false on a hello line.
 	Quiet bool `protobuf:"varint,6,opt,name=quiet,proto3" json:"quiet,omitempty"`
-	// The line's kind as an enum: the same kind that kind names.
+	// The line's kind: hello or notice.
 	LineKind DeskLineKind `protobuf:"varint,7,opt,name=line_kind,json=lineKind,proto3,enum=orrery.fleet.v1.DeskLineKind" json:"line_kind,omitempty"`
-	// The state the notice reports as an enum: the same state that state names.
+	// The state the notice reports, such as waiting, done or limited; NOTICE_STATE_UNSPECIFIED on a hello line.
 	NoticeState   NoticeState `protobuf:"varint,8,opt,name=notice_state,json=noticeState,proto3,enum=orrery.fleet.v1.NoticeState" json:"notice_state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5248,23 +5199,9 @@ func (*WatchDeskResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_fleet_v1_fleet_proto_rawDescGZIP(), []int{56}
 }
 
-func (x *WatchDeskResponse) GetKind() string {
-	if x != nil {
-		return x.Kind
-	}
-	return ""
-}
-
 func (x *WatchDeskResponse) GetHost() string {
 	if x != nil {
 		return x.Host
-	}
-	return ""
-}
-
-func (x *WatchDeskResponse) GetState() string {
-	if x != nil {
-		return x.State
 	}
 	return ""
 }
@@ -6081,9 +6018,8 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x12\n" +
 	"\x04argv\x18\x02 \x03(\tR\x04argv\"5\n" +
 	"\x04File\x12-\n" +
-	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\xee\x01\n" +
-	"\bFileSpec\x12\x0e\n" +
-	"\x02op\x18\x01 \x01(\tR\x02op\x12\x12\n" +
+	"\x04file\x18\x01 \x01(\v2\x19.orrery.fleet.v1.FileSpecR\x04file\"\xe8\x01\n" +
+	"\bFileSpec\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
 	"\x04root\x18\x03 \x01(\tR\x04root\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x16\n" +
@@ -6091,7 +6027,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\apattern\x18\x06 \x01(\tR\apattern\x12\x12\n" +
 	"\x04data\x18\a \x01(\fR\x04data\x12\x12\n" +
 	"\x04perm\x18\b \x01(\rR\x04perm\x12<\n" +
-	"\toperation\x18\t \x01(\x0e2\x1e.orrery.fleet.v1.FileOperationR\toperation\";\n" +
+	"\toperation\x18\t \x01(\x0e2\x1e.orrery.fleet.v1.FileOperationR\toperationJ\x04\b\x01\x10\x02R\x02op\";\n" +
 	"\n" +
 	"GateLaunch\x12-\n" +
 	"\x04gate\x18\x01 \x01(\v2\x19.orrery.fleet.v1.GateSpecR\x04gate\"\xcd\x01\n" +
@@ -6167,10 +6103,8 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"transition\x18\x02 \x01(\v2\x1f.orrery.fleet.v1.PaneTransitionH\x00R\n" +
 	"transition\x88\x01\x01B\r\n" +
-	"\v_transition\"\xcb\x02\n" +
-	"\x0ePaneTransition\x12\x12\n" +
-	"\x04from\x18\x01 \x01(\tR\x04from\x12\x0e\n" +
-	"\x02to\x18\x02 \x01(\tR\x02to\x12\x10\n" +
+	"\v_transition\"\xbd\x02\n" +
+	"\x0ePaneTransition\x12\x10\n" +
 	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12\x19\n" +
 	"\bbase_url\x18\x04 \x01(\tR\abaseUrl\x12\x1e\n" +
 	"\n" +
@@ -6182,7 +6116,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"from_state\x18\t \x01(\x0e2\x1a.orrery.fleet.v1.PaneStateR\tfromState\x125\n" +
 	"\bto_state\x18\n" +
-	" \x01(\x0e2\x1a.orrery.fleet.v1.PaneStateR\atoState\"o\n" +
+	" \x01(\x0e2\x1a.orrery.fleet.v1.PaneStateR\atoStateJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x04fromR\x02to\"o\n" +
 	"\tPaneDelta\x12\x14\n" +
 	"\x05watch\x18\x01 \x01(\tR\x05watch\x12:\n" +
 	"\x05delta\x18\x02 \x01(\v2$.orrery.v1.WatchConversationResponseR\x05delta\x12\x10\n" +
@@ -6225,9 +6159,8 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"ExitAnswer\x12)\n" +
 	"\x04exit\x18\x01 \x01(\v2\x15.orrery.fleet.v1.ExitR\x04exit\x12\x18\n" +
-	"\awritten\x18\x02 \x01(\bR\awritten\"\xe7\x02\n" +
-	"\x04Exit\x12\x16\n" +
-	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x12\n" +
+	"\awritten\x18\x02 \x01(\bR\awritten\"\xdd\x02\n" +
+	"\x04Exit\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\x03R\x04code\x12\x16\n" +
 	"\x06signal\x18\x03 \x01(\tR\x06signal\x12\x1d\n" +
 	"\n" +
@@ -6241,7 +6174,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"costUnread\x12<\n" +
 	"\vexit_reason\x18\v \x01(\x0e2\x1b.orrery.fleet.v1.ExitReasonR\n" +
-	"exitReason\"D\n" +
+	"exitReasonJ\x04\b\x01\x10\x02R\x06reason\"D\n" +
 	"\bGateCost\x12\x19\n" +
 	"\bcpu_usec\x18\x01 \x01(\x03R\acpuUsec\x12\x1d\n" +
 	"\n" +
@@ -6255,15 +6188,14 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x1b\n" +
 	"\texit_code\x18\x02 \x01(\x03R\bexitCode\x12\x16\n" +
 	"\x06stdout\x18\x03 \x01(\fR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x04 \x01(\fR\x06stderr\"\xe0\x01\n" +
+	"\x06stderr\x18\x04 \x01(\fR\x06stderr\"\xd7\x01\n" +
 	"\n" +
 	"FileAnswer\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12-\n" +
 	"\x04info\x18\x03 \x01(\v2\x19.orrery.fleet.v1.FileInfoR\x04info\x123\n" +
-	"\aentries\x18\x04 \x03(\v2\x19.orrery.fleet.v1.FileInfoR\aentries\x12\x14\n" +
-	"\x05errno\x18\x05 \x01(\tR\x05errno\x120\n" +
-	"\x05error\x18\x06 \x01(\x0e2\x1a.orrery.fleet.v1.FileErrnoR\x05error\"\x94\x01\n" +
+	"\aentries\x18\x04 \x03(\v2\x19.orrery.fleet.v1.FileInfoR\aentries\x120\n" +
+	"\x05error\x18\x06 \x01(\x0e2\x1a.orrery.fleet.v1.FileErrnoR\x05errorJ\x04\b\x05\x10\x06R\x05errno\"\x94\x01\n" +
 	"\bFileInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x03R\x04size\x12\x12\n" +
@@ -6290,16 +6222,14 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04seen\x18\x02 \x01(\x03R\x04seen\"\x14\n" +
 	"\x12ReportSeenResponse\"\x12\n" +
-	"\x10WatchDeskRequest\"\x8e\x02\n" +
+	"\x10WatchDeskRequest\"\xfd\x01\n" +
 	"\x11WatchDeskResponse\x12\x12\n" +
-	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x14\n" +
-	"\x05state\x18\x03 \x01(\tR\x05state\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x05 \x01(\tR\x04body\x12\x14\n" +
 	"\x05quiet\x18\x06 \x01(\bR\x05quiet\x12:\n" +
 	"\tline_kind\x18\a \x01(\x0e2\x1d.orrery.fleet.v1.DeskLineKindR\blineKind\x12?\n" +
-	"\fnotice_state\x18\b \x01(\x0e2\x1c.orrery.fleet.v1.NoticeStateR\vnoticeState\"\x12\n" +
+	"\fnotice_state\x18\b \x01(\x0e2\x1c.orrery.fleet.v1.NoticeStateR\vnoticeStateJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04R\x04kindR\x05state\"\x12\n" +
 	"\x10HostsListRequest\"F\n" +
 	"\x11HostsListResponse\x121\n" +
 	"\x05hosts\x18\x01 \x03(\v2\x1b.orrery.fleet.v1.HostRecordR\x05hosts\"\xa1\x01\n" +

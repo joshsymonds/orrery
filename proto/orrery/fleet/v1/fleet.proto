@@ -452,12 +452,9 @@ message File {
   FileSpec file = 1;
 }
 
-// FileSpec names one file-system method and the arguments it reads. The method reads only the fields its op names, and
-// ignores the rest.
+// FileSpec names one file-system method and the arguments it reads. The method reads only the fields its operation
+// names, and ignores the rest.
 message FileSpec {
-  // The method to call, as the node protocol's FileOp names it.
-  string op = 1;
-
   // The path the method acts on, and for symlink the link.
   string path = 2;
 
@@ -479,8 +476,12 @@ message FileSpec {
   // The permission that write and mkdir-all use.
   uint32 perm = 8;
 
-  // The method to call as an enum: the same method that op names.
+  // The method to call, as the node protocol's FileOp names it.
   FileOperation operation = 9;
+
+  // Field 1 and the name op were the method to call as the node protocol's FileOp string, which operation replaces.
+  reserved 1;
+  reserved "op";
 }
 
 // FileOperation names one hostexec.Files method, as the node protocol's FileOp names it.
@@ -710,12 +711,6 @@ message PaneReport {
 
 // PaneTransition is a change of one pane's state, with the facts of the update that caused it.
 message PaneTransition {
-  // The state the pane was in before the change.
-  string from = 1;
-
-  // The state the pane is in after the change.
-  string to = 2;
-
   // The pane's working directory that the update carried.
   string cwd = 3;
 
@@ -734,11 +729,16 @@ message PaneTransition {
   // The API error the turn ended with, or empty when it ended without one.
   string api_error = 8;
 
-  // The state the pane was in before the change as an enum: the same state that from names.
+  // The state the pane was in before the change.
   PaneState from_state = 9;
 
-  // The state the pane is in after the change as an enum: the same state that to names.
+  // The state the pane is in after the change.
   PaneState to_state = 10;
+
+  // Field 1 and the name from were the state the pane was in before the change as a string, which from_state replaces.
+  // Field 2 and the name to were the state the pane is in after the change as a string, which to_state replaces.
+  reserved 1, 2;
+  reserved "from", "to";
 }
 
 // PaneState names the state of a Claude Code pane, one value for each protocol.State.
@@ -954,9 +954,6 @@ message ExitAnswer {
 
 // Exit is the exit record a holder wrote: how its child ended.
 message Exit {
-  // The reason the child ended, such as exited, limit or stopped.
-  string reason = 1;
-
   // The child's exit status, or -1 when a signal ended it.
   int64 code = 2;
 
@@ -984,8 +981,12 @@ message Exit {
   // Why the cost could not be read for a gate, or empty when it was read.
   string cost_unread = 10;
 
-  // The reason the child ended as an enum: the same reason that reason names.
+  // The reason the child ended, such as exited, limit or stopped.
   ExitReason exit_reason = 11;
+
+  // Field 1 and the name reason were the reason the child ended as a string, which exit_reason replaces.
+  reserved 1;
+  reserved "reason";
 }
 
 // ExitReason names why a child ended, as a holder's exit record gives it.
@@ -1059,12 +1060,12 @@ message FileAnswer {
   // What read-dir lists.
   repeated FileInfo entries = 4;
 
-  // The fs error the method returned, as not-exist, exist, permission or not-regular, or empty when it returned none of
-  // those.
-  string errno = 5;
-
-  // The fs error the method returned as an enum: the same error that errno names.
+  // The fs error the method returned, or FILE_ERRNO_UNSPECIFIED when it returned none of the kinds FileErrno names.
   FileErrno error = 6;
+
+  // Field 5 and the name errno were the fs error the method returned as a string, which error replaces.
+  reserved 5;
+  reserved "errno";
 }
 
 // FileErrno names an fs error a file answer carries, as the node protocol's FileErrno names it.
@@ -1157,17 +1158,12 @@ message ReportSeenResponse {}
 // WatchDeskRequest opens the desk stream. It has no fields.
 message WatchDeskRequest {}
 
-// WatchDeskResponse is one line of the desk stream. The first line of a stream is the hello line, kind hello, with
-// only host set; each later line is a notice, kind notice, with state, title, body and quiet set as the notice has them.
+// WatchDeskResponse is one line of the desk stream. The first line of a stream is the hello line, of line_kind
+// DESK_LINE_KIND_HELLO, with only host set; each later line is a notice, of line_kind DESK_LINE_KIND_NOTICE, with
+// notice_state, title, body and quiet set as the notice has them.
 message WatchDeskResponse {
-  // The line's kind: hello or notice.
-  string kind = 1;
-
   // The orrery name of the host the line comes from.
   string host = 2;
-
-  // The state the notice reports, such as waiting, done or limited; empty on a hello line.
-  string state = 3;
 
   // The notice's title; empty on a hello line.
   string title = 4;
@@ -1178,11 +1174,16 @@ message WatchDeskResponse {
   // Whether the notice shows without a sound; false on a hello line.
   bool quiet = 6;
 
-  // The line's kind as an enum: the same kind that kind names.
+  // The line's kind: hello or notice.
   DeskLineKind line_kind = 7;
 
-  // The state the notice reports as an enum: the same state that state names.
+  // The state the notice reports, such as waiting, done or limited; NOTICE_STATE_UNSPECIFIED on a hello line.
   NoticeState notice_state = 8;
+
+  // Field 1 and the name kind were the line's kind as a string, which line_kind replaces. Field 3 and the name state were
+  // the state the notice reports as a string, which notice_state replaces.
+  reserved 1, 3;
+  reserved "kind", "state";
 }
 
 // DeskLineKind names the kind of a line of the desk stream, one value for each kind the stream carries.

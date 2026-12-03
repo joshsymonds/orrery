@@ -163,7 +163,7 @@ func TestHostLinkGoneStreamsSpool(t *testing.T) {
 		t.Fatalf("gone = %+v, want the ok Result of work %s", res, linkID)
 	}
 	gone := res.GetGone()
-	if !gone.GetWritten() || gone.GetExit().GetReason() != holder.ReasonStopped {
+	if !gone.GetWritten() || gone.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_STOPPED {
 		t.Fatalf("gone answer = %+v, want the written stopped exit record", gone)
 	}
 	spool, err := io.ReadAll(controller)

@@ -170,7 +170,8 @@ func TestAnswerWorkSessions(t *testing.T) {
 	wantResult(t, rig.answer(t, stopWork), &fleetv1.Result{Id: answerID, Ok: true})
 	endWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: session}}}
 	ended := rig.answer(t, endWork)
-	if exit := ended.GetEnd(); !exit.GetWritten() || exit.GetExit().GetReason() != holder.ReasonStopped {
+	if exit := ended.GetEnd(); !exit.GetWritten() ||
+		exit.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_STOPPED {
 		t.Fatalf("end after stop = %v, want the stopped exit record", ended)
 	}
 	clearWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Clear{Clear: &fleetv1.Clear{Session: session}}}
@@ -226,7 +227,8 @@ func TestAnswerWorkGate(t *testing.T) {
 		ExitRecord: &fleetv1.ExitRecord{HolderDir: dir},
 	}}
 	stopped := rig.answer(t, exitWork)
-	if !stopped.GetExitRecord().GetWritten() || stopped.GetExitRecord().GetExit().GetReason() != holder.ReasonStopped {
+	if !stopped.GetExitRecord().GetWritten() ||
+		stopped.GetExitRecord().GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_STOPPED {
 		t.Fatalf("exit record after gate-stop = %v, want a stopped record", stopped)
 	}
 	clearWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_GateClear{
