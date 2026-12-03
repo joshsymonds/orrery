@@ -169,6 +169,10 @@ type stepRunConfig struct {
 	judgeBar    func(ctx context.Context) ([]string, error)
 	publish     func(ctx context.Context, id string)
 	wake        func()
+	// epic is the epic the step names, whose failure ledger its upkeep findings are recorded under, and empty when it
+	// names none. upkeep records those findings, and a nil upkeep records none (see recordUpkeep).
+	epic   string
+	upkeep UpkeepRecorder
 
 	host       hostexec.Host
 	writing    bool
@@ -843,18 +847,21 @@ func joinNudges(first, second string) string {
 	return first + "\n" + second
 }
 
-// judge checks the return of round and stores it with its checks and the loop state, in one commit. A read-only step whose
-// checkout moved has its failed checkout check among the round's checks, so the round is sent back to restore it and is
-// never judged. An agent gate step's schema-valid return is also checked against the gate's assertions, and once it
-// passes, the test runs it asks for run and their output is sent back, or it ends done or gate_failed, without a judge
-// call (gateReturned). A schema-valid return of a step with a return check is checked by it. A done return whose checks
-// all passed is judged, unless the step has a return check, which ends it done without a judge call. Any other return
-// ends the step, or its failed checks are sent back (see retry). Owner words queued while the round's gate ran take the
-// place of all that once the return is stored (see continueOwner). It reports whether the run goes on.
+// judge checks the return of round and stores it with its checks and the loop state, in one commit. The upkeep findings
+// the return carries are taken out of it first, and recorded (see recordUpkeep), so it is checked and stored without
+// them. A read-only step whose checkout moved has its failed checkout check among the round's checks, so the round is
+// sent back to restore it and is never judged. An agent gate step's schema-valid return is also checked against the
+// gate's assertions, and once it passes, the test runs it asks for run and their output is sent back, or it ends done
+// or gate_failed, without a judge call (gateReturned). A schema-valid return of a step with a return check is checked
+// by it. A done return whose checks all passed is judged, unless the step has a return check, which ends it done
+// without a judge call. Any other return ends the step, or its failed checks are sent back (see retry). Owner words
+// queued while the round's gate ran take the place of all that once the return is stored (see continueOwner). It
+// reports whether the run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
 	if !r.enterChecks(ctx) {
 		return false
 	}
+	value = r.recordUpkeep(ctx, value)
 	schemaErr := validateReturn(r.schema, value)
 	schema := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
 	if schemaErr != nil {
