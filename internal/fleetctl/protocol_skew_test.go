@@ -53,16 +53,6 @@ func queueHeldSend(t *testing.T, st *store.Store, text string) string {
 	return queueHeld(t, st, fleetv1.WorkKind_WORK_KIND_SEND_TEXT, sendTextWork(text))
 }
 
-// behindErrorOf returns the *BehindError that err is, and fails the test when err is not one.
-func behindErrorOf(t *testing.T, err error) *fleetctl.BehindError {
-	t.Helper()
-	var behind *fleetctl.BehindError
-	if !errors.As(err, &behind) {
-		t.Fatalf("error = %v, want a *BehindError", err)
-	}
-	return behind
-}
-
 // clearQueued discards the signals the clock has taken since the test last cleared them, so that awaitQueued waits for the next
 // item the Keeper queues.
 func clearQueued(clock *durableClock) {
@@ -196,29 +186,67 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		endTake(t, cancelTake, takeErr)
 	})
 
-	t.Run("pane_work_to_a_behind_host_is_unavailable", func(t *testing.T) {
+	t.Run("pane_work_to_a_behind_host_waits_queued", func(t *testing.T) {
 		t.Parallel()
-		rig := newPaneRig(t)
-		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, _, takeErr := startOpenTake(t, rig.keeper)
+		rig := newDurableRig(t)
+		keeper := rig.newKeeper()
+		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
+		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		clearQueued(rig.clock)
+		ctx, leave := context.WithCancel(t.Context())
+		calls := startCall(ctx, keeper, screenWork())
+		awaitQueued(rig.clock, keeper)
+		sends := startSend(ctx, keeper, paneHost, sendTextWork("hi"))
+		awaitQueued(rig.clock, keeper)
+		watches := startWatch(ctx, keeper, func(*orreryv1.WatchConversationResponse) error { return nil })
+		awaitQueued(rig.clock, keeper)
 
-		_, err := rig.keeper.Call(t.Context(), paneHost, screenWork())
-		unavailableOf(t, err)
-		if behind := behindErrorOf(t, err); behind.Host != paneHost || behind.Protocol != behindProtocol {
-			t.Fatalf("BehindError = %+v, want host %s at protocol %d", behind, paneHost, behindProtocol)
+		// The behind host's Take sends only updates, so the call, the send and the watch, each stored before the fence,
+		// wait. The fence is the first Work the Take sends, and none of them has answered.
+		fence := queueUpdate(t, keeper, paneHost, "1111")
+		if got := <-works; got.GetId() != fence {
+			t.Fatalf("Work = %s, want the fence %s: a call, send or watch to the behind host was sent",
+				got.GetId(), fence)
 		}
-		id, queued, _, err := rig.keeper.Send(t.Context(), paneHost, sendTextWork("hi"))
-		unavailableOf(t, err)
-		if id != "" || queued {
-			t.Fatalf("Send to a behind host = id %q, queued %v, want nothing queued", id, queued)
+		select {
+		case answer := <-calls:
+			t.Fatalf("Call to a behind host answered %v, %v, want it to wait", answer.result, answer.err)
+		case answer := <-sends:
+			t.Fatalf("Send to a behind host answered %+v, want it to wait", answer)
+		case err := <-watches:
+			t.Fatalf("Watch to a behind host ended with %v, want it to wait", err)
+		default:
 		}
-		err = rig.keeper.Watch(t.Context(), paneHost, watchRequest(), func(*orreryv1.WatchConversationResponse) error {
-			return nil
-		})
-		unavailableOf(t, err)
-		behindErrorOf(t, err)
-		if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-			t.Fatalf("unsettled after the refused pane work = %v, want nothing queued", ids)
+
+		// Once the host reports the controller's protocol, the three are sent. The call is answered with the Result its
+		// host gives, not refused.
+		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+		sent := make(map[string]string, 3)
+		for range 3 {
+			work := receiveWork(t, works, nil)
+			switch {
+			case work.GetScreen() != nil:
+				sent["screen"] = work.GetId()
+			case work.GetSendText() != nil:
+				sent["send_text"] = work.GetId()
+			case work.GetWatchConversation() != nil:
+				sent["watch_conversation"] = work.GetId()
+			default:
+				t.Fatalf("Work %s after the match = %v, want the call, the send or the watch", work.GetId(), work)
+			}
+		}
+		want := &fleetv1.Result{Id: sent["screen"], Ok: true, Detail: "two sessions"}
+		reportFrom(t, keeper, reportOf(want))
+		if answer := <-calls; answer.err != nil || !proto.Equal(answer.result, want) {
+			t.Fatalf("Call = %v, %v, want the Result %v, not a refusal", answer.result, answer.err, want)
+		}
+		leave()
+		if answer := <-sends; answer.err != nil || !answer.queued {
+			t.Fatalf("Send = queued %v, error %v, want queued with no error once its caller left",
+				answer.queued, answer.err)
+		}
+		if err := <-watches; err != nil {
+			t.Fatalf("Watch = %v, want nil once its caller left", err)
 		}
 		endTake(t, cancelTake, takeErr)
 	})
