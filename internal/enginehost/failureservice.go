@@ -103,10 +103,7 @@ func (s *failureService) SetFailure(
 	_ context.Context,
 	_ *connect.Request[v1.SetFailureRequest],
 ) (*connect.Response[v1.SetFailureResponse], error) {
-	return nil, connect.NewError(
-		connect.CodeUnimplemented,
-		errors.New("orrery.engine.v1.Failures.SetFailure is not implemented"),
-	)
+	return nil, refuseEpic(connect.CodeUnimplemented, "orrery.engine.v1.Failures.SetFailure is not implemented")
 }
 
 // failureItemError maps an error from the ledger about the item id to a Connect error: an item no one holds is

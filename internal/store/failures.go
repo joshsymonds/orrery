@@ -397,7 +397,7 @@ func (s *Store) SetFailureState(ctx context.Context, id int64, state, words stri
 // one of the four with one that matches ErrFailureStateUnknown, a fixing epic that does not exist with one that matches
 // ErrNoEpic, and a design and delegation pair design_delegations does not hold with one that matches
 // ErrFailureDelegationNotFound.
-func (s *Store) SetFailure(ctx context.Context, id int64, change FailureStateChange, at time.Time) error {
+func (s *Store) SetFailure(_ context.Context, _ int64, _ FailureStateChange, _ time.Time) error {
 	return errors.New("set failure: not implemented yet")
 }
 
