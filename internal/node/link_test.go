@@ -9,8 +9,6 @@ import (
 	"net"
 	"testing"
 
-	"connectrpc.com/connect"
-
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
@@ -86,7 +84,7 @@ func TestHostLinkAttachSplicesHolder(t *testing.T) {
 
 	dial, controller := pipeLink(t)
 	res := agent.Link(t.Context(), attachWork("s1", 0), dial)
-	if !res.GetOk() || res.GetId() != linkID || res.GetCode() != "" {
+	if !res.GetOk() || res.GetId() != linkID || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED {
 		t.Fatalf("attach = %+v, want the ok Result of work %s", res, linkID)
 	}
 	frames := spliceAttach(t, controller, bufio.NewReader(controller), 0)
@@ -116,7 +114,7 @@ func TestHostLinkGateAttach(t *testing.T) {
 
 	dial, controller := pipeLink(t)
 	res := agent.Link(t.Context(), gateAttachWork(linkID, v2HolderDir(stateDir, session)), dial)
-	if !res.GetOk() || res.GetId() != linkID || res.GetCode() != "" {
+	if !res.GetOk() || res.GetId() != linkID || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED {
 		t.Fatalf("gate attach = %+v, want the ok Result of work %s", res, linkID)
 	}
 	frames := spliceAttach(t, controller, bufio.NewReader(controller), 0)
@@ -185,8 +183,8 @@ func TestHostLinkGoneHolderNotFound(t *testing.T) {
 		return nil, errors.New("the link of an unknown holder was dialed")
 	}
 	res := agent.Link(t.Context(), goneWork(linkID, "unknown", 0), dial)
-	if res.GetOk() || res.GetCode() != connect.CodeNotFound.String() {
-		t.Fatalf("gone of an unknown session = %+v, want a failed Result with code %s", res, connect.CodeNotFound)
+	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
+		t.Fatalf("gone of an unknown session = %+v, want a failed Result with result_code NOT_FOUND", res)
 	}
 	if dialed {
 		t.Fatal("the link of an unknown session was dialed")

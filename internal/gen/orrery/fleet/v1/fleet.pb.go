@@ -3828,12 +3828,9 @@ type Result struct {
 	// The full commit the host's running orrery was built from once the Work ran, or empty when the host does not know
 	// it.
 	Build string `protobuf:"bytes,4,opt,name=build,proto3" json:"build,omitempty"`
-	// The Connect code name of a failed call, such as unavailable or not_found, or empty when ok is true.
-	Code string `protobuf:"bytes,5,opt,name=code,proto3" json:"code,omitempty"`
 	// The resolved directory a check_folder Work answers with.
 	Folder string `protobuf:"bytes,6,opt,name=folder,proto3" json:"folder,omitempty"`
-	// The code of a failed call as an enum: the same code that code names. RESULT_CODE_UNSPECIFIED is a Result with no
-	// code.
+	// Why a failed call failed, as an enum. RESULT_CODE_UNSPECIFIED is a Result with no code.
 	ResultCode ResultCode `protobuf:"varint,26,opt,name=result_code,json=resultCode,proto3,enum=orrery.fleet.v1.ResultCode" json:"result_code,omitempty"`
 	// The answer of a call that succeeded: the orrery.v1 response of a pane call's kind, or the answer of a host-work kind.
 	//
@@ -3917,13 +3914,6 @@ func (x *Result) GetDetail() string {
 func (x *Result) GetBuild() string {
 	if x != nil {
 		return x.Build
-	}
-	return ""
-}
-
-func (x *Result) GetCode() string {
-	if x != nil {
-		return x.Code
 	}
 	return ""
 }
@@ -6196,14 +6186,13 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\tPaneDelta\x12\x14\n" +
 	"\x05watch\x18\x01 \x01(\tR\x05watch\x12:\n" +
 	"\x05delta\x18\x02 \x01(\v2$.orrery.v1.WatchConversationResponseR\x05delta\x12\x10\n" +
-	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xb5\n" +
+	"\x03seq\x18\x03 \x01(\x04R\x03seq\"\xad\n" +
 	"\n" +
 	"\x06Result\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x14\n" +
-	"\x05build\x18\x04 \x01(\tR\x05build\x12\x12\n" +
-	"\x04code\x18\x05 \x01(\tR\x04code\x12\x16\n" +
+	"\x05build\x18\x04 \x01(\tR\x05build\x12\x16\n" +
 	"\x06folder\x18\x06 \x01(\tR\x06folder\x12<\n" +
 	"\vresult_code\x18\x1a \x01(\x0e2\x1b.orrery.fleet.v1.ResultCodeR\n" +
 	"resultCode\x123\n" +
@@ -6230,7 +6219,7 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
 	"host_state\x18\x18 \x01(\v2 .orrery.fleet.v1.HostStateAnswerH\x00R\thostState\x12>\n" +
 	"\twake_pane\x18\x19 \x01(\v2\x1f.orrery.fleet.v1.WakePaneAnswerH\x00R\bwakePaneB\b\n" +
-	"\x06answer\",\n" +
+	"\x06answerJ\x04\b\x05\x10\x06R\x04code\",\n" +
 	"\x0eSessionsAnswer\x12\x1a\n" +
 	"\bsessions\x18\x01 \x03(\tR\bsessions\"Q\n" +
 	"\n" +

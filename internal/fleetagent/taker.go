@@ -180,8 +180,9 @@ func answerDelivered(
 		// this build, under a host-work id. The Work fails on its own and the stream goes on, so the controller's other
 		// work still reaches this host.
 		return sendResult(ctx, cfg, &fleetv1.Result{
-			Id:    work.GetId(),
-			Build: cfg.Build,
+			Id:         work.GetId(),
+			Build:      cfg.Build,
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
 			Detail: fmt.Sprintf(
 				"this build cannot carry out work %s (kind %T, build %s): %v",
 				work.GetId(), work.GetKind(), cfg.Build, err,
@@ -375,9 +376,10 @@ func carryOut(
 		return run.older(ctx, cfg, id, work.GetOlder()), true, nil
 	default:
 		result := &fleetv1.Result{
-			Id:     id,
-			Build:  cfg.Build,
-			Detail: fmt.Sprintf("work %s is of a kind not known to this host, build %s", id, cfg.Build),
+			Id:         id,
+			Build:      cfg.Build,
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_UNKNOWN,
+			Detail:     fmt.Sprintf("work %s is of a kind not known to this host, build %s", id, cfg.Build),
 		}
 		return result, true, nil
 	}

@@ -6,8 +6,6 @@ import (
 	"net"
 	"sync"
 
-	"connectrpc.com/connect"
-
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/node"
 )
@@ -181,23 +179,22 @@ func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
 }
 
 // canceledResult returns the Result that answers the host-work item id as the controller cancelled it. It is not ok, its
-// code is canceled, and its detail says the controller cancelled it.
+// result_code is canceled, and its detail says the controller cancelled it.
 func canceledResult(id string) *fleetv1.Result {
 	return &fleetv1.Result{
 		Id:         id,
-		Code:       connect.CodeCanceled.String(),
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_CANCELED,
 		Detail:     fmt.Sprintf("fleetagent: the controller cancelled work %s", id),
 	}
 }
 
 // hostWorkResult returns the Result that answers work through cfg.HostWork. A host with no HostWork answers it failed with
-// code unimplemented, and its detail names the kind.
+// result_code unimplemented, and its detail names the kind.
 func hostWorkResult(ctx context.Context, cfg Config, work *fleetv1.Work) *fleetv1.Result {
 	if cfg.HostWork == nil {
 		return &fleetv1.Result{
-			Id:   work.GetId(),
-			Code: connect.CodeUnimplemented.String(),
+			Id:         work.GetId(),
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
 			Detail: fmt.Sprintf(
 				"fleetagent: work kind %s is not served: this host has no HostWork", node.KindName(work),
 			),
