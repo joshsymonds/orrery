@@ -178,6 +178,8 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		judgeBar:   s.judgeBarOf(row.ID, row.Task),
 		publish:    s.publish,
 		wake:       s.stored,
+		epic:       row.Epic,
+		upkeep:     s.upkeep,
 	}
 	folder := readoptPlace(&cfg, row, host)
 	if len(row.Gate) > 0 {

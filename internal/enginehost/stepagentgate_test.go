@@ -99,8 +99,12 @@ func TestStepsStartAgentGateRunsItsAgentSchemaAndPrompt(t *testing.T) {
 	if step.Agent != "reviewer" {
 		t.Errorf("StepSession agent = %q, want reviewer", step.Agent)
 	}
-	if step.Schema != gates.VerdictSchema {
-		t.Errorf("StepSession schema is not the verdict schema")
+	offered, err := upkeepSchema(gates.VerdictSchema)
+	if err != nil {
+		t.Fatalf("upkeepSchema of the verdict schema: %v", err)
+	}
+	if step.Schema != offered {
+		t.Errorf("StepSession schema is not the verdict schema with upkeep")
 	}
 	if step.Prompt != prompt {
 		t.Errorf("StepSession prompt = %q, want %q", step.Prompt, prompt)

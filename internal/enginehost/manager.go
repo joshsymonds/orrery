@@ -1397,11 +1397,16 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	if err = m.resolveStepAgent(ctx, session); err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
+	// The respawned session is given the schema its session is started with, which offers upkeep (see upkeepSchema).
+	offered, err := upkeepSchema(step.Schema)
+	if err != nil {
+		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
+	}
 	m.mu.Lock()
 	observer := m.stepObservers[id]
 	m.mu.Unlock()
 	live, err := m.spawnLive(ctx, id, row.Dir, spawnSpec{claudeSession: row.ClaudeSession, agent: step.Agent,
-		agents: step.Agents, schema: step.Schema, step: true, observer: observer, host: place.host})
+		agents: step.Agents, schema: offered, step: true, observer: observer, host: place.host})
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
