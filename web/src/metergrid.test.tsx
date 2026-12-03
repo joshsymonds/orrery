@@ -125,7 +125,16 @@ test("MeterGrid: a cell's declared minimum is twice the bar's width, 96px, and a
   assert.equal(px(tokenValue("--o-size-meter-bar-width")) * 2, 96, "two bar widths make the 96px minimum cell");
   const status = create(HostStatusResponseSchema, {
     host: "den",
-    hosts: [create(HostEntrySchema, { name: "den", loadPercent: 12, memoryPercent: 65, reachable: true })],
+    hosts: [
+      create(HostEntrySchema, {
+        name: "den",
+        reachable: true,
+        stats: [
+          { label: "cpu", value: "12%", percent: 12, level: "ok" },
+          { label: "ram", value: "65%", percent: 65, level: "ok" },
+        ],
+      }),
+    ],
   });
   // now is the page's clock in unix seconds: the host is never heard, so it is live at any clock.
   await withMeters(<HostsView status={status} now={1_790_000_000} />, (container) => {

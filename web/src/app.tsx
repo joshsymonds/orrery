@@ -44,7 +44,7 @@ import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_p
 import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
 import type { Epic, EpicHistoryEntry, EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
-import type { HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
+import type { HostStat, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
 import { Icon, stateWord } from "./glyphs";
 import { type HeadStore, memoryHeadStore } from "./headfold";
@@ -68,7 +68,6 @@ import {
   type KeyContext,
 } from "./keymap";
 import { listHolds, listsEpic } from "./listholds";
-import type { MeterStat } from "./meter";
 import { type Move, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
 import { useNoticeLog } from "./noticelog";
@@ -4454,29 +4453,28 @@ export function markOffline(rows: Row[], sight: HostSight, now: number): Row[] {
   });
 }
 
-// stripHost is the host a page's strip names, with the meters the head's machine band draws for it (round 8, D7). A pane or
-// headless session row names the host it runs on: on another host that host, with its load and memory from its entry in
-// the status while it answers, and no meters while it does not or the status lists none; a row with no host, such as a
-// Sessions.List row, and any other page name the serving host, with its stats. With no status there is no host part.
+// stripHost is the host a page's strip names, with the meters the head's machine band draws for it (round 8, D7). Every
+// host's meters are its own HostEntry's stats, as the status lists them, and draw nothing while the entry does not answer.
+// A pane or headless session row on another host names that host, with the stats of its entry, or none when the status
+// lists no entry for it. A row with no host, such as a Sessions.List row, and a page with no row take the status's first
+// entry, the controller's, since serve lists it first; so does a row on the serving host that no entry names. With no
+// status there is no host part.
 export function stripHost(row: Row | null, host: HostStatusResponse | null): StripHost | null {
   if (host === null) {
     return null;
   }
-  if (row !== null && row.host !== "" && row.host !== host.host) {
-    const entry = host.hosts.find((candidate) => candidate.name === row.host);
-    return { host: row.host, stats: entry === undefined || !entry.reachable ? [] : hostEntryStats(entry) };
+  const rowHost = row?.host ?? "";
+  if (rowHost !== "" && rowHost !== host.host) {
+    return { host: rowHost, stats: entryStats(host.hosts.find((candidate) => candidate.name === rowHost)) };
   }
-  return { host: host.host, stats: host.stats };
+  const own = rowHost === "" ? undefined : host.hosts.find((candidate) => candidate.name === host.host);
+  return { host: host.host, stats: entryStats(own ?? host.hosts[0]) };
 }
 
-// hostEntryStats are the meters a host's entry in Host.Status draws: its load and its memory, each its percent rounded to a
-// whole number, with its bar filled to that number up to 100, as the hosts view draws them. An entry has no warn or crit
-// level, so its meters take the ok level.
-function hostEntryStats(entry: HostStatusResponse["hosts"][number]): MeterStat[] {
-  return [
-    { label: "load", value: `${Math.round(entry.loadPercent)}%`, percent: Math.min(Math.round(entry.loadPercent), 100), level: "ok" },
-    { label: "memory", value: `${Math.round(entry.memoryPercent)}%`, percent: Math.min(Math.round(entry.memoryPercent), 100), level: "ok" },
-  ];
+// entryStats are the stats an entry in Host.Status draws as meters: the newest the host reported, and none for an entry
+// that does not answer or that is not listed.
+function entryStats(entry: HostStatusResponse["hosts"][number] | undefined): HostStat[] {
+  return entry === undefined || !entry.reachable ? [] : entry.stats;
 }
 
 // failureReason is why a call failed, as a page's note says it: that the server did not answer, for a call that never

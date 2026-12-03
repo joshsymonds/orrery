@@ -15,6 +15,13 @@ import type { Project } from "./tree";
 // runs a timer of its own. now is that clock, in unix seconds, and each test moves it by redrawing.
 const now = 1_790_000_000;
 
+// meters are the stats of a host's entry, as the status gives them: a load and a memory. Each host's entry carries them, and a
+// strip's band draws them as its meters.
+const meters = [
+  { label: "load", value: "12%", level: "ok" },
+  { label: "memory", value: "40%", level: "ok" },
+];
+
 // HostInit is the parts of a host's entry a test sets: its name, whether the server lists it reachable, how many seconds
 // before now it was heard, and how much of its inbox it holds.
 interface HostInit {
@@ -26,13 +33,12 @@ interface HostInit {
 }
 
 // hostEntry is the HostEntry the server would list for init, with heard as unix seconds, the inbox's age in seconds, and the
-// same loads and memory for every host. A host with no heardAgo has never been heard.
+// same stats for every host. A host with no heardAgo has never been heard.
 function hostEntry(init: HostInit): HostEntry {
   return create(HostEntrySchema, {
     name: init.name,
     reachable: init.reachable,
-    loadPercent: 12,
-    memoryPercent: 40,
+    stats: meters,
     heard: BigInt(init.heardAgo === undefined ? 0 : now - init.heardAgo),
     inboxQueued: init.inboxQueued ?? 0,
     inboxOldestAge: BigInt(init.inboxOldestAge ?? 0),
@@ -54,12 +60,6 @@ const hosts: HostStatusResponse = create(HostStatusResponseSchema, {
 // stale is a host the server still lists as reachable, heard 3 min before now: the page judges it offline on its clock
 // alone.
 const stale = hostEntry({ name: "sextant", reachable: true, heardAgo: 180 });
-
-// meters are the stats of a host's strip, as the page gives them: a load and a memory.
-const meters = [
-  { label: "load", value: "12%", level: "ok" },
-  { label: "memory", value: "40%", level: "ok" },
-];
 
 // noop is a press that does nothing.
 const noop = () => {};
