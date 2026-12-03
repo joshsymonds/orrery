@@ -180,9 +180,12 @@ subcommands:
   evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
   failures [--repository PATH]                  list the failure ledger's items, each under its repository, or only
                                                 the items of the repository PATH
-  failures show ITEM                            print a ledger item's identity, description, state and words, then
-                                                each of its occurrences
-  failures reopen ITEM WORDS...                 reopen a ledger item with WORDS; print its new state
+  failures show ITEM                            print a ledger item's identity, description, state, words and maker,
+                                                then each of its occurrences
+  failures set [--epic EPIC] [--quote TEXT | --reason TEXT [--design ID --delegation N]] ITEM STATE WORDS...
+                                                move a ledger item to STATE with WORDS, its fixing EPIC and its
+                                                maker: owner_serve, owner_conversation with --quote, or conversation
+                                                with --reason; print its new state, fixing epic and maker
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends
@@ -485,7 +488,7 @@ func (c unreachableCrons) CronCall(
 }
 
 // orreryCommand runs a subcommand that calls one of orreryd's services: run and gate take a grant of pool members,
-// pools reads orreryd's pool status, routes imports a routes file, failures reads or reopens the failure ledger, and
+// pools reads orreryd's pool status, routes imports a routes file, failures reads or sets the failure ledger, and
 // evidence runs an item's evidence or reads it back. gateway and node are not among those: gateway serves the Claude
 // traffic gateway itself, and node runs the host itself. Both are dispatched here only to keep dispatch under its
 // complexity limit.
@@ -660,7 +663,8 @@ func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, s
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	stage := enginev1connect.NewStageClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL)
+	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
+		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	server, err := stepmcp.NewServer(steps, epics, contracts, evidence,
 		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
 		stepmcp.WithFailures(failures))

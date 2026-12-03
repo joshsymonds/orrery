@@ -151,7 +151,7 @@ func mutatingTool(name string) bool {
 		"epic_create", "epic_answer", "epic_pause", "epic_resume", "epic_stop", "epic_retry", "epic_kick", "epic_release",
 		"epic_close", "epic_amend", "epic_escalate", "epic_steer",
 		"contract_propose", "contract_draft", "contract_revise", "contract_accept", "contract_set_aside",
-		"contract_reopen",
+		"contract_reopen", "failure_set",
 		"design_create", "design_idea", "design_order", "design_research", "design_reproduce",
 		"design_ask", "design_answer", "design_reply",
 		"design_dispose", "design_steelman", "evidence_run":

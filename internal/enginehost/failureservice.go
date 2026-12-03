@@ -26,7 +26,7 @@ type FailureStore interface {
 }
 
 // failureService implements the Failures RPCs over ledger. A nil ledger answers every RPC as unavailable. now is the
-// clock a reopened item's change time is read from.
+// clock a set item's change time is read from.
 type failureService struct {
 	enginev1connect.UnimplementedFailuresHandler
 	ledger FailureStore
@@ -75,30 +75,6 @@ func (s *failureService) GetFailure(
 		Item:        failureItemOf(item),
 		Occurrences: epicMap(occurrences, failureOccurrenceOf),
 	}), nil
-}
-
-// ReopenFailure moves the item the request names to open with the words the request gives, and returns the item. The
-// words must not be blank, and an id no item has is refused as NotFound.
-func (s *failureService) ReopenFailure(
-	ctx context.Context,
-	req *connect.Request[v1.ReopenFailureRequest],
-) (*connect.Response[v1.ReopenFailureResponse], error) {
-	if err := s.ready(); err != nil {
-		return nil, err
-	}
-	id, words := req.Msg.GetItem(), req.Msg.GetWords()
-	if isBlank(words) {
-		return nil, refuseBlank("words")
-	}
-	reopen := store.FailureStateChange{State: store.FailureOpen, Words: words}
-	if err := s.ledger.SetFailure(ctx, id, reopen, s.now()); err != nil {
-		return nil, failureItemError(err, id)
-	}
-	item, _, err := s.ledger.FailureItemOccurrences(ctx, id)
-	if err != nil {
-		return nil, failureItemError(err, id)
-	}
-	return connect.NewResponse(&v1.ReopenFailureResponse{Item: failureItemOf(item)}), nil
 }
 
 // SetFailure moves the item the request names to the state the request gives, with the words and the maker given, and

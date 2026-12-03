@@ -11,9 +11,6 @@ service Failures {
   // GetFailure returns one ledger item by its id, with its occurrences.
   rpc GetFailure(GetFailureRequest) returns (GetFailureResponse);
 
-  // ReopenFailure moves a ledger item back to open with the words given, and returns it.
-  rpc ReopenFailure(ReopenFailureRequest) returns (ReopenFailureResponse);
-
   // SetFailure moves a ledger item to open, fixing, closed or set_aside with the words and the maker given, and returns
   // it.
   rpc SetFailure(SetFailureRequest) returns (SetFailureResponse);
@@ -149,21 +146,6 @@ message GetFailureResponse {
 
   // The item's occurrences, oldest first.
   repeated FailureOccurrence occurrences = 2;
-}
-
-// ReopenFailureRequest asks for a ledger item to be reopened.
-message ReopenFailureRequest {
-  // The id of the item to reopen.
-  int64 item = 1;
-
-  // The words the item is reopened with.
-  string words = 2;
-}
-
-// ReopenFailureResponse carries the ledger item reopened by ReopenFailure.
-message ReopenFailureResponse {
-  // The ledger item, now open.
-  FailureItem item = 1;
 }
 
 // SetFailureRequest asks for a ledger item to be moved to a state.
