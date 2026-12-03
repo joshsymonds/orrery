@@ -485,7 +485,11 @@ func TestFleetWorkDurableKeeperCancelOnCallerGone(t *testing.T) {
 		newCtx, cancelNew := context.WithCancel(t.Context())
 		newWorks, newDone := runTake(newCtx, restarted)
 		if got := <-newWorks; !proto.Equal(got, cancelWork) {
-			t.Fatalf("the new Take sent %v first, want the unsettled cancel %v: the item it names was sent again", got, cancelWork)
+			t.Fatalf(
+				"the new Take sent %v first, want the unsettled cancel %v: the item it names was sent again",
+				got,
+				cancelWork,
+			)
 		}
 
 		// A fence queued now is sent after the cancel, and the canceled item is still never sent.
