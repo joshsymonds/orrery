@@ -19,9 +19,11 @@ The intent is fixed, and it is the owner's:
 - Write requirements whose evidence proves each fix. Each requirement is shown by a check the gates run, and that check
   must fail before the fix and pass after it. A requirement with no such evidence is not a requirement.
 
-Read the open items and the project file below. Decide which items one epic should fix, and whether a change in this
-repository can fix each of them. When an item cannot be fixed by a change here, leave it out of the epic and set it
-aside with the reason. When you draft no epic at all, return no contract.
+Read the open items, the set-aside items and the project file below. Decide which items one epic should fix, and whether a
+change in this repository can fix each of them. When an open item cannot be fixed by a change here, leave it out of the
+epic and set it aside with the reason. A set-aside item stays set aside unless you take it back into the batch: the
+occurrences it gained since it was set aside show whether a change here can fix it now, and if one can, name its id in
+`items`. When you draft no epic at all, return no contract.
 
 ## The return
 
@@ -31,12 +33,14 @@ Return one JSON object that matches the schema:
 - `contract`: an epic contract, as the object `contract_propose` reads: protobuf JSON field names, with `title`,
   `intent`, `failures`, `care`, `requirements`, `approach`, `checks` and `done_gates` filled in. Leave out `id` and
   `repository`; orreryd sets them. Leave `release_steps` empty. Omit `contract` when you draft no epic.
-- `items`: the ids of the open items this epic fixes, exactly as the list below gives them. An empty array when the epic
-  fixes none.
-- `set_aside`: each open item you leave out of the epic, as `{"item": <id>, "reason": "<why, in a sentence>"}`. An empty
-  array when you set none aside.
+- `items`: the ids of the open items this epic fixes, and of any set-aside item you take back into the batch, exactly as
+  the lists below give them. An empty array when the epic fixes none.
+- `set_aside`: each open item you leave out of the epic, as `{"item": <id>, "reason": "<why, in a sentence>"}`. The
+  reason is kept with the item and sent to the owner. An empty array when you set none aside. A set aside is stored
+  even when you return a contract.
 
-Only the ids of the open items below are valid in `items` and `set_aside`. Any other id is refused.
+Only the ids of the open and set-aside items below are valid in `items`, and only open items are valid in `set_aside`.
+Any other id is refused.
 
 When orreryd checks your contract and finds a refusal, the refusal comes back to you in this same step, with the lines
 that say what to change. Fix the contract and return again. Each return is checked in full, so return the whole
