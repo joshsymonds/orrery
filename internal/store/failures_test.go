@@ -388,6 +388,55 @@ func TestFailureLedgerRecordsAndJoins_WritesMoveNoEpicRevision(t *testing.T) {
 	}
 }
 
+// TestFailureLedgerRecordsAndJoins_RepositoryWithNoEpic checks that a record naming no epic is recorded under its
+// Repository with no epic, and joins the open item of its identity whichever epic's record made it. A record that names
+// an epic is recorded under the epic's repository whatever its Repository says, and a record that names neither is
+// refused with ErrFailureRecordUnnamed and writes nothing.
+func TestFailureLedgerRecordsAndJoins_RepositoryWithNoEpic(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	identity := ledgerIdentity("TestNoEpic", "upkeep of a read-only step")
+	if err := s.RecordFailure(ctx, FailureRecord{
+		Repository: ledgerRepo, Source: "step:read", Commit: ledgerCommit, Ruling: FailureRulingUpkeep,
+		KeyLines: "no-epic key lines", Identity: identity,
+	}, time.Unix(1_700_000_100, 0)); err != nil {
+		t.Fatalf("RecordFailure with no epic: %v", err)
+	}
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+	_, occurrences, err := s.FailureItemOccurrences(ctx, item.ID)
+	if err != nil {
+		t.Fatalf("FailureItemOccurrences: %v", err)
+	}
+	if len(occurrences) != 1 || occurrences[0].Epic != "" || occurrences[0].Source != "step:read" {
+		t.Fatalf("occurrences of a record with no epic = %+v, want one with no epic from step:read", occurrences)
+	}
+
+	recordLedger(t, s, ledgerEpicA, "gate:epic", identity, 1_700_000_200)
+	joined := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if joined.ID != item.ID || joined.Occurrences != 2 {
+		t.Fatalf("record of an epic joined item %d with %d occurrences, want item %d with 2",
+			joined.ID, joined.Occurrences, item.ID)
+	}
+
+	if err = s.RecordFailure(ctx, FailureRecord{
+		Epic: ledgerEpicA, Repository: ledgerOtherRepo, Source: "gate:named", Commit: ledgerCommit,
+		Ruling: FailureRulingBase, KeyLines: "named", Identity: ledgerIdentity("TestEpicWins", "epic wins"),
+	}, time.Unix(1_700_000_300, 0)); err != nil {
+		t.Fatalf("RecordFailure naming an epic and a repository: %v", err)
+	}
+	ledgerItems(t, s, ledgerRepo, 2)
+	ledgerItems(t, s, ledgerOtherRepo, 0)
+
+	if err = s.RecordFailure(ctx, FailureRecord{
+		Source: "nobody", Identity: ledgerIdentity("TestNeither", "lost"),
+	}, time.Unix(1_700_000_400, 0)); !errors.Is(err, ErrFailureRecordUnnamed) {
+		t.Fatalf("RecordFailure naming neither = %v, want ErrFailureRecordUnnamed", err)
+	}
+	ledgerItems(t, s, "", 2)
+}
+
 // TestFailureLedgerReads_ItemsAndOccurrences checks the ledger's reads: the items of a repository and of every
 // repository in most recently changed order, with their occurrence counts and newest occurrences, the open items, an
 // item's occurrences

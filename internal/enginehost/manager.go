@@ -1397,8 +1397,8 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	if err = m.resolveStepAgent(ctx, session); err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
-	// The respawned session is given the schema its session is started with, which offers upkeep (see upkeepSchema).
-	offered, err := upkeepSchema(step.Schema)
+	// The respawned session is given the schema its session is started with, which offers upkeep (see offeredSchema).
+	offered, err := offeredSchema(step.Schema, step.Epic, step.ReadOnly)
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}

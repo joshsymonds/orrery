@@ -193,8 +193,8 @@ type StepStore interface {
 // hostexec.LocalHosts, which every name resolves to the local host.
 // Checks runs the test runs each agent gate step's returns ask for, as node checks of the step (see
 // stepRun.gateReturned). A nil Checks runs none, and such a return ends by its verdict.
-// Upkeep records the upkeep findings each started step's returns carry, under the step's epic (see
-// stepRun.recordUpkeep). A nil Upkeep records none.
+// Upkeep records the upkeep findings each started step's returns carry, under the step's epic or, for a read-only step
+// with no epic, under its repository (see stepRun.recordUpkeep). A nil Upkeep records none.
 type StepsConfig struct {
 	Sessions     stepSessions
 	Store        StepStore
@@ -413,12 +413,13 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
-		judgeBar: s.judgeBarOf(id, start.Task),
-		publish:  s.publish,
-		wake:     s.stored,
-		closing:  s.closing,
-		epic:     start.Epic,
-		upkeep:   s.upkeep,
+		judgeBar:   s.judgeBarOf(id, start.Task),
+		publish:    s.publish,
+		wake:       s.stored,
+		closing:    s.closing,
+		epic:       start.Epic,
+		repository: upkeepRepoOf(start.ReadOnly, start.Workspace),
+		upkeep:     s.upkeep,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
@@ -592,8 +593,9 @@ func (s *Steps) hostNamed(name string) (hostexec.Host, error) {
 }
 
 // resolveStart resolves start's gate on host, the Host named hostName, and returns start as the step runs it, with the
-// gate, and the schema its session is given, which offers upkeep (see upkeepSchema). An agent gate sets start's agent,
-// schema and prompt, and the schema is checked whatever set it. A refusal returns its error and no start.
+// gate, and the schema its session is given, which offers upkeep to a step with an epic or read-only (see
+// offeredSchema). An agent gate sets start's agent, schema and prompt, and the schema is checked whatever set it. A
+// refusal returns its error and no start.
 func (s *Steps) resolveStart(
 	ctx context.Context, hostName string, host hostexec.Host, start StepStart,
 ) (StepStart, stepGate, string, error) {
@@ -609,7 +611,7 @@ func (s *Steps) resolveStart(
 	if err != nil {
 		return StepStart{}, stepGate{}, "", err
 	}
-	offered, err := upkeepSchema(start.Schema)
+	offered, err := offeredSchema(start.Schema, start.Epic, start.ReadOnly)
 	if err != nil {
 		return StepStart{}, stepGate{}, "", err
 	}
