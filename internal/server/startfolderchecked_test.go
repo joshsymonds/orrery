@@ -1,14 +1,15 @@
 package server_test
 
 import (
+	"context"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
 
@@ -78,10 +79,10 @@ func TestStartFolderCheckedRefusesDirOutsideRoots(t *testing.T) {
 	}
 }
 
-// TestStartFolderCheckedOfflineHostAnswersUnavailable starts a session on host b while b holds no open Take, and b was
-// last heard at paneWorkHeard. The start answers unavailable at once, naming b and when it was last heard, and the
-// engine gets no start. The fake agent of b is dialed not at all.
-func TestStartFolderCheckedOfflineHostAnswersUnavailable(t *testing.T) {
+// TestStartFolderCheckedOfflineHostWaitsForCaller starts a session on host b while b holds no open Take, and b was last
+// heard at paneWorkHeard. The start cannot be checked, so it waits: its check_folder is queued in b's inbox, and the
+// engine gets no start. Once its caller leaves, the start answers canceled. The fake agent of b is dialed not at all.
+func TestStartFolderCheckedOfflineHostWaitsForCaller(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "project")
 	makeHostFolder(t, dir)
@@ -90,12 +91,26 @@ func TestStartFolderCheckedOfflineHostAnswersUnavailable(t *testing.T) {
 	fake := &fakeEngine{}
 	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
 
-	want := (&fleetctl.UnavailableError{Host: routingHost, Heard: paneWorkHeard()}).Error()
-	_, err := answerAtOnce(t, rig.armed, "Start on "+routingHost,
-		func() (*connect.Response[orreryv1.StartResponse], error) {
-			return startOnHost(t, control, routingHost, dir)
-		})
-	assertConnectError(t, err, connect.CodeUnavailable, want)
+	startCtx, leave := context.WithCancel(t.Context())
+	answers := make(chan error, 1)
+	go func() {
+		_, err := control.Start(startCtx, connect.NewRequest(&orreryv1.StartRequest{
+			Host: routingHost, Dir: dir, Prompt: "synthetic prompt", Id: synthSessionID,
+		}))
+		answers <- err
+	}()
+	for rig.inboxKinds(t, routingHost)["check_folder"] == 0 {
+		select {
+		case err := <-answers:
+			t.Fatalf("Start answered %v before its caller left, want it to wait on host %s", err, routingHost)
+		default:
+		}
+		runtime.Gosched()
+	}
+	leave()
+	if code := connect.CodeOf(<-answers); code != connect.CodeCanceled {
+		t.Fatalf("Start answered with code %v, want canceled once its caller left", code)
+	}
 	if calls := fake.recorded(); len(calls) != 0 {
 		t.Fatalf("engine recorded %d calls for an offline host, want none", len(calls))
 	}

@@ -44,8 +44,9 @@ func (t *take) ended(ctx context.Context) bool {
 // Take streams the unsettled work of host to send, one Work to each message, until ctx ends, a later Take of host replaces it,
 // or send fails. Each pass sends every unsettled item of host's inbox, in id order, whether or not an earlier Take sent it: a
 // stored item, a host-work item that CallHost or Link stored, and a cancel of a host-work item. A send settles nothing, so an
-// item stays unsettled until a Result settles it, and the next Take of host sends it again. A call or a watch that no caller waits
-// on through this Take is withdrawn rather than sent. A taken item that an unsettled cancel names is not sent: only the cancel is.
+// item stays unsettled until a Result settles it, and the next Take of host sends it again. A call or a watch is sent by any Take,
+// and only the cancel that its asker's leaving queues withdraws it. A taken item that an unsettled cancel names is not sent: only
+// the cancel is.
 // Then each item queued for the host while the Take is open is sent as it is queued: QueueUpdate, CallHost, Link and the other
 // queueing calls wake it.
 //
@@ -193,7 +194,7 @@ type claimOutcome int
 const (
 	// claimSend means the item is marked taken, and the Take sends it now.
 	claimSend claimOutcome = iota
-	// claimDone means the item needs no send: it is settled, or it was withdrawn for want of a caller.
+	// claimDone means the item needs no send: it is no longer unsettled.
 	claimDone
 	// claimLater means the item waits: its host is behind, or an unsettled cancel names it.
 	claimLater
@@ -225,11 +226,6 @@ func (k *Keeper) claimItem(
 	}
 	if !mayTakeLocked(open, item.Kind) || named {
 		return store.InboxItem{}, claimLater, nil
-	}
-	if needsCaller(item.Kind) {
-		if waiting := k.waiters[id]; waiting == nil || waiting.take != open {
-			return store.InboxItem{}, claimDone, k.withdrawLocked(context.WithoutCancel(ctx), host, id, detailUnwaited)
-		}
 	}
 	if item.Taken.IsZero() {
 		if err = k.cfg.Store.MarkTaken(ctx, host, id, k.cfg.Now()); err != nil {

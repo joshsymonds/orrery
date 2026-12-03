@@ -3,13 +3,12 @@ package server_test
 import (
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
@@ -19,10 +18,16 @@ import (
 // landedTitle is the title the offline sends test renames the pane to, which shows that its Rename has landed.
 const landedTitle = "landed title"
 
-// TestOfflineSendQueuesReadsAnswerUnavailable checks that while routingHost holds no Take, each read of a pane of the host
-// answers unavailable at once, naming the host and when the controller last heard it, and queues nothing in the host's
-// inbox. The reads are Screen, Conversation, Older and PullQueued.
-func TestOfflineSendQueuesReadsAnswerUnavailable(t *testing.T) {
+// readAnswer is what one read answered with.
+type readAnswer struct {
+	name string
+	err  error
+}
+
+// TestOfflineSendQueuesReadsWaitForTheHost checks that while routingHost holds no Take, each read of a pane of the host
+// waits for the host rather than answering, and queues its item in the host's inbox. Once the host takes them, each read
+// answers. The reads are Screen, Conversation, Older and PullQueued.
+func TestOfflineSendQueuesReadsWaitForTheHost(t *testing.T) {
 	t.Parallel()
 	a := newTmuxServer(t)
 	b := newTmuxServer(t)
@@ -33,17 +38,35 @@ func TestOfflineSendQueuesReadsAnswerUnavailable(t *testing.T) {
 	panes := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	reads := []string{"Screen", "Conversation", "Older", "PullQueued"}
-	want := (&fleetctl.UnavailableError{Host: routingHost, Heard: paneWorkHeard()}).Error()
+	want := make(map[string]int, len(reads))
+	answers := make(chan readAnswer, len(reads))
 	for _, call := range paneWorkCalls() {
 		if !slices.Contains(reads, call.name) {
 			continue
 		}
-		_, err := answerAtOnce(t, rig.armed, call.name+" of "+routingPane+" on "+routingHost,
-			func() (proto.Message, error) { return call.call(t, panes, routingHost, routingPane, side) })
-		requireRoutedError(t, call.name+" of "+routingPane+" on "+routingHost, err, connect.CodeUnavailable, want)
+		want[call.kind] = 1
+		go func(call paneWorkCall) {
+			_, err := call.call(t, panes, routingHost, routingPane, side)
+			answers <- readAnswer{name: call.name, err: err}
+		}(call)
 	}
-	if queued := rig.inboxKinds(t, routingHost); len(queued) != 0 {
-		t.Fatalf("the reads queued %v in the inbox of %s, want none", queued, routingHost)
+
+	// Each read must be queued before the host starts, and none may answer before the host takes it. The loop ends once the
+	// inbox holds every read, or fails at the first answer.
+	for !maps.Equal(rig.inboxKinds(t, routingHost), want) {
+		select {
+		case got := <-answers:
+			t.Fatalf("%s of %s on %s answered (error %v) before the host took it, want it to wait",
+				got.name, routingPane, routingHost, got.err)
+		default:
+		}
+		runtime.Gosched()
+	}
+	rig.startHost(t, b)
+	for range reads {
+		if got := <-answers; got.err != nil {
+			t.Fatalf("%s of %s on %s = error %v, want the host's answer", got.name, routingPane, routingHost, got.err)
+		}
 	}
 }
 

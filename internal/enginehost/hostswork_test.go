@@ -2,11 +2,11 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"sync"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -132,16 +132,15 @@ func TestPaneWorkHostsCallAnswers(t *testing.T) {
 	}
 }
 
-// TestPaneWorkHostsCallUnavailable checks that a Call whose host is unavailable is refused as connect unavailable, with
-// the message of the *fleetctl.UnavailableError it wraps.
-func TestPaneWorkHostsCallUnavailable(t *testing.T) {
+// TestPaneWorkHostsCallFails checks that a Call whose pane work fails is refused with the error it failed with, naming the
+// host. A call is never refused as unavailable: a host that is away or behind is waited for.
+func TestPaneWorkHostsCallFails(t *testing.T) {
 	t.Parallel()
-	unavailable := &fleetctl.UnavailableError{Host: "b", Heard: time.Unix(1700000000, 0)}
-	pane := &fakePaneWork{callErr: fmt.Errorf("call on b: %w", unavailable)}
+	pane := &fakePaneWork{callErr: errors.New("the inbox refused the call")}
 	hosts := paneWorkHosts(t, &Fleet{Work: pane})
 
 	_, err := hosts.Call(t.Context(), connect.NewRequest(&fleetv1.HostsCallRequest{Host: "b", Work: hostsPaneScreen()}))
-	wantConnectError(t, err, connect.CodeUnavailable, unavailable.Error())
+	wantConnectError(t, err, connect.CodeUnknown, "call on b: the inbox refused the call")
 }
 
 // TestPaneWorkHostsSendAnswers checks that the Hosts Send answers with the id, whether the Work was queued, and the Result
@@ -216,12 +215,11 @@ func TestPaneWorkHostsWatchStreams(t *testing.T) {
 	}
 }
 
-// TestPaneWorkHostsWatchUnavailable checks that a Watch whose host is unavailable is refused as connect unavailable, with
-// the message of the *fleetctl.UnavailableError it returns.
-func TestPaneWorkHostsWatchUnavailable(t *testing.T) {
+// TestPaneWorkHostsWatchFails checks that a Watch whose pane work fails ends its stream with the error it failed with, naming
+// the host. A watch is never refused as unavailable: a host that is away or behind is waited for.
+func TestPaneWorkHostsWatchFails(t *testing.T) {
 	t.Parallel()
-	unavailable := &fleetctl.UnavailableError{Host: "b"}
-	pane := &fakePaneWork{watchErr: unavailable}
+	pane := &fakePaneWork{watchErr: errors.New("the inbox refused the watch")}
 	hosts := paneWorkHosts(t, &Fleet{Work: pane})
 
 	stream, err := hosts.Watch(t.Context(), connect.NewRequest(&fleetv1.HostsWatchRequest{
@@ -238,7 +236,7 @@ func TestPaneWorkHostsWatchUnavailable(t *testing.T) {
 	if stream.Receive() {
 		t.Errorf("Watch streamed %v, want none", stream.Msg())
 	}
-	wantConnectError(t, stream.Err(), connect.CodeUnavailable, unavailable.Error())
+	wantConnectError(t, stream.Err(), connect.CodeUnknown, "watch on b: the inbox refused the watch")
 }
 
 // TestPaneWorkHostsWithoutWork checks that the Hosts Call, Send and Watch are refused as unavailable when the Fleet has no
