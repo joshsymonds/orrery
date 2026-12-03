@@ -1122,6 +1122,9 @@ type sessionHost struct {
 	// upkeepNoticesDone is closed when the upkeep notice loop returns, and is nil when no loop runs.
 	upkeepNoticesDone chan struct{}
 
+	// upkeepDraftsDone is closed when the upkeep drafting pass returns, and is nil when no pass runs.
+	upkeepDraftsDone chan struct{}
+
 	// stopProbes cancels the limit prober's Run, which closes probesDone when it returns. Both are nil when no prober
 	// runs (see startProbes).
 	stopProbes context.CancelFunc
@@ -1601,6 +1604,34 @@ func readoptCheck(
 	}
 }
 
+// awaitUpkeepDrafts waits for the upkeep drafting pass to return, when one runs. The pass returns once the flow stops.
+func (h *sessionHost) awaitUpkeepDrafts() {
+	if h.upkeepDraftsDone != nil {
+		<-h.upkeepDraftsDone
+	}
+}
+
+// readoptStepCheck is the ReadoptCheck of the steps: readoptCheck, and for a re-adopted drafting step, the check its
+// drafting pass gives it (upkeep.ReadoptCheck), which checks the return against the upkeep epics the host makes. The host
+// makes its upkeep epics after its steps, so a drafting row is checked against them when it is re-adopted, and a drafting
+// row re-adopted before they are made is an error, which leaves the row unregistered.
+func (h *sessionHost) readoptStepCheck(
+	st *store.Store,
+	hosts hostexec.Hosts,
+	getenv func(string) string,
+) func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+	check := readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv)
+	return func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+		if row.Schema != upkeep.DraftSchema {
+			return check(ctx, row)
+		}
+		if h.upkeepEpic == nil {
+			return nil, errors.New("upkeep epics are not made yet")
+		}
+		return upkeep.ReadoptCheck(st, h.upkeepEpic)(ctx, row)
+	}
+}
+
 // readoptGate is the ReadoptGate of the steps. A re-adopted row gets the judge gate of an evidence run when it is a judge
 // step, and when that gate is nil, the gate build.ReadoptGate rebuilds for a task's step: the review gate of a review
 // step, or the reproduction judge's gate of a task's reproduction judge step. When that is nil too, it gets the gate
@@ -1954,7 +1985,7 @@ func (h *sessionHost) newSteps(
 		Haiku:        haiku,
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
-		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
+		ReadoptCheck: h.readoptStepCheck(st, hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
@@ -2075,6 +2106,16 @@ func (h *sessionHost) startFlow(
 		// done only when its drives have ended: the store closes after flowDone.
 		flow.WaitDrives()
 		close(h.flowDone)
+	}()
+	// The drafting pass starts upkeep epics for each authorized repository, under the flow's context, so it stops with the
+	// flow. It needs no router: a draft's end reaches the owner through the upkeep notices.
+	drafts := upkeep.NewPass(upkeep.PassConfig{
+		Store: st, Steps: h.steps, Epics: h.upkeepEpic, Getenv: getenv, Logger: logger,
+	})
+	h.upkeepDraftsDone = make(chan struct{})
+	go func() {
+		drafts.Run(flowCtx)
+		close(h.upkeepDraftsDone)
 	}()
 	if router == nil {
 		return
@@ -2822,6 +2863,7 @@ func (h *sessionHost) shutdown() {
 			h.stopFlow()
 			<-h.flowDone
 		})
+		h.phase("upkeep drafts", h.awaitUpkeepDrafts)
 		h.phase("node checks", h.checks.Close)
 		h.phase("evidence", h.evidence.Close)
 		h.phase("gatherers", h.gatherers.Close)
