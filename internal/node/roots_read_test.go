@@ -70,8 +70,8 @@ func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 
 // TestNodeV2OpsReadsClaudeSettingsAboveRoots shows that the read-only file ops may name what Claude Code reads for a
 // process under the agent's root: each folder above the root, to stat or resolve; anything in such a folder's .claude,
-// through a link that leads out of every allowed directory as well; and anything under the managed directory. Those are
-// what a controller reads to resolve a step's agents and stamp on this host.
+// through a link that leads out of every allowed directory as well; and anything under the managed directory. Those are what a controller reads to resolve a step's agents and stamp on
+// this host.
 func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 	f := startReadAboveRoots(t)
 	for _, spec := range []*fleetv1.FileSpec{
