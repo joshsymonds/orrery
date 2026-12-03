@@ -44,11 +44,13 @@ const (
 	restartInstall
 )
 
-// isReadOp reports whether op is a file op that reads and changes nothing, so a Work for it is carried out again when it is
-// delivered again. Any other file op changes the host, so it is interrupted.
-func isReadOp(op string) bool {
-	switch op {
-	case "read", "read-rooted", "stat", "lstat", "read-dir", "eval-symlinks":
+// isReadOp reports whether operation is a file operation that reads and changes nothing, so a Work for it is carried out
+// again when it is delivered again. Any other file operation changes the host, so it is interrupted.
+func isReadOp(operation fleetv1.FileOperation) bool {
+	switch operation {
+	case fleetv1.FileOperation_FILE_OPERATION_READ, fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
+		fleetv1.FileOperation_FILE_OPERATION_STAT, fleetv1.FileOperation_FILE_OPERATION_LSTAT,
+		fleetv1.FileOperation_FILE_OPERATION_READ_DIR, fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS:
 		return true
 	default:
 		return false
@@ -67,7 +69,7 @@ func restartClassOf(work *fleetv1.Work) restartClass {
 		*fleetv1.Work_GateClear, *fleetv1.Work_WakePane, *fleetv1.Work_DeclinePane:
 		return restartInterrupt
 	case *fleetv1.Work_File:
-		if isReadOp(kind.File.GetFile().GetOp()) {
+		if isReadOp(kind.File.GetFile().GetOperation()) {
 			return restartRerun
 		}
 		return restartInterrupt

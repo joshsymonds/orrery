@@ -719,7 +719,7 @@ func v2CheckExited(t *testing.T, agent *Agent, dir string) {
 	if !res.GetOk() || !exit.GetWritten() {
 		t.Fatalf("exit-record answered %v, want the record", res)
 	}
-	if exit.GetExit().GetReason() != holder.ReasonExited || exit.GetExit().GetCode() != 0 ||
+	if exit.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED || exit.GetExit().GetCode() != 0 ||
 		exit.GetExit().GetStdout() != "yz\ndone\n" {
 		t.Fatalf("exit record = %v, want exited with status 0 and the 8-byte stdout tail", exit.GetExit())
 	}
@@ -783,7 +783,7 @@ func TestNodeV2OpsGateStopLeavesDirAndClearRemovesIt(t *testing.T) {
 		ExitRecord: &fleetv1.ExitRecord{HolderDir: dir},
 	}}
 	stopped := call(t, agent, exitWork).GetExitRecord()
-	if !stopped.GetWritten() || stopped.GetExit().GetReason() != holder.ReasonStopped {
+	if !stopped.GetWritten() || stopped.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_STOPPED {
 		t.Fatalf("exit record after gate-stop = %v, want a stopped record", stopped)
 	}
 	clearWork := &fleetv1.Work{

@@ -202,7 +202,7 @@ func exitAnswer(exit *holder.Exit) *fleetv1.ExitAnswer {
 // exitOf returns the Exit that the exit record exit holds.
 func exitOf(exit *holder.Exit) *fleetv1.Exit {
 	out := &fleetv1.Exit{
-		Reason:      exit.Reason,
+		ExitReason:  exitReasonOf(exit.Reason),
 		Code:        int64(exit.Code),
 		Signal:      exit.Signal,
 		StdoutEnd:   exit.StdoutEnd,
@@ -216,6 +216,20 @@ func exitOf(exit *holder.Exit) *fleetv1.Exit {
 		out.Cost = &fleetv1.GateCost{CpuUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
 	}
 	return out
+}
+
+// exitReasonOf returns the ExitReason that the holder's reason names, or EXIT_REASON_UNSPECIFIED when it names none.
+func exitReasonOf(reason string) fleetv1.ExitReason {
+	switch reason {
+	case holder.ReasonExited:
+		return fleetv1.ExitReason_EXIT_REASON_EXITED
+	case holder.ReasonStopped:
+		return fleetv1.ExitReason_EXIT_REASON_STOPPED
+	case holder.ReasonLimit:
+		return fleetv1.ExitReason_EXIT_REASON_LIMIT
+	default:
+		return fleetv1.ExitReason_EXIT_REASON_UNSPECIFIED
+	}
 }
 
 // protoFileInfo returns the proto FileInfo of info.

@@ -37,8 +37,8 @@ func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 		ExitRecord: &fleetv1.ExitRecord{HolderDir: dir},
 	}}
 	exit := rig.answer(t, exitWork).GetExitRecord()
-	if !exit.GetWritten() || exit.GetExit().GetReason() != holder.ReasonExited || exit.GetExit().GetCode() != 0 ||
-		exit.GetExit().GetStdout() != "done\n" {
+	if !exit.GetWritten() || exit.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED ||
+		exit.GetExit().GetCode() != 0 || exit.GetExit().GetStdout() != "done\n" {
 		t.Fatalf("exit record after the failed attach = %v: want the gate's exit 0 with its output", exit)
 	}
 }

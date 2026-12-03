@@ -334,7 +334,7 @@ func (k *localKeeper) exitRecord(dir string) *fleetv1.Result {
 // protoExit returns exit as the host sends it on the wire.
 func protoExit(exit holder.Exit) *fleetv1.Exit {
 	out := &fleetv1.Exit{
-		Reason:      exit.Reason,
+		ExitReason:  exitReasonOf(exit.Reason),
 		Code:        int64(exit.Code),
 		Signal:      exit.Signal,
 		StdoutEnd:   exit.StdoutEnd,
@@ -348,6 +348,20 @@ func protoExit(exit holder.Exit) *fleetv1.Exit {
 		out.Cost = &fleetv1.GateCost{CpuUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
 	}
 	return out
+}
+
+// exitReasonOf returns the ExitReason that the holder's reason names, or EXIT_REASON_UNSPECIFIED when it names none.
+func exitReasonOf(reason string) fleetv1.ExitReason {
+	switch reason {
+	case holder.ReasonExited:
+		return fleetv1.ExitReason_EXIT_REASON_EXITED
+	case holder.ReasonStopped:
+		return fleetv1.ExitReason_EXIT_REASON_STOPPED
+	case holder.ReasonLimit:
+		return fleetv1.ExitReason_EXIT_REASON_LIMIT
+	default:
+		return fleetv1.ExitReason_EXIT_REASON_UNSPECIFIED
+	}
 }
 
 // holderAlive answers a holder_alive Work with whether the holder of dir lives.

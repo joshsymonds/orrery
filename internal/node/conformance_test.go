@@ -324,7 +324,7 @@ func (h agentHost) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	res, err := h.file(
 		ctx,
 		"read",
-		&fleetv1.FileSpec{Op: "read", Operation: fleetv1.FileOperation_FILE_OPERATION_READ, Path: path},
+		&fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_READ, Path: path},
 		path,
 	)
 	if err != nil {
@@ -340,7 +340,6 @@ func (h agentHost) ReadRooted(ctx context.Context, root, name string) ([]byte, e
 		ctx,
 		"read",
 		&fleetv1.FileSpec{
-			Op:        "read-rooted",
 			Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
 			Root:      root,
 			Name:      name,
@@ -358,7 +357,7 @@ func (h agentHost) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
 	return h.info(
 		ctx,
 		"stat",
-		&fleetv1.FileSpec{Op: "stat", Operation: fleetv1.FileOperation_FILE_OPERATION_STAT, Path: path},
+		&fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_STAT, Path: path},
 		path,
 	)
 }
@@ -368,7 +367,7 @@ func (h agentHost) Lstat(ctx context.Context, path string) (fs.FileInfo, error) 
 	return h.info(
 		ctx,
 		"lstat",
-		&fleetv1.FileSpec{Op: "lstat", Operation: fleetv1.FileOperation_FILE_OPERATION_LSTAT, Path: path},
+		&fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_LSTAT, Path: path},
 		path,
 	)
 }
@@ -378,7 +377,7 @@ func (h agentHost) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, err
 	res, err := h.file(
 		ctx,
 		"readdir",
-		&fleetv1.FileSpec{Op: "read-dir", Operation: fleetv1.FileOperation_FILE_OPERATION_READ_DIR, Path: path},
+		&fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_READ_DIR, Path: path},
 		path,
 	)
 	if err != nil {
@@ -394,7 +393,6 @@ func (h agentHost) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, err
 // WriteFile writes data to the file at path on the agent, creating it with perm when it is missing.
 func (h agentHost) WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error {
 	spec := &fleetv1.FileSpec{
-		Op:        "write",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_WRITE,
 		Path:      path,
 		Data:      data,
@@ -407,7 +405,6 @@ func (h agentHost) WriteFile(ctx context.Context, path string, data []byte, perm
 // Symlink makes link a symbolic link to target on the agent.
 func (h agentHost) Symlink(ctx context.Context, target, link string) error {
 	spec := &fleetv1.FileSpec{
-		Op:        "symlink",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_SYMLINK,
 		Path:      link,
 		Target:    target,
@@ -419,7 +416,6 @@ func (h agentHost) Symlink(ctx context.Context, target, link string) error {
 // MkdirTemp makes a new directory in dir on the agent, named from pattern, and returns its path.
 func (h agentHost) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
 	spec := &fleetv1.FileSpec{
-		Op:        "mkdir-temp",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP,
 		Path:      dir,
 		Pattern:   pattern,
@@ -434,7 +430,6 @@ func (h agentHost) MkdirTemp(ctx context.Context, dir, pattern string) (string, 
 // MkdirAll makes path and any missing parents of it on the agent.
 func (h agentHost) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
 	spec := &fleetv1.FileSpec{
-		Op:        "mkdir-all",
 		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL,
 		Path:      path,
 		Perm:      uint32(perm),
@@ -448,7 +443,7 @@ func (h agentHost) Remove(ctx context.Context, path string) error {
 	_, err := h.file(
 		ctx,
 		"remove",
-		&fleetv1.FileSpec{Op: "remove", Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE, Path: path},
+		&fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE, Path: path},
 		path,
 	)
 	return err
@@ -459,7 +454,7 @@ func (h agentHost) RemoveAll(ctx context.Context, path string) error {
 	_, err := h.file(
 		ctx,
 		"removeall",
-		&fleetv1.FileSpec{Op: "remove-all", Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL, Path: path},
+		&fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL, Path: path},
 		path,
 	)
 	return err
@@ -471,7 +466,6 @@ func (h agentHost) EvalSymlinks(ctx context.Context, path string) (string, error
 		ctx,
 		"evalsymlinks",
 		&fleetv1.FileSpec{
-			Op:        "eval-symlinks",
 			Operation: fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS,
 			Path:      path,
 		},
@@ -561,7 +555,7 @@ func (h agentHost) ExitRecord(dir string) (hostexec.Exit, bool) {
 // exitOfAnswer returns the holder.Exit that an Exit of an answer carries. It is the inverse of the agent's own conversion.
 func exitOfAnswer(e *fleetv1.Exit) hostexec.Exit {
 	exit := hostexec.Exit{
-		Reason:      e.GetReason(),
+		Reason:      reasonOfAnswer(e.GetExitReason()),
 		Code:        int(e.GetCode()),
 		Signal:      e.GetSignal(),
 		StdoutEnd:   e.GetStdoutEnd(),
@@ -575,6 +569,21 @@ func exitOfAnswer(e *fleetv1.Exit) hostexec.Exit {
 		exit.Cost = &holder.GateCost{CPUUsec: cost.GetCpuUsec(), PeakBytes: cost.GetPeakBytes()}
 	}
 	return exit
+}
+
+// reasonOfAnswer returns the reason the holder's exit record gives for reason, which is "" when reason names none. It is
+// the inverse of the agent's own conversion.
+func reasonOfAnswer(reason fleetv1.ExitReason) string {
+	switch reason {
+	case fleetv1.ExitReason_EXIT_REASON_EXITED:
+		return holder.ReasonExited
+	case fleetv1.ExitReason_EXIT_REASON_STOPPED:
+		return holder.ReasonStopped
+	case fleetv1.ExitReason_EXIT_REASON_LIMIT:
+		return holder.ReasonLimit
+	default:
+		return ""
+	}
 }
 
 // KillLeftovers kills the processes that the child of the gate holder dir left running on the agent's machine.
