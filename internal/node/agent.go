@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -278,7 +277,7 @@ func (a *Agent) holderOf(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, statErr := os.Lstat(dir); statErr != nil {
+	if _, statErr := lstatUnder(filepath.Dir(dir), filepath.Base(dir)); statErr != nil {
 		if errors.Is(statErr, fs.ErrNotExist) {
 			return "", fmt.Errorf("node: session %s is unknown: %w", id, holder.ErrGone)
 		}

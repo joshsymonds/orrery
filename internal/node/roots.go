@@ -168,7 +168,7 @@ func resolvePath(path string) (string, error) {
 			continue
 		}
 		next := filepath.Join(resolved, name)
-		info, err := os.Lstat(next)
+		info, err := lstatUnder("/", strings.TrimPrefix(next, "/"))
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			return filepath.Clean(strings.Join(append([]string{next}, pending...), "/")), nil
 		}
@@ -193,4 +193,42 @@ func resolvePath(path string) (string, error) {
 		pending = append(strings.Split(target, "/"), pending...)
 	}
 	return resolved, nil
+}
+
+// withRoot calls fn with an os.Root of dir, and closes the root after fn returns. The names that fn opens through the root lie
+// under dir, since an os.Root refuses a name that climbs out of it.
+func withRoot(dir string, fn func(root *os.Root) error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("node: open %s: %w", dir, err)
+	}
+	return errors.Join(fn(root), root.Close())
+}
+
+// lstatUnder returns the Lstat of name under dir, through an os.Root of dir.
+func lstatUnder(dir, name string) (fs.FileInfo, error) {
+	var info fs.FileInfo
+	err := withRoot(dir, func(root *os.Root) error {
+		var statErr error
+		info, statErr = root.Lstat(name)
+		if statErr != nil {
+			return fmt.Errorf("node: lstat %s: %w", name, statErr)
+		}
+		return nil
+	})
+	return info, err
+}
+
+// readFileUnder returns the contents of the file name under dir, through an os.Root of dir.
+func readFileUnder(dir, name string) ([]byte, error) {
+	var data []byte
+	err := withRoot(dir, func(root *os.Root) error {
+		var readErr error
+		data, readErr = root.ReadFile(name)
+		if readErr != nil {
+			return fmt.Errorf("node: read %s: %w", name, readErr)
+		}
+		return nil
+	})
+	return data, err
 }

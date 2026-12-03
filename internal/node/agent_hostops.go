@@ -396,7 +396,7 @@ func (a *Agent) holderAlive(dir string, result *fleetv1.Result) error {
 // pid reused by another process is not the client. A start of 0 is one the controller could not read, for a client that
 // runs on this machine, and any start time /proc reports for pid matches it.
 func processAlive(pid int, start int64) bool {
-	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	raw, err := readFileUnder("/proc", filepath.Join(strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return false
 	}
