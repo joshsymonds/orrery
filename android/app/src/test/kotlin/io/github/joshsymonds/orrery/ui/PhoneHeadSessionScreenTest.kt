@@ -32,6 +32,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion as EpicQuestionPr
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
@@ -190,7 +191,12 @@ class PhoneHeadSessionScreenTest {
                 HOST_PATH,
                 HostStatusResponse.newBuilder()
                     .setHost(SERVING_HOST)
-                    .addStats(HostStatProto.newBuilder().setLabel("cpu").setValue("12%").setPercent(12.0).setLevel("ok"))
+                    .addHosts(
+                        HostEntryProto.newBuilder()
+                            .setName(SERVING_HOST)
+                            .setReachable(true)
+                            .addStats(HostStatProto.newBuilder().setLabel("cpu").setValue("12%").setPercent(12.0).setLevel("ok")),
+                    )
                     .build(),
             )
             setScreen(server)

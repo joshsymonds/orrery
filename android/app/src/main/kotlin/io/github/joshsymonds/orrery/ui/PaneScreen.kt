@@ -86,7 +86,8 @@ private class Snapshot(val pane: Pane?, val conversation: Conversation?)
 
 /**
  * A `Host.Status` read: the serving host's name, which is empty when the host answers not_found, the serving host's
- * [stats] the machine's band draws (cpu, ram, disk, net), and the hosts the status lists, with their reach.
+ * [stats] the serving host's own stats as the status gave them, and the hosts the status lists, with their reach and
+ * their own stats, which the machine's band draws.
  */
 internal class HostRead(val host: String, val hosts: List<HostEntry> = emptyList(), val stats: List<HostStat> = emptyList())
 
@@ -199,7 +200,7 @@ internal fun PaneScreen(
     var servingHost by remember(paneId, host) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
     var hosts by remember(paneId, host) { mutableStateOf<List<HostEntry>>(emptyList()) }
-    // The serving host's stats the machine's band draws, null until Host.Status has answered.
+    // The serving host's stats as Host.Status gave them, null until it has answered; the band draws each host's from its entry.
     var hostStats by remember(paneId, host) { mutableStateOf<List<HostStat>?>(null) }
     // The note a head command that did not land leaves under the title row, empty for none.
     var headNote by remember(paneId, host) { mutableStateOf("") }

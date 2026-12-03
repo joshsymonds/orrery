@@ -184,32 +184,32 @@ class HeadMachineBandTest {
 
     @Test
     fun machineOfTheServingHostIsItsStats() {
-        val live = presenceOf(emptyList(), HOST, NOW)
+        // The serving host's own entry carries its stats; the status's top-level stats are not what its band draws.
+        val served = listOf(HostStat("cpu", "99%", 99.0, "crit"))
+        val hosts = listOf(HostEntry(HOST, loadPercent = 12.0, memoryPercent = 40.0, reachable = true, stats = stats))
+        val live = presenceOf(hosts, HOST, NOW)
         assertEquals(
             MachineView(HOST, stats, down = false, presence = live, nowSeconds = NOW),
-            machineOf(HOST, HOST, stats, emptyList(), live, NOW),
+            machineOf(HOST, HOST, served, hosts, live, NOW),
         )
         assertEquals(
             MachineView(HOST, stats, down = false, presence = live, nowSeconds = NOW),
-            machineOf("", HOST, stats, emptyList(), live, NOW),
+            machineOf("", HOST, served, hosts, live, NOW),
         )
     }
 
     @Test
     fun machineOfAnotherHostIsItsLoadAndMemoryWhileItAnswers() {
-        val hosts = listOf(HostEntry("gate-7", loadPercent = 12.6, memoryPercent = 140.0, reachable = true))
+        val entryStats = listOf(HostStat("load", "13%", 13.0, "ok"), HostStat("memory", "41%", 41.0, "ok"))
+        val hosts = listOf(
+            HostEntry("gate-7", loadPercent = 12.6, memoryPercent = 40.0, reachable = true, stats = entryStats),
+        )
         val presence = presenceOf(hosts, "gate-7", NOW)
 
         val machine = machineOf("gate-7", HOST, stats, hosts, presence, NOW)
 
         assertEquals(
-            MachineView(
-                "gate-7",
-                listOf(HostStat("load", "13%", 13.0, "ok"), HostStat("memory", "140%", 100.0, "ok")),
-                down = false,
-                presence = presence,
-                nowSeconds = NOW,
-            ),
+            MachineView("gate-7", entryStats, down = false, presence = presence, nowSeconds = NOW),
             machine,
         )
     }

@@ -28,7 +28,6 @@ import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
-import kotlin.math.roundToInt
 
 /** Semantics key: the colour a meter's name, fill or value is drawn in, on that part's node. */
 val MeterColourKey = SemanticsPropertyKey<Color>("MeterColour")
@@ -93,11 +92,12 @@ internal data class MachineView(
 )
 
 /**
- * The machine a conversation on [host] runs on, as the web's stripHost reads it (round 8, D7). The serving host, or a
- * conversation that names no host, draws the serving host's [stats] as Host.Status gives them (cpu, ram, disk, net);
- * another host draws its load and memory from its entry in [hosts] while it answers, and no meters while it does not or
- * the status lists none. An offline [presence] at [nowSeconds] draws the host down, with no meters. Null while Host.Status
- * has not been read ([stats] null) and the host is not offline, so no band is drawn before there is anything to draw.
+ * The machine a conversation on [host] runs on, as the web's stripHost reads it (round 8, D7). Every machine draws the
+ * stats its own entry in [hosts] carries, as its host's newest Health gave them: the entry named [host], or, for a
+ * conversation that names no host and for the serving host no entry names, the first entry, the controller's. No entry,
+ * or an entry with no stats, draws no meters. An offline [presence] at [nowSeconds] draws the host down, with no meters.
+ * Null while Host.Status has not been read ([stats] null) and the host is not offline, so no band is drawn before there
+ * is anything to draw.
  */
 internal fun machineOf(
     host: String,
@@ -117,20 +117,16 @@ internal fun machineOf(
         )
     }
     if (stats == null) return null
-    if (host.isEmpty() || host == servingHost) {
-        return MachineView(servingHost, stats, down = false, presence = presence, nowSeconds = nowSeconds)
-    }
-    val entry = hosts.firstOrNull { it.name == host }
-    val meters = if (entry == null) emptyList() else entryStats(entry)
-    return MachineView(host, meters, down = false, presence = presence, nowSeconds = nowSeconds)
+    val meters = entryOf(host, servingHost, hosts)?.stats.orEmpty()
+    return MachineView(host.ifEmpty { servingHost }, meters, down = false, presence = presence, nowSeconds = nowSeconds)
 }
 
-// A host's entry as meters: its load and its memory, each its percent rounded to a whole number with its bar filled to
-// that number up to 100. An entry has no warn or crit level, so its meters take the ok level.
-private fun entryStats(entry: HostEntry): List<HostStat> = listOf(
-    HostStat("load", "${entry.loadPercent.roundToInt()}%", entry.loadPercent.roundToInt().coerceAtMost(100).toDouble(), "ok"),
-    HostStat("memory", "${entry.memoryPercent.roundToInt()}%", entry.memoryPercent.roundToInt().coerceAtMost(100).toDouble(), "ok"),
-)
+// The entry whose stats draw [host]'s machine: a conversation that names no host takes the first entry, and so does the
+// serving host when no entry names it, since serve lists the controller first. Any other host takes the entry it names.
+private fun entryOf(host: String, servingHost: String, hosts: List<HostEntry>): HostEntry? {
+    if (host.isEmpty()) return hosts.firstOrNull()
+    return hosts.firstOrNull { it.name == host } ?: if (host == servingHost) hosts.firstOrNull() else null
+}
 
 /**
  * The machine's band of a conversation's head on the phone, as round 8 draws it on touch (D7, O.strip): a grid of four
