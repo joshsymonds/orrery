@@ -4253,7 +4253,7 @@ type ScreenRequest struct {
 	History uint32 `protobuf:"varint,3,opt,name=history,proto3" json:"history,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4373,7 +4373,7 @@ type ConversationRequest struct {
 	Limit uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4878,7 +4878,7 @@ type WatchConversationRequest struct {
 	After int64 `protobuf:"varint,4,opt,name=after,proto3" json:"after,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5069,7 +5069,7 @@ type OlderRequest struct {
 	Limit uint32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5842,7 +5842,7 @@ type SendTextRequest struct {
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5958,7 +5958,7 @@ type SendKeysRequest struct {
 	ExpectQuestion *string `protobuf:"bytes,3,opt,name=expect_question,json=expectQuestion,proto3,oneof" json:"expect_question,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6079,7 +6079,7 @@ type MarkSeenRequest struct {
 	ReadUpTo *int64 `protobuf:"varint,2,opt,name=read_up_to,json=readUpTo,proto3,oneof" json:"read_up_to,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6190,7 +6190,7 @@ type PullQueuedRequest struct {
 	Pane string `protobuf:"bytes,1,opt,name=pane,proto3" json:"pane,omitempty"`
 	// The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
 	// controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-	// agent is not_found. A host whose agent does not answer within its bound is unavailable.
+	// agent is not_found. The call waits until the host answers or the client goes.
 	Host          string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
