@@ -217,13 +217,10 @@ func TestContinueRespawnsIdleStoppedStepWithStoredLaunch(t *testing.T) {
 	if !hasFlagValue(args[1], "--agent", "reviewer") {
 		t.Fatalf("respawn args = %q, want --agent reviewer", args[1])
 	}
-	offered, err := upkeepSchema(stepSchema)
-	if err != nil {
-		t.Fatalf("upkeepSchema of the step schema: %v", err)
-	}
-	// The offered schema's description has spaces, so the flag's value is matched whole, not field by field.
-	if !strings.Contains(args[1], "--json-schema "+offered) {
-		t.Fatalf("respawn args = %q, want --json-schema %s", args[1], offered)
+	// The step is a writing step with no epic, which is not offered upkeep, so its respawned session is given the schema
+	// as it was started with, and the flag's value is matched whole, not field by field.
+	if !strings.Contains(args[1], "--json-schema "+stepSchema) {
+		t.Fatalf("respawn args = %q, want --json-schema %s", args[1], stepSchema)
 	}
 	if !slices.Contains(conversationOf(t, history), "prompt: again") {
 		t.Fatalf("conversation = %q, want the respawn's prompt", conversationOf(t, history))

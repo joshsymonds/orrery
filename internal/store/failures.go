@@ -32,6 +32,9 @@ var ErrFailureItemNotFound = errors.New("failure item not found")
 // holds.
 var ErrFailureDelegationNotFound = errors.New("failure delegation not found")
 
+// ErrFailureRecordUnnamed is returned when a failure record names neither an epic nor a repository.
+var ErrFailureRecordUnnamed = errors.New("failure record names neither an epic nor a repository")
+
 // The kinds a failure is sorted into. FailureKinds lists them in this order.
 const (
 	FailureKindAssertion   = "assertion"
@@ -71,12 +74,16 @@ type FailureIdentity struct {
 	Description string
 }
 
-// FailureRecord is one occurrence of a failure an epic's gate reported and the epic did not cause: the epic whose gate
-// reported it, the source it was reported from, the commit it ran on, the ruling, the key lines that name it and the
-// identity it is keyed by.
+// FailureRecord is one occurrence of a failure an epic's gate reported and the epic did not cause, or an upkeep finding
+// a step reported with no epic: the epic whose gate reported it or else the repository it is recorded under, the source
+// it was reported from, the commit it ran on, the ruling, the key lines that name it and the identity it is keyed by.
 type FailureRecord struct {
-	// Epic is the epic whose gate reported the failure; its repository is the one the failure is recorded under.
+	// Epic is the epic whose gate reported the failure; its repository is the one the failure is recorded under. Empty
+	// for a record that names no epic, which Repository places.
 	Epic string
+	// Repository is the repository the failure is recorded under when Epic is empty, as a read-only step with no epic
+	// records its upkeep under the repository its detached worktree is cut from. It is ignored when Epic is set.
+	Repository string
 	// Source is where the failure was reported from; a source reports an item once.
 	Source string
 	// Commit is the commit the gate ran on.
@@ -99,7 +106,7 @@ type FailureOccurrence struct {
 	ID int64
 	// Item is the id of the ledger item the occurrence belongs to.
 	Item int64
-	// Epic is the epic whose gate reported the failure.
+	// Epic is the epic whose gate reported the failure; empty when a step with no epic reported it.
 	Epic string
 	// Source is where the failure was reported from.
 	Source string
@@ -217,16 +224,17 @@ func ledgerRepository(ctx context.Context, queries *sqlcgen.Queries, epic string
 	return repository, nil
 }
 
-// RecordFailure records one occurrence of a failure at time at under the repository of rec's epic, in one store write.
-// The occurrence joins the item rec.Item names when that item is of the repository and open. Otherwise it joins the
-// item of the repository keyed by rec.Identity's package, test, file, sign and kind, in any state: a closed item is
-// reopened,
-// and a set aside or fixing item gains the occurrence and keeps its state. Otherwise the item is created open with
-// rec.Identity. The item keeps rec.Identity's description, stored on each occurrence and never compared. A repeat of
-// rec.Source for the item writes nothing. It returns an error that matches ErrNoEpic when no epic has rec.Epic.
+// RecordFailure records one occurrence of a failure at time at under the repository of rec's epic, or under
+// rec.Repository when rec names no epic, in one store write. The occurrence joins the item rec.Item names when that
+// item is of the repository and open. Otherwise it joins the item of the repository keyed by rec.Identity's package,
+// test, file, sign and kind, in any state: a closed item is reopened, and a set aside or fixing item gains the
+// occurrence and keeps its state. Otherwise the item is created open with rec.Identity. The item keeps rec.Identity's
+// description, stored on each occurrence and never compared. A repeat of rec.Source for the item writes nothing. It
+// returns an error that matches ErrNoEpic when no epic has rec.Epic, and one that matches ErrFailureRecordUnnamed when
+// rec names neither an epic nor a repository.
 func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		repository, err := ledgerRepository(ctx, queries, rec.Epic)
+		repository, err := recordRepository(ctx, queries, rec)
 		if err != nil {
 			return err
 		}
@@ -255,6 +263,19 @@ func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Ti
 		}
 		return nil
 	})
+}
+
+// recordRepository returns the repository rec is recorded under, as queries reads it: the repository of rec's epic, as
+// ledgerRepository gives it, when rec names an epic, and rec.Repository otherwise. It returns an error that matches
+// ErrFailureRecordUnnamed when rec names neither.
+func recordRepository(ctx context.Context, queries *sqlcgen.Queries, rec FailureRecord) (string, error) {
+	if rec.Epic != "" {
+		return ledgerRepository(ctx, queries, rec.Epic)
+	}
+	if rec.Repository == "" {
+		return "", ErrFailureRecordUnnamed
+	}
+	return rec.Repository, nil
 }
 
 // failureItemToJoin returns the ledger item of repository that rec's occurrence joins, as queries reads and writes it.

@@ -34,6 +34,14 @@ const (
 	upkeepFlakyDescription = "timed out under load"
 )
 
+// upkeepContractEpic is an epic whose contract names the repository a read-only step runs in, and whose own repository
+// is upkeepEpicRepo, so the failure ledger records its failures under the contract's repository.
+const (
+	upkeepContractEpic = "orrery-7b8c9d0/upkeep-contract-epic"
+	upkeepEpicRepo     = "/work/upkeep-epic-repo"
+	upkeepWriter       = "claude-upkeep-writer"
+)
+
 // upkeepClock returns the reading every upkeep test's run and ledger write is made at.
 func upkeepClock() time.Time {
 	return time.Unix(1_700_000_100, 0)
@@ -114,6 +122,20 @@ func upkeepItems(t *testing.T, s *store.Store, want int) []store.FailureItem {
 	}
 	if len(items) != want {
 		t.Fatalf("ledger has %d items, want %d", len(items), want)
+	}
+	return items
+}
+
+// upkeepItemsOf returns the items of the ledger of repository, failing the test unless there are want of them. An empty
+// repository lists the items of every repository.
+func upkeepItemsOf(t *testing.T, s *store.Store, repository string, want int) []store.FailureItem {
+	t.Helper()
+	items, err := s.FailureItems(t.Context(), repository)
+	if err != nil {
+		t.Fatalf("FailureItems(%q): %v", repository, err)
+	}
+	if len(items) != want {
+		t.Fatalf("ledger of %q has %d items, want %d", repository, len(items), want)
 	}
 	return items
 }
@@ -453,4 +475,197 @@ func TestFailureLedgerRecordsUpkeepFindings_ReadoptedStepRecorded(t *testing.T) 
 		t.Fatalf("end = %q status %q, want done done", row.End, row.Status)
 	}
 	requireUpkeepOccurrence(t, rig.store, upkeepFlakyIdentity(), id, row.Revision)
+}
+
+// upkeepCreateContractEpic creates upkeepContractEpic as an accepted epic whose contract names repository, so the failure
+// ledger records the epic's failures under repository.
+func upkeepCreateContractEpic(t *testing.T, s *store.Store, repository string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := s.ProposeContract(ctx, upkeepContractEpic, store.ContractVersion{
+		Version: 1, Repository: repository, Title: "upkeep contract", Care: "serious",
+		Body: `{"id":"upkeep-contract"}`,
+		Decisions: []store.ContractDecision{{
+			ID: "D1", Question: "Which store?", Options: []string{"sqlite", "postgres"}, Recommendation: "sqlite",
+			Reason: "Already here", Row: "R1", Answer: "sqlite",
+		}},
+		Words: "Propose the upkeep contract", Writer: upkeepWriter, At: 1_700_000_010,
+	}); err != nil {
+		t.Fatalf("ProposeContract %s: %v", upkeepContractEpic, err)
+	}
+	if err := s.AcceptContract(ctx, upkeepContractEpic, store.ContractChange{
+		Words: "Accept the upkeep contract", At: 1_700_000_020,
+	}); err != nil {
+		t.Fatalf("AcceptContract %s: %v", upkeepContractEpic, err)
+	}
+	created := time.Unix(1_700_000_030, 0)
+	if err := s.CreateContractEpic(ctx, store.EpicRow{
+		ID: upkeepContractEpic, Repository: upkeepEpicRepo, Title: "upkeep contract epic", Phase: "accepted",
+		Created: created, Changed: created,
+	}, 1); err != nil {
+		t.Fatalf("CreateContractEpic %s: %v", upkeepContractEpic, err)
+	}
+}
+
+// upkeepAwaitEnd waits for the step id to end, and returns its row.
+func upkeepAwaitEnd(t *testing.T, steps *Steps, id string) store.StepRow {
+	t.Helper()
+	stepStartAwait(t, engineOf(steps), "step "+id+" to end", func() bool {
+		row, err := steps.Status(t.Context(), id)
+		return err == nil && row.End != ""
+	})
+	row, err := steps.Status(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	return row
+}
+
+// upkeepRepoOccurrences fails the test unless the ledger of repository holds one item keyed by identity, and returns
+// that item's occurrences, oldest first.
+func upkeepRepoOccurrences(
+	t *testing.T, s *store.Store, repository string, identity store.FailureIdentity,
+) []store.FailureOccurrence {
+	t.Helper()
+	items := upkeepItemsOf(t, s, repository, 1)
+	if items[0].Identity != identity {
+		t.Errorf("item identity = %+v, want %+v", items[0].Identity, identity)
+	}
+	_, occurrences, err := s.FailureItemOccurrences(t.Context(), items[0].ID)
+	if err != nil {
+		t.Fatalf("FailureItemOccurrences: %v", err)
+	}
+	return occurrences
+}
+
+// requireNoEpicOccurrence fails the test unless got is the upkeep of source at commit, with no epic, and with the
+// evidence of upkeepFlakyFindings as its key lines.
+func requireNoEpicOccurrence(t *testing.T, got store.FailureOccurrence, source, commit string) {
+	t.Helper()
+	if got.Epic != "" || got.Source != source || got.Commit != commit || got.Ruling != store.FailureRulingUpkeep ||
+		got.KeyLines != upkeepFlakyEvidence || got.Description != upkeepFlakyDescription {
+		t.Errorf("occurrence = %+v, want upkeep of %s at %s with no epic and the finding's evidence",
+			got, source, commit)
+	}
+}
+
+// TestUpkeepFindingsRecorded_ReadOnlyNoEpicRecordsUnderRepository checks that a read-only step with no epic, whose
+// workspace is a repository, is offered upkeep, and that its findings are recorded under that repository with no epic.
+func TestUpkeepFindingsRecorded_ReadOnlyNoEpicRecordsUnderRepository(t *testing.T) {
+	t.Parallel()
+	f := newUpkeepStartFixture(t)
+	repo := stepGitTestRepo(t)
+	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
+
+	id, err := f.steps.Start(t.Context(), stepStartReadOnly(repo, revision))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	step := f.sessions.first(t)
+	requireUpkeepOffered(t, step.Schema)
+	step.Observer.Return(session.TurnEnded{
+		StructuredOutput: upkeepAppend(json.RawMessage(`{"status":"done"}`), upkeepFlakyFindings()),
+	})
+	if row := upkeepAwaitEnd(t, f.steps, id); row.End != stepDefaultDone || row.Status != stepDefaultDone {
+		t.Fatalf("end = %q status %q, want done done", row.End, row.Status)
+	}
+
+	occurrences := upkeepRepoOccurrences(t, f.store, repo, upkeepFlakyIdentity())
+	if len(occurrences) != 1 {
+		t.Fatalf("item has %d occurrences, want 1", len(occurrences))
+	}
+	requireNoEpicOccurrence(t, occurrences[0], id, revision)
+}
+
+// TestUpkeepFindingsRecorded_JoinsContractRepositoryItem checks that a read-only step's finding joins the open item of
+// the same identity that an epic's record made, when the epic's contract names the step's repository. The item is the
+// repository's, and holds the epic's occurrence oldest and the step's newest.
+func TestUpkeepFindingsRecorded_JoinsContractRepositoryItem(t *testing.T) {
+	t.Parallel()
+	f := newUpkeepStartFixture(t)
+	repo := stepGitTestRepo(t)
+	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
+	upkeepCreateContractEpic(t, f.store, repo)
+	if err := f.store.RecordFailure(t.Context(), store.FailureRecord{
+		Epic: upkeepContractEpic, Source: "gate:contract", Commit: revision, Ruling: store.FailureRulingBase,
+		KeyLines: "the epic's key lines", Identity: upkeepFlakyIdentity(),
+	}, time.Unix(1_700_000_050, 0)); err != nil {
+		t.Fatalf("RecordFailure of the epic: %v", err)
+	}
+
+	id, err := f.steps.Start(t.Context(), stepStartReadOnly(repo, revision))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	step := f.sessions.first(t)
+	requireUpkeepOffered(t, step.Schema)
+	step.Observer.Return(session.TurnEnded{
+		StructuredOutput: upkeepAppend(json.RawMessage(`{"status":"done"}`), upkeepFlakyFindings()),
+	})
+	if row := upkeepAwaitEnd(t, f.steps, id); row.End != stepDefaultDone {
+		t.Fatalf("end = %q, want done", row.End)
+	}
+
+	occurrences := upkeepRepoOccurrences(t, f.store, repo, upkeepFlakyIdentity())
+	if len(occurrences) != 2 {
+		t.Fatalf("item has %d occurrences, want the epic's and the step's", len(occurrences))
+	}
+	if occurrences[0].Epic != upkeepContractEpic || occurrences[0].Ruling != store.FailureRulingBase {
+		t.Errorf("oldest occurrence = %+v, want the epic's base record under %s", occurrences[0], upkeepContractEpic)
+	}
+	requireNoEpicOccurrence(t, occurrences[1], id, revision)
+	upkeepItemsOf(t, f.store, upkeepEpicRepo, 0)
+}
+
+// TestUpkeepFindingsRecorded_WritingNoEpicNotOffered checks that a writing step with no epic, which runs in a linked
+// worktree and so in no repository, is not offered upkeep: its session is given its schema as it is, and its return's
+// upkeep records nothing.
+func TestUpkeepFindingsRecorded_WritingNoEpicNotOffered(t *testing.T) {
+	t.Parallel()
+	f := newUpkeepStartFixture(t)
+	repo := stepGitTestRepo(t)
+	linked := stepWorktreeTestAddLinked(t, repo)
+
+	id, err := f.steps.Start(t.Context(), stepStartWriting(linked))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	step := f.sessions.first(t)
+	if step.Schema != stepLoopSchema {
+		t.Fatalf("StartStep schema = %s, want the start's %s with no upkeep", step.Schema, stepLoopSchema)
+	}
+	step.Observer.Return(session.TurnEnded{
+		StructuredOutput: upkeepAppend(json.RawMessage(`{"status":"stopped"}`), upkeepFlakyFindings()),
+	})
+	if row := upkeepAwaitEnd(t, f.steps, id); row.End != stepLoopEndReturned || row.Status != "stopped" {
+		t.Fatalf("end = %q status %q, want returned stopped", row.End, row.Status)
+	}
+	upkeepItemsOf(t, f.store, "", 0)
+}
+
+// TestUpkeepFindingsRecorded_EpicStepRecordsAsToday checks that a step with an epic is offered upkeep, and that its
+// findings are recorded under the epic in the epic's repository, as they were before a step with no epic was offered it.
+func TestUpkeepFindingsRecorded_EpicStepRecordsAsToday(t *testing.T) {
+	t.Parallel()
+	f := newUpkeepStartFixture(t)
+	upkeepCreateEpic(t, f.store)
+	repo := stepGitTestRepo(t)
+	linked := stepWorktreeTestAddLinked(t, repo)
+	commit := stepGitTestRun(t, linked, "rev-parse", "HEAD")
+	start := stepStartWriting(linked)
+	start.Epic = upkeepEpic
+
+	id, err := f.steps.Start(t.Context(), start)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	step := f.sessions.first(t)
+	requireUpkeepOffered(t, step.Schema)
+	step.Observer.Return(session.TurnEnded{
+		StructuredOutput: upkeepAppend(json.RawMessage(`{"status":"stopped"}`), upkeepFlakyFindings()),
+	})
+	if row := upkeepAwaitEnd(t, f.steps, id); row.End != stepLoopEndReturned {
+		t.Fatalf("end = %q, want returned", row.End)
+	}
+	requireUpkeepOccurrence(t, f.store, upkeepFlakyIdentity(), id, commit)
 }
