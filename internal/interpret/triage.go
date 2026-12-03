@@ -168,8 +168,8 @@ func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Actio
 	}
 	triage := kinds.JudgeTriage(check, row)
 	triage.Check, triage.Path, triage.Step = check.ID, act.Path, row.ID
-	if err = r.storeTriage(ctx, epic, triage, at); err != nil {
-		return err
+	if storeErr := r.storeTriage(ctx, epic, triage, at); storeErr != nil {
+		return storeErr
 	}
 	r.recordTriageFailure(ctx, epic, act, check, row, triage, at)
 	return nil

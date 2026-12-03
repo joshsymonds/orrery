@@ -154,7 +154,8 @@ func TestFailureLedgerRecordsAndJoins_BaseCostCheckRecorded(t *testing.T) {
 	ctx := context.Background()
 	repo, base := nodeRepo(t)
 	s := openRunStore(t)
-	createCostEpic(t, s, repo, base, []reviewers.Reviewer{gateOutputReviewer("budget", reviewers.StageEpic)})
+	budget := reviewers.Reviewer{Name: "budget", Enabled: true, Stage: []string{reviewers.StageEpic}, GateOutput: true}
+	createCostEpic(t, s, repo, base, []reviewers.Reviewer{budget})
 	runner := runNodes(s, newNodeFakes(s))
 	runner.passSettled(ctx)
 	id := workID(t, s, "cost", "check")
