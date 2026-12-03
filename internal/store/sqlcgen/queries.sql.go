@@ -2154,6 +2154,29 @@ func (q *Queries) GetDesign(ctx context.Context, id string) (Design, error) {
 	return i, err
 }
 
+const getDesignDelegation = `-- name: GetDesignDelegation :one
+SELECT design, seq, kinds, message, session, at FROM design_delegations WHERE design = ?1 AND seq = ?2
+`
+
+type GetDesignDelegationParams struct {
+	Design string
+	Seq    int64
+}
+
+func (q *Queries) GetDesignDelegation(ctx context.Context, arg GetDesignDelegationParams) (DesignDelegation, error) {
+	row := q.db.QueryRowContext(ctx, getDesignDelegation, arg.Design, arg.Seq)
+	var i DesignDelegation
+	err := row.Scan(
+		&i.Design,
+		&i.Seq,
+		&i.Kinds,
+		&i.Message,
+		&i.Session,
+		&i.At,
+	)
+	return i, err
+}
+
 const getDesignQuestion = `-- name: GetDesignQuestion :one
 SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding, closed_by FROM design_questions WHERE design = ? AND seq = ?
 `
@@ -18669,29 +18692,43 @@ func (q *Queries) SetEvidenceRunJudge(ctx context.Context, arg SetEvidenceRunJud
 	return err
 }
 
-const setFailureItemState = `-- name: SetFailureItemState :execrows
-UPDATE failure_items SET state = ?1, words = ?2, changed = ?3
-WHERE id = ?4
+const setFailureItem = `-- name: SetFailureItem :exec
+UPDATE failure_items SET state = ?1, words = ?2, changed = ?3,
+    fixing_epic = ?4, maker = ?5, maker_quote = ?6,
+    maker_reason = ?7, maker_session = ?8,
+    maker_design = ?9, maker_delegation = ?10
+WHERE id = ?11
 `
 
-type SetFailureItemStateParams struct {
-	State   string
-	Words   string
-	Changed int64
-	ID      int64
+type SetFailureItemParams struct {
+	State           string
+	Words           string
+	Changed         int64
+	FixingEpic      string
+	Maker           string
+	MakerQuote      string
+	MakerReason     string
+	MakerSession    string
+	MakerDesign     string
+	MakerDelegation int64
+	ID              int64
 }
 
-func (q *Queries) SetFailureItemState(ctx context.Context, arg SetFailureItemStateParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setFailureItemState,
+func (q *Queries) SetFailureItem(ctx context.Context, arg SetFailureItemParams) error {
+	_, err := q.db.ExecContext(ctx, setFailureItem,
 		arg.State,
 		arg.Words,
 		arg.Changed,
+		arg.FixingEpic,
+		arg.Maker,
+		arg.MakerQuote,
+		arg.MakerReason,
+		arg.MakerSession,
+		arg.MakerDesign,
+		arg.MakerDelegation,
 		arg.ID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
 
 const setIntegrateRunWork = `-- name: SetIntegrateRunWork :exec
