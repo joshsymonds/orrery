@@ -121,7 +121,10 @@ func draftCheck(
 			case !slices.Contains(open, set.Item):
 				lines = append(lines, notOfferedLine(set.Item))
 			case slices.Contains(ret.Items, set.Item):
-				lines = append(lines, fmt.Sprintf("item %d: both fixed and set aside, so it is one or the other", set.Item))
+				lines = append(
+					lines,
+					fmt.Sprintf("item %d: both fixed and set aside, so it is one or the other", set.Item),
+				)
 			case strings.TrimSpace(set.Reason) == "":
 				lines = append(lines, fmt.Sprintf("item %d: a set aside needs a reason, in a sentence", set.Item))
 			}

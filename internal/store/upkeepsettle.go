@@ -73,9 +73,9 @@ func (s *Store) SetAsideFailures(ctx context.Context, repository string) ([]Upke
 			if row.State != FailureSetAside {
 				continue
 			}
-			set, err := upkeepSetAsideOf(ctx, queries, row)
-			if err != nil {
-				return err
+			set, setErr := upkeepSetAsideOf(ctx, queries, row)
+			if setErr != nil {
+				return setErr
 			}
 			sets = append(sets, set)
 		}
@@ -226,17 +226,16 @@ func upkeepReopenWords(epic string, row sqlcgen.Epic) string {
 }
 
 // upkeepEpicItems returns the ids of the failure items upkeep epic epic was made to fix, in id order, read through db.
-func upkeepEpicItems(ctx context.Context, db sqlcgen.DBTX, epic string) ([]int64, error) {
+func upkeepEpicItems(ctx context.Context, db sqlcgen.DBTX, epic string) (items []int64, err error) {
 	rows, err := db.QueryContext(ctx, listUpkeepEpicItemsQuery, epic)
 	if err != nil {
 		return nil, fmt.Errorf("list failure items of upkeep epic %s: %w", epic, err)
 	}
-	defer rows.Close()
-	var items []int64
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var item int64
-		if err = rows.Scan(&item); err != nil {
-			return nil, fmt.Errorf("read a failure item of upkeep epic %s: %w", epic, err)
+		if scanErr := rows.Scan(&item); scanErr != nil {
+			return nil, fmt.Errorf("read a failure item of upkeep epic %s: %w", epic, scanErr)
 		}
 		items = append(items, item)
 	}

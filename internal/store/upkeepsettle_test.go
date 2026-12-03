@@ -37,15 +37,15 @@ func settleMakeEpic(t *testing.T, s *Store, authorization int64, items ...int64)
 	}
 }
 
-// settleSetPhase sets the phase of epic to phase, with the epic that replaces it and the report it was ended with, by a
+// settleSetPhase sets the phase of settleEpic to phase, with the epic that replaces it and the report it was ended with, by a
 // fixture write, so a test ends its epic in the phase it needs.
-func settleSetPhase(t *testing.T, s *Store, epic, phase, supersededBy, report string) {
+func settleSetPhase(t *testing.T, s *Store, phase, supersededBy, report string) {
 	t.Helper()
 	if _, err := s.fixtureExec(context.Background(),
 		`UPDATE epics SET phase = ?, superseded_by = ?, report_why = ? WHERE id = ?`,
-		phase, supersededBy, report, epic,
+		phase, supersededBy, report, settleEpic,
 	); err != nil {
-		t.Fatalf("set epic %s to %s: %v", epic, phase, err)
+		t.Fatalf("set epic %s to %s: %v", settleEpic, phase, err)
 	}
 }
 
@@ -101,7 +101,7 @@ func TestUpkeepEpicEndSettlesItems_ShippedClosesAndFreesSlot(t *testing.T) {
 			recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestShipped", "boom"), 1_700_000_200)
 			item := ledgerItems(t, s, ledgerRepo, 1)[0].ID
 			settleMakeEpic(t, s, authorization, item)
-			settleSetPhase(t, s, settleEpic, phase, "", "")
+			settleSetPhase(t, s, phase, "", "")
 			before, err := s.Epic(ctx, settleEpic)
 			if err != nil {
 				t.Fatalf("Epic %s: %v", settleEpic, err)
@@ -123,7 +123,12 @@ func TestUpkeepEpicEndSettlesItems_ShippedClosesAndFreesSlot(t *testing.T) {
 				t.Fatalf("item %d = state %q, words %q, want closed, naming %s and %s",
 					item, got.State, got.Words, settleEpic, phase)
 			}
-			if settledAt, settledPhase := settledRow(t, s, settleEpic); settledAt != at.Unix() || settledPhase != phase {
+			if settledAt, settledPhase := settledRow(
+				t,
+				s,
+				settleEpic,
+			); settledAt != at.Unix() ||
+				settledPhase != phase {
 				t.Fatalf("upkeep epic row settled = %d as %q, want %d as %q", settledAt, settledPhase, at.Unix(), phase)
 			}
 			if held, _, err := s.UpkeepSlot(ctx, ledgerRepo); err != nil || held {
@@ -165,7 +170,7 @@ func TestUpkeepEpicEndSettlesItems_ClosedReturnsOpenWithReport(t *testing.T) {
 			recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestReturned", "boom"), 1_700_000_200)
 			item := ledgerItems(t, s, ledgerRepo, 1)[0].ID
 			settleMakeEpic(t, s, authorization, item)
-			settleSetPhase(t, s, settleEpic, c.phase, c.supersededBy, c.report)
+			settleSetPhase(t, s, c.phase, c.supersededBy, c.report)
 
 			settled, err := s.SettleUpkeepEpics(ctx, time.Unix(1_700_000_900, 0))
 			if err != nil || len(settled) != 1 || settled[0].SettledPhase != c.phase {
@@ -211,7 +216,7 @@ func TestUpkeepEpicEndSettlesItems_StoppedAndGapsHoldSlot(t *testing.T) {
 			item := ledgerItems(t, s, ledgerRepo, 1)[0].ID
 			settleMakeEpic(t, s, authorization, item)
 			fixing := settleItem(t, s, item)
-			settleSetPhase(t, s, settleEpic, phase, "", "")
+			settleSetPhase(t, s, phase, "", "")
 
 			settled, err := s.SettleUpkeepEpics(ctx, time.Unix(1_700_000_900, 0))
 			if err != nil || len(settled) != 0 {
@@ -228,7 +233,7 @@ func TestUpkeepEpicEndSettlesItems_StoppedAndGapsHoldSlot(t *testing.T) {
 				t.Fatalf("upkeep epic settled at %d while %s, want unsettled", settledAt, phase)
 			}
 
-			settleSetPhase(t, s, settleEpic, PhaseClosedShipped, "", "")
+			settleSetPhase(t, s, PhaseClosedShipped, "", "")
 			settled, err = s.SettleUpkeepEpics(ctx, time.Unix(1_700_001_000, 0))
 			if err != nil || len(settled) != 1 {
 				t.Fatalf("SettleUpkeepEpics once the epic shipped = %+v, %v, want one", settled, err)
@@ -260,7 +265,7 @@ func TestUpkeepEpicEndSettlesItems_RecurrenceReopensClosedKeepsSetAside(t *testi
 		t.Fatalf("SetAsideFailure: %v", err)
 	}
 	settleMakeEpic(t, s, authorization, closed)
-	settleSetPhase(t, s, settleEpic, PhaseClosedShipped, "", "")
+	settleSetPhase(t, s, PhaseClosedShipped, "", "")
 	if _, err := s.SettleUpkeepEpics(ctx, time.Unix(1_700_000_230, 0)); err != nil {
 		t.Fatalf("SettleUpkeepEpics: %v", err)
 	}
@@ -327,7 +332,8 @@ func TestUpkeepEpicEndSettlesItems_SetAsideNotice(t *testing.T) {
 		t.Fatalf("untold upkeep notices = %+v, %v, want the one set_aside notice", notices, err)
 	}
 	notice := notices[0]
-	if notice.Kind != UpkeepNoticeSetAside || notice.Repository != ledgerRepo || !slices.Equal(notice.Items, []int64{aside}) {
+	if notice.Kind != UpkeepNoticeSetAside || notice.Repository != ledgerRepo ||
+		!slices.Equal(notice.Items, []int64{aside}) {
 		t.Fatalf("notice = kind %q, repository %q, items %v; want set_aside of %s about item %d",
 			notice.Kind, notice.Repository, notice.Items, ledgerRepo, aside)
 	}

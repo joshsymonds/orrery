@@ -67,7 +67,14 @@ func TestUpkeepEpicEndSettlesItems_PassSettlesAndFreesSlot(t *testing.T) {
 	recordFailure(t, s, "TestAlpha", "gate-alpha", 1_700_000_100)
 	alpha := itemIDs(t, s, repo)["TestAlpha"]
 	createSettleEpic(t, s, repo)
-	if err := s.RecordUpkeepEpic(ctx, settleEpicID, repo, auth.ID, []int64{alpha}, time.Unix(1_700_000_200, 0)); err != nil {
+	if err := s.RecordUpkeepEpic(
+		ctx,
+		settleEpicID,
+		repo,
+		auth.ID,
+		[]int64{alpha},
+		time.Unix(1_700_000_200, 0),
+	); err != nil {
 		t.Fatalf("RecordUpkeepEpic: %v", err)
 	}
 	recordFailure(t, s, "TestBeta", "gate-beta", 1_700_000_300)
@@ -158,7 +165,8 @@ func TestUpkeepEpicEndSettlesItems_DraftSetsAside(t *testing.T) {
 		if deskErr != nil {
 			t.Fatalf("desk notice: %v", deskErr)
 		}
-		if strings.Contains(desk.Body, reason) && strings.Contains(desk.Body, fmt.Sprintf("failure item %d", ids["TestBeta"])) {
+		if strings.Contains(desk.Body, reason) &&
+			strings.Contains(desk.Body, fmt.Sprintf("failure item %d", ids["TestBeta"])) {
 			told = true
 		}
 	}
@@ -204,7 +212,11 @@ func TestUpkeepEpicEndSettlesItems_LaterDraftSeesSetAsideAndTakesUp(t *testing.T
 			t.Errorf("later drafting step's prompt does not carry %q", want)
 		}
 	}
-	if lines := later[1].ReturnCheck(json.RawMessage(settleReturn(t, true, []int64{ids["TestBeta"]}))); len(lines) != 0 {
+	if lines := later[1].ReturnCheck(
+		json.RawMessage(settleReturn(t, true, []int64{ids["TestBeta"]})),
+	); len(
+		lines,
+	) != 0 {
 		t.Fatalf("return check refused taking the set-aside item up: %q", lines)
 	}
 	if lines := later[1].ReturnCheck(json.RawMessage(settleReturn(t, false, nil,
@@ -274,7 +286,12 @@ func TestUpkeepEpicEndSettlesItems_RecurrenceStartsNoDraft(t *testing.T) {
 		t.Fatalf("drafting steps started = %d after a set-aside occurrence, want 1", n)
 	}
 	if after, err := s.UpkeepNotices(ctx); err != nil || len(after) != len(untold) {
-		t.Fatalf("untold notices after a set-aside occurrence = %d, %v; want the %d before", len(after), err, len(untold))
+		t.Fatalf(
+			"untold notices after a set-aside occurrence = %d, %v; want the %d before",
+			len(after),
+			err,
+			len(untold),
+		)
 	}
 
 	recordFailure(t, s, "TestOpen", "gate-open-again", 1_700_000_610)

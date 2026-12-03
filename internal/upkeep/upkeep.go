@@ -162,37 +162,13 @@ func (p *Pass) adopt(ctx context.Context) {
 	}
 }
 
-// draftFor starts the drafting step over authorization's repository when its start conditions hold: it has open items,
-// its slot is free, and no draft was made at the current ledger mark. A read that fails returns its error before any
-// draft is stored, so the next pass starts it again.
+// draftFor starts the drafting step over authorization's repository when its start conditions hold, as draftDue reads
+// them. A read that fails returns its error before any draft is stored, so the next pass starts it again.
 func (p *Pass) draftFor(ctx context.Context, authorization store.UpkeepAuthorization) error {
 	repository := authorization.Repository
-	open, err := p.store.OpenFailureItems(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read open failure items: %w", err)
-	}
-	if len(open) == 0 {
-		return nil
-	}
-	held, _, err := p.store.UpkeepSlot(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read upkeep slot: %w", err)
-	}
-	if held {
-		return nil
-	}
-	mark, err := p.store.UpkeepLedgerMark(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read ledger mark: %w", err)
-	}
-	last, ok, err := p.store.LastUpkeepDraft(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read last upkeep draft: %w", err)
-	}
-	// A draft's step is identified by the repository and the mark, so one mark has one draft: a draft made at this mark
-	// ended failed or none, and nothing starts again until the mark moves.
-	if ok && last.Mark == mark {
-		return nil
+	open, mark, due, err := p.draftDue(ctx, repository)
+	if err != nil || !due {
+		return err
 	}
 	offered, err := markItems(mark)
 	if err != nil {
@@ -231,6 +207,39 @@ func (p *Pass) draftFor(ctx context.Context, authorization store.UpkeepAuthoriza
 		return p.endDraft(ctx, id, store.UpkeepDraftFailed, "the drafting step did not start: "+err.Error())
 	}
 	return p.watch(ctx, draft)
+}
+
+// draftDue reads the start conditions of a drafting step over repository. It returns the open items and the ledger mark
+// they make, and whether a step should start now: the repository has open items, its slot is free, and no draft was made
+// at the current mark. A draft's step is identified by the repository and the mark, so one mark has one draft: a draft
+// made at this mark ended failed or none, and nothing starts again until the mark moves.
+func (p *Pass) draftDue(ctx context.Context, repository string) ([]store.FailureItem, string, bool, error) {
+	open, err := p.store.OpenFailureItems(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read open failure items: %w", err)
+	}
+	if len(open) == 0 {
+		return nil, "", false, nil
+	}
+	held, _, err := p.store.UpkeepSlot(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read upkeep slot: %w", err)
+	}
+	if held {
+		return nil, "", false, nil
+	}
+	mark, err := p.store.UpkeepLedgerMark(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read ledger mark: %w", err)
+	}
+	last, ok, err := p.store.LastUpkeepDraft(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read last upkeep draft: %w", err)
+	}
+	if ok && last.Mark == mark {
+		return nil, "", false, nil
+	}
+	return open, mark, true, nil
 }
 
 // draftItems returns each open item with its occurrences, read from the store.
