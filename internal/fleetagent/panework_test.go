@@ -304,10 +304,10 @@ func watchDelta(seq int64) *orreryv1.WatchConversationResponse {
 	return &orreryv1.WatchConversationResponse{Transcript: "/t.jsonl", Seq: seq}
 }
 
-// pushOf is the report that pushes delta to the controller as a PaneDelta of the watch 5.
-func pushOf(delta *orreryv1.WatchConversationResponse) *fleetv1.ReportRequest {
+// pushOf is the report that pushes delta to the controller as the delta numbered seq of the watch 5.
+func pushOf(seq uint64, delta *orreryv1.WatchConversationResponse) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{
-		PaneDelta: &fleetv1.PaneDelta{Watch: "5", Delta: delta},
+		PaneDelta: &fleetv1.PaneDelta{Watch: "5", Seq: seq, Delta: delta},
 	}}
 }
 
@@ -532,9 +532,9 @@ func TestPaneWatchPushHostPushesEachDeltaInOrder(t *testing.T) {
 	panes.deltas = []*orreryv1.WatchConversationResponse{watchDelta(1), watchDelta(2), watchDelta(3)}
 	controller := newPaneController(nil, takeStream{works: []*fleetv1.Work{watchWork()}, hold: true})
 	_, cancel, done := startPaneHost(t, newPanesHost(panes), nil, t.TempDir(), controller)
-	for _, delta := range panes.deltas {
-		if got := <-controller.reports; !proto.Equal(got, pushOf(delta)) {
-			t.Errorf("report = %v, want the delta %v pushed", got, delta)
+	for i, delta := range panes.deltas {
+		if got := <-controller.reports; !proto.Equal(got, pushOf(uint64(i+1), delta)) {
+			t.Errorf("report = %v, want the delta %v pushed as number %d", got, delta, i+1)
 		}
 	}
 	got := (<-controller.reports).GetResult()
@@ -562,7 +562,7 @@ func TestPaneWatchPushHostEndsTheWatchOnceAPushIsRefused(t *testing.T) {
 	}
 	controller := newPaneController(refuse, takeStream{works: []*fleetv1.Work{watchWork()}, hold: true})
 	_, cancel, done := startPaneHost(t, newPanesHost(panes), nil, t.TempDir(), controller)
-	if got := <-pushed; !proto.Equal(got, pushOf(panes.deltas[0])) {
+	if got := <-pushed; !proto.Equal(got, pushOf(1, panes.deltas[0])) {
 		t.Errorf("refused push = %v, want the first delta pushed", got)
 	}
 	got := (<-controller.reports).GetResult()

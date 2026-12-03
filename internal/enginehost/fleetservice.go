@@ -49,8 +49,8 @@ type Keeper interface {
 type PaneWork interface {
 	// Call runs work on host and answers with the Result the host gives it.
 	Call(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
-	// Send queues work in host's inbox and answers with its id. queued is true when the host was not connected or did
-	// not answer in time, so the work waits in the host's inbox to land.
+	// Send queues work in host's inbox and answers with its id. queued is true when the host holds no Take or did not
+	// answer within fleetctl.CallTimeout, so the work waits in the host's inbox to land.
 	Send(
 		ctx context.Context,
 		host string,
@@ -253,7 +253,7 @@ func (s *hostsService) Call(
 	host := req.Msg.GetHost()
 	result, err := s.fleet.Work.Call(ctx, host, req.Msg.GetWork())
 	if err != nil {
-		return nil, paneWorkErr(err, "call on "+host)
+		return nil, fmt.Errorf("call on %s: %w", host, err)
 	}
 	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: result}), nil
 }
@@ -270,7 +270,7 @@ func (s *hostsService) Send(
 	host := req.Msg.GetHost()
 	id, queued, result, err := s.fleet.Work.Send(ctx, host, req.Msg.GetWork())
 	if err != nil {
-		return nil, paneWorkErr(err, "send to "+host)
+		return nil, fmt.Errorf("send to %s: %w", host, err)
 	}
 	return connect.NewResponse(&fleetv1.HostsSendResponse{Id: id, Queued: queued, Result: result}), nil
 }
@@ -290,20 +290,9 @@ func (s *hostsService) Watch(
 		return stream.Send(&fleetv1.HostsWatchResponse{Delta: delta})
 	}
 	if err := s.fleet.Work.Watch(ctx, host, req.Msg.GetRequest(), send); err != nil {
-		return paneWorkErr(err, "watch on "+host)
+		return fmt.Errorf("watch on %s: %w", host, err)
 	}
 	return nil
-}
-
-// paneWorkErr returns the error that a Hosts pane RPC answers with when its work on a host failed with err. An
-// *fleetctl.UnavailableError is refused as connect unavailable with its message, and any other error is wrapped with what
-// the RPC was doing.
-func paneWorkErr(err error, doing string) error {
-	var unavailable *fleetctl.UnavailableError
-	if errors.As(err, &unavailable) {
-		return refuseFleet(connect.CodeUnavailable, unavailable.Error())
-	}
-	return fmt.Errorf("%s: %w", doing, err)
 }
 
 // refuseFleet returns the Connect error with code and message that a Fleet RPC is refused with.
