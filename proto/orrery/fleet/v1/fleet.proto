@@ -177,18 +177,18 @@ message Work {
     // DeclinePane asks the host to decline the open question on one of its panes with a guarded Escape.
     DeclinePane decline_pane = 35;
 
-    // Withdraw tells the host that the controller withdrew the host-work item whose id work names; the host stops that
-    // item's run if it is still running and answers with no Result.
-    Withdraw withdraw = 36;
-
-    // Cancel names a host-work item the controller cancels. Withdraw is the older form of it, kept until its callers
-    // move.
+    // Cancel names a host-work item the controller cancels. The host stops that item's run if it is still running, answers
+    // the item with a canceled Result unless it has given the item a Result already, and answers the cancel ok.
     Cancel cancel = 37;
   }
+
+  // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
+  reserved 36;
+  reserved "withdraw";
 }
 
 // WorkKind names the kind of a Work, one value for each field of the Work's kind oneof. Each value is the number of the
-// field it names, so WORK_KIND_WITHDRAW is 36 and WORK_KIND_CANCEL is 37, and 1 names no field.
+// field it names, so WORK_KIND_CANCEL is 37, and 1 names no field.
 enum WorkKind {
   // The Work has no kind.
   WORK_KIND_UNSPECIFIED = 0;
@@ -295,11 +295,12 @@ enum WorkKind {
   // The kind of decline_pane.
   WORK_KIND_DECLINE_PANE = 35;
 
-  // The kind of withdraw.
-  WORK_KIND_WITHDRAW = 36;
-
   // The kind of cancel.
   WORK_KIND_CANCEL = 37;
+
+  // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
+  reserved 36;
+  reserved "WORK_KIND_WITHDRAW";
 }
 
 // UpdateOrrery asks the host to install a build of orrery on itself, by running the install argv.
@@ -630,12 +631,6 @@ message DeclinePane {
 
   // The protocol question hash of the question to decline. The pane must still ask that question.
   string question_hash = 2;
-}
-
-// Withdraw names a host-work item the controller withdrew after the host's open Take sent it.
-message Withdraw {
-  // The id of the host-work item that is withdrawn, as the Work that carried it named it.
-  string work = 1;
 }
 
 // Cancel names a host-work item the controller cancels.
