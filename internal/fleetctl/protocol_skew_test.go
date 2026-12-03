@@ -63,6 +63,21 @@ func behindErrorOf(t *testing.T, err error) *fleetctl.BehindError {
 	return behind
 }
 
+// clearQueued discards the signals the clock has taken since the test last cleared them, so that awaitQueued waits for the next
+// item the Keeper queues.
+func clearQueued(clock *durableClock) {
+	for len(clock.queued) > 0 {
+		<-clock.queued
+	}
+}
+
+// awaitQueued returns once the Keeper has queued an item and stored it. The clock is read under the Keeper's lock as an item is
+// queued, and Ready takes that lock, so Ready returns only after the item's store write has ended.
+func awaitQueued(clock *durableClock, keeper *fleetctl.Keeper) {
+	<-clock.queued
+	_, _ = keeper.Ready(paneHost)
+}
+
 // TestProtocolSkewUpdatesKeeper checks what the Keeper does with a host whose stored heartbeat reports another protocol
 // than ProtocolVersion, a host that is behind. A Take of a behind host sends only its UpdateOrrery, and host work and the
 // other items wait, unrefused. Once its heartbeat reports the controller's protocol, the host is ready and its held items are
@@ -125,22 +140,26 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 
 	t.Run("call_to_a_behind_host_waits_not_fails", func(t *testing.T) {
 		t.Parallel()
-		rig := newPaneRig(t)
-		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-		answers := startCallHost(t.Context(), rig.keeper, sessionsWork())
+		rig := newDurableRig(t)
+		keeper := rig.newKeeper()
+		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
+		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		clearQueued(rig.clock)
+		answers := startCallHost(t.Context(), keeper, sessionsWork())
+		awaitQueued(rig.clock, keeper)
 
-		// The behind host's Take sends only updates, so the fence is the next Work whether or not the call is queued yet.
-		fence := queueUpdate(t, rig.keeper, paneHost, "1111")
+		// The behind host's Take sends only updates. The call's item is stored before the fence is queued, so a Take that sent the
+		// call would send it before the fence.
+		fence := queueUpdate(t, keeper, paneHost, "1111")
 		if got := <-works; got.GetId() != fence {
 			t.Fatalf("Work = %s, want the fence %s: the call to the behind host was sent", got.GetId(), fence)
 		}
 
 		// Once the host reports the controller's protocol, the call is sent, and it is answered with its Result, not refused.
-		reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
 		sent := receiveWork(t, works, answers)
 		want := &fleetv1.Result{Id: sent.GetId(), Ok: true, Detail: "two sessions"}
-		reportFrom(t, rig.keeper, reportOf(want))
+		reportFrom(t, keeper, reportOf(want))
 		if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, want) {
 			t.Fatalf("CallHost = %v, %v, want the Result %v, not a refusal", answer.result, answer.err, want)
 		}
@@ -149,22 +168,26 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 
 	t.Run("link_to_a_behind_host_waits_not_fails", func(t *testing.T) {
 		t.Parallel()
-		rig := newPaneRig(t)
-		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-		answers := startLink(t.Context(), rig.keeper, attachWork())
+		rig := newDurableRig(t)
+		keeper := rig.newKeeper()
+		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
+		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		clearQueued(rig.clock)
+		answers := startLink(t.Context(), keeper, attachWork())
+		awaitQueued(rig.clock, keeper)
 
-		fence := queueUpdate(t, rig.keeper, paneHost, "1111")
+		// As in the call's subtest, the link's item is stored before the fence is queued, so the fence is the first Work sent.
+		fence := queueUpdate(t, keeper, paneHost, "1111")
 		if got := <-works; got.GetId() != fence {
 			t.Fatalf("Work = %s, want the fence %s: the link to the behind host was sent", got.GetId(), fence)
 		}
 
 		// Once the host reports the controller's protocol, the link is sent, and the Link is answered with the Result the host
 		// gives, not with a behind error.
-		reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
 		sent := receiveWork(t, works, answers)
 		failed := &fleetv1.Result{Id: sent.GetId(), Ok: false, Detail: "no holder", Code: "failed"}
-		reportFrom(t, rig.keeper, reportOf(failed))
+		reportFrom(t, keeper, reportOf(failed))
 		answer := <-answers
 		var behind *fleetctl.BehindError
 		if errors.As(answer.err, &behind) || answer.err == nil {
