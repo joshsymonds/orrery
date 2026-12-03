@@ -68,12 +68,12 @@ func saveHealthMessage(t *testing.T, s *store.Store, host string, received time.
 }
 
 // healthStatsHandler serves a controller named routingController over the store at path, whose hosts.toml hosts are
-// names in order, and whose own status command prints output.
-func healthStatsHandler(t *testing.T, path string, names []string, output string) http.Handler {
+// names in order, and whose own status command prints hostFixtureOutput, the stats runnerStats gives.
+func healthStatsHandler(t *testing.T, path string, names []string) http.Handler {
 	t.Helper()
 	return statusHandler(t, server.Config{
 		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, output, 0), statusNow, time.Minute),
+		HostStatus: hoststatus.New(writeHostStatusScript(t, hostFixtureOutput, 0), statusNow, time.Minute),
 		LocalLoad:  statusLocal(),
 		Hosts:      names,
 		Sessions:   store.NewReader(path),
@@ -94,7 +94,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		s := openEventStore(t, path)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		saveHealthMessage(t, s, statusHostC, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsC()})
-		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC}, hostFixtureOutput)
+		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
@@ -112,7 +112,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		s := openEventStore(t, path)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix-30, 0), &fleetv1.Health{Stats: olderStatsB()})
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
-		handler := healthStatsHandler(t, path, []string{statusHostB}, hostFixtureOutput)
+		handler := healthStatsHandler(t, path, []string{statusHostB})
 
 		// Heard is the newer health's receipt at reportUnix, not the older one's receipt 30 s before it.
 		requireHostEntries(t, []*orreryv1.HostEntry{
@@ -129,7 +129,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
-		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC}, hostFixtureOutput)
+		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
@@ -147,7 +147,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		s := openEventStore(t, path)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix-30, 0), &fleetv1.Health{Stats: olderStatsB()})
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{StatsUnread: healthStatsUnread})
-		handler := healthStatsHandler(t, path, []string{statusHostB}, hostFixtureOutput)
+		handler := healthStatsHandler(t, path, []string{statusHostB})
 
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
@@ -165,7 +165,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportStaleUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		saveHealthMessage(t, s, statusHostC, time.Unix(reportStaleUnix, 0),
 			&fleetv1.Health{StatsUnread: healthStatsUnread})
-		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC}, hostFixtureOutput)
+		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
@@ -185,7 +185,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 			Readings: &fleetv1.HostReadings{LoadPercent: statusBLoad, MemoryPercent: statusBMemory},
 			Stats:    healthStatsB(),
 		})
-		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC}, hostFixtureOutput)
+		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
 		entries := statusEntries(t, handler)
 		for _, entry := range entries {
@@ -214,7 +214,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		s := openEventStore(t, path)
 		// The controller's own name has a stored health, which the controller's entry never reads.
 		saveHealthMessage(t, s, routingController, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsC()})
-		handler := healthStatsHandler(t, path, []string{statusHostB}, hostFixtureOutput)
+		handler := healthStatsHandler(t, path, []string{statusHostB})
 
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
