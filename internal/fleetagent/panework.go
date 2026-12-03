@@ -218,7 +218,12 @@ func (r *runner) older(ctx context.Context, cfg Config, id string, req *orreryv1
 func checkFolderResult(id, build string, roots []string, dir string) *fleetv1.Result {
 	folder, err := node.CheckFolder(roots, dir)
 	if err != nil {
-		return &fleetv1.Result{Id: id, Build: build, Code: connect.CodeInvalidArgument.String(), Detail: err.Error()}
+		return &fleetv1.Result{
+			Id:         id,
+			Build:      build,
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT,
+			Detail:     err.Error(),
+		}
 	}
 	result := okResult(id, build)
 	result.Folder = folder
@@ -230,15 +235,15 @@ func okResult(id, build string) *fleetv1.Result {
 	return &fleetv1.Result{Id: id, Ok: true, Build: build}
 }
 
-// failedResult returns the Result that answers the Work id with err. Its code is the Connect code name that err carries,
-// and its detail is the message of the Connect error, or the text of err when it is not one.
+// failedResult returns the Result that answers the Work id with err. Its result_code is the ResultCode of the Connect code
+// that err carries, and its detail is the message of the Connect error, or the text of err when it is not one.
 func failedResult(id, build string, err error) *fleetv1.Result {
 	detail := err.Error()
 	var connectErr *connect.Error
 	if errors.As(err, &connectErr) {
 		detail = connectErr.Message()
 	}
-	return &fleetv1.Result{Id: id, Build: build, Code: connect.CodeOf(err).String(), Detail: detail}
+	return &fleetv1.Result{Id: id, Build: build, ResultCode: node.ResultCodeOf(connect.CodeOf(err)), Detail: detail}
 }
 
 // streamTransport is the http.RoundTripper of the host's Panes client. It runs the handler in this process, on a

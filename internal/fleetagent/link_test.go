@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleetagent"
@@ -45,12 +44,12 @@ func (h linkHostWork) Link(
 	id := work.GetId()
 	conn, err := dial(ctx)
 	if err != nil {
-		return &fleetv1.Result{Id: id, Code: connect.CodeUnavailable.String(), Detail: err.Error()}
+		return &fleetv1.Result{Id: id, ResultCode: fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE, Detail: err.Error()}
 	}
 	defer func() { _ = conn.Close() }()
 	mark := make([]byte, len(linkMarker))
 	if _, err = io.ReadFull(conn, mark); err != nil {
-		return &fleetv1.Result{Id: id, Code: connect.CodeUnavailable.String(), Detail: err.Error()}
+		return &fleetv1.Result{Id: id, ResultCode: fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE, Detail: err.Error()}
 	}
 	h.marks <- string(mark)
 	return &fleetv1.Result{Id: id, Ok: true}

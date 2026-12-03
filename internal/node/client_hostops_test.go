@@ -3,8 +3,6 @@ package node
 import (
 	"testing"
 
-	"connectrpc.com/connect"
-
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
@@ -32,8 +30,8 @@ func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	}
 	dial, _ := pipeLink(t)
 	res := rig.agent.Link(t.Context(), gateAttachWork(linkID, dir), dial)
-	if res.GetOk() || res.GetCode() != connect.CodeNotFound.String() {
-		t.Fatalf("gate attach to the ended gate = %v, want a failed Result with code %s", res, connect.CodeNotFound)
+	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
+		t.Fatalf("gate attach to the ended gate = %v, want a failed Result with result_code NOT_FOUND", res)
 	}
 	exitWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_ExitRecord{
 		ExitRecord: &fleetv1.ExitRecord{HolderDir: dir},

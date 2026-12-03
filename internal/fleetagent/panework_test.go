@@ -433,7 +433,12 @@ func TestPaneWorkHostAnswersAFailedCallWithItsConnectError(t *testing.T) {
 	_, cancel, done := startPaneHost(t, newPanesHost(panes), nil, t.TempDir(), controller)
 	got := (<-controller.reports).GetResult()
 	endPaneHost(t, cancel, done)
-	want := &fleetv1.Result{Id: "1", Build: testBuild, Code: connect.CodeNotFound.String(), Detail: "no pane %3"}
+	want := &fleetv1.Result{
+		Id:         "1",
+		Build:      testBuild,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND,
+		Detail:     "no pane %3",
+	}
 	if !proto.Equal(got, want) {
 		t.Errorf("result = %v, want %v", got, want)
 	}
@@ -448,7 +453,10 @@ func TestPaneWorkHostAnswersAPaneCallOfAHostWithNoPanes(t *testing.T) {
 	got := (<-controller.reports).GetResult()
 	endPaneHost(t, cancel, done)
 	want := &fleetv1.Result{
-		Id: "1", Build: testBuild, Code: connect.CodeUnimplemented.String(), Detail: "this host serves no panes",
+		Id:         "1",
+		Build:      testBuild,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
+		Detail:     "this host serves no panes",
 	}
 	if !proto.Equal(got, want) {
 		t.Errorf("result = %v, want %v", got, want)
@@ -648,10 +656,10 @@ func TestStartFolderCheckedHostRefusesAFolderOutsideTheRoots(t *testing.T) {
 	got := (<-controller.reports).GetResult()
 	endPaneHost(t, cancel, done)
 	want := &fleetv1.Result{
-		Id:     "1",
-		Build:  testBuild,
-		Code:   connect.CodeInvalidArgument.String(),
-		Detail: fmt.Sprintf("node: folder %s is not under the agent's root %s", outside, root),
+		Id:         "1",
+		Build:      testBuild,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT,
+		Detail:     fmt.Sprintf("node: folder %s is not under the agent's root %s", outside, root),
 	}
 	if !proto.Equal(got, want) {
 		t.Errorf("result = %v, want %v", got, want)

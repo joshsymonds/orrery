@@ -118,7 +118,7 @@ func screenAnswer(id string) *fleetv1.Result {
 
 // failedResult returns the Result of the Work id, which failed: the pane is gone.
 func failedResult(id string) *fleetv1.Result {
-	return &fleetv1.Result{Id: id, Ok: false, Detail: "pane gone", Code: "not_found"}
+	return &fleetv1.Result{Id: id, Ok: false, Detail: "pane gone", ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND}
 }
 
 // reportOf returns the report of result, as a host sends it.

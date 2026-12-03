@@ -70,11 +70,11 @@ func wantResult(t *testing.T, got, want *fleetv1.Result) {
 	}
 }
 
-// wantCode fails the test unless got is a failed Result whose code is code.
+// wantCode fails the test unless got is a failed Result whose result_code is the ResultCode that code names.
 func wantCode(t *testing.T, got *fleetv1.Result, code Code) {
 	t.Helper()
-	if got.GetOk() || got.GetCode() != string(code) {
-		t.Fatalf("Result = %v, want a failed Result with code %q", got, code)
+	if got.GetOk() || got.GetResultCode() != resultCodeOfCode(code) {
+		t.Fatalf("Result = %v, want a failed Result with result_code %s", got, resultCodeOfCode(code))
 	}
 }
 
@@ -341,7 +341,7 @@ func TestAnswerWorkWakeDeclineAndState(t *testing.T) {
 }
 
 // TestAnswerWorkUnservedKindUnimplemented answers an attach and a gone, which Link serves rather than Answer. Each is answered
-// failed with code unimplemented, and its detail names the kind.
+// failed with result_code unimplemented, and its detail names the kind.
 func TestAnswerWorkUnservedKindUnimplemented(t *testing.T) {
 	rig := newAnswerRig(t, AgentConfig{})
 	for _, tc := range []struct {
@@ -352,9 +352,51 @@ func TestAnswerWorkUnservedKindUnimplemented(t *testing.T) {
 		{kind: "gone", work: &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Gone{Gone: &fleetv1.Gone{}}}},
 	} {
 		got := rig.answer(t, tc.work)
-		wantCode(t, got, Code(connect.CodeUnimplemented.String()))
+		if got.GetOk() || got.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED {
+			t.Fatalf("Result of %s = %v, want a failed Result with result_code UNIMPLEMENTED", tc.kind, got)
+		}
 		if !strings.Contains(got.GetDetail(), tc.kind) {
 			t.Fatalf("detail of %s = %q, want it to name the kind", tc.kind, got.GetDetail())
+		}
+	}
+}
+
+// TestAnswerResultCodeNamesEachCode checks that each failed Response Code gives the ResultCode of the same class, and that
+// each Connect code gives the ResultCode of its name, and the Connect code unknown gives RESULT_CODE_UNKNOWN.
+func TestAnswerResultCodeNamesEachCode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		code Code
+		want fleetv1.ResultCode
+	}{
+		{code: CodeGone, want: fleetv1.ResultCode_RESULT_CODE_GONE},
+		{code: CodeUnattachable, want: fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE},
+		{code: CodeNoAnswer, want: fleetv1.ResultCode_RESULT_CODE_NO_ANSWER},
+		{code: CodeRefused, want: fleetv1.ResultCode_RESULT_CODE_REFUSED},
+		{code: CodeFailed, want: fleetv1.ResultCode_RESULT_CODE_FAILED},
+		{code: CodeQuestionNotOpen, want: fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN},
+		{code: CodePaneInMode, want: fleetv1.ResultCode_RESULT_CODE_PANE_IN_MODE},
+		{code: CodeHolderLive, want: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE},
+	} {
+		if got := resultCodeOfCode(tc.code); got != tc.want {
+			t.Errorf("resultCodeOfCode(%q) = %s, want %s", tc.code, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		code connect.Code
+		want fleetv1.ResultCode
+	}{
+		{code: connect.CodeCanceled, want: fleetv1.ResultCode_RESULT_CODE_CANCELED},
+		{code: connect.CodeInvalidArgument, want: fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT},
+		{code: connect.CodeUnimplemented, want: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED},
+		{code: connect.CodeUnavailable, want: fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE},
+		{code: connect.CodeNotFound, want: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND},
+		{code: connect.CodeDeadlineExceeded, want: fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED},
+		{code: connect.CodeAborted, want: fleetv1.ResultCode_RESULT_CODE_ABORTED},
+		{code: connect.CodeUnknown, want: fleetv1.ResultCode_RESULT_CODE_UNKNOWN},
+	} {
+		if got := ResultCodeOf(tc.code); got != tc.want {
+			t.Errorf("ResultCodeOf(%v) = %s, want %s", tc.code, got, tc.want)
 		}
 	}
 }

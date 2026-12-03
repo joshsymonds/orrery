@@ -783,14 +783,14 @@ message Result {
   // it.
   string build = 4;
 
-  // The Connect code name of a failed call, such as unavailable or not_found, or empty when ok is true.
-  string code = 5;
+  // Field 5 and the name code were the Connect code name of a failed call, which ResultCode replaces.
+  reserved 5;
+  reserved "code";
 
   // The resolved directory a check_folder Work answers with.
   string folder = 6;
 
-  // The code of a failed call as an enum: the same code that code names. RESULT_CODE_UNSPECIFIED is a Result with no
-  // code.
+  // Why a failed call failed, as an enum. RESULT_CODE_UNSPECIFIED is a Result with no code.
   ResultCode result_code = 26;
 
   // The answer of a call that succeeded: the orrery.v1 response of a pane call's kind, or the answer of a host-work kind.
