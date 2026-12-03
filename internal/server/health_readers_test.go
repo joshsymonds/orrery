@@ -57,7 +57,7 @@ func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 }
 
 // TestHealthInboxHostsViewHostWithoutHealth answers Host.Status over a host that has a stored heartbeat but no health
-// message. The entry reads heard 0, unreachable, with both percents 0.
+// message. The entry reads heard 0, unreachable, with both percents 0, and no stats, since no health gave any.
 func TestHealthInboxHostsViewHostWithoutHealth(t *testing.T) {
 	t.Parallel()
 	file := loadHostsFile(t, routingController, []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}})
@@ -75,7 +75,7 @@ func TestHealthInboxHostsViewHostWithoutHealth(t *testing.T) {
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
-		{Name: statusHostB},
+		{Name: statusHostB, StatsUnread: "no health received"},
 	}, statusEntries(t, handler))
 }
 
