@@ -22,8 +22,8 @@ import { mockTimers } from "./testclock";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 // Each test's name carries the token HostsWebHostsView. A pane's or a headless session's head and band name its host as a
-// HostLabel, and the band draws that host's meters (round 8, D7): the serving host's stats, another host's load and memory
-// from its entry while it answers, and none while it does not.
+// HostLabel, and the band draws that host's meters (round 8, D7): the stats of the host's own entry in the status, and none
+// while the host does not answer.
 
 // now is the clock App reads its times against, in unix seconds, and wideWidth is a window the layout draws wide.
 const now = 1000;
@@ -33,18 +33,28 @@ const wideWidth = 1024;
 const serving = "halyard";
 const other = "brine";
 
-// status is the serving host's status: its own stats, which the head's band draws for a row on it, and the hosts Host.Status
-// lists in order: halyard, brine, which does not answer, and sextant, whose load is past 100%.
+// status is the serving host's status: the hosts Host.Status lists in order, each with its entry's stats: halyard, which is
+// the serving host and the controller's entry, brine, which does not answer, and sextant.
 const status: HostStatusResponse = create(HostStatusResponseSchema, {
   host: serving,
-  stats: [
-    { label: "cpu", value: "12%", percent: 12, level: "ok" },
-    { label: "ram", value: "44%", percent: 44, level: "warn" },
-  ],
   hosts: [
-    create(HostEntrySchema, { name: "halyard", loadPercent: 12.4, memoryPercent: 44.2, reachable: true }),
+    create(HostEntrySchema, {
+      name: "halyard",
+      reachable: true,
+      stats: [
+        { label: "cpu", value: "12%", percent: 12, level: "ok" },
+        { label: "ram", value: "44%", percent: 44, level: "warn" },
+      ],
+    }),
     create(HostEntrySchema, { name: "brine", reachable: false }),
-    create(HostEntrySchema, { name: "sextant", loadPercent: 171.5, memoryPercent: 61.8, reachable: true }),
+    create(HostEntrySchema, {
+      name: "sextant",
+      reachable: true,
+      stats: [
+        { label: "cpu", value: "93%", percent: 93, level: "warn" },
+        { label: "ram", value: "62%", percent: 62, level: "ok" },
+      ],
+    }),
   ],
 });
 
@@ -131,8 +141,8 @@ function hostNamesIn(root: ParentNode): string[] {
   return [...root.querySelectorAll(".host-label")].map((label) => label.querySelector(".name")?.textContent ?? "");
 }
 
-// metersFor is each host's meters as the band draws them, by name and value: the serving host's stats, sextant's load and
-// memory from its entry, and none for brine, which does not answer.
+// metersFor is each host's meters as the band draws them, by name and value: each host's entry's stats, and none for brine,
+// which does not answer.
 const metersFor: Readonly<Record<string, readonly [string, string][]>> = {
   [serving]: [
     ["cpu", "12%"],
@@ -140,8 +150,8 @@ const metersFor: Readonly<Record<string, readonly [string, string][]>> = {
   ],
   [other]: [],
   sextant: [
-    ["load", "172%"],
-    ["memory", "62%"],
+    ["cpu", "93%"],
+    ["ram", "62%"],
   ],
 };
 

@@ -36,7 +36,11 @@ function one(container: ParentNode, selector: string): Element {
 const status: HostStatusResponse = create(HostStatusResponseSchema, {
   host: "halyard",
   hosts: [
-    create(HostEntrySchema, { name: "halyard", loadPercent: 120, memoryPercent: 40, reachable: true }),
+    create(HostEntrySchema, {
+      name: "halyard",
+      reachable: true,
+      stats: [{ label: "cpu", value: "12%", percent: 12, level: "ok" }],
+    }),
     create(HostEntrySchema, { name: "brine", reachable: false }),
   ],
 });

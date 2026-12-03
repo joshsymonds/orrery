@@ -1,4 +1,5 @@
-// The stories of HostsView: every host reachable, one under load past 100%, and one that does not answer.
+// The stories of HostsView: every host reachable, one with a cpu under load, and one that does not answer. Each host's
+// meters are the stats its entry carries, as its status command reports them.
 
 import { create } from "@bufbuild/protobuf";
 
@@ -9,11 +10,25 @@ import * as hostsview from "./hostsview";
 // now is the page's clock in unix seconds, which every story reads its hosts' hearing against.
 const now = 1_790_000_000;
 
-// status is a status of invented hosts, in the order the server lists them.
-function status(...hosts: { name: string; loadPercent: number; memoryPercent: number; reachable: boolean }[]): HostStatusResponse {
+// Stat is one invented stat of a host: its label, its percent, and the level its status command chose for it.
+interface Stat {
+  label: string;
+  percent: number;
+  level: string;
+}
+
+// status is a status of invented hosts, in the order the server lists them: each host's name, whether it answers, and the
+// stats its entry carries.
+function status(...hosts: { name: string; reachable: boolean; stats: Stat[] }[]): HostStatusResponse {
   return create(HostStatusResponseSchema, {
     host: "halyard",
-    hosts: hosts.map((host) => create(HostEntrySchema, host)),
+    hosts: hosts.map((host) =>
+      create(HostEntrySchema, {
+        name: host.name,
+        reachable: host.reachable,
+        stats: host.stats.map((stat) => ({ label: stat.label, value: `${stat.percent}%`, percent: stat.percent, level: stat.level })),
+      }),
+    ),
   });
 }
 
@@ -21,9 +36,30 @@ export const HostsView: Stories = {
   "all-reachable": () => (
     <hostsview.HostsView
       status={status(
-        { name: "halyard", loadPercent: 12.4, memoryPercent: 44.2, reachable: true },
-        { name: "sextant", loadPercent: 40.1, memoryPercent: 61.8, reachable: true },
-        { name: "lantern", loadPercent: 3.2, memoryPercent: 18.6, reachable: true },
+        {
+          name: "halyard",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 12, level: "ok" },
+            { label: "ram", percent: 44, level: "ok" },
+          ],
+        },
+        {
+          name: "sextant",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 40, level: "ok" },
+            { label: "ram", percent: 62, level: "ok" },
+          ],
+        },
+        {
+          name: "lantern",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 3, level: "ok" },
+            { label: "ram", percent: 19, level: "ok" },
+          ],
+        },
       )}
       now={now}
     />
@@ -31,9 +67,30 @@ export const HostsView: Stories = {
   "under-load": () => (
     <hostsview.HostsView
       status={status(
-        { name: "halyard", loadPercent: 12.4, memoryPercent: 44.2, reachable: true },
-        { name: "sextant", loadPercent: 171.5, memoryPercent: 61.8, reachable: true },
-        { name: "lantern", loadPercent: 3.2, memoryPercent: 18.6, reachable: true },
+        {
+          name: "halyard",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 12, level: "ok" },
+            { label: "ram", percent: 44, level: "ok" },
+          ],
+        },
+        {
+          name: "sextant",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 96, level: "crit" },
+            { label: "ram", percent: 62, level: "ok" },
+          ],
+        },
+        {
+          name: "lantern",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 3, level: "ok" },
+            { label: "ram", percent: 19, level: "ok" },
+          ],
+        },
       )}
       now={now}
     />
@@ -41,9 +98,23 @@ export const HostsView: Stories = {
   "one-unreachable": () => (
     <hostsview.HostsView
       status={status(
-        { name: "halyard", loadPercent: 12.4, memoryPercent: 44.2, reachable: true },
-        { name: "brine", loadPercent: 0, memoryPercent: 0, reachable: false },
-        { name: "lantern", loadPercent: 3.2, memoryPercent: 18.6, reachable: true },
+        {
+          name: "halyard",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 12, level: "ok" },
+            { label: "ram", percent: 44, level: "ok" },
+          ],
+        },
+        { name: "brine", reachable: false, stats: [] },
+        {
+          name: "lantern",
+          reachable: true,
+          stats: [
+            { label: "cpu", percent: 3, level: "ok" },
+            { label: "ram", percent: 19, level: "ok" },
+          ],
+        },
       )}
       now={now}
     />
