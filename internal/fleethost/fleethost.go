@@ -31,8 +31,8 @@ type Keeper interface {
 	// ends. The Link waits as CallHost does; when ctx ends first, the error matches holderhost.ErrUnreachable and names host.
 	Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error)
 	// Ready reports whether host is ready to take work: it holds an open Take and is not behind. It also returns a channel that
-	// closes at the next change in that. A host op that fails with an error matching holderhost.ErrUnreachable waits on the
-	// channel, and asks again once the host is ready.
+	// closes at the next change in that. A host op does not wait on it: the Keeper stores the op's Work whether or not host is
+	// ready.
 	Ready(host string) (bool, <-chan struct{})
 	// Reach reports whether host is reachable now, and returns a channel that closes at the next change in that.
 	Reach(host string) (bool, <-chan struct{})
@@ -126,7 +126,7 @@ func (h *Host) aliveOf(op string, answer *fleetv1.AliveAnswer) (bool, error) {
 // HostState returns the host's state, as its agent samples it. It is asked once, without a retry, as node.Client asks it.
 func (h *Host) HostState(ctx context.Context) (grants.HostState, error) {
 	work := &fleetv1.Work{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
-	res, err := h.send(ctx, "host state", work)
+	res, err := h.call(ctx, "host state", work)
 	if err != nil {
 		return grants.HostState{}, err
 	}

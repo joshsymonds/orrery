@@ -333,12 +333,6 @@ func isTurnEnd(op store.EngineOp) bool {
 	return ok && end.ID == chosenID
 }
 
-// isInterrupted reports whether op sets the state of chosenID to interrupted.
-func isInterrupted(op store.EngineOp) bool {
-	set, ok := op.(store.EngineSet)
-	return ok && set.ID == chosenID && set.Changes.State != nil && *set.Changes.State == stateInterrupted
-}
-
 // isPromptOf reports whether op is a prompt of text sent to chosenID.
 func isPromptOf(text string) func(store.EngineOp) bool {
 	return func(op store.EngineOp) bool {
@@ -564,7 +558,10 @@ func TestLostRecoversJudgeErrorTellsOwner(t *testing.T) {
 	}
 }
 
-func TestLostRecoversUnansweredHostInterrupts(t *testing.T) {
+// TestLostRecoversResumesOnUnreachableHost checks that the first loss of a session whose host reads unreachable by the end of
+// its pump is resumed: the resume is not refused for the host's reach, since its host work waits for the host. The owner is
+// told the loss was resumed, and no interruption is held pending on the host.
+func TestLostRecoversResumesOnUnreachableHost(t *testing.T) {
 	t.Parallel()
 	rig := newLostRig(t)
 	dir := t.TempDir()
@@ -575,32 +572,17 @@ func TestLostRecoversUnansweredHostInterrupts(t *testing.T) {
 
 	loseWith(t, rig.manager, live, &holder.NoExitRecordError{Host: hostBackFar}, "")
 	waitEnded(t, rig.noExit(), stateLost, lostFarReason)
-	// The host stops answering before the pump ends, so the resume is refused by the host.
+	// The host reads unreachable before the pump ends, and the resume goes ahead all the same.
 	rig.far.Flip(false)
 	close(live.done)
 
-	waitApplied(t, rig.applier, "the interruption naming the host", isInterrupted)
-	notices := waitNotice(t, rig.sink, hostBackReason)
-	if n := noticesWithBody(notices, hostBackReason); n != 1 {
-		t.Fatalf("interruption notices = %d, want exactly 1 in %+v", n, notices)
-	}
-	if h := historyOf(t, rig.path, chosenID); h.State != stateInterrupted || h.Reason != hostBackReason {
-		t.Fatalf("row of %s = state %q reason %q, want %q %q",
-			chosenID, h.State, h.Reason, stateInterrupted, hostBackReason)
-	}
-	if !hostPendingHas(rig.manager) {
-		t.Fatalf("session %s is not pending on its host after its resume was refused", chosenID)
-	}
-	if n := resumesSent(rig); n != 0 {
-		t.Fatalf("resumes sent = %d, want none: the host refused the resume", n)
-	}
-
-	// The host answers again, and the pending row resumes.
-	rig.far.Flip(true)
 	waitApplied(t, rig.applier, "the resume prompt", isPromptOf(resumePrompt))
-	notices = waitNotice(t, rig.sink, hostBackResumed)
-	if n := noticesWithBody(notices, hostBackResumed); n != 1 {
+	notices := waitNotice(t, rig.sink, resumedBodyOf(lostFarReason))
+	if n := noticesWithBody(notices, resumedBodyOf(lostFarReason)); n != 1 {
 		t.Fatalf("resumed notices = %d, want exactly 1 in %+v", n, notices)
+	}
+	if hostPendingHas(rig.manager) {
+		t.Fatalf("session %s is pending on its host after its resume went ahead, want it resumed", chosenID)
 	}
 }
 
