@@ -168,7 +168,7 @@ type FailureItem struct {
 	State string
 	// Words are the words the item's last state change was made with.
 	Words string
-	// FixingEpic is the epic the item is being fixed by; empty unless the item is fixing.
+	// FixingEpic is the epic that last fixed the item, kept through later state changes; empty when none did.
 	FixingEpic string
 	// Maker is who moved the item to its state, and why.
 	Maker FailureMaker
@@ -185,6 +185,10 @@ type FailureItem struct {
 // ErrFailureStateUnknown is returned when an item is asked to move to a state that is not one of the four failure
 // states.
 var ErrFailureStateUnknown = errors.New("unknown failure state")
+
+// ErrFailureEpicState is returned when a state change names a fixing epic its state does not take: a fixing change that
+// names no epic, or a change to another state that names one.
+var ErrFailureEpicState = errors.New("failure epic does not match its state")
 
 // validFailureState reports whether state is one of the four states a failure item may be in.
 func validFailureState(state string) bool {
@@ -392,34 +396,83 @@ func (s *Store) FailureItemOccurrences(ctx context.Context, id int64) (FailureIt
 	return item, occurrences, nil
 }
 
-// SetFailureState moves the item with id to state, and sets its words to words, at time at, in one store write. It
-// returns an error that matches ErrFailureStateUnknown for a state that is not one of the four, and one that matches
-// ErrFailureItemNotFound when no item has id.
-func (s *Store) SetFailureState(ctx context.Context, id int64, state, words string, at time.Time) error {
-	if !validFailureState(state) {
-		return fmt.Errorf("failure state %q: %w", state, ErrFailureStateUnknown)
+// SetFailure moves the item with id to change's state, with change's words and maker, at time at, in one store write.
+// A fixing change names the epic fixing the item, which is stored as fixing_epic. A change to any other state names no
+// epic, and the item keeps the fixing_epic it had. The maker is stored whole, so a change with no maker stores none.
+// It refuses an item no one holds with an error that matches ErrFailureItemNotFound, a state that is not one of the
+// four with one that matches ErrFailureStateUnknown, a fixing change with no epic, or an epic with any other state,
+// with one that matches ErrFailureEpicState, a fixing epic that does not exist with one that matches ErrNoEpic, and a
+// maker whose design and delegation are not a pair design_delegations holds with one that matches
+// ErrFailureDelegationNotFound. A maker that names neither a design nor a delegation names none.
+func (s *Store) SetFailure(ctx context.Context, id int64, change FailureStateChange, at time.Time) error {
+	if !validFailureState(change.State) {
+		return fmt.Errorf("failure state %q: %w", change.State, ErrFailureStateUnknown)
+	}
+	switch {
+	case change.State == FailureFixing && change.Epic == "":
+		return fmt.Errorf("failure fixing names no epic: %w", ErrFailureEpicState)
+	case change.State != FailureFixing && change.Epic != "":
+		return fmt.Errorf("failure state %s names epic %s: %w", change.State, change.Epic, ErrFailureEpicState)
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		moved, err := queries.SetFailureItemState(ctx, sqlcgen.SetFailureItemStateParams{
-			State: state, Words: words, Changed: at.Unix(), ID: id,
-		})
-		if err != nil {
-			return fmt.Errorf("set state of failure item %d: %w", id, err)
-		}
-		if moved == 0 {
+		item, err := queries.GetFailureItem(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("failure item %d: %w", id, ErrFailureItemNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("read failure item %d: %w", id, err)
+		}
+		fixingEpic, err := fixingEpicOf(ctx, queries, change, item.FixingEpic)
+		if err != nil {
+			return err
+		}
+		if err = queries.SetFailureItem(ctx, sqlcgen.SetFailureItemParams{
+			State: change.State, Words: change.Words, Changed: at.Unix(), FixingEpic: fixingEpic,
+			Maker: change.Maker.Kind, MakerQuote: change.Maker.Quote, MakerReason: change.Maker.Reason,
+			MakerSession: change.Maker.Session, MakerDesign: change.Maker.Design,
+			MakerDelegation: change.Maker.Delegation, ID: id,
+		}); err != nil {
+			return fmt.Errorf("set state of failure item %d: %w", id, err)
 		}
 		return nil
 	})
 }
 
-// SetFailure moves the item with id to change's state, with change's words, fixing epic and maker, at time at, in one
-// store write. It refuses an item no one holds with an error that matches ErrFailureItemNotFound, a state that is not
-// one of the four with one that matches ErrFailureStateUnknown, a fixing epic that does not exist with one that matches
-// ErrNoEpic, and a design and delegation pair design_delegations does not hold with one that matches
-// ErrFailureDelegationNotFound.
-func (s *Store) SetFailure(_ context.Context, _ int64, _ FailureStateChange, _ time.Time) error {
-	return errors.New("set failure: not implemented yet")
+// fixingEpicOf returns the fixing epic a change to change's state stores, read with queries: change's epic for a fixing
+// change, which must be an epic the store holds, and kept otherwise. It also checks the maker's delegation, as
+// requireDelegation does, and returns an error for either refusal.
+func fixingEpicOf(
+	ctx context.Context, queries *sqlcgen.Queries, change FailureStateChange, kept string,
+) (string, error) {
+	fixing := kept
+	if change.State == FailureFixing {
+		if err := requireEpic(ctx, queries, change.Epic); err != nil {
+			return "", err
+		}
+		fixing = change.Epic
+	}
+	if err := requireDelegation(ctx, queries, change.Maker); err != nil {
+		return "", err
+	}
+	return fixing, nil
+}
+
+// requireDelegation returns an error that matches ErrFailureDelegationNotFound unless maker names neither a design nor
+// a delegation, or names a design and a delegation seq that design_delegations holds, read with queries.
+func requireDelegation(ctx context.Context, queries *sqlcgen.Queries, maker FailureMaker) error {
+	if maker.Design == "" && maker.Delegation == 0 {
+		return nil
+	}
+	_, err := queries.GetDesignDelegation(ctx, sqlcgen.GetDesignDelegationParams{
+		Design: maker.Design, Seq: maker.Delegation,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("design %s delegation %d: %w", maker.Design, maker.Delegation, ErrFailureDelegationNotFound)
+	}
+	if err != nil {
+		return fmt.Errorf("read delegation %d of design %s: %w", maker.Delegation, maker.Design, err)
+	}
+	return nil
 }
 
 // readFailureLedger runs read on the store's read pool in one read transaction, so the reads it makes see one state of
@@ -459,6 +512,16 @@ func failureItemWithOccurrences(
 	row sqlcgen.FailureItem,
 ) (FailureItem, error) {
 	item := failureItemOf(row)
+	if row.MakerDelegation != 0 {
+		delegation, err := queries.GetDesignDelegation(ctx, sqlcgen.GetDesignDelegationParams{
+			Design: row.MakerDesign, Seq: row.MakerDelegation,
+		})
+		if err != nil {
+			return FailureItem{}, fmt.Errorf("read delegation %d of design %s of failure item %d: %w",
+				row.MakerDelegation, row.MakerDesign, row.ID, err)
+		}
+		item.Maker.DelegationWords = delegation.Message
+	}
 	count, err := queries.CountFailureOccurrences(ctx, row.ID)
 	if err != nil {
 		return FailureItem{}, fmt.Errorf("count occurrences of failure item %d: %w", row.ID, err)
@@ -483,8 +546,13 @@ func failureItemOf(row sqlcgen.FailureItem) FailureItem {
 			Package: row.Package, Test: row.Test, File: row.File, Sign: row.Sign, Kind: row.Kind,
 			Description: row.Description,
 		},
-		State:   row.State,
-		Words:   row.Words,
+		State:      row.State,
+		Words:      row.Words,
+		FixingEpic: row.FixingEpic,
+		Maker: FailureMaker{
+			Kind: row.Maker, Quote: row.MakerQuote, Reason: row.MakerReason, Session: row.MakerSession,
+			Design: row.MakerDesign, Delegation: row.MakerDelegation,
+		},
 		Created: time.Unix(row.Created, 0),
 		Changed: time.Unix(row.Changed, 0),
 	}

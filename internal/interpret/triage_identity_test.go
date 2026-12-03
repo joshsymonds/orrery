@@ -68,8 +68,9 @@ func TestFailureLedgerTriageNamesWhatFailed_PromptListsOpenItems(t *testing.T) {
 		t.Fatalf("OpenFailureItems = %+v, %v; want the three recorded items", all, err)
 	}
 	fixed := itemIDOf(t, all, "a build that was fixed")
-	if err = w.s.SetFailureState(ctx, fixed, store.FailureClosed, "fixed", runClock()); err != nil {
-		t.Fatalf("SetFailureState: %v", err)
+	closed := store.FailureStateChange{State: store.FailureClosed, Words: "fixed"}
+	if err = w.s.SetFailure(ctx, fixed, closed, runClock()); err != nil {
+		t.Fatalf("SetFailure: %v", err)
 	}
 	open, err := w.s.OpenFailureItems(ctx, repository)
 	if err != nil || len(open) != 2 {

@@ -3039,9 +3039,15 @@ SELECT * FROM failure_occurrences WHERE item = sqlc.arg(item) ORDER BY created, 
 -- name: GetNewestFailureOccurrence :one
 SELECT * FROM failure_occurrences WHERE item = sqlc.arg(item) ORDER BY created DESC, id DESC LIMIT 1;
 
--- name: SetFailureItemState :execrows
-UPDATE failure_items SET state = sqlc.arg(state), words = sqlc.arg(words), changed = sqlc.arg(changed)
+-- name: SetFailureItem :exec
+UPDATE failure_items SET state = sqlc.arg(state), words = sqlc.arg(words), changed = sqlc.arg(changed),
+    fixing_epic = sqlc.arg(fixing_epic), maker = sqlc.arg(maker), maker_quote = sqlc.arg(maker_quote),
+    maker_reason = sqlc.arg(maker_reason), maker_session = sqlc.arg(maker_session),
+    maker_design = sqlc.arg(maker_design), maker_delegation = sqlc.arg(maker_delegation)
 WHERE id = sqlc.arg(id);
+
+-- name: GetDesignDelegation :one
+SELECT * FROM design_delegations WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq);
 
 -- name: JoinFailureItem :exec
 UPDATE failure_items SET state = sqlc.arg(state), words = sqlc.arg(words), description = sqlc.arg(description),

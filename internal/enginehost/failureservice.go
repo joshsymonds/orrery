@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"connectrpc.com/connect"
@@ -20,7 +21,8 @@ const failureUnavailableMessage = "failure ledger unavailable"
 type FailureStore interface {
 	FailureItems(ctx context.Context, repository string) ([]store.FailureItem, error)
 	FailureItemOccurrences(ctx context.Context, id int64) (store.FailureItem, []store.FailureOccurrence, error)
-	SetFailureState(ctx context.Context, id int64, state, words string, at time.Time) error
+	SetFailure(ctx context.Context, id int64, change store.FailureStateChange, at time.Time) error
+	CallerSession(ctx context.Context, caller store.EpicCaller) (string, bool, error)
 }
 
 // failureService implements the Failures RPCs over ledger. A nil ledger answers every RPC as unavailable. now is the
@@ -88,7 +90,8 @@ func (s *failureService) ReopenFailure(
 	if isBlank(words) {
 		return nil, refuseBlank("words")
 	}
-	if err := s.ledger.SetFailureState(ctx, id, store.FailureOpen, words, s.now()); err != nil {
+	reopen := store.FailureStateChange{State: store.FailureOpen, Words: words}
+	if err := s.ledger.SetFailure(ctx, id, reopen, s.now()); err != nil {
 		return nil, failureItemError(err, id)
 	}
 	item, _, err := s.ledger.FailureItemOccurrences(ctx, id)
@@ -98,12 +101,125 @@ func (s *failureService) ReopenFailure(
 	return connect.NewResponse(&v1.ReopenFailureResponse{Item: failureItemOf(item)}), nil
 }
 
-// SetFailure is not served yet: every SetFailure is refused as unimplemented.
+// SetFailure moves the item the request names to the state the request gives, with the words and the maker given, and
+// returns the item as read back. The words must not be blank, and the maker must be one the caller may make (see
+// makerOf). Only the owner, or a conversation that names a design and delegation, may set an item aside. An item no one
+// holds is refused as NotFound, and the store's other refusals are refused as InvalidArgument or FailedPrecondition.
 func (s *failureService) SetFailure(
-	_ context.Context,
-	_ *connect.Request[v1.SetFailureRequest],
+	ctx context.Context,
+	req *connect.Request[v1.SetFailureRequest],
 ) (*connect.Response[v1.SetFailureResponse], error) {
-	return nil, refuseEpic(connect.CodeUnimplemented, "orrery.engine.v1.Failures.SetFailure is not implemented")
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	id, state, words := req.Msg.GetItem(), req.Msg.GetState(), req.Msg.GetWords()
+	if isBlank(words) {
+		return nil, refuseBlank("words")
+	}
+	maker, err := s.makerOf(ctx, req.Header(), req.Msg.GetMaker())
+	if err != nil {
+		return nil, err
+	}
+	if state == store.FailureSetAside && !setAsideBy(maker) {
+		return nil, refuseEpic(connect.CodePermissionDenied,
+			"state: set_aside needs the owner, or a conversation that names a design and delegation")
+	}
+	change := store.FailureStateChange{State: state, Words: words, Epic: req.Msg.GetEpic(), Maker: maker}
+	if err = s.ledger.SetFailure(ctx, id, change, s.now()); err != nil {
+		return nil, setFailureError(err, req.Msg, maker)
+	}
+	item, _, err := s.ledger.FailureItemOccurrences(ctx, id)
+	if err != nil {
+		return nil, failureItemError(err, id)
+	}
+	return connect.NewResponse(&v1.SetFailureResponse{Item: failureItemOf(item)}), nil
+}
+
+// makerOf returns the maker a SetFailure call names, checked as stage.checkMaker checks a stage maker: the kind decides
+// what the caller must be and what evidence the maker carries.
+//
+//   - owner_serve is the owner through serve's call, so the caller must resolve to no session.
+//   - owner_conversation is the owner in the conversation, so the caller must resolve to a session and the maker must
+//     quote the owner's words.
+//   - conversation is the conversation deciding for the owner, so the caller must resolve to a session and the maker
+//     must give the reason. It may name the design and delegation it rests on.
+//
+// The returned maker holds the session the caller resolved to and only the evidence its kind takes. A caller of the
+// wrong kind is refused as permission denied, and a kind that is none of the three, or evidence it lacks, as an invalid
+// argument.
+func (s *failureService) makerOf(
+	ctx context.Context, header http.Header, maker *v1.FailureMaker,
+) (store.FailureMaker, error) {
+	caller, _ := CallerOf(header)
+	session, _, err := s.ledger.CallerSession(ctx, caller)
+	if err != nil {
+		return store.FailureMaker{}, epicStoreError(fmt.Errorf("resolve caller: %w", err))
+	}
+	kind := maker.GetKind()
+	switch kind {
+	case store.StageMakerOwnerServe:
+		if session != "" {
+			return store.FailureMaker{}, refuseEpic(connect.CodePermissionDenied,
+				"maker: owner_serve is serve's call, which carries no session")
+		}
+		return store.FailureMaker{Kind: kind}, nil
+	case store.StageMakerOwnerConversation:
+		if session == "" {
+			return store.FailureMaker{}, refuseEpic(connect.CodePermissionDenied, "caller: resolves to no session")
+		}
+		if isBlank(maker.GetQuote()) {
+			return store.FailureMaker{}, refuseBlank("quote")
+		}
+		return store.FailureMaker{Kind: kind, Quote: maker.GetQuote(), Session: session}, nil
+	case store.StageMakerConversation:
+		if session == "" {
+			return store.FailureMaker{}, refuseEpic(connect.CodePermissionDenied, "caller: resolves to no session")
+		}
+		if isBlank(maker.GetReason()) {
+			return store.FailureMaker{}, refuseBlank("reason")
+		}
+		return store.FailureMaker{
+			Kind: kind, Reason: maker.GetReason(), Session: session,
+			Design: maker.GetDesign(), Delegation: maker.GetDelegation(),
+		}, nil
+	}
+	return store.FailureMaker{}, refuseEpic(connect.CodeInvalidArgument,
+		fmt.Sprintf("kind: %q is not owner_serve, owner_conversation or conversation", kind))
+}
+
+// setAsideBy reports whether maker may set an item aside: the owner, through serve or in the conversation, or a
+// conversation that names the design and delegation it rests on.
+func setAsideBy(maker store.FailureMaker) bool {
+	switch maker.Kind {
+	case store.StageMakerOwnerServe, store.StageMakerOwnerConversation:
+		return true
+	case store.StageMakerConversation:
+		return maker.Design != "" && maker.Delegation != 0
+	}
+	return false
+}
+
+// setFailureError maps an error from the ledger's SetFailure of req, made by maker, to its Connect error: an item no
+// one holds is NotFound, a state, epic or delegation the ledger refuses is refused as the request's own field, and any
+// other error is internal.
+func setFailureError(err error, req *v1.SetFailureRequest, maker store.FailureMaker) error {
+	switch {
+	case errors.Is(err, store.ErrFailureItemNotFound):
+		return failureItemError(err, req.GetItem())
+	case errors.Is(err, store.ErrFailureStateUnknown):
+		return refuseEpic(connect.CodeInvalidArgument,
+			fmt.Sprintf("state: %q is not open, fixing, closed or set_aside", req.GetState()))
+	case errors.Is(err, store.ErrFailureEpicState):
+		return refuseEpic(connect.CodeInvalidArgument,
+			"epic: fixing names the epic fixing the item, and only fixing names one")
+	case errors.Is(err, store.ErrNoEpic):
+		return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf("epic: no epic %s", req.GetEpic()))
+	case errors.Is(err, store.ErrFailureDelegationNotFound):
+		return refuseEpic(connect.CodeFailedPrecondition,
+			fmt.Sprintf("maker: design %s holds no delegation %d", maker.Design, maker.Delegation))
+	default:
+		return epicStoreError(err)
+	}
 }
 
 // failureItemError maps an error from the ledger about the item id to a Connect error: an item no one holds is
@@ -133,11 +249,25 @@ func failureItemOf(item store.FailureItem) *v1.FailureItem {
 		OccurrenceCount: int64(item.Occurrences),
 		Created:         item.Created.Unix(),
 		Changed:         item.Changed.Unix(),
+		FixingEpic:      item.FixingEpic,
+		Maker:           failureMakerOf(item.Maker),
 	}
 	if item.Occurrences > 0 {
 		out.Newest = failureOccurrenceOf(item.Newest)
 	}
 	return out
+}
+
+// failureMakerOf returns maker as its message, and nil when no maker moved the item to its state, as for an item no
+// SetFailure has moved.
+func failureMakerOf(maker store.FailureMaker) *v1.FailureMaker {
+	if maker.Kind == "" {
+		return nil
+	}
+	return &v1.FailureMaker{
+		Kind: maker.Kind, Quote: maker.Quote, Reason: maker.Reason, Design: maker.Design,
+		Delegation: maker.Delegation, DelegationWords: maker.DelegationWords,
+	}
 }
 
 // failureOccurrenceOf returns occurrence as its message.
