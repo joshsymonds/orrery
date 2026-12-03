@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -127,10 +126,12 @@ func reportOf(result *fleetv1.Result) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: result}}
 }
 
-// deltaReport returns the report of the delta with sequence seq of the watch with id watch.
+// deltaReport returns the report of the delta with sequence seq of the watch with id watch. The host numbers the delta with
+// seq, which the PaneDelta carries, and the delta it carries has seq too.
 func deltaReport(watch string, seq int64) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{PaneDelta: &fleetv1.PaneDelta{
 		Watch: watch,
+		Seq:   uint64(seq),
 		Delta: &orreryv1.WatchConversationResponse{Seq: seq},
 	}}}
 }
@@ -254,17 +255,16 @@ func startSend(ctx context.Context, keeper *fleetctl.Keeper, host string, work *
 	return answers
 }
 
-// startWatch runs a Watch of watchRequest on host in its own goroutine, passing its deltas to send, and returns the channel
+// startWatch runs a Watch of watchRequest on paneHost in its own goroutine, passing its deltas to send, and returns the channel
 // its return value comes on.
 func startWatch(
 	ctx context.Context,
 	keeper *fleetctl.Keeper,
-	host string,
 	send func(*orreryv1.WatchConversationResponse) error,
 ) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		done <- keeper.Watch(ctx, host, watchRequest(), send)
+		done <- keeper.Watch(ctx, paneHost, watchRequest(), send)
 	}()
 	return done
 }
@@ -320,15 +320,16 @@ func TestPaneWorkKeeperCallAnswered(t *testing.T) {
 	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
 		t.Fatalf("unsettled after the Result = %v, want none", ids)
 	}
-	if timer := <-rig.timers; timer.duration != fleetctl.CallTimeout {
-		t.Fatalf("Call's timer = %v, want CallTimeout %v", timer.duration, fleetctl.CallTimeout)
+	if n := len(rig.timers); n != 0 {
+		t.Fatalf("Call started %d timers, want none: a call waits for its host with no timer", n)
 	}
 	endTake(t, cancelTake, takeErr)
 }
 
-// TestPaneWorkKeeperOrphanNotSent checks that a new Keeper over a store that holds a call and a watch with no caller
-// withdraws them without sending them, and still sends a send, which it reports Undelivered when it fails.
-func TestPaneWorkKeeperOrphanNotSent(t *testing.T) {
+// TestPaneWorkKeeperOrphanSent checks that a new Keeper over a store that holds a call, a watch and a send with no caller sends
+// all three in id order, since nothing withdraws an item for want of a caller, and that the send's failed Result, which no
+// caller waits for, is passed to Undelivered.
+func TestPaneWorkKeeperOrphanSent(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
 	orphanCall := queueRaw(t, rig.store, "b", fleetv1.WorkKind_WORK_KIND_SCREEN, screenWork())
@@ -338,13 +339,15 @@ func TestPaneWorkKeeperOrphanNotSent(t *testing.T) {
 	rig.keeper = rig.newKeeper()
 	takeCtx, cancelTake := context.WithCancel(t.Context())
 	works, takeErr := runTake(takeCtx, rig.keeper)
-	first := <-works
-	if !proto.Equal(first, withID(sendTextWork("hi"), send)) {
-		t.Fatalf("first Work = %v, want the send %s, not the orphaned call %s or watch %s",
-			first, send, orphanCall, orphanWatch)
+	for _, want := range []*fleetv1.Work{
+		withID(screenWork(), orphanCall), withID(watchWork(), orphanWatch), withID(sendTextWork("hi"), send),
+	} {
+		if got := <-works; !proto.Equal(got, want) {
+			t.Fatalf("Work = %v, want %v: an orphan is sent, in id order", got, want)
+		}
 	}
-	if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{send}) {
-		t.Fatalf("unsettled = %v, want only the send %s: the orphans are withdrawn", ids, send)
+	if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{orphanCall, orphanWatch, send}) {
+		t.Fatalf("unsettled = %v, want all three items: no orphan is withdrawn", ids)
 	}
 
 	failed := failedResult(send)
@@ -353,10 +356,10 @@ func TestPaneWorkKeeperOrphanNotSent(t *testing.T) {
 	if got.host != "b" || !proto.Equal(got.work, withID(sendTextWork("hi"), send)) || !proto.Equal(got.result, failed) {
 		t.Fatalf("Undelivered(%s, %v, %v), want the failed send", got.host, got.work, got.result)
 	}
-
-	marker := queueUpdate(t, rig.keeper, "b", "1111")
-	if next := <-works; next.GetId() != marker {
-		t.Fatalf("next Work = %s, want the queued update %s", next.GetId(), marker)
+	reportFrom(t, rig.keeper, reportOf(screenAnswer(orphanCall)))
+	reportFrom(t, rig.keeper, resultReport(orphanWatch))
+	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
+		t.Fatalf("unsettled after the results = %v, want none", ids)
 	}
 	endTake(t, cancelTake, takeErr)
 }
@@ -381,37 +384,9 @@ func TestPaneWorkKeeperRefusesOtherKinds(t *testing.T) {
 	}
 }
 
-// TestOfflineSendQueuesKeeperCallUnavailable checks that a Call to a host with no open Take answers unavailable at once,
-// naming the host and when it was last heard, and queues nothing.
-func TestOfflineSendQueuesKeeperCallUnavailable(t *testing.T) {
-	t.Parallel()
-	rig := newPaneRig(t)
-	ctx := t.Context()
-	reportFrom(t, rig.keeper, heartbeatReport())
-
-	_, err := rig.keeper.Call(ctx, "b", screenWork())
-	unavailable := unavailableOf(t, err)
-	if unavailable.Host != "b" || !unavailable.Heard.Equal(inboxNow()) {
-		t.Fatalf("UnavailableError = %+v, want host b heard at %v", unavailable, inboxNow())
-	}
-	if !strings.Contains(err.Error(), "host b") || !strings.Contains(err.Error(), inboxNow().Format(time.RFC3339)) {
-		t.Fatalf("error %q names neither the host nor when it was last heard", err)
-	}
-
-	_, err = rig.keeper.Call(ctx, "c", screenWork())
-	if never := unavailableOf(t, err); !never.Heard.IsZero() || !strings.Contains(err.Error(), "never been heard") {
-		t.Fatalf("host c's error = %q, want a host never heard", err)
-	}
-	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-		t.Fatalf("unavailable Call queued %v, want nothing", ids)
-	}
-	if len(rig.timers) != 0 {
-		t.Fatalf("unavailable Call started %d timers, want none", len(rig.timers))
-	}
-}
-
 // TestOfflineSendQueuesKeeperCallWithdrawnOnCallerExit checks that a Call whose caller goes before the host answers is
-// withdrawn: it answers unavailable, and its item is settled and never sent again.
+// cancelled: the Take that sent its item sends a cancel Work that names it, the Call answers with the caller's ctx error,
+// and the cancel's Result settles the item, which is never sent again.
 func TestOfflineSendQueuesKeeperCallWithdrawnOnCallerExit(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
@@ -419,90 +394,22 @@ func TestOfflineSendQueuesKeeperCallWithdrawnOnCallerExit(t *testing.T) {
 	callCtx, cancelCall := context.WithCancel(t.Context())
 	answers := startCall(callCtx, rig.keeper, screenWork())
 
-	<-works
+	call := <-works
 	cancelCall()
-	unavailableOf(t, (<-answers).err)
+	if err := (<-answers).err; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Call after its caller went = %v, want the caller's context.Canceled", err)
+	}
+	cancel := <-works
+	if got := cancel.GetCancel().GetWork(); got != call.GetId() {
+		t.Fatalf("cancel names %q, want the call %s", got, call.GetId())
+	}
+	reportFrom(t, rig.keeper, resultReport(cancel.GetId()))
 	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-		t.Fatalf("unsettled after the caller went = %v, want the call's item withdrawn", ids)
+		t.Fatalf("unsettled after the cancel's Result = %v, want the call's item settled", ids)
 	}
 	marker := queueUpdate(t, rig.keeper, "b", "1111")
 	if next := <-works; next.GetId() != marker {
-		t.Fatalf("next Work = %s, want the update %s: the withdrawn call is not sent again", next.GetId(), marker)
-	}
-	endTake(t, cancelTake, takeErr)
-}
-
-// TestOfflineSendQueuesKeeperCallWithdrawnOnTakeEnd checks that a Call whose host's Take ends before the host answers is
-// withdrawn, and that the next Take of the host does not send it again.
-func TestOfflineSendQueuesKeeperCallWithdrawnOnTakeEnd(t *testing.T) {
-	t.Parallel()
-	rig := newPaneRig(t)
-	ctx := t.Context()
-	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	answers := startCall(ctx, rig.keeper, screenWork())
-
-	<-works
-	endTake(t, cancelTake, takeErr)
-	unavailableOf(t, (<-answers).err)
-
-	marker := queueUpdate(t, rig.keeper, "b", "1111")
-	nextCtx, cancelNext := context.WithCancel(ctx)
-	nextWorks, nextErr := runTake(nextCtx, rig.keeper)
-	if next := <-nextWorks; next.GetId() != marker {
-		t.Fatalf("next Take's first Work = %s, want the update %s", next.GetId(), marker)
-	}
-	endTake(t, cancelNext, nextErr)
-}
-
-// TestOfflineSendQueuesKeeperCallWithdrawnOnTakeReplaced checks that a Call is withdrawn when a later Take of its host
-// replaces the Take it was sent by, and that the replacing Take does not send it.
-func TestOfflineSendQueuesKeeperCallWithdrawnOnTakeReplaced(t *testing.T) {
-	t.Parallel()
-	rig := newPaneRig(t)
-	ctx := t.Context()
-	cancelFirst, firstWorks, firstErr := startOpenTake(t, rig.keeper)
-	defer cancelFirst()
-	answers := startCall(ctx, rig.keeper, screenWork())
-	<-firstWorks
-
-	// The second Take replaces the first, which returns nil, and the item the call queued is withdrawn rather than sent
-	// by the second. The update queued after the replacement is the second Take's first Work.
-	secondCtx, cancelSecond := context.WithCancel(ctx)
-	secondWorks, secondErr := runTake(secondCtx, rig.keeper)
-	if err := <-firstErr; err != nil {
-		t.Fatalf("replaced Take returned %v, want nil", err)
-	}
-	unavailableOf(t, (<-answers).err)
-	marker := queueUpdate(t, rig.keeper, "b", "1111")
-	if next := <-secondWorks; next.GetId() != marker {
-		t.Fatalf("replacing Take's first Work = %s, want the update %s", next.GetId(), marker)
-	}
-	endTake(t, cancelSecond, secondErr)
-}
-
-// TestOfflineSendQueuesKeeperCallWithdrawnAtTimeout checks that a Call the host does not answer within CallTimeout is
-// withdrawn, and that a Result the host reports after that settles nothing and is not sent again.
-func TestOfflineSendQueuesKeeperCallWithdrawnAtTimeout(t *testing.T) {
-	t.Parallel()
-	rig := newPaneRig(t)
-	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	answers := startCall(t.Context(), rig.keeper, screenWork())
-
-	sent := <-works
-	timer := <-rig.timers
-	if timer.duration != fleetctl.CallTimeout {
-		t.Fatalf("Call's timer = %v, want CallTimeout %v", timer.duration, fleetctl.CallTimeout)
-	}
-	close(timer.fire)
-	unavailableOf(t, (<-answers).err)
-	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-		t.Fatalf("unsettled after the timeout = %v, want the call's item withdrawn", ids)
-	}
-
-	reportFrom(t, rig.keeper, reportOf(screenAnswer(sent.GetId())))
-	marker := queueUpdate(t, rig.keeper, "b", "1111")
-	if next := <-works; next.GetId() != marker {
-		t.Fatalf("next Work = %s, want the update %s: the timed-out call is not sent again", next.GetId(), marker)
+		t.Fatalf("next Work = %s, want the update %s: the cancelled call is not sent again", next.GetId(), marker)
 	}
 	endTake(t, cancelTake, takeErr)
 }
@@ -626,7 +533,7 @@ func TestPaneWatchPushKeeperDeltasInOrder(t *testing.T) {
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 	pushed := make(chan *orreryv1.WatchConversationResponse, 8)
-	watchErr := startWatch(ctx, rig.keeper, "b", func(delta *orreryv1.WatchConversationResponse) error {
+	watchErr := startWatch(ctx, rig.keeper, func(delta *orreryv1.WatchConversationResponse) error {
 		pushed <- delta
 		return nil
 	})
@@ -658,23 +565,28 @@ func TestPaneWatchPushKeeperDeltasInOrder(t *testing.T) {
 	endTake(t, cancelTake, takeErr)
 }
 
-// TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves checks that a watch whose caller goes is withdrawn, and that a delta
-// for it, or for an id that names no watch, is refused with ErrNoWatch.
+// TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves checks that a watch whose caller goes is cancelled: the Take sends a
+// cancel Work that names it, and a delta for it, or for an id that names no watch, is refused with ErrNoWatch.
 func TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 	watchCtx, cancelWatch := context.WithCancel(ctx)
-	watchErr := startWatch(watchCtx, rig.keeper, "b", func(*orreryv1.WatchConversationResponse) error { return nil })
+	watchErr := startWatch(watchCtx, rig.keeper, func(*orreryv1.WatchConversationResponse) error { return nil })
 
 	watchID := (<-works).GetId()
 	cancelWatch()
 	if err := <-watchErr; err != nil {
 		t.Fatalf("Watch after its caller went = %v, want nil", err)
 	}
+	cancel := <-works
+	if got := cancel.GetCancel().GetWork(); got != watchID {
+		t.Fatalf("cancel names %q, want the watch %s", got, watchID)
+	}
+	reportFrom(t, rig.keeper, resultReport(cancel.GetId()))
 	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-		t.Fatalf("unsettled after the caller went = %v, want the watch withdrawn", ids)
+		t.Fatalf("unsettled after the cancel's Result = %v, want the watch settled", ids)
 	}
 	for _, watch := range []string{watchID, "999999"} {
 		if err := rig.keeper.Report(ctx, "b", deltaReport(watch, 1)); !errors.Is(err, fleetctl.ErrNoWatch) {
@@ -684,31 +596,15 @@ func TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves(t *testing.T) {
 	endTake(t, cancelTake, takeErr)
 }
 
-// TestPaneWatchPushKeeperUnavailableWithoutTake checks that a watch of a host with no open Take answers unavailable at
-// once, and queues nothing.
-func TestPaneWatchPushKeeperUnavailableWithoutTake(t *testing.T) {
-	t.Parallel()
-	rig := newPaneRig(t)
-	err := rig.keeper.Watch(t.Context(), "b", watchRequest(), func(*orreryv1.WatchConversationResponse) error {
-		return nil
-	})
-	if unavailable := unavailableOf(t, err); unavailable.Host != "b" || !unavailable.Heard.IsZero() {
-		t.Fatalf("UnavailableError = %+v, want host b never heard", unavailable)
-	}
-	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-		t.Fatalf("unavailable watch queued %v, want nothing", ids)
-	}
-}
-
 // TestPaneWatchPushKeeperSendFailureWithdraws checks that a watch whose caller's send fails returns that failure, and is
-// withdrawn so that a delta after it is refused.
+// cancelled: the Take sends a cancel Work that names it, and a delta after it is refused.
 func TestPaneWatchPushKeeperSendFailureWithdraws(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 	errStream := errors.New("stream closed")
-	watchErr := startWatch(ctx, rig.keeper, "b", func(*orreryv1.WatchConversationResponse) error {
+	watchErr := startWatch(ctx, rig.keeper, func(*orreryv1.WatchConversationResponse) error {
 		return errStream
 	})
 
@@ -717,8 +613,13 @@ func TestPaneWatchPushKeeperSendFailureWithdraws(t *testing.T) {
 	if err := <-watchErr; !errors.Is(err, errStream) {
 		t.Fatalf("Watch = %v, want the send's failure", err)
 	}
+	cancel := <-works
+	if got := cancel.GetCancel().GetWork(); got != watchID {
+		t.Fatalf("cancel names %q, want the watch %s", got, watchID)
+	}
+	reportFrom(t, rig.keeper, resultReport(cancel.GetId()))
 	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-		t.Fatalf("unsettled after the send failed = %v, want the watch withdrawn", ids)
+		t.Fatalf("unsettled after the cancel's Result = %v, want the watch settled", ids)
 	}
 	if err := rig.keeper.Report(ctx, "b", deltaReport(watchID, 2)); !errors.Is(err, fleetctl.ErrNoWatch) {
 		t.Fatalf("delta after the send failed = %v, want ErrNoWatch", err)

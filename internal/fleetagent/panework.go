@@ -77,9 +77,10 @@ func (r *runner) end(id string) {
 
 // runWatch streams the deltas of the watch_conversation Work from the host's Panes handler, pushes each one to the
 // controller as a PaneDelta of the Work's id, and returns the Result that answers the Work when the watch ends. The
-// watch ends when the handler's stream ends, when the controller refuses a push, or when ctx ends. A watch that ends
-// with its stream ended, or with a push refused, answers ok. A handler that fails the watch answers the Connect code and
-// message it failed with.
+// deltas of one run are numbered from 1 in the order the stream delivers them, as the PaneDelta's seq, so the controller
+// passes them on in that order. The watch ends when the handler's stream ends, when the controller refuses a push, or
+// when ctx ends. A watch that ends with its stream ended, or with a push refused, answers ok. A handler that fails the
+// watch answers the Connect code and message it failed with.
 func (r *runner) runWatch(ctx context.Context, cfg Config, work *fleetv1.Work) *fleetv1.Result {
 	id := work.GetId()
 	if r.panes == nil {
@@ -96,8 +97,10 @@ func (r *runner) runWatch(ctx context.Context, cfg Config, work *fleetv1.Work) *
 			cfg.Logger.DebugContext(ctx, "fleetagent: close the watch stream", "id", id, "error", closeErr)
 		}
 	}()
+	var seq uint64
 	for stream.Receive() {
-		if pushErr := pushDelta(ctx, cfg, id, stream.Msg()); pushErr != nil {
+		seq++
+		if pushErr := pushDelta(ctx, cfg, id, seq, stream.Msg()); pushErr != nil {
 			cfg.Logger.InfoContext(ctx, "fleetagent: watch ended by a refused push", "id", id, "error", pushErr)
 			return okResult(id, cfg.Build)
 		}
@@ -108,11 +111,13 @@ func (r *runner) runWatch(ctx context.Context, cfg Config, work *fleetv1.Work) *
 	return okResult(id, cfg.Build)
 }
 
-// pushDelta reports delta to the controller as a PaneDelta of the watch id. It fails when the controller refuses it, as
-// it does for a watch the controller no longer holds.
-func pushDelta(ctx context.Context, cfg Config, id string, delta *orreryv1.WatchConversationResponse) error {
+// pushDelta reports delta to the controller as the delta numbered seq of the watch id. It fails when the controller
+// refuses it, as it does for a watch the controller no longer holds.
+func pushDelta(
+	ctx context.Context, cfg Config, id string, seq uint64, delta *orreryv1.WatchConversationResponse,
+) error {
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{
-		PaneDelta: &fleetv1.PaneDelta{Watch: id, Delta: delta},
+		PaneDelta: &fleetv1.PaneDelta{Watch: id, Seq: seq, Delta: delta},
 	}}
 	if _, err := cfg.Fleet.Report(ctx, connect.NewRequest(req)); err != nil {
 		return fmt.Errorf("fleetagent: push a delta of watch %s: %w", id, err)

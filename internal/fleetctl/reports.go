@@ -21,8 +21,9 @@ import (
 // controller's clock, and its listing syncs the host's pane rows. A pane report replaces that pane in the host's stored
 // heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. The Result
 // of one Work is stored as the settlement of that item of the host's inbox before Report returns, and it goes to the caller
-// that waits on the item, when one does; otherwise it is passed to Config.Owned for an owned item. A delta of an open watch goes
-// to the caller that watches it, and a delta that names no open watch is refused with ErrNoWatch.
+// that waits on the item, when one does; otherwise it is passed to Config.Owned for an owned item. A delta of an open watch is
+// buffered for the caller that watches it, and Report returns at once; a delta that names no open watch is refused with
+// ErrNoWatch.
 func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
 	switch body := req.GetBody().(type) {
 	case *fleetv1.ReportRequest_Heartbeat:
@@ -32,32 +33,24 @@ func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportReq
 	case *fleetv1.ReportRequest_Result:
 		return k.settle(ctx, host, body.Result)
 	case *fleetv1.ReportRequest_PaneDelta:
-		return k.paneDelta(ctx, host, body.PaneDelta)
+		return k.paneDelta(host, body.PaneDelta)
 	default:
 		return fmt.Errorf("report of %s: the report carries no body", host)
 	}
 }
 
-// paneDelta passes one delta of an open watch of host to the caller that watches it. The delta waits until the caller takes
-// it, so the deltas of a watch reach its caller in the order the host reports them. A delta that names no open watch of
-// host, or whose watch ends before the caller takes it, is refused with ErrNoWatch.
-func (k *Keeper) paneDelta(ctx context.Context, host string, delta *fleetv1.PaneDelta) error {
+// paneDelta buffers one delta of an open watch of host for the caller that watches it, and returns at once. The caller passes
+// the buffered deltas on in the order they were reported, at its own pace, so the host's report never waits on the caller. A
+// delta that names no open watch of host is refused with ErrNoWatch, and so is one whose watch has ended.
+func (k *Keeper) paneDelta(host string, delta *fleetv1.PaneDelta) error {
 	id, ok := workID(delta.GetWatch())
 	if !ok {
 		return fmt.Errorf("report of %s: watch %q: %w", host, delta.GetWatch(), ErrNoWatch)
 	}
-	watching := k.openWatch(host, id)
-	if watching == nil {
+	if !k.bufferDelta(host, id, delta) {
 		return fmt.Errorf("report of %s: watch %d: %w", host, id, ErrNoWatch)
 	}
-	select {
-	case watching.deltas <- delta.GetDelta():
-		return nil
-	case <-watching.done:
-		return fmt.Errorf("report of %s: watch %d ended: %w", host, id, ErrNoWatch)
-	case <-ctx.Done():
-		return fmt.Errorf("report of %s: watch %d: %w", host, id, ctx.Err())
-	}
+	return nil
 }
 
 // heartbeat stores hb as host's last heartbeat, heard now, and syncs the pane rows of its listing.
@@ -161,19 +154,6 @@ func (k *Keeper) storedBehind(ctx context.Context, host string) (uint32, bool, e
 		return 0, false, fmt.Errorf("decode the heartbeat of %s: %w", host, err)
 	}
 	return hb.GetProtocol(), hb.GetProtocol() != ProtocolVersion, nil
-}
-
-// checkBehind returns the *BehindError of host when host is behind, and nil when it is not. It returns the error that reading
-// the stored heartbeat failed with, too.
-func (k *Keeper) checkBehind(ctx context.Context, host string) error {
-	protocol, behind, err := k.storedBehind(ctx, host)
-	if err != nil {
-		return err
-	}
-	if behind {
-		return &BehindError{Host: host, Protocol: protocol}
-	}
-	return nil
 }
 
 // replacePane returns panes with each entry whose orrery id is id replaced by pane, or with pane added at the end when
