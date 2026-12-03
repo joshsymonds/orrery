@@ -17,22 +17,84 @@ import (
 // Answer runs the host-work item work and returns the Result it answers with. It serves the host-work kinds from launch on,
 // except attach, gate_attach and gone, which Link serves. Each kind has the outcome and the checks of the op of the same
 // name, since it runs the same method of the agent that the op runs. A Response with a Code becomes a failed Result, whose
-// code is that Code and whose detail is its message. Any other kind is answered failed with code unimplemented, which
-// names the kind.
+// result_code is the ResultCode that Code names and whose detail is its message. Any other kind is answered failed with
+// result_code unimplemented, which names the kind.
 func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
 	req, ok := requestOf(work)
 	if !ok {
 		return unimplemented(work)
 	}
 	resp := a.serve(ctx, req)
-	result := &fleetv1.Result{Id: work.GetId(), Ok: resp.Code == "", Code: string(resp.Code), Detail: resp.Message}
-	if resp.Code == CodeHolderLive {
-		result.ResultCode = fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE
+	result := &fleetv1.Result{Id: work.GetId(), Ok: resp.Code == "", Detail: resp.Message}
+	if resp.Code != "" {
+		result.ResultCode = resultCodeOfCode(resp.Code)
 	}
 	if resp.Code == "" {
 		setAnswer(result, work, resp)
 	}
 	return result
+}
+
+// resultCodeOfCode returns the ResultCode that a failed Response's Code names. Each node Code has its own value, and any
+// other failure is RESULT_CODE_FAILED, which the Result's detail describes.
+func resultCodeOfCode(code Code) fleetv1.ResultCode {
+	switch code {
+	case CodeGone:
+		return fleetv1.ResultCode_RESULT_CODE_GONE
+	case CodeUnattachable:
+		return fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE
+	case CodeNoAnswer:
+		return fleetv1.ResultCode_RESULT_CODE_NO_ANSWER
+	case CodeRefused:
+		return fleetv1.ResultCode_RESULT_CODE_REFUSED
+	case CodeQuestionNotOpen:
+		return fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN
+	case CodePaneInMode:
+		return fleetv1.ResultCode_RESULT_CODE_PANE_IN_MODE
+	case CodeHolderLive:
+		return fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE
+	default:
+		return fleetv1.ResultCode_RESULT_CODE_FAILED
+	}
+}
+
+// ResultCodeOf returns the ResultCode of a failed call whose Connect code is code. Each Connect code has the ResultCode of
+// the same name, and a code that is not one of them is RESULT_CODE_UNKNOWN, which has no code of its own.
+func ResultCodeOf(code connect.Code) fleetv1.ResultCode {
+	switch code {
+	case connect.CodeCanceled:
+		return fleetv1.ResultCode_RESULT_CODE_CANCELED
+	case connect.CodeInvalidArgument:
+		return fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT
+	case connect.CodeDeadlineExceeded:
+		return fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED
+	case connect.CodeNotFound:
+		return fleetv1.ResultCode_RESULT_CODE_NOT_FOUND
+	case connect.CodeUnimplemented:
+		return fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED
+	case connect.CodeUnavailable:
+		return fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE
+	case connect.CodeAlreadyExists:
+		return fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS
+	case connect.CodePermissionDenied:
+		return fleetv1.ResultCode_RESULT_CODE_PERMISSION_DENIED
+	case connect.CodeResourceExhausted:
+		return fleetv1.ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED
+	case connect.CodeFailedPrecondition:
+		return fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION
+	case connect.CodeAborted:
+		return fleetv1.ResultCode_RESULT_CODE_ABORTED
+	case connect.CodeOutOfRange:
+		return fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE
+	case connect.CodeInternal:
+		return fleetv1.ResultCode_RESULT_CODE_INTERNAL
+	case connect.CodeDataLoss:
+		return fleetv1.ResultCode_RESULT_CODE_DATA_LOSS
+	case connect.CodeUnauthenticated:
+		return fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED
+	default:
+		return fleetv1.ResultCode_RESULT_CODE_UNKNOWN
+	}
 }
 
 // serve returns the Response to req, which Answer serves. Git, command and end run on ctx alone, since a Work has no
@@ -62,13 +124,13 @@ func KindName(work *fleetv1.Work) string {
 	return string(field.Name())
 }
 
-// unimplemented returns the failed Result that answers work, a kind that Answer does not serve, with code unimplemented.
-// Its detail names the kind.
+// unimplemented returns the failed Result that answers work, a kind that Answer does not serve, with result_code
+// unimplemented. Its detail names the kind.
 func unimplemented(work *fleetv1.Work) *fleetv1.Result {
 	return &fleetv1.Result{
-		Id:     work.GetId(),
-		Code:   connect.CodeUnimplemented.String(),
-		Detail: fmt.Sprintf("node: Answer does not serve work kind %s", KindName(work)),
+		Id:         work.GetId(),
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
+		Detail:     fmt.Sprintf("node: Answer does not serve work kind %s", KindName(work)),
 	}
 }
 

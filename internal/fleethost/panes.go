@@ -41,10 +41,10 @@ func (h *Host) DeclinePane(ctx context.Context, pane, questionHash string) error
 	if res.GetOk() {
 		return nil
 	}
-	switch node.Code(res.GetCode()) {
-	case node.CodeQuestionNotOpen:
+	switch res.GetResultCode() {
+	case fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN:
 		return opErr(h, op, fmt.Errorf("%w: %s", node.ErrQuestionNotOpen, res.GetDetail()))
-	case node.CodePaneInMode:
+	case fleetv1.ResultCode_RESULT_CODE_PANE_IN_MODE:
 		return opErr(h, op, fmt.Errorf("%w: %s", node.ErrPaneInMode, res.GetDetail()))
 	default:
 		return answerErr(h, op, res)
@@ -93,13 +93,13 @@ func paneCall(ctx context.Context, host *Host, op string, work *fleetv1.Work) (*
 }
 
 // answerErr returns the error that a failed Result of a pane op carries, as node.Client's answer returns the error of a
-// Response with a Code: a withdrawn Work matches holderhost.ErrUnreachable, and any other failed Result matches
-// node.ErrRefused. A Result that succeeded has no error.
+// Response with a Code: a withdrawn Work, which result_code unavailable names, matches holderhost.ErrUnreachable, and any
+// other failed Result matches node.ErrRefused. A Result that succeeded has no error.
 func answerErr(host *Host, op string, res *fleetv1.Result) error {
 	switch {
 	case res.GetOk():
 		return nil
-	case res.GetCode() == codeUnavailable:
+	case res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE:
 		return withdrawnErr(host, op, res.GetDetail())
 	default:
 		return opErr(host, op, fmt.Errorf("%w: %s", node.ErrRefused, res.GetDetail()))

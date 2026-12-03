@@ -16,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-
 	"github.com/joshsymonds/orrery/internal/exectest"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -173,8 +171,8 @@ func resultErr(res *fleetv1.Result) error {
 	if res.GetOk() {
 		return nil
 	}
-	err := fmt.Errorf("agent refused the work with code %s: %s", res.GetCode(), res.GetDetail())
-	if res.GetCode() == string(CodeGone) || res.GetCode() == connect.CodeNotFound.String() {
+	err := fmt.Errorf("agent refused the work with result_code %s: %s", res.GetResultCode(), res.GetDetail())
+	if res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_GONE || res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
 		return fmt.Errorf("%w: %w", holder.ErrGone, err)
 	}
 	return err

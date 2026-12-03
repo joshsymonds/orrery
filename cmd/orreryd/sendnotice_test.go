@@ -30,7 +30,7 @@ func sendNoticeWork() *fleetv1.Work {
 
 // sendNoticeFailure returns the failed Result of the Work id, with sendNoticeReason as its detail.
 func sendNoticeFailure(id string) *fleetv1.Result {
-	return &fleetv1.Result{Id: id, Ok: false, Detail: sendNoticeReason, Code: "not_found"}
+	return &fleetv1.Result{Id: id, Ok: false, Detail: sendNoticeReason, ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND}
 }
 
 // startSendNoticeTake runs a Take of host in its own goroutine, as the host's agent holds it. The Work of each message

@@ -120,14 +120,49 @@ func queuedAnswer[Resp any](
 	return answerOf(send.GetResult(), answer)
 }
 
-// resultError returns the Connect error that a failed Result answers with: its code, which names a Connect code, and its
-// detail as the message. A code that names no Connect code is unknown.
+// resultError returns the Connect error that a failed Result answers with: the Connect code its result_code names, and its
+// detail as the message.
 func resultError(result *fleetv1.Result) error {
-	var code connect.Code
-	if err := code.UnmarshalText([]byte(result.GetCode())); err != nil {
-		code = connect.CodeUnknown
+	return errors.Join(connect.NewError(connectCodeOf(result.GetResultCode()), errors.New(result.GetDetail())))
+}
+
+// connectCodeOf returns the Connect code that a failed Result's result_code names. Each Connect code has the result_code
+// of the same name, and an interrupted Result is aborted. A result_code that names no Connect code is unknown.
+func connectCodeOf(code fleetv1.ResultCode) connect.Code {
+	switch code {
+	case fleetv1.ResultCode_RESULT_CODE_CANCELED:
+		return connect.CodeCanceled
+	case fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT:
+		return connect.CodeInvalidArgument
+	case fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED:
+		return connect.CodeDeadlineExceeded
+	case fleetv1.ResultCode_RESULT_CODE_NOT_FOUND:
+		return connect.CodeNotFound
+	case fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED:
+		return connect.CodeUnimplemented
+	case fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE:
+		return connect.CodeUnavailable
+	case fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS:
+		return connect.CodeAlreadyExists
+	case fleetv1.ResultCode_RESULT_CODE_PERMISSION_DENIED:
+		return connect.CodePermissionDenied
+	case fleetv1.ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED:
+		return connect.CodeResourceExhausted
+	case fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION:
+		return connect.CodeFailedPrecondition
+	case fleetv1.ResultCode_RESULT_CODE_ABORTED, fleetv1.ResultCode_RESULT_CODE_INTERRUPTED:
+		return connect.CodeAborted
+	case fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE:
+		return connect.CodeOutOfRange
+	case fleetv1.ResultCode_RESULT_CODE_INTERNAL:
+		return connect.CodeInternal
+	case fleetv1.ResultCode_RESULT_CODE_DATA_LOSS:
+		return connect.CodeDataLoss
+	case fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED:
+		return connect.CodeUnauthenticated
+	default:
+		return connect.CodeUnknown
 	}
-	return errors.Join(connect.NewError(code, errors.New(result.GetDetail())))
 }
 
 // List answers Panes.List with the local panes, which name the controller's host.

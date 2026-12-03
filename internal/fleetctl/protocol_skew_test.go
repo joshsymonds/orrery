@@ -176,7 +176,7 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		// gives, not with a behind error.
 		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
 		sent := receiveWork(t, works, answers)
-		failed := &fleetv1.Result{Id: sent.GetId(), Ok: false, Detail: "no holder", Code: "failed"}
+		failed := &fleetv1.Result{Id: sent.GetId(), Ok: false, Detail: "no holder", ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}
 		reportFrom(t, keeper, reportOf(failed))
 		answer := <-answers
 		var behind *fleetctl.BehindError
