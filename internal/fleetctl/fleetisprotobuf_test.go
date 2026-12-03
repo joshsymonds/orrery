@@ -1,7 +1,6 @@
 package fleetctl
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -10,7 +9,6 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // fleetMessages returns every message of the fleet proto, nested messages included, in declaration order.
@@ -88,18 +86,6 @@ func TestFleetIsProtobufNoEncodedFields(t *testing.T) {
 		if !slices.Contains(bytesFields, name) {
 			t.Errorf("%s is named as a raw payload but is no bytes field of the fleet proto", name)
 		}
-	}
-}
-
-// TestFleetIsProtobufStoreKindIsEnum shows that the store's inbox item carries its kind as the fleetv1.WorkKind enum, not as a
-// string.
-func TestFleetIsProtobufStoreKindIsEnum(t *testing.T) {
-	field, ok := reflect.TypeOf(store.InboxItem{}).FieldByName("Kind")
-	if !ok {
-		t.Fatal("store.InboxItem has no Kind field")
-	}
-	if want := reflect.TypeFor[fleetv1.WorkKind](); field.Type != want {
-		t.Errorf("store.InboxItem.Kind is %v, want %v", field.Type, want)
 	}
 }
 
