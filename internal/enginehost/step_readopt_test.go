@@ -232,6 +232,7 @@ func TestReadoptStepReattachedRunsLoopAndJudgesNextReturnOnce(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 
 	requireProcessRunning(t, pid)
 	if !restarted.StepLive(id) {
@@ -281,6 +282,7 @@ func TestReadoptStepCheckoutMovedEndsChecksFailed(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 	stepGitTestWrite(t, wt, "README", "changed\n")
 
 	run := stepsRunOf(t, steps, id)
@@ -334,6 +336,7 @@ func TestReadoptStepWhoseHolderIsGoneEndsEngineRestarted(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 
 	row, err := steps.Status(t.Context(), id)
 	if err != nil {
@@ -385,6 +388,7 @@ func TestReadoptStepThatCannotBeRebuiltEndsEngineRestarted(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 
 	gateWaitGone(t, pid)
 	row, err := steps.Status(t.Context(), id)
@@ -468,6 +472,9 @@ func TestStepsReconcileEndsGatedRowAndClearsItsGateHolder(t *testing.T) {
 	if err := restarted.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
+	// Reconcile ends the row at once and ends its gate holder on the row's host in the background, so the start that
+	// reconciles never waits on a host.
+	restarted.cleanups.Wait()
 
 	gateWaitGone(t, pid)
 	requireDirGone(t, holderDir(t, root, id+"-gate"))
@@ -523,6 +530,7 @@ func TestReadoptUnownedStepStillSkipsOwnedCheck(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 	requireProcessRunning(t, pid)
 	if !restarted.StepLive(id) {
 		t.Fatalf("step %s is not live after the restart", id)

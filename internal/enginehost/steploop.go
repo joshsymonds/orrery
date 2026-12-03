@@ -191,6 +191,15 @@ type stepRunConfig struct {
 	// restore, when set, is the state a re-adopted step resumes from. run takes it up before it takes any return or
 	// exit.
 	restore *stepRestore
+	// hostState, when set, rebuilds the grant and the return check of a re-adopted step from its host. The run calls it
+	// once, before it first checks a return, and keeps what it returns in grant and returnCheck (see restoreHostState).
+	hostState func(context.Context) (stepHostState, error)
+}
+
+// stepHostState is what a re-adopted step's run rebuilds from its host: its named gate's grant and its return check.
+type stepHostState struct {
+	grant       grants.Request
+	returnCheck func(value json.RawMessage) []string
 }
 
 // stepRestore is the state a re-adopted step resumes from: its row as the store holds it, and the turn end its session
@@ -773,10 +782,13 @@ func (r *stepRun) setStage(stage string) {
 	r.stage, r.stageFrom = stage, r.now()
 }
 
-// enterChecks moves a turn's loop into checks and stores it before the return's checks run. A loop already in checks or
-// gate is a restored return's, whose checks or gate run on in their stage, so it is stored as it is. It reports whether
-// the run goes on.
+// enterChecks moves a turn's loop into checks and stores it before the return's checks run. A re-adopted run first
+// rebuilds what its checks need from its host (see restoreHostState). A loop already in checks or gate is a restored
+// return's, whose checks or gate run on in their stage, so it is stored as it is. It reports whether the run goes on.
 func (r *stepRun) enterChecks(ctx context.Context) bool {
+	if !r.restoreHostState(ctx) {
+		return false
+	}
 	if r.stage == store.StepStageChecks || r.stage == store.StepStageGate {
 		return true
 	}
@@ -1324,6 +1336,27 @@ func stepLoopFailures(checks []store.StepCheck) []string {
 		failures = append(failures, failure)
 	}
 	return failures
+}
+
+// restoreHostState rebuilds the grant and the return check of a re-adopted step from its host, once, through hostState,
+// before the run first checks a return. The rebuild waits on the host as any host call does, here in the step's own loop
+// rather than in orreryd's start. A rebuild that fails ends the step engine_restarted, as a re-adopt that could not
+// rebuild the run would, naming why; one that ctx ended first ends nothing, and the row stays open for the next start. It
+// reports whether the run goes on.
+func (r *stepRun) restoreHostState(ctx context.Context) bool {
+	if r.hostState == nil {
+		return true
+	}
+	state, err := r.hostState(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.finish(ctx, stepRestartedEnd, "", fmt.Sprintf("rebuild re-adopted step %s from its host: %v", r.id, err))
+		}
+		return false
+	}
+	r.hostState = nil
+	r.grant, r.returnCheck = state.grant, state.returnCheck
+	return true
 }
 
 // finish ends the step once with end, status and reason, as finishEnd ends it. It reports whether this call acted.

@@ -84,6 +84,7 @@ func TestTestRunnerRequestsScratchReadoptKeepsNoCheckoutCheck(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 	stepScratchWriteAndCommit(t, wt)
 
 	run := stepsRunOf(t, steps, id)

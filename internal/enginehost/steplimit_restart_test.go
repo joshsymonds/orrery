@@ -32,6 +32,7 @@ func restartLimitedStep(t *testing.T, rig stepsRig, logs *bytes.Buffer) (*Manage
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 	return restarted, steps
 }
 

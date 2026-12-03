@@ -117,12 +117,13 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 // readoptRun rebuilds the run of an open step row as Start builds the run of a started step, restoring it from the turn
 // end its session last stored. Its watch keeps the newest finished blocks the session stored, as the recent lines a
 // live watch would have kept, so the monitor is never asked to judge a re-adopted step from an empty window. An agent
-// gate step's gate is rebuilt by readoptAgentGate, and its run keeps the start its row stores. A named gate's grant is
-// requested from the pools of the row's workspace, and a read-only step's worktree is removed when the step ends. It
-// returns an error matching errStepAgentGateRestarted for an agent gate step that is not re-adopted, and an error when
-// the turn end or the blocks cannot be read, when the return check cannot be restored, or when the run's grant cannot be
-// bound or the Steps' HOME is not absolute. Its haiku caller reads the folder's stamp at its first call
-// (bindHaikuLazily), so a host that does not answer does not hold the re-adoption up.
+// gate step's gate is rebuilt by readoptAgentGate, and its run keeps the start its row stores. A read-only step's
+// worktree is removed when the step ends. What the run needs from its host is rebuilt by the run itself, before it first
+// checks a return (see readoptHostState): a named gate's grant, requested from the pools of the row's workspace, and its
+// return check. So re-adopting asks no host anything, and orreryd's start, which re-adopts before a remote host can
+// reach it, never waits on a host. It returns an error matching errStepAgentGateRestarted for an agent gate step that is
+// not re-adopted, and an error when the turn end or the blocks cannot be read, or when the Steps' HOME is not absolute.
+// Its haiku caller reads the folder's stamp at its first call (bindHaikuLazily), for the same reason.
 func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, error) {
 	var agent *gates.Gate
 	var err error
@@ -180,20 +181,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		wake:       s.stored,
 	}
 	folder := readoptPlace(&cfg, row, host)
-	if len(row.Gate) > 0 {
-		cfg.grant, err = stepGrant(ctx, row.Host, host, row.Workspace, row.GateName, row.Gate,
-			storedGrantNeeds(row.GateNeeds), stepGetenv(s.environ))
-		if err != nil {
-			return nil, err
-		}
-		cfg.grant.Epic, cfg.grant.Ref = row.Epic, row.ID
-	}
-	if s.readoptCheck != nil {
-		cfg.returnCheck, err = s.readoptCheck(ctx, row)
-		if err != nil {
-			return nil, fmt.Errorf("return check of step %s: %w", row.ID, err)
-		}
-	}
+	cfg.hostState = s.readoptHostState(row, host)
 	if bindErr := s.bindHaikuLazily(host, &cfg, folder); bindErr != nil {
 		return nil, bindErr
 	}
@@ -208,6 +196,32 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		run.started = row.Started
 	}
 	return run, nil
+}
+
+// readoptHostState returns what the run of row rebuilds from its host before it first checks a return: the grant of a
+// named gate, requested from the pools of the row's workspace on host, and the return check the Steps' ReadoptCheck
+// restores. A grant that cannot be bound, or a return check that cannot be restored, is its error.
+func (s *Steps) readoptHostState(row store.StepRow, host hostexec.Host) func(context.Context) (stepHostState, error) {
+	return func(ctx context.Context) (stepHostState, error) {
+		var state stepHostState
+		if len(row.Gate) > 0 {
+			grant, err := stepGrant(ctx, row.Host, host, row.Workspace, row.GateName, row.Gate,
+				storedGrantNeeds(row.GateNeeds), stepGetenv(s.environ))
+			if err != nil {
+				return stepHostState{}, err
+			}
+			grant.Epic, grant.Ref = row.Epic, row.ID
+			state.grant = grant
+		}
+		if s.readoptCheck != nil {
+			check, err := s.readoptCheck(ctx, row)
+			if err != nil {
+				return stepHostState{}, fmt.Errorf("return check of step %s: %w", row.ID, err)
+			}
+			state.returnCheck = check
+		}
+		return state, nil
+	}
 }
 
 // readoptPlace sets cfg to run in the place row names on host, and returns the folder the step's calls are bound to. A
@@ -327,10 +341,43 @@ func (s *Steps) endRestarted(ctx context.Context, rows []store.StepRow) error {
 	return first
 }
 
-// cleanRestartedStep cleans up the row of a step endRestarted stored engine_restarted: its worktree removed, its gate holder
-// stopped and cleared, and its observer unregistered from adopter when there is one. A worktree or gate holder that cannot
-// be removed or cleared is logged and the rest goes on, so one bad row never keeps the others open.
+// cleanRestartedStep cleans up the row of a step endRestarted stored engine_restarted: its observer unregistered from
+// adopter when there is one, at once, and then its worktree removed and its gate holder stopped and cleared, in a goroutine
+// the caller does not wait on. Those run on the row's host, and Reconcile, which orreryd's start runs before a remote host
+// can reach it, must not wait on a host. The goroutine is counted in s.calls until it returns, so the work is seen as under
+// way until then, and in s.cleanups, which Close waits for. Its context is detached from the caller's cancellation and ends
+// when Close begins, so Close does not wait on a host that cannot answer either; once Close has begun nothing is cleaned,
+// and a worktree or holder left so stays on its host. A worktree or gate holder that cannot be removed or cleared is logged
+// and the rest goes on, so one bad row never keeps the others open.
 func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopter StepAdopter) {
+	if adopter != nil {
+		adopter.ExpectStep(row.ID, nil)
+	}
+	if row.Worktree == "" && row.GateHolder == "" {
+		return
+	}
+	s.mu.Lock()
+	select {
+	case <-s.closing:
+		s.mu.Unlock()
+		return
+	default:
+	}
+	s.cleanups.Add(1)
+	s.mu.Unlock()
+	done := s.calls.enter()
+	go func() {
+		defer done()
+		defer s.cleanups.Done()
+		cleanCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.closing)
+		defer cancel()
+		s.removeRestartedStep(cleanCtx, row)
+	}()
+}
+
+// removeRestartedStep removes the worktree of row, a restarted step's, and stops and clears its gate holder, on the host
+// the row names (see cleanRestartedStep).
+func (s *Steps) removeRestartedStep(ctx context.Context, row store.StepRow) {
 	if row.Worktree != "" {
 		if err := s.removeRowWorktree(ctx, row); err != nil {
 			s.logger.WarnContext(ctx, "remove worktree of restarted step", "step", row.ID, "err", err)
@@ -345,17 +392,15 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 			s.logger.WarnContext(ctx, "end gate of restarted step", "step", row.ID, "err", err)
 		}
 	}
-	if adopter != nil {
-		adopter.ExpectStep(row.ID, nil)
-	}
 }
 
-// Close cancels every loop and waits until no loop is left, then waits until no purpose call is under way. Without a
+// Close cancels every loop and waits until no loop is left, then waits until no purpose call and no restarted step's
+// cleanup is under way. Without a
 // gate scope the cancel kills any gate a loop is running. With one, each loop is canceled with errGateDetach, which
 // leaves its gate running under its holder for a restarted Steps to re-adopt. Each step row stays open, for Reconcile to
 // settle after a restart. Close first closes the Steps' closing channel, so a step that is ending as it closes does not
-// wait on a host that cannot answer (see finishEnd), a purpose call under way is cancelled, and no start asks for a
-// purpose after it (see askStepPurpose).
+// wait on a host that cannot answer (see finishEnd), a purpose call or a restarted step's cleanup under way is cancelled,
+// and no start asks for a purpose after it (see askStepPurpose, cleanRestartedStep).
 func (s *Steps) Close() {
 	if s.closing != nil {
 		s.closeOnce.Do(func() { close(s.closing) })
@@ -374,6 +419,7 @@ func (s *Steps) Close() {
 	}
 	s.mu.Unlock()
 	s.purposes.Wait()
+	s.cleanups.Wait()
 }
 
 // cancelOnClose returns a context of ctx that is also cancelled once closing closes, and the func that cancels it, which

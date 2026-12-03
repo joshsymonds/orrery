@@ -264,6 +264,9 @@ type Steps struct {
 	// purposes counts the purpose calls under way, which Close waits for. A call is added under mu, and only while
 	// closing is open (see askStepPurpose).
 	purposes sync.WaitGroup
+	// cleanups counts the cleanups of restarted steps under way on their hosts, which Close waits for. One is added under
+	// mu, and only while closing is open (see cleanRestartedStep).
+	cleanups sync.WaitGroup
 
 	mu       sync.Mutex
 	loops    map[string]context.CancelFunc

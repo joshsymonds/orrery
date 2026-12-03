@@ -86,6 +86,7 @@ func (r *stepJudgeRig) restartJudgeRig(t *testing.T) {
 	if err := r.steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	r.steps.cleanups.Wait()
 }
 
 // stepJudgeAnswer sets the answer of the fake judge in judgeDir to a verdict with reason, without releasing a call.
