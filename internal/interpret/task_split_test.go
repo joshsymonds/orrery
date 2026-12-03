@@ -333,7 +333,7 @@ func runTaskSplit(t *testing.T) (*taskSplitWorld, taskSplitStages) {
 	w.climb(1, 2)
 	w.climb(1, 3)
 	w.climb(1, 4)
-	w.runner().Pass(ctx)
+	w.runner().passDrives(ctx)
 	stages.atRungFour = len(w.steps.starts)
 	stages.parentClaims = taskSplitTask(t, w.s, 1).Requirements
 	turn := w.claimTurn()

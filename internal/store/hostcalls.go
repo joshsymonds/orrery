@@ -130,8 +130,9 @@ func (s *Store) HostCallResult(ctx context.Context, epic, key string) (HostCall,
 	return hostCallOf(row), true, nil
 }
 
-// EndOpenHostCalls ends every host call under way as HostCallFailed at at, with reason as its Detail. It is how calls a
-// restart left under way are settled.
+// EndOpenHostCalls ends every host call under way that owns no unsettled inbox item as HostCallFailed at at, with
+// reason as its Detail. It is how calls a restart left under way are settled. A call that owns an unsettled item stays
+// under way: its Result is still to come, and the Result ends the call (see interpret's SettleOwned).
 func (s *Store) EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		err := queries.EndOpenHostCalls(ctx, sqlcgen.EndOpenHostCallsParams{
