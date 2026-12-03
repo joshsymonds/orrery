@@ -22,14 +22,28 @@ const wideWidth = 1024;
 const narrowWidth = 700;
 const now = 1000;
 
-// status is an invented status of three hosts, one of which does not answer: halyard, brine and sextant, in that order.
-// sextant's load is past 100%, which the bar stops at while its value shows the real percent.
+// status is an invented status of three hosts, one of which does not answer: halyard, brine and sextant, in that order. Each
+// host's entry carries its stats, which the view draws as its meters: sextant's cpu is warn, and its bar is its percent.
 const status: HostStatusResponse = create(HostStatusResponseSchema, {
   host: "halyard",
   hosts: [
-    create(HostEntrySchema, { name: "halyard", loadPercent: 12.4, memoryPercent: 44.2, reachable: true }),
+    create(HostEntrySchema, {
+      name: "halyard",
+      reachable: true,
+      stats: [
+        { label: "cpu", value: "12%", percent: 12, level: "ok" },
+        { label: "ram", value: "44%", percent: 44, level: "ok" },
+      ],
+    }),
     create(HostEntrySchema, { name: "brine", reachable: false }),
-    create(HostEntrySchema, { name: "sextant", loadPercent: 171.5, memoryPercent: 61.8, reachable: true }),
+    create(HostEntrySchema, {
+      name: "sextant",
+      reachable: true,
+      stats: [
+        { label: "cpu", value: "93%", percent: 93, level: "warn" },
+        { label: "ram", value: "62%", percent: 62, level: "ok" },
+      ],
+    }),
   ],
 });
 
@@ -144,7 +158,7 @@ async function withHostsApp(
   }
 }
 
-test("HostsWebHostsView: each reachable host's row draws its load and memory percent and the word reachable, in the order listed", () =>
+test("HostsWebHostsView: each reachable host's row draws its entry's stats as meters and the word reachable, in the order listed", () =>
   drawnHosts((container) => {
     const rows = rowsOf(container);
     assert.deepEqual(
@@ -152,9 +166,9 @@ test("HostsWebHostsView: each reachable host's row draws its load and memory per
       ["halyard", "brine", "sextant"],
       "one row for each host, in the order the status lists them",
     );
-    assert.deepEqual(meterValuesOf(rows[0]), ["12%", "44%"], "halyard's load and memory are rounded whole percents");
+    assert.deepEqual(meterValuesOf(rows[0]), ["12%", "44%"], "halyard's meters are its entry's stats, in the order it lists them");
     assert.equal(textOf(rows[0], ".reach"), "reachable", "halyard says it is reachable");
-    assert.deepEqual(meterValuesOf(rows[2]), ["172%", "62%"], "sextant's load shows its real percent, and its memory is rounded");
+    assert.deepEqual(meterValuesOf(rows[2]), ["93%", "62%"], "sextant's meters are its own entry's stats");
     assert.equal(textOf(rows[2], ".reach"), "reachable", "sextant says it is reachable");
   }));
 
@@ -169,11 +183,11 @@ test("HostsWebHostsView: the unreachable host's row draws the unreachable glyph 
     assert.doesNotMatch(brine.textContent ?? "", /[0-9%]/, "the row shows no numbers");
   }));
 
-test("HostsWebHostsView: a load past 100% fills its bar to 100 while its value shows the real percent", () =>
+test("HostsWebHostsView: each stat's bar is filled to its own percent", () =>
   drawnHosts((container) => {
     const [, , sextant] = rowsOf(container);
     const fills = [...sextant.querySelectorAll<HTMLElement>(".meter .bar i")].map((fill) => fill.style.width);
-    assert.deepEqual(fills, ["100%", "62%"], "the load bar stops at 100 and the memory bar is its percent");
+    assert.deepEqual(fills, ["93%", "62%"], "the cpu bar is its percent and so is the ram bar");
   }));
 
 test("HostsWebHostsView: the Hosts control in the inbox head opens #/hosts, which draws the hosts view under a title row that reads Hosts", (t) =>

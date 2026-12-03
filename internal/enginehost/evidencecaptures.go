@@ -429,24 +429,28 @@ func captureItem(capture store.Capture, prefix []string) evidence.Item {
 
 // resumeRunning takes up a running capture on the host its epic lives on. It queues the capture for the turn in its commit's
 // worktree now, so the queues hold the captures Resume takes up in the order it calls this, and then drives it in the background
-// (see resumeTurn). A capture is queued ahead of the captures with no grant when it has one.
+// (see resumeTurn). A capture is queued ahead of the captures with no grant when it has one. The drive, not this call, reads the
+// runner the capture names from the epic's project on its host, so taking a capture up asks no host anything and orreryd's
+// start never waits on a host. A runner the project no longer names, or one that cannot be read, leaves the capture's turn and
+// its row running, as it stood, and is logged.
 func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) error {
 	row, host, err := c.epicOn(ctx, capture.Epic)
 	if err != nil {
 		return err
 	}
-	prefix, found, err := runnerPrefix(ctx, host, row, capture.Runner)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("runner %s is no longer named by the project at %s", capture.Runner, row.Base)
-	}
 	key := captureTurnKey{host: row.Host, repository: row.Repository, commit: capture.Commit}
-	item := captureItem(capture, prefix)
 	entry := c.turns.queue(key, capture.ID, capture.Created, capture.Grant != "")
 	started, err := c.begin(ctx, capture.ID, func(driveCtx context.Context) {
-		c.resumeTurn(driveCtx, host, key, entry, capture, item)
+		prefix, found, prefixErr := runnerPrefix(driveCtx, host, row, capture.Runner)
+		if prefixErr == nil && !found {
+			prefixErr = fmt.Errorf("runner %s is no longer named by the project at %s", capture.Runner, row.Base)
+		}
+		if prefixErr != nil {
+			c.turns.leave(key, entry)
+			c.logger.WarnContext(driveCtx, "resume capture", "capture", capture.ID, "err", prefixErr)
+			return
+		}
+		c.resumeTurn(driveCtx, host, key, entry, capture, captureItem(capture, prefix))
 	})
 	if err != nil || !started {
 		c.turns.leave(key, entry)

@@ -39,13 +39,13 @@ func controllerProc(loadavg, meminfo string) fstest.MapFS {
 }
 
 // controllerReadEntries answers Host.Status over a controller whose own load is read from fsys by hostload.Read, with
-// one remote host whose stored report, heard at reportUnix, carries statusBLoad and statusBMemory. It returns the
-// entries of the answer.
+// one remote host whose health, heard at reportUnix, carries statusBLoad and statusBMemory. It returns the entries of
+// the answer.
 func controllerReadEntries(t *testing.T, fsys fstest.MapFS) []*orreryv1.HostEntry {
 	t.Helper()
 	file := hosts.File{Name: routingController, Hosts: []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}}}
 	path := seedReports(t, storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
-		heartbeat: statusHeartbeat(statusBLoad, statusBMemory)})
+		heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory})
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),

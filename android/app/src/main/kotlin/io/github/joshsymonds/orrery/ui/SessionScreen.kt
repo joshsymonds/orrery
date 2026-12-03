@@ -209,7 +209,7 @@ internal fun SessionScreen(
     var servingHost by remember(sessionId) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
     var hosts by remember(sessionId) { mutableStateOf<List<HostEntry>>(emptyList()) }
-    // The serving host's stats the machine's band draws, null until Host.Status has answered.
+    // The serving host's stats as Host.Status gave them, null until it has answered; the band draws each host's from its entry.
     var hostStats by remember(sessionId) { mutableStateOf<List<HostStat>?>(null) }
     // The note a head command that did not land leaves under the title row, empty for none.
     var headNote by remember(sessionId) { mutableStateOf("") }

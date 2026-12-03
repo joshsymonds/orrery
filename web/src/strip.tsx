@@ -6,9 +6,9 @@ import { hostOffline } from "./hostreach";
 import { Meter, type MeterStat } from "./meter";
 import { context } from "./tokens/rules";
 
-// StripHost is the host a strip names, and the meters a conversation head's machine band draws for it: the serving host's
-// stats as Host.Status gives them (cpu, ram, disk, net), or another host's load and memory from its entry. A page's strip
-// draws the name alone.
+// StripHost is the host a strip names, and the meters a conversation head's machine band draws for it: the stats of the
+// host's entry in Host.Status (cpu, ram, disk, net, as its status command reports them). A page's strip draws the name
+// alone.
 export type StripHost = Pick<HostStatusResponse, "host"> & { stats?: readonly MeterStat[] };
 
 // seriesCount is how many series colours a band's meters take in turn: the meter at index i takes series

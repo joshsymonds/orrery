@@ -475,11 +475,6 @@ func (idlePanes) Watch(ctx context.Context, _ func(node.PaneEvent) error) error 
 	return ctx.Err()
 }
 
-// Load reports no load.
-func (idlePanes) Load(context.Context) (node.Load, error) {
-	return node.Load{}, nil
-}
-
 // DeclinePane declines nothing, since the host has no pane that asks a question.
 func (idlePanes) DeclinePane(context.Context, string, string) error {
 	return node.ErrQuestionNotOpen
@@ -535,7 +530,7 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 // reconnect after a relay restart.
 func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, fire func()) {
 	t.Helper()
-	probe := &fleetv1.Work{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}}
 	for {
 		_, err := keeper.CallHost(t.Context(), host, probe)
 		switch {

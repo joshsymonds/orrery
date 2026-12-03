@@ -20,6 +20,8 @@ public  final class HostEntry extends
     HostEntryOrBuilder {
   private HostEntry() {
     name_ = "";
+    stats_ = emptyProtobufList();
+    statsUnread_ = "";
   }
   public static final int NAME_FIELD_NUMBER = 1;
   private java.lang.String name_;
@@ -206,7 +208,8 @@ public  final class HostEntry extends
   private long heard_;
   /**
    * <pre>
-   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+   * stats came from was received.
    * </pre>
    *
    * <code>int64 heard = 5 [json_name = "heard"];</code>
@@ -218,7 +221,8 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+   * stats came from was received.
    * </pre>
    *
    * <code>int64 heard = 5 [json_name = "heard"];</code>
@@ -230,7 +234,8 @@ public  final class HostEntry extends
   }
   /**
    * <pre>
-   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+   * stats came from was received.
    * </pre>
    *
    * <code>int64 heard = 5 [json_name = "heard"];</code>
@@ -352,6 +357,238 @@ public  final class HostEntry extends
   private void clearWaiting() {
 
     waiting_ = false;
+  }
+
+  public static final int STATS_FIELD_NUMBER = 9;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.HostStat> stats_;
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.HostStat> getStatsList() {
+    return stats_;
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.HostStatOrBuilder> 
+      getStatsOrBuilderList() {
+    return stats_;
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  @java.lang.Override
+  public int getStatsCount() {
+    return stats_.size();
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostStat getStats(int index) {
+    return stats_.get(index);
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.HostStatOrBuilder getStatsOrBuilder(
+      int index) {
+    return stats_.get(index);
+  }
+  private void ensureStatsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.HostStat> tmp = stats_;
+    if (!tmp.isModifiable()) {
+      stats_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  private void setStats(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostStat value) {
+    java.util.Objects.requireNonNull(value);
+    ensureStatsIsMutable();
+    stats_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  private void addStats(io.github.joshsymonds.orrery.gen.orrery.v1.HostStat value) {
+    java.util.Objects.requireNonNull(value);
+    ensureStatsIsMutable();
+    stats_.add(value);
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  private void addStats(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostStat value) {
+    java.util.Objects.requireNonNull(value);
+    ensureStatsIsMutable();
+    stats_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  private void addAllStats(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.HostStat> values) {
+    ensureStatsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, stats_);
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  private void clearStats() {
+    stats_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  private void removeStats(int index) {
+    ensureStatsIsMutable();
+    stats_.remove(index);
+  }
+
+  public static final int STATS_UNREAD_FIELD_NUMBER = 10;
+  private java.lang.String statsUnread_;
+  /**
+   * <pre>
+   * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+   * Empty when the stats were read.
+   * </pre>
+   *
+   * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+   * @return The statsUnread.
+   */
+  @java.lang.Override
+  public java.lang.String getStatsUnread() {
+    return statsUnread_;
+  }
+  /**
+   * <pre>
+   * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+   * Empty when the stats were read.
+   * </pre>
+   *
+   * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+   * @return The bytes for statsUnread.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getStatsUnreadBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(statsUnread_);
+  }
+  /**
+   * <pre>
+   * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+   * Empty when the stats were read.
+   * </pre>
+   *
+   * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+   * @param value The statsUnread to set.
+   */
+  private void setStatsUnread(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    statsUnread_ = value;
+  }
+  /**
+   * <pre>
+   * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+   * Empty when the stats were read.
+   * </pre>
+   *
+   * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+   */
+  private void clearStatsUnread() {
+
+    statsUnread_ = getDefaultInstance().getStatsUnread();
+  }
+  /**
+   * <pre>
+   * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+   * Empty when the stats were read.
+   * </pre>
+   *
+   * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+   * @param value The bytes for statsUnread to set.
+   */
+  private void setStatsUnreadBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    statsUnread_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry parseFrom(
@@ -646,7 +883,8 @@ public  final class HostEntry extends
 
     /**
      * <pre>
-     * The unix seconds the host was last heard from, or 0 when it has never been heard.
+     * The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+     * stats came from was received.
      * </pre>
      *
      * <code>int64 heard = 5 [json_name = "heard"];</code>
@@ -658,7 +896,8 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * The unix seconds the host was last heard from, or 0 when it has never been heard.
+     * The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+     * stats came from was received.
      * </pre>
      *
      * <code>int64 heard = 5 [json_name = "heard"];</code>
@@ -672,7 +911,8 @@ public  final class HostEntry extends
     }
     /**
      * <pre>
-     * The unix seconds the host was last heard from, or 0 when it has never been heard.
+     * The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+     * stats came from was received.
      * </pre>
      *
      * <code>int64 heard = 5 [json_name = "heard"];</code>
@@ -804,6 +1044,254 @@ public  final class HostEntry extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.HostStat> getStatsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getStatsList());
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    @java.lang.Override
+    public int getStatsCount() {
+      return instance.getStatsCount();
+    }/**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.HostStat getStats(int index) {
+      return instance.getStats(index);
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder setStats(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostStat value) {
+      copyOnWrite();
+      instance.setStats(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder setStats(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostStat.Builder builderForValue) {
+      copyOnWrite();
+      instance.setStats(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder addStats(io.github.joshsymonds.orrery.gen.orrery.v1.HostStat value) {
+      copyOnWrite();
+      instance.addStats(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder addStats(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostStat value) {
+      copyOnWrite();
+      instance.addStats(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder addStats(
+        io.github.joshsymonds.orrery.gen.orrery.v1.HostStat.Builder builderForValue) {
+      copyOnWrite();
+      instance.addStats(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder addStats(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.HostStat.Builder builderForValue) {
+      copyOnWrite();
+      instance.addStats(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder addAllStats(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.HostStat> values) {
+      copyOnWrite();
+      instance.addAllStats(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder clearStats() {
+      copyOnWrite();
+      instance.clearStats();
+      return this;
+    }
+    /**
+     * <pre>
+     * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+     * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+     * gives. Empty when stats_unread says why.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+     */
+    public Builder removeStats(int index) {
+      copyOnWrite();
+      instance.removeStats(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+     * Empty when the stats were read.
+     * </pre>
+     *
+     * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+     * @return The statsUnread.
+     */
+    @java.lang.Override
+    public java.lang.String getStatsUnread() {
+      return instance.getStatsUnread();
+    }
+    /**
+     * <pre>
+     * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+     * Empty when the stats were read.
+     * </pre>
+     *
+     * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+     * @return The bytes for statsUnread.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getStatsUnreadBytes() {
+      return instance.getStatsUnreadBytes();
+    }
+    /**
+     * <pre>
+     * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+     * Empty when the stats were read.
+     * </pre>
+     *
+     * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+     * @param value The statsUnread to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStatsUnread(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setStatsUnread(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+     * Empty when the stats were read.
+     * </pre>
+     *
+     * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStatsUnread() {
+      copyOnWrite();
+      instance.clearStatsUnread();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+     * Empty when the stats were read.
+     * </pre>
+     *
+     * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+     * @param value The bytes for statsUnread to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStatsUnreadBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setStatsUnreadBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HostEntry)
   }
   @java.lang.Override
@@ -828,10 +1316,13 @@ public  final class HostEntry extends
             "inboxQueued_",
             "inboxOldestAge_",
             "waiting_",
+            "stats_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.HostStat.class,
+            "statsUnread_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0000\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0000\u0003\u0000" +
-              "\u0004\u0007\u0005\u0002\u0006\u000b\u0007\u0002\b\u0007";
+              "\u0000\n\u0000\u0000\u0001\n\n\u0000\u0001\u0000\u0001\u0208\u0002\u0000\u0003\u0000" +
+              "\u0004\u0007\u0005\u0002\u0006\u000b\u0007\u0002\b\u0007\t\u001b\n\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

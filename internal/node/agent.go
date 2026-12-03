@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -54,9 +53,6 @@ type AgentConfig struct {
 	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.
 	// Nil wakes no pane.
 	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
-	// HostState samples this machine's state, which the host-state op answers with. Nil serves no host state, and the op
-	// answers CodeFailed. In production it is hostload.LocalState.
-	HostState func(ctx context.Context) (grants.HostState, error)
 	// Logger receives the agent's diagnostics. Nil discards them.
 	Logger *slog.Logger
 }
@@ -98,8 +94,6 @@ func (a *Agent) answer(ctx context.Context, req Request) Response {
 		return a.launch(ctx, req)
 	case OpStop, OpKill, OpClear, OpStopOrphan:
 		return a.act(ctx, req.Op, req.Session)
-	case OpHostState:
-		return a.hostState(ctx)
 	case OpWakePane:
 		return a.wakePane(ctx, req)
 	case OpDeclinePane:
@@ -138,19 +132,6 @@ func (a *Agent) answerHostOp(ctx context.Context, req Request) Response {
 // noPanes returns the Response that a pane op gets from an agent with no HostPanes.
 func noPanes() Response {
 	return Response{Code: CodeFailed, Message: "agent serves no panes"}
-}
-
-// hostState answers with the host's state, as the agent's HostState samples it. An agent with no HostState answers
-// CodeFailed, as does a HostState that fails.
-func (a *Agent) hostState(ctx context.Context) Response {
-	if a.cfg.HostState == nil {
-		return Response{Code: CodeFailed, Message: "agent serves no host state"}
-	}
-	state, err := a.cfg.HostState(ctx)
-	if err != nil {
-		return failed(err)
-	}
-	return Response{HostState: &state}
 }
 
 // wakePane types req.Text into pane req.Pane of the tmux server req.Server, through the agent's WakePane, and answers

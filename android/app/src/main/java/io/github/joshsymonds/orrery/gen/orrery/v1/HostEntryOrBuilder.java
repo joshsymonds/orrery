@@ -62,7 +62,8 @@ public interface HostEntryOrBuilder extends
 
   /**
    * <pre>
-   * The unix seconds the host was last heard from, or 0 when it has never been heard.
+   * The unix seconds the host was last heard from, or 0 when it has never been heard. It is also when the Health the
+   * stats came from was received.
    * </pre>
    *
    * <code>int64 heard = 5 [json_name = "heard"];</code>
@@ -99,4 +100,58 @@ public interface HostEntryOrBuilder extends
    * @return The waiting.
    */
   boolean getWaiting();
+
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.HostStat> 
+      getStatsList();
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.HostStat getStats(int index);
+  /**
+   * <pre>
+   * The stats of the host's status command as its newest Health carried them, with label, value, percent and level as
+   * the command printed them. For the controller's own entry they are the stats serve's own --host-status-cmd run
+   * gives. Empty when stats_unread says why.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.HostStat stats = 9 [json_name = "stats"];</code>
+   */
+  int getStatsCount();
+
+  /**
+   * <pre>
+   * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+   * Empty when the stats were read.
+   * </pre>
+   *
+   * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+   * @return The statsUnread.
+   */
+  java.lang.String getStatsUnread();
+  /**
+   * <pre>
+   * Why there are no stats: the newest Health's stats_unread, or `no health received` for a host that has sent none.
+   * Empty when the stats were read.
+   * </pre>
+   *
+   * <code>string stats_unread = 10 [json_name = "statsUnread"];</code>
+   * @return The bytes for statsUnread.
+   */
+  com.google.protobuf.ByteString
+      getStatsUnreadBytes();
 }

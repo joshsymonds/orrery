@@ -10,6 +10,7 @@ import { createClients, createTransport } from "./client";
 import {
   type ConversationContext,
   ConversationContextSchema,
+  HostEntrySchema,
   type HostStatusResponse,
   HostStatusResponseSchema,
 } from "./gen/orrery/v1/orrery_pb";
@@ -24,14 +25,20 @@ const cursorStrip = 'section[aria-label="reader"] .pane-strip';
 // cursorContext is the reader's context, which its head draws in the title row.
 const cursorContext = 'section[aria-label="reader"] .title-row .ctx';
 
-// The serving host's status: its name and three stats, which the head's machine band draws as its meters (round 8, D7); the
-// second is at warn and the third at crit, and each of the three has a percent.
+// The serving host's status: its name, and its entry, the controller's, with three stats, which the head's machine band draws
+// as its meters (round 8, D7); the second is at warn and the third at crit, and each of the three has a percent.
 const denHost = create(HostStatusResponseSchema, {
   host: "den",
-  stats: [
-    { label: "cpu", value: "12%", percent: 12, level: "ok" },
-    { label: "disk", value: "65%", percent: 65, level: "warn" },
-    { label: "mem", value: "7.1 GB", percent: 88, level: "crit" },
+  hosts: [
+    create(HostEntrySchema, {
+      name: "den",
+      reachable: true,
+      stats: [
+        { label: "cpu", value: "12%", percent: 12, level: "ok" },
+        { label: "disk", value: "65%", percent: 65, level: "warn" },
+        { label: "mem", value: "7.1 GB", percent: 88, level: "crit" },
+      ],
+    }),
   ],
 });
 

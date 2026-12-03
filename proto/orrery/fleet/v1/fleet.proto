@@ -168,9 +168,6 @@ message Work {
     // HolderAlive asks the host whether the holder of a gate directory lives.
     HolderAlive holder_alive = 32;
 
-    // HostState asks the host for its state, as grants.HostState describes it.
-    HostState host_state = 33;
-
     // WakePane asks the host to type text into one of its panes when the pane is idle.
     WakePane wake_pane = 34;
 
@@ -181,6 +178,9 @@ message Work {
     // item's run if it is still running and answers with no Result.
     Withdraw withdraw = 36;
   }
+
+  reserved 33;
+  reserved "host_state";
 }
 
 // UpdateOrrery asks the host to install a build of orrery on itself, by running the install argv.
@@ -444,9 +444,6 @@ message HolderAlive {
   string holder_dir = 1;
 }
 
-// HostState asks for the host's state. It has no fields.
-message HostState {}
-
 // WakePane names the pane a wake_pane Work types into when the pane is idle.
 message WakePane {
   // The tmux server column the pane lives on.
@@ -479,7 +476,7 @@ message Withdraw {
 message ReportRequest {
   // The report. Exactly one of its messages is set.
   oneof body {
-    // Heartbeat is the host's state: its panes, its load and memory, its folders, its roots and its build.
+    // Heartbeat is the host's state: its panes, its folders, its roots and its build.
     Heartbeat heartbeat = 1;
 
     // PaneReport is one pane of the host after a change, with the transition the change made when it moved the pane's
@@ -491,23 +488,23 @@ message ReportRequest {
 
     // PaneDelta is one delta of an open watch_conversation Work, named by the watch it belongs to.
     PaneDelta pane_delta = 4;
+
+    // Health is the host's health: its clock, the stats of its status command, its readings and its build.
+    Health health = 5;
   }
 }
 
 // ReportResponse is the reply to a Report. It has no fields.
 message ReportResponse {}
 
-// Heartbeat is the state of a host: its panes, its load and memory, the folders under its roots, the roots and the
-// build its running orrery was built from.
+// Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery
+// was built from.
 message Heartbeat {
+  reserved 2, 3;
+  reserved "load_percent", "memory_percent";
+
   // Every pane of the host's tmux servers: the full listing, not a change.
   repeated HostPane panes = 1;
-
-  // The one-minute load average over the host's online CPUs, times 100. It is not capped.
-  double load_percent = 2;
-
-  // The host's memory in use, (MemTotal - MemAvailable) / MemTotal, times 100.
-  double memory_percent = 3;
 
   // The folders the host's agent found under its roots, as absolute paths.
   repeated string folders = 4;
@@ -520,6 +517,66 @@ message Heartbeat {
 
   // The version of this protocol the host speaks.
   uint32 protocol = 7;
+}
+
+// Health is the health of a host as the host's agent sent it: its clock, the stats of its status command, its readings
+// and its build. A part the host could not give is empty, and its _unread field says why.
+message Health {
+  // The host's own clock when it built the message.
+  google.protobuf.Timestamp time = 1;
+
+  // The stats of the host's status command, as it printed them. Empty when stats_unread says why there are none.
+  repeated orrery.v1.HostStat stats = 2;
+
+  // Why there are no stats: no status command is configured, the command failed, or hoststatus refused its output. Empty
+  // when the stats were read.
+  string stats_unread = 3;
+
+  // The host's readings. Absent when readings_unread says why.
+  HostReadings readings = 4;
+
+  // Why the readings are absent. Empty when the readings were read.
+  string readings_unread = 5;
+
+  // The full commit the host's running orrery was built from, or empty when the host does not know it.
+  string build = 6;
+
+  // The version of this protocol the host speaks.
+  uint32 protocol = 7;
+}
+
+// HostReadings are a host's readings as its agent samples them: its load and memory, its memory pressure, its memory
+// totals and CPUs, and the gate slice's usage.
+message HostReadings {
+  // The one-minute load average over the host's online CPUs, times 100. It is not capped.
+  double load_percent = 1;
+
+  // The host's memory in use, (MemTotal - MemAvailable) / MemTotal, times 100.
+  double memory_percent = 2;
+
+  // The some avg10 of the host's memory pressure, from /proc/pressure/memory.
+  double pressure_some_avg10 = 3;
+
+  // Whether /proc/pressure/memory was read. It is false when the host has no such file.
+  bool pressure_read = 4;
+
+  // The host's total memory in bytes.
+  uint64 mem_total = 5;
+
+  // The host's available memory in bytes.
+  uint64 mem_available = 6;
+
+  // The number of the host's CPUs.
+  int64 cpus = 7;
+
+  // The gate slice's cpu.stat usage_usec.
+  uint64 gate_slice_cpu_usec = 8;
+
+  // The gate slice's memory.current in bytes.
+  uint64 gate_slice_memory = 9;
+
+  // The memory.current in bytes of each scope unit under the gate slice, by the unit's name.
+  map<string, uint64> scopes = 10;
 }
 
 // HostPane is one pane of a host's tmux servers, as the host's agent lists it.
@@ -654,12 +711,12 @@ message Result {
     // HolderAlive answers a holder_alive Work with whether the holder lives.
     AliveAnswer holder_alive = 23;
 
-    // HostState answers a host_state Work with the host's state.
-    HostStateAnswer host_state = 24;
-
     // WakePane answers a wake_pane Work with whether the pane was woken.
     WakePaneAnswer wake_pane = 25;
   }
+
+  reserved 24;
+  reserved "host_state";
 }
 
 // SessionsAnswer is the answer of a sessions Work: the ids of the sessions that have a holder directory on the host.
@@ -794,33 +851,6 @@ message FileInfo {
 message AliveAnswer {
   // Whether the process or holder lives.
   bool alive = 1;
-}
-
-// HostStateAnswer is the answer of a host_state Work: the host's state, as grants.HostState holds it.
-message HostStateAnswer {
-  // The some avg10 of the host's memory pressure, from /proc/pressure/memory.
-  double pressure_some_avg10 = 1;
-
-  // Whether /proc/pressure/memory was read. It is false when the host has no such file.
-  bool pressure_read = 2;
-
-  // The host's total memory in bytes.
-  uint64 mem_total = 3;
-
-  // The host's available memory in bytes.
-  uint64 mem_available = 4;
-
-  // The number of the host's CPUs.
-  int64 cpus = 5;
-
-  // The gate slice's cpu.stat usage_usec.
-  uint64 gate_slice_cpu_usec = 6;
-
-  // The gate slice's memory.current in bytes.
-  uint64 gate_slice_memory = 7;
-
-  // The memory.current in bytes of each scope unit under the gate slice, by the unit's name.
-  map<string, uint64> scopes = 8;
 }
 
 // WakePaneAnswer is the answer of a wake_pane Work: whether the pane was woken.

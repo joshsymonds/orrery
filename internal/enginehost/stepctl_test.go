@@ -324,6 +324,7 @@ func TestStepsReconcileEndsOpenRowsEngineRestartedAndRemovesWorktrees(t *testing
 	if err := restarted.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
+	restarted.cleanups.Wait()
 
 	for _, id := range []string{first, second} {
 		row, err := restarted.Status(t.Context(), id)
@@ -402,6 +403,7 @@ func TestStepsReconcileEndsEveryRowWhenAWorktreeCannotBeRemoved(t *testing.T) {
 	if err := restarted.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
+	restarted.cleanups.Wait()
 	for _, id := range []string{first, second} {
 		row, err := restarted.Status(t.Context(), id)
 		if err != nil {

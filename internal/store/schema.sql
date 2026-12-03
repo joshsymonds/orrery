@@ -1406,6 +1406,15 @@ CREATE TABLE epic_host_calls (
     result BLOB,
     PRIMARY KEY (epic, seq)
 );
+CREATE TABLE host_health (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host TEXT NOT NULL,
+    host_time INTEGER NOT NULL,
+    received INTEGER NOT NULL,
+    health BLOB NOT NULL
+);
+CREATE INDEX host_health_host ON host_health (host, id);
+CREATE INDEX host_health_received ON host_health (received);
 CREATE TABLE failure_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     repository TEXT NOT NULL,
@@ -1518,6 +1527,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (172,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (173,185,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (174,186,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (175,187,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (176,188,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

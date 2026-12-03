@@ -31,6 +31,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion as EpicQuestionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
@@ -72,7 +73,12 @@ private const val OTHER_HOST = "other-host"
 
 private val HOST_BODY: HostStatusResponse = HostStatusResponse.newBuilder()
     .setHost(PANE_HOST)
-    .addStats(HostStatProto.newBuilder().setLabel("cpu").setValue("12%").setPercent(12.0).setLevel("ok"))
+    .addHosts(
+        HostEntryProto.newBuilder()
+            .setName(PANE_HOST)
+            .setReachable(true)
+            .addStats(HostStatProto.newBuilder().setLabel("cpu").setValue("12%").setPercent(12.0).setLevel("ok")),
+    )
     .build()
 
 @OptIn(ExperimentalTestApi::class)

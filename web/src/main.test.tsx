@@ -89,10 +89,11 @@ function proposedContract(id: string, conversation: string) {
   return { id, repository: "/work/api", title: `Contract ${id}`, care: "serious", state: "proposed", conversation };
 }
 
-// The host Host.Status answers with. The strip names the host and draws none of its stats; the stat is what the server answers.
+// The host Host.Status answers with: the controller's entry, which holds one stat, as the server answers it. The strip names the
+// host, and a conversation's band draws the stat its entry holds.
 const hostBody = {
   host: "den",
-  stats: [{ label: "cpu", value: "12%", percent: 12, level: "ok" }],
+  hosts: [{ name: "den", reachable: true, stats: [{ label: "cpu", value: "12%", percent: 12, level: "ok" }] }],
 };
 
 // One live epic with one running step, as Epics.List answers it. The step's task is the label a test can change.

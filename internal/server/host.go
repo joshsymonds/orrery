@@ -28,7 +28,7 @@ const pageBuildFile = "build.txt"
 
 // hostServer answers orrery.v1.Host from the host status runner, with pageBuild, the build of the page serve holds, and
 // with the status of each host: the controller, named name and read through localLoad, then each of hosts in order. A
-// remote host's status is the report it last stored, read from reader at now.
+// remote host's status is the newest health it sent, read from reader at now.
 type hostServer struct {
 	runner    *hoststatus.Runner
 	pageBuild string
@@ -46,9 +46,22 @@ type storedHost struct {
 	heartbeat *fleetv1.Heartbeat
 }
 
+// noHealthReceived is the stats_unread of a hosts.toml host the controller holds no health message from.
+const noHealthReceived = "no health received"
+
+// storedHealth is the newest health message of one hosts.toml host as the store holds it: when the controller received
+// it, the readings the host sent in it, nil when the host sent none, and the stats of its status command with the
+// reason there are none, as the message carried them.
+type storedHealth struct {
+	received    time.Time
+	readings    *fleetv1.HostReadings
+	stats       []*v1.HostStat
+	statsUnread string
+}
+
 // newHostHandler returns the path and handler that serve Host over runner, naming web's page build, and listing the
 // controller as name, with its load from localLoad (hostload.Local when nil), and then each of hosts. Each remote
-// host's status is read from the reports reader holds, judged at now.
+// host's status is read from the health reader holds, judged at now.
 func newHostHandler(
 	runner *hoststatus.Runner,
 	web fs.FS,
@@ -101,7 +114,7 @@ func (s hostServer) Status(
 			Level:   stat.Level,
 		})
 	}
-	entries, err := s.hostEntries(ctx)
+	entries, err := s.hostEntries(ctx, stats)
 	if err != nil {
 		return nil, connectError(err)
 	}
@@ -113,10 +126,11 @@ func (s hostServer) Status(
 	}), nil
 }
 
-// hostEntries returns the status of each host: the controller's first, then each of s.hosts in order, each remote host
-// from its stored report and its untaken inbox items. No host is asked, so the answer waits on no host.
-func (s hostServer) hostEntries(ctx context.Context) ([]*v1.HostEntry, error) {
-	reports, err := hostReports(ctx, s.reader)
+// hostEntries returns the status of each host: the controller's first, carrying stats, then each of s.hosts in order,
+// each remote host from its newest health and its untaken inbox items. No host is asked, so the answer waits on no
+// host.
+func (s hostServer) hostEntries(ctx context.Context, stats []*v1.HostStat) ([]*v1.HostEntry, error) {
+	healths, err := hostHealths(ctx, s.reader)
 	if err != nil {
 		return nil, err
 	}
@@ -126,17 +140,18 @@ func (s hostServer) hostEntries(ctx context.Context) ([]*v1.HostEntry, error) {
 	}
 	now := s.now()
 	entries := make([]*v1.HostEntry, 0, len(s.hosts)+1)
-	entries = append(entries, s.controllerEntry())
+	entries = append(entries, s.controllerEntry(stats))
 	for _, host := range s.hosts {
-		entries = append(entries, remoteEntry(host, reports, inbox, now))
+		entries = append(entries, remoteEntry(host, healths, inbox, now))
 	}
 	return entries, nil
 }
 
-// controllerEntry returns the controller's entry. A localLoad that fails leaves the controller unreachable with both
-// percents 0, as a remote host whose agent did not answer is, and the answer still carries the entry.
-func (s hostServer) controllerEntry() *v1.HostEntry {
-	entry := &v1.HostEntry{Name: s.name}
+// controllerEntry returns the controller's entry, with stats, the stats serve's own status command gave. A localLoad
+// that fails leaves the controller unreachable with both percents 0, as a remote host whose agent did not answer is,
+// and the answer still carries the entry and its stats.
+func (s hostServer) controllerEntry(stats []*v1.HostStat) *v1.HostEntry {
+	entry := &v1.HostEntry{Name: s.name, Stats: stats}
 	load, err := s.localLoad()
 	if err != nil {
 		return entry
@@ -145,15 +160,16 @@ func (s hostServer) controllerEntry() *v1.HostEntry {
 	return entry
 }
 
-// remoteEntry returns the entry of the host named name from its stored report in reports and its untaken inbox items
-// in inbox, judged at now. A host with no report has heard 0, is unreachable, and has both percents 0. Otherwise the
-// entry carries the unix seconds the host was heard at and the percents it last reported, which an offline host keeps.
-// It is reachable while fleetctl.Online counts the host as heard, and waiting while it is reachable and its oldest
-// untaken item was queued over fleetctl.WaitingAfter ago. Its queued count and oldest age come from inbox whether or
-// not the host has a report, and an offline host keeps them.
+// remoteEntry returns the entry of the host named name from its newest health in healths and its untaken inbox items in
+// inbox, judged at now. A host with no health has heard 0, is unreachable, has both percents 0, and has no stats, with
+// stats_unread noHealthReceived. Otherwise the entry carries the unix seconds the health was received at, the load and
+// memory percents of its readings, 0 where they are unset, and the stats and stats_unread of the health as they are.
+// An offline host keeps all of these. It is reachable while fleetctl.Online counts the host as heard, and waiting
+// while it is reachable and its oldest untaken item was queued over fleetctl.WaitingAfter ago. Its queued count and
+// oldest age come from inbox whether or not the host has a health, and an offline host keeps them.
 func remoteEntry(
 	name string,
-	reports map[string]storedHost,
+	healths map[string]storedHealth,
 	inbox map[string]store.InboxStat,
 	now time.Time,
 ) *v1.HostEntry {
@@ -164,15 +180,18 @@ func remoteEntry(
 		entry.InboxQueued = untakenCount(stat.Untaken)
 		entry.InboxOldestAge = int64(age / time.Second)
 	}
-	report, ok := reports[name]
+	health, ok := healths[name]
 	if !ok {
+		entry.StatsUnread = noHealthReceived
 		return entry
 	}
-	entry.LoadPercent = report.heartbeat.GetLoadPercent()
-	entry.MemoryPercent = report.heartbeat.GetMemoryPercent()
-	entry.Heard = report.heard.Unix()
-	entry.Reachable = fleetctl.Online(report.heard, now)
+	entry.LoadPercent = health.readings.GetLoadPercent()
+	entry.MemoryPercent = health.readings.GetMemoryPercent()
+	entry.Heard = health.received.Unix()
+	entry.Reachable = fleetctl.Online(health.received, now)
 	entry.Waiting = entry.Reachable && age > fleetctl.WaitingAfter
+	entry.Stats = health.stats
+	entry.StatsUnread = health.statsUnread
 	return entry
 }
 
@@ -208,6 +227,36 @@ func hostInbox(ctx context.Context, reader *store.Reader) (map[string]store.Inbo
 		return nil, fmt.Errorf("read inbox stats: %w", err)
 	}
 	return stats, nil
+}
+
+// hostHealths returns the newest health message of each host the store holds, by the host's name, with its readings,
+// stats and stats_unread. A nil reader, and a store that is unavailable, hold no health, so every host reads as never
+// heard. A stored health that does not decode, and any other failed read, is an error.
+func hostHealths(ctx context.Context, reader *store.Reader) (map[string]storedHealth, error) {
+	healths := make(map[string]storedHealth)
+	if reader == nil {
+		return healths, nil
+	}
+	rows, err := reader.NewestHostHealths(ctx)
+	if errors.Is(err, store.ErrUnavailable) {
+		return healths, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read host health: %w", err)
+	}
+	for _, row := range rows {
+		health := &fleetv1.Health{}
+		if err = proto.Unmarshal(row.Health, health); err != nil {
+			return nil, fmt.Errorf("decode the health of %s: %w", row.Host, err)
+		}
+		healths[row.Host] = storedHealth{
+			received:    row.Received,
+			readings:    health.GetReadings(),
+			stats:       health.GetStats(),
+			statsUnread: health.GetStatsUnread(),
+		}
+	}
+	return healths, nil
 }
 
 // hostReports returns the stored report of each host the store holds, by the host's name. A nil reader, and a store

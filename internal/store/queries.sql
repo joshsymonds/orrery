@@ -2943,6 +2943,18 @@ SELECT * FROM host_reports WHERE host = ?;
 -- name: ListHostReports :many
 SELECT * FROM host_reports ORDER BY host;
 
+-- name: InsertHostHealth :exec
+INSERT INTO host_health (host, host_time, received, health) VALUES (?, ?, ?, ?);
+
+-- name: PruneHostHealth :exec
+DELETE FROM host_health WHERE received < ?;
+
+-- name: GetNewestHostHealth :one
+SELECT * FROM host_health WHERE host = ? ORDER BY id DESC LIMIT 1;
+
+-- name: ListNewestHostHealth :many
+SELECT * FROM host_health WHERE id IN (SELECT MAX(id) FROM host_health GROUP BY host) ORDER BY host;
+
 -- name: InsertInboxItem :one
 INSERT INTO host_inbox (host, kind, work, queued) VALUES (?, ?, ?, ?) RETURNING id;
 

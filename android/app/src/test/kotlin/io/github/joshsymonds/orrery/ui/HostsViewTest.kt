@@ -10,6 +10,7 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
@@ -20,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -44,19 +46,44 @@ class HostsViewTest {
     private fun inRow(name: String, matcher: SemanticsMatcher): SemanticsMatcher =
         matcher and hasAnyAncestor(hasTestTag("host-row:$name"))
 
-    private fun hostEntry(name: String, load: Double, memory: Double, reachable: Boolean): HostEntryProto =
+    private fun hostEntry(
+        name: String,
+        load: Double,
+        memory: Double,
+        reachable: Boolean,
+        stats: List<HostStatProto> = emptyList(),
+    ): HostEntryProto =
         HostEntryProto.newBuilder()
             .setName(name)
             .setLoadPercent(load)
             .setMemoryPercent(memory)
             .setReachable(reachable)
+            .addAllStats(stats)
             .build()
 
-    /** Two answering hosts, one with a load over a full CPU, and one that does not answer, in the server's order. */
+    /**
+     * Two answering hosts, one with a load over a full CPU, and one that does not answer, in the server's order. The
+     * controller's stats are its cpu, at [controllerLoad] percent.
+     */
     private fun threeHosts(controllerLoad: Double = 12.4): HostStatusResponse =
         HostStatusResponse.newBuilder()
             .setHost(CONTROLLER)
-            .addHosts(hostEntry(CONTROLLER, controllerLoad, 40.6, true))
+            .addHosts(
+                hostEntry(
+                    CONTROLLER,
+                    controllerLoad,
+                    40.6,
+                    true,
+                    listOf(
+                        HostStatProto.newBuilder()
+                            .setLabel("cpu")
+                            .setValue("${controllerLoad.roundToInt()}%")
+                            .setPercent(controllerLoad)
+                            .setLevel("ok")
+                            .build(),
+                    ),
+                ),
+            )
             .addHosts(hostEntry(SPARE, 130.0, 7.2, true))
             .addHosts(hostEntry(REMOTE, 0.0, 0.0, false))
             .build()

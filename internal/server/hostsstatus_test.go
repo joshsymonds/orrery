@@ -65,17 +65,19 @@ func statusLocal() func() (node.Load, error) {
 	}
 }
 
-// storedReport is one hosts.toml host's report as a test stores it: when the controller heard the host, and the
-// heartbeat the host sent then.
+// storedReport is one hosts.toml host's report as a test stores it: when the controller heard the host, the heartbeat
+// the host sent then, and the load and memory of the health it sent then.
 type storedReport struct {
 	host      string
 	heard     time.Time
 	heartbeat *fleetv1.Heartbeat
+	load      float64
+	memory    float64
 }
 
-// statusHeartbeat returns a heartbeat that reports load and memory and the given folders, with no panes.
-func statusHeartbeat(load, memory float64, folders ...string) *fleetv1.Heartbeat {
-	return &fleetv1.Heartbeat{LoadPercent: load, MemoryPercent: memory, Folders: folders}
+// statusHeartbeat returns a heartbeat that reports the given folders, with no panes.
+func statusHeartbeat(folders ...string) *fleetv1.Heartbeat {
+	return &fleetv1.Heartbeat{Folders: folders}
 }
 
 // saveReport stores report in s as its host's last report.
@@ -91,8 +93,9 @@ func saveReport(t *testing.T, s *store.Store, report storedReport) {
 }
 
 // seedReports writes a store at a temporary path with each of reports stored as its host's last report, and returns the
-// path. The store is a copy of an image that holds the same reports, which the test binary makes once for each set of
-// reports, so a test that stores reports another test stored too does not write them again.
+// path. Each report's host also has a health message received at the report's heard time, with the report's load and
+// memory as its readings. The store is a copy of an image that holds the same reports, which the test binary makes once
+// for each set of reports, so a test that stores reports another test stored too does not write them again.
 func seedReports(t *testing.T, reports ...storedReport) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
@@ -100,7 +103,8 @@ func seedReports(t *testing.T, reports ...storedReport) string {
 	return path
 }
 
-// reportFill returns the fill that stores each of reports as its host's last report, for storetest.SeedFilled.
+// reportFill returns the fill that stores each of reports as its host's last report, and a health message of its host
+// received at its heard time with the report's load and memory as readings, for storetest.SeedFilled.
 func reportFill(t *testing.T, reports []storedReport) func(context.Context, *store.Store) error {
 	t.Helper()
 	return func(ctx context.Context, s *store.Store) error {
@@ -108,9 +112,25 @@ func reportFill(t *testing.T, reports []storedReport) func(context.Context, *sto
 			if err := s.SaveHostReport(ctx, report.host, report.heard, heartbeatBytes(t, report)); err != nil {
 				return fmt.Errorf("SaveHostReport of %s: %w", report.host, err)
 			}
+			health := healthBytes(t, report.load, report.memory)
+			if err := s.SaveHostHealth(ctx, report.host, report.heard, report.heard, health); err != nil {
+				return fmt.Errorf("SaveHostHealth of %s: %w", report.host, err)
+			}
 		}
 		return nil
 	}
+}
+
+// healthBytes returns the encoding of a health whose readings carry load and memory, deterministically, so the same
+// readings always have one encoding.
+func healthBytes(t *testing.T, load, memory float64) []byte {
+	t.Helper()
+	health := &fleetv1.Health{Readings: &fleetv1.HostReadings{LoadPercent: load, MemoryPercent: memory}}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(health)
+	if err != nil {
+		t.Fatalf("marshal the health with load %v and memory %v: %v", load, memory, err)
+	}
+	return data
 }
 
 // reportsKey returns the key of the store image of reports: each host, the unix nanosecond it was heard at, and the
@@ -120,7 +140,8 @@ func reportsKey(t *testing.T, reports []storedReport) string {
 	var key strings.Builder
 	key.WriteString("server stored reports")
 	for _, report := range reports {
-		fmt.Fprintf(&key, "\n%s %d %x", report.host, report.heard.UnixNano(), heartbeatBytes(t, report))
+		fmt.Fprintf(&key, "\n%s %d %x %v %v", report.host, report.heard.UnixNano(), heartbeatBytes(t, report),
+			report.load, report.memory)
 	}
 	return key.String()
 }
@@ -307,9 +328,9 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 	})
 	path := seedReports(t,
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		storedReport{host: statusHostC, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 	)
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
@@ -338,9 +359,9 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 	})
 	path := seedReports(t,
 		storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		storedReport{host: statusHostC, heard: time.Unix(reportStaleUnix, 0),
-			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 	)
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,

@@ -11,6 +11,7 @@ import { liveEpoch } from "./fixtures/clock";
 import { type Epic, EpicSchema, type EpicStep, EpicStepSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import {
   HeadlessSessionSchema,
+  HostEntrySchema,
   HostStatusResponseSchema,
   PaneSchema,
   SessionSchema,
@@ -41,10 +42,17 @@ const noMore: RowMore = { open: false, items: [], toggle: noop, close: noop };
 // handlers are the project page's presses, which do nothing here.
 const handlers = { onOpen: noop, onNewHere: noop, onBack: noop };
 
-// status is the serving host's status, with one stat, which no strip draws: a strip names the host alone.
+// status is the serving host's status: its entry, the controller's, holds one stat, which a strip on the serving host draws as
+// its meter. No other host is listed.
 const status: HostStatusResponse = create(HostStatusResponseSchema, {
   host: serving,
-  stats: [{ label: "cpu", value: "12%", percent: 12, level: "ok" }],
+  hosts: [
+    create(HostEntrySchema, {
+      name: serving,
+      reachable: true,
+      stats: [{ label: "cpu", value: "12%", percent: 12, level: "ok" }],
+    }),
+  ],
 });
 
 // pane is an invented pane on host, running in cwd ("" for no directory), whose conversation is orreryId.
@@ -248,8 +256,10 @@ test("HostsWebHostLabel: a headless session keeps the host it runs on, and its m
   });
   const withBrine = create(HostStatusResponseSchema, {
     host: status.host,
-    stats: status.stats,
-    hosts: [{ name: "brine", loadPercent: 41.6, memoryPercent: 72.2, reachable: true }],
+    hosts: [
+      ...status.hosts,
+      { name: "brine", reachable: true, stats: [{ label: "cpu", value: "42%", percent: 42, level: "ok" }] },
+    ],
   });
   await withDrawn(<PaneStrip host={stripHost(onBrine, withBrine)} band />, (container) => {
     assert.deepEqual(
@@ -257,17 +267,16 @@ test("HostsWebHostLabel: a headless session keeps the host it runs on, and its m
         meter.querySelector(".name")?.textContent,
         meter.querySelector(".value")?.textContent,
       ]),
-      [
-        ["load", "42%"],
-        ["memory", "72%"],
-      ],
-      "a row on another host draws that host's load and memory from its entry",
+      [["cpu", "42%"]],
+      "a row on another host draws that host's own entry stats",
     );
   });
   const unanswered = create(HostStatusResponseSchema, {
     host: status.host,
-    stats: status.stats,
-    hosts: [{ name: "brine", loadPercent: 0, memoryPercent: 0, reachable: false }],
+    hosts: [
+      ...status.hosts,
+      { name: "brine", reachable: false, stats: [{ label: "cpu", value: "42%", percent: 42, level: "ok" }] },
+    ],
   });
   await withDrawn(<PaneStrip host={stripHost(onBrine, unanswered)} band />, (container) => {
     assertNone(container.querySelector(".meter"), "a host that does not answer has no meters");
