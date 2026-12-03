@@ -1647,3 +1647,55 @@ type StepListing struct {
 	Summary         string
 	Host            string
 }
+
+type UpkeepAuthorization struct {
+	ID          int64
+	Repository  string
+	Words       string
+	Granted     int64
+	Revoked     int64
+	RevokeWords string
+}
+
+type UpkeepDraft struct {
+	Step          string
+	Repository    string
+	Authorization int64
+	Mark          string
+	Started       int64
+	Ended         int64
+	Outcome       string
+	Why           string
+}
+
+type UpkeepEpic struct {
+	Epic          string
+	Repository    string
+	Authorization int64
+	Created       int64
+	Settled       int64
+	SettledPhase  string
+}
+
+type UpkeepEpicItem struct {
+	Epic string
+	Item int64
+}
+
+type UpkeepNotice struct {
+	ID         int64
+	Repository string
+	Kind       string
+	Epic       string
+	Items      string
+	Text       string
+	At         int64
+	Told       int64
+}
+
+type UpkeepSetAside struct {
+	Item   int64
+	Reason string
+	Step   string
+	At     int64
+}

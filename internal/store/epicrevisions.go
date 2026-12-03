@@ -23,11 +23,13 @@ var ErrEpicWriteOutsideWrite = errors.New("table written outside a store write")
 // revisions themselves, the steps, which a list of the epics carries by their running steps and a count of their ended
 // ones, the notice bookkeeping, which no epic read answers, and the host calls, which the drive that writes them wakes
 // its epic for itself (see interpret's driveHost) and which no epic read answers, and the failure ledger's occurrences,
-// which name the epic whose gate reported them and which no epic read answers. The pre-update hook asks it for every
-// written row, so it allocates nothing.
+// which name the epic whose gate reported them and which no epic read answers, and the upkeep notices, which name the
+// epic they are about and which no epic read answers. The pre-update hook asks it for every written row, so it
+// allocates nothing.
 func revisionUncounted(table string) bool {
 	switch table {
-	case "epic_revisions", "pending_notices", "pushed_epic_notices", "steps", "epic_host_calls", "failure_occurrences":
+	case "epic_revisions", "pending_notices", "pushed_epic_notices", "steps", "epic_host_calls", "failure_occurrences",
+		"upkeep_notices":
 		return true
 	default:
 		return false
