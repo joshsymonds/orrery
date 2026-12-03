@@ -19,10 +19,10 @@ import (
 
 // Report records one report of host, the host the relay named. A heartbeat is stored as the host's latest, heard at the
 // controller's clock, and its listing syncs the host's pane rows. A pane report replaces that pane in the host's stored
-// heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. The
-// Result of one Work settles that item of the host's inbox, and the Result of a host-work item, whose id begins with 'h',
-// goes to the caller that waits on it. A delta of an open watch goes to the caller that watches it, and a delta that
-// names no open watch is refused with ErrNoWatch.
+// heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. The Result
+// of one Work is stored as the settlement of that item of the host's inbox before Report returns, and it goes to the caller
+// that waits on the item, when one does; otherwise it is passed to Config.Owned for an owned item. A delta of an open watch goes
+// to the caller that watches it, and a delta that names no open watch is refused with ErrNoWatch.
 func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
 	switch body := req.GetBody().(type) {
 	case *fleetv1.ReportRequest_Heartbeat:
@@ -30,10 +30,6 @@ func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportReq
 	case *fleetv1.ReportRequest_Pane:
 		return k.paneReport(ctx, host, body.Pane)
 	case *fleetv1.ReportRequest_Result:
-		if hostWorkID(body.Result.GetId()) {
-			k.settleHost(ctx, host, body.Result)
-			return nil
-		}
 		return k.settle(ctx, host, body.Result)
 	case *fleetv1.ReportRequest_PaneDelta:
 		return k.paneDelta(ctx, host, body.PaneDelta)
