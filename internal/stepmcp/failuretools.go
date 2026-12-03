@@ -3,6 +3,7 @@ package stepmcp
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect"
 
@@ -25,6 +26,20 @@ type failureGetArgs struct {
 	Item int64 `json:"item" jsonschema:"the id of the ledger item to read"`
 }
 
+// failureSetArgs is the arguments of failure_set, described for its input schema. The maker is flat, as the stage tools
+// take theirs, and the handler builds the request's maker from it. decodeArguments refuses an unknown key.
+type failureSetArgs struct {
+	Item       int64  `json:"item"                 jsonschema:"the id of the ledger item to move"`
+	State      string `json:"state"                jsonschema:"the state to move it to: open, fixing, closed or set_aside"`
+	Words      string `json:"words"                jsonschema:"the words the state change is made with"`
+	Epic       string `json:"epic,omitempty"       jsonschema:"the epic fixing the item, for fixing"`
+	Maker      string `json:"maker"                jsonschema:"owner_serve, owner_conversation or conversation"`
+	Quote      string `json:"quote,omitempty"      jsonschema:"the owner's words, for owner_conversation"`
+	Reason     string `json:"reason,omitempty"     jsonschema:"why the conversation decides, for conversation"`
+	Design     string `json:"design,omitempty"     jsonschema:"the design whose delegation the conversation rests on, for conversation"`
+	Delegation int64  `json:"delegation,omitempty" jsonschema:"the seq of that delegation in the design's delegations, for conversation"`
+}
+
 // failureTools returns the failure tools, each calling failures. A nil failures answers each call with a tool error.
 func failureTools(failures enginev1connect.FailuresClient) ([]Tool, error) {
 	listInput, err := argumentSchema[failureListArgs](nil)
@@ -32,6 +47,10 @@ func failureTools(failures enginev1connect.FailuresClient) ([]Tool, error) {
 		return nil, err
 	}
 	getInput, err := argumentSchema[failureGetArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	setInput, err := argumentSchema[failureSetArgs](nil)
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +68,16 @@ func failureTools(failures enginev1connect.FailuresClient) ([]Tool, error) {
 			Description: "Read one failure ledger item by id, with its occurrences, oldest first.",
 			InputSchema: getInput,
 			Handler:     failureGetHandler(failures),
+		},
+		{
+			Name: "failure_set",
+			Description: "Move a failure ledger item to open, fixing, closed or set_aside with words, and the maker who " +
+				"moved it: owner_serve for the owner through serve, owner_conversation for the owner in the conversation " +
+				"with quote, or conversation for the owner's decision with reason, which names the design and delegation " +
+				"it rests on. Only the owner, or a conversation naming a delegation its design holds, may set an item " +
+				"aside. epic names the epic fixing the item, for fixing. Returns the item as moved.",
+			InputSchema: setInput,
+			Handler:     failureSetHandler(failures),
 		},
 	}, nil
 }
@@ -95,5 +124,36 @@ func failureGetHandler(failures enginev1connect.FailuresClient) ToolHandler {
 			return toolFailure(err), nil
 		}
 		return protoResult(got.Msg)
+	}
+}
+
+// failureSetHandler answers failure_set with the SetFailure answer for the item it moves. A missing item or blank words
+// is refused before the item is moved.
+func failureSetHandler(failures enginev1connect.FailuresClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		if failures == nil {
+			return failureUnavailable(), nil
+		}
+		var args failureSetArgs
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return ToolResult{}, err
+		}
+		if args.Item == 0 {
+			return ToolResult{}, errors.New("item is required")
+		}
+		if strings.TrimSpace(args.Words) == "" {
+			return ToolResult{}, errors.New("words is required")
+		}
+		set, err := failures.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+			Item: args.Item, State: args.State, Words: args.Words, Epic: args.Epic,
+			Maker: &v1.FailureMaker{
+				Kind: args.Maker, Quote: args.Quote, Reason: args.Reason, Design: args.Design,
+				Delegation: args.Delegation,
+			},
+		}))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return protoResult(set.Msg)
 	}
 }

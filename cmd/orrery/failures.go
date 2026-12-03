@@ -19,12 +19,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // The verbs of `orrery failures`. Without a verb it lists the ledger's items.
 const (
-	failuresVerbShow   = "show"
-	failuresVerbReopen = "reopen"
+	failuresVerbShow = "show"
+	failuresVerbSet  = "set"
 )
 
 // failuresName is the name of the subcommand, as its refusals name it.
@@ -32,19 +33,19 @@ const failuresName = "failures"
 
 // failuresCommand is a parsed `orrery failures` command line.
 type failuresCommand struct {
-	verb       string // "" for the listing, failuresVerbShow or failuresVerbReopen
-	repository string // the absolute path the listing is limited to, or "" for every repository
-	item       int64  // the ledger item a show or reopen names
-	words      string // the words a reopen is made with
+	verb       string                // "" for the listing, failuresVerbShow or failuresVerbSet
+	repository string                // the absolute path the listing is limited to, or "" for every repository
+	item       int64                 // the ledger item a show names
+	set        *v1.SetFailureRequest // the request a set sends
 }
 
-// runFailures runs `orrery failures [--repository PATH]`, `orrery failures show ITEM` or `orrery failures reopen ITEM
-// WORDS...` through orreryd's Failures service on the session socket beside the daemon socket. The listing prints each
-// item on one line, and when --repository does not limit it, under its repository's path. show prints the item's
-// identity, description, state and words, then each of its occurrences. reopen prints the item's new state. A read is
-// sent again when orreryd answers Unavailable or a restart cuts the call. A reopen is recorded by orreryd, so only a
-// call that never connected is sent again. A refusal by orreryd, or orreryd unreachable, writes the reason to stderr
-// and exits 1. A wrong argument exits 2.
+// runFailures runs `orrery failures [--repository PATH]`, `orrery failures show ITEM` or `orrery failures set [FLAGS]
+// ITEM STATE WORDS...` through orreryd's Failures service on the session socket beside the daemon socket. The listing
+// prints each item on one line, and when --repository does not limit it, under its repository's path. show prints the
+// item's identity, description, state, words and maker, then each of its occurrences. set prints the item's new state,
+// its fixing epic and its maker. A read is sent again when orreryd answers Unavailable or a restart cuts the call. A
+// set is recorded by orreryd, so only a call that never connected is sent again. A refusal by orreryd, or orreryd
+// unreachable, writes the reason to stderr and exits 1. A wrong argument exits 2.
 func runFailures(
 	ctx context.Context,
 	opts globals,
@@ -65,8 +66,8 @@ func runFailures(
 	switch cmd.verb {
 	case failuresVerbShow:
 		err = showFailure(ctx, ledger, stdout, cmd.item)
-	case failuresVerbReopen:
-		err = reopenFailure(ctx, ledger, stdout, cmd.item, cmd.words)
+	case failuresVerbSet:
+		err = setFailure(ctx, ledger, stdout, cmd.set)
 	default:
 		err = listFailures(ctx, ledger, stdout, cmd.repository)
 	}
@@ -76,14 +77,14 @@ func runFailures(
 	return nil
 }
 
-// parseFailures reads the arguments of `orrery failures`: show ITEM, reopen ITEM WORDS..., or, for the listing, none or
-// --repository PATH. An ITEM is a number. Any other arguments are a usage error.
+// parseFailures reads the arguments of `orrery failures`: show ITEM, set [FLAGS] ITEM STATE WORDS..., or, for the
+// listing, none or --repository PATH. An ITEM is a number. Any other arguments are a usage error.
 func parseFailures(args []string) (failuresCommand, error) {
 	switch {
 	case len(args) > 0 && args[0] == failuresVerbShow:
 		return parseFailuresShow(args[1:])
-	case len(args) > 0 && args[0] == failuresVerbReopen:
-		return parseFailuresReopen(args[1:])
+	case len(args) > 0 && args[0] == failuresVerbSet:
+		return parseFailuresSet(args[1:])
 	default:
 		return parseFailuresList(args)
 	}
@@ -124,21 +125,59 @@ func parseFailuresShow(args []string) (failuresCommand, error) {
 	return failuresCommand{verb: failuresVerbShow, item: item}, nil
 }
 
-// parseFailuresReopen reads the arguments of `orrery failures reopen`: an ITEM, then WORDS, which are at least one word
-// that is not blank. The words are joined with single spaces.
-func parseFailuresReopen(args []string) (failuresCommand, error) {
-	if len(args) < 2 {
-		return failuresCommand{}, usagef("failures reopen: want ITEM WORDS...")
+// parseFailuresSet reads the arguments of `orrery failures set`: the flags, then an ITEM, a STATE and WORDS, which are
+// at least one word that is not blank. The flags name the maker: --quote makes it owner_conversation, --reason makes it
+// conversation, with --design and --delegation naming the delegation it rests on, and neither makes it owner_serve. The
+// flags come first, since the flag package stops at the first positional argument. The words are joined with single
+// spaces.
+func parseFailuresSet(args []string) (failuresCommand, error) {
+	flags := flag.NewFlagSet("orrery failures set", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	epic := flags.String("epic", "", "the epic fixing the item")
+	quote := flags.String("quote", "", "the owner's words, for the owner in the conversation")
+	reason := flags.String("reason", "", "why the conversation decides")
+	design := flags.String("design", "", "the design whose delegation the conversation rests on")
+	delegation := flags.Int64("delegation", 0, "the seq of that delegation in the design's delegations")
+	if err := flags.Parse(args); err != nil {
+		return failuresCommand{}, usagef("failures set: %w", err)
 	}
-	item, err := failureItem(args[0], "failures reopen")
+	given := make(map[string]bool)
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	switch {
+	case given["quote"] && given["reason"]:
+		return failuresCommand{}, usagef("failures set: --quote and --reason name two makers; give one")
+	case !given["reason"] && (given["design"] || given["delegation"]):
+		return failuresCommand{}, usagef("failures set: --design and --delegation name the delegation a conversation " +
+			"rests on; give --reason with them")
+	}
+	rest := flags.Args()
+	if len(rest) < 3 {
+		return failuresCommand{}, usagef("failures set: want ITEM STATE WORDS...")
+	}
+	item, err := failureItem(rest[0], "failures set")
 	if err != nil {
 		return failuresCommand{}, err
 	}
-	words := strings.Join(args[1:], " ")
-	if strings.TrimSpace(words) == "" {
-		return failuresCommand{}, usagef("failures reopen: want WORDS")
+	if strings.TrimSpace(rest[1]) == "" {
+		return failuresCommand{}, usagef("failures set: want STATE")
 	}
-	return failuresCommand{verb: failuresVerbReopen, item: item, words: words}, nil
+	words := strings.Join(rest[2:], " ")
+	if strings.TrimSpace(words) == "" {
+		return failuresCommand{}, usagef("failures set: want WORDS")
+	}
+	req := &v1.SetFailureRequest{
+		Item: item, State: rest[1], Words: words, Epic: *epic,
+		Maker: &v1.FailureMaker{Kind: store.StageMakerOwnerServe},
+	}
+	switch {
+	case given["quote"]:
+		req.Maker = &v1.FailureMaker{Kind: store.StageMakerOwnerConversation, Quote: *quote}
+	case given["reason"]:
+		req.Maker = &v1.FailureMaker{
+			Kind: store.StageMakerConversation, Reason: *reason, Design: *design, Delegation: *delegation,
+		}
+	}
+	return failuresCommand{verb: failuresVerbSet, set: req}, nil
 }
 
 // failureItem reads the ledger item arg names, a number, for the usage of the form the subcommand names.
@@ -170,6 +209,7 @@ func writeFailure(stdout io.Writer, item *v1.FailureItem, occurrences []*v1.Fail
 	fmt.Fprintf(&text, "item %d\n", item.GetId())
 	fmt.Fprintf(&text, "state %s\n", orDash(item.GetState()))
 	fmt.Fprintf(&text, "words %s\n", orDash(item.GetWords()))
+	writeFailureMaker(&text, item)
 	fmt.Fprintf(&text, "package %s\n", orDash(identity.GetPackage()))
 	fmt.Fprintf(&text, "test %s\n", orDash(identity.GetTest()))
 	fmt.Fprintf(&text, "file %s\n", orDash(identity.GetFile()))
@@ -189,6 +229,35 @@ func writeFailure(stdout io.Writer, item *v1.FailureItem, occurrences []*v1.Fail
 	}
 	_, err := io.WriteString(stdout, text.String())
 	return errors.Join(err)
+}
+
+// writeFailureMaker writes the epic fixing item and the maker that moved it, as show prints them after the words. Each
+// line is written only when item has what it names, so an item no one has moved reads as it did before: the fixing
+// epic, the maker's kind, then the quote, reason, design, delegation and delegation words the maker gives.
+func writeFailureMaker(text *strings.Builder, item *v1.FailureItem) {
+	if epic := item.GetFixingEpic(); epic != "" {
+		fmt.Fprintf(text, "fixing epic %s\n", epic)
+	}
+	maker := item.GetMaker()
+	if maker.GetKind() == "" {
+		return
+	}
+	fmt.Fprintf(text, "maker %s\n", maker.GetKind())
+	if quote := maker.GetQuote(); quote != "" {
+		fmt.Fprintf(text, "quote %s\n", quote)
+	}
+	if reason := maker.GetReason(); reason != "" {
+		fmt.Fprintf(text, "reason %s\n", reason)
+	}
+	if design := maker.GetDesign(); design != "" {
+		fmt.Fprintf(text, "design %s\n", design)
+	}
+	if delegation := maker.GetDelegation(); delegation != 0 {
+		fmt.Fprintf(text, "delegation %d\n", delegation)
+	}
+	if words := maker.GetDelegationWords(); words != "" {
+		fmt.Fprintf(text, "delegation words %s\n", words)
+	}
 }
 
 // listFailures calls ListFailures for repository, or for every repository when it is empty, and writes the items. A
@@ -267,22 +336,30 @@ func identityFields(identity *v1.FailureIdentity) []string {
 	}
 }
 
-// reopenFailure calls ReopenFailure for item with words and writes the item's new state.
-func reopenFailure(
+// setFailure calls SetFailure with req and writes the item's new state, fixing epic and maker.
+func setFailure(
 	ctx context.Context,
 	ledger enginev1connect.FailuresClient,
 	stdout io.Writer,
-	item int64,
-	words string,
+	req *v1.SetFailureRequest,
 ) error {
-	reopened, err := evidenceCall(ctx, rpcretry.SystemClock{}, rpcretry.NeverConnected,
-		func(callCtx context.Context) (*connect.Response[v1.ReopenFailureResponse], error) {
-			return ledger.ReopenFailure(callCtx, connect.NewRequest(&v1.ReopenFailureRequest{Item: item, Words: words}))
+	set, err := evidenceCall(ctx, rpcretry.SystemClock{}, rpcretry.NeverConnected,
+		func(callCtx context.Context) (*connect.Response[v1.SetFailureResponse], error) {
+			return ledger.SetFailure(callCtx, connect.NewRequest(req))
 		})
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(stdout, reopened.Msg.GetItem().GetState())
+	return writeFailureSet(stdout, set.Msg.GetItem())
+}
+
+// writeFailureSet writes the state, fixing epic and maker of the item a set moved, one labeled line each.
+func writeFailureSet(stdout io.Writer, item *v1.FailureItem) error {
+	var text strings.Builder
+	fmt.Fprintf(&text, "state %s\n", orDash(item.GetState()))
+	fmt.Fprintf(&text, "fixing epic %s\n", orDash(item.GetFixingEpic()))
+	fmt.Fprintf(&text, "maker %s\n", orDash(item.GetMaker().GetKind()))
+	_, err := io.WriteString(stdout, text.String())
 	return errors.Join(err)
 }
 

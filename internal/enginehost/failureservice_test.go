@@ -159,8 +159,7 @@ func TestFailureLedgerReads_ServiceListAndGet(t *testing.T) {
 	}
 }
 
-// TestFailureLedgerReads_ServiceUnknownItem checks that GetFailure and ReopenFailure refuse an id no item has as
-// NotFound.
+// TestFailureLedgerReads_ServiceUnknownItem checks that GetFailure and SetFailure refuse an id no item has as NotFound.
 func TestFailureLedgerReads_ServiceUnknownItem(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -171,10 +170,11 @@ func TestFailureLedgerReads_ServiceUnknownItem(t *testing.T) {
 
 	_, err := client.GetFailure(ctx, connect.NewRequest(&v1.GetFailureRequest{Item: failureTestMissing}))
 	wantFailureCode(t, "GetFailure of an unknown item", err, connect.CodeNotFound)
-	_, err = client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{
-		Item: failureTestMissing, Words: "Reopened by the owner.",
+	_, err = client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: failureTestMissing, State: store.FailureOpen, Words: "Reopened by the owner.",
+		Maker: &v1.FailureMaker{Kind: store.StageMakerOwnerServe},
 	}))
-	wantFailureCode(t, "ReopenFailure of an unknown item", err, connect.CodeNotFound)
+	wantFailureCode(t, "SetFailure of an unknown item", err, connect.CodeNotFound)
 }
 
 // TestFailureLedgerReads_ServiceNilLedgerUnavailable checks that with no failure ledger every Failures RPC is refused
@@ -188,14 +188,17 @@ func TestFailureLedgerReads_ServiceNilLedgerUnavailable(t *testing.T) {
 	wantFailureCode(t, "ListFailures with no ledger", err, connect.CodeUnavailable)
 	_, err = client.GetFailure(ctx, connect.NewRequest(&v1.GetFailureRequest{Item: 1}))
 	wantFailureCode(t, "GetFailure with no ledger", err, connect.CodeUnavailable)
-	_, err = client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{Item: 1, Words: "Reopened."}))
-	wantFailureCode(t, "ReopenFailure with no ledger", err, connect.CodeUnavailable)
+	_, err = client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: 1, State: store.FailureOpen, Words: "Reopened.",
+		Maker: &v1.FailureMaker{Kind: store.StageMakerOwnerServe},
+	}))
+	wantFailureCode(t, "SetFailure with no ledger", err, connect.CodeUnavailable)
 }
 
-// TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords checks that a second record of a failure joins its item,
-// that ReopenFailure moves a closed item back to open with the words given and answers it with its occurrences kept,
-// and that blank words are refused as InvalidArgument and change nothing.
-func TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords(t *testing.T) {
+// TestFailureLedgerRecordsAndJoins_ServiceSetKeepsWords checks that a second record of a failure joins its item, that
+// SetFailure moves a closed item back to open with the words given and answers it with its occurrences kept, and that
+// blank words are refused as InvalidArgument and change nothing.
+func TestFailureLedgerRecordsAndJoins_ServiceSetKeepsWords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	st := epicTestStore(t)
@@ -216,18 +219,23 @@ func TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords(t *testing.T) {
 	}
 	client := startFailureServer(t, st)
 
-	_, err = client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{Item: id, Words: " \t"}))
-	wantFailureCode(t, "ReopenFailure with blank words", err, connect.CodeInvalidArgument)
+	owner := &v1.FailureMaker{Kind: store.StageMakerOwnerServe}
+	_, err = client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: id, State: store.FailureOpen, Words: " \t", Maker: owner,
+	}))
+	wantFailureCode(t, "SetFailure with blank words", err, connect.CodeInvalidArgument)
 	stillClosed, err := st.FailureItems(ctx, failureTestRepoA)
 	if err != nil || stillClosed[0].State != store.FailureClosed || stillClosed[0].Words != "Closed by the owner." {
-		t.Fatalf("after a refused reopen the item is %q with words %q, %v, want closed", stillClosed[0].State,
+		t.Fatalf("after a refused set the item is %q with words %q, %v, want closed", stillClosed[0].State,
 			stillClosed[0].Words, err)
 	}
 
 	const words = "Reopened: the gate still fails."
-	reopened, err := client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{Item: id, Words: words}))
+	reopened, err := client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: id, State: store.FailureOpen, Words: words, Maker: owner,
+	}))
 	if err != nil {
-		t.Fatalf("ReopenFailure: %v", err)
+		t.Fatalf("SetFailure: %v", err)
 	}
 	if item := reopened.Msg.GetItem(); item.GetState() != store.FailureOpen || item.GetWords() != words ||
 		item.GetOccurrenceCount() != 2 {

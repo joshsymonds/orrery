@@ -14,13 +14,15 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// fakeFailures answers the failure reads with the configured replies and records each request.
+// fakeFailures answers the failure calls with the configured replies and records each request.
 type fakeFailures struct {
 	mu        sync.Mutex
 	lists     []*v1.ListFailuresRequest
 	gets      []*v1.GetFailureRequest
+	sets      []*v1.SetFailureRequest
 	listReply *v1.ListFailuresResponse
 	getReply  *v1.GetFailureResponse
+	setReply  *v1.SetFailureResponse
 	err       error
 }
 
@@ -50,20 +52,24 @@ func (f *fakeFailures) GetFailure(
 	return connect.NewResponse(f.getReply), nil
 }
 
-// ReopenFailure answers every reopen as unimplemented: the failure tools only read the ledger.
-func (f *fakeFailures) ReopenFailure(
-	_ context.Context,
-	_ *connect.Request[v1.ReopenFailureRequest],
-) (*connect.Response[v1.ReopenFailureResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("reopen is not served to the failure tools"))
-}
-
-// SetFailure answers every set as unimplemented: the failure tools only read the ledger.
 func (f *fakeFailures) SetFailure(
 	_ context.Context,
-	_ *connect.Request[v1.SetFailureRequest],
+	req *connect.Request[v1.SetFailureRequest],
 ) (*connect.Response[v1.SetFailureResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("set is not served to the failure tools"))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sets = append(f.sets, req.Msg)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return connect.NewResponse(f.setReply), nil
+}
+
+// setRequests is a copy of the SetFailure requests the fake received.
+func (f *fakeFailures) setRequests() []*v1.SetFailureRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.sets)
 }
 
 // listRequests is a copy of the ListFailures requests the fake received.
@@ -287,6 +293,228 @@ func TestFailureLedgerReads_MCPFailureGet(t *testing.T) {
 
 		if !outcome.isError || !strings.Contains(outcome.text, "ledger is unavailable") {
 			t.Fatalf("failure_get = %+v, want a tool error that the ledger is unavailable", outcome)
+		}
+	})
+}
+
+// TestFailureSetToolFailureState_SendsEachState checks that failure_set sends an item, the state it moves it to and its
+// words to SetFailure, for each of the four states.
+func TestFailureSetToolFailureState_SendsEachState(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"open", "fixing", "closed", "set_aside"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeFailures{setReply: &v1.SetFailureResponse{Item: sampleFailureItem()}}
+			p := newPeerWithEvidence(t, nil, nil, nil, WithFailures(fake))
+
+			outcome := p.tool("failure_set",
+				`{"item":7,"state":"`+state+`","words":"Moved by the owner.","maker":"owner_serve"}`)
+
+			if outcome.isError {
+				t.Fatalf("failure_set returned an error: %s", outcome.text)
+			}
+			calls := fake.setRequests()
+			want := &v1.SetFailureRequest{
+				Item: 7, State: state, Words: "Moved by the owner.", Maker: &v1.FailureMaker{Kind: "owner_serve"},
+			}
+			if len(calls) != 1 || !proto.Equal(calls[0], want) {
+				t.Fatalf("SetFailure requests = %v, want %v", calls, want)
+			}
+		})
+	}
+}
+
+// TestFailureSetToolFailureState_SendsMakerAndEpic checks that failure_set sends the epic fixing an item and the maker
+// its flat fields name, for each kind of maker.
+func TestFailureSetToolFailureState_SendsMakerAndEpic(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		args string
+		want *v1.SetFailureRequest
+	}{
+		{
+			name: "fixing names its epic",
+			args: `{"item":7,"state":"fixing","words":"Fixing in the tip.","epic":"orrery/fix","maker":"owner_serve"}`,
+			want: &v1.SetFailureRequest{
+				Item: 7, State: "fixing", Words: "Fixing in the tip.", Epic: "orrery/fix",
+				Maker: &v1.FailureMaker{Kind: "owner_serve"},
+			},
+		},
+		{
+			name: "owner_conversation sends the owner's quote",
+			args: `{"item":7,"state":"open","words":"Reopened.","maker":"owner_conversation","quote":"Reopen it."}`,
+			want: &v1.SetFailureRequest{
+				Item: 7, State: "open", Words: "Reopened.",
+				Maker: &v1.FailureMaker{Kind: "owner_conversation", Quote: "Reopen it."},
+			},
+		},
+		{
+			name: "conversation sends its reason, design and delegation",
+			args: `{"item":7,"state":"set_aside","words":"Set aside.","maker":"conversation",` +
+				`"reason":"The gate is flaky.","design":"synthetic-design","delegation":3}`,
+			want: &v1.SetFailureRequest{
+				Item: 7, State: "set_aside", Words: "Set aside.",
+				Maker: &v1.FailureMaker{
+					Kind: "conversation", Reason: "The gate is flaky.", Design: "synthetic-design", Delegation: 3,
+				},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeFailures{setReply: &v1.SetFailureResponse{Item: sampleFailureItem()}}
+			p := newPeerWithEvidence(t, nil, nil, nil, WithFailures(fake))
+
+			outcome := p.tool("failure_set", tc.args)
+
+			if outcome.isError {
+				t.Fatalf("failure_set returned an error: %s", outcome.text)
+			}
+			calls := fake.setRequests()
+			if len(calls) != 1 || !proto.Equal(calls[0], tc.want) {
+				t.Fatalf("SetFailure requests = %v, want %v", calls, tc.want)
+			}
+		})
+	}
+}
+
+// TestFailureSetToolFailureState_ReturnsItemAsJSON checks that failure_set answers with the item it moved, as protobuf
+// JSON, with its fixing epic and its maker.
+func TestFailureSetToolFailureState_ReturnsItemAsJSON(t *testing.T) {
+	t.Parallel()
+	moved := sampleFailureItem()
+	moved.State = "fixing"
+	moved.FixingEpic = testEpicID
+	moved.Maker = &v1.FailureMaker{
+		Kind: "conversation", Reason: "The owner asked for the fix.", Design: "synthetic-design", Delegation: 3,
+		DelegationWords: "Fix what the gate keeps reporting.",
+	}
+	fake := &fakeFailures{setReply: &v1.SetFailureResponse{Item: moved}}
+	p := newPeerWithEvidence(t, nil, nil, nil, WithFailures(fake))
+
+	outcome := p.tool("failure_set",
+		`{"item":7,"state":"fixing","words":"Fixing.","epic":"`+testEpicID+`","maker":"conversation",`+
+			`"reason":"The owner asked for the fix.","design":"synthetic-design","delegation":3}`)
+
+	if outcome.isError {
+		t.Fatalf("failure_set returned an error: %s", outcome.text)
+	}
+	var answer v1.SetFailureResponse
+	unmarshalResult(t, outcome.text, &answer)
+	if !proto.Equal(answer.GetItem(), moved) {
+		t.Fatalf("failure_set result = %s, want the item moved", outcome.text)
+	}
+}
+
+// TestFailureSetToolFailureState_GetShowsMaker checks that failure_get returns an item's fixing epic and the maker it was
+// moved with, with the design, the delegation and the delegation's words.
+func TestFailureSetToolFailureState_GetShowsMaker(t *testing.T) {
+	t.Parallel()
+	item := sampleFailureItem()
+	item.State = "fixing"
+	item.FixingEpic = testEpicID
+	item.Maker = &v1.FailureMaker{
+		Kind: "conversation", Reason: "The owner decided.", Design: "synthetic-design", Delegation: 3,
+		DelegationWords: "Fix what the gate keeps reporting.",
+	}
+	fake := &fakeFailures{getReply: &v1.GetFailureResponse{Item: item}}
+	p := newPeerWithEvidence(t, nil, nil, nil, WithFailures(fake))
+
+	outcome := p.tool("failure_get", `{"item":7}`)
+
+	if outcome.isError {
+		t.Fatalf("failure_get returned an error: %s", outcome.text)
+	}
+	var answer v1.GetFailureResponse
+	unmarshalResult(t, outcome.text, &answer)
+	if answer.GetItem().GetFixingEpic() != testEpicID || !proto.Equal(answer.GetItem().GetMaker(), item.GetMaker()) {
+		t.Fatalf("failure_get result = %s, want the fixing epic and the maker", outcome.text)
+	}
+}
+
+// TestFailureSetToolFailureState_RefusesMissingItemAndBlankWords checks that failure_set refuses a call with no item,
+// or with words that are empty or blank, before it calls SetFailure.
+func TestFailureSetToolFailureState_RefusesMissingItemAndBlankWords(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		args string
+		want string
+	}{
+		{"no item", `{"state":"closed","words":"Closed.","maker":"owner_serve"}`, "item is required"},
+		{"empty words", `{"item":7,"state":"closed","words":"","maker":"owner_serve"}`, "words is required"},
+		{"blank words", `{"item":7,"state":"closed","words":" \t","maker":"owner_serve"}`, "words is required"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeFailures{setReply: &v1.SetFailureResponse{Item: sampleFailureItem()}}
+			p := newPeerWithEvidence(t, nil, nil, nil, WithFailures(fake))
+
+			outcome := p.tool("failure_set", tc.args)
+
+			if !outcome.isError || outcome.text != tc.want {
+				t.Fatalf("failure_set = %+v, want a tool error that says %q", outcome, tc.want)
+			}
+			if calls := fake.setRequests(); len(calls) != 0 {
+				t.Fatalf("SetFailure requests = %v, want none for a refused call", calls)
+			}
+		})
+	}
+}
+
+// TestFailureSetToolFailureState_PassesRefusalThrough checks that a refusal SetFailure makes, such as a delegation the
+// design does not hold, is the tool's error text.
+func TestFailureSetToolFailureState_PassesRefusalThrough(t *testing.T) {
+	t.Parallel()
+	refusal := connect.NewError(connect.CodeFailedPrecondition,
+		errors.New("maker: design synthetic-design holds no delegation 9"))
+	fake := &fakeFailures{err: refusal}
+	p := newPeerWithEvidence(t, nil, nil, nil, WithFailures(fake))
+
+	outcome := p.tool("failure_set",
+		`{"item":7,"state":"set_aside","words":"Set aside.","maker":"conversation","reason":"Flaky.",`+
+			`"design":"synthetic-design","delegation":9}`)
+
+	if !outcome.isError || !strings.Contains(outcome.text, "maker: design synthetic-design holds no delegation 9") {
+		t.Fatalf("failure_set = %+v, want a tool error with the refusal", outcome)
+	}
+	if calls := fake.setRequests(); len(calls) != 1 {
+		t.Fatalf("SetFailure requests = %v, want the one call refused", calls)
+	}
+}
+
+// TestFailureSetToolFailureState_RefusesUnknownKeyAndNoLedger checks that failure_set refuses an unknown key before it
+// calls SetFailure, and that without a Failures client it is unavailable.
+func TestFailureSetToolFailureState_RefusesUnknownKeyAndNoLedger(t *testing.T) {
+	t.Parallel()
+	t.Run("an unknown key is refused", func(t *testing.T) {
+		t.Parallel()
+		fake := &fakeFailures{setReply: &v1.SetFailureResponse{Item: sampleFailureItem()}}
+		p := newPeerWithEvidence(t, nil, nil, nil, WithFailures(fake))
+
+		outcome := p.tool("failure_set",
+			`{"item":7,"state":"closed","words":"Closed.","maker":"owner_serve","id":7}`)
+
+		if !outcome.isError || !strings.Contains(outcome.text, "decode arguments") {
+			t.Fatalf("failure_set = %+v, want a refusal of the unknown key", outcome)
+		}
+		if calls := fake.setRequests(); len(calls) != 0 {
+			t.Fatalf("SetFailure requests = %v, want none for a refused call", calls)
+		}
+	})
+
+	t.Run("without a Failures client the ledger is unavailable", func(t *testing.T) {
+		t.Parallel()
+		p := newPeerWithEvidence(t, nil, nil, nil)
+
+		outcome := p.tool("failure_set",
+			`{"item":7,"state":"closed","words":"Closed.","maker":"owner_serve"}`)
+
+		if !outcome.isError || !strings.Contains(outcome.text, "ledger is unavailable") {
+			t.Fatalf("failure_set = %+v, want a tool error that the ledger is unavailable", outcome)
 		}
 	})
 }

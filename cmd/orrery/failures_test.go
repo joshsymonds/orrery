@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -26,16 +27,18 @@ const fakeFailureMissing = "fake failures has no such item"
 
 // fakeFailures is an in-process Failures service for the failures tests. It answers ListFailures with the items of the
 // repository the call names, or with all of them when it names none; GetFailure with item and its occurrences; and
-// ReopenFailure with reopened. A call for an item other than item is refused as not found. Each call is recorded as
-// text.
+// SetFailure with set, or with setErr when that is set. A call for an item other than item is refused as not found.
+// Each call is recorded as text, and each SetFailure request is kept as it was sent.
 type fakeFailures struct {
 	items       []*v1.FailureItem
 	item        *v1.FailureItem
 	occurrences []*v1.FailureOccurrence
-	reopened    *v1.FailureItem
+	set         *v1.FailureItem
+	setErr      error
 
 	mu    sync.Mutex
 	calls []string
+	sets  []*v1.SetFailureRequest
 }
 
 // received returns the calls the fake has received, in order.
@@ -45,6 +48,13 @@ func (f *fakeFailures) received() []string {
 	return append([]string(nil), f.calls...)
 }
 
+// setRequests returns the SetFailure requests the fake has received, in order.
+func (f *fakeFailures) setRequests() []*v1.SetFailureRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*v1.SetFailureRequest(nil), f.sets...)
+}
+
 // record appends call to the calls the fake has received.
 func (f *fakeFailures) record(call string) {
 	f.mu.Lock()
@@ -52,12 +62,22 @@ func (f *fakeFailures) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
-// SetFailure answers every set as unimplemented: the fake serves no state change.
+// SetFailure implements enginev1connect.FailuresHandler.
 func (f *fakeFailures) SetFailure(
 	_ context.Context,
-	_ *connect.Request[v1.SetFailureRequest],
+	req *connect.Request[v1.SetFailureRequest],
 ) (*connect.Response[v1.SetFailureResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fake failures does not set failures"))
+	f.record(fmt.Sprintf("set item=%d state=%q words=%q", req.Msg.GetItem(), req.Msg.GetState(), req.Msg.GetWords()))
+	f.mu.Lock()
+	f.sets = append(f.sets, req.Msg)
+	f.mu.Unlock()
+	if req.Msg.GetItem() != f.item.GetId() {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New(fakeFailureMissing))
+	}
+	if f.setErr != nil {
+		return nil, f.setErr
+	}
+	return connect.NewResponse(&v1.SetFailureResponse{Item: f.set}), nil
 }
 
 // ListFailures implements enginev1connect.FailuresHandler.
@@ -86,18 +106,6 @@ func (f *fakeFailures) GetFailure(
 		return nil, connect.NewError(connect.CodeNotFound, errors.New(fakeFailureMissing))
 	}
 	return connect.NewResponse(&v1.GetFailureResponse{Item: f.item, Occurrences: f.occurrences}), nil
-}
-
-// ReopenFailure implements enginev1connect.FailuresHandler.
-func (f *fakeFailures) ReopenFailure(
-	_ context.Context,
-	req *connect.Request[v1.ReopenFailureRequest],
-) (*connect.Response[v1.ReopenFailureResponse], error) {
-	f.record(fmt.Sprintf("reopen item=%d words=%q", req.Msg.GetItem(), req.Msg.GetWords()))
-	if req.Msg.GetItem() != f.item.GetId() {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New(fakeFailureMissing))
-	}
-	return connect.NewResponse(&v1.ReopenFailureResponse{Item: f.reopened}), nil
 }
 
 // serveFailures serves fake as Failures on the session socket beside a daemon socket in a temporary directory. It
@@ -270,32 +278,35 @@ func TestFailureLedgerReads_CLIShow(t *testing.T) {
 	}
 }
 
-// TestFailureLedgerRecordsAndJoins_CLIReopenSendsWords reopens an item with the words given, joined by spaces, and
-// prints the state orreryd answers. Reopen without words, or with a non-numeric item, exits 2 with usage and calls
-// nothing. An item orreryd does not hold exits 1 with its refusal.
-func TestFailureLedgerRecordsAndJoins_CLIReopenSendsWords(t *testing.T) {
+// TestFailureLedgerRecordsAndJoins_CLISetSendsWords sets an item to a state with the words given, joined by spaces, and
+// prints the state, fixing epic and maker orreryd answers. A set without words, with a blank or missing state, or with
+// a non-numeric item exits 2 with usage and calls nothing. An item orreryd does not hold exits 1 with its refusal.
+func TestFailureLedgerRecordsAndJoins_CLISetSendsWords(t *testing.T) {
 	t.Parallel()
 	fake := &fakeFailures{
-		item:     &v1.FailureItem{Id: 4, State: "closed"},
-		reopened: &v1.FailureItem{Id: 4, State: "open", Words: "the fix did not land"},
+		item: &v1.FailureItem{Id: 4, State: "closed"},
+		set: &v1.FailureItem{
+			Id: 4, State: "open", Words: "the fix did not land", Maker: &v1.FailureMaker{Kind: "owner_serve"},
+		},
 	}
 	daemon := serveFailures(t, fake)
 
 	var stdout bytes.Buffer
 	res := awaitOrrery(t, startOrrery(t, &stdout, "--socket", daemon,
-		"failures", "reopen", "4", "the", "fix", "did", "not", "land"))
+		"failures", "set", "4", "open", "the", "fix", "did", "not", "land"))
 	if res.code != exitOK {
-		t.Fatalf("reopen exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
+		t.Fatalf("set exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
 	}
-	if got, want := stdout.String(), "open\n"; got != want {
-		t.Errorf("reopen stdout %q, want %q", got, want)
+	if got, want := stdout.String(), "state open\nfixing epic -\nmaker owner_serve\n"; got != want {
+		t.Errorf("set stdout %q, want %q", got, want)
 	}
 
 	for _, args := range [][]string{
-		{"failures", "reopen"},
-		{"failures", "reopen", "4"},
-		{"failures", "reopen", "4", ""},
-		{"failures", "reopen", "four", "the", "fix"},
+		{"failures", "set"},
+		{"failures", "set", "4"},
+		{"failures", "set", "4", "open"},
+		{"failures", "set", "4", "open", ""},
+		{"failures", "set", "four", "open", "the", "fix"},
 	} {
 		bad := awaitOrrery(t, startOrrery(t, &bytes.Buffer{}, append([]string{"--socket", daemon}, args...)...))
 		if bad.code != exitUsage {
@@ -306,19 +317,284 @@ func TestFailureLedgerRecordsAndJoins_CLIReopenSendsWords(t *testing.T) {
 		}
 	}
 
-	res = awaitOrrery(t, startOrrery(t, &bytes.Buffer{}, "--socket", daemon, "failures", "reopen", "9", "words"))
+	res = awaitOrrery(t, startOrrery(t, &bytes.Buffer{}, "--socket", daemon, "failures", "set", "9", "closed", "words"))
 	if res.code != exitFailure {
-		t.Errorf("reopen of a missing item exit status %d, want %d; stderr %q", res.code, exitFailure, res.stderr)
+		t.Errorf("set of a missing item exit status %d, want %d; stderr %q", res.code, exitFailure, res.stderr)
 	}
-	if !strings.Contains(res.stderr, "orrery failures reopen: ") || !strings.Contains(res.stderr, fakeFailureMissing) {
-		t.Errorf("reopen of a missing item stderr %q, want the refusal", res.stderr)
+	if !strings.Contains(res.stderr, "orrery failures set: ") || !strings.Contains(res.stderr, fakeFailureMissing) {
+		t.Errorf("set of a missing item stderr %q, want the refusal", res.stderr)
 	}
 
 	want := []string{
-		`reopen item=4 words="the fix did not land"`,
-		`reopen item=9 words="words"`,
+		`set item=4 state="open" words="the fix did not land"`,
+		`set item=9 state="closed" words="words"`,
 	}
 	if got := fake.received(); !slices.Equal(got, want) {
 		t.Errorf("orreryd received %q, want %q", got, want)
+	}
+}
+
+// setFailureCLI runs `orrery failures set` with args against the daemon socket daemon, and returns the command's result
+// and its stdout.
+func setFailureCLI(t *testing.T, daemon string, args ...string) (runResult, string) {
+	t.Helper()
+	var stdout bytes.Buffer
+	res := awaitOrrery(t, startOrrery(t, &stdout, append([]string{"--socket", daemon, "failures", "set"}, args...)...))
+	return res, stdout.String()
+}
+
+// TestFailuresSetFailureState_SendsEachState checks that `orrery failures set` sends the item, the state and the words
+// for each of the four states, with the owner_serve maker when no maker flag is given and no epic.
+func TestFailuresSetFailureState_SendsEachState(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"open", "fixing", "closed", "set_aside"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeFailures{
+				item: &v1.FailureItem{Id: 4},
+				set:  &v1.FailureItem{Id: 4, State: state, Maker: &v1.FailureMaker{Kind: "owner_serve"}},
+			}
+			daemon := serveFailures(t, fake)
+
+			res, stdout := setFailureCLI(t, daemon, "4", state, "the", "owner's", "words")
+
+			if res.code != exitOK {
+				t.Fatalf("set %s exit status %d, want %d; stderr %q", state, res.code, exitOK, res.stderr)
+			}
+			if want := "state " + state + "\nfixing epic -\nmaker owner_serve\n"; stdout != want {
+				t.Errorf("set %s stdout %q, want %q", state, stdout, want)
+			}
+			want := &v1.SetFailureRequest{
+				Item: 4, State: state, Words: "the owner's words", Maker: &v1.FailureMaker{Kind: "owner_serve"},
+			}
+			if got := fake.setRequests(); len(got) != 1 || !proto.Equal(got[0], want) {
+				t.Errorf("SetFailure requests %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestFailuresSetFailureState_SendsMakerAndEpic checks that the flags of `orrery failures set` make the maker each
+// kind takes, and that --epic names the epic fixing the item.
+func TestFailuresSetFailureState_SendsMakerAndEpic(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		args []string
+		want *v1.SetFailureRequest
+	}{
+		{
+			name: "owner_serve with an epic",
+			args: []string{"--epic", "orrery/fix", "4", "fixing", "the", "fix"},
+			want: &v1.SetFailureRequest{
+				Item: 4, State: "fixing", Words: "the fix", Epic: "orrery/fix",
+				Maker: &v1.FailureMaker{Kind: "owner_serve"},
+			},
+		},
+		{
+			name: "owner_conversation with the owner's quote",
+			args: []string{"--quote", "Close it.", "4", "closed", "gate", "is", "green"},
+			want: &v1.SetFailureRequest{
+				Item: 4, State: "closed", Words: "gate is green",
+				Maker: &v1.FailureMaker{Kind: "owner_conversation", Quote: "Close it."},
+			},
+		},
+		{
+			name: "conversation with its reason, design and delegation",
+			args: []string{
+				"--reason", "The gate reports it on every run.", "--design", "synthetic-design", "--delegation", "3",
+				"4", "set_aside", "Set", "aside.",
+			},
+			want: &v1.SetFailureRequest{
+				Item: 4, State: "set_aside", Words: "Set aside.",
+				Maker: &v1.FailureMaker{
+					Kind: "conversation", Reason: "The gate reports it on every run.", Design: "synthetic-design",
+					Delegation: 3,
+				},
+			},
+		},
+		{
+			name: "conversation with a reason alone",
+			args: []string{"--reason", "The gate is flaky.", "4", "closed", "Closed."},
+			want: &v1.SetFailureRequest{
+				Item: 4, State: "closed", Words: "Closed.",
+				Maker: &v1.FailureMaker{Kind: "conversation", Reason: "The gate is flaky."},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeFailures{item: &v1.FailureItem{Id: 4}, set: &v1.FailureItem{Id: 4}}
+			daemon := serveFailures(t, fake)
+
+			res, _ := setFailureCLI(t, daemon, tc.args...)
+
+			if res.code != exitOK {
+				t.Fatalf("set exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
+			}
+			if got := fake.setRequests(); len(got) != 1 || !proto.Equal(got[0], tc.want) {
+				t.Errorf("SetFailure requests %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFailuresSetFailureState_PrintsStateFixingEpicAndMaker checks that `orrery failures set` prints the state, the
+// fixing epic and the maker orreryd answers, one labeled line each.
+func TestFailuresSetFailureState_PrintsStateFixingEpicAndMaker(t *testing.T) {
+	t.Parallel()
+	fake := &fakeFailures{
+		item: &v1.FailureItem{Id: 4},
+		set: &v1.FailureItem{
+			Id: 4, State: "fixing", FixingEpic: "orrery/fix", Maker: &v1.FailureMaker{Kind: "conversation"},
+		},
+	}
+	daemon := serveFailures(t, fake)
+
+	res, stdout := setFailureCLI(t, daemon, "--reason", "The owner asked.", "4", "fixing", "the", "fix")
+
+	if res.code != exitOK {
+		t.Fatalf("set exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
+	}
+	if want := "state fixing\nfixing epic orrery/fix\nmaker conversation\n"; stdout != want {
+		t.Errorf("set stdout %q, want %q", stdout, want)
+	}
+}
+
+// TestFailuresSetFailureState_RefusesUsage checks that `orrery failures set` exits 2 with usage, and calls nothing, for
+// blank or missing words, a blank or missing state, a non-numeric item, flags that do not fit together, and an unknown
+// flag.
+func TestFailuresSetFailureState_RefusesUsage(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{"blank words", []string{"4", "closed", ""}},
+		{"space-only words", []string{"4", "closed", " ", "\t"}},
+		{"missing state", []string{"4"}},
+		{"missing words", []string{"4", "closed"}},
+		{"blank state", []string{"4", "", "words"}},
+		{"non-numeric item", []string{"four", "closed", "words"}},
+		{"quote with reason", []string{"--quote", "Close it.", "--reason", "Flaky.", "4", "closed", "words"}},
+		{"design without reason", []string{"--design", "synthetic-design", "4", "closed", "words"}},
+		{"delegation without reason", []string{"--delegation", "3", "4", "closed", "words"}},
+		{"unknown flag", []string{"--bogus", "4", "closed", "words"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeFailures{item: &v1.FailureItem{Id: 4}, set: &v1.FailureItem{Id: 4}}
+			daemon := serveFailures(t, fake)
+
+			res, _ := setFailureCLI(t, daemon, tc.args...)
+
+			if res.code != exitUsage {
+				t.Errorf("set %q exit status %d, want %d; stderr %q", tc.args, res.code, exitUsage, res.stderr)
+			}
+			if !strings.Contains(res.stderr, "usage: orrery") {
+				t.Errorf("set %q stderr %q does not print the usage", tc.args, res.stderr)
+			}
+			if got := fake.received(); len(got) != 0 {
+				t.Errorf("set %q reached orreryd with %q, want no call", tc.args, got)
+			}
+		})
+	}
+}
+
+// TestFailuresSetFailureState_PassesRefusalsThrough checks that a refusal orreryd makes of `orrery failures set` is
+// written to stderr with exit 1: an item it does not hold, a state it does not take, and a delegation the design does
+// not hold.
+func TestFailuresSetFailureState_PassesRefusalsThrough(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		setErr error
+		args   []string
+		want   string
+	}{
+		{
+			name: "an item orreryd does not hold",
+			args: []string{"9", "closed", "words"},
+			want: fakeFailureMissing,
+		},
+		{
+			name: "a state orreryd does not take",
+			setErr: connect.NewError(connect.CodeInvalidArgument,
+				errors.New(`state: "bogus" is not open, fixing, closed or set_aside`)),
+			args: []string{"4", "bogus", "words"},
+			want: `state: "bogus" is not open, fixing, closed or set_aside`,
+		},
+		{
+			name: "a delegation the design does not hold",
+			setErr: connect.NewError(connect.CodeFailedPrecondition,
+				errors.New("maker: design synthetic-design holds no delegation 9")),
+			args: []string{
+				"--reason", "Flaky.", "--design", "synthetic-design", "--delegation", "9", "4", "set_aside", "w",
+			},
+			want: "maker: design synthetic-design holds no delegation 9",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeFailures{item: &v1.FailureItem{Id: 4}, set: &v1.FailureItem{Id: 4}, setErr: tc.setErr}
+			daemon := serveFailures(t, fake)
+
+			res, stdout := setFailureCLI(t, daemon, tc.args...)
+
+			if res.code != exitFailure {
+				t.Errorf("set exit status %d, want %d; stderr %q", res.code, exitFailure, res.stderr)
+			}
+			if !strings.Contains(res.stderr, "orrery failures set: ") || !strings.Contains(res.stderr, tc.want) {
+				t.Errorf("set stderr %q, want the refusal %q", res.stderr, tc.want)
+			}
+			if stdout != "" {
+				t.Errorf("set of a refused call wrote %q to stdout, want nothing", stdout)
+			}
+		})
+	}
+}
+
+// TestFailuresSetFailureState_ShowPrintsMaker checks that `orrery failures show` prints the fixing epic and the maker
+// an item was moved with: its kind, its reason, design, delegation and the delegation's words.
+func TestFailuresSetFailureState_ShowPrintsMaker(t *testing.T) {
+	t.Parallel()
+	fake := &fakeFailures{
+		item: &v1.FailureItem{
+			Id: 1, State: "fixing", Words: "Fixing in the tip.", FixingEpic: "orrery/fix",
+			Identity: &v1.FailureIdentity{Package: "orrery/internal/x", Kind: "assertion"},
+			Maker: &v1.FailureMaker{
+				Kind: "conversation", Reason: "The owner asked.", Design: "synthetic-design", Delegation: 3,
+				DelegationWords: "Fix what the gate keeps reporting.",
+			},
+		},
+	}
+	daemon := serveFailures(t, fake)
+
+	var stdout bytes.Buffer
+	res := awaitOrrery(t, startOrrery(t, &stdout, "--socket", daemon, "failures", "show", "1"))
+	if res.code != exitOK {
+		t.Fatalf("show exit status %d, want %d; stderr %q", res.code, exitOK, res.stderr)
+	}
+	want := "item 1\n" +
+		"state fixing\n" +
+		"words Fixing in the tip.\n" +
+		"fixing epic orrery/fix\n" +
+		"maker conversation\n" +
+		"reason The owner asked.\n" +
+		"design synthetic-design\n" +
+		"delegation 3\n" +
+		"delegation words Fix what the gate keeps reporting.\n" +
+		"package orrery/internal/x\n" +
+		"test -\n" +
+		"file -\n" +
+		"sign -\n" +
+		"kind assertion\n" +
+		"description -\n" +
+		"occurrences 0\n"
+	if got := stdout.String(); got != want {
+		t.Errorf("show stdout %q, want %q", got, want)
 	}
 }
