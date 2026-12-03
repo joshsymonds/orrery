@@ -1,0 +1,31 @@
+{
+  "title": "Upkeep drafting return",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "items", "set_aside"],
+  "properties": {
+    "status": {"type": "string", "enum": ["done"]},
+    "contract": {
+      "type": "object",
+      "description": "The epic contract of the upkeep epic, as contract_propose reads it: protobuf JSON field names. Leave out when you draft no epic. Leave out id and repository and leave release_steps empty."
+    },
+    "items": {
+      "type": "array",
+      "items": {"type": "integer"},
+      "description": "The ids of the open ledger items this epic fixes, as the Open failure items section lists them. Empty when it fixes none."
+    },
+    "set_aside": {
+      "type": "array",
+      "description": "Each open ledger item you leave out of this epic, with the reason. Empty when you set none aside.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item", "reason"],
+        "properties": {
+          "item": {"type": "integer", "description": "The id of the open ledger item."},
+          "reason": {"type": "string", "description": "Why the item is left out, in a sentence."}
+        }
+      }
+    }
+  }
+}
