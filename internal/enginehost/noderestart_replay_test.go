@@ -33,7 +33,7 @@ func TestNodeAnswersOnceReplay20261201(t *testing.T) {
 	m := rig.manager(t)
 	fleet := rig.fleet
 
-	var sessions, dirs []string
+	sessions, dirs := make([]string, 0, 2), make([]string, 0, 2)
 	for range 2 {
 		dir := t.TempDir()
 		id, err := m.Start(t.Context(), StartRequest{Dir: dir, Prompt: nodePrompt, Host: "b"})
