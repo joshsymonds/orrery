@@ -236,9 +236,6 @@ type Config struct {
 	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
 	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
-	// Upkeep is orreryd's Upkeep client, which Upkeep.Grant, Revoke and List forward the owner's upkeep authorizations
-	// to, or nil, which answers unavailable.
-	Upkeep enginev1connect.UpkeepClient
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
 	// unavailable.
 	Ledger *ledger.Reader
@@ -306,8 +303,6 @@ func New(cfg Config) (http.Handler, error) {
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath := registerEpicServices(mux, cfg, now)
 	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
-	upkeepPath, upkeep := newUpkeepHandler(cfg.Upkeep, cfg.ControlTimeout, cfg.HandlerOptions...)
-	mux.Handle(upkeepPath, upkeep)
 	stepsPath, stepsService := newStepsHandler(
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
@@ -342,7 +337,7 @@ func New(cfg Config) (http.Handler, error) {
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
 		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
-		routesPath, upkeepPath,
+		routesPath,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Header.Get(HeaderLogin)]; !ok {
