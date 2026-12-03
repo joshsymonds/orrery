@@ -1381,6 +1381,9 @@ message EpicSummary {
   // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
   // a step passed.
   string release_tag = 17;
+
+  // Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
+  bool upkeep = 18;
 }
 
 // CreateEpicRequest names the accepted contract an epic is made from, by its id, with the base the epic starts from, its

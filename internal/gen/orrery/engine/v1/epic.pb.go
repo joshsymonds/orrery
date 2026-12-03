@@ -4737,7 +4737,9 @@ type EpicSummary struct {
 	Host string `protobuf:"bytes,16,opt,name=host,proto3" json:"host,omitempty"`
 	// The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
 	// a step passed.
-	ReleaseTag    string `protobuf:"bytes,17,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
+	ReleaseTag string `protobuf:"bytes,17,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
+	// Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
+	Upkeep        bool `protobuf:"varint,18,opt,name=upkeep,proto3" json:"upkeep,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4889,6 +4891,13 @@ func (x *EpicSummary) GetReleaseTag() string {
 		return x.ReleaseTag
 	}
 	return ""
+}
+
+func (x *EpicSummary) GetUpkeep() bool {
+	if x != nil {
+		return x.Upkeep
+	}
+	return false
 }
 
 // CreateEpicRequest names the accepted contract an epic is made from, by its id, with the base the epic starts from, its
@@ -8305,7 +8314,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\ashipped\x18\x02 \x03(\tR\ashipped\x12\x1f\n" +
 	"\vnot_shipped\x18\x03 \x03(\tR\n" +
 	"notShipped\x12\x10\n" +
-	"\x03why\x18\x04 \x01(\tR\x03why\"\xd6\x03\n" +
+	"\x03why\x18\x04 \x01(\tR\x03why\"\xee\x03\n" +
 	"\vEpicSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -8327,7 +8336,8 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\rsteerer_heard\x18\x0f \x01(\bR\fsteererHeard\x12\x12\n" +
 	"\x04host\x18\x10 \x01(\tR\x04host\x12\x1f\n" +
 	"\vrelease_tag\x18\x11 \x01(\tR\n" +
-	"releaseTag\"\xba\x01\n" +
+	"releaseTag\x12\x16\n" +
+	"\x06upkeep\x18\x12 \x01(\bR\x06upkeep\"\xba\x01\n" +
 	"\x11CreateEpicRequest\x12A\n" +
 	"\tdecisions\x18\x02 \x03(\v2#.orrery.engine.v1.EpicDecisionInputR\tdecisions\x12\x1a\n" +
 	"\bworkflow\x18\x03 \x01(\tR\bworkflow\x12\x0e\n" +
