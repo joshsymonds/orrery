@@ -373,14 +373,4 @@ public interface EpicOrBuilder extends
    */
   com.google.protobuf.ByteString
       getReleaseTagBytes();
-
-  /**
-   * <pre>
-   * Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-   * </pre>
-   *
-   * <code>bool upkeep = 27 [json_name = "upkeep"];</code>
-   * @return The upkeep.
-   */
-  boolean getUpkeep();
 }
