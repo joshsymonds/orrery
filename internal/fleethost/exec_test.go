@@ -199,16 +199,16 @@ func runResult(res *fleetv1.Result) *fleetv1.Result {
 	return res
 }
 
-// file answers a file Work with the method its op names. An fs error of a kind an errno names is answered in the Errno, and
-// any other error fails the Work.
+// file answers a file Work with the method its operation names. An fs error of a kind a FileErrno names is answered in
+// the Error, and any other error fails the Work.
 func (k *localKeeper) file(ctx context.Context, spec *fleetv1.FileSpec) *fleetv1.Result {
 	answer, err := k.fileAnswer(ctx, spec)
 	if err != nil {
 		errno := errnoOf(err)
-		if errno == "" {
+		if errno == fleetv1.FileErrno_FILE_ERRNO_UNSPECIFIED {
 			return &fleetv1.Result{Detail: err.Error()}
 		}
-		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Errno: errno}}}
+		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Error: errno}}}
 	}
 	return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: answer}}
 }
@@ -216,37 +216,39 @@ func (k *localKeeper) file(ctx context.Context, spec *fleetv1.FileSpec) *fleetv1
 // fileAnswer calls the method of the Local that spec's op names, and returns what the method returned.
 func (k *localKeeper) fileAnswer(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.FileAnswer, error) {
 	path := spec.GetPath()
-	switch spec.GetOp() {
-	case string(node.FileRead):
+	switch spec.GetOperation() {
+	case fleetv1.FileOperation_FILE_OPERATION_READ:
 		data, err := k.local.ReadFile(ctx, path)
 		return &fleetv1.FileAnswer{Data: data}, err
-	case string(node.FileReadRooted):
+	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
 		data, err := k.local.ReadRooted(ctx, spec.GetRoot(), spec.GetName())
 		return &fleetv1.FileAnswer{Data: data}, err
-	case string(node.FileStat):
+	case fleetv1.FileOperation_FILE_OPERATION_STAT:
 		return describe(k.local.Stat(ctx, path))
-	case string(node.FileLstat):
+	case fleetv1.FileOperation_FILE_OPERATION_LSTAT:
 		return describe(k.local.Lstat(ctx, path))
-	case string(node.FileReadDir):
+	case fleetv1.FileOperation_FILE_OPERATION_READ_DIR:
 		return listing(k.local.ReadDir(ctx, path))
-	case string(node.FileWrite):
+	case fleetv1.FileOperation_FILE_OPERATION_WRITE:
 		return &fleetv1.FileAnswer{}, k.local.WriteFile(ctx, path, spec.GetData(), fs.FileMode(spec.GetPerm()))
-	case string(node.FileSymlink):
+	case fleetv1.FileOperation_FILE_OPERATION_SYMLINK:
 		return &fleetv1.FileAnswer{}, k.local.Symlink(ctx, spec.GetTarget(), path)
-	case string(node.FileMkdirTemp):
+	case fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP:
 		made, err := k.local.MkdirTemp(ctx, path, spec.GetPattern())
 		return &fleetv1.FileAnswer{Path: made}, err
-	case string(node.FileMkdirAll):
+	case fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL:
 		return &fleetv1.FileAnswer{}, k.local.MkdirAll(ctx, path, fs.FileMode(spec.GetPerm()))
-	case string(node.FileRemove):
+	case fleetv1.FileOperation_FILE_OPERATION_REMOVE:
 		return &fleetv1.FileAnswer{}, k.local.Remove(ctx, path)
-	case string(node.FileRemoveAll):
+	case fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL:
 		return &fleetv1.FileAnswer{}, k.local.RemoveAll(ctx, path)
-	case string(node.FileEvalSymlinks):
+	case fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS:
 		resolved, err := k.local.EvalSymlinks(ctx, path)
 		return &fleetv1.FileAnswer{Path: resolved}, err
+	case fleetv1.FileOperation_FILE_OPERATION_UNSPECIFIED:
+		// No method is named, so the error after the switch names the op.
 	}
-	return nil, fmt.Errorf("fake host: unknown file op %q", spec.GetOp())
+	return nil, fmt.Errorf("fake host: unknown file op %v", spec.GetOperation())
 }
 
 // describe returns the answer of a stat or lstat that returned info and err.
@@ -284,19 +286,20 @@ func infoOf(info fs.FileInfo) *fleetv1.FileInfo {
 	}
 }
 
-// errnoOf returns the errno that names the kind of fs error err is, or "" when it is none of the kinds an errno names.
-func errnoOf(err error) string {
+// errnoOf returns the FileErrno that names the kind of fs error err is, or FILE_ERRNO_UNSPECIFIED when it is none of
+// the kinds a FileErrno names.
+func errnoOf(err error) fleetv1.FileErrno {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return string(node.ErrnoNotExist)
+		return fleetv1.FileErrno_FILE_ERRNO_NOT_EXIST
 	case errors.Is(err, fs.ErrExist):
-		return string(node.ErrnoExist)
+		return fleetv1.FileErrno_FILE_ERRNO_EXIST
 	case errors.Is(err, fs.ErrPermission):
-		return string(node.ErrnoPermission)
+		return fleetv1.FileErrno_FILE_ERRNO_PERMISSION
 	case errors.Is(err, hostexec.ErrNotRegular):
-		return string(node.ErrnoNotRegular)
+		return fleetv1.FileErrno_FILE_ERRNO_NOT_REGULAR
 	}
-	return ""
+	return fleetv1.FileErrno_FILE_ERRNO_UNSPECIFIED
 }
 
 // gateLaunch starts the gate's child under a holder, and detaches from it, as the host's agent does.
