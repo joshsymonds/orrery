@@ -2,10 +2,6 @@ package fleetagent_test
 
 import (
 	"context"
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 )
 
 // blockedWorkID is the id of the host-work item of the concurrency test that does not finish until it is released, and
@@ -48,10 +45,28 @@ func hostWorkResult(id string) *fleetv1.Result {
 	return &fleetv1.Result{Id: id, Ok: true, Build: testBuild}
 }
 
+// ackedClient is the controller client of the concurrency test. Each Report that the controller accepts is signaled on acked,
+// with the id of its Result, so the test ends the Take only once the controller has stored each Result.
+type ackedClient struct {
+	fleetv1connect.FleetClient
+	acked chan string
+}
+
+// Report makes the Report, and signals the id of its Result on acked when the controller accepts it.
+func (c ackedClient) Report(ctx context.Context, req *connect.Request[fleetv1.ReportRequest]) (
+	*connect.Response[fleetv1.ReportResponse], error,
+) {
+	resp, err := c.FleetClient.Report(ctx, req)
+	if err == nil {
+		c.acked <- req.Msg.GetResult().GetId()
+	}
+	return resp, err
+}
+
 // TestTakeHostWorkConcurrent delivers a host-work item that does not finish, and then a host-work item after it. The later
 // item is answered and sent while the earlier one is still running. The test sees that through signals: the earlier item's
 // Answer signals that it has started and waits for release, and the later item's Result is received before release is
-// closed. Neither item keeps a done file.
+// closed. Once the controller has accepted each Result, neither item keeps a started or done file.
 func TestTakeHostWorkConcurrent(t *testing.T) {
 	server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
 	blocked := &fleetv1.Work{Id: blockedWorkID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: "s"}}}
@@ -59,9 +74,10 @@ func TestTakeHostWorkConcurrent(t *testing.T) {
 	server.streams <- takeStream{works: []*fleetv1.Work{blocked, quick}, hold: true}
 	host := blockingHostWork{started: make(chan struct{}), release: make(chan struct{})}
 	stateDir := t.TempDir()
+	acked := make(chan string, 2)
 	cfg := fleetagent.Config{
 		Host:     testHost,
-		Fleet:    newTakeClient(t, server),
+		Fleet:    ackedClient{FleetClient: newTakeClient(t, server), acked: acked},
 		Build:    testBuild,
 		StateDir: stateDir,
 		Clock:    newFakeClock(),
@@ -80,13 +96,17 @@ func TestTakeHostWorkConcurrent(t *testing.T) {
 	if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult(blockedWorkID)) {
 		t.Fatalf("second report = %v, want the Result of work %s", got, blockedWorkID)
 	}
+	// Both Results are accepted before the Take is cancelled: a Report cut short by the cancel would keep its records.
+	for range 2 {
+		<-acked
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	for _, id := range []string{blockedWorkID, quickWorkID} {
-		if _, err := os.Stat(filepath.Join(stateDir, "fleet", "done", id)); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("host-work item %s left a done file, or cannot be inspected: %v", id, err)
+	for _, dir := range []string{"started", "done"} {
+		if names := recordNames(t, stateDir, dir); len(names) != 0 {
+			t.Errorf("%s directory holds %v after the controller stored the results, want none", dir, names)
 		}
 	}
 }

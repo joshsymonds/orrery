@@ -144,6 +144,9 @@ type Options struct {
 	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.
 	// Nil wakes no pane.
 	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
+	// Panes serves each agent's Panes beyond the List that every agent answers, so a test can give a pane call its own
+	// handler. Nil serves the List alone.
+	Panes orreryv1connect.PanesHandler
 }
 
 // Start starts one agent per name in agents, each with its own relay on 127.0.0.1:0, and returns the Fleet of them,
@@ -169,7 +172,12 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 		}
 	})
 	acks := newAcks()
-	keeper := fleetctl.New(fleetctl.Config{Store: st, Hosts: agents, Now: clock.Now, After: clock.After})
+	keeper := fleetctl.New(fleetctl.Config{
+		Store: st, Hosts: agents, Now: clock.Now, After: clock.After,
+		Undelivered: func(host string, work *fleetv1.Work, result *fleetv1.Result) {
+			acks.recordUndelivery(host, work, result)
+		},
+	})
 	fleet := &Fleet{
 		Controller: controllerName,
 		Hosts:      hostexec.Map{controllerName: hostexec.NewLocal()},
@@ -396,7 +404,7 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 	cfg := fleetagent.Config{
 		Host:      name,
 		Fleet:     client,
-		Panes:     fakePanes{},
+		Panes:     fakePanes{panes: f.opts.Panes},
 		Folders:   func() ([]string, []string) { return node.FoldersUnder([]string{root}), []string{root} },
 		Build:     fleetBuild,
 		StateDir:  stateDir,
@@ -515,6 +523,13 @@ func (f *Fleet) WaitReach(tb testing.TB, name string, want bool) {
 		}
 	}
 	<-changed
+}
+
+// AwaitUndelivered waits until the Keeper has passed a send to its Undelivered: a send that landed with a failed Result when no
+// caller waited for it. It returns the host the send was queued for, and the send and its Result.
+func (f *Fleet) AwaitUndelivered() (host string, work *fleetv1.Work, result *fleetv1.Result) {
+	u := f.acks.awaitUndelivery()
+	return u.host, u.work, u.result
 }
 
 // RoundTrips returns how many calls have queued work in the inbox of the host named name: each host's Holders reach the host
@@ -745,9 +760,11 @@ func unitStateUnsupported(context.Context, string) (string, error) {
 	return "", errors.New("fleettest: the fleet's agents run no units")
 }
 
-// fakePanes is the HostPanes of each agent. Its Handler lists no panes, and its Watch sends the empty listing and then
-// waits for ctx to end.
-type fakePanes struct{}
+// fakePanes is the HostPanes of each agent. Its Handler serves the panes of the fleet's Options, or lists no panes when
+// they give none, and its Watch sends the empty listing and then waits for ctx to end.
+type fakePanes struct {
+	panes orreryv1connect.PanesHandler
+}
 
 // emptyPanes answers Panes.List with no panes. The other Panes calls are not served.
 type emptyPanes struct {
@@ -761,12 +778,30 @@ func (emptyPanes) List(
 	return connect.NewResponse(&orreryv1.PanesListResponse{}), nil
 }
 
-// Handler serves Panes.List with no panes.
-func (fakePanes) Handler() http.Handler {
-	path, handler := orreryv1connect.NewPanesHandler(emptyPanes{})
+// Handler serves the panes of the fleet's Options, or Panes.List with no panes when it gives none. The agent reads each
+// heartbeat's listing through this handler, so a handler the Options give still answers List with no panes.
+func (p fakePanes) Handler() http.Handler {
+	var svc orreryv1connect.PanesHandler = emptyPanes{}
+	if p.panes != nil {
+		svc = listedPanes{PanesHandler: p.panes}
+	}
+	path, handler := orreryv1connect.NewPanesHandler(svc)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	return mux
+}
+
+// listedPanes is the Panes of an agent whose Options give a handler. Its List answers with no panes, as emptyPanes does, and
+// each other call goes to the handler.
+type listedPanes struct {
+	orreryv1connect.PanesHandler
+}
+
+// List answers with no panes.
+func (listedPanes) List(ctx context.Context, req *connect.Request[orreryv1.PanesListRequest]) (
+	*connect.Response[orreryv1.PanesListResponse], error,
+) {
+	return emptyPanes{}.List(ctx, req)
 }
 
 // Watch sends the empty listing, then waits until ctx ends.
@@ -788,13 +823,21 @@ func (fakePanes) DeclinePane(context.Context, string, string) error {
 	return errors.New("fleettest: the fleet's agents list no panes")
 }
 
-// acks records the heartbeats and Results that the Keeper stores, so a test waits for one it expects. changed closes,
-// and is replaced, at each record.
+// acks records the heartbeats and Results that the Keeper stores, and the sends it passes to Undelivered, so a test waits
+// for one it expects. changed closes, and is replaced, at each record.
 type acks struct {
-	mu      sync.Mutex
-	changed chan struct{}
-	beats   map[string]int
-	results map[string]bool
+	mu          sync.Mutex
+	changed     chan struct{}
+	beats       map[string]int
+	results     map[string]bool
+	undelivered []undelivery
+}
+
+// undelivery is one call of the Keeper's Undelivered: the host, and the send and the failed Result that landed late.
+type undelivery struct {
+	host   string
+	work   *fleetv1.Work
+	result *fleetv1.Result
 }
 
 // newAcks returns an acks that has recorded nothing.
@@ -812,8 +855,29 @@ func (a *acks) record(host string, req *fleetv1.ReportRequest) {
 	case *fleetv1.ReportRequest_Result:
 		a.results[body.Result.GetId()] = true
 	}
+	a.wake()
+}
+
+// recordUndelivery notes one send of host that the Keeper passed to Undelivered, and wakes each waiter.
+func (a *acks) recordUndelivery(host string, work *fleetv1.Work, result *fleetv1.Result) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.undelivered = append(a.undelivered, undelivery{host: host, work: work, result: result})
+	a.wake()
+}
+
+// wake wakes each waiter. The caller holds mu.
+func (a *acks) wake() {
 	close(a.changed)
 	a.changed = make(chan struct{})
+}
+
+// awaitUndelivery waits until the Keeper has passed a send to Undelivered, and returns the first one it passed.
+func (a *acks) awaitUndelivery() undelivery {
+	a.await(func() bool { return len(a.undelivered) > 0 })
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.undelivered[0]
 }
 
 // beatsOf returns how many heartbeats of host the Keeper has stored.

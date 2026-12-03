@@ -455,35 +455,25 @@ func TestPaneWorkHostAnswersAPaneCallOfAHostWithNoPanes(t *testing.T) {
 	}
 }
 
-// TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile checks that a send the controller delivers again, on a Take
-// stream that opens after the first one broke, is answered from its done file, and that the handler is not called again.
+// TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile checks that a send whose Result the controller refuses is answered
+// from its done file on the next Take stream, and that the handler is not called again. The done file holds the Result
+// when the controller refuses it, so the Result is stored before it is sent. The next stream sends that Result before it
+// delivers anything, and the controller stores it then, so the send is not delivered again.
 func TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile(t *testing.T) {
 	t.Parallel()
 	panes := newPanesService()
 	stateDir := t.TempDir()
 	send := sendTextWork("4")
-	controller := newPaneController(nil,
+	refusedCh := make(chan *fleetv1.ReportRequest, 1)
+	controller := newPaneController(refuseFirstReport(refusedCh),
 		takeStream{works: []*fleetv1.Work{send}},
-		takeStream{works: []*fleetv1.Work{send}, hold: true},
+		takeStream{hold: true},
 	)
 	clock, cancel, done := startPaneHost(t, newPanesHost(panes), nil, stateDir, controller)
-	first := (<-controller.reports).GetResult()
-	next := <-clock.waits
-	next.ch <- time.Time{}
-	second := (<-controller.reports).GetResult()
-	endPaneHost(t, cancel, done)
+	first := (<-refusedCh).GetResult()
 
 	want := &fleetv1.Result{
 		Id: "4", Ok: true, Build: testBuild, Answer: &fleetv1.Result_SendText{SendText: sendTextAnswer()},
-	}
-	if !proto.Equal(first, want) {
-		t.Errorf("first answer = %v, want %v", first, want)
-	}
-	if !proto.Equal(second, want) {
-		t.Errorf("redelivered answer = %v, want %v", second, want)
-	}
-	if counts := panes.callCounts(); !maps.Equal(counts, map[string]int{"SendText": 1}) {
-		t.Errorf("handler calls = %v, want one SendText call", counts)
 	}
 	data, err := os.ReadFile(filepath.Join(stateDir, "fleet", "done", "4"))
 	if err != nil {
@@ -495,6 +485,21 @@ func TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile(t *testing.T) {
 	}
 	if !proto.Equal(stored, want) {
 		t.Errorf("done file = %v, want %v", stored, want)
+	}
+
+	next := <-clock.waits
+	next.ch <- time.Time{}
+	second := (<-controller.reports).GetResult()
+	endPaneHost(t, cancel, done)
+
+	if !proto.Equal(first, want) {
+		t.Errorf("first answer = %v, want %v", first, want)
+	}
+	if !proto.Equal(second, want) {
+		t.Errorf("answer on the next stream = %v, want the stored %v", second, want)
+	}
+	if counts := panes.callCounts(); !maps.Equal(counts, map[string]int{"SendText": 1}) {
+		t.Errorf("handler calls = %v, want one SendText call", counts)
 	}
 }
 

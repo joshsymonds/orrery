@@ -40,21 +40,26 @@ func newRunner(cfg Config) *runner {
 	return r
 }
 
-// watch starts the watch that work asks for on its own goroutine, and answers the Work once the watch ends, so the Take
-// stream goes on past it. A Work whose watch is already running on the host starts no second watch: the running watch
-// answers the Work when it ends.
-func (r *runner) watch(ctx context.Context, cfg Config, work *fleetv1.Work) {
+// watch records the watch that work asks for as started, and starts it on its own goroutine, which answers the Work once the
+// watch ends, so the Take stream goes on past it. A Work whose watch is already running on the host starts no second watch:
+// the running watch answers the Work when it ends.
+func (r *runner) watch(ctx context.Context, cfg Config, work *fleetv1.Work) error {
 	id := work.GetId()
 	if !r.begin(id) {
 		cfg.Logger.InfoContext(ctx, "fleetagent: watch already running", "id", id)
-		return
+		return nil
+	}
+	if err := writeStarted(cfg.StateDir, work); err != nil {
+		r.end(id)
+		return err
 	}
 	go func() {
 		defer r.end(id)
-		if err := sendResult(ctx, cfg, r.runWatch(ctx, cfg, work)); err != nil {
+		if _, err := settle(ctx, cfg, id, r.runWatch(ctx, cfg, work)); err != nil {
 			cfg.Logger.WarnContext(ctx, "fleetagent: watch result not sent", "id", id, "error", err)
 		}
 	}()
+	return nil
 }
 
 // begin records that the watch id is running, and reports false when it already was.
