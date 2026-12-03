@@ -61,39 +61,39 @@ func resultCodeOfCode(code Code) fleetv1.ResultCode {
 // ResultCodeOf returns the ResultCode of a failed call whose Connect code is code. Each Connect code has the ResultCode of
 // the same name, and a code that is not one of them is RESULT_CODE_UNKNOWN, which has no code of its own.
 func ResultCodeOf(code connect.Code) fleetv1.ResultCode {
-	switch code {
-	case connect.CodeCanceled:
-		return fleetv1.ResultCode_RESULT_CODE_CANCELED
-	case connect.CodeInvalidArgument:
-		return fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT
-	case connect.CodeDeadlineExceeded:
-		return fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED
-	case connect.CodeNotFound:
-		return fleetv1.ResultCode_RESULT_CODE_NOT_FOUND
-	case connect.CodeUnimplemented:
-		return fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED
-	case connect.CodeUnavailable:
-		return fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE
-	case connect.CodeAlreadyExists:
-		return fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS
-	case connect.CodePermissionDenied:
-		return fleetv1.ResultCode_RESULT_CODE_PERMISSION_DENIED
-	case connect.CodeResourceExhausted:
-		return fleetv1.ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED
-	case connect.CodeFailedPrecondition:
-		return fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION
-	case connect.CodeAborted:
-		return fleetv1.ResultCode_RESULT_CODE_ABORTED
-	case connect.CodeOutOfRange:
-		return fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE
-	case connect.CodeInternal:
-		return fleetv1.ResultCode_RESULT_CODE_INTERNAL
-	case connect.CodeDataLoss:
-		return fleetv1.ResultCode_RESULT_CODE_DATA_LOSS
-	case connect.CodeUnauthenticated:
-		return fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED
-	default:
-		return fleetv1.ResultCode_RESULT_CODE_UNKNOWN
+	for _, pair := range connectResultCodePairs() {
+		if pair.code == code {
+			return pair.result
+		}
+	}
+	return fleetv1.ResultCode_RESULT_CODE_UNKNOWN
+}
+
+// connectResultCodePair pairs a Connect code with the ResultCode of the same name.
+type connectResultCodePair struct {
+	code   connect.Code
+	result fleetv1.ResultCode
+}
+
+// connectResultCodePairs returns the pair of each Connect code with the ResultCode of the same name, which ResultCodeOf
+// looks up.
+func connectResultCodePairs() []connectResultCodePair {
+	return []connectResultCodePair{
+		{connect.CodeCanceled, fleetv1.ResultCode_RESULT_CODE_CANCELED},
+		{connect.CodeInvalidArgument, fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT},
+		{connect.CodeDeadlineExceeded, fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED},
+		{connect.CodeNotFound, fleetv1.ResultCode_RESULT_CODE_NOT_FOUND},
+		{connect.CodeUnimplemented, fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED},
+		{connect.CodeUnavailable, fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE},
+		{connect.CodeAlreadyExists, fleetv1.ResultCode_RESULT_CODE_ALREADY_EXISTS},
+		{connect.CodePermissionDenied, fleetv1.ResultCode_RESULT_CODE_PERMISSION_DENIED},
+		{connect.CodeResourceExhausted, fleetv1.ResultCode_RESULT_CODE_RESOURCE_EXHAUSTED},
+		{connect.CodeFailedPrecondition, fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION},
+		{connect.CodeAborted, fleetv1.ResultCode_RESULT_CODE_ABORTED},
+		{connect.CodeOutOfRange, fleetv1.ResultCode_RESULT_CODE_OUT_OF_RANGE},
+		{connect.CodeInternal, fleetv1.ResultCode_RESULT_CODE_INTERNAL},
+		{connect.CodeDataLoss, fleetv1.ResultCode_RESULT_CODE_DATA_LOSS},
+		{connect.CodeUnauthenticated, fleetv1.ResultCode_RESULT_CODE_UNAUTHENTICATED},
 	}
 }
 

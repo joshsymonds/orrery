@@ -45,7 +45,10 @@ func TestPanesWakeAndDecline(t *testing.T) {
 		t.Fatalf("the wake_pane Work names %q, %q, %q", wake.GetServer(), wake.GetPane(), wake.GetText())
 	}
 
-	keeper.reply = replying(&fleetv1.Result{Detail: "pane is gone", ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}, nil)
+	keeper.reply = replying(
+		&fleetv1.Result{Detail: "pane is gone", ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED},
+		nil,
+	)
 	if _, err = h.WakePane(ctx, "orrery", "%3", "keep going"); !errors.Is(err, node.ErrRefused) {
 		t.Fatalf("WakePane refused = %v, want node.ErrRefused", err)
 	}

@@ -107,7 +107,10 @@ func TestNodeAnswersOnceEndWatchSurvivesHostRestart(t *testing.T) {
 			return nil, errors.New("the call ended before the end was answered")
 		case 2:
 			// The result_code a withdrawn Work settles with.
-			return &fleetv1.Result{Detail: "the host's take ended", ResultCode: fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE}, nil
+			return &fleetv1.Result{
+				Detail:     "the host's take ended",
+				ResultCode: fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE,
+			}, nil
 		}
 		return f.keeper.end(end.End.GetSession()), nil
 	}

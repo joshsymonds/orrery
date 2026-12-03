@@ -239,7 +239,12 @@ func TestFleetWorkDurableKeeperStoresEveryHostKind(t *testing.T) {
 		}
 		requireStoredItem(t, rig.store, id, kind, true)
 		// A failed Result answers a link without a dial, and an ok one answers a call.
-		result := &fleetv1.Result{Id: id, Ok: !link, Detail: "stored", ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}
+		result := &fleetv1.Result{
+			Id:         id,
+			Ok:         !link,
+			Detail:     "stored",
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
+		}
 		reportFrom(t, keeper, reportOf(result))
 		answer := <-answers
 		if link && answer.err == nil {
@@ -334,7 +339,12 @@ func TestFleetWorkDurableKeeperNoTimeoutWithdrawal(t *testing.T) {
 	if !proto.Equal(second, first) {
 		t.Fatalf("the second Take sent %v, want the item the first Take sent, %v", second, first)
 	}
-	failed := &fleetv1.Result{Id: first.GetId(), Ok: false, Detail: "no holder", ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}
+	failed := &fleetv1.Result{
+		Id:         first.GetId(),
+		Ok:         false,
+		Detail:     "no holder",
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
+	}
 	reportFrom(t, keeper, reportOf(failed))
 	answer := <-answers
 	var unavailable *fleetctl.UnavailableError

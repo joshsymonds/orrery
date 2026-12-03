@@ -345,8 +345,9 @@ func (h *Host) failure(op string, res *fleetv1.Result) error {
 		return h.opErr(op, fmt.Errorf("%s: %w", detail, holder.ErrUnattachable))
 	case fleetv1.ResultCode_RESULT_CODE_NO_ANSWER:
 		return h.opErr(op, fmt.Errorf("%s: %w: %w", detail, holder.ErrUnattachable, holder.ErrNoAnswer))
+	default:
+		return h.opErr(op, errors.New(detail))
 	}
-	return h.opErr(op, errors.New(detail))
 }
 
 // opErr names the op and the host in err.

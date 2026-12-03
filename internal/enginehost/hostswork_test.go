@@ -147,7 +147,12 @@ func TestPaneWorkHostsCallFails(t *testing.T) {
 // the Send was answered with.
 func TestPaneWorkHostsSendAnswers(t *testing.T) {
 	t.Parallel()
-	failed := &fleetv1.Result{Id: "9", Ok: false, Detail: "pane gone", ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND}
+	failed := &fleetv1.Result{
+		Id:         "9",
+		Ok:         false,
+		Detail:     "pane gone",
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND,
+	}
 	cases := []struct {
 		name string
 		pane *fakePaneWork

@@ -59,7 +59,12 @@ func TestFleetIsProtobufResultCodeMapsHolderErrors(t *testing.T) {
 			t.Fatalf("Launch with result_code %s = nil, want an error", tc.code)
 		}
 		if !strings.Contains(err.Error(), tc.detail) {
-			t.Errorf("Launch with result_code %s = %v, want an error that carries the detail %q", tc.code, err, tc.detail)
+			t.Errorf(
+				"Launch with result_code %s = %v, want an error that carries the detail %q",
+				tc.code,
+				err,
+				tc.detail,
+			)
 		}
 		for _, want := range tc.want {
 			if !errors.Is(err, want) {
