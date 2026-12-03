@@ -264,9 +264,12 @@ func TestUnreachablePanesHung(t *testing.T) {
 }
 
 // TestUnreachablePanesUnreadableStore answers over a controller whose host b refuses connections and whose store cannot
-// be read. b lists no panes and reads never heard, and the controller's panes and Host.Status still answer.
+// be read. b lists no panes and reads never heard, with no stats and the reason that no health was received, and the
+// controller's panes and Host.Status still answer.
 func TestUnreachablePanesUnreadableStore(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "missing.db")
-	requireUnreachableAnswers(t, refusedAddress(t), missing, nil, &orreryv1.HostEntry{Name: routingHost})
+	requireUnreachableAnswers(t, refusedAddress(t), missing, nil, &orreryv1.HostEntry{
+		Name: routingHost, StatsUnread: "no health received",
+	})
 }
