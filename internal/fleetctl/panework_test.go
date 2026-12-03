@@ -245,11 +245,11 @@ type sendAnswer struct {
 	err    error
 }
 
-// startSend runs a Send of work to host in its own goroutine, and returns the channel its answer comes on.
-func startSend(ctx context.Context, keeper *fleetctl.Keeper, host string, work *fleetv1.Work) <-chan sendAnswer {
+// startSend runs a Send of work to paneHost in its own goroutine, and returns the channel its answer comes on.
+func startSend(ctx context.Context, keeper *fleetctl.Keeper, work *fleetv1.Work) <-chan sendAnswer {
 	answers := make(chan sendAnswer, 1)
 	go func() {
-		id, queued, result, err := keeper.Send(ctx, host, work)
+		id, queued, result, err := keeper.Send(ctx, paneHost, work)
 		answers <- sendAnswer{id: id, queued: queued, result: result, err: err}
 	}()
 	return answers
@@ -481,7 +481,7 @@ func TestOfflineSendQueuesKeeperUndeliveredAfterTimeout(t *testing.T) {
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	answers := startSend(ctx, rig.keeper, "b", sendTextWork("hi"))
+	answers := startSend(ctx, rig.keeper, sendTextWork("hi"))
 
 	sent := <-works
 	timer := <-rig.timers
@@ -511,7 +511,7 @@ func TestOfflineSendQueuesKeeperAnsweredWithResult(t *testing.T) {
 	rig := newPaneRig(t)
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-	answers := startSend(ctx, rig.keeper, "b", sendTextWork("hi"))
+	answers := startSend(ctx, rig.keeper, sendTextWork("hi"))
 
 	sent := <-works
 	want := failedResult(sent.GetId())

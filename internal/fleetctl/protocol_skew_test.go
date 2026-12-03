@@ -196,7 +196,7 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		ctx, leave := context.WithCancel(t.Context())
 		calls := startCall(ctx, keeper, screenWork())
 		awaitQueued(rig.clock, keeper)
-		sends := startSend(ctx, keeper, paneHost, sendTextWork("hi"))
+		sends := startSend(ctx, keeper, sendTextWork("hi"))
 		awaitQueued(rig.clock, keeper)
 		watches := startWatch(ctx, keeper, func(*orreryv1.WatchConversationResponse) error { return nil })
 		awaitQueued(rig.clock, keeper)

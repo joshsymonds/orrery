@@ -154,7 +154,7 @@ func TestPaneWorkMessagesSendNeverWithdrawn(t *testing.T) {
 	ctx := t.Context()
 	cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 	reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
-	answers := startSend(ctx, rig.keeper, paneHost, sendTextWork("hi"))
+	answers := startSend(ctx, rig.keeper, sendTextWork("hi"))
 
 	timer := <-rig.timers
 	if timer.duration != fleetctl.CallTimeout {
