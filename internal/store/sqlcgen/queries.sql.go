@@ -2891,7 +2891,7 @@ func (q *Queries) GetEvidenceRunState(ctx context.Context, id string) (string, e
 }
 
 const getFailureItem = `-- name: GetFailureItem :one
-SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items WHERE id = ?1
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed, fixing_epic, maker, maker_quote, maker_reason, maker_session, maker_design, maker_delegation FROM failure_items WHERE id = ?1
 `
 
 func (q *Queries) GetFailureItem(ctx context.Context, id int64) (FailureItem, error) {
@@ -2910,6 +2910,13 @@ func (q *Queries) GetFailureItem(ctx context.Context, id int64) (FailureItem, er
 		&i.Words,
 		&i.Created,
 		&i.Changed,
+		&i.FixingEpic,
+		&i.Maker,
+		&i.MakerQuote,
+		&i.MakerReason,
+		&i.MakerSession,
+		&i.MakerDesign,
+		&i.MakerDelegation,
 	)
 	return i, err
 }
@@ -12252,7 +12259,7 @@ func (q *Queries) ListEvidenceRuns(ctx context.Context, epic string) ([]Evidence
 }
 
 const listFailureItems = `-- name: ListFailureItems :many
-SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed, fixing_epic, maker, maker_quote, maker_reason, maker_session, maker_design, maker_delegation FROM failure_items
 WHERE CAST(?1 AS TEXT) = '' OR repository = CAST(?1 AS TEXT)
 ORDER BY changed DESC, id DESC
 `
@@ -12279,6 +12286,13 @@ func (q *Queries) ListFailureItems(ctx context.Context, repository string) ([]Fa
 			&i.Words,
 			&i.Created,
 			&i.Changed,
+			&i.FixingEpic,
+			&i.Maker,
+			&i.MakerQuote,
+			&i.MakerReason,
+			&i.MakerSession,
+			&i.MakerDesign,
+			&i.MakerDelegation,
 		); err != nil {
 			return nil, err
 		}
@@ -13806,7 +13820,7 @@ func (q *Queries) ListOpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, erro
 }
 
 const listOpenFailureItems = `-- name: ListOpenFailureItems :many
-SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items WHERE repository = ?1 AND state = 'open' ORDER BY changed DESC, id DESC
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed, fixing_epic, maker, maker_quote, maker_reason, maker_session, maker_design, maker_delegation FROM failure_items WHERE repository = ?1 AND state = 'open' ORDER BY changed DESC, id DESC
 `
 
 func (q *Queries) ListOpenFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
@@ -13831,6 +13845,13 @@ func (q *Queries) ListOpenFailureItems(ctx context.Context, repository string) (
 			&i.Words,
 			&i.Created,
 			&i.Changed,
+			&i.FixingEpic,
+			&i.Maker,
+			&i.MakerQuote,
+			&i.MakerReason,
+			&i.MakerSession,
+			&i.MakerDesign,
+			&i.MakerDelegation,
 		); err != nil {
 			return nil, err
 		}
