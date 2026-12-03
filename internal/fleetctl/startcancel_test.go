@@ -210,6 +210,7 @@ func TestFleetWorkDurableStartPrunesWithEvents(t *testing.T) {
 	rig.clock.advance(store.EventRetention + time.Hour)
 	reportFrom(t, second, heartbeatReport(hostPane("-L orrery", "%1", "pane-1", "idle")))
 	if rows := inboxRowCount(t, rig.path, id); rows != 0 {
-		t.Fatalf("after the prune the item has %d rows, want none: a settled row older than EventRetention is pruned", rows)
+		t.Fatalf("after the prune the item has %d rows, want none: a settled row older than EventRetention is pruned",
+			rows)
 	}
 }
