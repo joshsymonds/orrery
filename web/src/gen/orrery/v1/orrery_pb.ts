@@ -2462,7 +2462,7 @@ export type ScreenRequest = Message<"orrery.v1.ScreenRequest"> & {
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 4;
    */
@@ -2521,7 +2521,7 @@ export type ConversationRequest = Message<"orrery.v1.ConversationRequest"> & {
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 3;
    */
@@ -2853,7 +2853,7 @@ export type WatchConversationRequest = Message<"orrery.v1.WatchConversationReque
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 5;
    */
@@ -2974,7 +2974,7 @@ export type OlderRequest = Message<"orrery.v1.OlderRequest"> & {
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 5;
    */
@@ -3449,7 +3449,7 @@ export type SendTextRequest = Message<"orrery.v1.SendTextRequest"> & {
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 3;
    */
@@ -3516,7 +3516,7 @@ export type SendKeysRequest = Message<"orrery.v1.SendKeysRequest"> & {
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 4;
    */
@@ -3576,7 +3576,7 @@ export type MarkSeenRequest = Message<"orrery.v1.MarkSeenRequest"> & {
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 3;
    */
@@ -3628,7 +3628,7 @@ export type PullQueuedRequest = Message<"orrery.v1.PullQueuedRequest"> & {
   /**
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    *
    * @generated from field: string host = 2;
    */

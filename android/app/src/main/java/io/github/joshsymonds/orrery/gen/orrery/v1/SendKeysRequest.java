@@ -307,7 +307,7 @@ public  final class SendKeysRequest extends
    * <pre>
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
    *
    * <code>string host = 4 [json_name = "host"];</code>
@@ -321,7 +321,7 @@ public  final class SendKeysRequest extends
    * <pre>
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
    *
    * <code>string host = 4 [json_name = "host"];</code>
@@ -336,7 +336,7 @@ public  final class SendKeysRequest extends
    * <pre>
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
    *
    * <code>string host = 4 [json_name = "host"];</code>
@@ -352,7 +352,7 @@ public  final class SendKeysRequest extends
    * <pre>
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
    *
    * <code>string host = 4 [json_name = "host"];</code>
@@ -365,7 +365,7 @@ public  final class SendKeysRequest extends
    * <pre>
    * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
    * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-   * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+   * agent is not_found. The call waits until the host answers or the client goes.
    * </pre>
    *
    * <code>string host = 4 [json_name = "host"];</code>
@@ -762,7 +762,7 @@ public  final class SendKeysRequest extends
      * <pre>
      * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-     * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+     * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
      *
      * <code>string host = 4 [json_name = "host"];</code>
@@ -776,7 +776,7 @@ public  final class SendKeysRequest extends
      * <pre>
      * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-     * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+     * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
      *
      * <code>string host = 4 [json_name = "host"];</code>
@@ -791,7 +791,7 @@ public  final class SendKeysRequest extends
      * <pre>
      * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-     * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+     * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
      *
      * <code>string host = 4 [json_name = "host"];</code>
@@ -808,7 +808,7 @@ public  final class SendKeysRequest extends
      * <pre>
      * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-     * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+     * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
      *
      * <code>string host = 4 [json_name = "host"];</code>
@@ -823,7 +823,7 @@ public  final class SendKeysRequest extends
      * <pre>
      * The orrery name of the host the pane runs on: the controller's, or a hosts.toml host's. Empty names the
      * controller's host while hosts.toml lists no other host, and is invalid_argument once one does. A name with no
-     * agent is not_found. A host whose agent does not answer within its bound is unavailable.
+     * agent is not_found. The call waits until the host answers or the client goes.
      * </pre>
      *
      * <code>string host = 4 [json_name = "host"];</code>
