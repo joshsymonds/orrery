@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
+	"github.com/joshsymonds/orrery/internal/stepmcp"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -62,7 +63,8 @@ func runFailures(
 		return refuseFailures(stderr, cmd.verb, err)
 	}
 	ledger := enginev1connect.NewFailuresClient(
-		cli.SessionHTTPClient(protocol.SessionSocketPath(socket)), cli.SessionBaseURL)
+		cli.SessionHTTPClient(protocol.SessionSocketPath(socket)), cli.SessionBaseURL,
+		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	switch cmd.verb {
 	case failuresVerbShow:
 		err = showFailure(ctx, ledger, stdout, cmd.item)

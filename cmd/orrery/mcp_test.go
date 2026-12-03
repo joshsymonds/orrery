@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -340,6 +342,59 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 	if step.ID != "s1" || step.Agent != "reviewer" {
 		t.Fatalf("step = %+v, want id s1 and agent reviewer", step)
 	}
+}
+
+// callMCPFailureSet serves fake as Failures and runs `orrery --socket S mcp` with getenv as its environment. It calls
+// failure_set for item 4 over MCP, checks that the call answers without a tool error and that the command exits 0, and
+// returns the request headers of the SetFailure call.
+func callMCPFailureSet(t *testing.T, fake *callerFailures, getenv func(string) string) http.Header {
+	t.Helper()
+	daemon := serveFailures(t, fake)
+	cmd := startCallerRun(t, getenv, "--socket", daemon, "mcp")
+
+	cmd.send(mcpInitialize)
+	requireResult(t, cmd.receive(), 1)
+	cmd.send(mcpInitialized)
+	cmd.send(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"failure_set","arguments":` +
+		`{"item":4,"state":"open","words":"the words","maker":"owner_serve"}}}`)
+	result := requireResult(t, cmd.receive(), 2)
+	var called struct {
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(result, &called); err != nil {
+		t.Fatalf("decode tools/call result: %v", err)
+	}
+	if called.IsError {
+		t.Fatalf("failure_set result %s is a tool error", result)
+	}
+
+	if code := cmd.finish(); code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr %q", code, cmd.stderr.String())
+	}
+	header := fake.lastHeader()
+	if header == nil {
+		t.Fatal("failures service received no SetFailure call")
+	}
+	return header
+}
+
+// TestMCPFailureSetFailureState_SendsSessionHeader runs `orrery mcp` in a session that orrery started, calls
+// failure_set over MCP, and checks that the Failures service receives the session as Orrery-Session on SetFailure.
+func TestMCPFailureSetFailureState_SendsSessionHeader(t *testing.T) {
+	t.Parallel()
+	getenv := envFrom(map[string]string{protocol.EnvSession: "session-9"})
+	header := callMCPFailureSet(t, &callerFailures{}, getenv)
+	if got := header.Get(protocol.HeaderSession); got != "session-9" {
+		t.Fatalf("%s = %q, want %q", protocol.HeaderSession, got, "session-9")
+	}
+}
+
+// TestMCPFailureSetFailureState_NoSessionSendsNoCallerHeader runs `orrery mcp` with no session in its environment,
+// calls failure_set over MCP, and checks that the Failures service receives no caller header on SetFailure.
+func TestMCPFailureSetFailureState_NoSessionSendsNoCallerHeader(t *testing.T) {
+	t.Parallel()
+	header := callMCPFailureSet(t, &callerFailures{}, envFrom(nil))
+	assertNoCallerHeader(t, header)
 }
 
 // TestMCPRefusesArguments checks that any argument after mcp is a usage error: exit 2, with the usage text on stderr

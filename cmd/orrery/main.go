@@ -663,7 +663,8 @@ func runMCP(ctx context.Context, opts globals, args []string, stdin io.Reader, s
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	stage := enginev1connect.NewStageClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
 		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
-	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL)
+	failures := enginev1connect.NewFailuresClient(cli.SessionHTTPClient(sessionSocket), cli.SessionBaseURL,
+		connect.WithInterceptors(stepmcp.CallerInterceptor(getenv)))
 	server, err := stepmcp.NewServer(steps, epics, contracts, evidence,
 		stepmcp.WithCrons(crons), stepmcp.WithDesigns(designs), stepmcp.WithStage(stage),
 		stepmcp.WithFailures(failures))

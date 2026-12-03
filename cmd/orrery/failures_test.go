@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,7 +111,7 @@ func (f *fakeFailures) GetFailure(
 
 // serveFailures serves fake as Failures on the session socket beside a daemon socket in a temporary directory. It
 // returns the daemon socket path that `--socket` names. The server is closed at cleanup.
-func serveFailures(t *testing.T, fake *fakeFailures) string {
+func serveFailures(t *testing.T, fake enginev1connect.FailuresHandler) string {
 	t.Helper()
 	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
 	ln, err := net.Listen("unix", protocol.SessionSocketPath(daemon))
@@ -597,4 +598,83 @@ func TestFailuresSetFailureState_ShowPrintsMaker(t *testing.T) {
 	if got := stdout.String(); got != want {
 		t.Errorf("show stdout %q, want %q", got, want)
 	}
+}
+
+// callerFailures is the Failures service behind the caller tests. SetFailure records the request headers of each call
+// and answers with the item the request names, in the state and with the maker it gives. The other methods are not
+// reached by these tests.
+type callerFailures struct {
+	enginev1connect.UnimplementedFailuresHandler
+	mu     sync.Mutex
+	header http.Header
+}
+
+// SetFailure implements enginev1connect.FailuresHandler.
+func (f *callerFailures) SetFailure(
+	_ context.Context,
+	req *connect.Request[v1.SetFailureRequest],
+) (*connect.Response[v1.SetFailureResponse], error) {
+	f.mu.Lock()
+	f.header = req.Header().Clone()
+	f.mu.Unlock()
+	item := &v1.FailureItem{Id: req.Msg.GetItem(), State: req.Msg.GetState(), Maker: req.Msg.GetMaker()}
+	return connect.NewResponse(&v1.SetFailureResponse{Item: item}), nil
+}
+
+// lastHeader returns the request headers of the most recent SetFailure call, or nil when there was none.
+func (f *callerFailures) lastHeader() http.Header {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.header
+}
+
+// assertNoCallerHeader checks that header carries none of the headers that name the caller's session.
+func assertNoCallerHeader(t *testing.T, header http.Header) {
+	t.Helper()
+	for _, name := range []string{protocol.HeaderSession, protocol.HeaderTmux, protocol.HeaderTmuxPane} {
+		if got := header.Get(name); got != "" {
+			t.Errorf("%s = %q, want no caller header", name, got)
+		}
+	}
+}
+
+// runCallerSetFailure serves fake as Failures and runs `orrery --socket S failures set 4 open the words` with getenv
+// as its environment. It checks that the command exits 0, and returns the request headers of the SetFailure call.
+func runCallerSetFailure(t *testing.T, fake *callerFailures, getenv func(string) string) http.Header {
+	t.Helper()
+	daemon := serveFailures(t, fake)
+	stdin, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatalf("open %s: %v", os.DevNull, err)
+	}
+	t.Cleanup(func() { closeFile(t, stdin) })
+	var stdout, stderr bytes.Buffer
+	args := []string{"--socket", daemon, "failures", "set", "4", "open", "the", "words"}
+	if code := run(args, stdin, &stdout, &stderr, getenv); code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr.String())
+	}
+	header := fake.lastHeader()
+	if header == nil {
+		t.Fatal("failures service received no SetFailure call")
+	}
+	return header
+}
+
+// TestFailuresSetFailureState_SendsSessionHeader runs `orrery failures set` in a session that orrery started and checks
+// that the Failures service receives the session as Orrery-Session on SetFailure.
+func TestFailuresSetFailureState_SendsSessionHeader(t *testing.T) {
+	t.Parallel()
+	getenv := envFrom(map[string]string{protocol.EnvSession: "session-9"})
+	header := runCallerSetFailure(t, &callerFailures{}, getenv)
+	if got := header.Get(protocol.HeaderSession); got != "session-9" {
+		t.Fatalf("%s = %q, want %q", protocol.HeaderSession, got, "session-9")
+	}
+}
+
+// TestFailuresSetFailureState_NoSessionSendsNoCallerHeader runs `orrery failures set` with no session in its
+// environment and checks that the Failures service receives no caller header on SetFailure.
+func TestFailuresSetFailureState_NoSessionSendsNoCallerHeader(t *testing.T) {
+	t.Parallel()
+	header := runCallerSetFailure(t, &callerFailures{}, envFrom(nil))
+	assertNoCallerHeader(t, header)
 }
