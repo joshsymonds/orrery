@@ -107,21 +107,21 @@ func (a *Agent) linkGone(
 	return &fleetv1.Result{Id: id, Ok: true, Answer: &fleetv1.Result_Gone{Gone: exitAnswer(record)}}
 }
 
-// linkFailure returns the failed Result that answers the link Work id with err. Its code is the Connect code name that
+// linkFailure returns the failed Result that answers the link Work id with err. Its result_code is the ResultCode that
 // classes err: a gone holder is not_found, a live holder that cannot be attached is unavailable, a holder that does not
 // answer in time is deadline_exceeded, and a path outside the agent's allowed directories is invalid_argument. Any other
-// error keeps the code that connect.CodeOf gives it.
+// error keeps the result_code that connect.CodeOf gives it.
 func linkFailure(id string, err error) *fleetv1.Result {
-	code := connect.CodeOf(err)
+	code := ResultCodeOf(connect.CodeOf(err))
 	switch {
 	case errors.Is(err, holder.ErrGone):
-		code = connect.CodeNotFound
+		code = fleetv1.ResultCode_RESULT_CODE_NOT_FOUND
 	case errors.Is(err, holder.ErrUnattachable):
-		code = connect.CodeUnavailable
+		code = fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE
 	case errors.Is(err, holder.ErrNoAnswer):
-		code = connect.CodeDeadlineExceeded
+		code = fleetv1.ResultCode_RESULT_CODE_DEADLINE_EXCEEDED
 	case errors.Is(err, errOutside):
-		code = connect.CodeInvalidArgument
+		code = fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT
 	}
-	return &fleetv1.Result{Id: id, Code: code.String(), Detail: err.Error()}
+	return &fleetv1.Result{Id: id, ResultCode: code, Detail: err.Error()}
 }

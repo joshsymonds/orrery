@@ -381,14 +381,14 @@ func gateResult(err error) *fleetv1.Result {
 	return &fleetv1.Result{Ok: true}
 }
 
-// failed returns the Result that reports err. Its Code names the holder class of err, as node.Code names it.
+// failed returns the Result that reports err. Its result_code names the holder class of err.
 func failed(err error) *fleetv1.Result {
 	res := &fleetv1.Result{Detail: err.Error()}
 	switch {
 	case errors.Is(err, holder.ErrGone):
-		res.Code = string(node.CodeGone)
+		res.ResultCode = fleetv1.ResultCode_RESULT_CODE_GONE
 	case errors.Is(err, holder.ErrUnattachable):
-		res.Code = string(node.CodeUnattachable)
+		res.ResultCode = fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE
 	}
 	return res
 }

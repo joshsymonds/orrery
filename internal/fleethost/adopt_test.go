@@ -10,14 +10,12 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // holderLiveResult returns the Result that a host answers a launch with when the session's holder is live already.
 func holderLiveResult() *fleetv1.Result {
 	return &fleetv1.Result{
 		Detail:     "node: session already has a live holder",
-		Code:       string(node.CodeHolderLive),
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE,
 	}
 }

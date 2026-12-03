@@ -135,8 +135,10 @@ func TestTakeHostWorkUnimplemented(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	if got.GetId() != launchWorkID || got.GetOk() || got.GetCode() != connect.CodeUnimplemented.String() ||
-		!strings.Contains(got.GetDetail(), "launch") || got.GetBuild() != testBuild {
+	if got.GetId() != launchWorkID || got.GetOk() ||
+		got.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED ||
+		!strings.Contains(got.GetDetail(), "launch") ||
+		got.GetBuild() != testBuild {
 		t.Errorf("answer = %v, want a failed unimplemented Result of work %s that names the launch kind",
 			got, launchWorkID)
 	}

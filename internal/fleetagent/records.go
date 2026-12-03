@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -288,7 +287,6 @@ func interruptedResult(id, build string) *fleetv1.Result {
 	return &fleetv1.Result{
 		Id:         id,
 		Build:      build,
-		Code:       connect.CodeAborted.String(),
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_INTERRUPTED,
 		Detail:     fmt.Sprintf("the node restarted during work %s, so it was not carried out again", id),
 	}

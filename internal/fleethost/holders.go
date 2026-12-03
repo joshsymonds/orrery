@@ -17,10 +17,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
-// codeUnavailable is the code of the Result that a withdrawn Work settles with: its caller stopped waiting, or its host's
-// Take ended, before the host answered. The Result's detail names why.
-const codeUnavailable = "unavailable"
-
 // endRetry is how long a holder's end watch waits before it asks again, after the host failed to answer its end Work. It
 // is the pause of node.Client's end watch, which is its Bound over the five retries a Bound holds.
 const endRetry = node.DefaultBound / 5
@@ -188,24 +184,26 @@ func linked(parent context.Context, host *Host, op string, work *fleetv1.Work) (
 }
 
 // holderErr returns the error that a failed Result of a holder op carries, as node.Client's respErr returns the error of a
-// Response's code. Each holder code wraps the holder package's error for it. A Result with no code is a failure that its
-// detail names. A Result that succeeded has no error.
+// Response's code. Each holder result_code wraps the holder package's error for it. A Result with no code, or a failure that
+// its detail names, such as failed, interrupted or canceled, is an error that its detail names. A Result that succeeded has
+// no error.
 func holderErr(host *Host, op string, res *fleetv1.Result) error {
 	if res.GetOk() {
 		return nil
 	}
-	detail, code := res.GetDetail(), res.GetCode()
-	switch node.Code(code) {
-	case node.CodeGone:
+	detail, code := res.GetDetail(), res.GetResultCode()
+	switch code {
+	case fleetv1.ResultCode_RESULT_CODE_GONE:
 		return opErr(host, op, fmt.Errorf("%s: %w", detail, holder.ErrGone))
-	case node.CodeUnattachable:
+	case fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE:
 		return opErr(host, op, fmt.Errorf("%s: %w", detail, holder.ErrUnattachable))
-	case node.CodeNoAnswer:
+	case fleetv1.ResultCode_RESULT_CODE_NO_ANSWER:
 		return opErr(host, op, fmt.Errorf("%s: %w: %w", detail, holder.ErrUnattachable, holder.ErrNoAnswer))
-	case node.CodeFailed, "":
+	case fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED, fleetv1.ResultCode_RESULT_CODE_FAILED,
+		fleetv1.ResultCode_RESULT_CODE_INTERRUPTED, fleetv1.ResultCode_RESULT_CODE_CANCELED:
 		return opErr(host, op, errors.New(detail))
 	default:
-		return opErr(host, op, fmt.Errorf("unknown code %q: %s", code, detail))
+		return opErr(host, op, fmt.Errorf("unknown code %s: %s", code, detail))
 	}
 }
 
@@ -349,7 +347,7 @@ func (l *link) watchEnd() {
 			l.exit, l.found = answerExit(res.GetEnd())
 			close(l.done)
 			return
-		case err == nil && res.GetCode() == string(node.CodeGone):
+		case err == nil && res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_GONE:
 			close(l.done)
 			return
 		}
