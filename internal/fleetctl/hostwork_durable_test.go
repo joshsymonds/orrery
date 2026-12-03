@@ -476,9 +476,21 @@ func TestFleetWorkDurableKeeperCancelOnCallerGone(t *testing.T) {
 			t.Fatalf("the Take sent %v after the caller went, want a cancel of item %s", cancelWork, item.GetId())
 		}
 
-		// A fence queued now is the next Work, so the taken item was not sent again.
-		fence := queueUpdate(t, keeper, paneHost, "1111")
-		if got := <-works; got.GetId() != fence {
+		// The Take that sent the item and the cancel ends while the cancel is still unsettled.
+		endTake(t, cancelTake, done)
+
+		// A new Keeper over the same store opens a new Take with the cancel unsettled. The item the cancel names is held back for
+		// the cancel, so the first Work is the cancel again, and not the item, which sorts before it and has no waiter to withdraw it.
+		restarted := rig.newKeeper()
+		newCtx, cancelNew := context.WithCancel(t.Context())
+		newWorks, newDone := runTake(newCtx, restarted)
+		if got := <-newWorks; !proto.Equal(got, cancelWork) {
+			t.Fatalf("the new Take sent %v first, want the unsettled cancel %v: the item it names was sent again", got, cancelWork)
+		}
+
+		// A fence queued now is sent after the cancel, and the canceled item is still never sent.
+		fence := queueUpdate(t, restarted, paneHost, "1111")
+		if got := <-newWorks; got.GetId() != fence {
 			t.Fatalf(
 				"the Work after the cancel = %s, want the fence %s: the canceled item was sent again",
 				got.GetId(),
@@ -487,11 +499,11 @@ func TestFleetWorkDurableKeeperCancelOnCallerGone(t *testing.T) {
 		}
 
 		// The host answers the cancel, and that settles the item it names too, so only the fence is left unsettled.
-		reportFrom(t, keeper, reportOf(&fleetv1.Result{Id: cancelWork.GetId(), Ok: true}))
+		reportFrom(t, restarted, reportOf(&fleetv1.Result{Id: cancelWork.GetId(), Ok: true}))
 		if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{fence}) {
 			t.Fatalf("unsettled after the cancel's Result = %v, want only the fence %s", ids, fence)
 		}
-		endTake(t, cancelTake, done)
+		endTake(t, cancelNew, newDone)
 	})
 }
 
