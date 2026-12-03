@@ -197,6 +197,9 @@ type options struct {
 	// epicWrites is a test seam: when set, the store's epics-changed hook calls it with the epics a write moved, after
 	// the flow's wake and the due pass's wake. Production leaves it nil.
 	epicWrites func(epics []string)
+	// owned is the relay of the Results that settle a drive's Work, which startFlow sets the flow to. serve sets it to
+	// the hub's relay, and a test that starts sessions without one leaves it nil.
+	owned *ownedRelay
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
@@ -766,6 +769,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines.
 	opts.fleet = &enginehost.Fleet{Router: router, Desk: desk}
+	opts.owned = &hub.owned
 	// callerWake holds the caller-event wake once startSessions has returned the host, so the pane observer does nothing
 	// until then.
 	var callerWake atomic.Pointer[func()]
@@ -1300,7 +1304,7 @@ func startSessions(
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts), stateDir,
-			host.passHosts, hostName, rootListers(remotes), logger,
+			host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, logger)
 		host.startSummaries(ctx, st, haiku, logger)
@@ -1970,7 +1974,8 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 // SIGUSR1, and logs each pass to the file flowTicks names (flowSeam). Without flowTicks, each wake passes the flow too:
 // a store write that moves an epic, a step end or hold of an epic, and a freed step slot that refused an epic
 // (subscribeFlowWake). The ref conditions of the standing waits are read from origin through the checkouts that roots
-// lists for each host (interpret.NewRefReader).
+// lists for each host (interpret.NewRefReader). The flow's SettleOwned is set on owned, when it is not nil, before the
+// Fleet service is served, so each Result that settles a drive's Work reaches the flow (see ownedRelay).
 func (h *sessionHost) startFlow(
 	ctx context.Context,
 	st *store.Store,
@@ -1984,6 +1989,7 @@ func (h *sessionHost) startFlow(
 	controller string,
 	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
+	owned *ownedRelay,
 ) {
 	plannerRun := planner.New(planner.Config{
 		Store:      st,
@@ -2027,6 +2033,9 @@ func (h *sessionHost) startFlow(
 		Ticks:      ticks,
 		Passed:     passed,
 	})
+	if owned != nil {
+		owned.set(flow.SettleOwned)
+	}
 	h.subscribeFlowWake(st, flow.Wake)
 	go func() {
 		flow.Run(flowCtx)
@@ -2980,6 +2989,8 @@ type relay struct {
 	paneKeys paneKeyReader                // reads a pane's id and change time for its closure check; nil reads tmux
 	verdicts atomic.Pointer[verdictStore] // stores the closure verdicts, once the store opens
 	closing  sync.WaitGroup               // the closure checks, which wait returns after
+	// owned hands the Results that settle a drive's Work to the flow (see ownedRelay). startFlow sets it.
+	owned ownedRelay
 }
 
 // clock returns the time the relay's viewing checks compare the tmux clients' input with: r.now's, or time.Now's when

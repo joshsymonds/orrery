@@ -559,7 +559,8 @@ func TestPassMakesNoHostCallCarry(t *testing.T) {
 		repo, base := nodeRepo(t)
 		s, path := openNodeStore(t)
 		createDriveEpic(t, s, driveHeld, heldHost, repo, base)
-		// A host call a previous orreryd started and never ended.
+		// A host call a previous orreryd started and never ended, which owns no Work, so the start ends it. A call that
+		// owns an unsettled Work stays under way until its Result comes (see hostdrive_owner_test.go).
 		if _, err := s.StartHostCall(ctx, store.HostCall{
 			Epic: driveHeld, Call: "work gate prepare", Host: heldHost,
 		}, runClock()); err != nil {

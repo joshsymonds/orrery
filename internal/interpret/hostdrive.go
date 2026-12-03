@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -14,6 +18,10 @@ import (
 // when it starts, so its epic is decided again, and a drive whose work a stop cancelled ends failed with it too (see
 // runDrive).
 const orphanedCallDetail = "orreryd stopped while the call was under way"
+
+// readAnswerLostDetail is the detail of a read call whose Result arrives after orreryd restarted: the read's answer was
+// lost with orreryd, so the next pass reads again (see SettleOwned).
+const readAnswerLostDetail = "orreryd restarted before the read's answer arrived, so the read runs again"
 
 // errRunnerStopped is the cause stopDrives cancels a drive's work with. A drive whose work returns with it as the cause
 // ends its call failed with orphanedCallDetail.
@@ -90,7 +98,8 @@ func (r *Runner) driveHost(
 // nothing and reports false while the epic has a drive under way (see driving), or once the Runner has stopped (see
 // stopDrives). Its call is stored under way with spec's call and key (store.StartHostCall). spec's work runs on
 // hostexec.OffPass of ctx, so the drive outlives the pass that started it, under a context of its own that stopDrives
-// cancels.
+// cancels. That context carries the call's row as its owner (fleetctl.WithOwner), so every Work the work queues is
+// stored owned by the row, and a Result that settles it after a restart ends the row (see SettleOwned).
 func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err error) {
 	work, cancel := context.WithCancelCause(hostexec.OffPass(ctx))
 	if !r.beginDrive(spec.epic, cancel) {
@@ -103,6 +112,7 @@ func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err 
 		r.endDrive(spec.epic, false)
 		return false, fmt.Errorf("start host call %s of epic %s: %w", spec.call, spec.epic, err)
 	}
+	work = fleetctl.WithOwner(work, fleetctl.Owner{Epic: spec.epic, Seq: seq})
 	go r.runDrive(work, spec, seq)
 	return true, nil
 }
@@ -172,12 +182,24 @@ func (r *Runner) hostRead(
 	return nil, false, err
 }
 
-// driving reports whether epic has a drive under way: one that startDrive started and that has not ended.
+// driving reports whether epic has a drive under way: one that startDrive started and that has not ended, or a host
+// call under way that no drive in this process holds, which a restart left owning a Work whose Result has not settled
+// (see endOrphanedCalls). Either way the epic has a call under way, so no pass starts a second drive for it. A failed
+// read of the store reports driving, so the epic waits for a pass that can read it.
 func (r *Runner) driving(epic string) bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	_, ok := r.drives[epic]
-	return ok
+	r.mu.Unlock()
+	if ok {
+		return true
+	}
+	ctx := context.Background()
+	_, open, err := r.store.OpenHostCall(ctx, epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read the host call under way of an epic", "epic", epic, "err", err)
+		return true
+	}
+	return open
 }
 
 // beginDrive marks epic as having a drive under way, whose work cancel cancels, and reports false, marking nothing,
@@ -225,10 +247,59 @@ func (r *Runner) stopDrives() {
 }
 
 // endOrphanedCalls ends the host calls a previous orreryd left under way as failed, with orphanedCallDetail, so the
-// epics they belong to are decided again by the pass Run makes first. A failure is logged, and the calls stay under
-// way.
+// epics they belong to are decided again by the pass Run makes first. A call that owns a Work whose Result has not
+// settled is left under way: its Result is still to come, so it is its epic's drive until then (see driving and
+// SettleOwned). A failure is logged, and the calls stay under way.
 func (r *Runner) endOrphanedCalls(ctx context.Context) {
 	if err := r.store.EndOpenHostCalls(ctx, orphanedCallDetail, r.now()); err != nil {
 		r.logger.ErrorContext(ctx, "end host calls a previous orreryd left under way", "err", err)
 	}
+}
+
+// SettleOwned settles the host call that owner names with result, a Result that settled a Work the call owns after the
+// call's drive went away (see fleetctl.Config.Owned). A drive goes away when orreryd restarts while its Work is under
+// way, since the goroutine that waited for the Result did not survive, so the Result is what ends the call. A call that
+// is not under way, or whose drive is under way in this process, is left alone: that drive's goroutine ends its own
+// call when its work returns. Any other call ends as ownedCallEnd says, and its epic is woken, so the next pass decides
+// the epic again.
+func (r *Runner) SettleOwned(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result) {
+	r.mu.Lock()
+	_, alive := r.drives[owner.Epic]
+	r.mu.Unlock()
+	if alive {
+		return
+	}
+	call, open, err := r.store.OpenHostCall(ctx, owner.Epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read the host call of a settled work", "epic", owner.Epic, "err", err)
+		return
+	}
+	if !open || call.Seq != owner.Seq {
+		r.logger.InfoContext(ctx, "result for a host call that is not under way", "epic", owner.Epic, "seq", owner.Seq)
+		return
+	}
+	if err = r.store.EndHostCall(ctx, owner.Epic, owner.Seq, ownedCallEnd(call, result), r.now()); err != nil {
+		r.logger.ErrorContext(
+			ctx, "end the host call of a settled work", "epic", owner.Epic, "seq", owner.Seq, "err", err,
+		)
+		return
+	}
+	r.Wake([]string{owner.Epic})
+}
+
+// ownedCallEnd returns how the call that owns a settled Work ends with result. A work call ends done when result is ok
+// and failed with its detail otherwise, with the marshaled result as its result. A read call ends failed, since its
+// answer was lost with orreryd. A result that does not marshal ends the call failed with the marshal's error.
+func ownedCallEnd(call store.HostCall, result *fleetv1.Result) store.HostCallEnd {
+	if call.Key != "" {
+		return store.HostCallEnd{Outcome: store.HostCallFailed, Detail: readAnswerLostDetail}
+	}
+	body, err := proto.Marshal(result)
+	if err != nil {
+		return store.HostCallEnd{Outcome: store.HostCallFailed, Detail: fmt.Sprintf("marshal the result: %v", err)}
+	}
+	if !result.GetOk() {
+		return store.HostCallEnd{Outcome: store.HostCallFailed, Detail: result.GetDetail(), Result: body}
+	}
+	return store.HostCallEnd{Outcome: store.HostCallDone, Result: body}
 }

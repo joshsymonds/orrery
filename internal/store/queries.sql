@@ -2995,4 +2995,8 @@ ORDER BY seq DESC LIMIT 1;
 
 -- name: EndOpenHostCalls :exec
 UPDATE epic_host_calls SET ended_at = sqlc.arg(ended_at), outcome = 'failed', detail = sqlc.arg(detail)
-WHERE outcome = '';
+WHERE outcome = '' AND NOT EXISTS (
+    SELECT 1 FROM host_inbox
+    WHERE host_inbox.owner_epic = epic_host_calls.epic AND host_inbox.owner_seq = epic_host_calls.seq
+        AND host_inbox.settled IS NULL
+);
