@@ -811,6 +811,9 @@ message Epic {
   // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
   // a step passed.
   string release_tag = 26;
+
+  // Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
+  bool upkeep = 27;
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.
