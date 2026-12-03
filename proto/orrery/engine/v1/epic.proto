@@ -1382,8 +1382,9 @@ message EpicSummary {
   // a step passed.
   string release_tag = 17;
 
-  // Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-  bool upkeep = 18;
+  // Field 18 is reserved, so its number and name are never reused.
+  reserved 18;
+  reserved "upkeep";
 }
 
 // CreateEpicRequest names the accepted contract an epic is made from, by its id, with the base the epic starts from, its

@@ -713,8 +713,7 @@ SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.p
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
     CAST(EXISTS (SELECT 1 FROM sessions WHERE sessions.id = epics.steerer AND sessions.state <> 'stopped')
-        AS INTEGER) AS steerer_heard,
-    CAST(EXISTS (SELECT 1 FROM upkeep_epics WHERE upkeep_epics.epic = epics.id) AS INTEGER) AS upkeep
+        AS INTEGER) AS steerer_heard
 FROM epics
 LEFT JOIN epic_revisions ON epic_revisions.epic = epics.id
 LEFT JOIN epic_seen ON epic_seen.epic = epics.id
@@ -3052,81 +3051,5 @@ WHERE id = sqlc.arg(id);
 -- name: GetNewestContractRepository :one
 SELECT repository FROM contract_versions WHERE contract = sqlc.arg(contract) ORDER BY version DESC LIMIT 1;
 
--- name: GetEpicUpkeep :one
-SELECT COUNT(*) AS upkeep FROM upkeep_epics WHERE epic = sqlc.arg(epic);
-
--- name: InsertUpkeepAuthorization :execlastid
-INSERT INTO upkeep_authorizations (repository, words, granted) VALUES (?, ?, ?);
-
--- name: RevokeUpkeepAuthorization :execrows
-UPDATE upkeep_authorizations SET revoked = sqlc.arg(revoked), revoke_words = sqlc.arg(words)
-WHERE repository = sqlc.arg(repository) AND revoked = 0;
-
--- name: GetLiveUpkeepAuthorization :one
-SELECT * FROM upkeep_authorizations WHERE repository = sqlc.arg(repository) AND revoked = 0;
-
--- name: ListUpkeepAuthorizations :many
-SELECT * FROM upkeep_authorizations ORDER BY id;
-
--- name: ListUpkeepEpics :many
-SELECT * FROM upkeep_epics ORDER BY epic;
-
--- name: ListUpkeepEpicItems :many
-SELECT * FROM upkeep_epic_items ORDER BY epic, item;
-
--- name: GetRunningUpkeepDraft :one
-SELECT * FROM upkeep_drafts WHERE repository = sqlc.arg(repository) AND ended = 0 ORDER BY started, step LIMIT 1;
-
--- name: GetUpkeepLedgerMark :one
-SELECT CAST(COUNT(*) || ':' || COALESCE(MAX(changed), 0) AS TEXT) AS mark
-FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open';
-
--- name: InsertUpkeepDraft :exec
-INSERT INTO upkeep_drafts (step, repository, authorization, mark, started) VALUES (?, ?, ?, ?, ?);
-
--- name: EndUpkeepDraft :execrows
-UPDATE upkeep_drafts SET ended = sqlc.arg(ended), outcome = sqlc.arg(outcome), why = sqlc.arg(why)
-WHERE step = sqlc.arg(step) AND ended = 0;
-
--- name: ListRunningUpkeepDrafts :many
-SELECT * FROM upkeep_drafts WHERE ended = 0 ORDER BY started, step;
-
--- name: GetLastUpkeepDraft :one
-SELECT * FROM upkeep_drafts WHERE repository = sqlc.arg(repository) ORDER BY started DESC, step DESC LIMIT 1;
-
--- name: InsertUpkeepEpic :exec
-INSERT INTO upkeep_epics (epic, repository, authorization, created) VALUES (?, ?, ?, ?);
-
--- name: InsertUpkeepEpicItem :exec
-INSERT INTO upkeep_epic_items (epic, item) VALUES (?, ?);
-
--- name: InsertUpkeepSetAside :exec
-INSERT INTO upkeep_set_asides (item, reason, step, at) VALUES (?, ?, ?, ?);
-
--- name: ListUpkeepSetAsides :many
-SELECT failure_items.*, upkeep_set_asides.reason, upkeep_set_asides.step, upkeep_set_asides.at
-FROM upkeep_set_asides
-JOIN failure_items ON failure_items.id = upkeep_set_asides.item
-WHERE failure_items.repository = sqlc.arg(repository)
-ORDER BY upkeep_set_asides.at, upkeep_set_asides.item;
-
 -- name: ListFailureOccurrencesAfter :many
 SELECT * FROM failure_occurrences WHERE item = sqlc.arg(item) AND created > sqlc.arg(after) ORDER BY created, id;
-
--- name: ListUnsettledUpkeepEpics :many
-SELECT upkeep_epics.epic, upkeep_epics.repository, upkeep_epics.authorization, upkeep_epics.created,
-    upkeep_epics.settled, upkeep_epics.settled_phase, epics.phase AS epic_phase
-FROM upkeep_epics
-JOIN epics ON epics.id = upkeep_epics.epic
-WHERE upkeep_epics.settled = 0
-ORDER BY upkeep_epics.epic;
-
--- name: SettleUpkeepEpic :execrows
-UPDATE upkeep_epics SET settled = sqlc.arg(settled), settled_phase = sqlc.arg(settled_phase)
-WHERE epic = sqlc.arg(epic) AND settled = 0;
-
--- name: ListUntoldUpkeepNotices :many
-SELECT * FROM upkeep_notices WHERE told = 0 ORDER BY at, id;
-
--- name: MarkUpkeepNoticeTold :execrows
-UPDATE upkeep_notices SET told = sqlc.arg(told) WHERE id = sqlc.arg(id) AND told = 0;

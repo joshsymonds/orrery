@@ -1918,8 +1918,8 @@ func unixOrZero(t time.Time) int64 {
 }
 
 // summaryMessage returns the EpicSummary message of row: its head fields, its phase time, its seen mark, its revision,
-// its steerer and whether it is heard, its paused and parked state, its release tag, whether it is an upkeep epic and
-// its open question count, with no sections. It fails when the open question count is outside the range of int32.
+// its steerer and whether it is heard, its paused and parked state, its release tag and its open question count, with
+// no sections. It fails when the open question count is outside the range of int32.
 func summaryMessage(row store.EpicRow) (*v1.EpicSummary, error) {
 	if row.OpenQuestions < 0 || row.OpenQuestions > math.MaxInt32 {
 		return nil, fmt.Errorf("open questions %d of epic %s is outside the range of int32", row.OpenQuestions, row.ID)
@@ -1943,7 +1943,6 @@ func summaryMessage(row store.EpicRow) (*v1.EpicSummary, error) {
 		OpenQuestions: open,
 		Host:          row.Host,
 		ReleaseTag:    row.ReleaseTag,
-		Upkeep:        row.Upkeep,
 	}, nil
 }
 

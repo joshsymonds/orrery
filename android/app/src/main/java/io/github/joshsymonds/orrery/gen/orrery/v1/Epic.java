@@ -1347,44 +1347,6 @@ public  final class Epic extends
 
   }
 
-  public static final int UPKEEP_FIELD_NUMBER = 27;
-  private boolean upkeep_;
-  /**
-   * <pre>
-   * Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-   * </pre>
-   *
-   * <code>bool upkeep = 27 [json_name = "upkeep"];</code>
-   * @return The upkeep.
-   */
-  @java.lang.Override
-  public boolean getUpkeep() {
-    return upkeep_;
-  }
-  /**
-   * <pre>
-   * Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-   * </pre>
-   *
-   * <code>bool upkeep = 27 [json_name = "upkeep"];</code>
-   * @param value The upkeep to set.
-   */
-  private void setUpkeep(boolean value) {
-    
-    upkeep_ = value;
-  }
-  /**
-   * <pre>
-   * Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-   * </pre>
-   *
-   * <code>bool upkeep = 27 [json_name = "upkeep"];</code>
-   */
-  private void clearUpkeep() {
-
-    upkeep_ = false;
-  }
-
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Epic parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -2857,46 +2819,6 @@ public  final class Epic extends
       return this;
     }
 
-    /**
-     * <pre>
-     * Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-     * </pre>
-     *
-     * <code>bool upkeep = 27 [json_name = "upkeep"];</code>
-     * @return The upkeep.
-     */
-    @java.lang.Override
-    public boolean getUpkeep() {
-      return instance.getUpkeep();
-    }
-    /**
-     * <pre>
-     * Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-     * </pre>
-     *
-     * <code>bool upkeep = 27 [json_name = "upkeep"];</code>
-     * @param value The upkeep to set.
-     * @return This builder for chaining.
-     */
-    public Builder setUpkeep(boolean value) {
-      copyOnWrite();
-      instance.setUpkeep(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-     * </pre>
-     *
-     * <code>bool upkeep = 27 [json_name = "upkeep"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearUpkeep() {
-      copyOnWrite();
-      instance.clearUpkeep();
-      return this;
-    }
-
     // @@protoc_insertion_point(builder_scope:orrery.v1.Epic)
   }
   @java.lang.Override
@@ -2937,14 +2859,12 @@ public  final class Epic extends
             "host_",
             "created_",
             "releaseTag_",
-            "upkeep_",
           };
           java.lang.String info =
-              "\u0000\u0018\u0000\u0000\u0001\u001b\u0018\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0017\u0000\u0000\u0001\u001a\u0017\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0007\u0007\u001b\b\u0004\n\u0208\r\u0002" +
               "\u000e\u0002\u000f\u0007\u0010\u0002\u0011\u0208\u0012\u0208\u0013\u0007\u0014\u0208" +
-              "\u0015\u0208\u0016\u0004\u0017\u0007\u0018\u0208\u0019\u0002\u001a\u0208\u001b\u0007" +
-              "";
+              "\u0015\u0208\u0016\u0004\u0017\u0007\u0018\u0208\u0019\u0002\u001a\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
