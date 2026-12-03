@@ -1298,11 +1298,11 @@ func startSessions(
 		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.upkeep = st,
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
-		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
-		host.upkeepEpic = enginehost.NewUpkeepEpics(enginehost.UpkeepConfig{
-			Contracts: host.contracts, Epics: host.epics, Steering: host.steering, Hosts: hosts, Host: hostName,
-			Placement: placement, Roots: rootListers(remotes), Records: st,
-		})
+		host.designs, host.upkeepEpic = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement},
+			enginehost.NewUpkeepEpics(enginehost.UpkeepConfig{
+				Contracts: host.contracts, Epics: host.epics, Steering: host.steering, Hosts: hosts, Host: hostName,
+				Placement: placement, Roots: rootListers(remotes), Records: st,
+			})
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
 		host.startWriter(ctx)
