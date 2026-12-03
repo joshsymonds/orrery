@@ -1078,6 +1078,7 @@ type sessionHost struct {
 	stage      enginev1connect.StageHandler
 	accounts   *enginehost.Accounts
 	failures   enginehost.FailureStore
+	upkeep     enginehost.UpkeepStore
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1289,9 +1290,9 @@ func startSessions(
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st)
 		commands, stepCommands = host.manager, host.steps
-		host.epics, host.steering, host.contracts, host.accounts, host.failures = st,
+		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.upkeep = st,
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
-			&enginehost.Accounts{Store: st, Now: time.Now}, st
+			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
@@ -1513,6 +1514,7 @@ func (h *sessionHost) serveConfig(
 		Stage:      h.stage,
 		Accounts:   h.accounts,
 		Failures:   h.failures,
+		Upkeep:     h.upkeep,
 		PaneSends:  h.paneSends,
 		Host:       hostName,
 		CallerHost: callerHost,
