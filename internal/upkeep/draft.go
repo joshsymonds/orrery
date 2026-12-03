@@ -96,12 +96,12 @@ func markItems(mark string) ([]int64, error) {
 	return ids, nil
 }
 
-// draftCheck returns the return check of a drafting step over repository that was offered the items offered. A return
-// that fixes or sets aside an item not offered gets a line for it. A contract gets the lines epics.Check refuses it with,
-// which are the checks a contract's propose runs. ctx is the context those checks run under. A value that does not read
-// is one line.
+// draftCheck returns the return check of a drafting step over repository that was offered the open items open and the
+// set-aside items setAside. An item the return fixes may be open or set aside, and an item it sets aside must be open,
+// with a reason; a line is given for each other. A contract gets the lines epics.Check refuses it with, which are the
+// checks a contract's propose runs. ctx is the context those checks run under. A value that does not read is one line.
 func draftCheck(
-	ctx context.Context, epics DraftEpics, repository string, offered []int64,
+	ctx context.Context, epics DraftEpics, repository string, open, setAside []int64,
 ) func(value json.RawMessage) []string {
 	return func(value json.RawMessage) []string {
 		ret, err := decodeDraftReturn(value)
@@ -110,13 +110,23 @@ func draftCheck(
 		}
 		var lines []string
 		for _, id := range ret.Items {
-			if !slices.Contains(offered, id) {
+			if !slices.Contains(open, id) && !slices.Contains(setAside, id) {
 				lines = append(lines, notOfferedLine(id))
 			}
 		}
 		for _, set := range ret.SetAside {
-			if !slices.Contains(offered, set.Item) {
+			switch {
+			case slices.Contains(setAside, set.Item):
+				lines = append(lines, fmt.Sprintf("item %d: already set aside, so it is not set aside again", set.Item))
+			case !slices.Contains(open, set.Item):
 				lines = append(lines, notOfferedLine(set.Item))
+			case slices.Contains(ret.Items, set.Item):
+				lines = append(
+					lines,
+					fmt.Sprintf("item %d: both fixed and set aside, so it is one or the other", set.Item),
+				)
+			case strings.TrimSpace(set.Reason) == "":
+				lines = append(lines, fmt.Sprintf("item %d: a set aside needs a reason, in a sentence", set.Item))
 			}
 		}
 		contract, present, err := decodeContract(ret.Contract)
@@ -132,12 +142,22 @@ func draftCheck(
 
 // notOfferedLine is the line a return gets for an item id it names that the drafting step was not offered.
 func notOfferedLine(id int64) string {
-	return fmt.Sprintf("item %d: not one of the open failure items this drafting step was offered", id)
+	return fmt.Sprintf("item %d: not one of the failure items this drafting step was offered", id)
+}
+
+// setAsideIDs returns the item ids of sets, in the order they are listed.
+func setAsideIDs(sets []store.UpkeepSetAside) []int64 {
+	ids := make([]int64, 0, len(sets))
+	for _, set := range sets {
+		ids = append(ids, set.Item.ID)
+	}
+	return ids
 }
 
 // ReadoptCheck returns the function that gives a re-adopted drafting step its return check after a restart: draftCheck
-// over the items its running draft was offered, which are the ids its mark names, and the repository it drafts. A row
-// with no running draft is an error, so the row is not re-adopted.
+// over the open items its running draft was offered, which are the ids its mark names, the set-aside items of the
+// repository it drafts, and that repository. A set-aside item stays set aside while a draft runs, so the set-aside items
+// now are the ones it was offered. A row with no running draft is an error, so the row is not re-adopted.
 func ReadoptCheck(
 	drafts DraftStore, epics DraftEpics,
 ) func(ctx context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
@@ -154,7 +174,13 @@ func ReadoptCheck(
 		if err != nil {
 			return nil, fmt.Errorf("upkeep draft %s: %w", row.ID, err)
 		}
-		return draftCheck(context.WithoutCancel(ctx), epics, running[i].Repository, offered), nil
+		setAside, err := drafts.SetAsideFailures(ctx, running[i].Repository)
+		if err != nil {
+			return nil, fmt.Errorf("read set aside failure items of %s: %w", running[i].Repository, err)
+		}
+		return draftCheck(
+			context.WithoutCancel(ctx), epics, running[i].Repository, offered, setAsideIDs(setAside),
+		), nil
 	}
 }
 
@@ -202,8 +228,9 @@ func decodeContract(raw json.RawMessage) (*v1.EpicContract, bool, error) {
 }
 
 // draftPrompt returns the prompt of a drafting step over repository at base: the role text, the open items with their
-// occurrences, and the repository's project file, already made into the section that shows it.
-func draftPrompt(repository, base string, items []draftItem, project string) string {
+// occurrences, the set-aside items with the occurrences each gained since it was set aside, and the repository's project
+// file, already made into the section that shows it.
+func draftPrompt(repository, base string, items []draftItem, setAside []store.UpkeepSetAside, project string) string {
 	var prompt strings.Builder
 	prompt.WriteString(draftRole)
 	prompt.WriteString("\n\n## Open failure items\n")
@@ -211,6 +238,15 @@ func draftPrompt(repository, base string, items []draftItem, project string) str
 	fmt.Fprintf(&prompt, "Repository: %s. Revision: %s.\n\n", repository, base)
 	for _, entry := range items {
 		writeDraftItem(&prompt, entry)
+	}
+	prompt.WriteString("## Set-aside failure items\n")
+	fmt.Fprintf(&prompt, "The failure-ledger items of %s set aside, each with the occurrences it gained since it was "+
+		"set aside, oldest first. Name a set-aside item's id in items to take it back into the epic.\n\n", repository)
+	if len(setAside) == 0 {
+		prompt.WriteString("(none)\n\n")
+	}
+	for _, set := range setAside {
+		writeSetAsideItem(&prompt, set)
 	}
 	prompt.WriteString("## Project file\n")
 	prompt.WriteString(project)
@@ -223,14 +259,40 @@ func draftPrompt(repository, base string, items []draftItem, project string) str
 func writeDraftItem(builder *strings.Builder, entry draftItem) {
 	item := entry.item
 	fmt.Fprintf(builder, "### Item %d\n", item.ID)
-	fmt.Fprintf(builder, "- Identity: package %s, test %s, file %s, sign %s, kind %s\n",
-		orNone(item.Identity.Package), orNone(item.Identity.Test), orNone(item.Identity.File),
-		orNone(item.Identity.Sign), orNone(item.Identity.Kind))
+	writeIdentity(builder, item)
 	fmt.Fprintf(builder, "- State: %s, %d occurrences, last changed %s\n",
 		item.State, item.Occurrences, item.Changed.UTC().Format(time.RFC3339))
 	fmt.Fprintf(builder, "- Said: %s\n", orNone(oneLine(item.Identity.Description)))
 	builder.WriteString("- Occurrences, oldest first:\n")
-	for _, occ := range entry.occurrences {
+	writeOccurrences(builder, entry.occurrences)
+	builder.WriteString("\n")
+}
+
+// writeSetAsideItem writes one set-aside item of a drafting prompt: its id, identity, the reason and step it was set aside
+// with, and each occurrence it gained since, with its key lines.
+func writeSetAsideItem(builder *strings.Builder, set store.UpkeepSetAside) {
+	fmt.Fprintf(builder, "### Item %d, set aside\n", set.Item.ID)
+	writeIdentity(builder, set.Item)
+	fmt.Fprintf(builder, "- Set aside %s by step %s, for: %s\n",
+		set.At.UTC().Format(time.RFC3339), set.Step, orNone(oneLine(set.Reason)))
+	builder.WriteString("- Occurrences since it was set aside, oldest first:\n")
+	if len(set.Since) == 0 {
+		builder.WriteString("  (none)\n")
+	}
+	writeOccurrences(builder, set.Since)
+	builder.WriteString("\n")
+}
+
+// writeIdentity writes the identity line of item: its package, test, file, sign and kind.
+func writeIdentity(builder *strings.Builder, item store.FailureItem) {
+	fmt.Fprintf(builder, "- Identity: package %s, test %s, file %s, sign %s, kind %s\n",
+		orNone(item.Identity.Package), orNone(item.Identity.Test), orNone(item.Identity.File),
+		orNone(item.Identity.Sign), orNone(item.Identity.Kind))
+}
+
+// writeOccurrences writes each of occurrences as one line, with its key lines under it.
+func writeOccurrences(builder *strings.Builder, occurrences []store.FailureOccurrence) {
+	for _, occ := range occurrences {
 		fmt.Fprintf(builder, "  - %s, epic %s, source %s, commit %s, ruling %s: %s\n",
 			occ.Created.UTC().Format(time.RFC3339), occ.Epic, occ.Source, occ.Commit, occ.Ruling,
 			orNone(oneLine(occ.Description)))
@@ -241,7 +303,6 @@ func writeDraftItem(builder *strings.Builder, entry draftItem) {
 			}
 		}
 	}
-	builder.WriteString("\n")
 }
 
 // oneLine returns text with each run of white space made one space, so a field lists on one line.

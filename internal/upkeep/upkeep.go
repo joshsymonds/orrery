@@ -30,6 +30,9 @@ type DraftStore interface {
 	RunningUpkeepDrafts(ctx context.Context) ([]store.UpkeepDraft, error)
 	StartUpkeepDraft(ctx context.Context, draft store.UpkeepDraft) error
 	EndUpkeepDraft(ctx context.Context, step, outcome, why string, at time.Time) error
+	SetAsideFailure(ctx context.Context, item int64, step, reason string, at time.Time) error
+	SetAsideFailures(ctx context.Context, repository string) ([]store.UpkeepSetAside, error)
+	SettleUpkeepEpics(ctx context.Context, at time.Time) ([]store.UpkeepEpic, error)
 }
 
 // DraftSteps starts the drafting steps and watches them end. *enginehost.Steps satisfies it.
@@ -57,10 +60,12 @@ type PassConfig struct {
 	Now    func() time.Time
 }
 
-// Pass is the drafting pass. On each tick, for each repository with a live upkeep authorization, it starts one drafting
+// Pass is the drafting pass. On each tick it first settles the upkeep epics whose ends it can see, so their items and
+// slots are as their epics left them. Then, for each repository with a live upkeep authorization, it starts one drafting
 // step when the repository has open items, its upkeep slot is free and no draft has been made at the current ledger
 // mark. The step's return that passes its check makes an upkeep epic under the authorization it is read under again, and
-// a draft that ends any other way is recorded with why, so nothing starts again until the mark moves.
+// a draft that ends any other way is recorded with why, so nothing starts again until the mark moves. Each item a return
+// sets aside is stored with its reason, whether or not the return makes an epic.
 type Pass struct {
 	store  DraftStore
 	steps  DraftSteps
@@ -121,10 +126,11 @@ func (p *Pass) Wait() {
 	p.watches.Wait()
 }
 
-// Once makes one pass: it watches the running drafts it does not watch yet, then starts at most one drafting step for
-// each repository with a live authorization that the start conditions allow. A failure is logged, and the next pass
-// tries it again.
+// Once makes one pass: it settles the upkeep epics that have ended, watches the running drafts it does not watch yet, then
+// starts at most one drafting step for each repository with a live authorization that the start conditions allow. A
+// failure is logged, and the next pass tries it again.
 func (p *Pass) Once(ctx context.Context) {
+	p.settle(ctx)
 	p.adopt(ctx)
 	authorizations, err := p.store.UpkeepAuthorizations(ctx)
 	if err != nil {
@@ -156,37 +162,13 @@ func (p *Pass) adopt(ctx context.Context) {
 	}
 }
 
-// draftFor starts the drafting step over authorization's repository when its start conditions hold: it has open items,
-// its slot is free, and no draft was made at the current ledger mark. A read that fails returns its error before any
-// draft is stored, so the next pass starts it again.
+// draftFor starts the drafting step over authorization's repository when its start conditions hold, as draftDue reads
+// them. A read that fails returns its error before any draft is stored, so the next pass starts it again.
 func (p *Pass) draftFor(ctx context.Context, authorization store.UpkeepAuthorization) error {
 	repository := authorization.Repository
-	open, err := p.store.OpenFailureItems(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read open failure items: %w", err)
-	}
-	if len(open) == 0 {
-		return nil
-	}
-	held, _, err := p.store.UpkeepSlot(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read upkeep slot: %w", err)
-	}
-	if held {
-		return nil
-	}
-	mark, err := p.store.UpkeepLedgerMark(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read ledger mark: %w", err)
-	}
-	last, ok, err := p.store.LastUpkeepDraft(ctx, repository)
-	if err != nil {
-		return fmt.Errorf("read last upkeep draft: %w", err)
-	}
-	// A draft's step is identified by the repository and the mark, so one mark has one draft: a draft made at this mark
-	// ended failed or none, and nothing starts again until the mark moves.
-	if ok && last.Mark == mark {
-		return nil
+	open, mark, due, err := p.draftDue(ctx, repository)
+	if err != nil || !due {
+		return err
 	}
 	offered, err := markItems(mark)
 	if err != nil {
@@ -199,6 +181,10 @@ func (p *Pass) draftFor(ctx context.Context, authorization store.UpkeepAuthoriza
 	items, err := p.draftItems(ctx, open)
 	if err != nil {
 		return err
+	}
+	setAside, err := p.store.SetAsideFailures(ctx, repository)
+	if err != nil {
+		return fmt.Errorf("read set aside failure items of %s: %w", repository, err)
 	}
 	id := draftID(repository, mark)
 	draft := store.UpkeepDraft{
@@ -213,14 +199,47 @@ func (p *Pass) draftFor(ctx context.Context, authorization store.UpkeepAuthoriza
 	}
 	start := enginehost.StepStart{
 		ID: id, Agent: agent, Schema: DraftSchema, Workspace: repository, Revision: base, ReadOnly: true,
-		Prompt:      draftPrompt(repository, base, items, projectSection(ctx, p.host, repository, base)),
+		Prompt:      draftPrompt(repository, base, items, setAside, projectSection(ctx, p.host, repository, base)),
 		Purpose:     fmt.Sprintf("Draft the upkeep epic of %s over %d open failure items.", repository, len(items)),
-		ReturnCheck: draftCheck(context.WithoutCancel(ctx), p.epics, repository, offered),
+		ReturnCheck: draftCheck(context.WithoutCancel(ctx), p.epics, repository, offered, setAsideIDs(setAside)),
 	}
 	if _, err = p.steps.Start(ctx, start); err != nil {
 		return p.endDraft(ctx, id, store.UpkeepDraftFailed, "the drafting step did not start: "+err.Error())
 	}
 	return p.watch(ctx, draft)
+}
+
+// draftDue reads the start conditions of a drafting step over repository. It returns the open items and the ledger mark
+// they make, and whether a step should start now: the repository has open items, its slot is free, and no draft was made
+// at the current mark. A draft's step is identified by the repository and the mark, so one mark has one draft: a draft
+// made at this mark ended failed or none, and nothing starts again until the mark moves.
+func (p *Pass) draftDue(ctx context.Context, repository string) ([]store.FailureItem, string, bool, error) {
+	open, err := p.store.OpenFailureItems(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read open failure items: %w", err)
+	}
+	if len(open) == 0 {
+		return nil, "", false, nil
+	}
+	held, _, err := p.store.UpkeepSlot(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read upkeep slot: %w", err)
+	}
+	if held {
+		return nil, "", false, nil
+	}
+	mark, err := p.store.UpkeepLedgerMark(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read ledger mark: %w", err)
+	}
+	last, ok, err := p.store.LastUpkeepDraft(ctx, repository)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read last upkeep draft: %w", err)
+	}
+	if ok && last.Mark == mark {
+		return nil, "", false, nil
+	}
+	return open, mark, true, nil
 }
 
 // draftItems returns each open item with its occurrences, read from the store.
@@ -315,13 +334,17 @@ func (p *Pass) finish(ctx context.Context, draft store.UpkeepDraft, row store.St
 }
 
 // decide returns the outcome and the reason of draft, whose step ended as row says. A step that did not end done is
-// failed with its end. A done return with no contract is none. A done return with a contract makes an upkeep epic under
-// the authorization the repository holds now: none when that one was revoked meanwhile, and nothing is stored then. A
-// read that fails is returned as an error, and nothing is decided.
+// failed with its end. A done return stores each item it sets aside, with its reason, whether or not it returns a
+// contract; a set aside that does not store fails the draft. A done return with no contract is none. A done return with a
+// contract makes an upkeep epic under the authorization the repository holds now: none when that one was revoked
+// meanwhile, and nothing is stored then. A read that fails is returned as an error, and nothing is decided.
 func (p *Pass) decide(ctx context.Context, draft store.UpkeepDraft, row store.StepRow) (string, string, error) {
-	contract, items, failure := readDraftEnd(row)
+	ret, contract, failure := readDraftEnd(row)
 	if failure != "" {
 		return store.UpkeepDraftFailed, failure, nil
+	}
+	if why := p.storeSetAsides(ctx, draft, ret.SetAside); why != "" {
+		return store.UpkeepDraftFailed, why, nil
 	}
 	if contract == nil {
 		return store.UpkeepDraftNone, "the drafting step returned no contract", nil
@@ -338,27 +361,38 @@ func (p *Pass) decide(ctx context.Context, draft store.UpkeepDraft, row store.St
 		return store.UpkeepDraftNone, why, nil
 	}
 	outcome, why := startOutcome(p.epics.Start(ctx, enginehost.UpkeepStart{
-		Repository: draft.Repository, Authorization: live.ID, Words: live.Words, Contract: contract, Items: items,
+		Repository: draft.Repository, Authorization: live.ID, Words: live.Words, Contract: contract, Items: ret.Items,
 	}))
 	return outcome, why, nil
 }
 
+// storeSetAsides stores each item sets aside under draft's step, with its reason, at the pass's clock. It returns why the
+// draft fails when one does not store, and "" when each does.
+func (p *Pass) storeSetAsides(ctx context.Context, draft store.UpkeepDraft, sets []draftSetAside) string {
+	for _, set := range sets {
+		if err := p.store.SetAsideFailure(ctx, set.Item, draft.Step, set.Reason, p.now()); err != nil {
+			return fmt.Sprintf("the drafting step's set aside of item %d did not store: %v", set.Item, err)
+		}
+	}
+	return ""
+}
+
 // readDraftEnd reads a drafting step's row that ended. A step that did not end done fails the draft with its end, and so
-// does a done return that does not read; both are returned as failure, which is then the reason. Otherwise the return's
-// contract is returned, nil when it drafts none, with the items it fixes, and failure is "".
-func readDraftEnd(row store.StepRow) (*v1.EpicContract, []int64, string) {
+// does a done return that does not read; both are returned as failure, which is then the reason. Otherwise the return is
+// returned with its contract, nil when it drafts none, and failure is "".
+func readDraftEnd(row store.StepRow) (draftReturn, *v1.EpicContract, string) {
 	if row.End != endDone {
-		return nil, nil, stepEndWhy(row)
+		return draftReturn{}, nil, stepEndWhy(row)
 	}
 	ret, err := decodeDraftReturn(json.RawMessage(row.Result))
 	if err != nil {
-		return nil, nil, "the drafting step's return does not read: " + err.Error()
+		return draftReturn{}, nil, "the drafting step's return does not read: " + err.Error()
 	}
 	contract, _, err := decodeContract(ret.Contract)
 	if err != nil {
-		return nil, nil, "the drafting step's contract does not read: " + err.Error()
+		return draftReturn{}, nil, "the drafting step's contract does not read: " + err.Error()
 	}
-	return contract, ret.Items, ""
+	return ret, contract, ""
 }
 
 // startOutcome returns the outcome and reason of the start of an upkeep epic: started, made with the epic's id, or

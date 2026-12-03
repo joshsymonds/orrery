@@ -12,11 +12,11 @@
     "items": {
       "type": "array",
       "items": {"type": "integer"},
-      "description": "The ids of the open ledger items this epic fixes, as the Open failure items section lists them. Empty when it fixes none."
+      "description": "The ids of the open ledger items this epic fixes, and of any set-aside item it takes back into the batch, as the prompt's sections list them. Empty when it fixes none."
     },
     "set_aside": {
       "type": "array",
-      "description": "Each open ledger item you leave out of this epic, with the reason. Empty when you set none aside.",
+      "description": "Each open ledger item you set aside, with the reason. A set aside is stored even when a contract is returned. Empty when you set none aside.",
       "items": {
         "type": "object",
         "additionalProperties": false,
