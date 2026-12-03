@@ -56,7 +56,6 @@ func TestNodeAnswersOnceLaunchOverLiveHolder(t *testing.T) {
 	wantResult(t, agent.Answer(t.Context(), work), &fleetv1.Result{Id: answerID, Ok: true})
 	wantResult(t, agent.Answer(t.Context(), work), &fleetv1.Result{
 		Id:         answerID,
-		Code:       string(CodeHolderLive),
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE,
 		Detail:     "node: session live already has a live holder",
 	})
@@ -75,7 +74,6 @@ func TestNodeAnswersOnceLaunchOverLiveHolder(t *testing.T) {
 		const other = "other"
 		wantResult(t, lockedAgent.Answer(t.Context(), holderLaunchWork(other, t.TempDir())), &fleetv1.Result{
 			Id:         answerID,
-			Code:       string(CodeHolderLive),
 			ResultCode: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE,
 			Detail:     "node: session other already has a live holder",
 		})
@@ -100,7 +98,6 @@ func TestNodeAnswersOnceGateLaunchOverLiveHolder(t *testing.T) {
 	}
 	wantResult(t, agent.Answer(t.Context(), work), &fleetv1.Result{
 		Id:         answerID,
-		Code:       string(CodeHolderLive),
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE,
 		Detail:     "node: session gate-live already has a live holder",
 	})

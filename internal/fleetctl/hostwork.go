@@ -25,9 +25,6 @@ var _ fleethost.Keeper = (*Keeper)(nil)
 // kindCancel is the kind of the inbox item that cancels a host-work item a Take has already sent.
 const kindCancel = fleetv1.WorkKind_WORK_KIND_CANCEL
 
-// codeCanceled is the Connect code name of a canceled call, which the Result of a canceled host-work item carries.
-const codeCanceled = "canceled"
-
 // hostKind reports whether kind is the kind of a host-work Work: one the Keeper stores in host's inbox and waits on through
 // CallHost or Link, from launch on.
 func hostKind(kind string) bool {
@@ -96,8 +93,8 @@ func (k *Keeper) Link(ctx context.Context, host string, work *fleetv1.Work) (net
 		return nil, nil, errors.Join(err, closeLink(k.endLink(id, waiting)))
 	}
 	if !result.GetOk() {
-		failure := fmt.Errorf("link on %s: work %s failed with code %q: %s",
-			host, result.GetId(), result.GetCode(), result.GetDetail())
+		failure := fmt.Errorf("link on %s: work %s failed with result code %s: %s",
+			host, result.GetId(), result.GetResultCode(), result.GetDetail())
 		return nil, result, errors.Join(failure, closeLink(k.endLink(id, waiting)))
 	}
 	select {
@@ -235,12 +232,12 @@ func (k *Keeper) endLink(id int64, waiting *waiter) net.Conn {
 	return waiting.conn
 }
 
-// canceledResult returns the Result that settles item id as canceled: its code is canceled, and its detail says the caller went.
+// canceledResult returns the Result that settles item id as canceled: its result_code is canceled, and its detail says the
+// caller went.
 func canceledResult(id int64) *fleetv1.Result {
 	return &fleetv1.Result{
 		Id:         strconv.FormatInt(id, 10),
 		Detail:     detailCallerWent,
-		Code:       codeCanceled,
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_CANCELED,
 	}
 }

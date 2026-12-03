@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleetagent"
@@ -103,7 +102,7 @@ func TestFleetWorkDurableCancelStopsRun(t *testing.T) {
 
 	stopped := reports[runID]
 	if stopped == nil || stopped.GetOk() || stopped.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_CANCELED ||
-		stopped.GetCode() != connect.CodeCanceled.String() || !strings.Contains(stopped.GetDetail(), "the controller cancelled") ||
+		!strings.Contains(stopped.GetDetail(), "the controller cancelled") ||
 		stopped.GetBuild() != testBuild {
 		t.Errorf("answer to run %s = %v, want a canceled Result that says the controller cancelled it", runID, stopped)
 	}

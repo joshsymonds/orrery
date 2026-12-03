@@ -333,20 +333,21 @@ func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv
 	return res, h.failure(op, res)
 }
 
-// failure returns the error of a Result that is not ok, for op on the host. The Code of the Result names a holder class, as
-// node.Code names it, and the error wraps the holder error of that class, as the node Client's respErr does. Any other Code
-// leaves the error the Result's Detail.
+// failure returns the error of a Result that is not ok, for op on the host. The result_code of the Result names a holder class,
+// and the error wraps the holder error of that class, as the node Client's respErr does. Any other result_code leaves the
+// error the Result's Detail.
 func (h *Host) failure(op string, res *fleetv1.Result) error {
 	detail := res.GetDetail()
-	switch res.GetCode() {
-	case string(node.CodeGone):
+	switch res.GetResultCode() {
+	case fleetv1.ResultCode_RESULT_CODE_GONE:
 		return h.opErr(op, fmt.Errorf("%s: %w", detail, holder.ErrGone))
-	case string(node.CodeUnattachable):
+	case fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE:
 		return h.opErr(op, fmt.Errorf("%s: %w", detail, holder.ErrUnattachable))
-	case string(node.CodeNoAnswer):
+	case fleetv1.ResultCode_RESULT_CODE_NO_ANSWER:
 		return h.opErr(op, fmt.Errorf("%s: %w: %w", detail, holder.ErrUnattachable, holder.ErrNoAnswer))
+	default:
+		return h.opErr(op, errors.New(detail))
 	}
-	return h.opErr(op, errors.New(detail))
 }
 
 // opErr names the op and the host in err.

@@ -13,10 +13,9 @@ import (
 	"slices"
 	"testing"
 
-	"connectrpc.com/connect"
-
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/exectest"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 )
@@ -302,8 +301,8 @@ func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T)
 	}
 	dial, _ := pipeLink(t)
 	res := agent.Link(t.Context(), attachWork("unknown", 0), dial)
-	if res.GetOk() || res.GetCode() != connect.CodeNotFound.String() {
-		t.Fatalf("attach to an unknown session = %+v, want a failed Result with code %s", res, connect.CodeNotFound)
+	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
+		t.Fatalf("attach to an unknown session = %+v, want a failed Result with result_code NOT_FOUND", res)
 	}
 }
 

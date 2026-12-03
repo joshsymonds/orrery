@@ -22,7 +22,6 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // hostName is the orrery name of the host the tests run against.
@@ -259,14 +258,14 @@ func (k *fakeKeeper) gone(work *fleetv1.Gone) (net.Conn, *fleetv1.Result, error)
 // result returns the Result of a Work that answers with no value: ok when err is nil, and otherwise failed with err's text.
 func result(err error) *fleetv1.Result {
 	if err != nil {
-		return &fleetv1.Result{Detail: err.Error(), Code: string(node.CodeFailed)}
+		return &fleetv1.Result{Detail: err.Error(), ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}
 	}
 	return &fleetv1.Result{Ok: true}
 }
 
 // goneResult returns the failed Result of a session whose holder is gone: no holder holds its session lock.
 func goneResult() *fleetv1.Result {
-	return &fleetv1.Result{Detail: "no holder holds the session", Code: string(node.CodeGone)}
+	return &fleetv1.Result{Detail: "no holder holds the session", ResultCode: fleetv1.ResultCode_RESULT_CODE_GONE}
 }
 
 // exitAnswer returns the answer of an end or gone Work for a holder's exit record, and whether the holder wrote one.
