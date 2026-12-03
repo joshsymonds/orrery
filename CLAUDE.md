@@ -34,3 +34,32 @@ Example (2026-11-26): a release stopped when the nix build of its tag failed a t
 fix, but the engine refused to send the release back to planning because `replanOfStop` allowed a replan only for an
 integrator or reviewer stop. The fix was to remove that cause list, so the engine carries out whatever recovery the
 planner chooses, and not to add a replan budget, once-per-tip guards or a build check inside the pin step.
+
+## What to bring the owner, and how
+
+The owner accepts what the conversation tells him, usually within a minute, and answers most questions with the
+recommendation (2026-11-30: 58 of 88 contracts accepted under a minute after their text existed; 113 of 127 answers
+matched the recommendation). So whatever reaches him has to carry its weight in the question itself. A mention inside a
+long message, a clause in another question or a line in a contract does not reach him.
+
+- **Bring only what no model or judge can settle.** Taste, scope, the irreversible, giving up on a change. Before
+  asking, check this file, the accepted designs and his earlier answers to questions of the same kind; a question one
+  of them already answers is not his.
+- **A contract is short and picture-first, so nothing important is easy to miss.** What will be built is visible at a
+  glance: the picture of the result, a few plain criteria, and any real decision. When he accepts, everything in it is
+  built; if he accepted something he did not mean, the contract was presented badly. Never bury the substance in a
+  clause, an exclusion, an "adopted as-is" line, or item four of five in a long message.
+- **Show the difference first.** His dated words or the accepted drawing beside the new one; then each choice as the
+  action it starts ("Build as drawn", "Accept as built", never "keep" or "approve"), with what it costs and whether it
+  can be undone; the recommendation and its reason last.
+- **Say back what happens.** After he answers, one line: what will now be done and what reopens.
+- **His decisions and accepted designs govern over what shipped.** No step edits a recorded decision or a reference to
+  match the build. A departure goes to him as a question, with both choices carried out.
+- **Tell him only what waits on him or changes what he gets.** A question says what is stopped while it waits.
+  Released, a requirement dropped, a departure settled on his earlier word, are a line, not a push. Building, retrying,
+  replanning and fixing stay quiet, readable on the page; repeats are one sentence naming the cause.
+
+Example (2026-11-22): drawings for hosts removed the host meters from the conversation head, reversing his recorded
+decision. It was mentioned three times before he accepted, the last as a clause inside decision 22, "One contract or
+two", which he answered "22. Sure." He found the loss in the product two days later ("Why did machine load go away?").
+A short contract whose picture showed the head as it would be built, without its meters, would have shown him.

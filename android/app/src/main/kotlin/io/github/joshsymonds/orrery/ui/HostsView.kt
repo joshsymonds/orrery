@@ -19,20 +19,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.HostEntry
-import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import kotlin.math.roundToInt
 
 /** The wait between the hosts view's Host.Status reads, the same as the pane screen's read waits. */
 private const val HOSTS_POLL_MILLIS = 1_000L
-
-/** The level every meter here draws at: the server sends no levels per host, so no meter draws as warn or crit. */
-private const val HOST_METER_LEVEL = "ok"
 
 /**
  * The hosts the server's Host.Status lists, in its order, or null when the call fails, so the view keeps the hosts it
@@ -50,7 +45,7 @@ private suspend fun fetchHosts(client: OrreryClient): List<HostEntry>? =
 /**
  * The hosts view, opened from the inbox head's Hosts action under the title "Hosts". It lists each host in the server's
  * order: its name, with what its presence says at [now] (its offline words with when it was last heard, and its inbox while it waits),
- * then its load percent and its memory percent, which an offline host does not show, so it shows no numbers. It reads
+ * then its meters, the stats its own entry carries, which an offline host does not show, so it shows no numbers. It reads
  * Host.Status when it opens and every [HOSTS_POLL_MILLIS] while it is started, and [onBack] returns to the inbox.
  */
 @Composable
@@ -89,8 +84,8 @@ fun HostsView(
 }
 
 /**
- * One host's row, tagged "host-row:<name>": its label with its [presence] at [nowSeconds], then its load and memory meters
- * unless it is offline. An offline host shows its label's words and no meters, so it shows no numbers.
+ * One host's row, tagged "host-row:<name>": its label with its [presence] at [nowSeconds], then its meters, the host's
+ * newest stats, unless it is offline. An offline host shows its label's words and no meters, so it shows no numbers.
  */
 @Composable
 private fun HostRow(host: HostEntry, presence: HostPresence, nowSeconds: Long) {
@@ -100,15 +95,7 @@ private fun HostRow(host: HostEntry, presence: HostPresence, nowSeconds: Long) {
     ) {
         HostLabel(host.name, presence = presence, nowSeconds = nowSeconds)
         if (!presence.offline) {
-            HostMeters(
-                listOf(
-                    HostStat("load", percentOf(host.loadPercent), host.loadPercent, HOST_METER_LEVEL),
-                    HostStat("memory", percentOf(host.memoryPercent), host.memoryPercent, HOST_METER_LEVEL),
-                ),
-            )
+            HostMeters(host.stats)
         }
     }
 }
-
-/** A percent as the whole number a meter's value shows, such as "13%". */
-private fun percentOf(percent: Double): String = "${percent.roundToInt()}%"

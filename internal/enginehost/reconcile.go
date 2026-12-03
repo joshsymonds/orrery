@@ -203,17 +203,12 @@ func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[st
 	return settled, unlisted, readErr
 }
 
-// readyHost is a holderhost.Host that reports whether it is ready to take work: a remote host's fleethost.Host is one. A host
-// that is not ready answers no host op until it is, so a pass does not wait on it (see sessionsOf).
-type readyHost interface {
-	Ready() (bool, <-chan struct{})
-}
-
-// sessionsOf returns the ids that have a holder directory on held. A remote host that is not ready to take work is not asked:
+// sessionsOf returns the ids that have a holder directory on held. A remote host that is not ready to take work (a
+// hostReadier that reads not ready) answers no host op until it is, so a pass does not wait on it and it is not asked:
 // it answers with an error that matches holderhost.ErrUnreachable at once, as a host with no open Take did before its work
 // waited for it, so the pass that asked leaves the host as it is and watches its reach.
 func sessionsOf(ctx context.Context, held placedHost) ([]string, error) {
-	if ready, isReady := held.host.(readyHost); isReady {
+	if ready, isReady := held.host.(hostReadier); isReady {
 		if open, _ := ready.Ready(); !open {
 			return nil, fmt.Errorf("list the holders of %s: the host is not ready to take work: %w",
 				held.name, holderhost.ErrUnreachable)
@@ -266,8 +261,9 @@ func (m *Manager) watchHost(ctx context.Context, held placedHost, changed <-chan
 	go m.watchReach(ctx, held, changed)
 }
 
-// watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable. Once that
-// reconcile is done, it resumes each row pending on the host (see resumeHostBacks). It ends when ctx ends.
+// watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable and is ready to
+// take work (see awaitHostReady). Once that reconcile is done, it resumes each row pending on the host (see
+// resumeHostBacks). It ends when ctx ends.
 func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}) {
 	defer m.watchers.Done()
 	for {
@@ -278,9 +274,39 @@ func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-cha
 		}
 		var reachable bool
 		reachable, changed = held.host.Reach()
-		if reachable {
+		if reachable && awaitHostReady(ctx, held.host, changed) {
 			m.reconcileReachable(ctx, held)
 			m.resumeHostBacks(ctx, held)
+		}
+	}
+}
+
+// hostReadier is a host that tells when it is ready to take work, as fleethost.Host does. A host heard again reads
+// reachable before it can take work: its heartbeat and its Take arrive apart, and its work waits until its Take opens. A
+// host that is not a hostReadier takes work whenever it is reachable.
+type hostReadier interface {
+	Ready() (bool, <-chan struct{})
+}
+
+// awaitHostReady waits until host, which read reachable, is ready to take work, and reports true then. It reports false
+// when reach, the channel of the host's next change of reach, closes first, so the caller reads the host's reach again,
+// or when ctx ends.
+func awaitHostReady(ctx context.Context, host holderhost.Host, reach <-chan struct{}) bool {
+	readier, ok := host.(hostReadier)
+	if !ok {
+		return true
+	}
+	for {
+		ready, changed := readier.Ready()
+		if ready {
+			return true
+		}
+		select {
+		case <-changed:
+		case <-reach:
+			return false
+		case <-ctx.Done():
+			return false
 		}
 	}
 }

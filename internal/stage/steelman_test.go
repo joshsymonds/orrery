@@ -155,6 +155,33 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 	}
 }
 
+// TestStageSteelmanPacketGivesTheDesignsOrder checks that a design whose contracts start after one another gives the
+// discovery pass its order, each edge with its reason, after the contracts, so the pass can judge whether an edge waits
+// on a whole contract for interfaces alone.
+func TestStageSteelmanPacketGivesTheDesignsOrder(t *testing.T) {
+	t.Parallel()
+	fx := newStageSteelmanFixture(t)
+	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDA, "Contract A"))
+	proposeSteelmanContract(t, fx, steelmanFixtureContract(steelmanIDB, "Contract B"))
+	if err := fx.store.AddDesignEdge(t.Context(), stageDesign, steelmanIDB, steelmanIDA,
+		"B sends the messages A defines", stageResearchNow()); err != nil {
+		t.Fatalf("AddDesignEdge: %v", err)
+	}
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{}); err != nil {
+		t.Fatalf("Steelman: %v", err)
+	}
+	if len(fx.starter.starts) != 1 {
+		t.Fatalf("starts = %d, want one discovery start", len(fx.starter.starts))
+	}
+	prompt := fx.starter.starts[0].Prompt
+	order := "## The design's order\n\n- " + steelmanIDB + " starts after " + steelmanIDA +
+		": B sends the messages A defines\n"
+	if !strings.HasSuffix(prompt, order) {
+		t.Errorf("the discovery prompt does not end with the design's order %q; its end is %q", order,
+			prompt[max(0, len(prompt)-len(order)-40):])
+	}
+}
+
 func TestStageSteelmanContractOfOneIsItsOwnPacket(t *testing.T) {
 	t.Parallel()
 	fx := newStageSteelmanFixture(t)

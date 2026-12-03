@@ -12,13 +12,16 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
@@ -28,10 +31,13 @@ import (
 const panesBase = "http://panes"
 
 // Report reports the host's state to the controller until ctx ends, or until the host's pane watch ends with an error.
-// Each fleetctl.HeartbeatInterval on cfg.Clock it sends a heartbeat: the host's full pane listing, its load and memory,
-// its folders and roots, its build and the protocol version. Each pane change that cfg.Panes.Watch delivers is sent as a
-// PaneReport, with the transition the change made when it moved the pane's state. A report that fails is logged and
-// nothing is retried: the next heartbeat carries the host's state again.
+// Each fleetctl.HeartbeatInterval on cfg.Clock it sends a heartbeat: the host's full pane listing, its folders and
+// roots, its build and the protocol version. A heartbeat that cannot be built is logged and not sent.
+// Then, whether or not the heartbeat was sent, it sends a Health: the host's clock, the stats of cfg.HostStatus, its
+// readings from cfg.Readings, and its build and the protocol version. Each pane change that cfg.Panes.Watch delivers is
+// sent as a PaneReport, with the transition the change made when it moved the pane's state. A report that fails is
+// logged and nothing is retried: the next heartbeat carries the host's state again, and the next tick sends the next
+// Health.
 func Report(ctx context.Context, cfg Config) error {
 	rep := newReporter(cfg)
 	watchCtx, stop := context.WithCancel(ctx)
@@ -50,6 +56,7 @@ func Report(ctx context.Context, cfg Config) error {
 			return watchEnded(ctx, <-watched)
 		case <-cfg.Clock.After(fleetctl.HeartbeatInterval):
 			rep.heartbeat(ctx)
+			rep.health(ctx)
 		}
 	}
 }
@@ -81,6 +88,9 @@ type reporter struct {
 func newReporter(cfg Config) *reporter {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	client := &http.Client{Transport: handlerTransport{handler: cfg.Panes.Handler()}}
 	return &reporter{
@@ -161,26 +171,88 @@ func (r *reporter) heartbeat(ctx context.Context) {
 	r.send(ctx, "heartbeat", &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: hb}})
 }
 
-// buildHeartbeat returns the host's heartbeat: its panes, its load and memory, its folders and roots, its build and the
-// protocol version. It fails when the host's panes or load cannot be read.
+// health builds the host's health message and sends it. It takes no lock: the status command and the readings do not
+// read the pane snapshots the lock guards, and the status command may run for a while.
+func (r *reporter) health(ctx context.Context) {
+	now := timestamppb.New(r.cfg.Now())
+	stats, statsUnread := r.hostStats(ctx)
+	readings, readingsUnread := r.hostReadings(ctx)
+	r.send(ctx, "health", &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Health{Health: &fleetv1.Health{
+		Time:           now,
+		Stats:          stats,
+		StatsUnread:    statsUnread,
+		Readings:       readings,
+		ReadingsUnread: readingsUnread,
+		Build:          r.cfg.Build,
+		Protocol:       fleetctl.ProtocolVersion,
+	}}})
+}
+
+// hostStats returns the stats of the host's status command. When no command is configured, or when it fails, it returns
+// no stats and the reason.
+func (r *reporter) hostStats(ctx context.Context) ([]*orreryv1.HostStat, string) {
+	if r.cfg.HostStatus == nil {
+		return nil, "no host status command is configured"
+	}
+	stats, err := r.cfg.HostStatus(ctx)
+	if err != nil {
+		return nil, err.Error()
+	}
+	out := make([]*orreryv1.HostStat, 0, len(stats))
+	for _, stat := range stats {
+		out = append(out, hostStat(stat))
+	}
+	return out, ""
+}
+
+// hostStat returns the HostStat of stat, with the percent copied so that the message does not share the stat's storage.
+func hostStat(stat hoststatus.Stat) *orreryv1.HostStat {
+	hs := &orreryv1.HostStat{Label: stat.Label, Value: stat.Value, Level: stat.Level}
+	if stat.Percent != nil {
+		percent := *stat.Percent
+		hs.Percent = &percent
+	}
+	return hs
+}
+
+// hostReadings returns the host's readings. When no readings are configured, or when they fail, it returns none and the
+// reason.
+func (r *reporter) hostReadings(ctx context.Context) (*fleetv1.HostReadings, string) {
+	if r.cfg.Readings == nil {
+		return nil, "no readings are configured"
+	}
+	readings, err := r.cfg.Readings(ctx)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return &fleetv1.HostReadings{
+		LoadPercent:       readings.Load.LoadPercent,
+		MemoryPercent:     readings.Load.MemoryPercent,
+		PressureSomeAvg10: readings.State.PressureSomeAvg10,
+		PressureRead:      readings.State.PressureRead,
+		MemTotal:          readings.State.MemTotal,
+		MemAvailable:      readings.State.MemAvailable,
+		Cpus:              int64(readings.State.CPUs),
+		GateSliceCpuUsec:  readings.State.GateSliceCPUUsec,
+		GateSliceMemory:   readings.State.GateSliceMemory,
+		Scopes:            maps.Clone(readings.State.Scopes),
+	}, ""
+}
+
+// buildHeartbeat returns the host's heartbeat: its panes, its folders and roots, its build and the protocol version. It
+// fails when the host's panes cannot be listed.
 func (r *reporter) buildHeartbeat(ctx context.Context) (*fleetv1.Heartbeat, error) {
 	listed, err := r.listPanes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	load, err := r.cfg.Panes.Load(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("fleetagent: read the load: %w", err)
-	}
 	folders, roots := r.cfg.Folders()
 	return &fleetv1.Heartbeat{
-		Panes:         r.hostPanes(ctx, listed),
-		LoadPercent:   load.LoadPercent,
-		MemoryPercent: load.MemoryPercent,
-		Folders:       folders,
-		Roots:         roots,
-		Build:         r.cfg.Build,
-		Protocol:      fleetctl.ProtocolVersion,
+		Panes:    r.hostPanes(ctx, listed),
+		Folders:  folders,
+		Roots:    roots,
+		Build:    r.cfg.Build,
+		Protocol: fleetctl.ProtocolVersion,
 	}, nil
 }
 

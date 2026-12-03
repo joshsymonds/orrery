@@ -44,6 +44,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
@@ -72,6 +73,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/summary"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/orrery/internal/upkeep"
 )
 
 // Exit codes.
@@ -1078,8 +1080,11 @@ type sessionHost struct {
 	steering   enginehost.SteeringSessions
 	contracts  *enginehost.Contracts
 	designs    *enginehost.Designs
+	upkeepEpic *enginehost.UpkeepEpics
 	stage      enginev1connect.StageHandler
 	accounts   *enginehost.Accounts
+	failures   enginehost.FailureStore
+	upkeep     enginehost.UpkeepStore
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1118,6 +1123,12 @@ type sessionHost struct {
 	// designNoticesDone is closed when the design notice loop returns, and is nil when no loop runs.
 	designNoticesDone chan struct{}
 
+	// upkeepNoticesDone is closed when the upkeep notice loop returns, and is nil when no loop runs.
+	upkeepNoticesDone chan struct{}
+
+	// upkeepDraftsDone is closed when the upkeep drafting pass returns, and is nil when no pass runs.
+	upkeepDraftsDone chan struct{}
+
 	// stopProbes cancels the limit prober's Run, which closes probesDone when it returns. Both are nil when no prober
 	// runs (see startProbes).
 	stopProbes context.CancelFunc
@@ -1146,6 +1157,9 @@ type sessionHost struct {
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
 	relayDone chan error
+	// relayDraining is set once shutdown starts. From then on the relay serves only what a host needs to finish the work
+	// the shutdown's phases send it, and answers every other call unavailable (see drainingRelay).
+	relayDraining atomic.Bool
 	// callerEvents is the caller-event delivery. Its Wake asks for a round. stopCallerEvents cancels its Run, which closes
 	// callerEventsDone when it returns.
 	callerEvents     *enginehost.CallerEvents
@@ -1288,9 +1302,14 @@ func startSessions(
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st)
 		commands, stepCommands = host.manager, host.steps
-		host.epics, host.steering, host.contracts, host.accounts = st, epicSteering(host.manager, st, hosts, hostName),
-			contractsOf(st, hosts, hostName, acceptCheck), &enginehost.Accounts{Store: st, Now: time.Now}
-		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
+		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.upkeep = st,
+			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
+			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
+		host.designs, host.upkeepEpic = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement},
+			enginehost.NewUpkeepEpics(enginehost.UpkeepConfig{
+				Contracts: host.contracts, Epics: host.epics, Steering: host.steering, Hosts: hosts, Host: hostName,
+				Placement: placement, Roots: rootListers(remotes), Records: st,
+			})
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
 		host.startWriter(ctx)
@@ -1326,8 +1345,8 @@ func startSessions(
 }
 
 // hostLoadOf returns the HostLoad of the manager whose controller is named own. The controller's own host reads its
-// load from its proc filesystem (hostload.Local), and each remote host reads its load from its stored heartbeat, through
-// its fleethost.Host's Load. A host that is neither is an error.
+// load from its proc filesystem (hostload.Local), and each remote host reads its load from its newest health, through its
+// fleethost.Host's Load. A host that is neither is an error.
 func hostLoadOf(own string, remotes map[string]*fleethost.Host) func(context.Context, string) (node.Load, error) {
 	return func(ctx context.Context, host string) (node.Load, error) {
 		if host == own {
@@ -1441,7 +1460,7 @@ func (h *sessionHost) startRelay(
 		Address: opts.relayListen,
 		Hosts:   file.Hosts,
 		WhoIs:   whoIs,
-		Handler: enginehost.NewRelayHandler(cfg),
+		Handler: drainingRelay(enginehost.NewRelayHandler(cfg), &h.relayDraining),
 		Secret:  secret,
 		Logger:  logger,
 	}
@@ -1453,7 +1472,9 @@ func (h *sessionHost) startRelay(
 	if err != nil {
 		return fmt.Errorf("relay listener: %w", err)
 	}
-	relayCtx, cancel := context.WithCancel(ctx)
+	// The relay outlives ctx, which a signal ends: stop ends it once the shutdown's phases are done, so the hosts can still
+	// answer the host work those phases send them (see stop).
+	relayCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	h.stopRelay = cancel
 	h.relayDone = make(chan error, 1)
 	go func() { h.relayDone <- relay.Serve(relayCtx) }()
@@ -1508,6 +1529,8 @@ func (h *sessionHost) serveConfig(
 		Designs:    h.designs,
 		Stage:      h.stage,
 		Accounts:   h.accounts,
+		Failures:   h.failures,
+		Upkeep:     h.upkeep,
 		PaneSends:  h.paneSends,
 		Host:       hostName,
 		CallerHost: callerHost,
@@ -1582,6 +1605,34 @@ func readoptCheck(
 			return check, err
 		}
 		return verify(ctx, row)
+	}
+}
+
+// awaitUpkeepDrafts waits for the upkeep drafting pass to return, when one runs. The pass returns once the flow stops.
+func (h *sessionHost) awaitUpkeepDrafts() {
+	if h.upkeepDraftsDone != nil {
+		<-h.upkeepDraftsDone
+	}
+}
+
+// readoptStepCheck is the ReadoptCheck of the steps: readoptCheck, and for a re-adopted drafting step, the check its
+// drafting pass gives it (upkeep.ReadoptCheck), which checks the return against the upkeep epics the host makes. The host
+// makes its upkeep epics after its steps, so a drafting row is checked against them when it is re-adopted, and a drafting
+// row re-adopted before they are made is an error, which leaves the row unregistered.
+func (h *sessionHost) readoptStepCheck(
+	st *store.Store,
+	hosts hostexec.Hosts,
+	getenv func(string) string,
+) func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+	check := readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv)
+	return func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
+		if row.Schema != upkeep.DraftSchema {
+			return check(ctx, row)
+		}
+		if h.upkeepEpic == nil {
+			return nil, errors.New("upkeep epics are not made yet")
+		}
+		return upkeep.ReadoptCheck(st, h.upkeepEpic)(ctx, row)
 	}
 }
 
@@ -1717,12 +1768,22 @@ func (h *sessionHost) stopBroker() {
 	h.broker.Close()
 }
 
-// stop stops the broker, then the relay when one listens, then serving the session socket, and then shuts the sessions
-// down. Serve's shutdown closes the connections of the Acquire calls still blocked, and an Acquire whose context ends
-// would end its grant, so the broker closes first. The relay stops before the session socket, since its calls reach the
-// same services. It returns the errors the relay and the session service ended with, if any.
+// stop stops the broker, sets the relay draining, stops serving the session socket, shuts the sessions down, and then
+// stops the relay when one listens. Serve's shutdown closes the connections of the Acquire calls still blocked, and an
+// Acquire whose context ends would end its grant, so the broker closes first. The relay's calls reach the same services
+// as the session socket, so it drains before the socket stops: from then on it refuses every call but the hosts' own,
+// and no host starts new work. Those calls stay served through the shutdown, since the steps, captures, gates and
+// sessions that end in it do their last work on their hosts, removing a worktree or stopping a holder, and a host
+// reaches orreryd only through the relay. It returns the errors the relay and the session service ended with, if any.
 func (h *sessionHost) stop() error {
 	h.phase("broker", h.stopBroker)
+	h.relayDraining.Store(true)
+	var serveErr error
+	h.phase("session socket", func() {
+		h.stopServe()
+		serveErr = <-h.serveDone
+	})
+	h.shutdown()
 	var relayErr error
 	if h.stopRelay != nil {
 		h.phase("relay", func() {
@@ -1732,16 +1793,26 @@ func (h *sessionHost) stop() error {
 			}
 		})
 	}
-	var serveErr error
-	h.phase("session socket", func() {
-		h.stopServe()
-		serveErr = <-h.serveDone
-	})
-	h.shutdown()
 	if serveErr != nil {
 		serveErr = fmt.Errorf("session service: %w", serveErr)
 	}
 	return errors.Join(relayErr, serveErr)
+}
+
+// drainingRelay returns next, which serves the relay's calls, refusing each call but a host's own once draining is set.
+// A host's own calls are the Fleet service, through which it takes its work and reports its results, and the holder
+// links it dials back for that work (protocol.LinkPath). Every other call, as a host's CLI or MCP call that would start
+// new work, is answered 503, which a Connect client reads as unavailable.
+func drainingRelay(next http.Handler, draining *atomic.Bool) http.Handler {
+	fleet := "/" + fleetv1connect.FleetName + "/"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hosts := strings.HasPrefix(r.URL.Path, fleet) || strings.HasPrefix(r.URL.Path, protocol.LinkPath)
+		if draining.Load() && !hosts {
+			http.Error(w, "orreryd is shutting down", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // sessionState returns the state directory getenv names and the environment of every child a holder runs: sessions,
@@ -1918,11 +1989,12 @@ func (h *sessionHost) newSteps(
 		Haiku:        haiku,
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
-		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
+		ReadoptCheck: h.readoptStepCheck(st, hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
-		Host: hostName, Hosts: hosts, Placement: placement,
+		Upkeep: st,
+		Host:   hostName, Hosts: hosts, Placement: placement,
 	})
 }
 
@@ -2044,6 +2116,16 @@ func (h *sessionHost) startFlow(
 		flow.WaitDrives()
 		close(h.flowDone)
 	}()
+	// The drafting pass starts upkeep epics for each authorized repository, under the flow's context, so it stops with the
+	// flow. It needs no router: a draft's end reaches the owner through the upkeep notices.
+	drafts := upkeep.NewPass(upkeep.PassConfig{
+		Store: st, Steps: h.steps, Epics: h.upkeepEpic, Getenv: getenv, Logger: logger,
+	})
+	h.upkeepDraftsDone = make(chan struct{})
+	go func() {
+		drafts.Run(flowCtx)
+		close(h.upkeepDraftsDone)
+	}()
 	if router == nil {
 		return
 	}
@@ -2060,6 +2142,12 @@ func (h *sessionHost) startFlow(
 	go func() {
 		designNotices.Run(flowCtx)
 		close(h.designNoticesDone)
+	}()
+	upkeepNotices := upkeep.NewNoticePass(upkeep.Config{Store: st, Router: router, Logger: logger})
+	h.upkeepNoticesDone = make(chan struct{})
+	go func() {
+		upkeepNotices.Run(flowCtx)
+		close(h.upkeepNoticesDone)
 	}()
 }
 
@@ -2784,6 +2872,7 @@ func (h *sessionHost) shutdown() {
 			h.stopFlow()
 			<-h.flowDone
 		})
+		h.phase("upkeep drafts", h.awaitUpkeepDrafts)
 		h.phase("node checks", h.checks.Close)
 		h.phase("evidence", h.evidence.Close)
 		h.phase("gatherers", h.gatherers.Close)
@@ -2841,6 +2930,9 @@ func (h *sessionHost) shutdown() {
 		h.phase("captures", h.captures.Close)
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
+	}
+	if h.upkeepNoticesDone != nil {
+		h.phase("upkeep notices", func() { <-h.upkeepNoticesDone })
 	}
 	if h.writer != nil {
 		h.phase("writer", func() {
@@ -3288,13 +3380,15 @@ func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 
 // newRelay returns hub with the router cfg builds, which hub routes its notices through. The router restores each
 // stored notice through the rebuild of its source kind: a session notice through enginehost.RestoreNotice, an epic
-// notice through planner.RestoreNotice, a design notice through designnotice.RestoreNotice, a pane notice through
-// hub's rebuildPane. So hub is built first, and cfg's Rebuild is set here. A set webhook attaches to the router.
+// notice through planner.RestoreNotice, a design notice through designnotice.RestoreNotice, an upkeep notice through
+// upkeep.RestoreNotice, a pane notice through hub's rebuildPane. So hub is built first, and cfg's Rebuild is set here.
+// A set webhook attaches to the router.
 func newRelay(cfg route.Config, hub *relay) *relay {
 	cfg.Rebuild = map[string]route.Rebuild{
 		enginehost.SessionSource: enginehost.RestoreNotice,
 		planner.EpicSource:       planner.RestoreNotice,
 		designnotice.SourceKind:  designnotice.RestoreNotice,
+		upkeep.SourceKind:        upkeep.RestoreNotice,
 		paneSourceKind:           hub.rebuildPane,
 	}
 	hub.router = route.New(cfg)

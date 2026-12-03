@@ -623,16 +623,6 @@ CREATE TABLE contract_versions (
     changed_sections TEXT NOT NULL,-- JSON array of strings
     PRIMARY KEY (contract, version)
 );
-CREATE TABLE contract_states (
-    contract TEXT NOT NULL REFERENCES contracts (id),
-    seq INTEGER NOT NULL,          -- counted from 1
-    state TEXT NOT NULL,
-    version INTEGER NOT NULL,
-    session TEXT NOT NULL,         -- '' for the owner; no reference to sessions
-    words TEXT NOT NULL,
-    at INTEGER NOT NULL, base TEXT NOT NULL DEFAULT '', maker TEXT NOT NULL DEFAULT '' CHECK (maker IN ('', 'owner_serve', 'owner_conversation', 'conversation')), quote TEXT NOT NULL DEFAULT '', maker_reason TEXT NOT NULL DEFAULT '', delegation TEXT NOT NULL DEFAULT '', accepted_open TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (contract, seq)
-);
 CREATE TABLE epic_amendments (
     epic TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1395,6 +1385,106 @@ CREATE TABLE epic_host_calls (
     result BLOB,
     PRIMARY KEY (epic, seq)
 );
+CREATE TABLE host_health (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host TEXT NOT NULL,
+    host_time INTEGER NOT NULL,
+    received INTEGER NOT NULL,
+    health BLOB NOT NULL
+);
+CREATE INDEX host_health_host ON host_health (host, id);
+CREATE INDEX host_health_received ON host_health (received);
+CREATE TABLE failure_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repository TEXT NOT NULL,
+    package TEXT NOT NULL,
+    test TEXT NOT NULL,
+    file TEXT NOT NULL,
+    sign TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    description TEXT NOT NULL,
+    state TEXT NOT NULL,
+    words TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    UNIQUE (repository, package, test, file, sign, kind)
+);
+CREATE TABLE failure_occurrences (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item INTEGER NOT NULL REFERENCES failure_items(id),
+    epic TEXT NOT NULL,
+    source TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    ruling TEXT NOT NULL,
+    key_lines TEXT NOT NULL,
+    description TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    UNIQUE (source, item)
+);
+CREATE TABLE upkeep_authorizations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repository TEXT NOT NULL,      -- the path the failure ledger keys the ledger by (store.LedgerRepository)
+    words TEXT NOT NULL,
+    granted INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    revoke_words TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX upkeep_authorizations_live ON upkeep_authorizations (repository) WHERE revoked = 0;
+CREATE TABLE upkeep_epics (
+    epic TEXT PRIMARY KEY,
+    repository TEXT NOT NULL,
+    authorization INTEGER NOT NULL REFERENCES upkeep_authorizations(id),
+    created INTEGER NOT NULL,
+    settled INTEGER NOT NULL DEFAULT 0,
+    settled_phase TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE upkeep_epic_items (
+    epic TEXT NOT NULL,
+    item INTEGER NOT NULL REFERENCES failure_items(id),
+    PRIMARY KEY (epic, item)
+);
+CREATE TABLE upkeep_drafts (
+    step TEXT PRIMARY KEY,
+    repository TEXT NOT NULL,
+    authorization INTEGER NOT NULL,
+    mark TEXT NOT NULL,
+    started INTEGER NOT NULL,
+    ended INTEGER NOT NULL DEFAULT 0,
+    outcome TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE upkeep_set_asides (
+    item INTEGER PRIMARY KEY REFERENCES failure_items(id),
+    reason TEXT NOT NULL,
+    step TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE TABLE upkeep_notices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repository TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('draft_failed', 'set_aside', 'epic_created')),
+    epic TEXT NOT NULL DEFAULT '',
+    items TEXT NOT NULL DEFAULT '[]',
+    text TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    told INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE contract_states (
+    contract TEXT NOT NULL REFERENCES contracts (id),
+    seq INTEGER NOT NULL,          -- counted from 1
+    state TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    session TEXT NOT NULL,         -- '' for the owner; no reference to sessions
+    words TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    base TEXT NOT NULL DEFAULT '',
+    maker TEXT NOT NULL DEFAULT '' CHECK (maker IN ('', 'owner_serve', 'owner_conversation', 'conversation', 'upkeep_authorization')),
+    quote TEXT NOT NULL DEFAULT '',
+    maker_reason TEXT NOT NULL DEFAULT '',
+    delegation TEXT NOT NULL DEFAULT '',
+    accepted_open TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (contract, seq)
+);
 CREATE TABLE host_inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     host TEXT NOT NULL,
@@ -1494,6 +1584,9 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (172,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (173,185,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (174,186,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (175,187,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (176,188,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (177,189,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (178,190,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

@@ -57,9 +57,9 @@ func Listen(socketPath string) (net.Listener, error) {
 	return ln, nil
 }
 
-// ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage and Fleet is one of the
-// services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage and Fleet are served by
-// ServeWith alone. Options apply to each handler.
+// ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet, Failures and Upkeep
+// is one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet,
+// Failures and Upkeep are served by ServeWith alone. Options apply to each handler.
 type ServeConfig struct {
 	Commands  Commands
 	Steps     StepCommands
@@ -82,6 +82,12 @@ type ServeConfig struct {
 	// Fleet is the Fleet service's router, desk and keeper. A nil Fleet refuses ReportSeen and WatchDesk as unavailable,
 	// and a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable.
 	Fleet *Fleet
+	// Failures is the failure ledger the Failures service reads and reopens items of. A nil Failures refuses every
+	// Failures RPC as unavailable.
+	Failures FailureStore
+	// Upkeep is the store the Upkeep service grants, revokes and lists upkeep authorizations in. A nil Upkeep refuses
+	// every Upkeep RPC as unavailable.
+	Upkeep UpkeepStore
 	// Host is the name of the controller's host: its create checks run on the Host that Hosts resolves it to, and with
 	// no Placement each epic the Epics service creates is stamped with it.
 	Host string
@@ -111,7 +117,8 @@ type ServeConfig struct {
 // and BringBack on a headless step id, since a step is driven only through the Steps service. opts apply to each of the
 // ten handlers. Serve serves no pane sends, so the PaneSends service refuses every RPC as unavailable, no accounts, so
 // the Accounts service refuses every RPC as unavailable, no designs, so the Designs service refuses every RPC as
-// unavailable, and no fleet, so the Fleet and Hosts services refuse every RPC they serve as unavailable.
+// unavailable, no fleet, so the Fleet and Hosts services refuse every RPC they serve as unavailable, and no failure
+// ledger, so the Failures service refuses every RPC as unavailable, and no upkeep store, so the Upkeep service does.
 func Serve(
 	ctx context.Context,
 	ln net.Listener,
@@ -196,6 +203,10 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	accountsPath, accountsHandler := enginev1connect.NewAccountsHandler(
 		&accountService{accounts: cfg.Accounts}, opts...)
 	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...)
+	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
+		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
+	upkeepPath, upkeepHandler := enginev1connect.NewUpkeepHandler(
+		&upkeepService{upkeep: cfg.Upkeep, now: time.Now}, opts...)
 	mux := http.NewServeMux()
 	mux.Handle(protocol.LinkPath, linkHandler(cfg.Fleet))
 	mux.Handle(path, handler)
@@ -212,15 +223,19 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	mux.Handle(paneSendsPath, paneSendsHandler)
 	mux.Handle(accountsPath, accountsHandler)
 	mux.Handle(fleetPath, fleetHandler)
+	mux.Handle(failuresPath, failuresHandler)
+	mux.Handle(upkeepPath, upkeepHandler)
 	return mux
 }
 
 // ServeWith answers the services that cfg describes on ln until ctx ends, as Serve does, and also answers the PaneSends
 // service with cfg.PaneSends, the Accounts service with cfg.Accounts, the Designs service with cfg.Designs, the Stage
-// service with cfg.Stage, and the Fleet service with cfg.Fleet. It then shuts down within shutdownWait and returns nil.
-// A nil cfg.PaneSends refuses every PaneSends RPC as unavailable, a nil cfg.Accounts refuses every Accounts RPC as
-// unavailable, a nil cfg.Designs refuses every Designs RPC as unavailable, and a nil cfg.Stage answers every Stage RPC
-// as unimplemented. A nil cfg.Fleet refuses ReportSeen and WatchDesk as unavailable, and a nil cfg.Fleet.Keeper refuses
+// service with cfg.Stage, the Fleet service with cfg.Fleet, the Failures service with cfg.Failures and the Upkeep
+// service with cfg.Upkeep. It then shuts down within shutdownWait and returns nil. A nil cfg.PaneSends refuses every
+// PaneSends RPC as unavailable, a nil cfg.Accounts refuses every Accounts RPC as unavailable, a nil cfg.Designs refuses
+// every Designs RPC as unavailable, a nil cfg.Failures refuses every Failures RPC as unavailable, a nil cfg.Upkeep
+// refuses every Upkeep RPC as unavailable, and a nil cfg.Stage answers every Stage RPC as
+// unimplemented. A nil cfg.Fleet refuses ReportSeen and WatchDesk as unavailable, and a nil cfg.Fleet.Keeper refuses
 // Take, Report and the Hosts RPCs as unavailable. A nil cfg.Captures refuses
 // CaptureEvidence as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A nil cfg.Lister
 // refuses ListCaptures as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The other fields

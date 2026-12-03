@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"tailscale.com/tailcfg"
@@ -133,32 +134,41 @@ func (c *nodeStartedClock) After(d time.Duration) <-chan time.Time {
 }
 
 // startNodeReports runs orrery node as agent b, with --relay at relayAddr and the fleet secret, and with clock as the
-// clock of its reports. It runs through parseNode and serveNode, as startNodeForward does, and returns once the node
-// has started its reports. The node runs until the test ends.
+// clock of its reports. Its health reads an empty root, so no test reads the machine's files. It runs through parseNode
+// and serveNode, as startNodeForward does, and returns once the node has started its reports. The node runs until the
+// test ends.
 func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
+	t.Helper()
+	startNodeReportsWith(t, relayAddr, clock, nil, nodeSeams{rootFS: fstest.MapFS{}})
+}
+
+// startNodeReportsWith runs orrery node as startNodeReports does, with the flags of extra added to its command line and
+// the seams of seams. The stateDir, clock, build and runUnit seams are set by startNodeReportsWith, so seams sets the
+// others.
+func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock, extra []string, seams nodeSeams) {
 	t.Helper()
 	secret := filepath.Join(t.TempDir(), "fleet-secret")
 	exectest.WriteFile(t, secret, []byte(nodeSecret+"\n"), 0o600)
-	cfg, err := parseNode([]string{
+	args := []string{
 		"--controller", nodeAgentController, "--relay", relayAddr,
 		"--secret-file", secret,
-	})
+	}
+	cfg, err := parseNode(append(args, extra...))
 	if err != nil {
 		t.Fatalf("parseNode: %v", err)
 	}
 	cfg.daemonSocket = filepath.Join(t.TempDir(), "orreryd.sock")
 	cfg.serveSessions = true
 	started := newNodeStartedClock(clock)
-	cfg.seams = nodeSeams{
-		stateDir: t.TempDir(),
-		clock:    started,
-		// The node runs as the build that the take test queues its UpdateOrrery for, so an item for it is answered on the
-		// target build. runUnit fails any install, so no test starts a real unit.
-		build: nodeTakeBuild,
-		runUnit: func(context.Context, string, []string) error {
-			return errors.New("node reports test runs no install")
-		},
+	seams.stateDir = t.TempDir()
+	seams.clock = started
+	// The node runs as the build that the take test queues its UpdateOrrery for, so an item for it is answered on the
+	// target build. runUnit fails any install, so no test starts a real unit.
+	seams.build = nodeTakeBuild
+	seams.runUnit = func(context.Context, string, []string) error {
+		return errors.New("node reports test runs no install")
 	}
+	cfg.seams = seams
 	shell, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatalf("find sh: %v", err)

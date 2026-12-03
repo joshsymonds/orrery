@@ -45,7 +45,6 @@ func hostWorkKinds() []fleetv1.WorkKind {
 		fleetv1.WorkKind_WORK_KIND_KILL_LEFTOVERS,
 		fleetv1.WorkKind_WORK_KIND_PROCESS_ALIVE,
 		fleetv1.WorkKind_WORK_KIND_HOLDER_ALIVE,
-		fleetv1.WorkKind_WORK_KIND_HOST_STATE,
 		fleetv1.WorkKind_WORK_KIND_WAKE_PANE,
 		fleetv1.WorkKind_WORK_KIND_DECLINE_PANE,
 	}

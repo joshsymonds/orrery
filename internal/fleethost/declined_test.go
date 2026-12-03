@@ -68,6 +68,11 @@ func (*declinedKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, t
 	return nil, time.Time{}, errors.New("declinedKeeper: no heartbeat")
 }
 
+// Health has no health message to return, since the declined host sends none.
+func (*declinedKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
+	return &fleetv1.Health{}, time.Time{}, nil
+}
+
 // TestAgentDeclinesUnreadableWorkSettlesFailed checks that when the agent answers a Work it cannot read with a failed
 // Result, the op that sent the Work fails with that Result's detail. The error does not match ErrUnreachable, so the op
 // does not ask the host again, and the host stays reachable with the heard time it had.

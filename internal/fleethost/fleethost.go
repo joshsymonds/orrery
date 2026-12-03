@@ -4,7 +4,9 @@ package fleethost
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"time"
 
@@ -40,6 +42,9 @@ type Keeper interface {
 	Heard(host string) time.Time
 	// Heartbeat returns host's stored heartbeat and the time it was heard.
 	Heartbeat(ctx context.Context, host string) (*fleetv1.Heartbeat, time.Time, error)
+	// Health returns host's newest health message and the time the controller received it. A host that has sent none has an
+	// empty Health and the zero time.
+	Health(ctx context.Context, host string) (*fleetv1.Health, time.Time, error)
 }
 
 // Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's
@@ -71,8 +76,8 @@ func New(cfg Config) *Host {
 	return &Host{cfg: cfg}
 }
 
-// Reports is what a Host reports of its host: the host's state, which its host_state Work answers, and its folder roots,
-// its panes and its load, which the host's stored Heartbeat carries.
+// Reports is what a Host reports of its host. The host's state and load come from the host's newest health, and its folder
+// roots and its panes come from its stored heartbeat.
 type Reports interface {
 	// HostState returns the host's state, as grants.HostState describes it.
 	HostState(ctx context.Context) (grants.HostState, error)
@@ -123,32 +128,48 @@ func (h *Host) aliveOf(op string, answer *fleetv1.AliveAnswer) (bool, error) {
 	return answer.GetAlive(), nil
 }
 
-// HostState returns the host's state, as its agent samples it. It is asked once, without a retry, as node.Client asks it.
+// HostState returns the host's state, as the newest health the host sent carries it. It queues no Work for the host.
 func (h *Host) HostState(ctx context.Context) (grants.HostState, error) {
-	work := &fleetv1.Work{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
-	res, err := h.call(ctx, "host state", work)
+	readings, err := newestReadings(ctx, h)
 	if err != nil {
 		return grants.HostState{}, err
 	}
-	answer := res.GetHostState()
-	if answer == nil {
-		return grants.HostState{}, h.missing("host state")
-	}
-	return hostStateOf(answer), nil
+	return hostStateOf(readings), nil
 }
 
-// hostStateOf returns the grants.HostState that answer describes.
-func hostStateOf(answer *fleetv1.HostStateAnswer) grants.HostState {
+// hostStateOf returns the grants.HostState that readings hold. Its Scopes are a copy, so the caller does not share the map
+// of the health message.
+func hostStateOf(readings *fleetv1.HostReadings) grants.HostState {
 	return grants.HostState{
-		PressureSomeAvg10: answer.GetPressureSomeAvg10(),
-		PressureRead:      answer.GetPressureRead(),
-		MemTotal:          answer.GetMemTotal(),
-		MemAvailable:      answer.GetMemAvailable(),
-		CPUs:              int(answer.GetCpus()),
-		GateSliceCPUUsec:  answer.GetGateSliceCpuUsec(),
-		GateSliceMemory:   answer.GetGateSliceMemory(),
-		Scopes:            answer.GetScopes(),
+		PressureSomeAvg10: readings.GetPressureSomeAvg10(),
+		PressureRead:      readings.GetPressureRead(),
+		MemTotal:          readings.GetMemTotal(),
+		MemAvailable:      readings.GetMemAvailable(),
+		CPUs:              int(readings.GetCpus()),
+		GateSliceCPUUsec:  readings.GetGateSliceCpuUsec(),
+		GateSliceMemory:   readings.GetGateSliceMemory(),
+		Scopes:            maps.Clone(readings.GetScopes()),
 	}
+}
+
+// newestReadings returns the readings of host's newest health. A read error is returned wrapped. A host that has sent no
+// health, or whose health carries no readings, is an error that names the host and says why.
+func newestReadings(ctx context.Context, host *Host) (*fleetv1.HostReadings, error) {
+	name := host.cfg.Name
+	health, received, err := host.cfg.Keeper.Health(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("fleethost: health of %s: %w", name, err)
+	}
+	if received.IsZero() {
+		return nil, fmt.Errorf("fleethost: host %s has sent no health", name)
+	}
+	if unread := health.GetReadingsUnread(); unread != "" {
+		return nil, fmt.Errorf("fleethost: host %s has no readings: %s", name, unread)
+	}
+	if health.GetReadings() == nil {
+		return nil, fmt.Errorf("fleethost: host %s sent health with no readings", name)
+	}
+	return health.GetReadings(), nil
 }
 
 // Name returns the orrery name of the host, as Config names it.

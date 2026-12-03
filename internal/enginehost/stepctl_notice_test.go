@@ -70,6 +70,7 @@ func TestStepsReconcileEndsTheKeptStepWhenAnotherEndIsDropped(t *testing.T) {
 	startRun(t, writer)
 	restarted := f.restartSteps(t, writer)
 	err := restarted.Reconcile(t.Context())
+	restarted.cleanups.Wait()
 	if !errors.Is(err, store.ErrNoStep) {
 		t.Fatalf("Reconcile error = %v, want it to match ErrNoStep for the dropped end", err)
 	}

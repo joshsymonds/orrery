@@ -75,8 +75,11 @@ func (e epicsServer) List(
 	epics := make([]*orreryv1.Epic, 0, len(stored))
 	for _, summary := range stored {
 		id := summary.GetId()
-		epics = append(epics, storedEpicMessage(id, summary, summary.GetRepository(), summary.GetOpenQuestions(),
-			runningCounts(byEpic[id], ended[id])))
+		epic := storedEpicMessage(id, summary, summary.GetRepository(), summary.GetOpenQuestions(),
+			runningCounts(byEpic[id], ended[id]))
+		// A stored epic's Get answers StoredEpic, which carries no upkeep flag, so only the list marks upkeep epics.
+		epic.Upkeep = summary.GetUpkeep()
+		epics = append(epics, epic)
 	}
 	markEpics(epics, marks, now)
 	sort.Slice(epics, func(i, j int) bool { return epics[i].GetId() < epics[j].GetId() })

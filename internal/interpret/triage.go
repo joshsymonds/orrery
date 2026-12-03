@@ -19,7 +19,8 @@ import (
 const roleTriage = "triage"
 
 // TriageSchema is the schema a gate triage returns: its status, its verdict, the evidence it quotes for an environment
-// or flake verdict, the failing line it cites for a change, and its reason.
+// or flake verdict, the failing line it cites for a change, its reason, and optionally the open ledger item the failure
+// is or the identity of the failure. The kind enum is store.FailureKinds with "" for no identity.
 const TriageSchema = `{
   "title": "Gate triage return",
   "type": "object",
@@ -36,7 +37,37 @@ const TriageSchema = `{
       "type": "string",
       "description": "For change, the failing test or lint line copied exactly from the tails or key lines; empty if none."
     },
-    "reason": {"type": "string", "description": "Why, in one or two sentences."}
+    "reason": {"type": "string", "description": "Why, in one or two sentences."},
+    "item": {
+      "type": "integer",
+      "description": "The id of the open ledger item this failure is, as the Open ledger items section lists it. Leave out when it is none of them."
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "test", "file", "kind", "description"],
+      "description": "The identity of this failure when it is none of the open ledger items. Leave out when you name none.",
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "The package the failure is in, as the output's failure lines print it, such as github.com/x/y. Empty when it names none."
+        },
+        "test": {
+          "type": "string",
+          "description": "The test the failure is in, as the output prints it, such as TestFoo or TestFoo/case. A subtest may be named by itself. Empty when it is in no test."
+        },
+        "file": {
+          "type": "string",
+          "description": "The file the failure names, as the output prints it, such as foo_test.go. Empty when it names none."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["assertion", "hang", "panic", "build", "lint", "cleanup", "environment", "cost", "clock", "other", ""],
+          "description": "The kind of the failure: assertion, hang, panic, build, lint, cleanup, environment, cost, clock or other. Empty when you cannot tell."
+        },
+        "description": {"type": "string", "description": "What the failure said, in a line or two."}
+      }
+    }
   }
 }`
 
@@ -124,7 +155,8 @@ func readoptTriageCheck(
 }
 
 // recordTriage records the triage act names once the try of its step that act names has ended, as kinds.JudgeTriage
-// judges the step's row against the triaged check.
+// judges the step's row against the triaged check. Once stored, an environment or flake verdict is also recorded in
+// the failure ledger, best-effort (recordTriageFailure).
 func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	row, err := r.taskStep(ctx, epic.ID, act.Path, act.IDs[0])
 	if err != nil {
@@ -136,7 +168,11 @@ func (r *Runner) recordTriage(ctx context.Context, epic store.EpicRow, act Actio
 	}
 	triage := kinds.JudgeTriage(check, row)
 	triage.Check, triage.Path, triage.Step = check.ID, act.Path, row.ID
-	return r.storeTriage(ctx, epic, triage, at)
+	if storeErr := r.storeTriage(ctx, epic, triage, at); storeErr != nil {
+		return storeErr
+	}
+	r.recordTriageFailure(ctx, epic, act, check, row, triage, at)
+	return nil
 }
 
 // refuseTriage records the triage act names as change with reason, the triage whose step could never start. Its step is

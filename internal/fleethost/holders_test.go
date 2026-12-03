@@ -169,6 +169,11 @@ func (k *fakeKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, tim
 	return k.heartbeat, k.heard, nil
 }
 
+// Health has no health message to return, since the fake host sends none.
+func (k *fakeKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
+	return &fleetv1.Health{}, time.Time{}, nil
+}
+
 // launch starts the session of a launch Work under the Local, and detaches the controller that started it, so the holder
 // runs on with none attached.
 func (k *fakeKeeper) launch(ctx context.Context, launch *fleetv1.Launch) error {

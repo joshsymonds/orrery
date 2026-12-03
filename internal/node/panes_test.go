@@ -15,7 +15,7 @@ import (
 const fakePane = "%1"
 
 // fakeHostPanes is the HostPanes of these tests. DeclinePane answers declineErr and records each of its calls. The tests
-// reach the panes only through the agent's decline-pane op, so no test calls Handler, Watch or Load, which HostPanes also
+// reach the panes only through the agent's decline-pane op, so no test calls Handler or Watch, which HostPanes also
 // names, and each answers nothing.
 type fakeHostPanes struct {
 	// declineErr is what DeclinePane answers, and declined records the pane and question hash of each of its calls.
@@ -32,11 +32,6 @@ func (*fakeHostPanes) Handler() http.Handler {
 func (*fakeHostPanes) Watch(ctx context.Context, _ func(PaneEvent) error) error {
 	<-ctx.Done()
 	return ctx.Err()
-}
-
-// Load answers the zero Load.
-func (*fakeHostPanes) Load(context.Context) (Load, error) {
-	return Load{}, nil
 }
 
 // DeclinePane records the pane and question hash, and answers the fake's declineErr. The agent calls it on the goroutine

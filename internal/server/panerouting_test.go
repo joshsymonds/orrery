@@ -61,7 +61,7 @@ func (quietClock) After(time.Duration) <-chan time.Time {
 }
 
 // routingPanes is the node.HostPanes of a routing test's agent, which serves its machine's panes through handler. No
-// routing test watches the agent's panes or asks it for its load.
+// routing test watches the agent's panes.
 type routingPanes struct {
 	handler http.Handler
 }
@@ -75,11 +75,6 @@ func (p routingPanes) Handler() http.Handler {
 func (routingPanes) Watch(ctx context.Context, _ func(node.PaneEvent) error) error {
 	<-ctx.Done()
 	return fmt.Errorf("the routing test's watch ends: %w", ctx.Err())
-}
-
-// Load answers an empty load, since no routing test asks for one.
-func (routingPanes) Load(context.Context) (node.Load, error) {
-	return node.Load{}, nil
 }
 
 // DeclinePane refuses, since no routing test declines a pane's question.

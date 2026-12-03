@@ -89,13 +89,13 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 	})
 	path := seedInbox(t, []storedReport{
 		{host: statusHostB, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		{host: statusHostC, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 		{host: inboxHostD, heard: time.Unix(reportStaleUnix, 0),
-			heartbeat: statusHeartbeat(statusCLoad, statusCMemory)},
+			heartbeat: statusHeartbeat(), load: statusCLoad, memory: statusCMemory},
 		{host: inboxHostE, heard: time.Unix(reportUnix, 0),
-			heartbeat: statusHeartbeat(statusBLoad, statusBMemory)},
+			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 	}, []queuedItem{
 		{host: statusHostB, queued: time.Unix(reportUnix-90, 0)},
 		{host: statusHostB, queued: time.Unix(reportUnix-10, 0)},

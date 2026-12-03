@@ -20,6 +20,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry as HostEntryProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
@@ -105,6 +106,7 @@ class HostsDroidOfflineRowsTest {
         inboxQueued: Int = 0,
         inboxOldestAge: Long = 0L,
         waiting: Boolean = false,
+        stats: List<HostStatProto> = emptyList(),
     ): HostEntryProto =
         HostEntryProto.newBuilder()
             .setName(name)
@@ -115,17 +117,23 @@ class HostsDroidOfflineRowsTest {
             .setInboxQueued(inboxQueued)
             .setInboxOldestAge(inboxOldestAge)
             .setWaiting(waiting)
+            .addAllStats(stats)
             .build()
 
     /** The Host.Status the server answers: four hosts, in the server's order, heard at their ages before [NOW]. */
     private fun hostStatus(): HostStatusResponse =
         HostStatusResponse.newBuilder()
             .setHost(SERVING)
-            .addHosts(hostEntry(SERVING, heard = NOW - 5))
-            .addHosts(hostEntry(RECENT, heard = NOW - 30))
+            .addHosts(hostEntry(SERVING, heard = NOW - 5, stats = listOf(cpu())))
+            .addHosts(hostEntry(RECENT, heard = NOW - 30, stats = listOf(cpu())))
             .addHosts(hostEntry(OFFLINE_HOST, heard = NOW - 180))
-            .addHosts(hostEntry(WAITING, heard = NOW - 5, inboxQueued = 4, inboxOldestAge = 130, waiting = true))
+            .addHosts(
+                hostEntry(WAITING, heard = NOW - 5, inboxQueued = 4, inboxOldestAge = 130, waiting = true, stats = listOf(cpu())),
+            )
             .build()
+
+    private fun cpu(): HostStatProto =
+        HostStatProto.newBuilder().setLabel("cpu").setValue("12%").setPercent(12.0).setLevel("ok").build()
 
     /** Mounts the hosts view on a client of [server], on the fixed clock. */
     private fun setHosts(server: FakeOrreryServer) {
@@ -160,6 +168,7 @@ class HostsDroidOfflineRowsTest {
             assertEquals("a live host says nothing of its hearing", 0, countNodes(inRow(RECENT, hasText(LAST_HEARD, substring = true))))
             assertEquals("a live host is not offline", 0, countNodes(inRow(RECENT, hasTestTag(HOST_OFFLINE))))
             assertEquals("a live host keeps its meters", 1, countNodes(inRow(RECENT, hasTestTag(HOST_METERS))))
+            assertEquals("a live host draws the meter its stats carry", 1, countNodes(inRow(RECENT, hasTestTag("meter:cpu"))))
         }
     }
 

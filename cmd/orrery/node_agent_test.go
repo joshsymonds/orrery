@@ -466,6 +466,8 @@ func TestNodeAgentServeReportsLoadAndFolders(t *testing.T) {
 	}
 	agent := startNodeAgent(t, tmuxctl.Server{}, first, second)
 	agent.fireHeartbeat(t)
+	// The load comes from the host's newest health, which the same tick sends after its heartbeat.
+	agent.ctl.awaitReport(t, agent.served, func(req *fleetv1.ReportRequest) bool { return req.GetHealth() != nil })
 	load, err := agent.host.Load(t.Context())
 	if err != nil {
 		t.Fatalf("load: %v", err)

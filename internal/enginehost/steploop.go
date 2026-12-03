@@ -145,6 +145,10 @@ const apiErrorRateLimit = "rate_limit"
 // each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
 // step is offered again, and a nil wake does nothing.
 type stepRunConfig struct {
+	// closing closes when the Steps that runs the step's loop closes. A step's end bounds its work on its host by it, so
+	// a shutdown never waits on a host that cannot answer (see finishEnd). Nil never closes: a run with no loop, which an
+	// explicit Stop ends, is bounded by its caller's context alone.
+	closing     <-chan struct{}
 	id          string
 	schema      string
 	doneValue   string
@@ -165,6 +169,10 @@ type stepRunConfig struct {
 	judgeBar    func(ctx context.Context) ([]string, error)
 	publish     func(ctx context.Context, id string)
 	wake        func()
+	// epic is the epic the step names, whose failure ledger its upkeep findings are recorded under, and empty when it
+	// names none. upkeep records those findings, and a nil upkeep records none (see recordUpkeep).
+	epic   string
+	upkeep UpkeepRecorder
 
 	host       hostexec.Host
 	writing    bool
@@ -187,6 +195,15 @@ type stepRunConfig struct {
 	// restore, when set, is the state a re-adopted step resumes from. run takes it up before it takes any return or
 	// exit.
 	restore *stepRestore
+	// hostState, when set, rebuilds the grant and the return check of a re-adopted step from its host. The run calls it
+	// once, before it first checks a return, and keeps what it returns in grant and returnCheck (see restoreHostState).
+	hostState func(context.Context) (stepHostState, error)
+}
+
+// stepHostState is what a re-adopted step's run rebuilds from its host: its named gate's grant and its return check.
+type stepHostState struct {
+	grant       grants.Request
+	returnCheck func(value json.RawMessage) []string
 }
 
 // stepRestore is the state a re-adopted step resumes from: its row as the store holds it, and the turn end its session
@@ -769,10 +786,13 @@ func (r *stepRun) setStage(stage string) {
 	r.stage, r.stageFrom = stage, r.now()
 }
 
-// enterChecks moves a turn's loop into checks and stores it before the return's checks run. A loop already in checks or
-// gate is a restored return's, whose checks or gate run on in their stage, so it is stored as it is. It reports whether
-// the run goes on.
+// enterChecks moves a turn's loop into checks and stores it before the return's checks run. A re-adopted run first
+// rebuilds what its checks need from its host (see restoreHostState). A loop already in checks or gate is a restored
+// return's, whose checks or gate run on in their stage, so it is stored as it is. It reports whether the run goes on.
 func (r *stepRun) enterChecks(ctx context.Context) bool {
+	if !r.restoreHostState(ctx) {
+		return false
+	}
 	if r.stage == store.StepStageChecks || r.stage == store.StepStageGate {
 		return true
 	}
@@ -839,18 +859,21 @@ func joinNudges(first, second string) string {
 	return first + "\n" + second
 }
 
-// judge checks the return of round and stores it with its checks and the loop state, in one commit. A read-only step whose
-// checkout moved has its failed checkout check among the round's checks, so the round is sent back to restore it and is
-// never judged. An agent gate step's schema-valid return is also checked against the gate's assertions, and once it
-// passes, the test runs it asks for run and their output is sent back, or it ends done or gate_failed, without a judge
-// call (gateReturned). A schema-valid return of a step with a return check is checked by it. A done return whose checks
-// all passed is judged, unless the step has a return check, which ends it done without a judge call. Any other return
-// ends the step, or its failed checks are sent back (see retry). Owner words queued while the round's gate ran take the
-// place of all that once the return is stored (see continueOwner). It reports whether the run goes on.
+// judge checks the return of round and stores it with its checks and the loop state, in one commit. The upkeep findings
+// the return carries are taken out of it first, and recorded (see recordUpkeep), so it is checked and stored without
+// them. A read-only step whose checkout moved has its failed checkout check among the round's checks, so the round is
+// sent back to restore it and is never judged. An agent gate step's schema-valid return is also checked against the
+// gate's assertions, and once it passes, the test runs it asks for run and their output is sent back, or it ends done
+// or gate_failed, without a judge call (gateReturned). A schema-valid return of a step with a return check is checked
+// by it. A done return whose checks all passed is judged, unless the step has a return check, which ends it done
+// without a judge call. Any other return ends the step, or its failed checks are sent back (see retry). Owner words
+// queued while the round's gate ran take the place of all that once the return is stored (see continueOwner). It
+// reports whether the run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
 	if !r.enterChecks(ctx) {
 		return false
 	}
+	value = r.recordUpkeep(ctx, value)
 	schemaErr := validateReturn(r.schema, value)
 	schema := store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: schemaErr == nil}
 	if schemaErr != nil {
@@ -1322,6 +1345,27 @@ func stepLoopFailures(checks []store.StepCheck) []string {
 	return failures
 }
 
+// restoreHostState rebuilds the grant and the return check of a re-adopted step from its host, once, through hostState,
+// before the run first checks a return. The rebuild waits on the host as any host call does, here in the step's own loop
+// rather than in orreryd's start. A rebuild that fails ends the step engine_restarted, as a re-adopt that could not
+// rebuild the run would, naming why; one that ctx ended first ends nothing, and the row stays open for the next start. It
+// reports whether the run goes on.
+func (r *stepRun) restoreHostState(ctx context.Context) bool {
+	if r.hostState == nil {
+		return true
+	}
+	state, err := r.hostState(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.finish(ctx, stepRestartedEnd, "", fmt.Sprintf("rebuild re-adopted step %s from its host: %v", r.id, err))
+		}
+		return false
+	}
+	r.hostState = nil
+	r.grant, r.returnCheck = state.grant, state.returnCheck
+	return true
+}
+
 // finish ends the step once with end, status and reason, as finishEnd ends it. It reports whether this call acted.
 func (r *stepRun) finish(ctx context.Context, end, status, reason string) bool {
 	return r.finishEnd(ctx, store.StepEnd{ID: r.id, End: end, Status: status, Reason: reason})
@@ -1334,7 +1378,9 @@ func (r *stepRun) finishFault(ctx context.Context, fault, reason string) {
 }
 
 // finishEnd ends the step once. It stores stepEnd and publishes the end once it is stored, stops the session unless
-// limitReleased says a limit released it, runs cleanup and closes ended. A store, stop or cleanup error is logged, since
+// limitReleased says a limit released it, runs cleanup and closes ended. The stop and the cleanup run on the step's host
+// and end when the Steps closes, so a Steps that closes while a step ends does not wait on a host that cannot answer; a
+// worktree left so stays on its host. A store, stop or cleanup error is logged, since
 // nothing above finishEnd can act on it. A ctx that has ended stores no end, so finishEnd does nothing then. It reports
 // whether this call acted.
 func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
@@ -1355,13 +1401,17 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 		} else {
 			r.publish(ctx, r.id)
 		}
+		// The session's stop and the worktree's removal run on the step's host, which may not answer while orreryd shuts
+		// down, so they end when the Steps closes: the end above is stored whatever happens to them.
+		hostCtx, endHost := cancelOnClose(ctx, r.closing)
+		defer endHost()
 		if !r.limitReleased {
-			if err := r.sessions.Stop(ctx, r.id); err != nil {
+			if err := r.sessions.Stop(hostCtx, r.id); err != nil {
 				r.logger.ErrorContext(ctx, "stop step session", "step", r.id, "err", err)
 			}
 		}
 		if r.cleanup != nil {
-			if err := r.cleanup(ctx); err != nil {
+			if err := r.cleanup(hostCtx); err != nil {
 				r.logger.ErrorContext(ctx, "clean up step", "step", r.id, "err", err)
 			}
 		}

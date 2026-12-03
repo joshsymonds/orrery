@@ -81,6 +81,7 @@ func (r *stepStageRig) restartStepStage(t *testing.T, queued bool) {
 	if err := r.steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	r.steps.cleanups.Wait()
 }
 
 // requireStepStage fails the test unless the stored row of id is in stage, from the clock reading at.

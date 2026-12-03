@@ -55,6 +55,7 @@ type Store interface {
 	EndBatch(ctx context.Context, epic string, end store.BatchEnd, trigger *store.NodeTrigger, at time.Time) error
 	RecordIntegrateRound(ctx context.Context, epic string, round store.IntegrateRound, at time.Time) error
 	RecordGateTriage(ctx context.Context, epic string, triage store.GateTriage, at time.Time) error
+	RecordFailure(ctx context.Context, rec store.FailureRecord, at time.Time) error
 	ComposeIntegrateRound(
 		ctx context.Context, epic, path string, attempt, task, round int64, commit, result string, at time.Time,
 	) error
@@ -142,6 +143,8 @@ type Store interface {
 	OpenHostCall(ctx context.Context, epic string) (store.HostCall, bool, error)
 	HostCallResult(ctx context.Context, epic, key string) (store.HostCall, bool, error)
 	EndOpenHostCalls(ctx context.Context, reason string, at time.Time) error
+	LedgerRepository(ctx context.Context, epic string) (string, error)
+	OpenFailureItems(ctx context.Context, repository string) ([]store.FailureItem, error)
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.
@@ -844,16 +847,7 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 	case ActStart:
 		err = r.store.StartNodes(ctx, epic.ID, act.Runs, act.Trigger, at)
 	case ActEnd:
-		switch {
-		case act.Built:
-			err = r.store.EndPlanBuilt(ctx, epic.ID, act.Ends, at)
-		case act.Trigger != nil:
-			err = r.store.EndNodesWaking(ctx, epic.ID, act.Ends, *act.Trigger, at)
-		case act.Tell != "":
-			err = r.store.EndNodesTelling(ctx, epic.ID, act.Ends, act.Tell, at)
-		default:
-			err = r.store.EndNodes(ctx, epic.ID, act.Ends, at)
-		}
+		err = r.carryEnd(ctx, epic, act, at)
 	case ActRound, ActPark, ActParkNode, ActRebuild:
 		err = r.moveRun(ctx, epic.ID, act, at)
 	case ActWake:
@@ -878,6 +872,28 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 	if err != nil {
 		return fmt.Errorf("%s of epic %s: %w", act.Kind, epic.ID, err)
 	}
+	return nil
+}
+
+// carryEnd writes the end act names of epic at at, in the form it takes: a plan that built the epic, an end that wakes
+// the planner, an end that tells the owner, or a plain end. Once the end is written, the failures act carries are
+// recorded in the ledger, best-effort (recordFailures); a write that fails returns its error and records nothing.
+func (r *Runner) carryEnd(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
+	var err error
+	switch {
+	case act.Built:
+		err = r.store.EndPlanBuilt(ctx, epic.ID, act.Ends, at)
+	case act.Trigger != nil:
+		err = r.store.EndNodesWaking(ctx, epic.ID, act.Ends, *act.Trigger, at)
+	case act.Tell != "":
+		err = r.store.EndNodesTelling(ctx, epic.ID, act.Ends, act.Tell, at)
+	default:
+		err = r.store.EndNodes(ctx, epic.ID, act.Ends, at)
+	}
+	if err != nil {
+		return fmt.Errorf("write the end: %w", err)
+	}
+	r.recordFailures(ctx, act.Failures, at)
 	return nil
 }
 

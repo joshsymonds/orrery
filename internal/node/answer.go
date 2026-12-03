@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -62,8 +61,8 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 	}
 }
 
-// carryOutHost runs the work of work's kind when carryOut does not hold it: the host's own git, command, file, liveness,
-// host-state and pane kinds. Any other kind is unimplemented here, since Link serves it.
+// carryOutHost runs the work of work's kind when carryOut does not hold it: the host's own git, command, file, liveness
+// and pane kinds. Any other kind is unimplemented here, since Link serves it.
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_Git:
@@ -80,8 +79,6 @@ func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fl
 		return nil
 	case *fleetv1.Work_HolderAlive:
 		return a.holderAlive(kind.HolderAlive.GetHolderDir(), result)
-	case *fleetv1.Work_HostState:
-		return a.hostState(ctx, result)
 	case *fleetv1.Work_WakePane:
 		return a.wakePane(ctx, kind.WakePane, result)
 	case *fleetv1.Work_DeclinePane:
@@ -240,19 +237,5 @@ func protoFileInfo(info fs.FileInfo) *fleetv1.FileInfo {
 		Mode:    uint32(info.Mode()),
 		ModTime: timestamppb.New(info.ModTime()),
 		IsDir:   info.IsDir(),
-	}
-}
-
-// hostStateAnswer returns the HostStateAnswer of state.
-func hostStateAnswer(state grants.HostState) *fleetv1.HostStateAnswer {
-	return &fleetv1.HostStateAnswer{
-		PressureSomeAvg10: state.PressureSomeAvg10,
-		PressureRead:      state.PressureRead,
-		MemTotal:          state.MemTotal,
-		MemAvailable:      state.MemAvailable,
-		Cpus:              int64(state.CPUs),
-		GateSliceCpuUsec:  state.GateSliceCPUUsec,
-		GateSliceMemory:   state.GateSliceMemory,
-		Scopes:            state.Scopes,
 	}
 }

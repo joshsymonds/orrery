@@ -112,6 +112,17 @@ let
         '';
       };
 
+      hostStatusCmd = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "/run/current-system/sw/bin/tmux-status";
+        description = ''
+          Absolute path of the host's status command (`tmux-status --json`), which the agent runs for the stats of its
+          health. Passed to the agent as `--host-status-cmd`, as `orrery serve`'s `--host-status-cmd` takes it. Unset,
+          the agent sends its health with no stats.
+        '';
+      };
+
       environment = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ ];
@@ -159,6 +170,10 @@ let
                 node.holderScope
                 "--secret-file"
                 node.secretFile
+              ]
+              ++ lib.optionals (node.hostStatusCmd != null) [
+                "--host-status-cmd"
+                node.hostStatusCmd
               ]
             );
             Restart = "always";

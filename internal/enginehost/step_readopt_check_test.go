@@ -1,13 +1,14 @@
 package enginehost
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -42,6 +43,28 @@ func (r stepsRig) restartWithReadoptCheck(
 	return m, steps
 }
 
+// askedRows records the rows a ReadoptCheck hook is asked for. The step's loop asks it, so the record is guarded.
+type askedRows struct {
+	mu   sync.Mutex
+	rows []string
+}
+
+func (a *askedRows) add(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.rows = append(a.rows, id)
+}
+
+func (a *askedRows) get() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.rows)
+}
+
+// TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge checks that a re-adopted step's return check is restored by
+// the Steps' ReadoptCheck from its own loop, once, before the step's first return is checked, and not by Readopt: the
+// re-adopt asks nothing, so orreryd's start never waits on what the hook reads from a host. The restored check then
+// refuses and passes returns, and the step ends done without a judge.
 func TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge(t *testing.T) {
 	t.Parallel()
 	haiku := NewHaiku(HaikuConfig{
@@ -52,9 +75,9 @@ func TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge(t *testing.T) {
 	id, wt := rig.startStalledStep(t)
 	pid := fakePID(t, wt)
 	check := &returnCheckRecorder{}
-	var asked []string
+	asked := &askedRows{}
 	hook := func(_ context.Context, row store.StepRow) (func(json.RawMessage) []string, error) {
-		asked = append(asked, row.ID)
+		asked.add(row.ID)
 		return check.check, nil
 	}
 
@@ -69,19 +92,17 @@ func TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 
 	requireProcessRunning(t, pid)
 	if !restarted.StepLive(id) {
 		t.Fatalf("step %s is not live after the restart", id)
 	}
-	if !reflect.DeepEqual(asked, []string{id}) {
-		t.Fatalf("ReadoptCheck asked for rows %q, want only step %s", asked, id)
-	}
-	run := stepsRunOf(t, steps, id)
-	if run.returnCheck == nil {
-		t.Fatalf("re-adopted run of step %s has no return check, want the hook's", id)
+	if got := asked.get(); len(got) != 0 {
+		t.Fatalf("ReadoptCheck was asked for rows %q before any return, want none: the re-adopt asks nothing", got)
 	}
 
+	run := stepsRunOf(t, steps, id)
 	run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"done","note":"refuse"}`)})
 	run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"done","note":"fixed"}`)})
 	stepStartAwait(t, engineOf(rig.manager, rig.steps, restarted, steps, run), "step "+id+" to end", func() bool {
@@ -89,6 +110,9 @@ func TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge(t *testing.T) {
 		return err == nil && row.End != ""
 	})
 
+	if got := asked.get(); !reflect.DeepEqual(got, []string{id}) {
+		t.Fatalf("ReadoptCheck asked for rows %q, want only step %s, once", got, id)
+	}
 	row, err := steps.Status(t.Context(), id)
 	if err != nil {
 		t.Fatalf("Status: %v", err)
@@ -111,6 +135,10 @@ func TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge(t *testing.T) {
 	}
 }
 
+// TestReadoptStepWhoseReturnCheckHookFailsEndsEngineRestarted checks that a step whose return check cannot be restored
+// is still re-adopted, live and with its observer registered, since the re-adopt asks the hook nothing, and that its
+// first return then ends it engine_restarted with a reason naming the hook's error, its worktree removed and its process
+// stopped, as a re-adopt that could not rebuild the run would have ended it.
 func TestReadoptStepWhoseReturnCheckHookFailsEndsEngineRestarted(t *testing.T) {
 	t.Parallel()
 	rig := newStepsRig(t, nil)
@@ -118,22 +146,15 @@ func TestReadoptStepWhoseReturnCheckHookFailsEndsEngineRestarted(t *testing.T) {
 	pid := fakePID(t, wt)
 
 	rig.crash()
-	var logs bytes.Buffer
 	hook := func(context.Context, store.StepRow) (func(json.RawMessage) []string, error) {
 		return nil, errors.New("no return check for this step")
 	}
-	restarted, steps := rig.restartWithReadoptCheck(
-		t, rig.environ, slog.New(slog.NewTextHandler(&logs, nil)), hook,
-	)
+	restarted, steps := rig.restartWithReadoptCheck(t, rig.environ, slog.New(slog.DiscardHandler), hook)
 	if err := steps.Readopt(t.Context(), restarted); err != nil {
 		t.Fatalf("Readopt: %v", err)
 	}
-	logged := logs.String()
-	if !strings.Contains(logged, "re-adopt step") || !strings.Contains(logged, "no return check for this step") {
-		t.Errorf("Readopt did not log the hook's error for step %s: %q", id, logged)
-	}
-	if restarted.expectsStep(id) {
-		t.Fatalf("step %s has an observer registered for a run whose return check could not be restored", id)
+	if !restarted.expectsStep(id) {
+		t.Fatalf("step %s has no observer registered: the re-adopt must not ask the hook", id)
 	}
 	if err := restarted.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the manager: %v", err)
@@ -141,6 +162,15 @@ func TestReadoptStepWhoseReturnCheckHookFailsEndsEngineRestarted(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
+	if !restarted.StepLive(id) {
+		t.Fatalf("step %s is not live after the restart", id)
+	}
+
+	run := stepsRunOf(t, steps, id)
+	run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"done"}`)})
+	// ended closes once the end is stored, the session stopped and the worktree removed.
+	<-run.ended
 
 	gateWaitGone(t, pid)
 	row, err := steps.Status(t.Context(), id)
@@ -150,10 +180,12 @@ func TestReadoptStepWhoseReturnCheckHookFailsEndsEngineRestarted(t *testing.T) {
 	if row.End != stepRestartedEnd {
 		t.Errorf("end = %q, want %s", row.End, stepRestartedEnd)
 	}
-	if !stepStartGone(wt) {
-		t.Errorf("worktree %s still exists after the restart", wt)
+	if !strings.Contains(row.Reason, "no return check for this step") {
+		t.Errorf("reason = %q, want it to name the hook's error", row.Reason)
 	}
-	requireStepsHeld(t, restarted, 0)
+	if !stepStartGone(wt) {
+		t.Errorf("worktree %s still exists after the step ended", wt)
+	}
 }
 
 func TestReadoptStepWithoutHookIsRebuiltAsBefore(t *testing.T) {
@@ -177,6 +209,7 @@ func TestReadoptStepWithoutHookIsRebuiltAsBefore(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 
 	requireProcessRunning(t, pid)
 	if !restarted.StepLive(id) {

@@ -328,6 +328,10 @@ func acceptMaker(session string, named *v1.StageMaker) (store.StageMaker, error)
 			return store.StageMaker{}, refuseEpic(connect.CodeInvalidArgument, "reason: empty")
 		}
 		return store.StageMaker{Kind: kind, Reason: named.GetReason(), Delegation: named.GetDelegation()}, nil
+	case store.StageMakerUpkeep:
+		// Only the engine's upkeep path accepts a contract under an upkeep authorization (UpkeepEpics.Start).
+		return store.StageMaker{}, refuseEpic(connect.CodePermissionDenied,
+			"maker: upkeep_authorization is the engine's upkeep path's call, which no RPC makes")
 	}
 	return store.StageMaker{}, refuseEpic(connect.CodeInvalidArgument,
 		fmt.Sprintf("kind: %q is not owner_serve, owner_conversation or conversation", kind))

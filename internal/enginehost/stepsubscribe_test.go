@@ -197,6 +197,7 @@ func TestStepEndPushSubscribeStoredPerPublish(t *testing.T) {
 	if err := f.steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
+	f.steps.cleanups.Wait()
 	if calls != 2 {
 		t.Fatalf("Stored ran %d times after the end of the second step, want 2", calls)
 	}

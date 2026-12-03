@@ -76,6 +76,7 @@ func TestReadoptAgentGateStepReattachedJudgesNextReturnOnce(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the steps: %v", err)
 	}
+	steps.cleanups.Wait()
 
 	if len(asked) != 1 || asked[0].ID != id || asked[0].GateName != gate.Name {
 		t.Fatalf("ReadoptGate was asked for %d rows, want one for step %s gate %s", len(asked), id, gate.Name)
@@ -161,6 +162,7 @@ func TestReadoptAgentGateStepThatCannotBeRebuiltEndsEngineRestarted(t *testing.T
 			if err := steps.Reconcile(t.Context()); err != nil {
 				t.Fatalf("Reconcile of the steps: %v", err)
 			}
+			steps.cleanups.Wait()
 
 			gateWaitGone(t, pid)
 			row, err := steps.Status(t.Context(), id)

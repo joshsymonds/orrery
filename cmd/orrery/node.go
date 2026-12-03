@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -30,12 +32,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
+	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/panehost"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
@@ -63,7 +65,10 @@ type nodeConfig struct {
 	relay       string
 	secretFile  string
 	holderScope string
-	roots       listFlag
+	// hostStatusCmd is the absolute path of the host status command, which the health message's stats come from. Empty
+	// is no command.
+	hostStatusCmd string
+	roots         listFlag
 	// daemonSocket is the global --socket, which names the daemon socket that the local sockets lie beside when
 	// serveSessions is set.
 	daemonSocket string
@@ -88,6 +93,11 @@ type nodeSeams struct {
 	runUnit func(ctx context.Context, unit string, argv []string) error
 	// unitState reads the state of a transient unit. Nil takes fleetagent.SystemdUnitState at the holder scope.
 	unitState func(ctx context.Context, unit string) (string, error)
+	// now is the host's clock, which stamps each health message. Nil takes time.Now.
+	now func() time.Time
+	// rootFS is the root of the host's filesystem, which the readings of each health message are read from. Nil takes
+	// os.DirFS("/").
+	rootFS fs.FS
 }
 
 // runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
@@ -114,6 +124,8 @@ func parseNode(args []string) (nodeConfig, error) {
 	secretFile := flags.String("secret-file", "", "file that holds the fleet secret each call must carry")
 	holderScope := flags.String("holder-scope", "",
 		"absolute path of systemd-run, which runs each holder in its own user scope")
+	hostStatusCmd := flags.String("host-status-cmd", "",
+		"absolute path of the command that prints the host's status stats, as serve's --host-status-cmd takes it")
 	var roots listFlag
 	flags.Var(&roots, "root", "absolute directory whose folders the agent reports, repeatable")
 	if err := flags.Parse(args); err != nil {
@@ -131,6 +143,8 @@ func parseNode(args []string) (nodeConfig, error) {
 		return nodeConfig{}, usagef("node: --secret-file is required")
 	case *holderScope != "" && !filepath.IsAbs(*holderScope):
 		return nodeConfig{}, usagef("node: --holder-scope needs an absolute path, got %q", *holderScope)
+	case *hostStatusCmd != "" && !filepath.IsAbs(*hostStatusCmd):
+		return nodeConfig{}, usagef("node: --host-status-cmd needs an absolute path, got %q", *hostStatusCmd)
 	}
 	for _, root := range roots {
 		if !filepath.IsAbs(root) {
@@ -138,11 +152,12 @@ func parseNode(args []string) (nodeConfig, error) {
 		}
 	}
 	return nodeConfig{
-		controller:  *controller,
-		relay:       *relay,
-		secretFile:  *secretFile,
-		holderScope: *holderScope,
-		roots:       roots,
+		controller:    *controller,
+		relay:         *relay,
+		secretFile:    *secretFile,
+		holderScope:   *holderScope,
+		hostStatusCmd: *hostStatusCmd,
+		roots:         roots,
 	}, nil
 }
 
@@ -197,8 +212,11 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 // Its Fleet is fleet, the controller's Fleet service through sessions.sock, so each report and each take reaches the
 // relay. Its state directory is stateDir, which keeps the work the host has done. Its RunUnit and UnitState run and
 // read the transient units of its installs through the holder scope, unless a test sets them. Its host is the machine's
-// host name, which panehost names each pane it serves. Its clock is holder.SystemClock{}, unless a test sets one. It
-// fails when the machine's host name cannot be read.
+// host name, which panehost names each pane it serves. Its clock is holder.SystemClock{}, unless a test sets one. Its
+// health is stamped by now, which is time.Now unless a test sets one. Its HostStatus runs the command of cfg's
+// --host-status-cmd, when the flag is given, and sends no stats otherwise. Its Readings are the load and state of the
+// host's filesystem, which is the root of the machine unless a test sets one. It fails when the machine's host name
+// cannot be read.
 func nodeReports(
 	cfg nodeConfig, panes node.HostPanes, fleet fleetv1connect.FleetClient, stateDir string, logger *slog.Logger,
 ) (fleetagent.Config, error) {
@@ -222,6 +240,30 @@ func nodeReports(
 	if cfg.seams.unitState != nil {
 		unitState = cfg.seams.unitState
 	}
+	now := time.Now
+	if cfg.seams.now != nil {
+		now = cfg.seams.now
+	}
+	var hostStatus func(ctx context.Context) ([]hoststatus.Stat, error)
+	if cfg.hostStatusCmd != "" {
+		hostStatus = hoststatus.New(cfg.hostStatusCmd, now, hoststatus.CommandLimit).Stats
+	}
+	rootFS := os.DirFS("/")
+	if cfg.seams.rootFS != nil {
+		rootFS = cfg.seams.rootFS
+	}
+	cpus := runtime.NumCPU()
+	readings := func(context.Context) (fleetagent.Readings, error) {
+		load, err := hostload.Read(rootFS, cpus)
+		if err != nil {
+			return fleetagent.Readings{}, fmt.Errorf("node: read the host's load: %w", err)
+		}
+		state, err := hostload.ReadState(rootFS, hostload.GateSliceDir(os.Getuid()), cpus)
+		if err != nil {
+			return fleetagent.Readings{}, fmt.Errorf("node: read the host's state: %w", err)
+		}
+		return fleetagent.Readings{Load: load, State: state}, nil
+	}
 	return fleetagent.Config{
 		Host:  name,
 		Fleet: fleet,
@@ -229,12 +271,15 @@ func nodeReports(
 		Folders: func() ([]string, []string) {
 			return node.FoldersUnder(cfg.roots), cfg.roots
 		},
-		Build:     build,
-		StateDir:  stateDir,
-		RunUnit:   runUnit,
-		UnitState: unitState,
-		Clock:     clock,
-		Logger:    logger,
+		Build:      build,
+		StateDir:   stateDir,
+		RunUnit:    runUnit,
+		UnitState:  unitState,
+		Clock:      clock,
+		Logger:     logger,
+		Now:        now,
+		HostStatus: hostStatus,
+		Readings:   readings,
 	}, nil
 }
 
@@ -422,10 +467,7 @@ func newNodeAgent(
 		ManagedDir: agents.ManagedDir,
 		Local:      hostexec.NewLocal(),
 		WakePane:   cli.WakePane,
-		HostState: func(context.Context) (grants.HostState, error) {
-			return hostload.LocalState()
-		},
-		Logger: logger,
+		Logger:     logger,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: %w", err)
@@ -434,8 +476,8 @@ func newNodeAgent(
 }
 
 // nodePanes returns the panes of this machine that the agent serves: a panehost.Host over the session registry under
-// HOME, which is made if it is missing, and over the default tmux server cfg names. Its load is this machine's load,
-// and its summaries run claude. Its watch runs once serveAgent runs it.
+// HOME, which is made if it is missing, and over the default tmux server cfg names. Its summaries run claude. Its watch
+// runs once serveAgent runs it.
 func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(string) string) (*panehost.Host, error) {
 	home := getenv("HOME")
 	if home == "" {
@@ -455,7 +497,6 @@ func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(s
 		Home:          home,
 		Proc:          paneregistry.SystemProc(),
 		DefaultServer: cfg.server,
-		Load:          hostload.Local,
 		Claude:        claude,
 		Logger:        logger,
 	})

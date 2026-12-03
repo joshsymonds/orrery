@@ -16,7 +16,7 @@ import (
 // readyFar is the remote host the readiness tests run a session on. It is a holderhost.Local, so the session runs for real
 // under its holder. Its reach and its readiness are the test's to set separately: SetReach follows the host's heartbeats,
 // and SetReady the host's open Take. Its Sessions waits until the host is ready, as host work waits for its host, and it
-// counts each listing it is asked for and each it answers.
+// counts each listing it is asked for and each it answers, and each read of its readiness.
 type readyFar struct {
 	*holderhost.Local
 	mu           sync.Mutex
@@ -24,6 +24,7 @@ type readyFar struct {
 	reachChanged chan struct{}
 	ready        bool
 	readyChanged chan struct{}
+	readyReads   int
 	asked        int
 	answered     int
 }
@@ -57,10 +58,11 @@ func (h *readyFar) SetReach(reachable bool) {
 	h.reachChanged = make(chan struct{})
 }
 
-// Ready reports the readiness the test set, and the channel that closes at the next SetReady.
+// Ready reports the readiness the test set, and the channel that closes at the next SetReady. It counts each read.
 func (h *readyFar) Ready() (bool, <-chan struct{}) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.readyReads++
 	return h.ready, h.readyChanged
 }
 
@@ -95,6 +97,13 @@ func (h *readyFar) Sessions(ctx context.Context) ([]string, error) {
 	h.answered++
 	h.mu.Unlock()
 	return ids, err
+}
+
+// readinessReads returns the number of times the host's readiness was read.
+func (h *readyFar) readinessReads() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.readyReads
 }
 
 // listings returns the number of listings the host was asked for, and the number it answered.
@@ -187,26 +196,36 @@ func TestNodeUnreachableReachBeforeTakeReAdopts(t *testing.T) {
 		t.Fatalf("session %s is live while %s is unreachable", rig.id, hostBackFar)
 	}
 
-	// The host reads reachable before its Take opens. The controller asks it for its holders, and the host answers only
-	// once it is ready, so the session is not re-adopted yet.
+	// The host reads reachable before its Take opens. The controller reads its readiness and waits for it, so it asks the
+	// host for no holders yet, and the session is not re-adopted yet.
+	reads := rig.far.readinessReads()
 	rig.far.SetReach(true)
-	waittest.Until(t, nil, "the controller asks "+hostBackFar+" for its holders", func() bool {
-		asked, _ := rig.far.listings()
-		return asked == 1
+	waittest.Until(t, nil, "the controller reads the readiness of "+hostBackFar, func() bool {
+		return rig.far.readinessReads() > reads
 	})
-	if _, answered := rig.far.listings(); answered != 0 {
-		t.Fatalf("%s answered its holders before it was ready to take work", hostBackFar)
+	if asked, _ := rig.far.listings(); asked != 0 {
+		t.Fatalf("the controller asked %s for its holders %d times before it was ready to take work, want none",
+			hostBackFar, asked)
 	}
 	if slices.Contains(second.Live(), rig.id) {
 		t.Fatalf("session %s is live before %s is ready to take work", rig.id, hostBackFar)
 	}
 
-	// The Take opens. The listing is answered, and the session is re-adopted with no further change of reach.
+	// The Take opens. The listing is asked and answered, and the session is re-adopted with no further change of reach.
 	rig.far.SetReady(true)
 	waittest.Until(t, nil, "the controller re-adopts the session on "+hostBackFar, func() bool {
 		return slices.Contains(second.Live(), rig.id)
 	})
+	requireListedOnce(t, rig.far)
 	requireProcessRunning(t, rig.pid)
+}
+
+// requireListedOnce fails the test unless far was asked for its holders once and answered once.
+func requireListedOnce(t *testing.T, far *readyFar) {
+	t.Helper()
+	if asked, answered := far.listings(); asked != 1 || answered != 1 {
+		t.Fatalf("%s was asked for its holders %d times and answered %d, want once each", hostBackFar, asked, answered)
+	}
 }
 
 // TestReconcileStartReachableBeforeTakeReAdopts starts a controller while the remote host of a session reads reachable but
@@ -222,12 +241,13 @@ func TestReconcileStartReachableBeforeTakeReAdopts(t *testing.T) {
 		t.Fatalf("Reconcile while %s is reachable and not ready: %v", hostBackFar, err)
 	}
 
-	waittest.Until(t, nil, "the controller asks "+hostBackFar+" for its holders", func() bool {
-		asked, _ := rig.far.listings()
-		return asked == 1
+	// The start pass read the host's readiness and passed over it, and the host's watcher reads it again and waits for it.
+	waittest.Until(t, nil, "the controller's watcher reads the readiness of "+hostBackFar, func() bool {
+		return rig.far.readinessReads() >= 2
 	})
-	if _, answered := rig.far.listings(); answered != 0 {
-		t.Fatalf("%s answered its holders before it was ready to take work", hostBackFar)
+	if asked, _ := rig.far.listings(); asked != 0 {
+		t.Fatalf("the controller asked %s for its holders %d times before it was ready to take work, want none",
+			hostBackFar, asked)
 	}
 	if slices.Contains(second.Live(), rig.id) {
 		t.Fatalf("session %s is live before %s is ready to take work", rig.id, hostBackFar)
@@ -237,5 +257,6 @@ func TestReconcileStartReachableBeforeTakeReAdopts(t *testing.T) {
 	waittest.Until(t, nil, "the controller re-adopts the session on "+hostBackFar, func() bool {
 		return slices.Contains(second.Live(), rig.id)
 	})
+	requireListedOnce(t, rig.far)
 	requireProcessRunning(t, rig.pid)
 }

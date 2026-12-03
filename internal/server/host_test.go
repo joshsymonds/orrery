@@ -33,7 +33,8 @@ func hostClient(t *testing.T, handler http.Handler) orreryv1connect.HostClient {
 
 // TestHostStatusParity answers the fixture through Host.Status and checks the whole response against the
 // fixture's concrete values: the machine's host name, each stat with its percent present exactly where the
-// command gave one, and the controller's entry, whose load is the one LocalLoad reads.
+// command gave one, and the controller's entry, whose load is the one LocalLoad reads and whose stats are the
+// command's.
 func TestHostStatusParity(t *testing.T) {
 	t.Parallel()
 	host, err := os.Hostname()
@@ -50,14 +51,15 @@ func TestHostStatusParity(t *testing.T) {
 		t.Fatalf("Host.Status: %v", err)
 	}
 	percent := 12.5
+	stats := []*orreryv1.HostStat{
+		{Label: "cpu", Value: "12%", Percent: &percent, Level: "ok"},
+		{Label: "uptime", Value: "3d", Level: "warn"},
+	}
 	want := &orreryv1.HostStatusResponse{
-		Host: host,
-		Stats: []*orreryv1.HostStat{
-			{Label: "cpu", Value: "12%", Percent: &percent, Level: "ok"},
-			{Label: "uptime", Value: "3d", Level: "warn"},
-		},
+		Host:  host,
+		Stats: stats,
 		Hosts: []*orreryv1.HostEntry{
-			{Name: host, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+			{Name: host, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true, Stats: stats},
 		},
 	}
 	if !proto.Equal(want, got.Msg) {

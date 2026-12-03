@@ -31,7 +31,7 @@ func hostKind(kind string) bool {
 	switch kind {
 	case "launch", "attach", "stop", "kill", "clear", "stop_orphan", "gone", "sessions", "end", "git", "command",
 		"file", "gate_launch", "gate_attach", "gate_stop", "gate_clear", "exit_record", "kill_leftovers",
-		"process_alive", "holder_alive", "host_state", "wake_pane", "decline_pane":
+		"process_alive", "holder_alive", "wake_pane", "decline_pane":
 		return true
 	}
 	return false

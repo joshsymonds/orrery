@@ -129,7 +129,9 @@ type EpicRow struct {
 	// SteererHeard is whether a steering session hears the epic: Steerer names a sessions row that is not stopped. While
 	// one does, an open question that is not escalated is the steerer's to answer (SteererHolds).
 	SteererHeard bool
-	Reviewers    []reviewers.Reviewer
+	// Upkeep is whether the epic is an upkeep epic: an upkeep_epics row names it, so an upkeep authorization made it.
+	Upkeep    bool
+	Reviewers []reviewers.Reviewer
 	// Amendments are the amendments of the evidence items of the epic's Requirements, in seq order.
 	Amendments []EvidenceAmendment
 }
@@ -599,6 +601,11 @@ func readEpicOf(ctx context.Context, queries *sqlcgen.Queries, head sqlcgen.Epic
 	if row.SteererHeard, err = steererHeard(ctx, queries, row.ID); err != nil {
 		return EpicRow{}, fmt.Errorf("read steerer of epic %s: %w", row.ID, err)
 	}
+	upkeep, err := queries.GetEpicUpkeep(ctx, row.ID)
+	if err != nil {
+		return EpicRow{}, fmt.Errorf("read upkeep of epic %s: %w", row.ID, err)
+	}
+	row.Upkeep = upkeep != 0
 	if err = loadEpicWorkflowNodes(ctx, queries, &row); err != nil {
 		return EpicRow{}, fmt.Errorf("read workflow of epic %s: %w", row.ID, err)
 	}
@@ -867,6 +874,7 @@ func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
 		Parked:        listed.Parked,
 		OpenQuestions: listed.OpenQuestions,
 		SteererHeard:  listed.SteererHeard != 0,
+		Upkeep:        listed.Upkeep != 0,
 	}
 	if listed.SeenAt.Valid {
 		row.Seen = time.Unix(listed.SeenAt.Int64, 0)

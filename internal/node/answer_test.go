@@ -14,7 +14,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -280,9 +279,9 @@ func TestAnswerWorkAlive(t *testing.T) {
 	wantCode(t, rig.answer(t, holderWork(v2Sibling(t, rig.root))), fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
-// TestAnswerWorkWakeDeclineAndState runs the pane and state kinds through Answer. Wake-pane types its text through the
-// agent's WakePane and answers whether it did. Decline-pane declines the question through the agent's HostPanes, and keeps
-// the code of a refusal. Host-state answers with the host's state.
+// TestAnswerWorkWakeDeclineAndState runs the pane kinds through Answer. Wake-pane types its text through the agent's
+// WakePane and answers whether it did. Decline-pane declines the question through the agent's HostPanes, and keeps the
+// code of a refusal.
 func TestAnswerWorkWakeDeclineAndState(t *testing.T) {
 	type wakeCall struct{ server, pane, text string }
 	var woke []wakeCall
@@ -292,11 +291,6 @@ func TestAnswerWorkWakeDeclineAndState(t *testing.T) {
 		WakePane: func(_ context.Context, server, pane, text string) (bool, error) {
 			woke = append(woke, wakeCall{server: server, pane: pane, text: text})
 			return true, nil
-		},
-		HostState: func(context.Context) (grants.HostState, error) {
-			return grants.HostState{
-				MemTotal: 8, MemAvailable: 4, CPUs: 2, Scopes: map[string]uint64{"unit.scope": 1},
-			}, nil
 		},
 	})
 
@@ -319,13 +313,6 @@ func TestAnswerWorkWakeDeclineAndState(t *testing.T) {
 	}
 	panes.declineErr = ErrQuestionNotOpen
 	wantCode(t, rig.answer(t, declineWork), fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN)
-
-	stateWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
-	wantResult(t, rig.answer(t, stateWork), &fleetv1.Result{Id: answerID, Ok: true, Answer: &fleetv1.Result_HostState{
-		HostState: &fleetv1.HostStateAnswer{
-			MemTotal: 8, MemAvailable: 4, Cpus: 2, Scopes: map[string]uint64{"unit.scope": 1},
-		},
-	}})
 }
 
 // TestAnswerWorkUnservedKindUnimplemented answers an attach and a gone, which Link serves rather than Answer. Each is answered

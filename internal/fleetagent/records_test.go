@@ -158,7 +158,6 @@ func harmlessWorks(root string) []*fleetv1.Work {
 		{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}},
 		{Kind: &fleetv1.Work_ProcessAlive{ProcessAlive: &fleetv1.ProcessAlive{}}},
 		{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}},
-		{Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}},
 		{Kind: &fleetv1.Work_ExitRecord{ExitRecord: &fleetv1.ExitRecord{}}},
 		{Kind: &fleetv1.Work_KillLeftovers{KillLeftovers: &fleetv1.KillLeftovers{}}},
 		fileWork(fleetv1.FileOperation_FILE_OPERATION_READ),
@@ -486,9 +485,9 @@ func TestNodeAnswersOnceRestartRerunsHarmless(t *testing.T) {
 			t.Errorf("answer to work %s = %v, want an ok result of build %s", work.GetId(), r, testBuild)
 		}
 	}
-	// The host carries out seven host-work kinds, six file reads and three links: sixteen carry-outs in all.
-	if n := host.total(); n != 16 {
-		t.Errorf("the host carried out %d host works and links, want 16, once each", n)
+	// The host carries out six host-work kinds, six file reads and three links: fifteen carry-outs in all.
+	if n := host.total(); n != 15 {
+		t.Errorf("the host carried out %d host works and links, want 15, once each", n)
 	}
 	if counts := panes.callCounts(); !maps.Equal(counts, map[string]int{
 		"Screen": 1, "Conversation": 1, "Older": 1, "PullQueued": 1, "WatchConversation": 1,

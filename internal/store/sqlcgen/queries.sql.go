@@ -650,6 +650,17 @@ func (q *Queries) CountEvidenceCapturesOfStep(ctx context.Context, step string) 
 	return count, err
 }
 
+const countFailureOccurrences = `-- name: CountFailureOccurrences :one
+SELECT COUNT(*) FROM failure_occurrences WHERE item = ?1
+`
+
+func (q *Queries) CountFailureOccurrences(ctx context.Context, item int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailureOccurrences, item)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countHolderPromptsUnanswered = `-- name: CountHolderPromptsUnanswered :one
 SELECT COUNT(*) FROM events AS prompts
 WHERE prompts.session_id = ?1 AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
@@ -1661,6 +1672,31 @@ func (q *Queries) EndStandingEpicWait(ctx context.Context, arg EndStandingEpicWa
 	return err
 }
 
+const endUpkeepDraft = `-- name: EndUpkeepDraft :execrows
+UPDATE upkeep_drafts SET ended = ?1, outcome = ?2, why = ?3
+WHERE step = ?4 AND ended = 0
+`
+
+type EndUpkeepDraftParams struct {
+	Ended   int64
+	Outcome string
+	Why     string
+	Step    string
+}
+
+func (q *Queries) EndUpkeepDraft(ctx context.Context, arg EndUpkeepDraftParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endUpkeepDraft,
+		arg.Ended,
+		arg.Outcome,
+		arg.Why,
+		arg.Step,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const escalateEpicQuestion = `-- name: EscalateEpicQuestion :execrows
 UPDATE epic_questions SET escalated = ?, escalation_reason = ?, escalation_maker = ?, escalation_session = ?
 WHERE epic = ? AND seq = ? AND state = 'open' AND escalated = 0
@@ -2570,6 +2606,17 @@ func (q *Queries) GetEpicQuestion(ctx context.Context, arg GetEpicQuestionParams
 	return i, err
 }
 
+const getEpicRepository = `-- name: GetEpicRepository :one
+SELECT repository FROM epics WHERE id = ?1
+`
+
+func (q *Queries) GetEpicRepository(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getEpicRepository, id)
+	var repository string
+	err := row.Scan(&repository)
+	return repository, err
+}
+
 const getEpicReview = `-- name: GetEpicReview :one
 SELECT epic, frozen, clean FROM epic_reviews WHERE epic = ?
 `
@@ -2754,6 +2801,17 @@ func (q *Queries) GetEpicTurnStop(ctx context.Context, arg GetEpicTurnStopParams
 	return stop, err
 }
 
+const getEpicUpkeep = `-- name: GetEpicUpkeep :one
+SELECT COUNT(*) AS upkeep FROM upkeep_epics WHERE epic = ?1
+`
+
+func (q *Queries) GetEpicUpkeep(ctx context.Context, epic string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getEpicUpkeep, epic)
+	var upkeep int64
+	err := row.Scan(&upkeep)
+	return upkeep, err
+}
+
 const getEvidenceCapture = `-- name: GetEvidenceCapture :one
 SELECT id, epic, repository, step, role, runner, commit_sha, argv, files, limit_seconds, state, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, stderr_hash, stderr_bytes, delivered, created, ended, started, cpu_usec, peak_bytes FROM evidence_captures WHERE id = ?
 `
@@ -2872,6 +2930,59 @@ func (q *Queries) GetEvidenceRunState(ctx context.Context, id string) (string, e
 	return state, err
 }
 
+const getFailureItem = `-- name: GetFailureItem :one
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items WHERE id = ?1
+`
+
+func (q *Queries) GetFailureItem(ctx context.Context, id int64) (FailureItem, error) {
+	row := q.db.QueryRowContext(ctx, getFailureItem, id)
+	var i FailureItem
+	err := row.Scan(
+		&i.ID,
+		&i.Repository,
+		&i.Package,
+		&i.Test,
+		&i.File,
+		&i.Sign,
+		&i.Kind,
+		&i.Description,
+		&i.State,
+		&i.Words,
+		&i.Created,
+		&i.Changed,
+	)
+	return i, err
+}
+
+const getFailureItemID = `-- name: GetFailureItemID :one
+SELECT id FROM failure_items
+WHERE repository = ?1 AND package = ?2 AND test = ?3
+  AND file = ?4 AND sign = ?5 AND kind = ?6
+`
+
+type GetFailureItemIDParams struct {
+	Repository string
+	Package    string
+	Test       string
+	File       string
+	Sign       string
+	Kind       string
+}
+
+func (q *Queries) GetFailureItemID(ctx context.Context, arg GetFailureItemIDParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getFailureItemID,
+		arg.Repository,
+		arg.Package,
+		arg.Test,
+		arg.File,
+		arg.Sign,
+		arg.Kind,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getHeadlineDueSession = `-- name: GetHeadlineDueSession :one
 SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary, sessions.headline_at, CAST(COALESCE((
     SELECT MAX(events.at) FROM events
@@ -2988,6 +3099,26 @@ func (q *Queries) GetLLMAccount(ctx context.Context, id string) (GetLLMAccountRo
 	return i, err
 }
 
+const getLastUpkeepDraft = `-- name: GetLastUpkeepDraft :one
+SELECT step, repository, authorization, mark, started, ended, outcome, why FROM upkeep_drafts WHERE repository = ?1 ORDER BY started DESC, step DESC LIMIT 1
+`
+
+func (q *Queries) GetLastUpkeepDraft(ctx context.Context, repository string) (UpkeepDraft, error) {
+	row := q.db.QueryRowContext(ctx, getLastUpkeepDraft, repository)
+	var i UpkeepDraft
+	err := row.Scan(
+		&i.Step,
+		&i.Repository,
+		&i.Authorization,
+		&i.Mark,
+		&i.Started,
+		&i.Ended,
+		&i.Outcome,
+		&i.Why,
+	)
+	return i, err
+}
+
 const getLatestEndedEpicTurn = `-- name: GetLatestEndedEpicTurn :one
 SELECT epic, seq, step, state, reason, seen, outline, outcome, started, ended, told, stop, resets FROM epic_turns WHERE epic = ? AND state <> 'running' ORDER BY seq DESC LIMIT 1
 `
@@ -3094,6 +3225,24 @@ func (q *Queries) GetLatestProbeDueResumeOf(ctx context.Context, arg GetLatestPr
 	return i, err
 }
 
+const getLiveUpkeepAuthorization = `-- name: GetLiveUpkeepAuthorization :one
+SELECT id, repository, words, granted, revoked, revoke_words FROM upkeep_authorizations WHERE repository = ?1 AND revoked = 0
+`
+
+func (q *Queries) GetLiveUpkeepAuthorization(ctx context.Context, repository string) (UpkeepAuthorization, error) {
+	row := q.db.QueryRowContext(ctx, getLiveUpkeepAuthorization, repository)
+	var i UpkeepAuthorization
+	err := row.Scan(
+		&i.ID,
+		&i.Repository,
+		&i.Words,
+		&i.Granted,
+		&i.Revoked,
+		&i.RevokeWords,
+	)
+	return i, err
+}
+
 const getLoneContract = `-- name: GetLoneContract :one
 SELECT contracts.id, contracts.created,
        newest.repository, newest.title,
@@ -3140,6 +3289,55 @@ func (q *Queries) GetLoneContract(ctx context.Context, id string) (GetLoneContra
 		&i.State,
 		&i.Epic,
 		&i.EpicPhase,
+	)
+	return i, err
+}
+
+const getNewestContractRepository = `-- name: GetNewestContractRepository :one
+SELECT repository FROM contract_versions WHERE contract = ?1 ORDER BY version DESC LIMIT 1
+`
+
+func (q *Queries) GetNewestContractRepository(ctx context.Context, contract string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getNewestContractRepository, contract)
+	var repository string
+	err := row.Scan(&repository)
+	return repository, err
+}
+
+const getNewestFailureOccurrence = `-- name: GetNewestFailureOccurrence :one
+SELECT id, item, epic, source, commit_id, ruling, key_lines, description, created FROM failure_occurrences WHERE item = ?1 ORDER BY created DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) GetNewestFailureOccurrence(ctx context.Context, item int64) (FailureOccurrence, error) {
+	row := q.db.QueryRowContext(ctx, getNewestFailureOccurrence, item)
+	var i FailureOccurrence
+	err := row.Scan(
+		&i.ID,
+		&i.Item,
+		&i.Epic,
+		&i.Source,
+		&i.CommitID,
+		&i.Ruling,
+		&i.KeyLines,
+		&i.Description,
+		&i.Created,
+	)
+	return i, err
+}
+
+const getNewestHostHealth = `-- name: GetNewestHostHealth :one
+SELECT id, host, host_time, received, health FROM host_health WHERE host = ? ORDER BY id DESC LIMIT 1
+`
+
+func (q *Queries) GetNewestHostHealth(ctx context.Context, host string) (HostHealth, error) {
+	row := q.db.QueryRowContext(ctx, getNewestHostHealth, host)
+	var i HostHealth
+	err := row.Scan(
+		&i.ID,
+		&i.Host,
+		&i.HostTime,
+		&i.Received,
+		&i.Health,
 	)
 	return i, err
 }
@@ -3290,6 +3488,26 @@ func (q *Queries) GetRunningEvidenceGatherer(ctx context.Context, epic string) (
 		&i.Ended,
 		&i.Progress,
 		&i.EndReason,
+	)
+	return i, err
+}
+
+const getRunningUpkeepDraft = `-- name: GetRunningUpkeepDraft :one
+SELECT step, repository, authorization, mark, started, ended, outcome, why FROM upkeep_drafts WHERE repository = ?1 AND ended = 0 ORDER BY started, step LIMIT 1
+`
+
+func (q *Queries) GetRunningUpkeepDraft(ctx context.Context, repository string) (UpkeepDraft, error) {
+	row := q.db.QueryRowContext(ctx, getRunningUpkeepDraft, repository)
+	var i UpkeepDraft
+	err := row.Scan(
+		&i.Step,
+		&i.Repository,
+		&i.Authorization,
+		&i.Mark,
+		&i.Started,
+		&i.Ended,
+		&i.Outcome,
+		&i.Why,
 	)
 	return i, err
 }
@@ -3582,6 +3800,18 @@ func (q *Queries) GetUntitledEngineSession(ctx context.Context, id string) (GetU
 	var i GetUntitledEngineSessionRow
 	err := row.Scan(&i.ID, &i.Dir, &i.FirstPrompt)
 	return i, err
+}
+
+const getUpkeepLedgerMark = `-- name: GetUpkeepLedgerMark :one
+SELECT CAST(COUNT(*) || ':' || COALESCE(MAX(changed), 0) AS TEXT) AS mark
+FROM failure_items WHERE repository = ?1 AND state = 'open'
+`
+
+func (q *Queries) GetUpkeepLedgerMark(ctx context.Context, repository string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUpkeepLedgerMark, repository)
+	var mark string
+	err := row.Scan(&mark)
+	return mark, err
 }
 
 const grantEpicParkedLoops = `-- name: GrantEpicParkedLoops :exec
@@ -6062,6 +6292,75 @@ func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunPa
 	return err
 }
 
+const insertFailureItemOnce = `-- name: InsertFailureItemOnce :exec
+INSERT OR IGNORE INTO failure_items (repository, package, test, file, sign, kind, description, state, words, created, changed)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertFailureItemOnceParams struct {
+	Repository  string
+	Package     string
+	Test        string
+	File        string
+	Sign        string
+	Kind        string
+	Description string
+	State       string
+	Words       string
+	Created     int64
+	Changed     int64
+}
+
+func (q *Queries) InsertFailureItemOnce(ctx context.Context, arg InsertFailureItemOnceParams) error {
+	_, err := q.db.ExecContext(ctx, insertFailureItemOnce,
+		arg.Repository,
+		arg.Package,
+		arg.Test,
+		arg.File,
+		arg.Sign,
+		arg.Kind,
+		arg.Description,
+		arg.State,
+		arg.Words,
+		arg.Created,
+		arg.Changed,
+	)
+	return err
+}
+
+const insertFailureOccurrenceOnce = `-- name: InsertFailureOccurrenceOnce :execrows
+INSERT OR IGNORE INTO failure_occurrences (item, epic, source, commit_id, ruling, key_lines, description, created)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertFailureOccurrenceOnceParams struct {
+	Item        int64
+	Epic        string
+	Source      string
+	CommitID    string
+	Ruling      string
+	KeyLines    string
+	Description string
+	Created     int64
+}
+
+func (q *Queries) InsertFailureOccurrenceOnce(ctx context.Context, arg InsertFailureOccurrenceOnceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertFailureOccurrenceOnce,
+		arg.Item,
+		arg.Epic,
+		arg.Source,
+		arg.CommitID,
+		arg.Ruling,
+		arg.KeyLines,
+		arg.Description,
+		arg.Created,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertGateCost = `-- name: InsertGateCost :exec
 INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
@@ -6223,6 +6522,27 @@ func (q *Queries) InsertHostCall(ctx context.Context, arg InsertHostCallParams) 
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
+}
+
+const insertHostHealth = `-- name: InsertHostHealth :exec
+INSERT INTO host_health (host, host_time, received, health) VALUES (?, ?, ?, ?)
+`
+
+type InsertHostHealthParams struct {
+	Host     string
+	HostTime int64
+	Received int64
+	Health   []byte
+}
+
+func (q *Queries) InsertHostHealth(ctx context.Context, arg InsertHostHealthParams) error {
+	_, err := q.db.ExecContext(ctx, insertHostHealth,
+		arg.Host,
+		arg.HostTime,
+		arg.Received,
+		arg.Health,
+	)
+	return err
 }
 
 const insertInboxItem = `-- name: InsertInboxItem :one
@@ -6827,6 +7147,128 @@ func (q *Queries) InsertToldEpicTell(ctx context.Context, arg InsertToldEpicTell
 		arg.Seq,
 		arg.Text,
 		arg.At,
+	)
+	return err
+}
+
+const insertUpkeepAuthorization = `-- name: InsertUpkeepAuthorization :execlastid
+INSERT INTO upkeep_authorizations (repository, words, granted) VALUES (?, ?, ?)
+`
+
+type InsertUpkeepAuthorizationParams struct {
+	Repository string
+	Words      string
+	Granted    int64
+}
+
+func (q *Queries) InsertUpkeepAuthorization(ctx context.Context, arg InsertUpkeepAuthorizationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertUpkeepAuthorization, arg.Repository, arg.Words, arg.Granted)
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
+}
+
+const insertUpkeepDraft = `-- name: InsertUpkeepDraft :exec
+INSERT INTO upkeep_drafts (step, repository, authorization, mark, started) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertUpkeepDraftParams struct {
+	Step          string
+	Repository    string
+	Authorization int64
+	Mark          string
+	Started       int64
+}
+
+func (q *Queries) InsertUpkeepDraft(ctx context.Context, arg InsertUpkeepDraftParams) error {
+	_, err := q.db.ExecContext(ctx, insertUpkeepDraft,
+		arg.Step,
+		arg.Repository,
+		arg.Authorization,
+		arg.Mark,
+		arg.Started,
+	)
+	return err
+}
+
+const insertUpkeepEpic = `-- name: InsertUpkeepEpic :exec
+INSERT INTO upkeep_epics (epic, repository, authorization, created) VALUES (?, ?, ?, ?)
+`
+
+type InsertUpkeepEpicParams struct {
+	Epic          string
+	Repository    string
+	Authorization int64
+	Created       int64
+}
+
+func (q *Queries) InsertUpkeepEpic(ctx context.Context, arg InsertUpkeepEpicParams) error {
+	_, err := q.db.ExecContext(ctx, insertUpkeepEpic,
+		arg.Epic,
+		arg.Repository,
+		arg.Authorization,
+		arg.Created,
+	)
+	return err
+}
+
+const insertUpkeepEpicItem = `-- name: InsertUpkeepEpicItem :exec
+INSERT INTO upkeep_epic_items (epic, item) VALUES (?, ?)
+`
+
+type InsertUpkeepEpicItemParams struct {
+	Epic string
+	Item int64
+}
+
+func (q *Queries) InsertUpkeepEpicItem(ctx context.Context, arg InsertUpkeepEpicItemParams) error {
+	_, err := q.db.ExecContext(ctx, insertUpkeepEpicItem, arg.Epic, arg.Item)
+	return err
+}
+
+const insertUpkeepSetAside = `-- name: InsertUpkeepSetAside :exec
+INSERT INTO upkeep_set_asides (item, reason, step, at) VALUES (?, ?, ?, ?)
+`
+
+type InsertUpkeepSetAsideParams struct {
+	Item   int64
+	Reason string
+	Step   string
+	At     int64
+}
+
+func (q *Queries) InsertUpkeepSetAside(ctx context.Context, arg InsertUpkeepSetAsideParams) error {
+	_, err := q.db.ExecContext(ctx, insertUpkeepSetAside,
+		arg.Item,
+		arg.Reason,
+		arg.Step,
+		arg.At,
+	)
+	return err
+}
+
+const joinFailureItem = `-- name: JoinFailureItem :exec
+UPDATE failure_items SET state = ?1, words = ?2, description = ?3,
+    changed = ?4
+WHERE id = ?5
+`
+
+type JoinFailureItemParams struct {
+	State       string
+	Words       string
+	Description string
+	Changed     int64
+	ID          int64
+}
+
+func (q *Queries) JoinFailureItem(ctx context.Context, arg JoinFailureItemParams) error {
+	_, err := q.db.ExecContext(ctx, joinFailureItem,
+		arg.State,
+		arg.Words,
+		arg.Description,
+		arg.Changed,
+		arg.ID,
 	)
 	return err
 }
@@ -9534,7 +9976,8 @@ SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.p
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
     CAST(EXISTS (SELECT 1 FROM sessions WHERE sessions.id = epics.steerer AND sessions.state <> 'stopped')
-        AS INTEGER) AS steerer_heard
+        AS INTEGER) AS steerer_heard,
+    CAST(EXISTS (SELECT 1 FROM upkeep_epics WHERE upkeep_epics.epic = epics.id) AS INTEGER) AS upkeep
 FROM epics
 LEFT JOIN epic_revisions ON epic_revisions.epic = epics.id
 LEFT JOIN epic_seen ON epic_seen.epic = epics.id
@@ -9559,6 +10002,7 @@ type ListEpicListingsRow struct {
 	SeenAt        sql.NullInt64
 	OpenQuestions int64
 	SteererHeard  int64
+	Upkeep        int64
 }
 
 func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, error) {
@@ -9588,6 +10032,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 			&i.SeenAt,
 			&i.OpenQuestions,
 			&i.SteererHeard,
+			&i.Upkeep,
 		); err != nil {
 			return nil, err
 		}
@@ -12020,6 +12465,127 @@ func (q *Queries) ListEvidenceRuns(ctx context.Context, epic string) ([]Evidence
 	return items, nil
 }
 
+const listFailureItems = `-- name: ListFailureItems :many
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items
+WHERE CAST(?1 AS TEXT) = '' OR repository = CAST(?1 AS TEXT)
+ORDER BY changed DESC, id DESC
+`
+
+func (q *Queries) ListFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
+	rows, err := q.db.QueryContext(ctx, listFailureItems, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailureItem
+	for rows.Next() {
+		var i FailureItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Package,
+			&i.Test,
+			&i.File,
+			&i.Sign,
+			&i.Kind,
+			&i.Description,
+			&i.State,
+			&i.Words,
+			&i.Created,
+			&i.Changed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFailureOccurrences = `-- name: ListFailureOccurrences :many
+SELECT id, item, epic, source, commit_id, ruling, key_lines, description, created FROM failure_occurrences WHERE item = ?1 ORDER BY created, id
+`
+
+func (q *Queries) ListFailureOccurrences(ctx context.Context, item int64) ([]FailureOccurrence, error) {
+	rows, err := q.db.QueryContext(ctx, listFailureOccurrences, item)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailureOccurrence
+	for rows.Next() {
+		var i FailureOccurrence
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Epic,
+			&i.Source,
+			&i.CommitID,
+			&i.Ruling,
+			&i.KeyLines,
+			&i.Description,
+			&i.Created,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFailureOccurrencesAfter = `-- name: ListFailureOccurrencesAfter :many
+SELECT id, item, epic, source, commit_id, ruling, key_lines, description, created FROM failure_occurrences WHERE item = ?1 AND created > ?2 ORDER BY created, id
+`
+
+type ListFailureOccurrencesAfterParams struct {
+	Item  int64
+	After int64
+}
+
+func (q *Queries) ListFailureOccurrencesAfter(ctx context.Context, arg ListFailureOccurrencesAfterParams) ([]FailureOccurrence, error) {
+	rows, err := q.db.QueryContext(ctx, listFailureOccurrencesAfter, arg.Item, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailureOccurrence
+	for rows.Next() {
+		var i FailureOccurrence
+		if err := rows.Scan(
+			&i.ID,
+			&i.Item,
+			&i.Epic,
+			&i.Source,
+			&i.CommitID,
+			&i.Ruling,
+			&i.KeyLines,
+			&i.Description,
+			&i.Created,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGrantMembers = `-- name: ListGrantMembers :many
 SELECT host, member, grant_id, pool, position FROM grant_members ORDER BY grant_id, position
 `
@@ -12868,6 +13434,39 @@ func (q *Queries) ListLoneContracts(ctx context.Context) ([]ListLoneContractsRow
 	return items, nil
 }
 
+const listNewestHostHealth = `-- name: ListNewestHostHealth :many
+SELECT id, host, host_time, received, health FROM host_health WHERE id IN (SELECT MAX(id) FROM host_health GROUP BY host) ORDER BY host
+`
+
+func (q *Queries) ListNewestHostHealth(ctx context.Context) ([]HostHealth, error) {
+	rows, err := q.db.QueryContext(ctx, listNewestHostHealth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostHealth
+	for rows.Next() {
+		var i HostHealth
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.HostTime,
+			&i.Received,
+			&i.Health,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNoticeHistorySince = `-- name: ListNoticeHistorySince :many
 SELECT id, pane, session, epic, alert, state, title, body, block, block_ref, time, read, host, design, design_epic, design_contract, design_question, design_step, message, account FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC
 `
@@ -13406,6 +14005,46 @@ func (q *Queries) ListOpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, erro
 			&i.Capture,
 			&i.Gatherer,
 			&i.Retried,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenFailureItems = `-- name: ListOpenFailureItems :many
+SELECT id, repository, package, test, file, sign, kind, description, state, words, created, changed FROM failure_items WHERE repository = ?1 AND state = 'open' ORDER BY changed DESC, id DESC
+`
+
+func (q *Queries) ListOpenFailureItems(ctx context.Context, repository string) ([]FailureItem, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenFailureItems, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailureItem
+	for rows.Next() {
+		var i FailureItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Package,
+			&i.Test,
+			&i.File,
+			&i.Sign,
+			&i.Kind,
+			&i.Description,
+			&i.State,
+			&i.Words,
+			&i.Created,
+			&i.Changed,
 		); err != nil {
 			return nil, err
 		}
@@ -14668,6 +15307,42 @@ func (q *Queries) ListRunningEvidenceGatherers(ctx context.Context) ([]EvidenceG
 			&i.Ended,
 			&i.Progress,
 			&i.EndReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunningUpkeepDrafts = `-- name: ListRunningUpkeepDrafts :many
+SELECT step, repository, authorization, mark, started, ended, outcome, why FROM upkeep_drafts WHERE ended = 0 ORDER BY started, step
+`
+
+func (q *Queries) ListRunningUpkeepDrafts(ctx context.Context) ([]UpkeepDraft, error) {
+	rows, err := q.db.QueryContext(ctx, listRunningUpkeepDrafts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UpkeepDraft
+	for rows.Next() {
+		var i UpkeepDraft
+		if err := rows.Scan(
+			&i.Step,
+			&i.Repository,
+			&i.Authorization,
+			&i.Mark,
+			&i.Started,
+			&i.Ended,
+			&i.Outcome,
+			&i.Why,
 		); err != nil {
 			return nil, err
 		}
@@ -16022,6 +16697,56 @@ func (q *Queries) ListUnsettledInboxAllByID(ctx context.Context) ([]HostInbox, e
 	return items, nil
 }
 
+const listUnsettledUpkeepEpics = `-- name: ListUnsettledUpkeepEpics :many
+SELECT upkeep_epics.epic, upkeep_epics.repository, upkeep_epics.authorization, upkeep_epics.created,
+    upkeep_epics.settled, upkeep_epics.settled_phase, epics.phase AS epic_phase
+FROM upkeep_epics
+JOIN epics ON epics.id = upkeep_epics.epic
+WHERE upkeep_epics.settled = 0
+ORDER BY upkeep_epics.epic
+`
+
+type ListUnsettledUpkeepEpicsRow struct {
+	Epic          string
+	Repository    string
+	Authorization int64
+	Created       int64
+	Settled       int64
+	SettledPhase  string
+	EpicPhase     string
+}
+
+func (q *Queries) ListUnsettledUpkeepEpics(ctx context.Context) ([]ListUnsettledUpkeepEpicsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledUpkeepEpics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnsettledUpkeepEpicsRow
+	for rows.Next() {
+		var i ListUnsettledUpkeepEpicsRow
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Repository,
+			&i.Authorization,
+			&i.Created,
+			&i.Settled,
+			&i.SettledPhase,
+			&i.EpicPhase,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnsummarizedEpics = `-- name: ListUnsummarizedEpics :many
 SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics WHERE summary = '' ORDER BY id
 `
@@ -16113,6 +16838,202 @@ func (q *Queries) ListUntitledEngineSessions(ctx context.Context) ([]ListUntitle
 	for rows.Next() {
 		var i ListUntitledEngineSessionsRow
 		if err := rows.Scan(&i.ID, &i.Dir, &i.FirstPrompt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUntoldUpkeepNotices = `-- name: ListUntoldUpkeepNotices :many
+SELECT id, repository, kind, epic, items, text, at, told FROM upkeep_notices WHERE told = 0 ORDER BY at, id
+`
+
+func (q *Queries) ListUntoldUpkeepNotices(ctx context.Context) ([]UpkeepNotice, error) {
+	rows, err := q.db.QueryContext(ctx, listUntoldUpkeepNotices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UpkeepNotice
+	for rows.Next() {
+		var i UpkeepNotice
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Kind,
+			&i.Epic,
+			&i.Items,
+			&i.Text,
+			&i.At,
+			&i.Told,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUpkeepAuthorizations = `-- name: ListUpkeepAuthorizations :many
+SELECT id, repository, words, granted, revoked, revoke_words FROM upkeep_authorizations ORDER BY id
+`
+
+func (q *Queries) ListUpkeepAuthorizations(ctx context.Context) ([]UpkeepAuthorization, error) {
+	rows, err := q.db.QueryContext(ctx, listUpkeepAuthorizations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UpkeepAuthorization
+	for rows.Next() {
+		var i UpkeepAuthorization
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Words,
+			&i.Granted,
+			&i.Revoked,
+			&i.RevokeWords,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUpkeepEpicItems = `-- name: ListUpkeepEpicItems :many
+SELECT epic, item FROM upkeep_epic_items ORDER BY epic, item
+`
+
+func (q *Queries) ListUpkeepEpicItems(ctx context.Context) ([]UpkeepEpicItem, error) {
+	rows, err := q.db.QueryContext(ctx, listUpkeepEpicItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UpkeepEpicItem
+	for rows.Next() {
+		var i UpkeepEpicItem
+		if err := rows.Scan(&i.Epic, &i.Item); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUpkeepEpics = `-- name: ListUpkeepEpics :many
+SELECT epic, repository, authorization, created, settled, settled_phase FROM upkeep_epics ORDER BY epic
+`
+
+func (q *Queries) ListUpkeepEpics(ctx context.Context) ([]UpkeepEpic, error) {
+	rows, err := q.db.QueryContext(ctx, listUpkeepEpics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UpkeepEpic
+	for rows.Next() {
+		var i UpkeepEpic
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Repository,
+			&i.Authorization,
+			&i.Created,
+			&i.Settled,
+			&i.SettledPhase,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUpkeepSetAsides = `-- name: ListUpkeepSetAsides :many
+SELECT failure_items.id, failure_items.repository, failure_items.package, failure_items.test, failure_items.file, failure_items.sign, failure_items.kind, failure_items.description, failure_items.state, failure_items.words, failure_items.created, failure_items.changed, upkeep_set_asides.reason, upkeep_set_asides.step, upkeep_set_asides.at
+FROM upkeep_set_asides
+JOIN failure_items ON failure_items.id = upkeep_set_asides.item
+WHERE failure_items.repository = ?1
+ORDER BY upkeep_set_asides.at, upkeep_set_asides.item
+`
+
+type ListUpkeepSetAsidesRow struct {
+	ID          int64
+	Repository  string
+	Package     string
+	Test        string
+	File        string
+	Sign        string
+	Kind        string
+	Description string
+	State       string
+	Words       string
+	Created     int64
+	Changed     int64
+	Reason      string
+	Step        string
+	At          int64
+}
+
+func (q *Queries) ListUpkeepSetAsides(ctx context.Context, repository string) ([]ListUpkeepSetAsidesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUpkeepSetAsides, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUpkeepSetAsidesRow
+	for rows.Next() {
+		var i ListUpkeepSetAsidesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Package,
+			&i.Test,
+			&i.File,
+			&i.Sign,
+			&i.Kind,
+			&i.Description,
+			&i.State,
+			&i.Words,
+			&i.Created,
+			&i.Changed,
+			&i.Reason,
+			&i.Step,
+			&i.At,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -16280,6 +17201,23 @@ type MarkProbeDueResumeBlindParams struct {
 func (q *Queries) MarkProbeDueResumeBlind(ctx context.Context, arg MarkProbeDueResumeBlindParams) error {
 	_, err := q.db.ExecContext(ctx, markProbeDueResumeBlind, arg.Account, arg.ID)
 	return err
+}
+
+const markUpkeepNoticeTold = `-- name: MarkUpkeepNoticeTold :execrows
+UPDATE upkeep_notices SET told = ?1 WHERE id = ?2 AND told = 0
+`
+
+type MarkUpkeepNoticeToldParams struct {
+	Told int64
+	ID   int64
+}
+
+func (q *Queries) MarkUpkeepNoticeTold(ctx context.Context, arg MarkUpkeepNoticeToldParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markUpkeepNoticeTold, arg.Told, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const maxDesignPosition = `-- name: MaxDesignPosition :one
@@ -16775,6 +17713,15 @@ DELETE FROM events WHERE events.at < ? AND events.seq < (SELECT MAX(newest.seq) 
 
 func (q *Queries) PruneEvents(ctx context.Context, at int64) error {
 	_, err := q.db.ExecContext(ctx, pruneEvents, at)
+	return err
+}
+
+const pruneHostHealth = `-- name: PruneHostHealth :exec
+DELETE FROM host_health WHERE received < ?
+`
+
+func (q *Queries) PruneHostHealth(ctx context.Context, received int64) error {
+	_, err := q.db.ExecContext(ctx, pruneHostHealth, received)
 	return err
 }
 
@@ -17276,6 +18223,25 @@ type RetryFailedEpicIntegrateRunParams struct {
 
 func (q *Queries) RetryFailedEpicIntegrateRun(ctx context.Context, arg RetryFailedEpicIntegrateRunParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, retryFailedEpicIntegrateRun, arg.Epic, arg.Path)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const revokeUpkeepAuthorization = `-- name: RevokeUpkeepAuthorization :execrows
+UPDATE upkeep_authorizations SET revoked = ?1, revoke_words = ?2
+WHERE repository = ?3 AND revoked = 0
+`
+
+type RevokeUpkeepAuthorizationParams struct {
+	Revoked    int64
+	Words      string
+	Repository string
+}
+
+func (q *Queries) RevokeUpkeepAuthorization(ctx context.Context, arg RevokeUpkeepAuthorizationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeUpkeepAuthorization, arg.Revoked, arg.Words, arg.Repository)
 	if err != nil {
 		return 0, err
 	}
@@ -18265,6 +19231,31 @@ func (q *Queries) SetEvidenceRunJudge(ctx context.Context, arg SetEvidenceRunJud
 	return err
 }
 
+const setFailureItemState = `-- name: SetFailureItemState :execrows
+UPDATE failure_items SET state = ?1, words = ?2, changed = ?3
+WHERE id = ?4
+`
+
+type SetFailureItemStateParams struct {
+	State   string
+	Words   string
+	Changed int64
+	ID      int64
+}
+
+func (q *Queries) SetFailureItemState(ctx context.Context, arg SetFailureItemStateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setFailureItemState,
+		arg.State,
+		arg.Words,
+		arg.Changed,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setIntegrateRunWork = `-- name: SetIntegrateRunWork :exec
 UPDATE epic_node_runs SET revision = ?1, result = ?2
 WHERE epic = ?3 AND path = ?4 AND attempt = ?5 AND state = 'running'
@@ -18502,6 +19493,25 @@ func (q *Queries) SettleInboxItem(ctx context.Context, arg SettleInboxItemParams
 		arg.Host,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleUpkeepEpic = `-- name: SettleUpkeepEpic :execrows
+UPDATE upkeep_epics SET settled = ?1, settled_phase = ?2
+WHERE epic = ?3 AND settled = 0
+`
+
+type SettleUpkeepEpicParams struct {
+	Settled      int64
+	SettledPhase string
+	Epic         string
+}
+
+func (q *Queries) SettleUpkeepEpic(ctx context.Context, arg SettleUpkeepEpicParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleUpkeepEpic, arg.Settled, arg.SettledPhase, arg.Epic)
 	if err != nil {
 		return 0, err
 	}

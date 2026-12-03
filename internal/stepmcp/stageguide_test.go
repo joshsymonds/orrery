@@ -131,6 +131,11 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_dispose settles each open item as revised_after_closure or accepted_as_risk",
 			"names every repository the design's contracts and drafts are based in",
 		}},
+		{name: "splitting a design at its shared interfaces", phrases: []string{
+			"list the interfaces its contracts share",
+			"put the interfaces in a contract of their own that ships first",
+			"design_order records each edge with its reason, and the steelman's discovery pass reads the edges",
+		}},
 		{name: "approaches and choices", phrases: []string{
 			"design_approach stores an approach",
 			"design_choose stores the approach the owner chose",

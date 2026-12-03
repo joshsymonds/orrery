@@ -106,13 +106,9 @@ func reportedPanesOfB() []*orreryv1.Pane {
 	}
 }
 
-// reportedHeartbeat returns the heartbeat host b last stored: its load and memory, its folder, and its panes.
+// reportedHeartbeat returns the heartbeat host b last stored: its folder, and its panes.
 func reportedHeartbeat() *fleetv1.Heartbeat {
-	heartbeat := &fleetv1.Heartbeat{
-		LoadPercent:   statusBLoad,
-		MemoryPercent: statusBMemory,
-		Folders:       []string{readsBFolder},
-	}
+	heartbeat := &fleetv1.Heartbeat{Folders: []string{readsBFolder}}
 	for _, pane := range reportedPanesOfB() {
 		heartbeat.Panes = append(heartbeat.Panes, &fleetv1.HostPane{Server: "-L b", Pane: pane})
 	}
@@ -150,6 +146,7 @@ func readsHandler(t *testing.T, now func() time.Time, picker func() (open.Config
 	t.Helper()
 	path := seedReports(t, storedReport{
 		host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: reportedHeartbeat(),
+		load: statusBLoad, memory: statusBMemory,
 	})
 	handler, err := server.New(server.Config{
 		Logins:     []string{allowedLogin},
@@ -229,7 +226,8 @@ func TestReadsFromReportsPanesList(t *testing.T) {
 
 // TestReadsFromReportsHostStatus answers Host.Status over a controller whose host b reported at reportUnix, while
 // host c never reported and b's agent hangs. b reads reachable, with its heard time and the load and memory it
-// reported. c reads unreachable with heard 0 and both percents 0. No host is dialed.
+// reported. c reads unreachable with heard 0, both percents 0, and no stats, with the reason that it sent no health.
+// No host is dialed.
 func TestReadsFromReportsHostStatus(t *testing.T) {
 	t.Parallel()
 	fake := newFakeAgent()
@@ -238,7 +236,7 @@ func TestReadsFromReportsHostStatus(t *testing.T) {
 	requireHostEntries(t, []*orreryv1.HostEntry{
 		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
 		{Name: routingHost, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
-		{Name: statusHostC},
+		{Name: statusHostC, StatsUnread: "no health received"},
 	}, awaitStatus(t, fake, host))
 	requireNoCalls(t, fake)
 }
@@ -293,7 +291,7 @@ func TestReadsFromReportsOfflineAfterSixtySeconds(t *testing.T) {
 	controller := &orreryv1.HostEntry{
 		Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true,
 	}
-	neverHeard := &orreryv1.HostEntry{Name: statusHostC}
+	neverHeard := &orreryv1.HostEntry{Name: statusHostC, StatsUnread: "no health received"}
 	bReachable := &orreryv1.HostEntry{
 		Name: routingHost, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true,
 	}

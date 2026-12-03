@@ -37,7 +37,8 @@ type packet struct {
 
 // designPacket returns the packet a steelman pass checks the design record with: each contract of the design in
 // position order at its newest version, then each draft of the design in created order, each rendered by
-// contracttext.Render with only the decisions still open. It also returns every repository those contracts and drafts
+// contracttext.Render with only the decisions still open, then the design's order when any contract starts after
+// another (see orderText). It also returns every repository those contracts and drafts
 // are based in, in the order they first appear, so a design that spans repositories is read in each; the pass runs in
 // the first that has a checkout (packetCheckouts). And it returns the reads the packet makes: one for each contract and draft it holds, at the version it
 // holds. A design holding neither has no packet, and is refused as a failed precondition.
@@ -70,8 +71,31 @@ func (s *Service) designPacket(ctx context.Context, record store.DesignRecord) (
 		return packet{}, refuse(connect.CodeFailedPrecondition,
 			fmt.Sprintf("steelman: design %s holds no contract or draft to steelman", record.ID))
 	}
+	if order := orderText(record.Contracts); order != "" {
+		blocks = append(blocks, order)
+	}
 	out.text = strings.Join(blocks, "\n")
 	return out, nil
+}
+
+// orderText renders the order of a design's contracts: a heading, then one line for each edge, naming the contract,
+// the contract it starts after, and the edge's reason when it has one. It is empty when no contract starts after
+// another.
+func orderText(contracts []store.DesignContract) string {
+	var lines []string
+	for _, member := range contracts {
+		for _, edge := range member.StartsAfter {
+			line := fmt.Sprintf("- %s starts after %s", member.ID, edge.After)
+			if edge.Reason != "" {
+				line += ": " + edge.Reason
+			}
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "## The design's order\n\n" + strings.Join(lines, "\n") + "\n"
 }
 
 // withRepository returns repositories with contract added to the entry of path, and a new entry for path appended when

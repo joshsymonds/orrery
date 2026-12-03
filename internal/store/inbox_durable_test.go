@@ -106,12 +106,12 @@ func TestFleetWorkDurableStoreSurvivesReopen(t *testing.T) {
 	}
 }
 
-// TestFleetWorkDurableStoreMigratesKinds checks 00187_durable_host_inbox.sql on rows stored before it: a row whose kind
+// TestFleetWorkDurableStoreMigratesKinds checks 00190_durable_host_inbox.sql on rows stored before it: a row whose kind
 // is a name reads back, after the migration, as the WorkKind that name stands for, with no owner.
 func TestFleetWorkDurableStoreMigratesKinds(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, provider := storeAtVersion(t, 186)
+	s, provider := storeAtVersion(t, 189)
 	queued := time.Unix(1700005200, 0)
 	stored := []struct {
 		host string

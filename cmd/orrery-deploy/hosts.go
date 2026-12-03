@@ -275,7 +275,9 @@ func (h *updateHosts) readUpdates(
 // needOf returns why the host of record needs an update to the candidate, or "" when it needs none. A host needs one
 // when it has never been heard on the fleet protocol, when it reports a protocol other than the controller's, when it
 // reports no build or a build that is not a commit of the repository, or when the difference from its build to the
-// candidate changes a file the package is built from. A difference that cannot be computed counts as a change.
+// candidate changes a file the package is built from. A difference that cannot be computed counts as a change. A host
+// whose build contains the candidate, the candidate itself or a commit after it, needs none, so a host that has moved
+// past the release's commit is never moved back.
 func (h *updateHosts) needOf(ctx context.Context, record *fleetv1.HostRecord, files map[string]bool) string {
 	if record.GetHeard() == 0 {
 		return "it has never been heard on the fleet protocol"
@@ -297,6 +299,13 @@ func (h *updateHosts) needOf(ctx context.Context, record *fleetv1.HostRecord, fi
 	}
 	if !held {
 		return fmt.Sprintf("its build %s is not a commit of the repository", build)
+	}
+	contains, err := h.d.isAncestor(ctx, h.d.repo, h.candidate, build)
+	if err != nil {
+		return fmt.Sprintf("whether its build %s contains the candidate cannot be read: %v", build, err)
+	}
+	if contains {
+		return ""
 	}
 	changed, err := h.d.gitOut(ctx, h.d.repo, "diff", "--name-only", build, h.candidate)
 	if err != nil {

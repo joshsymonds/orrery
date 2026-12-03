@@ -116,6 +116,7 @@ func TestStepsReconcileEndsSixtyFourOpenRowsInOneApplyEngineCall(t *testing.T) {
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
+	steps.cleanups.Wait()
 
 	var restartedEnds []int
 	for _, call := range applier.recorded() {
@@ -161,6 +162,7 @@ func TestStepsReconcileCleansUpOtherRowsWhenOneEndIsDropped(t *testing.T) {
 	seedOpenSteps(t, s, ids...)
 
 	err := steps.Reconcile(t.Context())
+	steps.cleanups.Wait()
 	if !errors.Is(err, store.ErrNoStep) {
 		t.Fatalf("Reconcile error = %v, want it to match ErrNoStep", err)
 	}

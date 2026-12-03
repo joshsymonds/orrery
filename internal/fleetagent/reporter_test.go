@@ -51,11 +51,6 @@ func (p *fakePanes) Watch(ctx context.Context, send func(node.PaneEvent) error) 
 	return ctx.Err()
 }
 
-// Load returns the host's load: 42.5 percent of its CPUs and 61.25 percent of its memory.
-func (p *fakePanes) Load(context.Context) (node.Load, error) {
-	return node.Load{LoadPercent: 42.5, MemoryPercent: 61.25}, nil
-}
-
 // DeclinePane is not served by the agent's reports, so it fails.
 func (p *fakePanes) DeclinePane(context.Context, string, string) error {
 	return errors.New("fleetagent test: DeclinePane is not served")
@@ -193,7 +188,7 @@ func fullListing(panes ...node.PaneSnapshot) node.PaneEvent {
 }
 
 // checkHeartbeat fails the test unless hb carries the test host's state: its full pane listing, each pane with its
-// tmux server and transcript, its load and memory, its folders and roots, its build and the protocol version.
+// tmux server and transcript, its folders and roots, its build and the protocol version.
 func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 	t.Helper()
 	wantPanes := []*fleetv1.HostPane{
@@ -220,12 +215,6 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 			t.Errorf("pane %d = %v, want %v", i, panes[i], wantPanes[i])
 		}
 	}
-	if hb.GetLoadPercent() != 42.5 {
-		t.Errorf("load = %v, want 42.5", hb.GetLoadPercent())
-	}
-	if hb.GetMemoryPercent() != 61.25 {
-		t.Errorf("memory = %v, want 61.25", hb.GetMemoryPercent())
-	}
 	if want := []string{"/work/a", "/work/a/api"}; !slices.Equal(hb.GetFolders(), want) {
 		t.Errorf("folders = %v, want %v", hb.GetFolders(), want)
 	}
@@ -242,7 +231,7 @@ func checkHeartbeat(t *testing.T, hb *fleetv1.Heartbeat) {
 
 // TestHostReportsHeartbeatEveryTenSeconds checks that the agent sends a heartbeat each fleetctl.HeartbeatInterval on its
 // clock, and that each heartbeat carries the host's full pane listing, load and memory, folders, roots, build and
-// protocol version.
+// protocol version. Each tick also sends a health message after its heartbeat.
 func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 	panes := newFakePanes([]*orreryv1.Pane{listedPaneA()}, fullListing(snapshotA(), snapshotB()))
 	fleet := newFakeFleet()
@@ -264,6 +253,9 @@ func TestHostReportsHeartbeatEveryTenSeconds(t *testing.T) {
 			t.Fatalf("beat %d carries no heartbeat", beat)
 		}
 		checkHeartbeat(t, hb)
+		if (<-fleet.reports).GetHealth() == nil {
+			t.Fatalf("beat %d carries no health", beat)
+		}
 	}
 	cancel()
 	if err := <-done; err != nil {

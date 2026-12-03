@@ -1,8 +1,11 @@
 package integration_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -117,8 +120,38 @@ func requireAgentClaude(t *testing.T, step *v1.Step, prompt string) {
 	if !fileContains(t, args, "--agent "+agentNodeAgent) {
 		t.Fatalf("fake claude was not started with --agent %s", agentNodeAgent)
 	}
-	if !fileContains(t, args, "--json-schema "+agentNodeSchema) {
-		t.Fatalf("fake claude was not started with the node's schema %s", agentNodeSchema)
+	requireAgentSchema(t, args)
+}
+
+// requireAgentSchema fails unless the schema the fake claude was started with, which args records, is the node's schema
+// with only the optional upkeep property a step session is offered added. The schema is one argument of the recorded
+// line, so it is decoded from where its flag ends, and the rest of the line is not read.
+func requireAgentSchema(t *testing.T, args string) {
+	t.Helper()
+	raw, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatalf("read %s: %v", args, err)
+	}
+	_, rest, found := strings.Cut(string(raw), "--json-schema ")
+	if !found {
+		t.Fatal("fake claude was not started with --json-schema")
+	}
+	var offered map[string]any
+	if err = json.NewDecoder(strings.NewReader(rest)).Decode(&offered); err != nil {
+		t.Fatalf("fake claude's schema is not JSON: %v", err)
+	}
+	properties, _ := offered["properties"].(map[string]any)
+	upkeep, _ := properties["upkeep"].(map[string]any)
+	if upkeep["type"] != "array" {
+		t.Fatalf("fake claude's schema %v has no upkeep array property", offered)
+	}
+	delete(properties, "upkeep")
+	var want map[string]any
+	if err = json.Unmarshal([]byte(agentNodeSchema), &want); err != nil {
+		t.Fatalf("node schema %s is not JSON: %v", agentNodeSchema, err)
+	}
+	if !reflect.DeepEqual(offered, want) {
+		t.Fatalf("fake claude was not started with the node's schema %s and upkeep, got %v", agentNodeSchema, offered)
 	}
 }
 

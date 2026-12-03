@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package orrery.v1;
+
+// Upkeep is serve's control over the upkeep authorizations: the owner's standing grant that lets a repository's open
+// failure-ledger items become ordinary upkeep epics, and the revocation that ends it. An authorization covers one
+// repository, and the epics it makes are that repository's too.
+service Upkeep {
+  // Grant stores the owner's standing authorization for the repository given, from the words the owner wrote, and
+  // returns it with the reply the owner reads.
+  rpc Grant(UpkeepGrantRequest) returns (UpkeepGrantResponse);
+
+  // Revoke ends the repository's standing authorization from the words the owner wrote, and returns it with the upkeep
+  // epics still live and the reply the owner reads.
+  rpc Revoke(UpkeepRevokeRequest) returns (UpkeepRevokeResponse);
+
+  // List returns every upkeep authorization, each with the upkeep epics it has made.
+  rpc List(UpkeepListRequest) returns (UpkeepListResponse);
+}
+
+// UpkeepGrantRequest names the repository the owner grants upkeep to, and the words the owner wrote.
+message UpkeepGrantRequest {
+  // The repository the authorization covers.
+  string repository = 1;
+
+  // The owner's words that grant the upkeep, kept on the authorization.
+  string words = 2;
+}
+
+// UpkeepGrantResponse answers a grant.
+message UpkeepGrantResponse {
+  // The authorization as stored.
+  UpkeepAuthorization authorization = 1;
+
+  // The text the owner reads.
+  string reply = 2;
+}
+
+// UpkeepRevokeRequest names the repository whose upkeep the owner revokes, and the words the owner wrote.
+message UpkeepRevokeRequest {
+  // The repository whose authorization is revoked.
+  string repository = 1;
+
+  // The owner's words that revoke the upkeep, kept on the authorization.
+  string words = 2;
+}
+
+// UpkeepRevokeResponse answers a revoke.
+message UpkeepRevokeResponse {
+  // The authorization as stored.
+  UpkeepAuthorization authorization = 1;
+
+  // The upkeep epics of the repository still live after the revoke.
+  repeated string live_epics = 2;
+
+  // The text the owner reads.
+  string reply = 3;
+}
+
+// UpkeepListRequest asks for every upkeep authorization.
+message UpkeepListRequest {}
+
+// UpkeepListResponse answers a list.
+message UpkeepListResponse {
+  // Every upkeep authorization.
+  repeated UpkeepAuthorization authorizations = 1;
+}
+
+// UpkeepAuthorization is one owner's standing grant of upkeep to one repository.
+message UpkeepAuthorization {
+  // The authorization's id.
+  int64 id = 1;
+
+  // The repository the authorization covers.
+  string repository = 2;
+
+  // The owner's words that granted the upkeep.
+  string words = 3;
+
+  // When the owner granted the upkeep, in unix seconds.
+  int64 granted = 4;
+
+  // When the owner revoked the upkeep, in unix seconds; 0 while it stands.
+  int64 revoked = 5;
+
+  // The owner's words that revoked the upkeep, empty while it stands.
+  string revoke_words = 6;
+
+  // The upkeep epics the authorization has made.
+  repeated UpkeepEpic epics = 7;
+}
+
+// UpkeepEpic is one upkeep epic the authorization made from a repository's failure-ledger items.
+message UpkeepEpic {
+  // The epic's id.
+  string epic = 1;
+
+  // The epic's phase.
+  string phase = 2;
+
+  // The ids of the failure-ledger items the epic works on.
+  repeated int64 items = 3;
+
+  // When the epic was created, in unix seconds.
+  int64 created = 4;
+
+  // When the epic settled, in unix seconds; 0 until it settles.
+  int64 settled = 5;
+
+  // The phase the epic settled in, empty until it settles.
+  string settled_phase = 6;
+}

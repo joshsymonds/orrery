@@ -332,6 +332,23 @@ func TestOrreryReleaseStepsHostsUnchangedPackageNeedsNone(t *testing.T) {
 		"the postcondition held before the step, so nothing was done")
 }
 
+// TestOrreryReleaseStepsHostsBuildPastCandidateNeedsNone: a host whose build is a later commit than the candidate, one
+// that changes a file the package is built from, contains the candidate and needs no update, so it is never moved back.
+// The step holds before it runs, and queues nothing.
+func TestOrreryReleaseStepsHostsBuildPastCandidateNeedsNone(t *testing.T) {
+	t.Parallel()
+	dir, _ := hostsRepo(t)
+	candidate := commitFile(t, dir, "internal/other/other.go", hostsOtherChanged)
+	later := commitFile(t, dir, "internal/lib/lib.go", hostsLibChanged)
+	hosts := &hostsFake{records: []*fleetv1.HostRecord{hostsRecord("alpha", protocol.FleetProtocolVersion, later)}}
+	res := hostsCommand(hostsWorktree(t, dir, candidate), osMachine{}, hosts, modeRun, candidate)
+	wantCode(t, res, exitHeld)
+	hostsWantQueued(t, hosts, candidate)
+	wantOut(t, "stdout", res.stdout,
+		"host alpha: needs no update to candidate "+candidate,
+		"the postcondition held before the step, so nothing was done")
+}
+
 // TestOrreryReleaseStepsHostsQueuedHostHolds: a host that already holds an UpdateOrrery for the candidate is named as
 // waiting on its item and is not queued again. Once every host needs no update or waits on its item the step holds, so
 // a second run queues nothing.

@@ -12,7 +12,6 @@ import (
 	"sync"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -54,9 +53,6 @@ type AgentConfig struct {
 	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.
 	// Nil wakes no pane.
 	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
-	// HostState samples this machine's state, which the host-state op answers with. Nil serves no host state, and the op
-	// fails. In production it is hostload.LocalState.
-	HostState func(ctx context.Context) (grants.HostState, error)
 	// Logger receives the agent's diagnostics. Nil discards them.
 	Logger *slog.Logger
 }
@@ -86,20 +82,6 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 		cfg.Local = hostexec.NewLocal()
 	}
 	return &Agent{cfg: cfg, keepers: make(map[string]*keeper), splices: make(map[string]int)}, nil
-}
-
-// hostState answers with the host's state, as the agent's HostState samples it. An agent with no HostState fails, as
-// does a HostState that fails.
-func (a *Agent) hostState(ctx context.Context, result *fleetv1.Result) error {
-	if a.cfg.HostState == nil {
-		return errors.New("agent serves no host state")
-	}
-	state, err := a.cfg.HostState(ctx)
-	if err != nil {
-		return err
-	}
-	result.Answer = &fleetv1.Result_HostState{HostState: hostStateAnswer(state)}
-	return nil
 }
 
 // wakePane types wake's text into pane wake's pane of the tmux server wake's server, through the agent's WakePane, and
