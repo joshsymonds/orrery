@@ -28,6 +28,10 @@ const (
 // ErrFailureItemNotFound is returned when no failure item has the id asked for.
 var ErrFailureItemNotFound = errors.New("failure item not found")
 
+// ErrFailureDelegationNotFound is returned when a failure's design and delegation are not a pair design_delegations
+// holds.
+var ErrFailureDelegationNotFound = errors.New("failure delegation not found")
+
 // The kinds a failure is sorted into. FailureKinds lists them in this order.
 const (
 	FailureKindAssertion   = "assertion"
@@ -111,6 +115,39 @@ type FailureOccurrence struct {
 	Created time.Time
 }
 
+// FailureMaker is who moved a ledger item to its state, and why. Delegation is the seq of the design delegation the
+// maker rests on in design_delegations, zero for none, and DelegationWords is that delegation's message, filled on
+// reads.
+type FailureMaker struct {
+	// Kind is the kind of maker: owner_serve, owner_conversation or conversation.
+	Kind string
+	// Quote is the owner's words, for owner_conversation.
+	Quote string
+	// Reason is the reason the maker gave, for conversation.
+	Reason string
+	// Session is the session the maker ran in.
+	Session string
+	// Design is the design whose delegation a conversation rests on.
+	Design string
+	// Delegation is the seq of that delegation in design_delegations; zero for none.
+	Delegation int64
+	// DelegationWords is the delegation's message, filled on reads.
+	DelegationWords string
+}
+
+// FailureStateChange is a move of a ledger item to a state: the state, the words it is made with, the epic fixing the
+// item for FailureFixing, and who made the move.
+type FailureStateChange struct {
+	// State is one of FailureOpen, FailureFixing, FailureClosed and FailureSetAside.
+	State string
+	// Words are the words the state change is made with.
+	Words string
+	// Epic is the epic fixing the item, for FailureFixing.
+	Epic string
+	// Maker is who made the state change.
+	Maker FailureMaker
+}
+
 // FailureItem is one ledger item: a failure a repository's gates reported and the epics did not cause, with its state,
 // the words its last state change was made with, how many occurrences it has and its newest occurrence.
 type FailureItem struct {
@@ -124,6 +161,10 @@ type FailureItem struct {
 	State string
 	// Words are the words the item's last state change was made with.
 	Words string
+	// FixingEpic is the epic the item is being fixed by; empty unless the item is fixing.
+	FixingEpic string
+	// Maker is who moved the item to its state, and why.
+	Maker FailureMaker
 	// Occurrences is how many occurrences the item has.
 	Occurrences int
 	// Newest is the item's newest occurrence; zero when it has none.
@@ -349,6 +390,15 @@ func (s *Store) SetFailureState(ctx context.Context, id int64, state, words stri
 		}
 		return nil
 	})
+}
+
+// SetFailure moves the item with id to change's state, with change's words, fixing epic and maker, at time at, in one
+// store write. It refuses an item no one holds with an error that matches ErrFailureItemNotFound, a state that is not
+// one of the four with one that matches ErrFailureStateUnknown, a fixing epic that does not exist with one that matches
+// ErrNoEpic, and a design and delegation pair design_delegations does not hold with one that matches
+// ErrFailureDelegationNotFound.
+func (s *Store) SetFailure(ctx context.Context, id int64, change FailureStateChange, at time.Time) error {
+	return errors.New("set failure: not implemented yet")
 }
 
 // readFailureLedger runs read on the store's read pool in one read transaction, so the reads it makes see one state of

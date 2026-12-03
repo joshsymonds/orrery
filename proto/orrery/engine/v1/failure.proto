@@ -13,6 +13,10 @@ service Failures {
 
   // ReopenFailure moves a ledger item back to open with the words given, and returns it.
   rpc ReopenFailure(ReopenFailureRequest) returns (ReopenFailureResponse);
+
+  // SetFailure moves a ledger item to open, fixing, closed or set_aside with the words and the maker given, and returns
+  // it.
+  rpc SetFailure(SetFailureRequest) returns (SetFailureResponse);
 }
 
 // FailureIdentity is what a ledger item is keyed by, with the description the failure gave.
@@ -63,6 +67,27 @@ message FailureOccurrence {
   int64 created = 8;
 }
 
+// FailureMaker is who moved a ledger item to its state, and why.
+message FailureMaker {
+  // The kind of maker: owner_serve, owner_conversation or conversation.
+  string kind = 1;
+
+  // The owner's words, for owner_conversation.
+  string quote = 2;
+
+  // The reason the maker gave, for conversation.
+  string reason = 3;
+
+  // The design whose delegation a conversation rests on.
+  string design = 4;
+
+  // The seq of that delegation in the design's delegations; 0 for none.
+  int64 delegation = 5;
+
+  // The delegation's message, filled on reads.
+  string delegation_words = 6;
+}
+
 // FailureItem is one ledger item: a failure a repository's gates reported, with its state and its newest occurrence.
 message FailureItem {
   // The item's id.
@@ -91,6 +116,12 @@ message FailureItem {
 
   // When the item last changed, in unix seconds.
   int64 changed = 9;
+
+  // The epic the item is being fixed by; empty unless the item is fixing.
+  string fixing_epic = 10;
+
+  // Who moved the item to its state, and why.
+  FailureMaker maker = 11;
 }
 
 // ListFailuresRequest asks for the ledger items of one repository.
@@ -132,5 +163,29 @@ message ReopenFailureRequest {
 // ReopenFailureResponse carries the ledger item reopened by ReopenFailure.
 message ReopenFailureResponse {
   // The ledger item, now open.
+  FailureItem item = 1;
+}
+
+// SetFailureRequest asks for a ledger item to be moved to a state.
+message SetFailureRequest {
+  // The id of the item to move.
+  int64 item = 1;
+
+  // The state the item is moved to: open, fixing, closed or set_aside.
+  string state = 2;
+
+  // The words the item's state change is made with.
+  string words = 3;
+
+  // The epic fixing the item, for fixing.
+  string epic = 4;
+
+  // Who moves the item, and why.
+  FailureMaker maker = 5;
+}
+
+// SetFailureResponse carries the ledger item moved by SetFailure.
+message SetFailureResponse {
+  // The ledger item, in the state asked for.
   FailureItem item = 1;
 }

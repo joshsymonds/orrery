@@ -52,6 +52,14 @@ func (f *fakeFailures) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
+// SetFailure answers every set as unimplemented: the fake serves no state change.
+func (f *fakeFailures) SetFailure(
+	_ context.Context,
+	_ *connect.Request[v1.SetFailureRequest],
+) (*connect.Response[v1.SetFailureResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fake failures does not set failures"))
+}
+
 // ListFailures implements enginev1connect.FailuresHandler.
 func (f *fakeFailures) ListFailures(
 	_ context.Context,

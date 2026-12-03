@@ -98,6 +98,17 @@ func (s *failureService) ReopenFailure(
 	return connect.NewResponse(&v1.ReopenFailureResponse{Item: failureItemOf(item)}), nil
 }
 
+// SetFailure is not served yet: every SetFailure is refused as unimplemented.
+func (s *failureService) SetFailure(
+	_ context.Context,
+	_ *connect.Request[v1.SetFailureRequest],
+) (*connect.Response[v1.SetFailureResponse], error) {
+	return nil, connect.NewError(
+		connect.CodeUnimplemented,
+		errors.New("orrery.engine.v1.Failures.SetFailure is not implemented"),
+	)
+}
+
 // failureItemError maps an error from the ledger about the item id to a Connect error: an item no one holds is
 // NotFound, and any other error is internal.
 func failureItemError(err error, id int64) error {
