@@ -116,7 +116,7 @@ func commandCause(code int) error {
 
 // ReadFile reads the file at path on the host.
 func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileRead), Path: path}
+	spec := &fleetv1.FileSpec{Op: "read", Operation: fleetv1.FileOperation_FILE_OPERATION_READ, Path: path}
 	answer, err := e.host.file(ctx, "read", spec, path)
 	if err != nil {
 		return nil, err
@@ -127,7 +127,12 @@ func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
 // ReadRooted reads the regular file name inside root on the host. A file that is not regular fails with an error matching
 // hostexec.ErrNotRegular.
 func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileReadRooted), Root: root, Name: name}
+	spec := &fleetv1.FileSpec{
+		Op:        "read-rooted",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
+		Root:      root,
+		Name:      name,
+	}
 	answer, err := e.host.file(ctx, "read", spec, filepath.Join(root, name))
 	if err != nil {
 		return nil, err
@@ -137,17 +142,25 @@ func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error
 
 // Stat describes the file at path on the host, following symlinks.
 func (e *Exec) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
-	return e.host.info(ctx, "stat", &fleetv1.FileSpec{Op: string(node.FileStat), Path: path}, path)
+	return e.host.info(ctx, "stat", &fleetv1.FileSpec{
+		Op:        "stat",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_STAT,
+		Path:      path,
+	}, path)
 }
 
 // Lstat describes the file at path on the host without following a final symlink.
 func (e *Exec) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
-	return e.host.info(ctx, "lstat", &fleetv1.FileSpec{Op: string(node.FileLstat), Path: path}, path)
+	return e.host.info(ctx, "lstat", &fleetv1.FileSpec{
+		Op:        "lstat",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_LSTAT,
+		Path:      path,
+	}, path)
 }
 
 // ReadDir lists the directory at path on the host.
 func (e *Exec) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileReadDir), Path: path}
+	spec := &fleetv1.FileSpec{Op: "read-dir", Operation: fleetv1.FileOperation_FILE_OPERATION_READ_DIR, Path: path}
 	answer, err := e.host.file(ctx, "readdir", spec, path)
 	if err != nil {
 		return nil, err
@@ -162,21 +175,37 @@ func (e *Exec) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) 
 
 // WriteFile writes data to the file at path on the host, creating it with perm when it is missing.
 func (e *Exec) WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error {
-	spec := &fleetv1.FileSpec{Op: string(node.FileWrite), Path: path, Data: data, Perm: uint32(perm)}
+	spec := &fleetv1.FileSpec{
+		Op:        "write",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_WRITE,
+		Path:      path,
+		Data:      data,
+		Perm:      uint32(perm),
+	}
 	_, err := e.host.file(ctx, "write", spec, path)
 	return err
 }
 
 // Symlink makes link a symbolic link to target on the host.
 func (e *Exec) Symlink(ctx context.Context, target, link string) error {
-	spec := &fleetv1.FileSpec{Op: string(node.FileSymlink), Path: link, Target: target}
+	spec := &fleetv1.FileSpec{
+		Op:        "symlink",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_SYMLINK,
+		Path:      link,
+		Target:    target,
+	}
 	_, err := e.host.file(ctx, "symlink", spec, link)
 	return err
 }
 
 // MkdirTemp makes a new directory in dir on the host, named from pattern, and returns its path.
 func (e *Exec) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileMkdirTemp), Path: dir, Pattern: pattern}
+	spec := &fleetv1.FileSpec{
+		Op:        "mkdir-temp",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP,
+		Path:      dir,
+		Pattern:   pattern,
+	}
 	answer, err := e.host.file(ctx, "mkdirtemp", spec, dir)
 	if err != nil {
 		return "", err
@@ -186,26 +215,43 @@ func (e *Exec) MkdirTemp(ctx context.Context, dir, pattern string) (string, erro
 
 // MkdirAll makes path and any missing parents of it on the host.
 func (e *Exec) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
-	spec := &fleetv1.FileSpec{Op: string(node.FileMkdirAll), Path: path, Perm: uint32(perm)}
+	spec := &fleetv1.FileSpec{
+		Op:        "mkdir-all",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL,
+		Path:      path,
+		Perm:      uint32(perm),
+	}
 	_, err := e.host.file(ctx, "mkdir", spec, path)
 	return err
 }
 
 // Remove removes the file or empty directory at path on the host.
 func (e *Exec) Remove(ctx context.Context, path string) error {
-	_, err := e.host.file(ctx, "remove", &fleetv1.FileSpec{Op: string(node.FileRemove), Path: path}, path)
+	_, err := e.host.file(ctx, "remove", &fleetv1.FileSpec{
+		Op:        "remove",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE,
+		Path:      path,
+	}, path)
 	return err
 }
 
 // RemoveAll removes path and everything under it on the host. A path that does not exist is not an error.
 func (e *Exec) RemoveAll(ctx context.Context, path string) error {
-	_, err := e.host.file(ctx, "removeall", &fleetv1.FileSpec{Op: string(node.FileRemoveAll), Path: path}, path)
+	_, err := e.host.file(ctx, "removeall", &fleetv1.FileSpec{
+		Op:        "remove-all",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL,
+		Path:      path,
+	}, path)
 	return err
 }
 
 // EvalSymlinks returns path on the host with every symlink in it resolved.
 func (e *Exec) EvalSymlinks(ctx context.Context, path string) (string, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileEvalSymlinks), Path: path}
+	spec := &fleetv1.FileSpec{
+		Op:        "eval-symlinks",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS,
+		Path:      path,
+	}
 	answer, err := e.host.file(ctx, "evalsymlinks", spec, path)
 	if err != nil {
 		return "", err
@@ -386,26 +432,26 @@ func (h *Host) file(ctx context.Context, op string, spec *fleetv1.FileSpec, wher
 	if answer == nil {
 		return nil, h.missing(op)
 	}
-	if errno := answer.GetErrno(); errno != "" {
+	if errno := answer.GetError(); errno != fleetv1.FileErrno_FILE_ERRNO_UNSPECIFIED {
 		return nil, h.errnoErr(op, where, errno)
 	}
 	return answer, nil
 }
 
 // errnoErr returns the error of the fs kind that errno names, for op on where, as os returns it, or hostexec.ErrNotRegular.
-func (h *Host) errnoErr(op, where, errno string) error {
+func (h *Host) errnoErr(op, where string, errno fleetv1.FileErrno) error {
 	var kind error
 	switch errno {
-	case string(node.ErrnoNotExist):
+	case fleetv1.FileErrno_FILE_ERRNO_NOT_EXIST:
 		kind = fs.ErrNotExist
-	case string(node.ErrnoExist):
+	case fleetv1.FileErrno_FILE_ERRNO_EXIST:
 		kind = fs.ErrExist
-	case string(node.ErrnoPermission):
+	case fleetv1.FileErrno_FILE_ERRNO_PERMISSION:
 		kind = fs.ErrPermission
-	case string(node.ErrnoNotRegular):
+	case fleetv1.FileErrno_FILE_ERRNO_NOT_REGULAR:
 		return fmt.Errorf("%w: %s", hostexec.ErrNotRegular, where)
 	default:
-		return h.opErr(op, fmt.Errorf("%s: the host names an unknown errno %q", where, errno))
+		return h.opErr(op, fmt.Errorf("%s: the host names an unknown errno %v", where, errno))
 	}
 	return &fs.PathError{Op: op, Path: where, Err: kind}
 }

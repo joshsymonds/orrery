@@ -94,7 +94,7 @@ func TestNodeAnswersOnceGateLaunchOverLiveHolder(t *testing.T) {
 
 	work := &fleetv1.Work{
 		Id:   answerID,
-		Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: protoGate(spec)}},
+		Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: spec}},
 	}
 	wantResult(t, agent.Answer(t.Context(), work), &fleetv1.Result{
 		Id:         answerID,

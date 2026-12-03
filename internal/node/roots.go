@@ -9,26 +9,19 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // maxSymlinks bounds how many symlinks resolvePath follows in one path, so that a symlink loop is an error and not a hang.
 const maxSymlinks = 40
 
 // errOutside is the error of a path that lies outside the agent's allowed directories, or is not absolute. An op that
-// names such a path is refused with CodeRefused, and nothing runs.
+// names such a path is refused with result_code REFUSED, and nothing runs.
 var errOutside = errors.New("node: path lies outside the agent's roots")
 
 // claudeFolderName is the folder Claude Code reads a directory's settings and agents from.
 const claudeFolderName = ".claude"
-
-// refusal returns the Response of an op whose check failed with err: CodeRefused when err names a path outside the
-// agent's allowed directories, and CodeFailed for any other error.
-func refusal(err error) Response {
-	if errors.Is(err, errOutside) {
-		return Response{Code: CodeRefused, Message: err.Error()}
-	}
-	return failed(err)
-}
 
 // allowedDirs returns the directories an op may name: the agent's Roots, StateDir, ConfigDir and ClaudeDir, each resolved
 // by resolvePath. An empty directory allows nothing, so it is left out.
@@ -78,7 +71,7 @@ func (a *Agent) checkPaths(paths ...string) error {
 //
 // The roots and the state directory are still checked once their symlinks resolve, since a repository may hold a link
 // that leads out. Any other path is refused with an error that wraps errOutside.
-func (a *Agent) checkRead(op FileOp, path string) error {
+func (a *Agent) checkRead(op fleetv1.FileOperation, path string) error {
 	allowed, err := a.allowedDirs()
 	if err != nil {
 		return err
@@ -90,7 +83,8 @@ func (a *Agent) checkRead(op FileOp, path string) error {
 	if filepath.IsAbs(path) && !slices.Contains(strings.Split(path, "/"), "..") && underAny(settings, path) {
 		return nil
 	}
-	metadata := op == FileStat || op == FileLstat || op == FileEvalSymlinks
+	metadata := op == fleetv1.FileOperation_FILE_OPERATION_STAT || op == fleetv1.FileOperation_FILE_OPERATION_LSTAT ||
+		op == fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS
 	return checkResolved(path, func(resolved string) bool {
 		return underAny(allowed, resolved) || underAny(settings, resolved) ||
 			(metadata && slices.ContainsFunc(allowed, func(dir string) bool { return isAbove(resolved, dir) }))

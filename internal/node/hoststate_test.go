@@ -48,13 +48,13 @@ func TestHostStateServedReadsAgentState(t *testing.T) {
 	})
 }
 
-// TestHostStateServedWithoutSamplerRefused answers a host-state Work with an agent that has no HostState. The agent refuses
+// TestHostStateServedWithoutSamplerRefused answers a host-state Work with an agent that has no HostState. The agent fails
 // the op, so the Result fails with the agent's message and carries no state.
 func TestHostStateServedWithoutSamplerRefused(t *testing.T) {
 	rig := newAnswerRig(t, AgentConfig{})
 
 	got := rig.answer(t, hostStateWork())
-	wantCode(t, got, CodeFailed)
+	wantCode(t, got, fleetv1.ResultCode_RESULT_CODE_FAILED)
 	if !strings.Contains(got.GetDetail(), "agent serves no host state") {
 		t.Fatalf("host state with no HostState: detail = %q, want the agent's message", got.GetDetail())
 	}

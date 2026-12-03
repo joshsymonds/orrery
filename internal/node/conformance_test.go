@@ -246,19 +246,19 @@ func (h agentHost) Command(ctx context.Context, call hostexec.CommandCall) ([]by
 
 // errnoErr returns the error that errno names for op on where: the fs error of its kind, as os returns it, or
 // hostexec.ErrNotRegular.
-func errnoErr(errno FileErrno, op, where string) error {
+func errnoErr(errno fleetv1.FileErrno, op, where string) error {
 	var kind error
 	switch errno {
-	case ErrnoNotExist:
+	case fleetv1.FileErrno_FILE_ERRNO_NOT_EXIST:
 		kind = fs.ErrNotExist
-	case ErrnoExist:
+	case fleetv1.FileErrno_FILE_ERRNO_EXIST:
 		kind = fs.ErrExist
-	case ErrnoPermission:
+	case fleetv1.FileErrno_FILE_ERRNO_PERMISSION:
 		kind = fs.ErrPermission
-	case ErrnoNotRegular:
+	case fleetv1.FileErrno_FILE_ERRNO_NOT_REGULAR:
 		return fmt.Errorf("%w: %s", hostexec.ErrNotRegular, where)
 	default:
-		return fmt.Errorf("%s %s: the agent names an unknown errno %q", op, where, errno)
+		return fmt.Errorf("%s %s: the agent names an unknown errno %v", op, where, errno)
 	}
 	return &fs.PathError{Op: op, Path: where, Err: kind}
 }
@@ -272,8 +272,8 @@ func (h agentHost) file(
 	if err != nil {
 		return nil, err
 	}
-	if errno := res.GetFile().GetErrno(); errno != "" {
-		return nil, errnoErr(FileErrno(errno), op, where)
+	if errno := res.GetFile().GetError(); errno != fleetv1.FileErrno_FILE_ERRNO_UNSPECIFIED {
+		return nil, errnoErr(errno, op, where)
 	}
 	return res.GetFile(), nil
 }
@@ -321,7 +321,12 @@ func (h agentHost) info(ctx context.Context, op string, spec *fleetv1.FileSpec, 
 
 // ReadFile reads the file at path on the agent.
 func (h agentHost) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	res, err := h.file(ctx, "read", &fleetv1.FileSpec{Op: string(FileRead), Path: path}, path)
+	res, err := h.file(
+		ctx,
+		"read",
+		&fleetv1.FileSpec{Op: "read", Operation: fleetv1.FileOperation_FILE_OPERATION_READ, Path: path},
+		path,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +336,17 @@ func (h agentHost) ReadFile(ctx context.Context, path string) ([]byte, error) {
 // ReadRooted reads the regular file name inside root on the agent.
 func (h agentHost) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
 	where := filepath.Join(root, name)
-	res, err := h.file(ctx, "read", &fleetv1.FileSpec{Op: string(FileReadRooted), Root: root, Name: name}, where)
+	res, err := h.file(
+		ctx,
+		"read",
+		&fleetv1.FileSpec{
+			Op:        "read-rooted",
+			Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
+			Root:      root,
+			Name:      name,
+		},
+		where,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -340,17 +355,32 @@ func (h agentHost) ReadRooted(ctx context.Context, root, name string) ([]byte, e
 
 // Stat describes the file at path on the agent, following symlinks.
 func (h agentHost) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
-	return h.info(ctx, "stat", &fleetv1.FileSpec{Op: string(FileStat), Path: path}, path)
+	return h.info(
+		ctx,
+		"stat",
+		&fleetv1.FileSpec{Op: "stat", Operation: fleetv1.FileOperation_FILE_OPERATION_STAT, Path: path},
+		path,
+	)
 }
 
 // Lstat describes the file at path on the agent without following a final symlink.
 func (h agentHost) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
-	return h.info(ctx, "lstat", &fleetv1.FileSpec{Op: string(FileLstat), Path: path}, path)
+	return h.info(
+		ctx,
+		"lstat",
+		&fleetv1.FileSpec{Op: "lstat", Operation: fleetv1.FileOperation_FILE_OPERATION_LSTAT, Path: path},
+		path,
+	)
 }
 
 // ReadDir lists the directory at path on the agent.
 func (h agentHost) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) {
-	res, err := h.file(ctx, "readdir", &fleetv1.FileSpec{Op: string(FileReadDir), Path: path}, path)
+	res, err := h.file(
+		ctx,
+		"readdir",
+		&fleetv1.FileSpec{Op: "read-dir", Operation: fleetv1.FileOperation_FILE_OPERATION_READ_DIR, Path: path},
+		path,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -363,21 +393,37 @@ func (h agentHost) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, err
 
 // WriteFile writes data to the file at path on the agent, creating it with perm when it is missing.
 func (h agentHost) WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error {
-	spec := &fleetv1.FileSpec{Op: string(FileWrite), Path: path, Data: data, Perm: uint32(perm)}
+	spec := &fleetv1.FileSpec{
+		Op:        "write",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_WRITE,
+		Path:      path,
+		Data:      data,
+		Perm:      uint32(perm),
+	}
 	_, err := h.file(ctx, "write", spec, path)
 	return err
 }
 
 // Symlink makes link a symbolic link to target on the agent.
 func (h agentHost) Symlink(ctx context.Context, target, link string) error {
-	spec := &fleetv1.FileSpec{Op: string(FileSymlink), Path: link, Target: target}
+	spec := &fleetv1.FileSpec{
+		Op:        "symlink",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_SYMLINK,
+		Path:      link,
+		Target:    target,
+	}
 	_, err := h.file(ctx, "symlink", spec, link)
 	return err
 }
 
 // MkdirTemp makes a new directory in dir on the agent, named from pattern, and returns its path.
 func (h agentHost) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
-	spec := &fleetv1.FileSpec{Op: string(FileMkdirTemp), Path: dir, Pattern: pattern}
+	spec := &fleetv1.FileSpec{
+		Op:        "mkdir-temp",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP,
+		Path:      dir,
+		Pattern:   pattern,
+	}
 	res, err := h.file(ctx, "mkdirtemp", spec, dir)
 	if err != nil {
 		return "", err
@@ -387,26 +433,50 @@ func (h agentHost) MkdirTemp(ctx context.Context, dir, pattern string) (string, 
 
 // MkdirAll makes path and any missing parents of it on the agent.
 func (h agentHost) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
-	spec := &fleetv1.FileSpec{Op: string(FileMkdirAll), Path: path, Perm: uint32(perm)}
+	spec := &fleetv1.FileSpec{
+		Op:        "mkdir-all",
+		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL,
+		Path:      path,
+		Perm:      uint32(perm),
+	}
 	_, err := h.file(ctx, "mkdir", spec, path)
 	return err
 }
 
 // Remove removes the file or empty directory at path on the agent.
 func (h agentHost) Remove(ctx context.Context, path string) error {
-	_, err := h.file(ctx, "remove", &fleetv1.FileSpec{Op: string(FileRemove), Path: path}, path)
+	_, err := h.file(
+		ctx,
+		"remove",
+		&fleetv1.FileSpec{Op: "remove", Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE, Path: path},
+		path,
+	)
 	return err
 }
 
 // RemoveAll removes path and everything under it on the agent. A path that does not exist is not an error.
 func (h agentHost) RemoveAll(ctx context.Context, path string) error {
-	_, err := h.file(ctx, "removeall", &fleetv1.FileSpec{Op: string(FileRemoveAll), Path: path}, path)
+	_, err := h.file(
+		ctx,
+		"removeall",
+		&fleetv1.FileSpec{Op: "remove-all", Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL, Path: path},
+		path,
+	)
 	return err
 }
 
 // EvalSymlinks returns path on the agent with every symlink in it resolved.
 func (h agentHost) EvalSymlinks(ctx context.Context, path string) (string, error) {
-	res, err := h.file(ctx, "evalsymlinks", &fleetv1.FileSpec{Op: string(FileEvalSymlinks), Path: path}, path)
+	res, err := h.file(
+		ctx,
+		"evalsymlinks",
+		&fleetv1.FileSpec{
+			Op:        "eval-symlinks",
+			Operation: fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS,
+			Path:      path,
+		},
+		path,
+	)
 	if err != nil {
 		return "", err
 	}

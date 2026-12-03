@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
 // readAboveRootsFixture is an agent whose one root lies two folders below a home, with a managed settings directory
@@ -68,30 +70,30 @@ func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 
 // TestNodeV2OpsReadsClaudeSettingsAboveRoots shows that the read-only file ops may name what Claude Code reads for a
 // process under the agent's root: each folder above the root, to stat or resolve; anything in such a folder's .claude,
-// through a link that leads out of every allowed directory as well; and anything under the managed directory. Those are what a controller reads to resolve a step's agents and stamp on
-// this host.
+// through a link that leads out of every allowed directory as well; and anything under the managed directory. Those are
+// what a controller reads to resolve a step's agents and stamp on this host.
 func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 	f := startReadAboveRoots(t)
-	for _, spec := range []FileSpec{
-		{Op: FileEvalSymlinks, Path: f.home},
-		{Op: FileStat, Path: f.home},
-		{Op: FileLstat, Path: f.mid},
-		{Op: FileLstat, Path: filepath.Join(f.home, ".claude", "settings.json")},
-		{Op: FileRead, Path: filepath.Join(f.home, ".claude", "settings.json")},
-		{Op: FileRead, Path: filepath.Join(f.mid, ".claude", "settings.local.json")},
-		{Op: FileReadDir, Path: filepath.Join(f.mid, ".claude")},
-		{Op: FileStat, Path: filepath.Join(f.mid, ".claude", "agents")},
-		{Op: FileRead, Path: filepath.Join(f.managed, "managed-settings.json")},
-		{Op: FileReadDir, Path: filepath.Join(f.managed, ".claude", "agents")},
-		{Op: FileReadRooted, Root: filepath.Join(f.managed, ".claude", "agents"), Name: "planner.md"},
-		{Op: FileEvalSymlinks, Path: filepath.Join(f.home, ".claude", "agents")},
-		{Op: FileReadDir, Path: filepath.Join(f.home, ".claude", "agents")},
-		{Op: FileStat, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
-		{Op: FileRead, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
+	for _, spec := range []*fleetv1.FileSpec{
+		{Operation: fileOpEvalSymlinks, Path: f.home},
+		{Operation: fileOpStat, Path: f.home},
+		{Operation: fileOpLstat, Path: f.mid},
+		{Operation: fileOpLstat, Path: filepath.Join(f.home, ".claude", "settings.json")},
+		{Operation: fileOpRead, Path: filepath.Join(f.home, ".claude", "settings.json")},
+		{Operation: fileOpRead, Path: filepath.Join(f.mid, ".claude", "settings.local.json")},
+		{Operation: fileOpReadDir, Path: filepath.Join(f.mid, ".claude")},
+		{Operation: fileOpStat, Path: filepath.Join(f.mid, ".claude", "agents")},
+		{Operation: fileOpRead, Path: filepath.Join(f.managed, "managed-settings.json")},
+		{Operation: fileOpReadDir, Path: filepath.Join(f.managed, ".claude", "agents")},
+		{Operation: fileOpReadRooted, Root: filepath.Join(f.managed, ".claude", "agents"), Name: "planner.md"},
+		{Operation: fileOpEvalSymlinks, Path: filepath.Join(f.home, ".claude", "agents")},
+		{Operation: fileOpReadDir, Path: filepath.Join(f.home, ".claude", "agents")},
+		{Operation: fileOpStat, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
+		{Operation: fileOpRead, Path: filepath.Join(f.home, ".claude", "agents", "planner.md")},
 	} {
-		t.Run(string(spec.Op)+" "+spec.Path+spec.Root, func(t *testing.T) {
-			if resp := v2File(t, f.agent, spec); resp.Code != "" {
-				t.Fatalf("%s answered %+v, want no code", spec.Op, resp)
+		t.Run(spec.GetOperation().String()+" "+spec.GetPath()+spec.GetRoot(), func(t *testing.T) {
+			if res := v2File(t, f.agent, spec); !res.GetOk() {
+				t.Fatalf("%s answered %v, want ok", spec.GetOperation(), res)
 			}
 		})
 	}
@@ -100,21 +102,22 @@ func TestNodeV2OpsReadsClaudeSettingsAboveRoots(t *testing.T) {
 // TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings shows what stays refused above the agent's root: reading or listing
 // a folder above it, or a file in one outside its .claude, reading beside the managed directory, reading the store a
 // .claude links to by its own name, a ".." that climbs out of a .claude through its link, a read through a link out of
-// the root, and every op that writes, in a .claude above the root or in the managed directory alike. Nothing a refused write names is made.
+// the root, and every op that writes, in a .claude above the root or in the managed directory alike. Nothing a refused
+// write names is made.
 func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 	f := startReadAboveRoots(t)
-	for _, spec := range []FileSpec{
-		{Op: FileReadDir, Path: f.home},
-		{Op: FileReadDir, Path: f.mid},
-		{Op: FileRead, Path: filepath.Join(f.home, "private")},
-		{Op: FileStat, Path: filepath.Join(f.mid, "private")},
-		{Op: FileReadRooted, Root: f.home, Name: "private"},
-		{Op: FileRead, Path: filepath.Join(filepath.Dir(f.managed), "elsewhere-managed-settings")},
-		{Op: FileRead, Path: filepath.Join(f.store, "planner.md")},
-		{Op: FileRead, Path: filepath.Join(f.home, ".claude", "agents") + "/../private"},
-		{Op: FileRead, Path: filepath.Join(f.root, "escape")},
+	for _, spec := range []*fleetv1.FileSpec{
+		{Operation: fileOpReadDir, Path: f.home},
+		{Operation: fileOpReadDir, Path: f.mid},
+		{Operation: fileOpRead, Path: filepath.Join(f.home, "private")},
+		{Operation: fileOpStat, Path: filepath.Join(f.mid, "private")},
+		{Operation: fileOpReadRooted, Root: f.home, Name: "private"},
+		{Operation: fileOpRead, Path: filepath.Join(filepath.Dir(f.managed), "elsewhere-managed-settings")},
+		{Operation: fileOpRead, Path: filepath.Join(f.store, "planner.md")},
+		{Operation: fileOpRead, Path: filepath.Join(f.home, ".claude", "agents") + "/../private"},
+		{Operation: fileOpRead, Path: filepath.Join(f.root, "escape")},
 	} {
-		t.Run(string(spec.Op)+" "+spec.Path+spec.Root, func(t *testing.T) {
+		t.Run(spec.GetOperation().String()+" "+spec.GetPath()+spec.GetRoot(), func(t *testing.T) {
 			v2Refused(t, v2File(t, f.agent, spec))
 		})
 	}
@@ -124,16 +127,23 @@ func TestNodeV2OpsRefusesAboveRootsBeyondClaudeSettings(t *testing.T) {
 		filepath.Join(f.managed, "made.json"),
 	} {
 		t.Run("write "+path, func(t *testing.T) {
-			v2Refused(t, v2File(t, f.agent, FileSpec{Op: FileWrite, Path: path, Data: []byte("x"), Perm: 0o600}))
+			v2Refused(
+				t,
+				v2File(
+					t,
+					f.agent,
+					&fleetv1.FileSpec{Operation: fileOpWrite, Path: path, Data: []byte("x"), Perm: 0o600},
+				),
+			)
 			v2Absent(t, path)
 		})
 		t.Run("mkdir-all "+path, func(t *testing.T) {
-			v2Refused(t, v2File(t, f.agent, FileSpec{Op: FileMkdirAll, Path: path, Perm: 0o700}))
+			v2Refused(t, v2File(t, f.agent, &fleetv1.FileSpec{Operation: fileOpMkdirAll, Path: path, Perm: 0o700}))
 			v2Absent(t, path)
 		})
 	}
 	settings := filepath.Join(f.mid, ".claude", "settings.local.json")
-	v2Refused(t, v2File(t, f.agent, FileSpec{Op: FileRemove, Path: settings}))
+	v2Refused(t, v2File(t, f.agent, &fleetv1.FileSpec{Operation: fileOpRemove, Path: settings}))
 	if _, err := os.Stat(settings); err != nil {
 		t.Fatalf("refused remove took %s: %v", settings, err)
 	}

@@ -37,8 +37,11 @@ func newLinkAgent(t *testing.T, holders holderhost.Host, stateDir string, roots 
 // launchLinkSession launches the headless session id on agent, and waits until the session's keeper attaches to it.
 func launchLinkSession(t *testing.T, agent *Agent, kept <-chan string, id string) {
 	t.Helper()
-	if resp := agent.launch(t.Context(), Request{Session: id, Launch: &LaunchSpec{Dir: t.TempDir()}}); resp.Code != "" {
-		t.Fatalf("launch %s: %+v", id, resp)
+	work := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
+		Session: id, Launch: &fleetv1.LaunchSpec{Dir: t.TempDir()},
+	}}}
+	if res := agent.Answer(t.Context(), work); !res.GetOk() {
+		t.Fatalf("launch %s: %v", id, res)
 	}
 	awaitKept(t, kept, id)
 }
@@ -107,8 +110,8 @@ func TestHostLinkGateAttach(t *testing.T) {
 	g := newV2Gate(t)
 	const session = "gated"
 	spec := v2GateSpec(root, stateDir, g, session, v2HeldScript)
-	if resp := agent.gateLaunch(t.Context(), &spec); resp.Code != "" {
-		t.Fatalf("gate launch: %+v", resp)
+	if res := call(t, agent, v2GateLaunchWork(spec)); !res.GetOk() {
+		t.Fatalf("gate launch: %v", res)
 	}
 	g.awaitStarted(t)
 

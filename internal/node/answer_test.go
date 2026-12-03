@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,26 +71,11 @@ func wantResult(t *testing.T, got, want *fleetv1.Result) {
 	}
 }
 
-// wantCode fails the test unless got is a failed Result whose result_code is the ResultCode that code names.
-func wantCode(t *testing.T, got *fleetv1.Result, code Code) {
+// wantCode fails the test unless got is a failed Result whose result_code is code.
+func wantCode(t *testing.T, got *fleetv1.Result, code fleetv1.ResultCode) {
 	t.Helper()
-	if got.GetOk() || got.GetResultCode() != resultCodeOfCode(code) {
-		t.Fatalf("Result = %v, want a failed Result with result_code %s", got, resultCodeOfCode(code))
-	}
-}
-
-// protoGate returns the proto GateSpec that carries spec, the GateSpec of a gate-launch op.
-func protoGate(spec GateSpec) *fleetv1.GateSpec {
-	return &fleetv1.GateSpec{
-		Scope:    spec.Scope,
-		StateDir: spec.StateDir,
-		Session:  spec.Session,
-		Path:     spec.Path,
-		Args:     spec.Args,
-		Dir:      spec.Dir,
-		Env:      spec.Env,
-		Limit:    int64(spec.Limit),
-		Tail:     int64(spec.Tail),
+	if got.GetOk() || got.GetResultCode() != code {
+		t.Fatalf("Result = %v, want a failed Result with result_code %s", got, code)
 	}
 }
 
@@ -115,7 +101,7 @@ func TestAnswerWorkGit(t *testing.T) {
 	if !failing.GetOk() || failing.GetGit().GetExitCode() == 0 || len(failing.GetGit().GetStderr()) == 0 {
 		t.Fatalf("git that fails = %v, want ok with its exit code and stderr", failing)
 	}
-	wantCode(t, rig.answer(t, gitWork(v2Sibling(t, rig.root), "status")), CodeRefused)
+	wantCode(t, rig.answer(t, gitWork(v2Sibling(t, rig.root), "status")), fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
 // TestAnswerWorkCommand runs a program through Answer. A program that exits non-zero answers with its exit code, stdout and
@@ -139,7 +125,7 @@ func TestAnswerWorkCommand(t *testing.T) {
 	if !missing.GetOk() || missing.GetCommand().GetStarted() || missing.GetDetail() == "" {
 		t.Fatalf("program that cannot start = %v, want ok, not started, with the reason", missing)
 	}
-	wantCode(t, rig.answer(t, commandWork(v2Sibling(t, rig.root), "true")), CodeRefused)
+	wantCode(t, rig.answer(t, commandWork(v2Sibling(t, rig.root), "true")), fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
 // TestAnswerWorkFile runs file-system methods through Answer. A write and a read answer with what was written, a read of a
@@ -150,19 +136,21 @@ func TestAnswerWorkFile(t *testing.T) {
 	fileWork := func(spec *fleetv1.FileSpec) *fleetv1.Work {
 		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_File{File: &fleetv1.File{File: spec}}}
 	}
-	written := fileWork(&fleetv1.FileSpec{Op: "write", Path: path, Data: []byte("hello"), Perm: 0o600})
+	written := fileWork(&fleetv1.FileSpec{Operation: fileOpWrite, Path: path, Data: []byte("hello"), Perm: 0o600})
 	wantResult(t, rig.answer(t, written), &fleetv1.Result{
 		Id: answerID, Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{}},
 	})
-	wantResult(t, rig.answer(t, fileWork(&fleetv1.FileSpec{Op: "read", Path: path})), &fleetv1.Result{
+	wantResult(t, rig.answer(t, fileWork(&fleetv1.FileSpec{Operation: fileOpRead, Path: path})), &fleetv1.Result{
 		Id: answerID, Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Data: []byte("hello")}},
 	})
 	missing := filepath.Join(rig.root, "missing")
-	wantResult(t, rig.answer(t, fileWork(&fleetv1.FileSpec{Op: "read", Path: missing})), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Errno: "not-exist"}},
+	wantResult(t, rig.answer(t, fileWork(&fleetv1.FileSpec{Operation: fileOpRead, Path: missing})), &fleetv1.Result{
+		Id: answerID, Ok: true,
+		Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Error: fleetv1.FileErrno_FILE_ERRNO_NOT_EXIST}},
 	})
 	outside := filepath.Join(v2Sibling(t, rig.root), "note")
-	wantCode(t, rig.answer(t, fileWork(&fleetv1.FileSpec{Op: "read", Path: outside})), CodeRefused)
+	wantCode(t, rig.answer(t, fileWork(&fleetv1.FileSpec{Operation: fileOpRead, Path: outside})),
+		fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
 // TestAnswerWorkSessions launches a session and lists it. Stop ends it, and end answers with the record that the stop left.
@@ -191,7 +179,7 @@ func TestAnswerWorkSessions(t *testing.T) {
 		t.Fatalf("sessions after clear = %v, want none", got)
 	}
 	unknown := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Stop{Stop: &fleetv1.Stop{Session: "nobody"}}}
-	wantCode(t, rig.answer(t, unknown), CodeGone)
+	wantCode(t, rig.answer(t, unknown), fleetv1.ResultCode_RESULT_CODE_GONE)
 }
 
 // TestAnswerWorkEndNoExitRecord kills a session, which leaves no exit record, and then ends it. End answers ok with no exit
@@ -216,13 +204,11 @@ func TestAnswerWorkGate(t *testing.T) {
 	g := newV2Gate(t)
 	const session = "gated"
 	spec := v2GateSpec(rig.root, rig.state, g, session, v2HeldScript)
-	launchWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_GateLaunch{
-		GateLaunch: &fleetv1.GateLaunch{Gate: protoGate(spec)},
-	}}
+	launchWork := v2GateLaunchWork(spec)
 	wantResult(t, rig.answer(t, launchWork), &fleetv1.Result{Id: answerID, Ok: true})
 	dir := v2HolderDir(rig.state, session)
 	g.awaitStarted(t)
-	wantCode(t, rig.answer(t, launchWork), CodeHolderLive)
+	wantCode(t, rig.answer(t, launchWork), fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE)
 
 	aliveWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_HolderAlive{
 		HolderAlive: &fleetv1.HolderAlive{HolderDir: dir},
@@ -289,7 +275,7 @@ func TestAnswerWorkAlive(t *testing.T) {
 	wantResult(t, rig.answer(t, holderWork(idle)), &fleetv1.Result{
 		Id: answerID, Ok: true, Answer: &fleetv1.Result_HolderAlive{HolderAlive: &fleetv1.AliveAnswer{}},
 	})
-	wantCode(t, rig.answer(t, holderWork(v2Sibling(t, rig.root))), CodeRefused)
+	wantCode(t, rig.answer(t, holderWork(v2Sibling(t, rig.root))), fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
 // TestAnswerWorkWakeDeclineAndState runs the pane and state kinds through Answer. Wake-pane types its text through the
@@ -330,7 +316,7 @@ func TestAnswerWorkWakeDeclineAndState(t *testing.T) {
 		t.Fatalf("DeclinePane calls = %v, want %v", panes.declined, want)
 	}
 	panes.declineErr = ErrQuestionNotOpen
-	wantCode(t, rig.answer(t, declineWork), CodeQuestionNotOpen)
+	wantCode(t, rig.answer(t, declineWork), fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN)
 
 	stateWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_HostState{HostState: &fleetv1.HostState{}}}
 	wantResult(t, rig.answer(t, stateWork), &fleetv1.Result{Id: answerID, Ok: true, Answer: &fleetv1.Result_HostState{
@@ -361,25 +347,32 @@ func TestAnswerWorkUnservedKindUnimplemented(t *testing.T) {
 	}
 }
 
-// TestAnswerResultCodeNamesEachCode checks that each failed Response Code gives the ResultCode of the same class, and that
-// each Connect code gives the ResultCode of its name, and the Connect code unknown gives RESULT_CODE_UNKNOWN.
+// TestAnswerResultCodeNamesEachCode checks that each kind of failure gives the result_code of its class: each holder, path,
+// question, pane and link failure the class names, an error that names its own code, and any other error FAILED. It also
+// checks that each Connect code gives the ResultCode of its name, and the Connect code unknown gives RESULT_CODE_UNKNOWN.
 func TestAnswerResultCodeNamesEachCode(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		code Code
+		name string
+		err  error
 		want fleetv1.ResultCode
 	}{
-		{code: CodeGone, want: fleetv1.ResultCode_RESULT_CODE_GONE},
-		{code: CodeUnattachable, want: fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE},
-		{code: CodeNoAnswer, want: fleetv1.ResultCode_RESULT_CODE_NO_ANSWER},
-		{code: CodeRefused, want: fleetv1.ResultCode_RESULT_CODE_REFUSED},
-		{code: CodeFailed, want: fleetv1.ResultCode_RESULT_CODE_FAILED},
-		{code: CodeQuestionNotOpen, want: fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN},
-		{code: CodePaneInMode, want: fleetv1.ResultCode_RESULT_CODE_PANE_IN_MODE},
-		{code: CodeHolderLive, want: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE},
+		{name: "gone", err: fmt.Errorf("node: session x is unknown: %w", holder.ErrGone), want: fleetv1.ResultCode_RESULT_CODE_GONE},
+		{name: "unattachable", err: holder.ErrUnattachable, want: fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE},
+		{
+			name: "refused", err: fmt.Errorf("%w: a/b", errOutside),
+			want: fleetv1.ResultCode_RESULT_CODE_REFUSED,
+		},
+		{name: "question not open", err: ErrQuestionNotOpen, want: fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN},
+		{
+			name: "pane in a tmux mode", err: fmt.Errorf("copy mode: %w", ErrPaneInMode),
+			want: fleetv1.ResultCode_RESULT_CODE_PANE_IN_MODE,
+		},
+		{name: "holder live", err: holderLive("x"), want: fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE},
+		{name: "other", err: errors.New("tmux is gone"), want: fleetv1.ResultCode_RESULT_CODE_FAILED},
 	} {
-		if got := resultCodeOfCode(tc.code); got != tc.want {
-			t.Errorf("resultCodeOfCode(%q) = %s, want %s", tc.code, got, tc.want)
+		if got := resultCodeOf(tc.err); got != tc.want {
+			t.Errorf("resultCodeOf(%s) = %s, want %s", tc.name, got, tc.want)
 		}
 	}
 	for _, tc := range []struct {

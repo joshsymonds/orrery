@@ -17,7 +17,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/exectest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
@@ -28,14 +27,20 @@ const (
 	fleetSecretAgentName = "fleet-agent"
 )
 
-// fleetSecretRequest is one Request that a fake agent read, with the error that reading it or answering it failed with.
+// fleetSecretRequest is one request that a fake agent read, with the error that reading it or answering it failed with.
 type fleetSecretRequest struct {
-	req node.Request
+	req json.RawMessage
 	err error
 }
 
-// fleetSecretAgent is a fake agent listener of these tests. It reads the Request that each connection opens with, and
-// sends it on requests. Each answers with a Response that carries a Code, so the controller's call fails at once.
+// fleetSecretReply is the failure that each fake agent answers with, so the controller's call fails at once.
+type fleetSecretReply struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// fleetSecretAgent is a fake agent listener of these tests. It reads the request that each connection opens with, and
+// sends it on requests. Each answers with a failure, so the controller's call fails at once.
 type fleetSecretAgent struct {
 	addr     string
 	requests chan fleetSecretRequest
@@ -68,13 +73,13 @@ func startFleetSecretAgent(t *testing.T) fleetSecretAgent {
 	return agent
 }
 
-// answer reads the Request that conn opens with, sends it on the agent's requests, and answers it with a failure. A
+// answer reads the request that conn opens with, sends it on the agent's requests, and answers it with a failure. A
 // read or answer that fails is sent with the request, and so is a conn that fails to close.
 func (a fleetSecretAgent) answer(conn net.Conn, done <-chan struct{}) {
 	var got fleetSecretRequest
 	got.err = json.NewDecoder(conn).Decode(&got.req)
 	if got.err == nil {
-		got.err = json.NewEncoder(conn).Encode(node.Response{Code: node.CodeFailed, Message: "fleet secret test"})
+		got.err = json.NewEncoder(conn).Encode(fleetSecretReply{Code: "failed", Message: "fleet secret test"})
 	}
 	got.err = errors.Join(got.err, conn.Close())
 	select {

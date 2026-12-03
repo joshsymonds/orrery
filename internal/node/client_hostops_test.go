@@ -19,7 +19,7 @@ func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	const session = "ended-before-attach"
 	spec := v2GateSpec(rig.root, rig.state, g, session, v2HeldScript)
 	launchWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_GateLaunch{
-		GateLaunch: &fleetv1.GateLaunch{Gate: protoGate(spec)},
+		GateLaunch: &fleetv1.GateLaunch{Gate: spec},
 	}}
 	wantResult(t, rig.answer(t, launchWork), &fleetv1.Result{Id: answerID, Ok: true})
 	dir := v2HolderDir(rig.state, session)
