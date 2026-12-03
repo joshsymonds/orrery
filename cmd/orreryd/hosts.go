@@ -25,7 +25,10 @@ import (
 // pane transitions through hub.observeRemote, which routes them as that host's pane notices, and each queued send
 // whose landing fails through hub.observeUndelivered, which routes it as a notice of its own. The Keeper stamps each
 // heard time with now, the controller's clock, and logs to logger. It answers each remote host that the hosts file that
-// getenv locates lists, heard or not. A hosts file that does not load is an error.
+// getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's callers left
+// (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not cut short by
+// ctx, since a signal that ends the start must not leave the work unsettled. A hosts file that does not load, or a
+// failure to cancel that work, is an error.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
@@ -38,7 +41,7 @@ func newHostKeeper(
 	for _, host := range file.Hosts {
 		names = append(names, host.Name)
 	}
-	return fleetctl.New(fleetctl.Config{
+	keeper := fleetctl.New(fleetctl.Config{
 		Store: st,
 		Hosts: names,
 		Now:   now,
@@ -49,7 +52,11 @@ func newHostKeeper(
 			hub.observeUndelivered(ctx, host, work, result)
 		},
 		Logger: logger,
-	}), nil
+	})
+	if err = keeper.CancelOrphans(context.WithoutCancel(ctx)); err != nil {
+		return nil, fmt.Errorf("cancel the work of the previous controller: %w", err)
+	}
+	return keeper, nil
 }
 
 // attachHostKeeper sets the Keeper of opts.fleet to the keeper of the hosts file that getenv locates, which records the

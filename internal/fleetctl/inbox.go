@@ -518,6 +518,66 @@ func supersededResult(old, queued int64, target string) ([]byte, error) {
 	return body, nil
 }
 
+// CancelOrphans cancels the unsettled inbox items that the previous controller's callers left. It runs once when the
+// controller starts, before its Fleet service takes streams, over every unsettled item of every host. Those are the items no
+// drive owns, other than an UpdateOrrery, a send and a cancel: those stay unsettled and are sent on the next Take as they were.
+// An item no Take has sent is settled on the controller with a Result of code canceled, and it is never sent. An item a Take
+// has sent gets a cancel Work that names it, unless an unsettled cancel already names it, and the cancel's Result settles the
+// item too. A Result that arrives later for an item settled here settles nothing and is logged. A failure to read the inbox is
+// returned, and a failure to settle or queue one item is logged, so that item stays unsettled for the next start to cancel.
+func (k *Keeper) CancelOrphans(ctx context.Context) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	items, err := k.cfg.Store.UnsettledWorkAll(ctx)
+	if err != nil {
+		return fmt.Errorf("list unsettled work of every host: %w", err)
+	}
+	named, err := cancelTargets(items)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if !cancelsOnStart(item) {
+			continue
+		}
+		if item.Taken.IsZero() {
+			// The item is unowned and not a send, so the orphan settleCanceledLocked returns has no one to pass it to.
+			k.settleCanceledLocked(ctx, item.Host, item)
+		} else if !named[item.ID] {
+			k.queueCancelLocked(ctx, item.Host, item.ID)
+		}
+	}
+	return nil
+}
+
+// cancelsOnStart reports whether a controller that starts cancels item: no drive owns it, and it is neither an UpdateOrrery, a
+// send nor a cancel.
+func cancelsOnStart(item store.InboxItem) bool {
+	if _, owned := ownerOfItem(item); owned {
+		return false
+	}
+	return item.Kind != kindUpdateOrrery && item.Kind != kindCancel && !sendKind(item.Kind)
+}
+
+// cancelTargets returns the ids of the items that the cancels among items name. An id is unique in the inbox, whichever host
+// holds the item, so the ids alone name the items.
+func cancelTargets(items []store.InboxItem) (map[int64]bool, error) {
+	named := make(map[int64]bool)
+	for _, item := range items {
+		if item.Kind != kindCancel {
+			continue
+		}
+		work, err := workOf(item)
+		if err != nil {
+			return nil, err
+		}
+		if target, ok := workID(work.GetCancel().GetWork()); ok {
+			named[target] = true
+		}
+	}
+	return named, nil
+}
+
 // hostRecordOf returns the HostRecord of state: the heard time, build and protocol of the host's stored heartbeat, and
 // its unsettled UpdateOrrery items.
 func hostRecordOf(state store.HostState) (*fleetv1.HostRecord, error) {
