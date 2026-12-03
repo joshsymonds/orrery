@@ -234,39 +234,95 @@ func TestResultWakesOwnerDriveWorkIsOwned(t *testing.T) {
 	waitDrive(rig.runner, driveHeld)
 }
 
+// epicHostCallSeqs returns the seqs of every host call row of epic in the store file at path, under way or ended, in
+// seq order.
+func epicHostCallSeqs(t *testing.T, path, epic string) []int64 {
+	t.Helper()
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatalf("open store file: %v", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close store file: %v", err)
+		}
+	}()
+	rows, err := db.QueryContext(t.Context(), "SELECT seq FROM epic_host_calls WHERE epic = ? ORDER BY seq", epic)
+	if err != nil {
+		t.Fatalf("query host calls of %s: %v", epic, err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Errorf("close rows: %v", err)
+		}
+	}()
+	var seqs []int64
+	for rows.Next() {
+		var seq int64
+		if err = rows.Scan(&seq); err != nil {
+			t.Fatalf("scan host call: %v", err)
+		}
+		seqs = append(seqs, seq)
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatalf("read host calls: %v", err)
+	}
+	return seqs
+}
+
 // TestResultWakesOwnerDriveRowSurvivesRestart: a call that owns an unsettled Work stays under way across a restart, and
-// so stands for its epic's drive: the restarted Runner starts no second drive for the epic.
+// so stands for its epic's drive: the restarted Runner's held pass and driveHost start no second drive for the held
+// epic.
 func TestResultWakesOwnerDriveRowSurvivesRestart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	repo, base := nodeRepo(t)
-	s, _ := openNodeStore(t)
-	createDriveEpic(t, s, driveHeld, heldHost, repo, base)
-	keeper := newOwnerKeeper(s, nil)
-	first := newDriveRig(t, s, nil, nil)
-	stopAtCleanup(t, first.runner)
-	startOwnerWork(t, first.runner, s, keeper)
-	<-keeper.queued
+	s, path := openNodeStore(t)
+	heldStartWorld(t, s, heldStartPredecessor)
+	heldStartRelease(t, s, heldStartPredecessor)
+	// A previous orreryd started the held start's call and queued its Work, whose Result has not come.
+	seq, err := s.StartHostCall(ctx, store.HostCall{Epic: heldStartEpic, Call: "held start"}, runClock())
+	if err != nil {
+		t.Fatalf("StartHostCall: %v", err)
+	}
+	if _, err = s.QueueWork(
+		ctx, "", fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH, store.WorkOwner{Epic: heldStartEpic, Seq: seq},
+		[]byte("held start"), runClock(),
+	); err != nil {
+		t.Fatalf("QueueWork: %v", err)
+	}
 
-	// orreryd restarts: the first Runner's drive is gone with the process, and a new Runner starts over the same store.
-	restarted := restartRig(t, s, keeper)
-	if !restarted.runner.busy(ctx, driveHeld) {
-		t.Fatal("the restarted Runner does not count the epic's drive under way")
+	// orreryd restarts: a new Runner starts over the same store, and its start ends the calls that own no Work.
+	origin := &heldOrigin{commit: heldStartCommit}
+	restarted := New(Config{
+		Store: s, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock, OriginHead: origin.OriginHead,
+	})
+	t.Cleanup(func() {
+		restarted.stopDrives()
+		waitDrives(restarted)
+	})
+	restarted.endOrphanedCalls(ctx)
+	if call := ownedCallRow(t, path, heldStartEpic, seq); call.outcome != "" {
+		t.Fatalf("held start's call after the restart = outcome %q, want it under way", call.outcome)
 	}
-	restarted.pass(ctx)
-	calls, err := s.OpenHostCalls(ctx)
+
+	// The held pass starts the held epic only through its drive, which the call under way stands for.
+	restarted.passDrives(ctx)
+	if got := epicHostCallSeqs(t, path, heldStartEpic); !slices.Equal(got, []int64{seq}) {
+		t.Errorf("host calls of the held epic after the held pass = %v, want the held start's call %d alone", got, seq)
+	}
+
+	// The flow walk's drive, driveHost, is refused the same way: it starts nothing and stores no row.
+	flow, err := s.EpicFlow(ctx, heldStartEpic)
 	if err != nil {
-		t.Fatalf("OpenHostCalls: %v", err)
+		t.Fatalf("EpicFlow: %v", err)
 	}
-	if len(calls) != 1 || calls[0].Epic != driveHeld || calls[0].Seq != 1 {
-		t.Errorf("host calls under way = %+v, want the first drive's call alone", calls)
+	started, err := restarted.driveHost(ctx, flow, "work gate prepare", func(context.Context) error { return nil })
+	if err != nil || started {
+		t.Errorf("driveHost = started %v, err %v, want not started while the held start's call is under way",
+			started, err)
 	}
-	items, err := s.UnsettledWork(ctx, heldHost)
-	if err != nil {
-		t.Fatalf("UnsettledWork: %v", err)
-	}
-	if len(items) != 1 {
-		t.Errorf("unsettled work = %+v, want the first drive's one item, and no second drive's", items)
+	if got := epicHostCallSeqs(t, path, heldStartEpic); !slices.Equal(got, []int64{seq}) {
+		t.Errorf("host calls of the held epic after driveHost = %v, want the held start's call %d alone", got, seq)
 	}
 }
 

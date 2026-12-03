@@ -77,8 +77,8 @@ func hostCallName(act Action) string {
 }
 
 // driveHost starts work as the one background drive of the epic read is the flow of, which runs under call, and reports
-// started. read is the flow the walk decided the action on. It starts nothing and reports false while the epic already
-// has a drive under way (see driving), so an epic has one host call at a time. A started drive runs work on
+// started. read is the flow the walk decided the action on. It starts nothing and reports false while the epic is busy
+// (see busy), so an epic has one host call at a time. A started drive runs work on
 // hostexec.OffPass of ctx, so it outlives the pass that started it. Its call is stored under way (store.StartHostCall)
 // and ended when work returns: done when work returns nil, failed with its error otherwise. A drive that ends done
 // wakes its epic when the work moved the epic's revision past the one read decided on (see runDrive). A drive wakes its
@@ -95,12 +95,16 @@ func (r *Runner) driveHost(
 }
 
 // startDrive starts spec as the one background drive of its epic, and reports started, as driveHost does: it starts
-// nothing and reports false while the epic has a drive under way (see driving), or once the Runner has stopped (see
-// stopDrives). Its call is stored under way with spec's call and key (store.StartHostCall). spec's work runs on
-// hostexec.OffPass of ctx, so the drive outlives the pass that started it, under a context of its own that stopDrives
-// cancels. That context carries the call's row as its owner (fleetctl.WithOwner), so every Work the work queues is
-// stored owned by the row, and a Result that settles it after a restart ends the row (see SettleOwned).
+// nothing and reports false while the epic is busy (see busy), or once the Runner has stopped (see stopDrives). Every
+// path that starts a drive comes here, so the held pass, the amendment pass and the flow walk all wait on a call a
+// restart left owning a Work. Its call is stored under way with spec's call and key (store.StartHostCall). spec's work
+// runs on hostexec.OffPass of ctx, so the drive outlives the pass that started it, under a context of its own that
+// stopDrives cancels. That context carries the call's row as its owner (fleetctl.WithOwner), so every Work the work
+// queues is stored owned by the row, and a Result that settles it after a restart ends the row (see SettleOwned).
 func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err error) {
+	if r.busy(ctx, spec.epic) {
+		return false, nil
+	}
 	work, cancel := context.WithCancelCause(hostexec.OffPass(ctx))
 	if !r.beginDrive(spec.epic, cancel) {
 		cancel(nil)
