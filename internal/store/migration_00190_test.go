@@ -18,20 +18,21 @@ import (
 // upkeepRemovedSeeds are the statements that seed the store at version 189. Item 1 is held by one upkeep epic and item 2
 // by two, the newer of which is upkeep-epic-new. Items 3 and 4 were set aside by drafting steps, and item 5 by the owner,
 // with no upkeep row. Items 6, 7 and 8 are open, fixing and closed, with no upkeep row.
-var upkeepRemovedSeeds = []string{
-	`INSERT INTO contracts (id, created) VALUES ('contract-one', 1700000300)`,
-	`INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, maker, quote, maker_reason,
+func upkeepRemovedSeeds() []string {
+	return []string{
+		`INSERT INTO contracts (id, created) VALUES ('contract-one', 1700000300)`,
+		`INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, maker, quote, maker_reason,
 		delegation, accepted_open)
 		VALUES ('contract-one', 1, 'proposed', 1, 'claude-writer', 'Store the contract', 1700000300, '',
 		'conversation', '', 'the owner asked for it', 'seq 7', '')`,
-	`INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, maker, quote, maker_reason,
+		`INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, maker, quote, maker_reason,
 		delegation, accepted_open)
 		VALUES ('contract-one', 2, 'accepted', 2, '', 'Store the contract', 1700000320, '', 'owner_conversation',
 		'store it', '', '', '{"items":[1],"questions":[],"discovery":false}')`,
-	`INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, maker, quote, maker_reason,
+		`INSERT INTO contract_states (contract, seq, state, version, session, words, at, base, maker, quote, maker_reason,
 		delegation, accepted_open)
 		VALUES ('contract-one', 3, 'set_aside', 3, '', 'Not now', 1700000340, '', 'owner_serve', '', '', '', '')`,
-	`INSERT INTO failure_items (id, repository, package, test, file, sign, kind, description, state, words, created,
+		`INSERT INTO failure_items (id, repository, package, test, file, sign, kind, description, state, words, created,
 		changed) VALUES
 		(1, '/work/repo', 'pkg/a', 'TestHeld', 'a.go', 'sign-1', 'assertion', 'held once', 'open', 'held words',
 		1700000100, 1700000110),
@@ -49,28 +50,29 @@ var upkeepRemovedSeeds = []string{
 		1700000100, 1700000170),
 		(8, '/work/repo', 'pkg/h', 'TestClosed', 'h.go', 'sign-8', 'other', 'closed for good', 'closed',
 		'closed words', 1700000100, 1700000180)`,
-	`INSERT INTO failure_occurrences (id, item, epic, source, commit_id, ruling, key_lines, description, created) VALUES
+		`INSERT INTO failure_occurrences (id, item, epic, source, commit_id, ruling, key_lines, description, created) VALUES
 		(1, 1, 'epic-a', 'run-1', 'commit-1', 'base', 'key one', 'first report', 1700000105),
 		(2, 1, 'upkeep-epic-old', 'run-2', 'commit-2', 'upkeep', 'key two', 'second report', 1700000205),
 		(3, 3, '', 'run-3', 'commit-3', 'upkeep', 'key three', 'third report', 1700000135),
 		(4, 5, 'epic-b', 'run-4', 'commit-4', 'base', 'key four', 'fourth report', 1700000155),
 		(5, 8, 'epic-c', 'run-5', 'commit-5', 'base', 'key five', 'fifth report', 1700000185)`,
-	`INSERT INTO upkeep_authorizations (id, repository, words, granted, revoked, revoke_words) VALUES
+		`INSERT INTO upkeep_authorizations (id, repository, words, granted, revoked, revoke_words) VALUES
 		(1, '/work/repo', 'first grant', 1700000000, 1700000050, 'revoked words'),
 		(2, '/work/repo', 'second grant', 1700000060, 0, '')`,
-	`INSERT INTO upkeep_epics (epic, repository, authorization, created, settled, settled_phase) VALUES
+		`INSERT INTO upkeep_epics (epic, repository, authorization, created, settled, settled_phase) VALUES
 		('upkeep-epic-old', '/work/repo', 1, 1700000200, 1700000300, 'closed_shipped'),
 		('upkeep-epic-new', '/work/repo', 2, 1700000400, 0, '')`,
-	`INSERT INTO upkeep_epic_items (epic, item) VALUES
+		`INSERT INTO upkeep_epic_items (epic, item) VALUES
 		('upkeep-epic-old', 1), ('upkeep-epic-old', 2), ('upkeep-epic-new', 2)`,
-	`INSERT INTO upkeep_drafts (step, repository, authorization, mark, started, ended, outcome, why) VALUES
+		`INSERT INTO upkeep_drafts (step, repository, authorization, mark, started, ended, outcome, why) VALUES
 		('draft-step-1', '/work/repo', 2, 'mark-1', 1700000150, 1700000160, 'set_aside', ''),
 		('draft-step-2', '/work/repo', 2, 'mark-2', 1700000170, 1700000180, 'set_aside', '')`,
-	`INSERT INTO upkeep_set_asides (item, reason, step, at) VALUES
+		`INSERT INTO upkeep_set_asides (item, reason, step, at) VALUES
 		(3, 'the failure is in vendored code', 'draft-step-1', 1700000155),
 		(4, 'a reason with "quotes", and a comma', 'draft-step-2', 1700000175)`,
-	`INSERT INTO upkeep_notices (repository, kind, epic, items, text, at, told) VALUES
+		`INSERT INTO upkeep_notices (repository, kind, epic, items, text, at, told) VALUES
 		('/work/repo', 'set_aside', 'upkeep-epic-old', '[3]', 'item 3 was set aside', 1700000190, 0)`,
+	}
 }
 
 // upkeepRemovedBefore is the store as the seeds left it, read before the migration: each failure item by id, the
@@ -151,7 +153,7 @@ func seedUpkeepRemovedStore(t *testing.T) (*Store, upkeepRemovedBefore) {
 	t.Helper()
 	ctx := context.Background()
 	s, _ := storeAtVersion(t, 189)
-	for _, stmt := range upkeepRemovedSeeds {
+	for _, stmt := range upkeepRemovedSeeds() {
 		if _, err := s.fixtureExec(ctx, stmt); err != nil {
 			t.Fatalf("seed at version 189: %v\n%s", err, stmt)
 		}
