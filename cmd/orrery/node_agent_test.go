@@ -75,9 +75,11 @@ func (nodeAgentNeverClock) After(time.Duration) <-chan time.Time {
 
 // nodeAgentKeeper is the controller's keeper of the agent tests: the real fleetctl Keeper, whose Report hands each report
 // to reports once the Keeper has stored it. Its embedded Keeper also serves the links that the host dials for its attaches.
+// takes, when set, serves each Take of the host, so that a test can end the open Take from the controller's side.
 type nodeAgentKeeper struct {
 	*fleetctl.Keeper
 	reports chan *fleetv1.ReportRequest
+	takes   *takeTracker
 }
 
 // Report stores the report of host with the Keeper, and then hands the report to reports.
@@ -87,6 +89,14 @@ func (k *nodeAgentKeeper) Report(ctx context.Context, host string, req *fleetv1.
 	}
 	k.reports <- req
 	return nil
+}
+
+// Take holds the Take stream of host open on the Keeper. When takes is set, it serves the stream through takes.
+func (k *nodeAgentKeeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error {
+	if k.takes == nil {
+		return k.Keeper.Take(ctx, host, send)
+	}
+	return k.takes.take(ctx, host, send, k.Keeper.Take)
 }
 
 // nodeAgentFleet is the controller of the agent tests: a fleetctl Keeper behind a relay that admits agent b, so the
@@ -288,7 +298,7 @@ func startNodeAgentOn(
 	cfg.server = server
 	cfg.daemonSocket = filepath.Join(shortStateDir(t), "orreryd.sock")
 	cfg.serveSessions = true
-	clock := &nodeReportClock{timers: make(chan nodeTimer, 4)}
+	clock := &nodeReportClock{timers: make(chan nodeTimer, 4), waits: make(chan time.Duration, 8)}
 	cfg.seams = nodeSeams{stateDir: stateDir, claude: claude, clock: clock, build: nodeAgentBuild}
 	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": nodeAgentLookPath(t, "sh")})
 	// The node's log is registered before the node's cleanup, so it runs after the node has stopped.
