@@ -1076,6 +1076,7 @@ type sessionHost struct {
 	steering   enginehost.SteeringSessions
 	contracts  *enginehost.Contracts
 	designs    *enginehost.Designs
+	upkeepEpic *enginehost.UpkeepEpics
 	stage      enginev1connect.StageHandler
 	accounts   *enginehost.Accounts
 	failures   enginehost.FailureStore
@@ -1298,6 +1299,10 @@ func startSessions(
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
 			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
 		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
+		host.upkeepEpic = enginehost.NewUpkeepEpics(enginehost.UpkeepConfig{
+			Contracts: host.contracts, Epics: host.epics, Steering: host.steering, Hosts: hosts, Host: hostName,
+			Placement: placement, Roots: rootListers(remotes), Records: st,
+		})
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
 		host.startWriter(ctx)
