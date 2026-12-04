@@ -89,6 +89,9 @@ type FailureRecord struct {
 	// repository's root, and empty when there is no readable go.mod. It keys the package of the failure: a package
 	// under it is keyed by its directory relative to the module root (see failurePackage).
 	Module string
+	// Task is the label of the epic's task whose step reported the failure, empty when none did. A record with an epic
+	// and a task may wake the epic's planner (see knownFailureTrigger).
+	Task string
 	// Source is where the failure was reported from; a source reports an item once.
 	Source string
 	// Commit is the commit the gate ran on.
@@ -240,9 +243,10 @@ func ledgerRepository(ctx context.Context, queries *sqlcgen.Queries, epic string
 // occurrence and keeps its state. The package is keyed as failurePackage gives it under rec.Module, and an occurrence
 // whose key finds no item joins the item stored under the import path form of its package, if there is one. Otherwise
 // the item is created open with rec.Identity. The item keeps rec.Identity's description, stored on each occurrence and
-// never compared. A repeat of rec.Source for the item writes nothing. It
-// returns an error that matches ErrNoEpic when no epic has rec.Epic, and one that matches ErrFailureRecordUnnamed when
-// rec names neither an epic nor a repository.
+// never compared. A repeat of rec.Source for the item writes nothing. A new occurrence of an open item by a task that an
+// earlier occurrence of the item for the epic did not come from also adds the epic's planner trigger (see
+// knownFailureTrigger). It returns an error that matches ErrNoEpic when no epic has rec.Epic, and one that matches
+// ErrFailureRecordUnnamed when rec names neither an epic nor a repository.
 func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		repository, err := recordRepository(ctx, queries, rec)
@@ -263,6 +267,10 @@ func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Ti
 		if joined == 0 {
 			return nil
 		}
+		err = knownFailureTrigger(ctx, queries, rec, item, at)
+		if err != nil {
+			return err
+		}
 		state, words := item.State, item.Words
 		if state == FailureClosed {
 			state, words = FailureOpen, ""
@@ -274,6 +282,44 @@ func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Ti
 		}
 		return nil
 	})
+}
+
+// knownFailureTrigger adds the pending trigger that wakes rec's epic's planner, in the write that records rec's
+// occurrence of item. It adds one when rec has an epic and a task, item was open before the write, and an earlier
+// occurrence of item for the epic came from a different task whose step has a task label. The trigger's id is
+// known:<item>:<task>, so each item wakes the planner once per task that newly reports it, and its cause names the
+// item, the reporting task, the earlier task and the earlier report's description. item is the item as it was before
+// the occurrence was written. An occurrence whose source is rec's own, which the write just stored, is not earlier.
+func knownFailureTrigger(
+	ctx context.Context, queries *sqlcgen.Queries, rec FailureRecord, item sqlcgen.FailureItem, at time.Time,
+) error {
+	if rec.Epic == "" || rec.Task == "" || item.State != FailureOpen {
+		return nil
+	}
+	occurrences, err := queries.ListFailureOccurrences(ctx, item.ID)
+	if err != nil {
+		return fmt.Errorf("list occurrences of failure item %d: %w", item.ID, err)
+	}
+	for _, occurrence := range occurrences {
+		if occurrence.Epic != rec.Epic || occurrence.Source == rec.Source {
+			continue
+		}
+		var step sqlcgen.Step
+		step, err = queries.GetStep(ctx, occurrence.Source)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read step %s of failure item %d: %w", occurrence.Source, item.ID, err)
+		}
+		if step.Task == "" || step.Task == rec.Task {
+			continue
+		}
+		cause := fmt.Sprintf("%s reported open ledger item %d (%s %s) that %s reported: %s",
+			rec.Task, item.ID, item.Package, item.Test, step.Task, occurrence.Description)
+		return insertTriggerOnce(ctx, queries, rec.Epic, fmt.Sprintf("known:%d:%s", item.ID, rec.Task), cause, at)
+	}
+	return nil
 }
 
 // recordRepository returns the repository rec is recorded under, as queries reads it: the repository of rec's epic, as

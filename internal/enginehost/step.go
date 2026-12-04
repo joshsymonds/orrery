@@ -419,6 +419,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		closing:    s.closing,
 		epic:       start.Epic,
 		repository: upkeepRepoOf(start.ReadOnly, start.Workspace),
+		task:       start.Task,
 		upkeep:     s.upkeep,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
