@@ -129,9 +129,10 @@ func (c *Conn) Write(id string, data []byte) error {
 }
 
 // Ack tells the holder that the controller has consumed the stdout below consumed and needs no output below replayFrom,
-// so the holder may trim its spool to replayFrom.
-func (c *Conn) Ack(consumed, replayFrom int64) error {
-	return c.send(Frame{Type: TypeAck, Consumed: consumed, ReplayFrom: replayFrom})
+// so the holder may trim its spool to replayFrom. It also names the stdin writes the controller has settled in settled,
+// which the holder forgets. A caller with no settled writes passes nil.
+func (c *Conn) Ack(consumed, replayFrom int64, settled []string) error {
+	return c.send(Frame{Type: TypeAck, Consumed: consumed, ReplayFrom: replayFrom, Settled: settled})
 }
 
 // Close closes the connection. Only the first call closes it, so later calls return nil.

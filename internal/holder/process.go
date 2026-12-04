@@ -498,7 +498,7 @@ func (p *Process) ack() {
 	if conn == nil {
 		return
 	}
-	err := conn.Ack(consumed, replayFrom)
+	err := conn.Ack(consumed, replayFrom, nil)
 	if err == nil {
 		return
 	}

@@ -103,9 +103,11 @@ type Frame struct {
 	Start int64
 	// End is the stdout offset just past the last byte the spool holds. attached carries it.
 	End int64
-	// Written lists the IDs of writes already applied to the child's stdin, in the order they were written.
-	// attached carries it, so the controller does not resend them.
+	// Written lists the IDs of writes already applied to the child's stdin and not yet settled, in the order they were
+	// written. attached carries it, so the controller does not resend them.
 	Written []string
+	// Settled lists the IDs of stdin writes the controller has settled. ack carries them, and the holder forgets each one.
+	Settled []string
 	// Offset is the stdout offset of Data's first byte. out carries it.
 	Offset int64
 	// Data is the payload. out carries stdout bytes and write carries stdin bytes.
@@ -279,7 +281,11 @@ func frameMessage(frame Frame) (*holderv1.Frame, error) {
 	case TypeOut:
 		msg.Frame = &holderv1.Frame_Out{Out: &holderv1.Out{Offset: frame.Offset, Data: frame.Data}}
 	case TypeAck:
-		msg.Frame = &holderv1.Frame_Ack{Ack: &holderv1.Ack{Consumed: frame.Consumed, ReplayFrom: frame.ReplayFrom}}
+		msg.Frame = &holderv1.Frame_Ack{Ack: &holderv1.Ack{
+			Consumed:   frame.Consumed,
+			ReplayFrom: frame.ReplayFrom,
+			Settled:    frame.Settled,
+		}}
 	case TypeWrite:
 		msg.Frame = &holderv1.Frame_Write{Write: &holderv1.Write{Id: frame.ID, Data: frame.Data}}
 	case TypeWritten:
@@ -318,7 +324,12 @@ func frameFromMessage(msg *holderv1.Frame) (Frame, error) {
 	case *holderv1.Frame_Out:
 		return Frame{Type: TypeOut, Offset: body.Out.GetOffset(), Data: body.Out.GetData()}, nil
 	case *holderv1.Frame_Ack:
-		return Frame{Type: TypeAck, Consumed: body.Ack.GetConsumed(), ReplayFrom: body.Ack.GetReplayFrom()}, nil
+		return Frame{
+			Type:       TypeAck,
+			Consumed:   body.Ack.GetConsumed(),
+			ReplayFrom: body.Ack.GetReplayFrom(),
+			Settled:    body.Ack.GetSettled(),
+		}, nil
 	case *holderv1.Frame_Write:
 		return Frame{Type: TypeWrite, ID: body.Write.GetId(), Data: body.Write.GetData()}, nil
 	case *holderv1.Frame_Written:
