@@ -1936,7 +1936,9 @@ func (h *sessionHost) newSteps(
 	getenv func(string) string,
 	logger *slog.Logger,
 ) *enginehost.Steps {
-	return enginehost.NewSteps(enginehost.StepsConfig{
+	// The triage starts its steps through the Steps, which is configured with it, so it is given them once they exist.
+	triage := interpret.NewStepGateTriage(st, hosts, getenv)
+	steps := enginehost.NewSteps(enginehost.StepsConfig{
 		Sessions:     h.manager,
 		Store:        st,
 		Writer:       h.writer,
@@ -1951,9 +1953,12 @@ func (h *sessionHost) newSteps(
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
-		Upkeep: st,
-		Host:   hostName, Hosts: hosts, Placement: placement,
+		Upkeep:     st,
+		GateTriage: triage,
+		Host:       hostName, Hosts: hosts, Placement: placement,
 	})
+	triage.SetSteps(steps)
+	return steps
 }
 
 // newNodeChecks builds the node checks runner over st and the pools, with its check worktrees under stateDir and its
