@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -28,6 +30,84 @@ type lossWait struct {
 	lost    lostExit
 	verdict LossVerdict
 	stop    func() bool
+}
+
+// goneClass is how a session whose host reports no holder for it is recorded: lost, with a reason that says the host
+// reported no holder. The host answered, so the session is not interrupted.
+func goneClass(row store.EngineRow) lossClass {
+	return lossClass{state: stateLost, reason: fmt.Sprintf("its host %s reported no holder", row.Host)}
+}
+
+// unattachableClass is how a session whose holder its host reports cannot be attached is recorded. The holder is stopped
+// first (see stopUnattached). A turn that was running is interrupted; any other row keeps its state.
+func unattachableClass(row store.EngineRow) lossClass {
+	state := row.State
+	if turnRunning(row) {
+		state = stateInterrupted
+	}
+	return lossClass{state: state, reason: fmt.Sprintf("its holder on %s could not be attached", row.Host)}
+}
+
+// drainOrLose drains the session of row from its holder, which the adoption found ended on its host (see drainGone). A
+// holder the host no longer lists has no spool to drain. On a remote host, where the drain failed and the holder is not
+// listed, the session is recorded lost, as goneClass says, since its host reported no holder for it, and the owner is told.
+// A drain that fails while the holder is listed is logged as before. It reports whether the row was settled.
+func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow) bool {
+	err := m.drain(ctx, row)
+	if err == nil {
+		return true
+	}
+	place, hostErr := m.hostOf(row)
+	if hostErr != nil || place.name == m.hostName || !m.holderAbsent(ctx, place, row.ID) {
+		m.logger.WarnContext(ctx, "drain session", "session", row.ID, "err", err)
+		return false
+	}
+	class := goneClass(row)
+	state, reason, question := class.state, class.reason, ""
+	changes := store.EngineChanges{State: &state, Question: &question, Reason: &reason}
+	if commitErr := m.writer.Commit(ctx, row.ID, store.EngineTextClear{ID: row.ID},
+		store.EngineSet{ID: row.ID, Changes: changes}); commitErr != nil {
+		m.logger.WarnContext(ctx, "record session lost", "session", row.ID, "err", commitErr)
+		return false
+	}
+	m.notify(ctx, row.ID, row.Dir, state, reason)
+	return true
+}
+
+// holderAbsent reports whether place's host lists no holder directory for session id. A listing that fails is not taken as
+// absence, so the holder is not thereby taken for lost.
+func (m *Manager) holderAbsent(ctx context.Context, place placedHost, id string) bool {
+	listCtx, cancel := context.WithTimeout(ctx, clearTimeout)
+	defer cancel()
+	ids, err := place.host.Sessions(listCtx)
+	if err != nil {
+		return false
+	}
+	return !slices.Contains(ids, id)
+}
+
+// stopUnattached stops the holder of row's session on the host of row, which the host reports cannot be attached, as
+// stopThenDrain stops one: the Kill when the holder gave no answer (holder.ErrNoAnswer), since a Stop would wait out the same
+// silence again, else the Stop, each bounded by clearTimeout. It reports whether the holder was stopped. A failure is logged,
+// and the holder is left as it is.
+func (m *Manager) stopUnattached(ctx context.Context, row store.EngineRow, attachErr error) bool {
+	place, err := m.hostOf(row)
+	if err != nil {
+		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
+		return false
+	}
+	stop := place.host.Stop
+	if errors.Is(attachErr, holder.ErrNoAnswer) {
+		stop = place.host.Kill
+	}
+	// The pump's context may have ended with the close of the manager, which does not end the stop of the holder.
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	if err = stop(stopCtx, row.ID); err != nil {
+		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
+		return false
+	}
+	return true
 }
 
 // resumableOf reports whether row, an engine row whose turn was running, is resumed when its loss is told as class. A
