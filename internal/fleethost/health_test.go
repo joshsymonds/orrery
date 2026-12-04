@@ -75,6 +75,23 @@ func (k *healthKeeper) Health(context.Context, string) (*fleetv1.Health, time.Ti
 	return k.health, k.received, nil
 }
 
+// Follow counts the call and refuses it, since a health read queues no Work.
+func (k *healthKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	k.calls++
+	return "", errors.New("health keeper: unexpected follow")
+}
+
+// Feed returns a FollowFeed with no pushes, since a health read runs no follow.
+func (k *healthKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor counts the call and refuses it, since a health read queues no Work.
+func (k *healthKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	k.calls++
+	return errors.New("health keeper: unexpected cursor")
+}
+
 // requireNoWork fails t unless the Keeper was asked for no Work: neither a CallHost nor a Link.
 func (k *healthKeeper) requireNoWork(t *testing.T) {
 	t.Helper()

@@ -152,6 +152,21 @@ func (k *localKeeper) Health(context.Context, string) (*fleetv1.Health, time.Tim
 	return &fleetv1.Health{Readings: hostReadingsOf(k.state)}, healthReceivedAt(), nil
 }
 
+// Follow refuses the call, since the fake host runs no follow.
+func (*localKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	return "", errors.New("local keeper: no follow")
+}
+
+// Feed returns a FollowFeed with no pushes, since the fake host runs no follow.
+func (*localKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor refuses the call, since the fake host runs no follow.
+func (*localKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	return errors.New("local keeper: no follow")
+}
+
 // git answers a git Work with the run's result: a run that ended, with its exit code, is ok, and a run that could not start
 // says so in the answer and names its error in the Detail.
 func (k *localKeeper) git(ctx context.Context, spec *fleetv1.GitSpec) *fleetv1.Result {
@@ -512,6 +527,21 @@ func (*downKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, time.
 // Health has no health message to return, since the down host sends none.
 func (*downKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
 	return &fleetv1.Health{}, time.Time{}, nil
+}
+
+// Follow answers that the host is unavailable, as Link does, since the down host runs no follow.
+func (*downKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	return "", &fleetctl.UnavailableError{Host: "h1"}
+}
+
+// Feed returns a FollowFeed with no pushes, since the down host runs no follow.
+func (*downKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor answers that the host is unavailable, since the down host runs no follow.
+func (*downKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	return &fleetctl.UnavailableError{Host: "h1"}
 }
 
 // newHost returns the Host of a host named h1 that keeper answers, on the test clock.
@@ -1107,6 +1137,21 @@ func (*offlineKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, ti
 // Health has no health message to return, since the offline host sends none.
 func (*offlineKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
 	return &fleetv1.Health{}, time.Time{}, nil
+}
+
+// Follow answers that the host is unavailable, as Link does, since the offline host runs no follow.
+func (*offlineKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	return "", &fleetctl.UnavailableError{Host: "h1"}
+}
+
+// Feed returns a FollowFeed with no pushes, since the offline host runs no follow.
+func (*offlineKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor answers that the host is unavailable, since the offline host runs no follow.
+func (*offlineKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	return &fleetctl.UnavailableError{Host: "h1"}
 }
 
 // TestExecWaitsOnAnOfflineHost checks that a host op for a host that reads offline and holds no open Take is held by the Keeper

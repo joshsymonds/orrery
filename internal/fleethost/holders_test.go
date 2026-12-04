@@ -174,6 +174,47 @@ func (k *fakeKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time
 	return &fleetv1.Health{}, time.Time{}, nil
 }
 
+// Follow refuses the call, since the fake host runs no follow.
+func (k *fakeKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	return "", errors.New("fake keeper: no follow")
+}
+
+// Feed returns a FollowFeed with no pushes, since the fake host runs no follow.
+func (k *fakeKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor refuses the call, since the fake host runs no follow.
+func (k *fakeKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	return errors.New("fake keeper: no follow")
+}
+
+// refusedFeed is the FollowFeed of a fake Keeper that runs no follow. Its Read fails, and its Result is a failed Result
+// that says so.
+type refusedFeed struct{}
+
+// Read fails, since no follow pushes anything.
+func (refusedFeed) Read([]byte) (int, error) {
+	return 0, errors.New("fake keeper: no follow")
+}
+
+// Done returns a closed channel, since no follow runs to settle.
+func (refusedFeed) Done() <-chan struct{} {
+	done := make(chan struct{})
+	close(done)
+	return done
+}
+
+// Result returns the failed Result that says the fake keeper runs no follow.
+func (refusedFeed) Result() *fleetv1.Result {
+	return &fleetv1.Result{Detail: "fake keeper: no follow"}
+}
+
+// Close ends no registration, since none was made.
+func (refusedFeed) Close() error {
+	return nil
+}
+
 // launch starts the session of a launch Work under the Local, and detaches the controller that started it, so the holder
 // runs on with none attached.
 func (k *fakeKeeper) launch(ctx context.Context, launch *fleetv1.Launch) error {
