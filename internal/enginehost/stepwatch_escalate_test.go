@@ -61,13 +61,13 @@ func TestStepMonitorWatchEvidenceEscalateOffered(t *testing.T) {
 		t.Fatalf("offered step's monitor used schema %q, want the escalate schema", schema)
 	}
 	watchLoopWantContains(t, input,
-		"- "+watchVerdictEscalate+": the step stops at once and is handed to its orchestrator with this evidence.",
-		"For this implementer step, churn and a command running over a few minutes are usually wrong, unless a ruling "+
-			"in rulings shows the orchestrator ruled that command normal.",
-		"Churn is no commits for a long stretch, rewriting or restating the same work, or rerunning the same failing or "+
-			"hanging tests.",
+		"- escalate: the step stops at once and is handed to its orchestrator with this evidence.",
+		"For this implementer step, churn and a command running over a few minutes are usually wrong, ",
+		"unless a ruling in rulings shows the orchestrator ruled that command normal.",
+		"Churn is no commits for a long stretch, rewriting or restating the same work, ",
+		"or rerunning the same failing or hanging tests.",
 		"In those cases give escalate, with no nudge first",
-		"- "+watchVerdictWedged+": stuck, no sign of recovery.",
+		"- wedged: stuck, no sign of recovery.",
 	)
 }
 
@@ -149,12 +149,12 @@ func newWatchEscalateFixture(
 ) *watchLoopFixture {
 	t.Helper()
 	s, _ := openStore(t)
-	ops := []store.EngineOp{store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep}}
 	add := store.StepAdd{
 		ID: stepLoopID, Agent: "implementer", Prompt: "do it", Schema: stepLoopSchema, Workspace: "/ws",
 		Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone,
 	}
-	if err := s.ApplyEngine(t.Context(), append(ops, add), time.Unix(1, 0)); err != nil {
+	ops := []store.EngineOp{store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep}, add}
+	if err := s.ApplyEngine(t.Context(), ops, time.Unix(1, 0)); err != nil {
 		t.Fatalf("add step row: %v", err)
 	}
 	writer := NewWriter(WriterConfig{Applier: s})
