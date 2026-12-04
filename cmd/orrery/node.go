@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,8 +10,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -197,7 +194,6 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	}
 	// The agent answers the host-work Works that the controller queues for this host.
 	reports.HostWork = agent
-	reports.LinkDial = local.link
 	fwd := hostrelay.ForwardConfig{
 		Address: cfg.relay,
 		Dial:    (&net.Dialer{}).DialContext,
@@ -310,9 +306,7 @@ type localSockets struct {
 	notices  net.Listener
 	sessions net.Listener
 	// fleet is the controller's Fleet service, which each call reaches through sessions.sock.
-	fleet fleetv1connect.FleetClient
-	// link dials the holder link of a host-work Work through sessions.sock. It is nil when no sessions.sock is bound.
-	link   func(ctx context.Context, id string) (net.Conn, error)
+	fleet  fleetv1connect.FleetClient
 	logger *slog.Logger
 }
 
@@ -337,64 +331,7 @@ func listenLocal(cfg nodeConfig, logger *slog.Logger, getenv func(string) string
 	}
 	sessionsHTTP := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
 	local.fleet = fleetv1connect.NewFleetClient(sessionsHTTP, cli.SessionBaseURL)
-	local.link = linkDialer(protocol.SessionSocketPath(socket))
 	return local, nil
-}
-
-// linkDialer returns the LinkDial of a host whose sessions.sock is at sessions. The forwarder on that socket adds the
-// fleet secret, so the dial reaches the controller as this host's own call does.
-func linkDialer(sessions string) func(ctx context.Context, id string) (net.Conn, error) {
-	return func(ctx context.Context, id string) (net.Conn, error) {
-		return dialLink(ctx, sessions, id)
-	}
-}
-
-// dialLink dials the holder link of the Work id through the sessions socket at sessions. It sends the upgrade of
-// protocol.LinkPath with the Work's id, and returns the raw connection once the controller answers 101 Switching
-// Protocols. Any other answer fails the dial, and so does a ctx that ends before the answer.
-func dialLink(ctx context.Context, sessions, id string) (net.Conn, error) {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", sessions)
-	if err != nil {
-		return nil, fmt.Errorf("node: dial the sessions socket: %w", err)
-	}
-	req, err := http.NewRequestWithContext(
-		ctx, http.MethodGet, cli.SessionBaseURL+protocol.LinkPath+url.PathEscape(id), nil,
-	)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("node: holder link request: %w", err), conn.Close())
-	}
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", protocol.LinkUpgrade)
-	// The connection closes if ctx ends while the controller is answering, so the upgrade cannot wait on it forever.
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	reader := bufio.NewReader(conn)
-	err = req.Write(conn)
-	var resp *http.Response
-	if err == nil {
-		resp, err = http.ReadResponse(reader, req)
-	}
-	if !stop() {
-		return nil, fmt.Errorf("node: holder link %s: %w", id, ctx.Err())
-	}
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("node: holder link %s: %w", id, err), conn.Close())
-	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		return nil, errors.Join(
-			fmt.Errorf("node: holder link %s answered %s, not 101 Switching Protocols", id, resp.Status),
-			resp.Body.Close(), conn.Close(),
-		)
-	}
-	// The controller speaks the holder wire only once the host has answered, so the reader that read the answer holds
-	// no bytes of the link. A byte the reader holds would be lost to the link, so the dial fails on one.
-	if buffered := reader.Buffered(); buffered > 0 {
-		return nil, errors.Join(
-			fmt.Errorf("node: holder link %s carried %d bytes before the host answered", id, buffered),
-			conn.Close(),
-		)
-	}
-	return conn, nil
 }
 
 // close closes each local socket that is bound, and returns the errors of those that fail to close.

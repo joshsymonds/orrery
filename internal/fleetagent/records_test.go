@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,8 +24,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 )
 
-// countingHostWork is the HostWork of the record tests. Each Work it answers or links counts as one carry-out of its id, and
-// is answered ok at once.
+// countingHostWork is the HostWork of the record tests. Each Work it answers counts as one carry-out of its id, and is
+// answered ok at once.
 type countingHostWork struct {
 	fleetagent.HostWork
 	mu      sync.Mutex
@@ -40,14 +39,6 @@ func newCountingHostWork() *countingHostWork {
 
 // Answer counts the carry-out of work, and answers it ok.
 func (h *countingHostWork) Answer(_ context.Context, work *fleetv1.Work) *fleetv1.Result {
-	h.count(work.GetId())
-	return &fleetv1.Result{Id: work.GetId(), Ok: true}
-}
-
-// Link counts the carry-out of work, and answers it ok without dialing.
-func (h *countingHostWork) Link(
-	_ context.Context, work *fleetv1.Work, _ func(context.Context) (net.Conn, error),
-) *fleetv1.Result {
 	h.count(work.GetId())
 	return &fleetv1.Result{Id: work.GetId(), Ok: true}
 }
@@ -141,11 +132,6 @@ func (f *feedFleet) Report(_ context.Context, req *connect.Request[fleetv1.Repor
 	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
 }
 
-// noLinkDial is the LinkDial of the record tests, whose link kinds the countingHostWork answers without a dial.
-func noLinkDial(context.Context, string) (net.Conn, error) {
-	return nil, errors.New("fleetagent test: no link is dialed in the record tests")
-}
-
 // sessionsWork is the sessions Work with id, a host-work kind that the countingHostWork answers.
 func sessionsWork(id string) *fleetv1.Work {
 	return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
@@ -159,7 +145,7 @@ func fileWork(operation fleetv1.FileOperation) *fleetv1.Work {
 }
 
 // harmlessWorks returns one Work of each kind that is carried out again when it is delivered again, with ids from 11 on, in
-// order. The folder check resolves under root.
+// order. The folder check resolves under root. The holder link kinds are not among them: the host no longer serves them.
 func harmlessWorks(root string) []*fleetv1.Work {
 	works := []*fleetv1.Work{
 		{Kind: &fleetv1.Work_End{End: &fleetv1.End{}}},
@@ -180,9 +166,6 @@ func harmlessWorks(root string) []*fleetv1.Work {
 		{Kind: &fleetv1.Work_PullQueued{PullQueued: &orreryv1.PullQueuedRequest{Pane: "%3"}}},
 		{Kind: &fleetv1.Work_CheckFolder{CheckFolder: &fleetv1.CheckFolder{Dir: root}}},
 		{Kind: &fleetv1.Work_WatchConversation{WatchConversation: &orreryv1.WatchConversationRequest{Pane: "%3"}}},
-		{Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{}}},
-		{Kind: &fleetv1.Work_GateAttach{GateAttach: &fleetv1.GateAttach{}}},
-		{Kind: &fleetv1.Work_Gone{Gone: &fleetv1.Gone{}}},
 	}
 	for i, work := range works {
 		work.Id = strconv.Itoa(11 + i)
@@ -481,7 +464,6 @@ func TestNodeAnswersOnceRestartRerunsHarmless(t *testing.T) {
 		HostWork: host,
 		Panes:    newPanesHost(panes),
 		Folders:  func() ([]string, []string) { return nil, []string{root} },
-		LinkDial: noLinkDial,
 	}
 	controller := newPaneController(nil, takeStream{works: works, hold: true})
 	cancel, done := startRecordTake(t, cfg, controller)
@@ -493,9 +475,9 @@ func TestNodeAnswersOnceRestartRerunsHarmless(t *testing.T) {
 			t.Errorf("answer to work %s = %v, want an ok result of build %s", work.GetId(), r, testBuild)
 		}
 	}
-	// The host carries out six host-work kinds, six file reads and three links: fifteen carry-outs in all.
-	if n := host.total(); n != 15 {
-		t.Errorf("the host carried out %d host works and links, want 15, once each", n)
+	// The host carries out six host-work kinds and six file reads: twelve carry-outs in all.
+	if n := host.total(); n != 12 {
+		t.Errorf("the host carried out %d host works, want 12, once each", n)
 	}
 	if counts := panes.callCounts(); !maps.Equal(counts, map[string]int{
 		"Screen": 1, "Conversation": 1, "Older": 1, "PullQueued": 1, "WatchConversation": 1,
@@ -518,7 +500,6 @@ func TestNodeAnswersOnceRestartInterruptsEffects(t *testing.T) {
 		StateDir: stateDir,
 		HostWork: host,
 		Panes:    newPanesHost(newPanesService()),
-		LinkDial: noLinkDial,
 	}
 	controller := newPaneController(nil, takeStream{hold: true})
 	cancel, done := startRecordTake(t, cfg, controller)

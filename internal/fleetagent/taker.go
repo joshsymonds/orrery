@@ -168,9 +168,8 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 // failed Result and keeps no record. A Work whose done file holds a Result is answered with that Result, as it was recorded.
 // A host-work item whose run is live is joined to that run, which settles it. A write at or below the highest write of its
 // follow that the agent has settled is answered failed and not carried out again (see hostRuns.settledWrite). Otherwise the
-// Work starts by its kind: a cancel settles the item it names through runs.cancel, a host-work kind starts its run, a link
-// Work starts over its holder link, and a watch starts on its own goroutine. Each of those keeps its own records and answers
-// on its own. Any other Work is
+// Work starts by its kind: a cancel settles the item it names through runs.cancel, a host-work kind starts its run, and a
+// watch starts on its own goroutine. Each of those keeps its own records and answers on its own. Any other Work is
 // carried out by takeWork, and it is recorded in started when its install has started and yields no Result yet, and removed
 // from started otherwise. An install that work starts when it is carried out waits in waiting, for startNext.
 func answerDelivered(
@@ -207,8 +206,6 @@ func answerDelivered(
 		return answerCancel(ctx, cfg, runs, work)
 	case isHostWork(work):
 		return runs.start(ctx, cfg, work)
-	case isLink(work):
-		return startLink(ctx, cfg, runs, work)
 	}
 	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
 		return run.watch(ctx, cfg, runs, work)
