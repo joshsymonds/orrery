@@ -7,8 +7,10 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/planner"
@@ -24,7 +26,7 @@ const (
 )
 
 // orchestratorPrompt renders the prompt of the orchestrator step that decides the request of view's task in epic, with
-// peers the epic's tasks, read from host: the role text, then the sections Contract, Decisions, Task, Worktree,
+// peers the epic's tasks, read from host: the role text, then the sections Contract, Decisions, Task, Worktree, Watch,
 // Requested files, Tasks, Return, Gate, Tries and History, each under a `## ` heading and None. when it has no lines
 // (planner.WriteSection). The facts orreryd reads come before the implementer's own account of them. It returns an
 // error when the contract or the task's evidence item cannot be encoded.
@@ -51,6 +53,7 @@ func (r *Runner) orchestratorPrompt(
 	}
 	tree := readWorktree(ctx, host, path, task.Build.Base)
 	planner.WriteSection(&out, "Worktree", tree.lines())
+	planner.WriteSection(&out, "Watch", watchLines(view.Returned, tree))
 	var asked []string
 	if view.Returned != nil {
 		ret, _ := parseImplementerReturn(view.Returned.Result)
@@ -174,6 +177,88 @@ func (tree worktreeState) lines() []string {
 		lines = append(lines, "Not all of the worktree could be read: "+tree.missing)
 	}
 	return lines
+}
+
+// watchSubjects is how many of the newest commits' subjects the Watch section gives.
+const watchSubjects = 3
+
+// watchVerdictKind is the kind the step watch stores a monitor verdict with, on the step's verdicts beside the judge's.
+// It is enginehost's own kind for the same verdicts.
+const watchVerdictKind = "monitor"
+
+// watchLines returns the Watch section of the implementer step step that a request names: its start, end and wall time;
+// its commits from the base, as a count with the newest few subjects, read from tree (the Worktree section's read); the
+// reason of its end when that end is an escalation, which holds the long commands and the rest of the watch evidence;
+// and each monitor verdict stored on it with its trip, verdict and doing line. A part with nothing says None., and a
+// request with no step has no lines.
+func watchLines(step *store.StepRow, tree worktreeState) []string {
+	if step == nil {
+		return nil
+	}
+	lines := []string{
+		"Started: " + watchTimeText(step.Started),
+		"Ended: " + watchTimeText(step.Ended),
+		"Wall time: " + watchWallText(step),
+	}
+	if tree.head == "" {
+		lines = append(lines, "Commits from the base: None. The worktree could not be read; the Worktree section says why.")
+	} else {
+		subjects := make([]string, 0, watchSubjects)
+		for _, commit := range tree.log {
+			if len(subjects) == watchSubjects {
+				break
+			}
+			_, subject, _ := strings.Cut(commit, " ")
+			subjects = append(subjects, "- "+subject)
+		}
+		lines = append(lines, planner.ListLines(
+			fmt.Sprintf("Commits from the base: %d, newest first", len(tree.log)), subjects)...)
+	}
+	escalation := "None."
+	if step.End == enginehost.EndEscalated && step.Reason != "" {
+		escalation = step.Reason
+	}
+	lines = append(lines, "Escalation: "+escalation)
+	var verdicts []string
+	for _, verdict := range step.Verdicts {
+		if verdict.Kind != watchVerdictKind {
+			continue
+		}
+		text := verdict.Verdict
+		if text == "" {
+			text = "no verdict"
+		}
+		line := fmt.Sprintf("- %s trip, verdict %s, doing: %s", verdict.Trip, text, watchOrNone(verdict.Detail))
+		if verdict.Error != "" {
+			line += "; the monitor call failed: " + verdict.Error
+		}
+		verdicts = append(verdicts, line)
+	}
+	return append(lines, planner.ListLines("Monitor verdicts", verdicts)...)
+}
+
+// watchTimeText returns t in RFC 3339, or None. for the zero time.
+func watchTimeText(t time.Time) string {
+	if t.IsZero() {
+		return "None."
+	}
+	return t.Format(time.RFC3339)
+}
+
+// watchWallText returns the wall time from step's start to its end, to the second, or None. when either is unknown.
+func watchWallText(step *store.StepRow) string {
+	if step.Started.IsZero() || step.Ended.IsZero() {
+		return "None."
+	}
+	return step.Ended.Sub(step.Started).Round(time.Second).String()
+}
+
+// watchOrNone returns text, or None. when it is blank.
+func watchOrNone(text string) string {
+	if text == "" {
+		return "None."
+	}
+	return text
 }
 
 // halves is how many parts cutMiddle keeps of a text it cuts: its head and its tail.
