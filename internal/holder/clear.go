@@ -57,10 +57,11 @@ func stopWith(ctx context.Context, dir string, clock Clock) error {
 
 // Kill ends the holder serving dir without asking it, for a holder that has already failed to answer: it SIGKILLs the
 // holder that dir's pids record names, and then the child it records, as Stop does once a holder gives no answer, and
-// returns once the session lock is free. It signals nothing when the lock is free, when dir holds no pids record, or
-// when /proc does not confirm the recorded start of the holder. A dir that does not exist has no holder, so Kill
-// returns nil. When ctx has ended, Kill signals nothing and returns ctx's error; when ctx ends while the lock is still
-// held, it returns an error that wraps ErrLocked.
+// returns once the session lock is free. A holder of another wire is found from the live system instead, as Stop finds
+// it, since its pids record is not this wire's. Kill signals nothing when the lock is free, when dir holds no pids record,
+// or when /proc does not confirm the recorded start of a holder of this wire. A dir that does not exist has no holder, so
+// Kill returns nil. When ctx has ended, Kill signals nothing and returns ctx's error; when ctx ends while the lock is
+// still held, it returns an error that wraps ErrLocked.
 func Kill(ctx context.Context, dir string) error {
 	present, err := dirPresent(dir)
 	if err != nil || !present {
@@ -150,7 +151,7 @@ func stopHolder(ctx context.Context, dir string, clock Clock) (*os.File, error) 
 		}
 		if wire != WireVersion {
 			versionErr := &VersionError{Session: filepath.Base(dir), Holder: wire, Controller: WireVersion}
-			return stopOtherWire(ctx, dir, lockPath, versionErr)
+			return stopOtherWire(ctx, lockPath, versionErr)
 		}
 	}
 	var due <-chan time.Time
@@ -165,15 +166,15 @@ func stopHolder(ctx context.Context, dir string, clock Clock) (*os.File, error) 
 	return awaitLock(ctx, lockPath)
 }
 
-// stopOtherWire stops by signal the live holder of dir whose lock is at lockPath and whose wire file names another version,
+// stopOtherWire stops by signal the live holder whose lock is at lockPath and whose wire file names another version,
 // which is never sent a frame. Once the holder's lock is free, it returns the lock with an error that wraps ErrUnattachable
 // and versionErr. The holder is killed only while ctx is live, as stopHolder kills a holder.
-func stopOtherWire(ctx context.Context, dir, lockPath string, versionErr *VersionError) (*os.File, error) {
+func stopOtherWire(ctx context.Context, lockPath string, versionErr *VersionError) (*os.File, error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		// The lock is still held, and the caller gave up: it is ErrLocked, as awaitLock reports it.
 		return nil, errors.Join(versionErr, ErrLocked, ctxErr)
 	}
-	if err := killUnattachable(ctx, dir); err != nil {
+	if err := killOtherWire(ctx, lockPath); err != nil {
 		return nil, unattachable(errors.Join(versionErr, err))
 	}
 	lock, err := awaitLock(ctx, lockPath)
@@ -271,13 +272,23 @@ func stopBounded(ctx context.Context, sock string, due <-chan time.Time) error {
 	return conn.closeAfter(fmt.Errorf("holder: stop %s: no answer: %w", sock, context.Cause(answerCtx)))
 }
 
-// killUnattachable SIGKILLs the holder that dir's pids record names, and then the child it records, when the session lock
-// is still held. It does nothing when the lock is free, when dir holds no pids record, or when /proc does not confirm the
-// recorded start of the holder, so it signals no process that the record does not name.
+// killUnattachable SIGKILLs the holder of dir and the child it started, when the session lock is still held. A holder of
+// this wire is named by the pids record it wrote, and killUnattachable does nothing when the lock is free, when dir holds no
+// pids record, or when /proc does not confirm the recorded start of the holder, so it signals no process that the record
+// does not name. A holder of another wire is found from the live system by killOtherWire, since its record is not one this
+// build can read.
 func killUnattachable(ctx context.Context, dir string) error {
-	held, err := lockHeld(filepath.Join(dir, LockName))
+	lockPath := filepath.Join(dir, LockName)
+	held, err := lockHeld(lockPath)
 	if err != nil || !held {
 		return err
+	}
+	wire, err := readWire(dir)
+	if err != nil {
+		return err
+	}
+	if wire != WireVersion {
+		return killOtherWire(ctx, lockPath)
 	}
 	pids, err := ReadPids(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -294,6 +305,47 @@ func killUnattachable(ctx context.Context, dir string) error {
 		return fmt.Errorf("holder: kill holder %d: %w", pids.Holder, err)
 	}
 	return stopRecordedChild(ctx, dir)
+}
+
+// killOtherWire SIGKILLs the live holder that holds the session lock at lockPath, and the child that holder started, and
+// returns once that child has stopped. It is for a holder of another wire, whose records this build cannot decode, so it
+// reads nothing in the holder's directory. The holder is the process lockHolder names, and the child is each process whose
+// parent is the holder. Only those processes are signaled. The children are found, and their starts read, before the
+// holder is killed, since a child of a dead holder has a new parent and can no longer be named.
+func killOtherWire(ctx context.Context, lockPath string) error {
+	holder, err := lockHolder(lockPath)
+	if err != nil || holder == 0 {
+		return err
+	}
+	holderStart, err := procStartTime(holder)
+	if err != nil || holderStart == "" {
+		return err
+	}
+	children, err := childrenOf(holder)
+	if err != nil {
+		return err
+	}
+	for _, child := range children {
+		running, runErr := Running(child.pid, child.start)
+		if runErr != nil {
+			return runErr
+		}
+		if !running {
+			continue
+		}
+		// StartChild gives the child a process group of its own, so the group holds the child and whatever it started.
+		if err = syscall.Kill(-child.pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return fmt.Errorf("holder: kill child group %d: %w", child.pid, err)
+		}
+	}
+	running, err := Running(holder, holderStart)
+	if err != nil || !running {
+		return err
+	}
+	if err = syscall.Kill(holder, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("holder: kill holder %d: %w", holder, err)
+	}
+	return awaitProcsStopped(ctx, children)
 }
 
 // lockHeld reports whether the session lock at path is held. A lock that is free is taken and released again. A lock

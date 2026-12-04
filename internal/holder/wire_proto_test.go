@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -331,10 +333,63 @@ func TestHolderWireProtobufOlderEnded(t *testing.T) {
 	})
 }
 
-// TestHolderWireProtobufOlderLive checks that a live holder whose wire file names version 1 is never sent a frame: Reattach
-// and Stop refuse it as ErrUnattachable with a *VersionError, and Stop stops it by signal, with its child.
+// TestHolderWireProtobufOlderLive checks a live holder that looks like a version-1 holder: its pids record is the JSON a
+// version-1 holder wrote, and its wire file is missing, or names 1. Reattach and Stop refuse it as ErrUnattachable with a
+// *VersionError naming 1, and Stop stops it and its child by signal, though this build cannot decode its record. Clear then
+// removes its directory.
 func TestHolderWireProtobufOlderLive(t *testing.T) {
 	t.Parallel()
+
+	t.Run("no wire file", func(t *testing.T) {
+		t.Parallel()
+
+		requireOlderLiveStopped(t, func(dir string) error {
+			return os.Remove(filepath.Join(dir, WireName))
+		})
+	})
+
+	t.Run("wire file names 1", func(t *testing.T) {
+		t.Parallel()
+
+		requireOlderLiveStopped(t, func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, WireName), []byte("1"), wireFileMode)
+		})
+	})
+}
+
+// startLockProbe starts a process that opens the file at path and keeps it open, holding no lock on it, and returns the
+// process once its open is done. The process is killed when the test ends.
+func startLockProbe(t *testing.T, path string) procRef {
+	t.Helper()
+	cmd := exec.Command(shPath(t), "-c", `exec 9<"$0"; echo open; exec sleep 60`, path)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("pipe of the lock probe: %v", err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatalf("start the lock probe: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	// The probe echoes once its open is done, so the file is open when this returns.
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || line != "open\n" {
+		t.Fatalf("lock probe said %q, %v; want its open", line, err)
+	}
+	start, err := procStartTime(cmd.Process.Pid)
+	if err != nil || start == "" {
+		t.Fatalf("start of the lock probe %d = %q, %v", cmd.Process.Pid, start, err)
+	}
+	return procRef{pid: cmd.Process.Pid, start: start}
+}
+
+// requireOlderLiveStopped launches a live holder, then makes its directory the one a version-1 holder leaves: its pids
+// record is replaced with the JSON record of a version-1 holder, and wire sets its wire file. It checks that Reattach
+// refuses the holder, that Stop stops the holder and its child by signal, and that Clear removes the directory.
+func requireOlderLiveStopped(t *testing.T, wire func(dir string) error) {
+	t.Helper()
 
 	p, dir := launchHolder(t, launchRoot(t), launchChild(t, "exec cat"))
 	if err := p.Detach(); err != nil {
@@ -344,9 +399,15 @@ func TestHolderWireProtobufOlderLive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadPids: %v", err)
 	}
-	if err = os.WriteFile(filepath.Join(dir, WireName), []byte("1"), wireFileMode); err != nil {
-		t.Fatalf("rewrite the wire file: %v", err)
+	record := fmt.Sprintf(`{"holder":%d,"holderStart":%q,"child":%d,"childStart":%q}`,
+		pids.Holder, pids.HolderStart, pids.Child, pids.ChildStart)
+	if err = os.WriteFile(filepath.Join(dir, PidsName), []byte(record), wireFileMode); err != nil {
+		t.Fatalf("write the JSON pids record: %v", err)
 	}
+	if err = wire(dir); err != nil {
+		t.Fatalf("set the wire file: %v", err)
+	}
+	probe := startLockProbe(t, filepath.Join(dir, LockName))
 
 	_, _, err = Reattach(t.Context(), dir, 0, WireVersion)
 	requireHolderWire(t, err, 1)
@@ -363,4 +424,13 @@ func TestHolderWireProtobufOlderLive(t *testing.T) {
 	if running, runErr := Running(pids.Child, pids.ChildStart); runErr != nil || running {
 		t.Errorf("child %d runs after Stop: running = %t, err = %v", pids.Child, running, runErr)
 	}
+	// The probe has the lock file open but holds no lock, so it is not the holder, and Stop must not signal it.
+	if running, runErr := Running(probe.pid, probe.start); runErr != nil || !running {
+		t.Errorf("probe %d with the lock file open was signaled: running = %t, err = %v", probe.pid, running, runErr)
+	}
+
+	if err = Clear(t.Context(), dir); err != nil {
+		t.Fatalf("Clear of an older holder's directory = %v, want nil", err)
+	}
+	requireDirGone(t, dir)
 }

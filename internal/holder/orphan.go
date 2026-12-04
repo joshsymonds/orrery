@@ -138,3 +138,189 @@ func stateOf(stat []byte) (string, error) {
 	}
 	return fields[0], nil
 }
+
+// flockLocksPath is the file where the kernel lists the file locks of every process, each with the pid of the process
+// that took it.
+const flockLocksPath = "/proc/locks"
+
+// parentFieldIndex is the index of field 4, the parent's pid, among the fields after the command name. Field 3, the state,
+// is index 0.
+const parentFieldIndex = 4 - 3
+
+// procRef names a process by its pid and the start time /proc gives it, which Running checks.
+type procRef struct {
+	pid   int
+	start string
+}
+
+// lockHolder returns the pid of the process that holds the session lock file at lockPath under an flock, or 0 when no
+// other process does. A process that only has the lock file open, such as a controller probing the lock, holds no flock and
+// is not the holder. A process /proc/locks names is the holder only when one of its open files is the lock file, as
+// os.SameFile compares the two, and this process is never the holder.
+func lockHolder(lockPath string) (int, error) {
+	info, err := os.Stat(lockPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("holder: inspect lock %s: %w", lockPath, err)
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, fmt.Errorf("holder: lock %s has no inode", lockPath)
+	}
+	pids, err := flockPids(st.Ino)
+	if err != nil {
+		return 0, err
+	}
+	for _, pid := range pids {
+		if pid == os.Getpid() {
+			continue
+		}
+		holds, holdErr := holdsFile(pid, info)
+		if holdErr != nil {
+			return 0, holdErr
+		}
+		if holds {
+			return pid, nil
+		}
+	}
+	return 0, nil
+}
+
+// flockPids returns the pids that hold an flock on the file whose inode is ino, from /proc/locks. A line of /proc/locks is
+// `id: FLOCK ADVISORY WRITE pid major:minor:inode start end`, and a process waiting for a lock has its line begin with
+// "->", so it is not listed. The device is not matched: a file on a stacked filesystem can name another device in
+// /proc/locks than its stat reports, and holdsFile confirms the file the inode names.
+func flockPids(ino uint64) ([]int, error) {
+	data, err := os.ReadFile(flockLocksPath)
+	if err != nil {
+		return nil, fmt.Errorf("holder: read %s: %w", flockLocksPath, err)
+	}
+	want := strconv.FormatUint(ino, 10)
+	var pids []int
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || fields[1] != "FLOCK" {
+			continue
+		}
+		device := strings.Split(fields[5], ":")
+		if len(device) != 3 || device[2] != want {
+			continue
+		}
+		pid, convErr := strconv.Atoi(fields[4])
+		if convErr != nil {
+			return nil, fmt.Errorf("holder: pid %q in %s: %w", fields[4], flockLocksPath, convErr)
+		}
+		pids = append(pids, pid)
+	}
+	return pids, nil
+}
+
+// holdsFile reports whether process pid has an open file that is the file info was taken of. A process that has ended, or
+// whose descriptors this process may not read, is not known to hold it, so it is not named.
+func holdsFile(pid int, info fs.FileInfo) (bool, error) {
+	fdDir := filepath.Join("/proc", strconv.Itoa(pid), "fd")
+	entries, err := os.ReadDir(fdDir)
+	if unreadable(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("holder: read the open files of pid %d: %w", pid, err)
+	}
+	for _, entry := range entries {
+		open, statErr := os.Stat(filepath.Join(fdDir, entry.Name()))
+		if unreadable(statErr) {
+			continue
+		}
+		if statErr != nil {
+			return false, fmt.Errorf("holder: inspect an open file of pid %d: %w", pid, statErr)
+		}
+		if os.SameFile(open, info) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// unreadable reports whether err says a process's /proc entry is gone or may not be read: the process ended, or belongs to
+// another user.
+func unreadable(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) || errors.Is(err, fs.ErrPermission)
+}
+
+// childrenOf returns the processes whose parent is parent, each with its start time, from every /proc/PID/stat. A process
+// that ends while /proc is read is in no list.
+func childrenOf(parent int) ([]procRef, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, fmt.Errorf("holder: read /proc: %w", err)
+	}
+	var children []procRef
+	for _, entry := range entries {
+		pid, convErr := strconv.Atoi(entry.Name())
+		if convErr != nil {
+			continue
+		}
+		raw, readErr := os.ReadFile(filepath.Join("/proc", entry.Name(), "stat"))
+		if unreadable(readErr) {
+			continue
+		}
+		if readErr != nil {
+			return nil, fmt.Errorf("holder: read stat of pid %d: %w", pid, readErr)
+		}
+		ppid, parentErr := parentOf(raw)
+		if parentErr != nil {
+			return nil, parentErr
+		}
+		if ppid != parent {
+			continue
+		}
+		start, startErr := startTimeOf(raw)
+		if startErr != nil {
+			return nil, startErr
+		}
+		children = append(children, procRef{pid: pid, start: start})
+	}
+	return children, nil
+}
+
+// parentOf returns field 4, the parent's pid, of a /proc/PID/stat line.
+func parentOf(stat []byte) (int, error) {
+	end := bytes.LastIndexByte(stat, ')')
+	if end < 0 {
+		return 0, fmt.Errorf("holder: stat has no command name: %q", stat)
+	}
+	fields := strings.Fields(string(stat[end+1:]))
+	if len(fields) <= parentFieldIndex {
+		return 0, fmt.Errorf("holder: stat has %d fields after its command name, want more than %d: %q",
+			len(fields), parentFieldIndex, stat)
+	}
+	ppid, err := strconv.Atoi(fields[parentFieldIndex])
+	if err != nil {
+		return 0, fmt.Errorf("holder: stat parent %q: %w", fields[parentFieldIndex], err)
+	}
+	return ppid, nil
+}
+
+// awaitProcsStopped waits until none of procs runs, polling every orphanPoll. When ctx ends first, it returns an error that
+// wraps ctx's.
+func awaitProcsStopped(ctx context.Context, procs []procRef) error {
+	for _, proc := range procs {
+		for {
+			running, err := Running(proc.pid, proc.start)
+			if err != nil {
+				return err
+			}
+			if !running {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("holder: wait for process %d to stop: %w", proc.pid, ctx.Err())
+			case <-time.After(orphanPoll):
+			}
+		}
+	}
+	return nil
+}
