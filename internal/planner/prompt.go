@@ -31,25 +31,29 @@ const (
 // Held is what an epic holds when its planner turn is prompted. Wait is the standing wait the epic holds, and Waiting is set
 // when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
 // check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them. TaskChains
-// is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
+// is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it. Known are
+// the known failures the turn is shown, as Store.KnownFailures chose them, and KnownErr is set when that read failed, so
+// the Known failures section states the failure in their place.
 type Held struct {
 	Wait       store.Wait
 	Waiting    bool
 	At         time.Time
 	Gaps       []string
 	TaskChains map[int64]store.ParkHistory
+	Known      []store.KnownFailure
+	KnownErr   error
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
-// tasks, the plan shape of the tasks, the Requirements no live task claims, the evidence amendments, the triggers, the
-// wait the turn was woken for by a wait's trigger, the gap turns the turn was woken for when there are any, the park
-// chain when the epic holds a planner park, then one park chain headed with its task's number for each task that holds
-// a park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers
-// are the triggers turn claimed. follows are the store's follow counts per label, spent are the spent lines of failed
-// tasks (spentLines), held is what the epic holds (Held), and history is the history of the planner park the epic holds,
-// the zero ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item, a task's
-// evidence item or an amendment's item cannot be encoded.
+// tasks, the plan shape of the tasks, the Requirements no live task claims, the known failures, the evidence
+// amendments, the triggers, the wait the turn was woken for by a wait's trigger, the gap turns the turn was woken for
+// when there are any, the park chain when the epic holds a planner park, then one park chain headed with its task's
+// number for each task that holds a park, the spent lines and the failed turns that ran before turn. epic is read after
+// the turn is claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's
+// follow counts per label, spent are the spent lines of failed tasks (spentLines), held is what the epic holds (Held),
+// and history is the history of the planner park the epic holds, the zero ParkHistory when it holds none. It returns an
+// error when a gate, a Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -79,6 +83,7 @@ func Prompt(
 	WriteSection(&out, "Tasks", tasks)
 	WriteSection(&out, "Plan shape", planShapeLines(epic.Tasks))
 	WriteSection(&out, "Unclaimed requirements", unclaimedLines(requirementIDs(epic.Requirements), epic.Tasks))
+	WriteSection(&out, "Known failures", knownFailureLines(held))
 	amendments, err := amendmentLines(epic.Amendments)
 	if err != nil {
 		return "", fmt.Errorf("evidence amendments section: %w", err)
@@ -985,6 +990,63 @@ func timeLeft(when, now time.Time) string {
 		return "overdue"
 	}
 	return left.Round(time.Second).String()
+}
+
+// knownFailureLines returns the lines of the Known failures section of a turn holding held: one line per known failure,
+// in the order the store chose them, or, when the read of them failed, that failure in their place.
+func knownFailureLines(held Held) []string {
+	if held.KnownErr != nil {
+		return []string{"The known failures could not be read, so none is listed this turn: " +
+			oneLine(held.KnownErr.Error())}
+	}
+	lines := make([]string, 0, len(held.Known))
+	for _, failure := range held.Known {
+		lines = append(lines, knownFailureLine(failure))
+	}
+	return lines
+}
+
+// knownFailureLine returns a known failure on one line, as `- item <id>: package <package>, test <test>, file <file>,
+// kind <kind>, <n> occurrences, <reason>: <description>`, with (none) for each empty field.
+func knownFailureLine(failure store.KnownFailure) string {
+	identity := failure.Identity
+	return fmt.Sprintf("- item %d: package %s, test %s, file %s, kind %s, %s, %s: %s",
+		failure.ID, orNone(identity.Package), orNone(identity.Test), orNone(identity.File), orNone(identity.Kind),
+		occurrenceWords(failure.Occurrences), knownReasonWords(failure.Why), orNone(oneLine(identity.Description)))
+}
+
+// knownReasonWords returns the words for why a known failure was chosen: reported by the epic, in a directory of the
+// plan's files, or else as an open item of the repository, which a first turn with no directory is shown.
+func knownReasonWords(why string) string {
+	switch why {
+	case store.KnownFailureReported:
+		return "reported by this epic"
+	case store.KnownFailureDirectory:
+		return "in a directory of the plan's files"
+	default:
+		return "an open item of the repository"
+	}
+}
+
+// occurrenceWords returns n occurrences as words, in the singular when n is one.
+func occurrenceWords(n int) string {
+	if n == 1 {
+		return "1 occurrence"
+	}
+	return fmt.Sprintf("%d occurrences", n)
+}
+
+// oneLine returns text with each run of white space made one space, so a field of a line lists on one line.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// orNone returns text, or "(none)" when text is empty.
+func orNone(text string) string {
+	if text == "" {
+		return "(none)"
+	}
+	return text
 }
 
 // failureLines returns the failed turns that ran before turn, as `- turn n: reason` in turn order: the latest turns before
