@@ -204,7 +204,7 @@ type holder struct {
 	streaming sync.WaitGroup
 
 	// written holds the ids of the writes recorded, in the order received, and writeIDs holds the same ids for lookup.
-	// They live as long as the holder.
+	// An id lives until the controller settles it.
 	written  []string
 	writeIDs map[string]struct{}
 	// queue holds the writes recorded and not yet written to the child, in the order received. queued signals the
@@ -517,10 +517,10 @@ func (h *holder) answerStopped(peer *conn) {
 }
 
 // attach makes peer the controller and starts its stream from replayFrom. The new stream replaces the attached
-// controller, whose connection closes. The attached frame lists every write id recorded so far, and the spool's
-// consumed and replay-from offsets, so the controller acks at or above them. An attach the spool
-// cannot serve gets an error frame and closes the connection, and the current controller stays. It reports whether the
-// connection goes on.
+// controller, whose connection closes. The attached frame lists the write ids recorded and not yet settled, and the
+// spool's consumed and replay-from offsets, so the controller acks at or above them. An attach the spool cannot serve
+// gets an error frame and closes the connection, and the current controller stays. It reports whether the connection
+// goes on.
 func (h *holder) attach(peer *conn, replayFrom int64) bool {
 	h.mu.Lock()
 	if h.ctl != nil && h.ctl.conn == peer {
@@ -640,8 +640,9 @@ func (h *holder) deliver(recorded stdinWrite) {
 	}
 }
 
-// ack trims the spool to the attached controller's consumed and replay-from offsets. An ack from any other connection,
-// or one the spool refuses, gets an error frame and closes the connection. It reports whether the connection goes on.
+// ack trims the spool to the attached controller's consumed and replay-from offsets, and forgets the writes it settled.
+// An ack from any other connection, or one the spool refuses, gets an error frame and closes the connection, and
+// forgets nothing. It reports whether the connection goes on.
 func (h *holder) ack(peer *conn, frame Frame) bool {
 	h.mu.Lock()
 	var err error
@@ -650,12 +651,32 @@ func (h *holder) ack(peer *conn, frame Frame) bool {
 	} else {
 		err = h.spool.Ack(frame.Consumed, frame.ReplayFrom)
 	}
+	if err == nil {
+		h.forget(frame.Settled)
+	}
 	h.mu.Unlock()
 	if err != nil {
 		h.refuse(peer, fmt.Sprintf("holder: ack: %v", err))
 		return false
 	}
 	return true
+}
+
+// forget drops the settled write ids from the id set and from the written list, so an attach no longer reports them and
+// a write under one is applied again. The caller holds h.mu. An id that is not recorded is skipped.
+func (h *holder) forget(settled []string) {
+	if len(settled) == 0 {
+		return
+	}
+	gone := make(map[string]struct{}, len(settled))
+	for _, id := range settled {
+		gone[id] = struct{}{}
+		delete(h.writeIDs, id)
+	}
+	h.written = slices.DeleteFunc(h.written, func(id string) bool {
+		_, ok := gone[id]
+		return ok
+	})
 }
 
 // stream serves ctl's stream. A failure gets an error frame and detaches the controller, unless the controller was
