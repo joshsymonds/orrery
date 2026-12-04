@@ -96,10 +96,10 @@ func newFollowServer(reply *fleetv1.ReportResponse, streams ...takeStream) follo
 	return followServer{takeServer: server, reply: reply}
 }
 
-// followWork is the follow Work with id, which follows the holder of session "s" from replay_from.
-func followWork(id string, replayFrom int64) *fleetv1.Work {
+// followWork is the follow Work of followWorkID, which follows the holder of session "s" from replay_from.
+func followWork(replayFrom int64) *fleetv1.Work {
 	return &fleetv1.Work{
-		Id:   id,
+		Id:   followWorkID,
 		Kind: &fleetv1.Work_Follow{Follow: &fleetv1.Follow{Session: "s", ReplayFrom: replayFrom}},
 	}
 }
@@ -141,7 +141,7 @@ func TestSessionOutputPushedAgentReports(t *testing.T) {
 		responses <- resp
 		return &fleetv1.Result{Id: work.GetId(), Ok: true}
 	}}
-	server := newFollowServer(reply, takeStream{works: []*fleetv1.Work{followWork(followWorkID, 0)}, hold: true})
+	server := newFollowServer(reply, takeStream{works: []*fleetv1.Work{followWork(0)}, hold: true})
 	cancel, done := startFollowTake(t, newTakeClient(t, server), host, t.TempDir(), newFakeClock())
 	defer cancel()
 
@@ -167,8 +167,8 @@ func TestSessionOutputPushedAgentReports(t *testing.T) {
 func TestSessionOutputPushedAgentRestart(t *testing.T) {
 	t.Parallel()
 	server := newFollowServer(&fleetv1.ReportResponse{},
-		takeStream{works: []*fleetv1.Work{followWork(followWorkID, 0)}, hold: true},
-		takeStream{works: []*fleetv1.Work{followWork(followWorkID, 7)}, hold: true},
+		takeStream{works: []*fleetv1.Work{followWork(0)}, hold: true},
+		takeStream{works: []*fleetv1.Work{followWork(7)}, hold: true},
 	)
 	host := &followHost{settled: make(chan settledWrite, 4), follow: func(
 		ctx context.Context, work *fleetv1.Work, push followPush,
@@ -231,8 +231,8 @@ func TestSessionOutputPushedAgentTakeDrops(t *testing.T) {
 	}}
 	// Each stream ends at once, which is the controller dropping it. The second delivers the follow again.
 	server := newFollowServer(&fleetv1.ReportResponse{},
-		takeStream{works: []*fleetv1.Work{followWork(followWorkID, 0)}},
-		takeStream{works: []*fleetv1.Work{followWork(followWorkID, 0)}},
+		takeStream{works: []*fleetv1.Work{followWork(0)}},
+		takeStream{works: []*fleetv1.Work{followWork(0)}},
 	)
 	clock := newFakeClock()
 	cancel, done := startFollowTake(t, newTakeClient(t, server), host, t.TempDir(), clock)
