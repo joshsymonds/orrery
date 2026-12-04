@@ -744,6 +744,7 @@ func TestBriefKnownFailuresStartAppendsBlockAfterBrief(t *testing.T) {
 		{name: "failed read", err: readErr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			setup := newStartSetup(t, readoptCommandGate("check"))
 			task := startTask(setup.base)
 			id := StepID(setup.epic.ID, task.Seq, StageImplement, task.Build.Attempt, task.Build.Rerun, 0, 0)
