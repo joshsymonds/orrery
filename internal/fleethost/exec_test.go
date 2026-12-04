@@ -60,8 +60,8 @@ func (testClock) After(time.Duration) <-chan time.Time {
 }
 
 // localKeeper is the Keeper of a host whose work runs on this machine. It answers each Work from a hostexec.Local, as the
-// host's agent answers the same op, and it dials a gate holder's socket for each gate_attach Work. It settles each gate follow
-// from the gate's holder on this machine, as the host's node settles it. Its health carries state as the host's readings.
+// host's agent answers the same op. It settles each gate follow from the gate's holder on this machine, as the host's node
+// settles it. Its health carries state as the host's readings.
 type localKeeper struct {
 	local *hostexec.Local
 	state grants.HostState

@@ -141,7 +141,7 @@ func (k *fakeKeeper) dirOf(session string) string {
 	return filepath.Join(k.holders, session)
 }
 
-// CallHost carries out each Work that is not a link, and answers with its Result.
+// CallHost carries out each Work it knows, and answers with its Result.
 func (k *fakeKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	k.record(work)
 	if k.reply != nil {

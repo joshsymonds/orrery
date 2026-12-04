@@ -242,9 +242,9 @@ func (k *Keeper) awaitResult(ctx context.Context, host string, id int64, waiting
 }
 
 // cancelHost ends the wait of waiting on item id, whose caller's ctx has ended. A Result that settled the item first is returned,
-// and nothing is cancelled. Otherwise the waiter is forgotten, so a dial for the item is refused, and the item is cancelled: when
-// no Take has sent it, it is settled canceled here, and it is returned as an orphan for Config.Owned; when a Take has sent it, a
-// cancel Work that names it is queued on host's inbox.
+// and nothing is cancelled. Otherwise the waiter is forgotten, and the item is cancelled: when no Take has sent it, it is
+// settled canceled here, and it is returned as an orphan for Config.Owned; when a Take has sent it, a cancel Work that names it
+// is queued on host's inbox.
 func (k *Keeper) cancelHost(ctx context.Context, host string, id int64, waiting *waiter) (*fleetv1.Result, []orphan) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
