@@ -8,6 +8,7 @@ import (
 	"net"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
@@ -50,4 +51,8 @@ type Config struct {
 	Now        func() time.Time
 	HostStatus func(ctx context.Context) ([]hoststatus.Stat, error)
 	Readings   func(ctx context.Context) (Readings, error)
+
+	// AfterSettle is a test seam: when set, it is called with each host-work Work once its Result is sent and its records are
+	// removed, before its run ends, so a test can hand the agent a copy of the Work inside that window.
+	AfterSettle func(work *fleetv1.Work)
 }

@@ -463,9 +463,21 @@ func AttachLive(ctx context.Context, dir string, replayFrom int64) (*Conn, Frame
 	}
 	conn, attached, err := attachBounded(ctx, sock, replayFrom, WireVersion, AttachTimeout)
 	if err != nil {
-		return nil, Frame{}, AttachError(dir, err)
+		return nil, Frame{}, attachEndedError(dir, err)
 	}
 	return conn, attached, nil
+}
+
+// attachEndedError returns the error of an attach to the live holder in dir that failed with cause. A holder that has recorded its
+// exit has ended its child, and has stopped serving its socket while it winds down: it closes the socket before its lock is released,
+// so an attach in that window finds no one to answer it. Such an attach is ErrGone, as the holder has ended, and its exit record and
+// spool are read as an ended holder's. Any other failure is AttachError's.
+func attachEndedError(dir string, cause error) error {
+	_, exited, err := readGoneExit(dir)
+	if err == nil && exited {
+		return errors.Join(ErrGone, cause)
+	}
+	return AttachError(dir, cause)
 }
 
 // StopScope stops the user scope that the holder in dir runs in, once the holder has ended, as Keep does when its holder's
