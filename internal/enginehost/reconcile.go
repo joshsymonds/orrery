@@ -677,6 +677,30 @@ func (m *Manager) stopThenDrain(ctx context.Context, row store.EngineRow, attach
 	return m.drainGone(ctx, row)
 }
 
+// stopUnattached stops the holder of row's session on the host of row, which the host reports cannot be attached, as
+// stopThenDrain stops one: the Kill when the holder gave no answer (holder.ErrNoAnswer), since a Stop would wait out the same
+// silence again, else the Stop, each bounded by clearTimeout. It reports whether the holder was stopped. A failure is logged,
+// and the holder is left as it is.
+func (m *Manager) stopUnattached(ctx context.Context, row store.EngineRow, attachErr error) bool {
+	place, err := m.hostOf(row)
+	if err != nil {
+		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
+		return false
+	}
+	stop := place.host.Stop
+	if errors.Is(attachErr, holder.ErrNoAnswer) {
+		stop = place.host.Kill
+	}
+	// The pump's context may have ended with the close of the manager, which does not end the stop of the holder.
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	if err = stop(stopCtx, row.ID); err != nil {
+		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
+		return false
+	}
+	return true
+}
+
 // drainGone drains the session of row from its ended holder on the host of row. A failure is logged. It reports whether
 // the row was settled by the drain.
 func (m *Manager) drainGone(ctx context.Context, row store.EngineRow) bool {
