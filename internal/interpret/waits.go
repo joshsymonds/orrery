@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -26,11 +27,11 @@ func waitHolds(phase string) bool {
 }
 
 // passWaits judges the standing wait of every epic, whatever epics the pass names (see passEpics). Each epic condition
-// of a wait names an epic, and the condition holds once that epic's phase holds it (waitHolds). When a condition holds
-// at a sight the wait has not woken the planner for, the store adds the wait's pending trigger and records the sight
-// (Store.WakeWait), so the same sight wakes the planner no second time. A read that fails is logged, and the next pass
-// judges the waits again. The ref conditions of the waits are read on their own moments, without a pass waiting on them
-// (see passRefs).
+// of a wait names an epic, and the condition holds once that epic's phase holds it (waitHolds). A task condition names a
+// task of the waiting epic, and holds once that task is integrated (passTask). When a condition holds at a sight the wait
+// has not woken the planner for, the store adds the wait's pending trigger and records the sight (Store.WakeWait), so the
+// same sight wakes the planner no second time. A read that fails is logged, and the next pass judges the waits again. The
+// ref conditions of the waits are read on their own moments, without a pass waiting on them (see passRefs).
 func (r *Runner) passWaits(ctx context.Context) {
 	waits, err := r.store.StandingWaits(ctx)
 	if err != nil {
@@ -51,6 +52,10 @@ func (r *Runner) passWaits(ctx context.Context) {
 	}
 	for _, wait := range waits {
 		for i, condition := range wait.Until {
+			if condition.Task != 0 {
+				r.passTask(ctx, wait, i)
+				continue
+			}
 			phase, known := phases[condition.Epic]
 			if !known || !waitHolds(phase) || wait.SawPhase(i, phase) {
 				continue
@@ -130,7 +135,7 @@ func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store
 func (r *Runner) startReads(ctx context.Context, epic store.EpicRow, wait store.Wait) {
 	due := false
 	for i, condition := range wait.Until {
-		if condition.Epic != "" {
+		if !isRefCondition(condition) {
 			continue
 		}
 		if !r.refLocks.beginRead(refRead{epic: wait.Epic, seq: wait.Seq, i: i}) {
@@ -167,7 +172,7 @@ func (r *Runner) readRef(ctx context.Context, epic store.EpicRow, seq int64, i i
 		r.logger.ErrorContext(ctx, "read standing wait for a ref condition", "epic", epic.ID, "err", err)
 		return
 	}
-	if !found || wait.Seq != seq || i >= len(wait.Until) || wait.Until[i].Epic != "" || waitUnread(wait) {
+	if !found || wait.Seq != seq || i >= len(wait.Until) || !isRefCondition(wait.Until[i]) || waitUnread(wait) {
 		return
 	}
 	prev := ""
@@ -196,11 +201,78 @@ func refReadingOf(sight RefSight, err error) (string, bool) {
 	}
 }
 
+// isRefCondition reports whether condition is a ref condition, one that names neither an epic nor a task of the waiting
+// epic. Only a ref condition is read (readRef).
+func isRefCondition(condition store.WaitCondition) bool {
+	return condition.Epic == "" && condition.Task == 0
+}
+
 // hasRefCondition reports whether one of wait's conditions is a ref condition.
 func hasRefCondition(wait store.Wait) bool {
-	return slices.ContainsFunc(wait.Until, func(condition store.WaitCondition) bool {
-		return condition.Epic == ""
+	return slices.ContainsFunc(wait.Until, isRefCondition)
+}
+
+// taskIntegratedSight is the sight a task condition of a standing wait records once its task is integrated.
+const taskIntegratedSight = "integrated"
+
+// taskFailed and taskGap are the statuses of a task that failed and that ended as a gap, as the store keeps them.
+const (
+	taskFailed = "failed"
+	taskGap    = store.TaskGap
+)
+
+// passTask judges condition i of wait, a task condition: when its task is integrated (taskIntegrated) and the wait has
+// not woken the planner for that sight, the store adds the wait's pending trigger and records the sight (Store.WakeWait).
+// A read that fails is logged, and the next pass judges the condition again.
+func (r *Runner) passTask(ctx context.Context, wait store.Wait, i int) {
+	if wait.SawPhase(i, taskIntegratedSight) {
+		return
+	}
+	task := wait.Until[i].Task
+	integrated, err := r.taskIntegrated(ctx, wait.Epic, task)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read a task of a standing wait", "epic", wait.Epic, "task", task, "err", err)
+		return
+	}
+	if !integrated {
+		return
+	}
+	if err = r.store.WakeWait(ctx, wait.Epic, wait.Seq, i, taskIntegratedSight, true, r.now()); err != nil {
+		r.logger.ErrorContext(ctx, "wake the planner for a standing wait", "epic", wait.Epic, "err", err)
+	}
+}
+
+// taskIntegrated reports whether task seq of epic is integrated, as kinds reads a task a build waits on (dependencyState):
+// the task is neither failed nor a gap, its batch's integrate run ended and composed it, and no failed batch left it
+// stranded. Only a failed batch can strand a task, so the stranded tasks are read (strandedRead) only when the task's
+// batch failed. While that read is not ready, the task is not yet integrated, and the next pass judges it again.
+func (r *Runner) taskIntegrated(ctx context.Context, epic string, seq int64) (bool, error) {
+	flow, err := r.store.EpicFlow(ctx, epic)
+	if err != nil {
+		return false, fmt.Errorf("read epic %s: %w", epic, err)
+	}
+	i := slices.IndexFunc(flow.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+	if i < 0 {
+		return false, nil
+	}
+	task := flow.Epic.Tasks[i]
+	if task.Status == taskFailed || task.Status == taskGap || task.Batch == "" {
+		return false, nil
+	}
+	j := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool {
+		return run.Kind == kindIntegrate && run.Path == task.Batch
 	})
+	if j < 0 || flow.Runs[j].State != store.NodeEnded || !composedBy(flow.Runs[j], seq) {
+		return false, nil
+	}
+	if flow.Runs[j].Outcome != outcomeFailed {
+		return true, nil
+	}
+	stranded, ready, err := r.strandedRead(ctx, flow)
+	if err != nil {
+		return false, fmt.Errorf("read stranded tasks of epic %s: %w", epic, err)
+	}
+	return ready && !slices.Contains(stranded, seq), nil
 }
 
 // waitUnread reports whether a read left one of wait's ref conditions unreadable, after which no further read of the wait
