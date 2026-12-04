@@ -152,9 +152,10 @@ func TestEpicCreateDefaultHostNamedReachable(t *testing.T) {
 	}
 }
 
-// TestEpicCreateDefaultHostRefusesUnknownAndUnreachable asserts that a create that names a host no placement knows, or
-// a host whose agent is stopped, is refused naming that host, and stores nothing.
-func TestEpicCreateDefaultHostRefusesUnknownAndUnreachable(t *testing.T) {
+// TestEpicCreateDefaultHostRefusesUnknownPlacesUnreachable asserts that a create that names a host no placement knows is
+// refused naming that host, and stores nothing; and that a create that names a host whose agent is stopped is placed on it:
+// its work waits in the host's inbox until the agent returns, and then the epic is stored on that host.
+func TestEpicCreateDefaultHostRefusesUnknownPlacesUnreachable(t *testing.T) {
 	t.Parallel()
 	t.Run("unknown", func(t *testing.T) {
 		t.Parallel()
@@ -167,7 +168,7 @@ func TestEpicCreateDefaultHostRefusesUnknownAndUnreachable(t *testing.T) {
 		wantConnectError(t, err, connect.CodeInvalidArgument, "host nowhere is not one this controller runs work on")
 		epicHostNoneStored(t, st)
 	})
-	t.Run("unreachable", func(t *testing.T) {
+	t.Run("unreachable is placed", func(t *testing.T) {
 		t.Parallel()
 		fleet := fleettest.Start(t, "a", "b")
 		st := epicTestStore(t)
@@ -176,9 +177,20 @@ func TestEpicCreateDefaultHostRefusesUnknownAndUnreachable(t *testing.T) {
 		fleet.StopAgent(t, "a")
 		fleet.WaitReach(t, "a", false)
 
-		err := epicHostCreate(t, st, client, c, "a")
-		wantConnectError(t, err, connect.CodeFailedPrecondition, "host a is unreachable")
-		epicHostNoneStored(t, st)
+		acceptEpicContract(t, st, c.Contract)
+		req := c.request()
+		req.Host = "a"
+		answer := queuedCall(t, fleet, "a", func() error {
+			_, err := client.CreateEpic(t.Context(), connect.NewRequest(req))
+			return err
+		})
+		fleet.RestartAgent(t, "a")
+		if err := <-answer; err != nil {
+			t.Fatalf("CreateEpic on unreachable host a after the host returned: %v", err)
+		}
+		if host := epicHostRow(t, st).Host; host != "a" {
+			t.Fatalf("stored host = %q, want the named host a", host)
+		}
 	})
 }
 

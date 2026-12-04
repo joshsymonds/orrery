@@ -49,8 +49,8 @@ type Keeper interface {
 type PaneWork interface {
 	// Call runs work on host and answers with the Result the host gives it.
 	Call(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
-	// Send queues work in host's inbox and answers with its id. queued is true when the host was not connected or did
-	// not answer in time, so the work waits in the host's inbox to land.
+	// Send queues work in host's inbox and answers with its id. queued is true when the host holds no Take or did not
+	// answer within fleetctl.CallTimeout, so the work waits in the host's inbox to land.
 	Send(
 		ctx context.Context,
 		host string,
@@ -195,16 +195,51 @@ func (s *fleetService) WatchDesk(
 				return errors.Join(connect.NewError(connect.CodeInternal, fmt.Errorf("decode desk line: %w", err)))
 			}
 			if err := stream.Send(&fleetv1.WatchDeskResponse{
-				Kind:  line.Kind,
-				Host:  line.Host,
-				State: line.State,
-				Title: line.Title,
-				Body:  line.Body,
-				Quiet: line.Quiet,
+				LineKind:    deskLineKindOf(line.Kind),
+				Host:        line.Host,
+				NoticeState: noticeStateOf(line.State),
+				Title:       line.Title,
+				Body:        line.Body,
+				Quiet:       line.Quiet,
 			}); err != nil {
 				return fmt.Errorf("send desk line: %w", err)
 			}
 		}
+	}
+}
+
+// deskLineKindOf returns the DeskLineKind of the desk line kind, or DESK_LINE_KIND_UNSPECIFIED when kind names none.
+func deskLineKindOf(kind string) fleetv1.DeskLineKind {
+	switch kind {
+	case deskstream.KindHello:
+		return fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO
+	case deskstream.KindNotice:
+		return fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE
+	default:
+		return fleetv1.DeskLineKind_DESK_LINE_KIND_UNSPECIFIED
+	}
+}
+
+// noticeStateOf returns the NoticeState of the state a notice reports, or NOTICE_STATE_UNSPECIFIED when state is none of
+// the states the desk stream carries.
+func noticeStateOf(state string) fleetv1.NoticeState {
+	switch state {
+	case string(protocol.StateWaiting):
+		return fleetv1.NoticeState_NOTICE_STATE_WAITING
+	case string(protocol.StateDone):
+		return fleetv1.NoticeState_NOTICE_STATE_DONE
+	case limitQuestionState:
+		return fleetv1.NoticeState_NOTICE_STATE_LIMITED
+	case "firing":
+		return fleetv1.NoticeState_NOTICE_STATE_FIRING
+	case stateFailed:
+		return fleetv1.NoticeState_NOTICE_STATE_FAILED
+	case stateInterrupted:
+		return fleetv1.NoticeState_NOTICE_STATE_INTERRUPTED
+	case stateLost:
+		return fleetv1.NoticeState_NOTICE_STATE_LOST
+	default:
+		return fleetv1.NoticeState_NOTICE_STATE_UNSPECIFIED
 	}
 }
 
@@ -253,7 +288,7 @@ func (s *hostsService) Call(
 	host := req.Msg.GetHost()
 	result, err := s.fleet.Work.Call(ctx, host, req.Msg.GetWork())
 	if err != nil {
-		return nil, paneWorkErr(err, "call on "+host)
+		return nil, fmt.Errorf("call on %s: %w", host, err)
 	}
 	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: result}), nil
 }
@@ -270,7 +305,7 @@ func (s *hostsService) Send(
 	host := req.Msg.GetHost()
 	id, queued, result, err := s.fleet.Work.Send(ctx, host, req.Msg.GetWork())
 	if err != nil {
-		return nil, paneWorkErr(err, "send to "+host)
+		return nil, fmt.Errorf("send to %s: %w", host, err)
 	}
 	return connect.NewResponse(&fleetv1.HostsSendResponse{Id: id, Queued: queued, Result: result}), nil
 }
@@ -290,20 +325,9 @@ func (s *hostsService) Watch(
 		return stream.Send(&fleetv1.HostsWatchResponse{Delta: delta})
 	}
 	if err := s.fleet.Work.Watch(ctx, host, req.Msg.GetRequest(), send); err != nil {
-		return paneWorkErr(err, "watch on "+host)
+		return fmt.Errorf("watch on %s: %w", host, err)
 	}
 	return nil
-}
-
-// paneWorkErr returns the error that a Hosts pane RPC answers with when its work on a host failed with err. An
-// *fleetctl.UnavailableError is refused as connect unavailable with its message, and any other error is wrapped with what
-// the RPC was doing.
-func paneWorkErr(err error, doing string) error {
-	var unavailable *fleetctl.UnavailableError
-	if errors.As(err, &unavailable) {
-		return refuseFleet(connect.CodeUnavailable, unavailable.Error())
-	}
-	return fmt.Errorf("%s: %w", doing, err)
 }
 
 // refuseFleet returns the Connect error with code and message that a Fleet RPC is refused with.

@@ -163,7 +163,11 @@ func TestHostReportsPaneReportUpdatesListing(t *testing.T) {
 
 	clock.now = clock.now.Add(time.Minute)
 	waiting := hostPane("", "%1", "synthetic-a", "waiting")
-	transition := &fleetv1.PaneTransition{From: "working", To: "waiting", Cwd: "/synthetic/project"}
+	transition := &fleetv1.PaneTransition{
+		FromState: fleetv1.PaneState_PANE_STATE_WORKING,
+		ToState:   fleetv1.PaneState_PANE_STATE_WAITING,
+		Cwd:       "/synthetic/project",
+	}
 	mustReport(t, keeper, paneReportRequest(waiting, transition))
 
 	report, listing := storedHeartbeat(t, st)

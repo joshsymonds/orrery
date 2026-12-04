@@ -688,9 +688,9 @@ func (l localSockets) streamDesk(ctx context.Context, conn net.Conn) {
 // writeDeskLine writes msg to out as the deskstream JSON line that a desk reads, newline included.
 func writeDeskLine(out io.Writer, msg *fleetv1.WatchDeskResponse) error {
 	line, err := json.Marshal(deskstream.Line{
-		Kind:  msg.GetKind(),
+		Kind:  deskKindName(msg.GetLineKind()),
 		Host:  msg.GetHost(),
-		State: msg.GetState(),
+		State: noticeStateName(msg.GetNoticeState()),
 		Title: msg.GetTitle(),
 		Body:  msg.GetBody(),
 		Quiet: msg.GetQuiet(),
@@ -702,6 +702,41 @@ func writeDeskLine(out io.Writer, msg *fleetv1.WatchDeskResponse) error {
 		return fmt.Errorf("write desk line: %w", err)
 	}
 	return nil
+}
+
+// deskKindName returns the kind a desk line carries on the deskstream JSON line, hello or notice, or "" when kind names
+// none.
+func deskKindName(kind fleetv1.DeskLineKind) string {
+	switch kind {
+	case fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO:
+		return deskstream.KindHello
+	case fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE:
+		return deskstream.KindNotice
+	default:
+		return ""
+	}
+}
+
+// noticeStateName returns the state a desk line carries on the deskstream JSON line, or "" when state names none.
+func noticeStateName(state fleetv1.NoticeState) string {
+	switch state {
+	case fleetv1.NoticeState_NOTICE_STATE_WAITING:
+		return string(protocol.StateWaiting)
+	case fleetv1.NoticeState_NOTICE_STATE_DONE:
+		return string(protocol.StateDone)
+	case fleetv1.NoticeState_NOTICE_STATE_LIMITED:
+		return "limited"
+	case fleetv1.NoticeState_NOTICE_STATE_FIRING:
+		return "firing"
+	case fleetv1.NoticeState_NOTICE_STATE_FAILED:
+		return "failed"
+	case fleetv1.NoticeState_NOTICE_STATE_INTERRUPTED:
+		return "interrupted"
+	case fleetv1.NoticeState_NOTICE_STATE_LOST:
+		return "lost"
+	default:
+		return ""
+	}
 }
 
 // nodeHostDirs returns the orrery config directory, $XDG_CONFIG_HOME/orrery or else $HOME/.config/orrery, and Claude's

@@ -3,8 +3,6 @@ package node
 import (
 	"testing"
 
-	"connectrpc.com/connect"
-
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
@@ -21,7 +19,7 @@ func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	const session = "ended-before-attach"
 	spec := v2GateSpec(rig.root, rig.state, g, session, v2HeldScript)
 	launchWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_GateLaunch{
-		GateLaunch: &fleetv1.GateLaunch{Gate: protoGate(spec)},
+		GateLaunch: &fleetv1.GateLaunch{Gate: spec},
 	}}
 	wantResult(t, rig.answer(t, launchWork), &fleetv1.Result{Id: answerID, Ok: true})
 	dir := v2HolderDir(rig.state, session)
@@ -32,15 +30,15 @@ func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	}
 	dial, _ := pipeLink(t)
 	res := rig.agent.Link(t.Context(), gateAttachWork(linkID, dir), dial)
-	if res.GetOk() || res.GetCode() != connect.CodeNotFound.String() {
-		t.Fatalf("gate attach to the ended gate = %v, want a failed Result with code %s", res, connect.CodeNotFound)
+	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
+		t.Fatalf("gate attach to the ended gate = %v, want a failed Result with result_code NOT_FOUND", res)
 	}
 	exitWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_ExitRecord{
 		ExitRecord: &fleetv1.ExitRecord{HolderDir: dir},
 	}}
 	exit := rig.answer(t, exitWork).GetExitRecord()
-	if !exit.GetWritten() || exit.GetExit().GetReason() != holder.ReasonExited || exit.GetExit().GetCode() != 0 ||
-		exit.GetExit().GetStdout() != "done\n" {
+	if !exit.GetWritten() || exit.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED ||
+		exit.GetExit().GetCode() != 0 || exit.GetExit().GetStdout() != "done\n" {
 		t.Fatalf("exit record after the failed attach = %v: want the gate's exit 0 with its output", exit)
 	}
 }

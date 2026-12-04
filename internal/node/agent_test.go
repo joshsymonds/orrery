@@ -13,10 +13,9 @@ import (
 	"slices"
 	"testing"
 
-	"connectrpc.com/connect"
-
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/exectest"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 )
@@ -127,9 +126,10 @@ func awaitKept(t *testing.T, kept <-chan string, id string) {
 	}
 }
 
-// exitStopped reports whether exit is the exit record of a child that a stop ended.
-func exitStopped(exit *holder.Exit) bool {
-	return exit != nil && exit.Reason == holder.ReasonStopped
+// exitStopped reports whether exit is the exit record of a child that a stop ended: the holder wrote the record, and it says
+// the child was stopped.
+func exitStopped(exit *fleetv1.ExitAnswer) bool {
+	return exit.GetWritten() && exit.GetExit().GetExitReason() == fleetv1.ExitReason_EXIT_REASON_STOPPED
 }
 
 // spliceAttach speaks the holder wire over the splice that conn is: it greets the holder, attaches at offset, and returns
@@ -197,11 +197,46 @@ func (r launchRecorder) Launch(_ context.Context, spec holderhost.Spec) (*sessio
 	return nil, errors.New("recorded launch")
 }
 
-// call returns the Response that the agent gives req: serve answers each op with the outcome of the op that req names, as
-// Answer and Link do for the Work of that op.
-func call(t *testing.T, agent *Agent, req Request) Response {
+// call returns the Result that the agent answers work with, as Answer answers it.
+func call(t *testing.T, agent *Agent, work *fleetv1.Work) *fleetv1.Result {
 	t.Helper()
-	return agent.serve(t.Context(), req)
+	return agent.Answer(t.Context(), work)
+}
+
+// The file operations that the tests name, each by the operation of its name.
+const (
+	fileOpRead         = fleetv1.FileOperation_FILE_OPERATION_READ
+	fileOpReadRooted   = fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED
+	fileOpStat         = fleetv1.FileOperation_FILE_OPERATION_STAT
+	fileOpLstat        = fleetv1.FileOperation_FILE_OPERATION_LSTAT
+	fileOpReadDir      = fleetv1.FileOperation_FILE_OPERATION_READ_DIR
+	fileOpWrite        = fleetv1.FileOperation_FILE_OPERATION_WRITE
+	fileOpSymlink      = fleetv1.FileOperation_FILE_OPERATION_SYMLINK
+	fileOpMkdirTemp    = fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP
+	fileOpMkdirAll     = fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL
+	fileOpRemove       = fleetv1.FileOperation_FILE_OPERATION_REMOVE
+	fileOpRemoveAll    = fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL
+	fileOpEvalSymlinks = fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS
+)
+
+// sessionWork returns the Work of answerID that the session op of its name carries out on session: stop, kill, clear,
+// stop_orphan or end, as the test names it.
+func sessionWork(kind, session string) *fleetv1.Work {
+	switch kind {
+	case "stop":
+		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Stop{Stop: &fleetv1.Stop{Session: session}}}
+	case "kill":
+		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Kill{Kill: &fleetv1.Kill{Session: session}}}
+	case "clear":
+		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Clear{Clear: &fleetv1.Clear{Session: session}}}
+	case "stop-orphan":
+		return &fleetv1.Work{
+			Id:   answerID,
+			Kind: &fleetv1.Work_StopOrphan{StopOrphan: &fleetv1.StopOrphan{Session: session}},
+		}
+	default:
+		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: session}}}
+	}
 }
 
 // TestNodeAgentLaunchesAttachesAndStaysAttached launches a headless session on the agent's Local, under the agent's state
@@ -250,21 +285,21 @@ func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 	agent, _ := newLinkAgent(t, launchRecorder{Local: local, specs: specs}, stateDir)
 	for _, tc := range []struct {
 		name string
-		spec LaunchSpec
+		spec *fleetv1.LaunchSpec
 		want holderhost.Spec
 	}{
-		{name: "step", spec: LaunchSpec{Step: true}, want: holderhost.Spec{Step: true}},
-		{name: "agent", spec: LaunchSpec{Agent: "reviewer"}, want: holderhost.Spec{Agent: "reviewer"}},
-		{name: "agents", spec: LaunchSpec{Agents: `{"a":{}}`}, want: holderhost.Spec{Agents: `{"a":{}}`}},
-		{name: "schema", spec: LaunchSpec{Schema: `{"type":"object"}`}, want: holderhost.Spec{Schema: `{"type":"object"}`}},
+		{name: "step", spec: &fleetv1.LaunchSpec{Step: true}, want: holderhost.Spec{Step: true}},
+		{name: "agent", spec: &fleetv1.LaunchSpec{Agent: "reviewer"}, want: holderhost.Spec{Agent: "reviewer"}},
+		{name: "agents", spec: &fleetv1.LaunchSpec{Agents: `{"a":{}}`}, want: holderhost.Spec{Agents: `{"a":{}}`}},
+		{name: "schema", spec: &fleetv1.LaunchSpec{Schema: `{"type":"object"}`}, want: holderhost.Spec{Schema: `{"type":"object"}`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := tc.spec
 			spec.Dir = t.TempDir()
-			resp := call(t, agent, Request{Op: OpLaunch, Session: tc.name, Launch: &spec})
-			if resp.Code != CodeFailed {
-				t.Fatalf("launch with %s got %+v, want the recorder's refusal", tc.name, resp)
-			}
+			work := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
+				Session: tc.name, Launch: spec,
+			}}}
+			wantCode(t, call(t, agent, work), fleetv1.ResultCode_RESULT_CODE_FAILED)
 			select {
 			case got := <-specs:
 				want := tc.want
@@ -280,30 +315,27 @@ func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 	}
 }
 
-// TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors lists the session that a launch started. It answers an op
-// that the agent does not serve, and an op on a session the agent does not know, with an error response, and an attach to
-// such a session fails its link with not_found.
+// TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors lists the session that a launch started. It answers a Work
+// that Answer does not serve, and an op on a session the agent does not know, with a failed Result, and an attach to such a
+// session fails its link with not_found.
 func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	agent, kept := newLinkAgent(t, local, stateDir)
 	launchLinkSession(t, agent, kept, "listed")
 
-	listed := call(t, agent, Request{Op: OpSessions})
-	if !slices.Equal(listed.Sessions, []string{"listed"}) {
-		t.Fatalf("sessions = %v, want [listed]", listed.Sessions)
+	listed := call(t, agent, &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}})
+	if !slices.Equal(listed.GetSessions().GetSessions(), []string{"listed"}) {
+		t.Fatalf("sessions = %v, want [listed]", listed.GetSessions().GetSessions())
 	}
-	if resp := call(t, agent, Request{Op: "bogus"}); resp.Code != CodeFailed {
-		t.Fatalf("an unknown op got %+v, want code %q", resp, CodeFailed)
-	}
-	for _, op := range []Op{OpStop, OpKill, OpClear, OpStopOrphan, OpEnd} {
-		if resp := call(t, agent, Request{Op: op, Session: "unknown"}); resp.Code != CodeGone {
-			t.Fatalf("%s of an unknown session got %+v, want code %q", op, resp, CodeGone)
-		}
+	unserved := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: "listed"}}}
+	wantCode(t, call(t, agent, unserved), fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED)
+	for _, kind := range []string{"stop", "kill", "clear", "stop-orphan", "end"} {
+		wantCode(t, call(t, agent, sessionWork(kind, "unknown")), fleetv1.ResultCode_RESULT_CODE_GONE)
 	}
 	dial, _ := pipeLink(t)
 	res := agent.Link(t.Context(), attachWork("unknown", 0), dial)
-	if res.GetOk() || res.GetCode() != connect.CodeNotFound.String() {
-		t.Fatalf("attach to an unknown session = %+v, want a failed Result with code %s", res, connect.CodeNotFound)
+	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
+		t.Fatalf("attach to an unknown session = %+v, want a failed Result with result_code NOT_FOUND", res)
 	}
 }
 
@@ -314,13 +346,13 @@ func TestNodeAgentEndWaitsUntilStop(t *testing.T) {
 	agent, kept := newLinkAgent(t, local, stateDir)
 	launchLinkSession(t, agent, kept, "ended")
 
-	ended := make(chan Response, 1)
-	go func() { ended <- call(t, agent, Request{Op: OpEnd, Session: "ended"}) }()
-	if resp := call(t, agent, Request{Op: OpStop, Session: "ended"}); resp.Code != "" {
-		t.Fatalf("stop: %+v", resp)
+	ended := make(chan *fleetv1.Result, 1)
+	go func() { ended <- call(t, agent, sessionWork("end", "ended")) }()
+	if res := call(t, agent, sessionWork("stop", "ended")); !res.GetOk() {
+		t.Fatalf("stop: %+v", res)
 	}
-	if end := <-ended; end.Code != "" || !exitStopped(end.Exit) {
-		t.Fatalf("end = %+v, want code none and the stopped exit record", end)
+	if end := <-ended; !end.GetOk() || !exitStopped(end.GetEnd()) {
+		t.Fatalf("end = %+v, want ok and the stopped exit record", end)
 	}
 }
 
@@ -334,30 +366,28 @@ func TestNodeAgentStopKillAndClearEndSession(t *testing.T) {
 		launchLinkSession(t, agent, kept, id)
 	}
 
-	if resp := call(t, agent, Request{Op: OpStop, Session: "stopped"}); resp.Code != "" {
-		t.Fatalf("stop: %+v", resp)
+	if res := call(t, agent, sessionWork("stop", "stopped")); !res.GetOk() {
+		t.Fatalf("stop: %+v", res)
 	}
-	stopped := call(t, agent, Request{Op: OpEnd, Session: "stopped"})
-	if !exitStopped(stopped.Exit) {
+	stopped := call(t, agent, sessionWork("end", "stopped"))
+	if !exitStopped(stopped.GetEnd()) {
 		t.Fatalf("end after stop = %+v, want the stopped exit record", stopped)
 	}
 
-	if resp := call(t, agent, Request{Op: OpKill, Session: "killed"}); resp.Code != "" {
-		t.Fatalf("kill: %+v", resp)
+	if res := call(t, agent, sessionWork("kill", "killed")); !res.GetOk() {
+		t.Fatalf("kill: %+v", res)
 	}
-	if resp := call(t, agent, Request{Op: OpEnd, Session: "killed"}); resp.Code != "" {
-		t.Fatalf("end after kill = %+v, want no code", resp)
-	}
-
-	if resp := call(t, agent, Request{Op: OpClear, Session: "cleared"}); resp.Code != "" {
-		t.Fatalf("clear: %+v", resp)
-	}
-	if resp := call(t, agent, Request{Op: OpEnd, Session: "cleared"}); resp.Code != CodeGone {
-		t.Fatalf("end after clear = %+v, want code %q", resp, CodeGone)
+	if res := call(t, agent, sessionWork("end", "killed")); !res.GetOk() {
+		t.Fatalf("end after kill = %+v, want ok", res)
 	}
 
-	resp := call(t, agent, Request{Op: OpSessions})
-	if !slices.Equal(resp.Sessions, []string{"killed", "stopped"}) {
-		t.Fatalf("sessions after clear = %v, want [killed stopped]", resp.Sessions)
+	if res := call(t, agent, sessionWork("clear", "cleared")); !res.GetOk() {
+		t.Fatalf("clear: %+v", res)
+	}
+	wantCode(t, call(t, agent, sessionWork("end", "cleared")), fleetv1.ResultCode_RESULT_CODE_GONE)
+
+	listed := call(t, agent, &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}})
+	if !slices.Equal(listed.GetSessions().GetSessions(), []string{"killed", "stopped"}) {
+		t.Fatalf("sessions after clear = %v, want [killed stopped]", listed.GetSessions().GetSessions())
 	}
 }

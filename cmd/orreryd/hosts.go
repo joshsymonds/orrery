@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -22,10 +23,14 @@ import (
 )
 
 // newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, each host's
-// pane transitions through hub.observeRemote, which routes them as that host's pane notices, and each queued send
-// whose landing fails through hub.observeUndelivered, which routes it as a notice of its own. The Keeper stamps each
-// heard time with now, the controller's clock, and logs to logger. It answers each remote host that the hosts file that
-// getenv locates lists, heard or not. A hosts file that does not load is an error.
+// pane transitions through hub.observeRemote, which routes them as that host's pane notices, and each queued send whose
+// landing fails through hub.observeUndelivered, which routes it as a notice of its own. A Result that settles a Work
+// its drive did not survive to take goes to hub.owned, which the flow's SettleOwned takes once startFlow sets it. The
+// Keeper stamps each heard time with now, the controller's clock, and logs to logger. It answers each remote host that
+// the hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous
+// controller's callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That
+// cancel is not cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file
+// that does not load, or a failure to cancel that work, is an error.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
@@ -38,7 +43,7 @@ func newHostKeeper(
 	for _, host := range file.Hosts {
 		names = append(names, host.Name)
 	}
-	return fleetctl.New(fleetctl.Config{
+	keeper := fleetctl.New(fleetctl.Config{
 		Store: st,
 		Hosts: names,
 		Now:   now,
@@ -48,8 +53,18 @@ func newHostKeeper(
 		Undelivered: func(host string, work *fleetv1.Work, result *fleetv1.Result) {
 			hub.observeUndelivered(ctx, host, work, result)
 		},
+		Owned: func(_ string, owner fleetctl.Owner, _ *fleetv1.Work, result *fleetv1.Result) {
+			if !hub.owned.settle(ctx, owner, result) {
+				logger.ErrorContext(ctx, "result for a host call with no flow to settle it",
+					"epic", owner.Epic, "seq", owner.Seq)
+			}
+		},
 		Logger: logger,
-	}), nil
+	})
+	if err = keeper.CancelOrphans(context.WithoutCancel(ctx)); err != nil {
+		return nil, fmt.Errorf("cancel the work of the previous controller: %w", err)
+	}
+	return keeper, nil
 }
 
 // attachHostKeeper sets the Keeper of opts.fleet to the keeper of the hosts file that getenv locates, which records the
@@ -65,6 +80,34 @@ func attachHostKeeper(
 	opts.fleet.Keeper = keeper
 	opts.fleet.Work = keeper
 	return nil
+}
+
+// ownedRelay hands the Results that settle a Work owned by a drive to the flow's SettleOwned, which startFlow sets. The
+// Fleet service is served only once startFlow has set it, so every such Result reaches the flow, the previous
+// controller's drives' included. Until then, and when no flow starts, settle reports false and hands nothing.
+type ownedRelay struct {
+	mu   sync.Mutex
+	flow func(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result)
+}
+
+// set makes flow the function that settle hands Results to.
+func (r *ownedRelay) set(flow func(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.flow = flow
+}
+
+// settle hands the Result of owner's Work to the flow and reports true, or reports false when no flow is set. The flow
+// is called outside the lock.
+func (r *ownedRelay) settle(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result) bool {
+	r.mu.Lock()
+	flow := r.flow
+	r.mu.Unlock()
+	if flow == nil {
+		return false
+	}
+	flow(ctx, owner, result)
+	return true
 }
 
 // fleetSecretOf returns the fleet secret that the file at path holds, which each client of a hosts file's agent sends.

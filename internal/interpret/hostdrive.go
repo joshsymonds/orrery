@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/fleetctl"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -14,6 +18,10 @@ import (
 // when it starts, so its epic is decided again, and a drive whose work a stop cancelled ends failed with it too (see
 // runDrive).
 const orphanedCallDetail = "orreryd stopped while the call was under way"
+
+// readAnswerLostDetail is the detail of a read call whose Result arrives after orreryd restarted: the read's answer was
+// lost with orreryd, so the next pass reads again (see SettleOwned).
+const readAnswerLostDetail = "orreryd restarted before the read's answer arrived, so the read runs again"
 
 // errRunnerStopped is the cause stopDrives cancels a drive's work with. A drive whose work returns with it as the cause
 // ends its call failed with orphanedCallDetail.
@@ -69,8 +77,8 @@ func hostCallName(act Action) string {
 }
 
 // driveHost starts work as the one background drive of the epic read is the flow of, which runs under call, and reports
-// started. read is the flow the walk decided the action on. It starts nothing and reports false while the epic already
-// has a drive under way (see driving), so an epic has one host call at a time. A started drive runs work on
+// started. read is the flow the walk decided the action on. It starts nothing and reports false while the epic is busy
+// (see busy), so an epic has one host call at a time. A started drive runs work on
 // hostexec.OffPass of ctx, so it outlives the pass that started it. Its call is stored under way (store.StartHostCall)
 // and ended when work returns: done when work returns nil, failed with its error otherwise. A drive that ends done
 // wakes its epic when the work moved the epic's revision past the one read decided on (see runDrive). A drive wakes its
@@ -87,11 +95,16 @@ func (r *Runner) driveHost(
 }
 
 // startDrive starts spec as the one background drive of its epic, and reports started, as driveHost does: it starts
-// nothing and reports false while the epic has a drive under way (see driving), or once the Runner has stopped (see
-// stopDrives). Its call is stored under way with spec's call and key (store.StartHostCall). spec's work runs on
-// hostexec.OffPass of ctx, so the drive outlives the pass that started it, under a context of its own that stopDrives
-// cancels.
+// nothing and reports false while the epic is busy (see busy), or once the Runner has stopped (see stopDrives). Every
+// path that starts a drive comes here, so the held pass, the amendment pass and the flow walk all wait on a call a
+// restart left owning a Work. Its call is stored under way with spec's call and key (store.StartHostCall). spec's work
+// runs on hostexec.OffPass of ctx, so the drive outlives the pass that started it, under a context of its own that
+// stopDrives cancels. That context carries the call's row as its owner (fleetctl.WithOwner), so every Work the work
+// queues is stored owned by the row, and a Result that settles it after a restart ends the row (see SettleOwned).
 func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err error) {
+	if r.busy(ctx, spec.epic) {
+		return false, nil
+	}
 	work, cancel := context.WithCancelCause(hostexec.OffPass(ctx))
 	if !r.beginDrive(spec.epic, cancel) {
 		cancel(nil)
@@ -103,6 +116,7 @@ func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err 
 		r.endDrive(spec.epic, false)
 		return false, fmt.Errorf("start host call %s of epic %s: %w", spec.call, spec.epic, err)
 	}
+	work = fleetctl.WithOwner(work, fleetctl.Owner{Epic: spec.epic, Seq: seq})
 	go r.runDrive(work, spec, seq)
 	return true, nil
 }
@@ -180,6 +194,21 @@ func (r *Runner) driving(epic string) bool {
 	return ok
 }
 
+// busy reports whether epic has a host call under way that a pass must not start a second drive beside: a drive under way
+// (see driving), or a call a restart left owning a Work whose Result has not settled (see endOrphanedCalls). A failed read of
+// the store reports busy, so the epic waits for a pass that can read it.
+func (r *Runner) busy(ctx context.Context, epic string) bool {
+	if r.driving(epic) {
+		return true
+	}
+	_, open, err := r.store.OpenHostCall(ctx, epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read the host call under way of an epic", "epic", epic, "err", err)
+		return true
+	}
+	return open
+}
+
 // beginDrive marks epic as having a drive under way, whose work cancel cancels, and reports false, marking nothing,
 // when it has one already or the Runner has stopped (see stopDrives).
 func (r *Runner) beginDrive(epic string, cancel context.CancelCauseFunc) bool {
@@ -225,10 +254,59 @@ func (r *Runner) stopDrives() {
 }
 
 // endOrphanedCalls ends the host calls a previous orreryd left under way as failed, with orphanedCallDetail, so the
-// epics they belong to are decided again by the pass Run makes first. A failure is logged, and the calls stay under
-// way.
+// epics they belong to are decided again by the pass Run makes first. A call that owns a Work whose Result has not
+// settled is left under way: its Result is still to come, so it is its epic's drive until then (see driving and
+// SettleOwned). A failure is logged, and the calls stay under way.
 func (r *Runner) endOrphanedCalls(ctx context.Context) {
 	if err := r.store.EndOpenHostCalls(ctx, orphanedCallDetail, r.now()); err != nil {
 		r.logger.ErrorContext(ctx, "end host calls a previous orreryd left under way", "err", err)
 	}
+}
+
+// SettleOwned settles the host call that owner names with result, a Result that settled a Work the call owns after the
+// call's drive went away (see fleetctl.Config.Owned). A drive goes away when orreryd restarts while its Work is under
+// way, since the goroutine that waited for the Result did not survive, so the Result is what ends the call. A call that
+// is not under way, or whose drive is under way in this process, is left alone: that drive's goroutine ends its own
+// call when its work returns. Any other call ends as ownedCallEnd says, and its epic is woken, so the next pass decides
+// the epic again.
+func (r *Runner) SettleOwned(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result) {
+	r.mu.Lock()
+	_, alive := r.drives[owner.Epic]
+	r.mu.Unlock()
+	if alive {
+		return
+	}
+	call, open, err := r.store.OpenHostCall(ctx, owner.Epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read the host call of a settled work", "epic", owner.Epic, "err", err)
+		return
+	}
+	if !open || call.Seq != owner.Seq {
+		r.logger.InfoContext(ctx, "result for a host call that is not under way", "epic", owner.Epic, "seq", owner.Seq)
+		return
+	}
+	if err = r.store.EndHostCall(ctx, owner.Epic, owner.Seq, ownedCallEnd(call, result), r.now()); err != nil {
+		r.logger.ErrorContext(
+			ctx, "end the host call of a settled work", "epic", owner.Epic, "seq", owner.Seq, "err", err,
+		)
+		return
+	}
+	r.Wake([]string{owner.Epic})
+}
+
+// ownedCallEnd returns how the call that owns a settled Work ends with result. A work call ends done when result is ok
+// and failed with its detail otherwise, with the marshaled result as its result. A read call ends failed, since its
+// answer was lost with orreryd. A result that does not marshal ends the call failed with the marshal's error.
+func ownedCallEnd(call store.HostCall, result *fleetv1.Result) store.HostCallEnd {
+	if call.Key != "" {
+		return store.HostCallEnd{Outcome: store.HostCallFailed, Detail: readAnswerLostDetail}
+	}
+	body, err := proto.Marshal(result)
+	if err != nil {
+		return store.HostCallEnd{Outcome: store.HostCallFailed, Detail: fmt.Sprintf("marshal the result: %v", err)}
+	}
+	if !result.GetOk() {
+		return store.HostCallEnd{Outcome: store.HostCallFailed, Detail: result.GetDetail(), Result: body}
+	}
+	return store.HostCallEnd{Outcome: store.HostCallDone, Result: body}
 }

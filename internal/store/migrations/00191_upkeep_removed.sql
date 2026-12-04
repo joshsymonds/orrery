@@ -70,9 +70,9 @@ FROM contract_states_before;
 DROP TABLE contract_states_before;
 
 -- +goose Down
--- The schema of 00189 comes back, its six upkeep tables and the index empty, and contract_states with the CHECK that takes
--- upkeep_authorization. The seven failure_items columns go, with the values they held. Only the schema is restored: the
--- rows the Up dropped are not.
+-- The schema before this migration comes back, its six upkeep tables and the index empty, and contract_states with the
+-- CHECK that takes upkeep_authorization. The seven failure_items columns go, with the values they held. Only the schema
+-- is restored: the rows the Up dropped are not.
 CREATE TABLE upkeep_authorizations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     repository TEXT NOT NULL,      -- the path the failure ledger keys the ledger by (store.LedgerRepository)

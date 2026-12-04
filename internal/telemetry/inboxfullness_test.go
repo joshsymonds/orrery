@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/telemetry"
@@ -49,7 +50,14 @@ func TestInboxFullnessGaugePerHeardHost(t *testing.T) {
 		{host: "lark", queued: now.Add(-300 * time.Second)},
 	} {
 		work := []byte("synthetic-work")
-		if _, err = s.QueueWork(t.Context(), item.host, "synthetic-kind", work, item.queued); err != nil {
+		if _, err = s.QueueWork(
+			t.Context(),
+			item.host,
+			fleetv1.WorkKind_WORK_KIND_SCREEN,
+			store.WorkOwner{},
+			work,
+			item.queued,
+		); err != nil {
 			t.Fatalf("QueueWork for %s: %v", item.host, err)
 		}
 	}

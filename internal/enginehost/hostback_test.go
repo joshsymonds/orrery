@@ -2,7 +2,6 @@ package enginehost
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"slices"
@@ -286,7 +285,7 @@ func TestHostBackResumesNotQuietOrRepeated(t *testing.T) {
 	}
 }
 
-func TestHostBackResumesStaysInterruptedWhileDown(t *testing.T) {
+func TestHostBackOwnerCallOnDownHostNotRefused(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
@@ -315,14 +314,16 @@ func TestHostBackResumesStaysInterruptedWhileDown(t *testing.T) {
 				t.Fatalf("session %s is not pending on its host after its loss", chosenID)
 			}
 
-			// The host does not answer, so the owner's call is refused and the row stays interrupted.
-			if err := tc.act(t.Context(), rig.manager); !errors.Is(err, ErrHostUnreachable) {
-				t.Fatalf("owner's %s on session %s while its host is down = %v, want ErrHostUnreachable",
+			// The host reads unreachable, but the owner's call is not refused: its host work waits for the host, and the
+			// call completes once the host answers. The owner's call then acts on the row, so it is no longer interrupted
+			// and no longer pending on its host.
+			if err := tc.act(t.Context(), rig.manager); err != nil {
+				t.Fatalf("owner's %s on session %s while its host reads unreachable = %v, want it not refused",
 					tc.name, chosenID, err)
 			}
-			if h := historyOf(t, rig.path, chosenID); h.State != stateInterrupted || h.Reason != hostBackReason {
-				t.Fatalf("row of %s = state %q reason %q, want %q %q",
-					chosenID, h.State, h.Reason, stateInterrupted, hostBackReason)
+			if h := historyOf(t, rig.path, chosenID); h.State == stateInterrupted {
+				t.Fatalf("row of %s after the owner's %s is still interrupted, want the call to act on it",
+					chosenID, tc.name)
 			}
 			if hostPendingHas(rig.manager) {
 				t.Fatalf("owner's %s left session %s pending on its host, want it dropped", tc.name, chosenID)
@@ -331,7 +332,10 @@ func TestHostBackResumesStaysInterruptedWhileDown(t *testing.T) {
 	}
 }
 
-func TestHostBackResumesFailedResumeStaysInterrupted(t *testing.T) {
+// TestHostBackResumeNotRefusedWhileUnreachable checks that a resume held until the session's pump ends is not refused when
+// its host reads unreachable by then: the resume's host work waits for the host, so the resume goes ahead, the owner is told
+// it was resumed, and the row is not held pending on its host.
+func TestHostBackResumeNotRefusedWhileUnreachable(t *testing.T) {
 	t.Parallel()
 	rig := newHostBackRig(t, true)
 	dir := t.TempDir()
@@ -341,30 +345,18 @@ func TestHostBackResumesFailedResumeStaysInterrupted(t *testing.T) {
 	// The session is live until its pump ends, so the test ends the pump by closing done. Until then the resume waits.
 	live.done = make(chan struct{})
 
-	// The host reads reachable when the exit is recorded, and unreachable once the pump has ended, so the resume is
-	// refused.
+	// The host reads reachable when the exit is recorded, and unreachable once the pump has ended.
 	loseFar(t, rig, live, &holder.NoExitRecordError{Host: hostBackFar, HostGone: true})
 	waitEnded(t, rig.noExit(), "interrupted", hostBackReason)
 	rig.far.Flip(false)
 	close(live.done)
 
-	notices := waitNotice(t, rig.sink, hostBackReason)
-	if n := noticesWithBody(notices, hostBackReason); n != 1 {
-		t.Fatalf("interruption notices = %d, want exactly 1 in %+v", n, notices)
-	}
-	if !hostPendingHas(rig.manager) {
-		t.Fatalf("session %s is not pending on its host after its resume was refused", chosenID)
-	}
-	if n := resumePromptsSent(t, rig); n != 0 {
-		t.Fatalf("resume prompts stored = %d, want none", n)
-	}
-
-	// The host answers again, and the pending row resumes.
-	rig.far.Flip(true)
-
 	waitApplied(t, rig.applier, "the resume prompt", isResumePrompt)
-	notices = waitNotice(t, rig.sink, hostBackResumed)
+	notices := waitNotice(t, rig.sink, hostBackResumed)
 	if n := noticesWithBody(notices, hostBackResumed); n != 1 {
 		t.Fatalf("resumed notices = %d, want exactly 1 in %+v", n, notices)
+	}
+	if hostPendingHas(rig.manager) {
+		t.Fatalf("session %s is pending on its host after its resume went ahead, want it resumed", chosenID)
 	}
 }

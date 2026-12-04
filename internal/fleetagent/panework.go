@@ -40,21 +40,26 @@ func newRunner(cfg Config) *runner {
 	return r
 }
 
-// watch starts the watch that work asks for on its own goroutine, and answers the Work once the watch ends, so the Take
-// stream goes on past it. A Work whose watch is already running on the host starts no second watch: the running watch
-// answers the Work when it ends.
-func (r *runner) watch(ctx context.Context, cfg Config, work *fleetv1.Work) {
+// watch records the watch that work asks for as started, and starts it on its own goroutine, which answers the Work once the
+// watch ends, so the Take stream goes on past it. A Work whose watch is already running on the host starts no second watch:
+// the running watch answers the Work when it ends.
+func (r *runner) watch(ctx context.Context, cfg Config, work *fleetv1.Work) error {
 	id := work.GetId()
 	if !r.begin(id) {
 		cfg.Logger.InfoContext(ctx, "fleetagent: watch already running", "id", id)
-		return
+		return nil
+	}
+	if err := writeStarted(cfg.StateDir, work); err != nil {
+		r.end(id)
+		return err
 	}
 	go func() {
 		defer r.end(id)
-		if err := sendResult(ctx, cfg, r.runWatch(ctx, cfg, work)); err != nil {
+		if _, err := settle(ctx, cfg, id, r.runWatch(ctx, cfg, work)); err != nil {
 			cfg.Logger.WarnContext(ctx, "fleetagent: watch result not sent", "id", id, "error", err)
 		}
 	}()
+	return nil
 }
 
 // begin records that the watch id is running, and reports false when it already was.
@@ -77,9 +82,10 @@ func (r *runner) end(id string) {
 
 // runWatch streams the deltas of the watch_conversation Work from the host's Panes handler, pushes each one to the
 // controller as a PaneDelta of the Work's id, and returns the Result that answers the Work when the watch ends. The
-// watch ends when the handler's stream ends, when the controller refuses a push, or when ctx ends. A watch that ends
-// with its stream ended, or with a push refused, answers ok. A handler that fails the watch answers the Connect code and
-// message it failed with.
+// deltas of one run are numbered from 1 in the order the stream delivers them, as the PaneDelta's seq, so the controller
+// passes them on in that order. The watch ends when the handler's stream ends, when the controller refuses a push, or
+// when ctx ends. A watch that ends with its stream ended, or with a push refused, answers ok. A handler that fails the
+// watch answers the Connect code and message it failed with.
 func (r *runner) runWatch(ctx context.Context, cfg Config, work *fleetv1.Work) *fleetv1.Result {
 	id := work.GetId()
 	if r.panes == nil {
@@ -96,8 +102,10 @@ func (r *runner) runWatch(ctx context.Context, cfg Config, work *fleetv1.Work) *
 			cfg.Logger.DebugContext(ctx, "fleetagent: close the watch stream", "id", id, "error", closeErr)
 		}
 	}()
+	var seq uint64
 	for stream.Receive() {
-		if pushErr := pushDelta(ctx, cfg, id, stream.Msg()); pushErr != nil {
+		seq++
+		if pushErr := pushDelta(ctx, cfg, id, seq, stream.Msg()); pushErr != nil {
 			cfg.Logger.InfoContext(ctx, "fleetagent: watch ended by a refused push", "id", id, "error", pushErr)
 			return okResult(id, cfg.Build)
 		}
@@ -108,11 +116,13 @@ func (r *runner) runWatch(ctx context.Context, cfg Config, work *fleetv1.Work) *
 	return okResult(id, cfg.Build)
 }
 
-// pushDelta reports delta to the controller as a PaneDelta of the watch id. It fails when the controller refuses it, as
-// it does for a watch the controller no longer holds.
-func pushDelta(ctx context.Context, cfg Config, id string, delta *orreryv1.WatchConversationResponse) error {
+// pushDelta reports delta to the controller as the delta numbered seq of the watch id. It fails when the controller
+// refuses it, as it does for a watch the controller no longer holds.
+func pushDelta(
+	ctx context.Context, cfg Config, id string, seq uint64, delta *orreryv1.WatchConversationResponse,
+) error {
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{
-		PaneDelta: &fleetv1.PaneDelta{Watch: id, Delta: delta},
+		PaneDelta: &fleetv1.PaneDelta{Watch: id, Seq: seq, Delta: delta},
 	}}
 	if _, err := cfg.Fleet.Report(ctx, connect.NewRequest(req)); err != nil {
 		return fmt.Errorf("fleetagent: push a delta of watch %s: %w", id, err)
@@ -208,7 +218,12 @@ func (r *runner) older(ctx context.Context, cfg Config, id string, req *orreryv1
 func checkFolderResult(id, build string, roots []string, dir string) *fleetv1.Result {
 	folder, err := node.CheckFolder(roots, dir)
 	if err != nil {
-		return &fleetv1.Result{Id: id, Build: build, Code: connect.CodeInvalidArgument.String(), Detail: err.Error()}
+		return &fleetv1.Result{
+			Id:         id,
+			Build:      build,
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT,
+			Detail:     err.Error(),
+		}
 	}
 	result := okResult(id, build)
 	result.Folder = folder
@@ -220,15 +235,15 @@ func okResult(id, build string) *fleetv1.Result {
 	return &fleetv1.Result{Id: id, Ok: true, Build: build}
 }
 
-// failedResult returns the Result that answers the Work id with err. Its code is the Connect code name that err carries,
-// and its detail is the message of the Connect error, or the text of err when it is not one.
+// failedResult returns the Result that answers the Work id with err. Its result_code is the ResultCode of the Connect code
+// that err carries, and its detail is the message of the Connect error, or the text of err when it is not one.
 func failedResult(id, build string, err error) *fleetv1.Result {
 	detail := err.Error()
 	var connectErr *connect.Error
 	if errors.As(err, &connectErr) {
 		detail = connectErr.Message()
 	}
-	return &fleetv1.Result{Id: id, Build: build, Code: connect.CodeOf(err).String(), Detail: detail}
+	return &fleetv1.Result{Id: id, Build: build, ResultCode: node.ResultCodeOf(connect.CodeOf(err)), Detail: detail}
 }
 
 // streamTransport is the http.RoundTripper of the host's Panes client. It runs the handler in this process, on a

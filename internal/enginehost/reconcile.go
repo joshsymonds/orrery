@@ -158,8 +158,9 @@ func (m *Manager) notifySettled(ctx context.Context, rows []store.EngineRow, err
 // a resume there starts a new holder in the same directory. It returns the ids of the sessions whose holder was
 // drained, and whose row the drain settled, the names of the hosts whose holders could not be listed, and the first
 // error reading a row other than its absence. A host whose holders cannot be listed is logged and passed over, and its
-// holders are not visited. A host that reads unreachable is passed over the same way, without being asked, and its reach
-// is watched (see watchHost). A missing holders directory, or an empty state directory, has nothing to go through.
+// holders are not visited. A host that reads unreachable, or that is not ready to take work, is passed over the same way,
+// without being waited on, and its reach is watched (see watchHost). A missing holders directory, or an empty state
+// directory, has nothing to go through.
 func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[string]bool, error) {
 	settled := map[string]bool{}
 	unlisted := map[string]bool{}
@@ -174,11 +175,16 @@ func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[st
 			m.watchHost(ctx, held, changed)
 			continue
 		}
-		ids, err := held.host.Sessions(ctx)
+		ids, err := sessionsOf(ctx, held)
 		if err != nil {
 			m.logger.WarnContext(ctx, "read holders dir", "host", held.name, "err", err)
 			unlisted[held.name] = true
-			m.watchHost(ctx, held, changed)
+			// The host reads reachable but its listing was passed over, as a host not yet ready to take work is. Its reach
+			// is read again as the watch starts, so a host that reads reachable is reconciled then, its listing answered
+			// once it is ready (see reconcileReachable), with no further change of its reach.
+			reread := make(chan struct{})
+			close(reread)
+			m.watchHost(ctx, held, reread)
 			continue
 		}
 		for _, id := range ids {
@@ -195,6 +201,24 @@ func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[st
 		}
 	}
 	return settled, unlisted, readErr
+}
+
+// sessionsOf returns the ids that have a holder directory on held. A remote host that is not ready to take work (a
+// hostReadier that reads not ready) answers no host op until it is, so a pass does not wait on it and it is not asked:
+// it answers with an error that matches holderhost.ErrUnreachable at once, as a host with no open Take did before its work
+// waited for it, so the pass that asked leaves the host as it is and watches its reach.
+func sessionsOf(ctx context.Context, held placedHost) ([]string, error) {
+	if ready, isReady := held.host.(hostReadier); isReady {
+		if open, _ := ready.Ready(); !open {
+			return nil, fmt.Errorf("list the holders of %s: the host is not ready to take work: %w",
+				held.name, holderhost.ErrUnreachable)
+		}
+	}
+	ids, err := held.host.Sessions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the holders of %s: %w", held.name, err)
+	}
+	return ids, nil
 }
 
 // leftAlone reports whether a pass leaves row as it is. That is so when row's host names no host this controller runs
@@ -258,8 +282,8 @@ func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-cha
 }
 
 // hostReadier is a host that tells when it is ready to take work, as fleethost.Host does. A host heard again reads
-// reachable before it can take work: its heartbeat and its Take arrive apart, and a call before its Take opens is
-// refused. A host that is not a hostReadier takes work whenever it is reachable.
+// reachable before it can take work: its heartbeat and its Take arrive apart, and its work waits until its Take opens. A
+// host that is not a hostReadier takes work whenever it is reachable.
 type hostReadier interface {
 	Ready() (bool, <-chan struct{})
 }
@@ -287,11 +311,16 @@ func awaitHostReady(ctx context.Context, host holderhost.Host, reach <-chan stru
 	}
 }
 
-// reconcileReachable settles held's sessions once its host reads reachable again. It lists the holders the host has, then
+// reconcileReachable settles held's sessions once its host reads reachable. It lists the holders the host has, then
 // handles each session that has a holder there, and each row that runs on the host, one at a time (see
-// reconcileSessionOnReach). A host whose holders cannot be listed is left for the next change of its reach. It stops once
-// the manager has closed.
+// reconcileSessionOnReach). The listing is not checked for the host's readiness first: a host's work waits for the host,
+// so the listing is answered once the host is ready to take work, and this reconcile needs no further change of the
+// host's reach. A host whose holders cannot be listed is left for the next change of its reach. It stops once the manager
+// has closed.
 func (m *Manager) reconcileReachable(ctx context.Context, held placedHost) {
+	if m.checkOpen() != nil {
+		return
+	}
 	ids, err := held.host.Sessions(ctx)
 	if err != nil {
 		m.logger.WarnContext(ctx, "read holders dir", "host", held.name, "err", err)

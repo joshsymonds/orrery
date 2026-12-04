@@ -30,7 +30,9 @@ func waitingPaneReport(host string) *fleetv1.ReportRequest {
 			},
 		},
 		Transition: &fleetv1.PaneTransition{
-			From: string(protocol.StateWorking), To: string(protocol.StateWaiting), Cwd: noticeHostCwd,
+			FromState: fleetv1.PaneState_PANE_STATE_WORKING,
+			ToState:   fleetv1.PaneState_PANE_STATE_WAITING,
+			Cwd:       noticeHostCwd,
 		},
 	}}}
 }

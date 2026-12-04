@@ -9,11 +9,12 @@ import (
 	"testing"
 )
 
-// This file checks migration 00190_upkeep_removed.sql, which drops the six upkeep tables unarchived, moves the failure
+// This file checks migration 00191_upkeep_removed.sql, which drops the six upkeep tables unarchived, moves the failure
 // items the upkeep pass held back to open or to fixing, and adds the maker columns to failure_items. A store at version
 // 189 holds rows in all six upkeep tables: two upkeep epics, one of them holding an item that a second one also holds,
 // and two drafting set-asides. It holds eight failure items, one for each of the cases the Up treats apart, and their
-// occurrences. Open migrates it to the newest version.
+// occurrences. It is migrated to version 190, 00190_durable_host_inbox.sql, which touches none of them, and then up to
+// 00191, the newest version.
 
 // upkeepRemovedSeeds are the statements that seed the store at version 189. Item 1 is held by one upkeep epic and item 2
 // by two, the newer of which is upkeep-epic-new. Items 3 and 4 were set aside by drafting steps, and item 5 by the owner,
@@ -83,13 +84,13 @@ type upkeepRemovedBefore struct {
 	occurrences    [][]any
 }
 
-// upkeepTables returns the six upkeep tables 00190 drops.
+// upkeepTables returns the six upkeep tables 00191 drops.
 func upkeepTables() []string {
 	return []string{"upkeep_authorizations", "upkeep_epics", "upkeep_epic_items", "upkeep_drafts", "upkeep_set_asides",
 		"upkeep_notices"}
 }
 
-// makerColumns returns the failure_items columns 00190 adds, each at the default a row stored before it holds.
+// makerColumns returns the failure_items columns 00191 adds, each at the default a row stored before it holds.
 func makerColumns() map[string]any {
 	return map[string]any{
 		"fixing_epic": "", "maker": "", "maker_quote": "", "maker_reason": "", "maker_session": "",
@@ -147,8 +148,9 @@ func itemsByID(t *testing.T, db *sql.DB) map[int64]map[string]any {
 	return items
 }
 
-// seedUpkeepRemovedStore returns a store at version 189 (see storeAtVersion) holding the seeds, and what the seeds left.
-// The store is not closed through Store.Close, whose check would refuse the migration's own writes.
+// seedUpkeepRemovedStore returns a store seeded at version 189 (see storeAtVersion) and migrated to version 190, the one
+// before 00191, holding the seeds, and what the seeds left. The store is not closed through Store.Close, whose check
+// would refuse the migration's own writes.
 func seedUpkeepRemovedStore(t *testing.T) (*Store, upkeepRemovedBefore) {
 	t.Helper()
 	ctx := context.Background()
@@ -158,6 +160,9 @@ func seedUpkeepRemovedStore(t *testing.T) (*Store, upkeepRemovedBefore) {
 			t.Fatalf("seed at version 189: %v\n%s", err, stmt)
 		}
 	}
+	if _, err := migrationProvider(t, s.db.DB).UpTo(ctx, 190); err != nil {
+		t.Fatalf("Up to 00190: %v", err)
+	}
 	return s, upkeepRemovedBefore{
 		items:          itemsByID(t, s.db.DB),
 		contractStates: rowsOf(t, s.db.DB, "contract_states"),
@@ -165,13 +170,13 @@ func seedUpkeepRemovedStore(t *testing.T) (*Store, upkeepRemovedBefore) {
 	}
 }
 
-// openUpkeepRemovedStore seeds a store at version 189 and migrates it up to 00190, the newest version. It returns the
+// openUpkeepRemovedStore seeds a store at version 189 and migrates it up to 00191, the newest version. It returns the
 // store and what the seeds left.
 func openUpkeepRemovedStore(t *testing.T) (*Store, upkeepRemovedBefore) {
 	t.Helper()
 	s, before := seedUpkeepRemovedStore(t)
 	if _, err := migrationProvider(t, s.db.DB).UpByOne(context.Background()); err != nil {
-		t.Fatalf("Up of 00190: %v", err)
+		t.Fatalf("Up of 00191: %v", err)
 	}
 	return s, before
 }
@@ -262,19 +267,19 @@ func TestUpkeepRemovedMigration_DownAndUp(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := seedUpkeepRemovedStore(t)
-	// The seeds write rows only, so the schema before the Up is the schema at version 189.
-	at189 := schemaLines(t, s.db.DB)
+	// The seeds write rows only, so the schema before the Up is the schema at version 190.
+	at190 := schemaLines(t, s.db.DB)
 	provider := migrationProvider(t, s.db.DB)
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00190: %v", err)
+		t.Fatalf("Up of 00191: %v", err)
 	}
 	atUp := schemaLines(t, s.db.DB)
 
 	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00190: %v", err)
+		t.Fatalf("Down of 00191: %v", err)
 	}
-	if got := schemaLines(t, s.db.DB); !slices.Equal(got, at189) {
-		t.Fatalf("schema after Down of 00190 differs from version 189:\n%s", lineDiff(got, at189))
+	if got := schemaLines(t, s.db.DB); !slices.Equal(got, at190) {
+		t.Fatalf("schema after Down of 00191 differs from version 190:\n%s", lineDiff(got, at190))
 	}
 	for _, table := range upkeepTables() {
 		if got := rowsOf(t, s.db.DB, table); len(got) != 0 {
@@ -283,9 +288,9 @@ func TestUpkeepRemovedMigration_DownAndUp(t *testing.T) {
 	}
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00190 after its Down: %v", err)
+		t.Fatalf("Up of 00191 after its Down: %v", err)
 	}
 	if got := schemaLines(t, s.db.DB); !slices.Equal(got, atUp) {
-		t.Fatalf("schema after Down and Up of 00190 differs:\n%s", lineDiff(got, atUp))
+		t.Fatalf("schema after Down and Up of 00191 differs:\n%s", lineDiff(got, atUp))
 	}
 }

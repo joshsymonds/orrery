@@ -524,21 +524,30 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	}
 }
 
-// awaitTakeOpen waits until the open Take of host takes the keeper's calls: until a call to host is no longer refused as
-// unavailable. A call refused that way queues nothing, so the probe leaves no item behind. The agent's Take opens on its own
-// goroutine, so the wait polls, and fire, when it is not nil, fires the waits the agent armed meanwhile, such as the
-// reconnect after a relay restart.
+// awaitTakeOpen waits until the open Take of host takes the keeper's calls: until a probe call to host is answered. A call to a
+// host with no open Take waits in the host's inbox until a Take sends it, so the probe runs on its own goroutine while the wait
+// polls it. The agent's Take opens on its own goroutine, and fire, when it is not nil, fires the waits the agent armed meanwhile,
+// such as the reconnect after a relay restart. The probe is answered once it is sent, so it leaves no item behind.
 func awaitTakeOpen(t *testing.T, keeper *fleetctl.Keeper, host string, fire func()) {
 	t.Helper()
 	probe := &fleetv1.Work{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	answered := make(chan error, 1)
+	go func() {
+		_, err := keeper.CallHost(ctx, host, probe)
+		answered <- err
+	}()
 	for {
-		_, err := keeper.CallHost(t.Context(), host, probe)
-		switch {
-		case err == nil:
+		select {
+		case err := <-answered:
+			if err != nil {
+				t.Fatalf("probe host %s: %v", host, err)
+			}
 			return
-		case !errors.Is(err, holderhost.ErrUnreachable):
-			t.Fatalf("probe host %s: %v", host, err)
-		case t.Context().Err() != nil:
+		default:
+		}
+		if t.Context().Err() != nil {
 			t.Fatalf("host %s never took the controller's calls: %v", host, t.Context().Err())
 		}
 		if fire != nil {

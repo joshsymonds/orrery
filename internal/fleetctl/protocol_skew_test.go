@@ -3,10 +3,8 @@ package fleetctl_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -14,7 +12,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -34,35 +31,47 @@ func attachWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: "synthetic-session"}}}
 }
 
-// queueHeldSend queues a send_text of text in paneHost's inbox through the store, as a controller that has since restarted
-// left it. A behind host's Keeper refuses a send, so the store is the only way to hold one for it. It returns the item's id
-// in decimal.
-func queueHeldSend(t *testing.T, st *store.Store, text string) string {
+// queueHeld queues work of kind in paneHost's inbox through the store, as a controller that has since restarted left it, so no
+// Keeper holds a caller for it. It returns the item's id in decimal.
+func queueHeld(t *testing.T, st *store.Store, kind fleetv1.WorkKind, work *fleetv1.Work) string {
 	t.Helper()
-	body, err := proto.Marshal(sendTextWork(text))
+	body, err := proto.Marshal(work)
 	if err != nil {
-		t.Fatalf("marshal the held send: %v", err)
+		t.Fatalf("marshal the held %s: %v", kind, err)
 	}
-	id, err := st.QueueWork(t.Context(), paneHost, "send_text", body, inboxNow())
+	id, err := st.QueueWork(t.Context(), paneHost, kind, store.WorkOwner{}, body, inboxNow())
 	if err != nil {
-		t.Fatalf("QueueWork send_text: %v", err)
+		t.Fatalf("QueueWork %s: %v", kind, err)
 	}
 	return strconv.FormatInt(id, 10)
 }
 
-// behindErrorOf returns the *BehindError that err is, and fails the test when err is not one.
-func behindErrorOf(t *testing.T, err error) *fleetctl.BehindError {
+// queueHeldSend queues a send_text of text in paneHost's inbox through the store, as queueHeld does. A behind host's Keeper refuses
+// a pane send, so the store is the only way to hold one for it. It returns the item's id in decimal.
+func queueHeldSend(t *testing.T, st *store.Store, text string) string {
 	t.Helper()
-	var behind *fleetctl.BehindError
-	if !errors.As(err, &behind) {
-		t.Fatalf("error = %v, want a *BehindError", err)
+	return queueHeld(t, st, fleetv1.WorkKind_WORK_KIND_SEND_TEXT, sendTextWork(text))
+}
+
+// clearQueued discards the signals the clock has taken since the test last cleared them, so that awaitQueued waits for the next
+// item the Keeper queues.
+func clearQueued(clock *durableClock) {
+	for len(clock.queued) > 0 {
+		<-clock.queued
 	}
-	return behind
+}
+
+// awaitQueued returns once the Keeper has queued an item and stored it. The clock is read under the Keeper's lock as an item is
+// queued, and Ready takes that lock, so Ready returns only after the item's store write has ended.
+func awaitQueued(clock *durableClock, keeper *fleetctl.Keeper) {
+	<-clock.queued
+	_, _ = keeper.Ready(paneHost)
 }
 
 // TestProtocolSkewUpdatesKeeper checks what the Keeper does with a host whose stored heartbeat reports another protocol
 // than ProtocolVersion, a host that is behind. A Take of a behind host sends only its UpdateOrrery, and host work and the
-// other items wait. Once its heartbeat reports the controller's protocol, the host is ready and its held items are sent.
+// other items wait, unrefused. Once its heartbeat reports the controller's protocol, the host is ready and its held items are
+// sent.
 func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 	t.Parallel()
 	t.Run("behind_host_is_sent_only_its_update", func(t *testing.T) {
@@ -90,26 +99,26 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 			t.Fatalf("first Work = %s, want the marker update %s", got.GetId(), marker)
 		}
 
-		// The host work is queued while the host is still ready. A Link starts its timer once it has queued the item, and a
-		// CallHost of a sessions item starts none, so receiving the timer shows the item is queued before the heartbeat below.
-		startLink(ctx, rig.keeper, attachWork())
-		<-rig.timers
+		// The host work is stored while the host is still ready. It is an item of a sessions kind that no caller waits for, stored
+		// through the store, which is synchronous, so the item is in place before the heartbeat below.
+		hostWork := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_SESSIONS, sessionsWork())
 		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
 		held := queueHeldSend(t, rig.store, "held")
 		update := queueUpdate(t, rig.keeper, paneHost, "1111")
 		close(release)
 		if got := <-entered; got.GetId() != update {
 			t.Fatalf("Work after the behind heartbeat = %s, want the update %s: "+
-				"the held send %s and the host work wait", got.GetId(), update, held)
+				"the held send %s and the host work %s wait", got.GetId(), update, held, hostWork)
 		}
 		// A fence queued now is the next Work. Had the held send or the host work been sent, it would come before the fence.
 		fence := queueUpdate(t, rig.keeper, paneHost, "2222")
 		if got := <-entered; got.GetId() != fence {
-			t.Fatalf("Work = %s, want the fence %s: the held send %s or the host work was sent",
-				got.GetId(), fence, held)
+			t.Fatalf("Work = %s, want the fence %s: the held send %s or the host work %s was sent",
+				got.GetId(), fence, held, hostWork)
 		}
-		if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{marker, held, update, fence}) {
-			t.Fatalf("unsettled = %v, want the marker, the held send and both updates still unsettled", ids)
+		if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{marker, hostWork, held, update, fence}) {
+			t.Fatalf("unsettled = %v, want the marker, the host work, the held send and both updates still unsettled",
+				ids)
 		}
 		select {
 		case err := <-done:
@@ -119,65 +128,130 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		endTake(t, cancel, done)
 	})
 
-	t.Run("host_work_to_a_behind_host_waits_not_fails", func(t *testing.T) {
+	t.Run("call_to_a_behind_host_waits_not_fails", func(t *testing.T) {
 		t.Parallel()
-		rig := newPaneRig(t)
-		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, _, takeErr := startOpenTake(t, rig.keeper)
+		rig := newDurableRig(t)
+		keeper := rig.newKeeper()
+		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
+		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		clearQueued(rig.clock)
+		answers := startCallHost(t.Context(), keeper, sessionsWork())
+		awaitQueued(rig.clock, keeper)
 
-		_, err := rig.keeper.CallHost(t.Context(), paneHost, sessionsWork())
-		behind := behindErrorOf(t, err)
-		if behind.Host != paneHost || behind.Protocol != behindProtocol {
-			t.Fatalf("BehindError = %+v, want host %s at protocol %d", behind, paneHost, behindProtocol)
+		// The behind host's Take sends only updates. The call's item is stored before the fence is queued, so a Take that sent the
+		// call would send it before the fence.
+		fence := queueUpdate(t, keeper, paneHost, "1111")
+		if got := <-works; got.GetId() != fence {
+			t.Fatalf("Work = %s, want the fence %s: the call to the behind host was sent", got.GetId(), fence)
 		}
-		if !errors.Is(err, holderhost.ErrUnreachable) {
-			t.Fatalf("CallHost error %v does not match holderhost.ErrUnreachable, "+
-				"so a host op would fail rather than wait for the host to be ready", err)
-		}
-		var unavailable *fleetctl.UnavailableError
-		if errors.As(err, &unavailable) {
-			t.Fatalf("CallHost error %v is a host failure, want the behind error", err)
-		}
-		want := fmt.Sprintf("fleet protocol %d and the controller speaks %d", behindProtocol, fleetctl.ProtocolVersion)
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("CallHost error %q does not name both protocols, want it to contain %q", err, want)
-		}
-		_, _, err = rig.keeper.Link(t.Context(), paneHost, attachWork())
-		behindErrorOf(t, err)
-		if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-			t.Fatalf("unsettled after the refused host work = %v, want nothing queued", ids)
-		}
-		if len(rig.timers) != 0 {
-			t.Fatalf("refused host work started %d timers, want none", len(rig.timers))
+
+		// Once the host reports the controller's protocol, the call is sent, and it is answered with its Result, not refused.
+		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+		sent := receiveWork(t, works, answers)
+		want := &fleetv1.Result{Id: sent.GetId(), Ok: true, Detail: "two sessions"}
+		reportFrom(t, keeper, reportOf(want))
+		if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, want) {
+			t.Fatalf("CallHost = %v, %v, want the Result %v, not a refusal", answer.result, answer.err, want)
 		}
 		endTake(t, cancelTake, takeErr)
-
-		// With no open Take, a behind host still refuses host work with the behind error.
-		_, err = rig.keeper.CallHost(t.Context(), paneHost, sessionsWork())
-		behindErrorOf(t, err)
 	})
 
-	t.Run("pane_work_to_a_behind_host_is_unavailable", func(t *testing.T) {
+	t.Run("link_to_a_behind_host_waits_not_fails", func(t *testing.T) {
 		t.Parallel()
-		rig := newPaneRig(t)
-		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, _, takeErr := startOpenTake(t, rig.keeper)
+		rig := newDurableRig(t)
+		keeper := rig.newKeeper()
+		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
+		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		clearQueued(rig.clock)
+		answers := startLink(t.Context(), keeper, attachWork())
+		awaitQueued(rig.clock, keeper)
 
-		_, err := rig.keeper.Call(t.Context(), paneHost, screenWork())
-		unavailableOf(t, err)
-		behindErrorOf(t, err)
-		id, queued, _, err := rig.keeper.Send(t.Context(), paneHost, sendTextWork("hi"))
-		unavailableOf(t, err)
-		if id != "" || queued {
-			t.Fatalf("Send to a behind host = id %q, queued %v, want nothing queued", id, queued)
+		// As in the call's subtest, the link's item is stored before the fence is queued, so the fence is the first Work sent.
+		fence := queueUpdate(t, keeper, paneHost, "1111")
+		if got := <-works; got.GetId() != fence {
+			t.Fatalf("Work = %s, want the fence %s: the link to the behind host was sent", got.GetId(), fence)
 		}
-		err = rig.keeper.Watch(t.Context(), paneHost, watchRequest(), func(*orreryv1.WatchConversationResponse) error {
-			return nil
-		})
-		unavailableOf(t, err)
-		behindErrorOf(t, err)
-		if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-			t.Fatalf("unsettled after the refused pane work = %v, want nothing queued", ids)
+
+		// Once the host reports the controller's protocol, the link is sent, and the Link is answered with the Result the host
+		// gives, not with a behind error.
+		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+		sent := receiveWork(t, works, answers)
+		failed := &fleetv1.Result{
+			Id:         sent.GetId(),
+			Ok:         false,
+			Detail:     "no holder",
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
+		}
+		reportFrom(t, keeper, reportOf(failed))
+		answer := <-answers
+		var behind *fleetctl.BehindError
+		if errors.As(answer.err, &behind) || answer.err == nil {
+			t.Fatalf("Link = %v, want the failed Result as its error, not a behind error", answer.err)
+		}
+		endTake(t, cancelTake, takeErr)
+	})
+
+	t.Run("pane_work_to_a_behind_host_waits_queued", func(t *testing.T) {
+		t.Parallel()
+		rig := newDurableRig(t)
+		keeper := rig.newKeeper()
+		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
+		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		clearQueued(rig.clock)
+		ctx, leave := context.WithCancel(t.Context())
+		calls := startCall(ctx, keeper, screenWork())
+		awaitQueued(rig.clock, keeper)
+		sends := startSend(ctx, keeper, sendTextWork("hi"))
+		awaitQueued(rig.clock, keeper)
+		watches := startWatch(ctx, keeper, func(*orreryv1.WatchConversationResponse) error { return nil })
+		awaitQueued(rig.clock, keeper)
+
+		// The behind host's Take sends only updates, so the call, the send and the watch, each stored before the fence,
+		// wait. The fence is the first Work the Take sends, and none of them has answered.
+		fence := queueUpdate(t, keeper, paneHost, "1111")
+		if got := <-works; got.GetId() != fence {
+			t.Fatalf("Work = %s, want the fence %s: a call, send or watch to the behind host was sent",
+				got.GetId(), fence)
+		}
+		select {
+		case answer := <-calls:
+			t.Fatalf("Call to a behind host answered %v, %v, want it to wait", answer.result, answer.err)
+		case answer := <-sends:
+			t.Fatalf("Send to a behind host answered %+v, want it to wait", answer)
+		case err := <-watches:
+			t.Fatalf("Watch to a behind host ended with %v, want it to wait", err)
+		default:
+		}
+
+		// Once the host reports the controller's protocol, the three are sent. The call is answered with the Result its
+		// host gives, not refused.
+		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+		sent := make(map[string]string, 3)
+		for range 3 {
+			work := receiveWork(t, works, nil)
+			switch {
+			case work.GetScreen() != nil:
+				sent["screen"] = work.GetId()
+			case work.GetSendText() != nil:
+				sent["send_text"] = work.GetId()
+			case work.GetWatchConversation() != nil:
+				sent["watch_conversation"] = work.GetId()
+			default:
+				t.Fatalf("Work %s after the match = %v, want the call, the send or the watch", work.GetId(), work)
+			}
+		}
+		want := &fleetv1.Result{Id: sent["screen"], Ok: true, Detail: "two sessions"}
+		reportFrom(t, keeper, reportOf(want))
+		if answer := <-calls; answer.err != nil || !proto.Equal(answer.result, want) {
+			t.Fatalf("Call = %v, %v, want the Result %v, not a refusal", answer.result, answer.err, want)
+		}
+		leave()
+		if answer := <-sends; answer.err != nil || !answer.queued {
+			t.Fatalf("Send = queued %v, error %v, want queued with no error once its caller left",
+				answer.queued, answer.err)
+		}
+		if err := <-watches; err != nil {
+			t.Fatalf("Watch = %v, want nil once its caller left", err)
 		}
 		endTake(t, cancelTake, takeErr)
 	})

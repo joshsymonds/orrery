@@ -17,19 +17,24 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
-// codeUnavailable is the code of the Result that a withdrawn Work settles with: its caller stopped waiting, or its host's
-// Take ended, before the host answered. The Result's detail names why.
-const codeUnavailable = "unavailable"
-
 // endRetry is how long a holder's end watch waits before it asks again, after the host failed to answer its end Work. It
 // is the pause of node.Client's end watch, which is its Bound over the five retries a Bound holds.
 const endRetry = node.DefaultBound / 5
 
 // Launch starts the session that spec describes under a holder on the host, and returns it as a session. The host's launch
-// Work starts the holder, and the session reads the holder over a link that attaches it at offset 0.
+// Work starts the holder, and the session reads the holder over a link that attaches it at offset 0. A host whose holder of
+// the session is live already answers RESULT_CODE_HOLDER_LIVE, which is not a failure: Launch adopts that holder and
+// attaches it the same way.
 func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
-	if err := act(ctx, h, fmt.Sprintf("launch %q", spec.Session), launchWork(spec)); err != nil {
+	op := fmt.Sprintf("launch %q", spec.Session)
+	res, err := call(ctx, h, op, launchWork(spec))
+	if err != nil {
 		return nil, err
+	}
+	if res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE {
+		if failure := holderErr(h, op, res); failure != nil {
+			return nil, failure
+		}
 	}
 	process, _, err := holder.ReattachLink(ctx, newLink(h, spec.Session), 0, holder.WireVersion)
 	if err != nil {
@@ -114,9 +119,9 @@ func (h *Host) Reach() (bool, <-chan struct{}) {
 	return h.cfg.Keeper.Reach(h.cfg.Name)
 }
 
-// Ready reports whether the host is ready to take work now, holding an open Take and not behind, and returns a channel
-// that closes at the next change in that. A host heard again is reachable before its Take opens, and a call to it until
-// then is refused. The Keeper answers it.
+// Ready reports whether the host is ready to take work: it holds an open Take and is not behind. It also returns a channel that
+// closes at the next change in that. The Keeper answers it. Host work does not wait on it: a caller of the host asks the host
+// whether or not it is ready (see call).
 func (h *Host) Ready() (bool, <-chan struct{}) {
 	return h.cfg.Keeper.Ready(h.cfg.Name)
 }
@@ -179,38 +184,32 @@ func linked(parent context.Context, host *Host, op string, work *fleetv1.Work) (
 }
 
 // holderErr returns the error that a failed Result of a holder op carries, as node.Client's respErr returns the error of a
-// Response's code. Each holder code wraps the holder package's error for it, and a withdrawn Work matches
-// holderhost.ErrUnreachable. A Result with no code is a failure that its detail names. A Result that succeeded has no error.
+// Response's code. Each holder result_code wraps the holder package's error for it. A Result with no code, or a failure that
+// its detail names, such as failed, interrupted or canceled, is an error that its detail names. A Result that succeeded has
+// no error.
 func holderErr(host *Host, op string, res *fleetv1.Result) error {
 	if res.GetOk() {
 		return nil
 	}
-	detail, code := res.GetDetail(), res.GetCode()
-	if code == codeUnavailable {
-		return withdrawnErr(host, op, detail)
-	}
-	switch node.Code(code) {
-	case node.CodeGone:
+	detail, code := res.GetDetail(), res.GetResultCode()
+	switch code {
+	case fleetv1.ResultCode_RESULT_CODE_GONE:
 		return opErr(host, op, fmt.Errorf("%s: %w", detail, holder.ErrGone))
-	case node.CodeUnattachable:
+	case fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE:
 		return opErr(host, op, fmt.Errorf("%s: %w", detail, holder.ErrUnattachable))
-	case node.CodeNoAnswer:
+	case fleetv1.ResultCode_RESULT_CODE_NO_ANSWER:
 		return opErr(host, op, fmt.Errorf("%s: %w: %w", detail, holder.ErrUnattachable, holder.ErrNoAnswer))
-	case node.CodeFailed, "":
+	case fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED, fleetv1.ResultCode_RESULT_CODE_FAILED,
+		fleetv1.ResultCode_RESULT_CODE_INTERRUPTED, fleetv1.ResultCode_RESULT_CODE_CANCELED:
 		return opErr(host, op, errors.New(detail))
 	default:
-		return opErr(host, op, fmt.Errorf("unknown code %q: %s", code, detail))
+		return opErr(host, op, fmt.Errorf("unknown code %s: %s", code, detail))
 	}
 }
 
 // withdrawnErr returns the error of a withdrawn Work, which matches holderhost.ErrUnreachable: the host did not answer.
 func withdrawnErr(h *Host, op, detail string) error {
 	return opErr(h, op, fmt.Errorf("%s: %w", detail, holderhost.ErrUnreachable))
-}
-
-// withdrawn reports whether res settles a Work that was withdrawn, so that no host answered it.
-func withdrawn(res *fleetv1.Result) bool {
-	return !res.GetOk() && res.GetCode() == codeUnavailable
 }
 
 // unreachable returns the error of an op that the host did not answer, because the Keeper gave cause. It matches
@@ -296,13 +295,10 @@ type link struct {
 	id   string
 	// watch starts the end watch, on the first call of Done.
 	watch sync.Once
-	// done closes once the holder has ended, or the host has left. exit and found are set before it closes.
+	// done closes once the holder has ended. exit and found are set before it closes.
 	done  chan struct{}
 	exit  holder.Exit
 	found bool
-	// left reports that the host did not answer the end Work, so the holder's end is not known. It is set before done
-	// closes, or before a retry of the end Work after the host failed to answer it.
-	left bool
 }
 
 // newLink returns the link of session id on h, whose end watch has not started.
@@ -322,7 +318,7 @@ func (l *link) Dial(parent context.Context) (net.Conn, error) {
 	return conn, err
 }
 
-// Done returns the channel that closes once the holder has ended, or the host has left. The first call starts the end watch.
+// Done returns the channel that closes once the holder has ended. The first call starts the end watch.
 func (l *link) Done() <-chan struct{} {
 	l.watch.Do(func() { go l.watchEnd() })
 	return l.done
@@ -333,39 +329,30 @@ func (l *link) Exit() (holder.Exit, bool) {
 	return l.exit, l.found
 }
 
-// HostLeft returns the host's name, and whether the host left before the holder's end was known. It is meaningful once Done
-// has closed.
+// HostLeft returns the host's name, and false: the end watch never takes the host as having left, since its end Work waits for
+// the host's answer however long the host is away.
 func (l *link) HostLeft() (string, bool) {
-	return l.host.cfg.Name, l.left
+	return l.host.cfg.Name, false
 }
 
-// watchEnd asks the host for the holder's end with an end Work, until the end is known. The Work waits as long as the holder
-// runs. The Keeper giving an error, or a Result that settles the Work as withdrawn, means the host left: no host answered
-// the Work, so done closes with no exit record and HostLeft reports the host left. An answer that the holder is gone closes
-// done with no exit record. Any other failed answer is asked again after endRetry on the clock, with left set, as
-// node.Client's end watch does.
+// watchEnd asks the host for the holder's end with an end Work, until the answer comes. The Work waits for the host however
+// long it is away, and a Take that ends leaves the Work to the host's next Take, so the watch never takes a host that restarts
+// as having left. A Keeper error, or an answer that fails other than by the holder's being gone, is asked again after endRetry
+// on the clock, as node.Client's end watch asks again. An answer that the holder is gone closes done with no exit record.
 func (l *link) watchEnd() {
-	ctx := context.Background()
 	for {
-		res, err := l.host.cfg.Keeper.CallHost(ctx, l.host.cfg.Name, endWork(l.id))
+		res, err := l.host.cfg.Keeper.CallHost(context.Background(), l.host.cfg.Name, endWork(l.id))
 		switch {
-		case err != nil || res == nil || withdrawn(res):
-			l.host.cfg.Logger.Debug("fleethost: end watch: the host left", "host", l.host.cfg.Name,
-				"session", l.id, "err", err)
-			l.left = true
-			close(l.done)
-			return
-		case res.GetOk():
+		case err == nil && res.GetOk():
 			l.exit, l.found = answerExit(res.GetEnd())
 			close(l.done)
 			return
-		case res.GetCode() == string(node.CodeGone):
+		case err == nil && res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_GONE:
 			close(l.done)
 			return
 		}
-		l.left = true
 		l.host.cfg.Logger.Debug("fleethost: end watch: retry", "host", l.host.cfg.Name, "session", l.id,
-			"detail", res.GetDetail())
+			"err", err, "detail", res.GetDetail())
 		<-l.host.cfg.Clock.After(endRetry)
 	}
 }

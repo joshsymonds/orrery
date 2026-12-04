@@ -7,9 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,48 +155,109 @@ func takeWorks(t *testing.T, stateDir string, n int, works ...*fleetv1.Work) ([]
 	return results, logs.String()
 }
 
-// TestHostTakesRunsEachItemOnce checks that a Work the controller delivers twice on one stream is carried out once, and
-// that each delivery is answered with its Result: the Work's done file holds the Result, and the second delivery sends
-// the same Result again.
+// errRefused is the error that a refuseFirst controller answers a Report with.
+var errRefused = errors.New("fleetagent test: the controller refuses the report")
+
+// refuseFirstReport returns a refuse function for newPaneController that refuses the first report and accepts the rest. The
+// refused report is sent on seen, when seen is not nil, so the test reads what the host sent before the refusal. A refused
+// report never reaches the takeServer, so seen is its only record.
+func refuseFirstReport(seen chan<- *fleetv1.ReportRequest) func(*fleetv1.ReportRequest) error {
+	var refused atomic.Bool
+	return func(req *fleetv1.ReportRequest) error {
+		if !refused.CompareAndSwap(false, true) {
+			return nil
+		}
+		if seen != nil {
+			seen <- req
+		}
+		return errRefused
+	}
+}
+
+// TestHostTakesRunsEachItemOnce checks that a Work whose Result the controller refuses is carried out once. The Result is
+// stored before it is sent, so the next Take sends the stored Result again, which the controller now stores, and the Work is
+// not carried out again.
 func TestHostTakesRunsEachItemOnce(t *testing.T) {
 	t.Parallel()
+	refusedCh := make(chan *fleetv1.ReportRequest, 4)
+	controller := newPaneController(refuseFirstReport(refusedCh),
+		takeStream{works: []*fleetv1.Work{updateWork()}},
+		takeStream{hold: true},
+	)
+	clock := newFakeClock()
+	var logs bytes.Buffer
 	stateDir := t.TempDir()
-	results, logs := takeWorks(t, stateDir, 2, updateWork(), updateWork())
-	for i, got := range results {
+	cfg := fleetagent.Config{
+		Host:     testHost,
+		Fleet:    newTakeClient(t, controller),
+		Build:    testBuild,
+		StateDir: stateDir,
+		Clock:    clock,
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	refused := (<-refusedCh).GetResult()
+	stored := &fleetv1.Result{}
+	if ok, err := readRecord(stateDir, "done", updateID, stored); !ok || err != nil ||
+		!proto.Equal(stored, targetResult()) {
+		t.Errorf("done file at the refusal = %v (present %t, err %v), want the Result of work %s", stored, ok, err,
+			updateID)
+	}
+	(<-clock.waits).ch <- time.Time{}
+	resent := (<-controller.reports).GetResult()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	for i, got := range []*fleetv1.Result{refused, resent} {
 		if !proto.Equal(got, targetResult()) {
 			t.Errorf("report %d = %v, want the Result of work %s", i, got, updateID)
 		}
 	}
-	if n := strings.Count(logs, carryLine); n != 1 {
+	if n := strings.Count(logs.String(), carryLine); n != 1 {
 		t.Errorf("work %s was carried out %d times, want once", updateID, n)
-	}
-	stored := &fleetv1.Result{}
-	data, err := os.ReadFile(filepath.Join(stateDir, "fleet", "done", updateID))
-	if err != nil {
-		t.Fatalf("read the done file of work %s: %v", updateID, err)
-	}
-	if err := proto.Unmarshal(data, stored); err != nil {
-		t.Fatalf("decode the done file of work %s: %v", updateID, err)
-	}
-	if !proto.Equal(stored, targetResult()) {
-		t.Errorf("done file = %v, want the Result of work %s", stored, updateID)
 	}
 }
 
-// TestHostTakesAnswersAgainAfterRestart checks that a host whose agent restarts answers a Work it carried out before
-// with the Result in its state directory, and carries nothing out again.
+// TestHostTakesAnswersAgainAfterRestart checks that a host whose agent restarts sends the Result it stored before the
+// restart, when the controller refused that Result, and carries nothing out again.
 func TestHostTakesAnswersAgainAfterRestart(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	first, firstLogs := takeWorks(t, stateDir, 1, updateWork())
-	second, secondLogs := takeWorks(t, stateDir, 1, updateWork())
-	if !proto.Equal(first[0], targetResult()) {
-		t.Fatalf("first answer = %v, want the Result of work %s", first[0], updateID)
+	refusedCh := make(chan *fleetv1.ReportRequest, 4)
+	first := newPaneController(refuseFirstReport(refusedCh),
+		takeStream{works: []*fleetv1.Work{updateWork()}, hold: true})
+	clock := newFakeClock()
+	var firstLogs bytes.Buffer
+	cfg := fleetagent.Config{
+		Host:     testHost,
+		Fleet:    newTakeClient(t, first),
+		Build:    testBuild,
+		StateDir: stateDir,
+		Clock:    clock,
+		Logger:   slog.New(slog.NewTextHandler(&firstLogs, nil)),
 	}
-	if !proto.Equal(second[0], first[0]) {
-		t.Errorf("answer after the restart = %v, want the stored %v", second[0], first[0])
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	refused := (<-refusedCh).GetResult()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Take: %v", err)
 	}
-	if n := strings.Count(firstLogs, carryLine); n != 1 {
+	if !proto.Equal(refused, targetResult()) {
+		t.Fatalf("first answer = %v, want the Result of work %s", refused, updateID)
+	}
+
+	second, secondLogs := takeWorks(t, stateDir, 1)
+	if !proto.Equal(second[0], refused) {
+		t.Errorf("answer after the restart = %v, want the stored %v", second[0], refused)
+	}
+	if n := strings.Count(firstLogs.String(), carryLine); n != 1 {
 		t.Errorf("before the restart work %s was carried out %d times, want once", updateID, n)
 	}
 	if n := strings.Count(secondLogs, carryLine); n != 0 {

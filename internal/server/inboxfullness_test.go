@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
@@ -21,7 +22,7 @@ const (
 	inboxHostD = "d"
 	inboxHostE = "e"
 	// inboxKind is the kind of every item the inbox tests queue.
-	inboxKind = "synthetic-kind"
+	inboxKind = fleetv1.WorkKind_WORK_KIND_SCREEN
 	// inboxController names the controller of TestInboxFullnessHostEntryFields, which has its own hosts.toml.
 	inboxController = "inbox-controller"
 )
@@ -43,7 +44,14 @@ func seedInbox(t *testing.T, reports []storedReport, items []queuedItem) string 
 			return err
 		}
 		for _, item := range items {
-			if _, err := s.QueueWork(ctx, item.host, inboxKind, []byte("synthetic-work"), item.queued); err != nil {
+			if _, err := s.QueueWork(
+				ctx,
+				item.host,
+				inboxKind,
+				store.WorkOwner{},
+				[]byte("synthetic-work"),
+				item.queued,
+			); err != nil {
 				return fmt.Errorf("QueueWork for %s: %w", item.host, err)
 			}
 		}

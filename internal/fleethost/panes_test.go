@@ -46,11 +46,17 @@ func TestPanesWakeAndDecline(t *testing.T) {
 		t.Fatalf("the wake_pane Work names %q, %q, %q", wake.GetServer(), wake.GetPane(), wake.GetText())
 	}
 
-	keeper.reply = replying(&fleetv1.Result{Detail: "pane is gone", Code: string(node.CodeFailed)}, nil)
+	keeper.reply = replying(
+		&fleetv1.Result{Detail: "pane is gone", ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED},
+		nil,
+	)
 	if _, err = h.WakePane(ctx, "orrery", "%3", "keep going"); !errors.Is(err, node.ErrRefused) {
 		t.Fatalf("WakePane refused = %v, want node.ErrRefused", err)
 	}
-	keeper.reply = replying(&fleetv1.Result{Detail: "the host's take ended", Code: "unavailable"}, nil)
+	keeper.reply = replying(&fleetv1.Result{
+		Detail:     "the host's take ended",
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_UNAVAILABLE,
+	}, nil)
 	if _, err = h.WakePane(ctx, "orrery", "%3", "keep going"); !errors.Is(err, holderhost.ErrUnreachable) {
 		t.Fatalf("WakePane withdrawn = %v, want holderhost.ErrUnreachable", err)
 	}
@@ -69,16 +75,16 @@ func TestPanesWakeAndDecline(t *testing.T) {
 		t.Fatalf("the decline_pane Work names %q, %q", decline.GetPane(), decline.GetQuestionHash())
 	}
 	for _, tc := range []struct {
-		code string
+		code fleetv1.ResultCode
 		want error
 	}{
-		{code: string(node.CodeQuestionNotOpen), want: node.ErrQuestionNotOpen},
-		{code: string(node.CodePaneInMode), want: node.ErrPaneInMode},
-		{code: string(node.CodeFailed), want: node.ErrRefused},
+		{code: fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN, want: node.ErrQuestionNotOpen},
+		{code: fleetv1.ResultCode_RESULT_CODE_PANE_IN_MODE, want: node.ErrPaneInMode},
+		{code: fleetv1.ResultCode_RESULT_CODE_FAILED, want: node.ErrRefused},
 	} {
-		keeper.reply = replying(&fleetv1.Result{Detail: "refused", Code: tc.code}, nil)
+		keeper.reply = replying(&fleetv1.Result{Detail: "refused", ResultCode: tc.code}, nil)
 		if err = h.DeclinePane(ctx, "%3", "question-hash"); !errors.Is(err, tc.want) {
-			t.Fatalf("DeclinePane refused with %q = %v, want %v", tc.code, err, tc.want)
+			t.Fatalf("DeclinePane refused with %s = %v, want %v", tc.code, err, tc.want)
 		}
 	}
 }

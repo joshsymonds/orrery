@@ -22,7 +22,6 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // hostName is the orrery name of the host the tests run against.
@@ -46,10 +45,9 @@ type fakeKeeper struct {
 	holders string
 	// reply, when set, answers each CallHost in place of the holder Works. The pane tests set it.
 	reply func(*fleetv1.Work) (*fleetv1.Result, error)
-	// withdrawEnd makes each end Work fail, as the Work fails when its host's take ends before it is answered.
-	// withdrawAttach makes each attach Work answer a withdrawn Result.
-	withdrawEnd    bool
-	withdrawAttach bool
+	// dropEnds makes that many end Works fail with a Keeper error before one is answered, as a Keeper fails an end Work whose
+	// call ends before it is answered. It counts down under mu.
+	dropEnds int
 	// reach, heard and heartbeat are what Reach, Heard and Heartbeat answer.
 	reach     bool
 	heard     time.Time
@@ -130,8 +128,8 @@ func (k *fakeKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work)
 		sessions := &fleetv1.SessionsAnswer{Sessions: ids}
 		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_Sessions{Sessions: sessions}}, nil
 	case *fleetv1.Work_End:
-		if k.withdrawEnd {
-			return nil, errors.New("the host's take ended before the end was answered")
+		if k.dropOneEnd() {
+			return nil, errors.New("the call ended before the end was answered")
 		}
 		return k.end(kind.End.GetSession()), nil
 	}
@@ -207,12 +205,20 @@ func (k *fakeKeeper) end(session string) *fleetv1.Result {
 	return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_End{End: exitAnswer(exit, found)}}
 }
 
-// attach dials the socket of the holder of session, which the host splices its connection onto. A holder that is not live
-// is gone, and an attach with withdrawAttach set is answered as withdrawn.
-func (k *fakeKeeper) attach(ctx context.Context, session string) (net.Conn, *fleetv1.Result, error) {
-	if k.withdrawAttach {
-		return nil, &fleetv1.Result{Detail: "the host's take ended", Code: "unavailable"}, nil
+// dropOneEnd reports whether the next end Work fails, and counts it down when it does.
+func (k *fakeKeeper) dropOneEnd() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.dropEnds == 0 {
+		return false
 	}
+	k.dropEnds--
+	return true
+}
+
+// attach dials the socket of the holder of session, which the host splices its connection onto. A holder that is not live
+// is gone.
+func (k *fakeKeeper) attach(ctx context.Context, session string) (net.Conn, *fleetv1.Result, error) {
 	dir := k.dirOf(session)
 	live, err := holder.Live(dir)
 	if err != nil {
@@ -257,14 +263,14 @@ func (k *fakeKeeper) gone(work *fleetv1.Gone) (net.Conn, *fleetv1.Result, error)
 // result returns the Result of a Work that answers with no value: ok when err is nil, and otherwise failed with err's text.
 func result(err error) *fleetv1.Result {
 	if err != nil {
-		return &fleetv1.Result{Detail: err.Error(), Code: string(node.CodeFailed)}
+		return &fleetv1.Result{Detail: err.Error(), ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}
 	}
 	return &fleetv1.Result{Ok: true}
 }
 
 // goneResult returns the failed Result of a session whose holder is gone: no holder holds its session lock.
 func goneResult() *fleetv1.Result {
-	return &fleetv1.Result{Detail: "no holder holds the session", Code: string(node.CodeGone)}
+	return &fleetv1.Result{Detail: "no holder holds the session", ResultCode: fleetv1.ResultCode_RESULT_CODE_GONE}
 }
 
 // exitAnswer returns the answer of an end or gone Work for a holder's exit record, and whether the holder wrote one.
@@ -524,29 +530,35 @@ func TestHoldersEndWithoutExitRecord(t *testing.T) {
 	}
 }
 
-// TestHoldersHostLeft checks that an attach the host's take ended before it answered matches holderhost.ErrUnreachable, and
-// that a host that leaves before the holder's end is answered ends the linked process with a holder.NoExitRecordError that
-// names the host and reports that the host left.
-func TestHoldersHostLeft(t *testing.T) {
+// firedClock is a holder.Clock whose timers have all fired already, so a retry that waits on one goes at once.
+type firedClock struct{}
+
+// After returns a timer that has fired already.
+func (firedClock) After(time.Duration) <-chan time.Time {
+	fired := make(chan time.Time, 1)
+	fired <- time.Time{}
+	return fired
+}
+
+// TestHoldersEndDroppedIsAskedAgain checks that an end Work the Keeper fails before it is answered is asked again, and that
+// the holder's end is then reported: a host whose connections drop, and whose end Work fails, has not left while the holder
+// ends, so the linked process ends with a holder.NoExitRecordError that names the host and does not say the host left.
+func TestHoldersEndDroppedIsAskedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	startHolder(t, f, "left")
-
-	f.keeper.withdrawAttach = true
-	_, _, err := f.host.Reattach(t.Context(), "left", 0, holder.WireVersion)
-	if !errors.Is(err, holderhost.ErrUnreachable) {
-		t.Fatalf("Reattach of a withdrawn attach = %v, want holderhost.ErrUnreachable", err)
-	}
-
-	f.keeper.withdrawAttach = false
-	f.keeper.withdrawEnd = true
-	process, _, err := f.host.Reattach(t.Context(), "left", 0, holder.WireVersion)
+	f.keeper.dropEnds = 1
+	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: f.keeper, Clock: firedClock{}})
+	process, _, err := host.Reattach(t.Context(), "left", 0, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("Reattach: %v", err)
 	}
-	// The holder runs on, so its end is not what ends the process: the host's connections drop with its take.
+	// The host's connections drop with its take, and the holder is killed, so it ends with no exit record.
 	if err = f.keeper.dropConns(); err != nil {
 		t.Fatalf("drop the host's connections: %v", err)
+	}
+	if err = f.local.Kill(t.Context(), "left"); err != nil {
+		t.Fatalf("Kill: %v", err)
 	}
 
 	err = process.Wait()
@@ -554,12 +566,21 @@ func TestHoldersHostLeft(t *testing.T) {
 	if !errors.As(err, &noExit) {
 		t.Fatalf("Wait = %v, want a holder.NoExitRecordError", err)
 	}
-	if noExit.Host != hostName || !noExit.HostGone {
+	if noExit.Host != hostName || noExit.HostGone {
 		t.Fatalf(
-			"NoExitRecordError{Host: %q, HostGone: %t}, want host %s and HostGone true",
+			"NoExitRecordError{Host: %q, HostGone: %t}, want host %s and HostGone false",
 			noExit.Host,
 			noExit.HostGone,
 			hostName,
 		)
+	}
+	ends := 0
+	for _, work := range f.keeper.works() {
+		if _, isEnd := work.GetKind().(*fleetv1.Work_End); isEnd {
+			ends++
+		}
+	}
+	if ends != 2 {
+		t.Fatalf("the end Work was asked %d times, want 2: the dropped one, and the one asked again", ends)
 	}
 }

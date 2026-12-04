@@ -6,12 +6,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/fleetagent"
-	"github.com/joshsymonds/orrery/internal/fleetctl"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
@@ -217,18 +217,37 @@ func TestPublicHostsStartUnknownHost(t *testing.T) {
 	}
 }
 
-// TestPublicHostsStartUnreachableHost starts a session on host b, which holds no open Take and has never been heard.
-// Its check cannot run, so the start answers unavailable naming b and that it has never been heard, and forwards
-// nothing.
+// TestPublicHostsStartUnreachableHost starts a session on host b, which holds no open Take and has never been heard. Its check
+// cannot run, so the start waits on b: it is not answered, and it forwards nothing, until the caller leaves. The check is
+// queued for b while the start waits, and when the caller leaves, the start answers with the caller's cancellation.
 func TestPublicHostsStartUnreachableHost(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "project")
 	makeHostFolder(t, dir)
 	fake := &fakeEngine{}
-	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), newPaneWorkRig(t)))
+	rig := newPaneWorkRig(t)
+	control := controlClient(t, rigStartHandler(t, t.TempDir(), newFakeOrreryd(t, fake), rig))
 
-	_, err := startOnHost(t, control, routingHost, dir)
-	assertConnectError(t, err, connect.CodeUnavailable, (&fleetctl.UnavailableError{Host: routingHost}).Error())
+	startCtx, leave := context.WithCancel(t.Context())
+	answers := make(chan error, 1)
+	go func() {
+		_, err := control.Start(startCtx, connect.NewRequest(&orreryv1.StartRequest{
+			Host: routingHost, Dir: dir, Prompt: "synthetic prompt", Id: synthSessionID,
+		}))
+		answers <- err
+	}()
+	for rig.inboxKinds(t, routingHost)["check_folder"] == 0 {
+		select {
+		case err := <-answers:
+			t.Fatalf("Start answered %v before its caller left, want it to wait on host %s", err, routingHost)
+		default:
+		}
+		runtime.Gosched()
+	}
+	leave()
+	if code := connect.CodeOf(<-answers); code != connect.CodeCanceled {
+		t.Fatalf("Start answered with code %v, want canceled once its caller left", code)
+	}
 	if calls := fake.recorded(); len(calls) != 0 {
 		t.Fatalf("engine recorded %d calls for an unreachable host, want none", len(calls))
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -522,10 +523,10 @@ func TestPaneRoutingUnknownHost(t *testing.T) {
 	}
 }
 
-// TestPaneRoutingUnreachableHost names a host that holds no Take, so no host loop answers its calls. Its call fails
-// unavailable, naming the host and that it has never been heard, and so does its WatchConversation, which is refused as
-// Hosts.Watch answers it. A controller with no Hosts client fails the same calls unavailable too, since it has no way
-// to run them on the host.
+// TestPaneRoutingUnreachableHost names a host that holds no Take, so no host loop answers its calls. Its Screen and its
+// WatchConversation queue in the host's inbox and wait for it, unanswered, until the caller leaves; then each answers
+// with the caller's cancellation. A controller with no Hosts client fails the same calls unavailable too, since it has
+// no way to run them on the host.
 func TestPaneRoutingUnreachableHost(t *testing.T) {
 	t.Parallel()
 
@@ -534,17 +535,43 @@ func TestPaneRoutingUnreachableHost(t *testing.T) {
 	rig := newPaneWorkRig(t)
 	client := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
-	_, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
-		Pane: routingPane, Host: routingHost,
-	}))
-	requireRoutedError(t, "Screen naming an unreachable host", err, connect.CodeUnavailable,
-		"host "+routingHost+" is unavailable: it has never been heard")
-	requireRoutedError(t, "WatchConversation naming an unreachable host",
-		routedWatchError(t.Context(), client, routingHost), connect.CodeUnavailable,
-		"host "+routingHost+" is unavailable: it has never been heard")
+	ctx, leave := context.WithCancel(t.Context())
+	screen := make(chan error, 1)
+	watch := make(chan error, 1)
+	go func() {
+		_, err := client.Screen(ctx, connect.NewRequest(&orreryv1.ScreenRequest{
+			Pane: routingPane, Host: routingHost,
+		}))
+		screen <- err
+	}()
+	go func() {
+		watch <- routedWatchError(ctx, client, routingHost)
+	}()
+	// Each call must be queued in the host's inbox, and neither may answer before its caller leaves. The loop ends once
+	// the inbox holds both items, or fails at the first answer.
+	want := map[string]int{"screen": 1, "watch_conversation": 1}
+	for !maps.Equal(rig.inboxKinds(t, routingHost), want) {
+		select {
+		case err := <-screen:
+			t.Fatalf("Screen naming %s answered (error %v) before its caller left, want it to wait", routingHost, err)
+		case err := <-watch:
+			t.Fatalf("WatchConversation naming %s answered (error %v) before its caller left, want it to wait",
+				routingHost, err)
+		default:
+		}
+		runtime.Gosched()
+	}
+	leave()
+	if code := connect.CodeOf(<-screen); code != connect.CodeCanceled {
+		t.Fatalf("Screen naming %s answered with code %v, want canceled once its caller left", routingHost, code)
+	}
+	if code := connect.CodeOf(<-watch); code != connect.CodeCanceled {
+		t.Fatalf("WatchConversation naming %s answered with code %v, want canceled once its caller left",
+			routingHost, code)
+	}
 
 	noFleet := routingClient(t, a, server.Config{Hosts: []string{routingHost}})
-	_, err = noFleet.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
+	_, err := noFleet.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
 		Pane: routingPane, Host: routingHost,
 	}))
 	requireRoutedError(t, "Screen naming a host with no Hosts client", err, connect.CodeUnavailable,

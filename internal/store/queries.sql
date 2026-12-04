@@ -2956,7 +2956,7 @@ SELECT * FROM host_health WHERE host = ? ORDER BY id DESC LIMIT 1;
 SELECT * FROM host_health WHERE id IN (SELECT MAX(id) FROM host_health GROUP BY host) ORDER BY host;
 
 -- name: InsertInboxItem :one
-INSERT INTO host_inbox (host, kind, work, queued) VALUES (?, ?, ?, ?) RETURNING id;
+INSERT INTO host_inbox (host, kind, work, queued, owner_epic, owner_seq) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;
 
 -- name: ListUnsettledInbox :many
 SELECT * FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id;
@@ -2973,6 +2973,12 @@ FROM host_inbox WHERE taken IS NULL GROUP BY host ORDER BY host;
 
 -- name: ListUnsettledInboxAll :many
 SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY host, id;
+
+-- name: ListUnsettledInboxAllByID :many
+SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY id;
+
+-- name: PruneSettledInbox :exec
+DELETE FROM host_inbox WHERE settled IS NOT NULL AND settled < sqlc.arg(cutoff);
 
 -- name: InsertHostCall :one
 INSERT INTO epic_host_calls (epic, seq, call, key, host, started_at)
@@ -3001,7 +3007,11 @@ ORDER BY seq DESC LIMIT 1;
 
 -- name: EndOpenHostCalls :exec
 UPDATE epic_host_calls SET ended_at = sqlc.arg(ended_at), outcome = 'failed', detail = sqlc.arg(detail)
-WHERE outcome = '';
+WHERE outcome = '' AND NOT EXISTS (
+    SELECT 1 FROM host_inbox
+    WHERE host_inbox.owner_epic = epic_host_calls.epic AND host_inbox.owner_seq = epic_host_calls.seq
+        AND host_inbox.settled IS NULL
+);
 
 -- name: GetEpicRepository :one
 SELECT repository FROM epics WHERE id = sqlc.arg(id);

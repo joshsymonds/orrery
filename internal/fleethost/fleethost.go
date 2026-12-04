@@ -23,18 +23,18 @@ import (
 // Result, it takes the connection a host dials for a Work, and it reports each host's reachability and heartbeat. The
 // fleetctl Keeper is one.
 type Keeper interface {
-	// CallHost queues work in host's inbox, waits for the host to answer it, and returns the Result the host gives it. A host
-	// that holds no open Take, or is behind, refuses it with an error that matches holderhost.ErrUnreachable and names host;
-	// Ready reports when such a host is ready to take work.
-	CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
-	// Link queues work in host's inbox for a host-work kind that needs a connection, and returns the connection the host
-	// dialed for it, and the Result the host gives the Work. The connection is nil unless the Result is ok, and it stays open
-	// after ctx ends. A host it cannot reach, or that does not answer in time, is an error that matches
+	// CallHost stores work in host's inbox, waits for the host to answer it, and returns the Result the host gives it. The work
+	// is stored whether or not host holds an open Take and whether or not it is behind, and it waits however long the host is
+	// away: the call has no bound of its own. When ctx ends first, the work is cancelled, and the error matches
 	// holderhost.ErrUnreachable and names host.
+	CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
+	// Link stores work in host's inbox for a host-work kind that needs a connection, and returns the connection the host dialed
+	// for it, and the Result the host gives the Work. The connection is nil unless the Result is ok, and it stays open after ctx
+	// ends. The Link waits as CallHost does; when ctx ends first, the error matches holderhost.ErrUnreachable and names host.
 	Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error)
 	// Ready reports whether host is ready to take work: it holds an open Take and is not behind. It also returns a channel that
-	// closes at the next change in that. A host op that the Keeper refuses for a host that is not ready waits on the channel,
-	// and asks again once the host is ready.
+	// closes at the next change in that. A host op does not wait on it: the Keeper stores the op's Work whether or not host is
+	// ready.
 	Ready(host string) (bool, <-chan struct{})
 	// Reach reports whether host is reachable now, and returns a channel that closes at the next change in that.
 	Reach(host string) (bool, <-chan struct{})

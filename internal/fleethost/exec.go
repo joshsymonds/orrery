@@ -12,7 +12,6 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 )
@@ -117,7 +116,7 @@ func commandCause(code int) error {
 
 // ReadFile reads the file at path on the host.
 func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileRead), Path: path}
+	spec := &fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_READ, Path: path}
 	answer, err := e.host.file(ctx, "read", spec, path)
 	if err != nil {
 		return nil, err
@@ -128,7 +127,11 @@ func (e *Exec) ReadFile(ctx context.Context, path string) ([]byte, error) {
 // ReadRooted reads the regular file name inside root on the host. A file that is not regular fails with an error matching
 // hostexec.ErrNotRegular.
 func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileReadRooted), Root: root, Name: name}
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED,
+		Root:      root,
+		Name:      name,
+	}
 	answer, err := e.host.file(ctx, "read", spec, filepath.Join(root, name))
 	if err != nil {
 		return nil, err
@@ -138,17 +141,23 @@ func (e *Exec) ReadRooted(ctx context.Context, root, name string) ([]byte, error
 
 // Stat describes the file at path on the host, following symlinks.
 func (e *Exec) Stat(ctx context.Context, path string) (fs.FileInfo, error) {
-	return e.host.info(ctx, "stat", &fleetv1.FileSpec{Op: string(node.FileStat), Path: path}, path)
+	return e.host.info(ctx, "stat", &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_STAT,
+		Path:      path,
+	}, path)
 }
 
 // Lstat describes the file at path on the host without following a final symlink.
 func (e *Exec) Lstat(ctx context.Context, path string) (fs.FileInfo, error) {
-	return e.host.info(ctx, "lstat", &fleetv1.FileSpec{Op: string(node.FileLstat), Path: path}, path)
+	return e.host.info(ctx, "lstat", &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_LSTAT,
+		Path:      path,
+	}, path)
 }
 
 // ReadDir lists the directory at path on the host.
 func (e *Exec) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileReadDir), Path: path}
+	spec := &fleetv1.FileSpec{Operation: fleetv1.FileOperation_FILE_OPERATION_READ_DIR, Path: path}
 	answer, err := e.host.file(ctx, "readdir", spec, path)
 	if err != nil {
 		return nil, err
@@ -163,21 +172,34 @@ func (e *Exec) ReadDir(ctx context.Context, path string) ([]fs.DirEntry, error) 
 
 // WriteFile writes data to the file at path on the host, creating it with perm when it is missing.
 func (e *Exec) WriteFile(ctx context.Context, path string, data []byte, perm fs.FileMode) error {
-	spec := &fleetv1.FileSpec{Op: string(node.FileWrite), Path: path, Data: data, Perm: uint32(perm)}
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_WRITE,
+		Path:      path,
+		Data:      data,
+		Perm:      uint32(perm),
+	}
 	_, err := e.host.file(ctx, "write", spec, path)
 	return err
 }
 
 // Symlink makes link a symbolic link to target on the host.
 func (e *Exec) Symlink(ctx context.Context, target, link string) error {
-	spec := &fleetv1.FileSpec{Op: string(node.FileSymlink), Path: link, Target: target}
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_SYMLINK,
+		Path:      link,
+		Target:    target,
+	}
 	_, err := e.host.file(ctx, "symlink", spec, link)
 	return err
 }
 
 // MkdirTemp makes a new directory in dir on the host, named from pattern, and returns its path.
 func (e *Exec) MkdirTemp(ctx context.Context, dir, pattern string) (string, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileMkdirTemp), Path: dir, Pattern: pattern}
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP,
+		Path:      dir,
+		Pattern:   pattern,
+	}
 	answer, err := e.host.file(ctx, "mkdirtemp", spec, dir)
 	if err != nil {
 		return "", err
@@ -187,26 +209,39 @@ func (e *Exec) MkdirTemp(ctx context.Context, dir, pattern string) (string, erro
 
 // MkdirAll makes path and any missing parents of it on the host.
 func (e *Exec) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
-	spec := &fleetv1.FileSpec{Op: string(node.FileMkdirAll), Path: path, Perm: uint32(perm)}
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL,
+		Path:      path,
+		Perm:      uint32(perm),
+	}
 	_, err := e.host.file(ctx, "mkdir", spec, path)
 	return err
 }
 
 // Remove removes the file or empty directory at path on the host.
 func (e *Exec) Remove(ctx context.Context, path string) error {
-	_, err := e.host.file(ctx, "remove", &fleetv1.FileSpec{Op: string(node.FileRemove), Path: path}, path)
+	_, err := e.host.file(ctx, "remove", &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE,
+		Path:      path,
+	}, path)
 	return err
 }
 
 // RemoveAll removes path and everything under it on the host. A path that does not exist is not an error.
 func (e *Exec) RemoveAll(ctx context.Context, path string) error {
-	_, err := e.host.file(ctx, "removeall", &fleetv1.FileSpec{Op: string(node.FileRemoveAll), Path: path}, path)
+	_, err := e.host.file(ctx, "removeall", &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL,
+		Path:      path,
+	}, path)
 	return err
 }
 
 // EvalSymlinks returns path on the host with every symlink in it resolved.
 func (e *Exec) EvalSymlinks(ctx context.Context, path string) (string, error) {
-	spec := &fleetv1.FileSpec{Op: string(node.FileEvalSymlinks), Path: path}
+	spec := &fleetv1.FileSpec{
+		Operation: fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS,
+		Path:      path,
+	}
 	answer, err := e.host.file(ctx, "evalsymlinks", spec, path)
 	if err != nil {
 		return "", err
@@ -226,7 +261,8 @@ func (e *Exec) SessionDir(holders, session string) (string, error) {
 
 // Launch starts the child cfg describes under a holder on the host, and returns it once the holder is attached. A launch
 // needs a state directory, which the holder's directory is computed from, and it fails on a LimitSignal, which is a test seam
-// that does not travel to the host.
+// that does not travel to the host. A host whose gate holder of the session is live already answers RESULT_CODE_HOLDER_LIVE,
+// and Launch reattaches that holder under cfg's scope rather than failing.
 func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	host := e.host
 	switch {
@@ -255,7 +291,11 @@ func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, 
 		Tail:     int64(cfg.Tail),
 	}
 	work := &fleetv1.Work{Kind: &fleetv1.Work_GateLaunch{GateLaunch: &fleetv1.GateLaunch{Gate: spec}}}
-	if _, err = host.call(ctx, "gate launch", work); err != nil {
+	res, err := host.call(ctx, "gate launch", work)
+	if res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_HOLDER_LIVE {
+		return e.Reattach(ctx, dir, cfg.Scope)
+	}
+	if err != nil {
 		return nil, err
 	}
 	process, err := host.attachGate(ctx, host.newGateLink(dir, cfg.Scope))
@@ -313,9 +353,12 @@ func (e *Exec) KillLeftovers(dir string) error {
 	return err
 }
 
-// send runs work for op on the host once, through the Keeper, and returns the Result the host gives it. A Result that is not
-// ok is the error it names.
-func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
+// call runs work for op on the host through the Keeper, and returns the Result the host gives it. The Keeper stores the Work
+// whether or not the host holds an open Take and whether or not it is behind, and the call waits for the host's answer however
+// long the host is away, so it ends only when the host answers or ctx ends. A Result that is not ok is returned with the error
+// it names, so a caller may accept a failed Result that carries an answer it adopts. When ctx ends first, the error matches
+// holderhost.ErrUnreachable and names the host.
+func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	res, err := h.cfg.Keeper.CallHost(ctx, h.cfg.Name, work)
 	if err != nil {
 		return nil, h.opErr(op, err)
@@ -323,40 +366,24 @@ func (h *Host) send(ctx context.Context, op string, work *fleetv1.Work) (*fleetv
 	if res.GetOk() {
 		return res, nil
 	}
-	return nil, h.failure(op, res)
+	return res, h.failure(op, res)
 }
 
-// call runs work for op on the host, and while the Keeper refuses it because the host holds no open Take or is behind, waits
-// until the host is ready and asks again. The call ends only when the host answers or ctx ends: a host that reads offline is
-// waited for like any other, so a caller that cannot end its ctx is held until its host returns or the caller stops. A failure
-// the host gave ends the call with that failure. When ctx ends first, the error is the refusal that matches
-// holderhost.ErrUnreachable, joined with ctx's error.
-func (h *Host) call(ctx context.Context, op string, work *fleetv1.Work) (*fleetv1.Result, error) {
-	for {
-		res, err := h.send(ctx, op, work)
-		if !errors.Is(err, holderhost.ErrUnreachable) {
-			return res, err
-		}
-		if waitErr := h.awaitReady(ctx); waitErr != nil {
-			return nil, errors.Join(err, waitErr)
-		}
-	}
-}
-
-// failure returns the error of a Result that is not ok, for op on the host. The Code of the Result names a holder class, as
-// node.Code names it, and the error wraps the holder error of that class, as the node Client's respErr does. Any other Code
-// leaves the error the Result's Detail.
+// failure returns the error of a Result that is not ok, for op on the host. The result_code of the Result names a holder class,
+// and the error wraps the holder error of that class, as the node Client's respErr does. Any other result_code leaves the
+// error the Result's Detail.
 func (h *Host) failure(op string, res *fleetv1.Result) error {
 	detail := res.GetDetail()
-	switch res.GetCode() {
-	case string(node.CodeGone):
+	switch res.GetResultCode() {
+	case fleetv1.ResultCode_RESULT_CODE_GONE:
 		return h.opErr(op, fmt.Errorf("%s: %w", detail, holder.ErrGone))
-	case string(node.CodeUnattachable):
+	case fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE:
 		return h.opErr(op, fmt.Errorf("%s: %w", detail, holder.ErrUnattachable))
-	case string(node.CodeNoAnswer):
+	case fleetv1.ResultCode_RESULT_CODE_NO_ANSWER:
 		return h.opErr(op, fmt.Errorf("%s: %w: %w", detail, holder.ErrUnattachable, holder.ErrNoAnswer))
+	default:
+		return h.opErr(op, errors.New(detail))
 	}
-	return h.opErr(op, errors.New(detail))
 }
 
 // opErr names the op and the host in err.
@@ -367,24 +394,6 @@ func (h *Host) opErr(op string, err error) error {
 // missing returns the error of an answer that carries no result of op's kind.
 func (h *Host) missing(op string) error {
 	return h.opErr(op, errors.New("the answer names no result of its kind"))
-}
-
-// awaitReady waits until the Keeper reports the host ready to take work, and returns nil then. It returns ctx's error, wrapped,
-// when ctx ends first. A host that is ready at the call is returned at once, so the caller asks it again with no wait.
-func (h *Host) awaitReady(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("fleethost: wait for %s: %w", h.cfg.Name, err)
-	}
-	ready, changed := h.cfg.Keeper.Ready(h.cfg.Name)
-	if ready {
-		return nil
-	}
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("fleethost: wait for %s to be ready: %w", h.cfg.Name, ctx.Err())
-	case <-changed:
-		return nil
-	}
 }
 
 // bound returns a context that ends once opBound has passed on the clock, or once parent ends, and the func that releases
@@ -413,26 +422,26 @@ func (h *Host) file(ctx context.Context, op string, spec *fleetv1.FileSpec, wher
 	if answer == nil {
 		return nil, h.missing(op)
 	}
-	if errno := answer.GetErrno(); errno != "" {
+	if errno := answer.GetError(); errno != fleetv1.FileErrno_FILE_ERRNO_UNSPECIFIED {
 		return nil, h.errnoErr(op, where, errno)
 	}
 	return answer, nil
 }
 
 // errnoErr returns the error of the fs kind that errno names, for op on where, as os returns it, or hostexec.ErrNotRegular.
-func (h *Host) errnoErr(op, where, errno string) error {
+func (h *Host) errnoErr(op, where string, errno fleetv1.FileErrno) error {
 	var kind error
 	switch errno {
-	case string(node.ErrnoNotExist):
+	case fleetv1.FileErrno_FILE_ERRNO_NOT_EXIST:
 		kind = fs.ErrNotExist
-	case string(node.ErrnoExist):
+	case fleetv1.FileErrno_FILE_ERRNO_EXIST:
 		kind = fs.ErrExist
-	case string(node.ErrnoPermission):
+	case fleetv1.FileErrno_FILE_ERRNO_PERMISSION:
 		kind = fs.ErrPermission
-	case string(node.ErrnoNotRegular):
+	case fleetv1.FileErrno_FILE_ERRNO_NOT_REGULAR:
 		return fmt.Errorf("%w: %s", hostexec.ErrNotRegular, where)
 	default:
-		return h.opErr(op, fmt.Errorf("%s: the host names an unknown errno %q", where, errno))
+		return h.opErr(op, fmt.Errorf("%s: the host names an unknown errno %v", where, errno))
 	}
 	return &fs.PathError{Op: op, Path: where, Err: kind}
 }
@@ -520,7 +529,7 @@ func (h *Host) exitRecord(ctx context.Context, dir string) (holder.Exit, bool, e
 // exitOf returns the holder.Exit that the exit record exit holds.
 func exitOf(exit *fleetv1.Exit) holder.Exit {
 	out := holder.Exit{
-		Reason:      exit.GetReason(),
+		Reason:      holderReason(exit.GetExitReason()),
 		Code:        int(exit.GetCode()),
 		Signal:      exit.GetSignal(),
 		StdoutEnd:   exit.GetStdoutEnd(),
@@ -534,6 +543,20 @@ func exitOf(exit *fleetv1.Exit) holder.Exit {
 		out.Cost = &holder.GateCost{CPUUsec: cost.GetCpuUsec(), PeakBytes: cost.GetPeakBytes()}
 	}
 	return out
+}
+
+// holderReason returns the reason the holder's exit record gives for reason, which is "" when reason names none.
+func holderReason(reason fleetv1.ExitReason) string {
+	switch reason {
+	case fleetv1.ExitReason_EXIT_REASON_EXITED:
+		return holder.ReasonExited
+	case fleetv1.ExitReason_EXIT_REASON_STOPPED:
+		return holder.ReasonStopped
+	case fleetv1.ExitReason_EXIT_REASON_LIMIT:
+		return holder.ReasonLimit
+	default:
+		return ""
+	}
 }
 
 // gateEnded reports whether the gate holder of dir has ended on the host, and the exit record it left once it has, or nil
@@ -553,21 +576,14 @@ func (h *Host) gateEnded(ctx context.Context, dir string) (*holder.Exit, bool, e
 	return &exit, true, nil
 }
 
-// attachGate takes over the gate holder that link reaches, as holder.ReattachLink does. While the host cannot be reached, it
-// waits until the host is ready and attaches again, until the host answers or ctx ends, as call does.
+// attachGate takes over the gate holder that link reaches, as holder.ReattachLink does. The link's dial waits for the host
+// however long it is away, so the attach ends only when the host answers or ctx ends.
 func (h *Host) attachGate(ctx context.Context, link *gateLink) (*holder.Process, error) {
-	for {
-		process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
-		if err == nil {
-			return process, nil
-		}
-		if !errors.Is(err, holderhost.ErrUnreachable) {
-			return nil, fmt.Errorf("fleethost: attach the gate holder: %w", err)
-		}
-		if waitErr := h.awaitReady(ctx); waitErr != nil {
-			return nil, errors.Join(err, waitErr)
-		}
+	process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
+	if err != nil {
+		return nil, fmt.Errorf("fleethost: attach the gate holder: %w", err)
 	}
+	return process, nil
 }
 
 // gateLink is the holder.Link of one gate's holder on the host, the holder that serves the directory holderDir names. Dial

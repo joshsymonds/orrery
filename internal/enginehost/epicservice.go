@@ -174,11 +174,8 @@ func (s *epicService) placeHost(named string) (string, error) {
 	if name == "" {
 		name = s.placement.Default()
 	}
-	switch {
-	case errors.Is(err, ErrUnknownHost):
+	if errors.Is(err, ErrUnknownHost) {
 		return "", unknownHostRefusal(name)
-	case errors.Is(err, ErrUnreachableHost):
-		return "", refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf("host %s is unreachable", name))
 	}
 	return "", epicStoreError(fmt.Errorf("place host %s: %w", name, err))
 }

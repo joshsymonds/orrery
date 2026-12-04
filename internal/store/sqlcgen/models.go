@@ -1283,14 +1283,16 @@ type HostHealth struct {
 }
 
 type HostInbox struct {
-	ID      int64
-	Host    string
-	Kind    string
-	Work    []byte
-	Queued  int64
-	Taken   interface{}
-	Settled interface{}
-	Result  interface{}
+	ID        int64
+	Host      string
+	Kind      int64
+	Work      []byte
+	Queued    int64
+	Taken     interface{}
+	Settled   interface{}
+	Result    interface{}
+	OwnerEpic interface{}
+	OwnerSeq  interface{}
 }
 
 type HostReport struct {

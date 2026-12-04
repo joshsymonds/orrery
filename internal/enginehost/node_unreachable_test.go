@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -104,10 +103,10 @@ func requireRows(t *testing.T, before, after map[string]store.EngineRow) {
 	}
 }
 
-// TestNodeUnreachableRefusedHostRefusesStartAndSay takes b down, so that its agent refuses every dial. Its live session is
-// interrupted by its host's absence, and each session on b reads unreachable once the clock passes OfflineAfter. Nothing
-// on b starts or moves while the controller's own host goes on.
-func TestNodeUnreachableRefusedHostRefusesStartAndSay(t *testing.T) {
+// TestNodeUnreachableQueuedHostCompletesOnReturn takes b down, so that its agent refuses every dial. Each session on b reads
+// unreachable once the clock passes OfflineAfter, and stays live. Nothing on b is refused: a Say and a Start on b queue their
+// work in b's inbox, and each completes once b returns. The controller's own host goes on meanwhile.
+func TestNodeUnreachableQueuedHostCompletesOnReturn(t *testing.T) {
 	t.Parallel()
 	rig := newUnreachableRig(t)
 	m := rig.manager(t, nil)
@@ -123,14 +122,9 @@ func TestNodeUnreachableRefusedHostRefusesStartAndSay(t *testing.T) {
 		t.Fatalf("Stop of the session on the controller: %v", err)
 	}
 
-	// b's agent stops, and its relay refuses each dial. The live session's link to its holder ends with the host, so the
-	// session is stored interrupted by its host's absence.
+	// b's agent stops, and its relay refuses each dial. Its holders keep running, so each session on b stays live: the end
+	// watch of a holder waits for b rather than taking b as having left.
 	rig.fleet.StopAgent(t, "b")
-	waitApplied(t, rig.applier, "the live session interrupted by its host's absence", func(op store.EngineOp) bool {
-		set, ok := op.(store.EngineSet)
-		return ok && set.ID == live && set.Changes.State != nil && *set.Changes.State == stateInterrupted
-	})
-	before := engineRowsOf(t, rig.s, live, stopped)
 	rig.fleet.WaitReach(t, "b", false)
 
 	// The controller's own host completes meanwhile: a Say to its stopped session, and a Start of a new session.
@@ -142,11 +136,6 @@ func TestNodeUnreachableRefusedHostRefusesStartAndSay(t *testing.T) {
 			return hasBlock(t, h, "fake reply 2")
 		})
 	startReplied(t, rig, m, StartRequest{Dir: t.TempDir(), Prompt: nodePrompt})
-
-	// Now that b reads unreachable, a Say to the stopped session on b is refused before its resume reaches b.
-	if err := m.Say(t.Context(), SayRequest{ID: stopped, Text: "again"}); !errors.Is(err, ErrHostUnreachable) {
-		t.Fatalf("Say to the stopped session on b = %v, want an error matching ErrHostUnreachable", err)
-	}
 
 	// Each session on b reads unreachable, and the controller's own session reads reachable, each on its own host.
 	for _, id := range []string{live, stopped} {
@@ -166,34 +155,58 @@ func TestNodeUnreachableRefusedHostRefusesStartAndSay(t *testing.T) {
 		t.Fatalf("Reach of the controller's session = %+v, want host a reachable", got)
 	}
 
-	// No Start on b succeeds, and nothing is stored for it.
-	const refused = "fedcba9876543210fedcba9876543210"
-	_, startErr := m.Start(t.Context(), StartRequest{ID: refused, Dir: t.TempDir(), Prompt: nodePrompt, Host: "b"})
-	if !errors.Is(startErr, ErrHostUnreachable) {
-		t.Fatalf("Start on b while it is unreachable = %v, want an error matching ErrHostUnreachable", startErr)
+	// A Say to each session on b and a Start on b are queued for b, not refused: each waits for b to answer.
+	const queued = "fedcba9876543210fedcba9876543210"
+	says := make(chan error, 2)
+	for _, id := range []string{live, stopped} {
+		go func() { says <- m.Say(t.Context(), SayRequest{ID: id, Text: "again"}) }()
 	}
-	if _, err := rig.s.EngineSession(t.Context(), refused); !errors.Is(err, store.ErrNoEngineSession) {
-		t.Fatalf("row of the refused Start = %v, want none stored", err)
+	starts := make(chan error, 1)
+	go func() {
+		_, err := m.Start(t.Context(), StartRequest{ID: queued, Dir: t.TempDir(), Prompt: nodePrompt, Host: "b"})
+		starts <- err
+	}()
+	select {
+	case err := <-says:
+		t.Fatalf("a Say on b returned %v while b is down, want it queued for b", err)
+	case err := <-starts:
+		t.Fatalf("a Start on b returned %v while b is down, want it queued for b", err)
+	default:
 	}
 
-	// A Say to a session on b fails, and each session stays where it was: its row is unchanged, and no holder of it is on the
-	// controller.
-	for _, id := range []string{live, stopped} {
-		if err := m.Say(t.Context(), SayRequest{ID: id, Text: "again"}); !errors.Is(err, ErrHostUnreachable) {
-			t.Fatalf("Say to session %s on b = %v, want an error matching ErrHostUnreachable", id, err)
+	// b returns, and each queued call completes with its host's answer.
+	rig.fleet.RestartAgent(t, "b")
+	for range 2 {
+		if err := <-says; err != nil {
+			t.Fatalf("a Say on b after its return: %v", err)
 		}
 	}
-	requireRows(t, before, engineRowsOf(t, rig.s, live, stopped))
-	requireDirGone(t, holderDir(t, rig.stateA, live))
-	requireDirGone(t, holderDir(t, rig.stateA, stopped))
+	if err := <-starts; err != nil {
+		t.Fatalf("a Start on b after its return: %v", err)
+	}
+	waitHistory(t, engineOf(m), rig.path, queued, "the first reply block of the Start on b",
+		func(h store.EngineHistory) bool {
+			return hasBlock(t, h, "fake reply 1")
+		})
+	for _, id := range []string{live, stopped, queued} {
+		row, err := rig.s.EngineSession(t.Context(), id)
+		if err != nil {
+			t.Fatalf("engine row %s: %v", id, err)
+		}
+		if row.Host != "b" {
+			t.Fatalf("row of session %s names host %q, want it to stay on b", id, row.Host)
+		}
+	}
 
-	// The live session keeps its process and its holder on b.
+	// The live session keeps its process and its holder on b, and none of them is on the controller.
 	requireProcessRunning(t, fakePID(t, liveDir))
 	if _, err := os.Stat(holderDir(t, rig.fleet.StateDirs["b"], live)); err != nil {
 		t.Fatalf("holder of the live session on b: %v", err)
 	}
+	requireDirGone(t, holderDir(t, rig.stateA, live))
+	requireDirGone(t, holderDir(t, rig.stateA, stopped))
 
-	// The controller's own host still starts a session while b is unreachable.
+	// The controller's own host still starts a session while b is up.
 	startReplied(t, rig, m, StartRequest{Dir: t.TempDir(), Prompt: nodePrompt})
 }
 

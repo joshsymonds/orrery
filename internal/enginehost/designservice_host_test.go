@@ -123,10 +123,10 @@ func TestDesignCreateDefaultHostNamedReachable(t *testing.T) {
 		"design-named", designHostAgent, designHostAgent)
 }
 
-// TestDesignCreateDefaultHostRefusesUnknownAndUnreachable checks that a design that names a host the controller does
-// not run work on is refused as InvalidArgument, that one that names a listed host whose agent is down is refused as
-// FailedPrecondition, that both messages name the host, and that a refused design stores nothing.
-func TestDesignCreateDefaultHostRefusesUnknownAndUnreachable(t *testing.T) {
+// TestDesignCreateDefaultHostRefusesUnknownPlacesUnreachable checks that a design that names a host the controller does not
+// run work on is refused as InvalidArgument, naming the host, and that one that names a listed host whose agent is down is
+// placed on it, since work for an unheard host waits in its inbox. A refused design stores nothing.
+func TestDesignCreateDefaultHostRefusesUnknownPlacesUnreachable(t *testing.T) {
 	t.Parallel()
 	fleet := fleettest.Start(t, designHostAgent)
 	st := epicTestStore(t)
@@ -138,14 +138,10 @@ func TestDesignCreateDefaultHostRefusesUnknownAndUnreachable(t *testing.T) {
 
 	fleet.StopAgent(t, designHostAgent)
 	fleet.WaitReach(t, designHostAgent, false)
-	_, err = svc.CreateDesign(t.Context(), createDesignOn("design-unreachable", designHostAgent))
-	wantDesignRefusal(t, err, connect.CodeFailedPrecondition, designHostAgent)
+	wantDesignHost(t, st, svc, "design-unreachable", designHostAgent, designHostAgent)
 
 	if _, err = st.Design(t.Context(), "design-unknown"); !errors.Is(err, store.ErrNoDesign) {
 		t.Errorf("Design after the unknown host's refusal: %v, want ErrNoDesign", err)
-	}
-	if _, err = st.Design(t.Context(), "design-unreachable"); !errors.Is(err, store.ErrNoDesign) {
-		t.Errorf("Design after the unreachable host's refusal: %v, want ErrNoDesign", err)
 	}
 
 	_, err = designHostService(st, nil).CreateDesign(t.Context(), createDesignOn("design-bare", designHostAgent))

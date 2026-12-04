@@ -304,10 +304,10 @@ func watchDelta(seq int64) *orreryv1.WatchConversationResponse {
 	return &orreryv1.WatchConversationResponse{Transcript: "/t.jsonl", Seq: seq}
 }
 
-// pushOf is the report that pushes delta to the controller as a PaneDelta of the watch 5.
-func pushOf(delta *orreryv1.WatchConversationResponse) *fleetv1.ReportRequest {
+// pushOf is the report that pushes delta to the controller as the delta numbered seq of the watch 5.
+func pushOf(seq uint64, delta *orreryv1.WatchConversationResponse) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_PaneDelta{
-		PaneDelta: &fleetv1.PaneDelta{Watch: "5", Delta: delta},
+		PaneDelta: &fleetv1.PaneDelta{Watch: "5", Seq: seq, Delta: delta},
 	}}
 }
 
@@ -433,7 +433,12 @@ func TestPaneWorkHostAnswersAFailedCallWithItsConnectError(t *testing.T) {
 	_, cancel, done := startPaneHost(t, newPanesHost(panes), nil, t.TempDir(), controller)
 	got := (<-controller.reports).GetResult()
 	endPaneHost(t, cancel, done)
-	want := &fleetv1.Result{Id: "1", Build: testBuild, Code: connect.CodeNotFound.String(), Detail: "no pane %3"}
+	want := &fleetv1.Result{
+		Id:         "1",
+		Build:      testBuild,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_NOT_FOUND,
+		Detail:     "no pane %3",
+	}
 	if !proto.Equal(got, want) {
 		t.Errorf("result = %v, want %v", got, want)
 	}
@@ -448,42 +453,35 @@ func TestPaneWorkHostAnswersAPaneCallOfAHostWithNoPanes(t *testing.T) {
 	got := (<-controller.reports).GetResult()
 	endPaneHost(t, cancel, done)
 	want := &fleetv1.Result{
-		Id: "1", Build: testBuild, Code: connect.CodeUnimplemented.String(), Detail: "this host serves no panes",
+		Id:         "1",
+		Build:      testBuild,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
+		Detail:     "this host serves no panes",
 	}
 	if !proto.Equal(got, want) {
 		t.Errorf("result = %v, want %v", got, want)
 	}
 }
 
-// TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile checks that a send the controller delivers again, on a Take
-// stream that opens after the first one broke, is answered from its done file, and that the handler is not called again.
+// TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile checks that a send whose Result the controller refuses is answered
+// from its done file on the next Take stream, and that the handler is not called again. The done file holds the Result
+// when the controller refuses it, so the Result is stored before it is sent. The next stream sends that Result before it
+// delivers anything, and the controller stores it then, so the send is not delivered again.
 func TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile(t *testing.T) {
 	t.Parallel()
 	panes := newPanesService()
 	stateDir := t.TempDir()
 	send := sendTextWork("4")
-	controller := newPaneController(nil,
+	refusedCh := make(chan *fleetv1.ReportRequest, 1)
+	controller := newPaneController(refuseFirstReport(refusedCh),
 		takeStream{works: []*fleetv1.Work{send}},
-		takeStream{works: []*fleetv1.Work{send}, hold: true},
+		takeStream{hold: true},
 	)
 	clock, cancel, done := startPaneHost(t, newPanesHost(panes), nil, stateDir, controller)
-	first := (<-controller.reports).GetResult()
-	next := <-clock.waits
-	next.ch <- time.Time{}
-	second := (<-controller.reports).GetResult()
-	endPaneHost(t, cancel, done)
+	first := (<-refusedCh).GetResult()
 
 	want := &fleetv1.Result{
 		Id: "4", Ok: true, Build: testBuild, Answer: &fleetv1.Result_SendText{SendText: sendTextAnswer()},
-	}
-	if !proto.Equal(first, want) {
-		t.Errorf("first answer = %v, want %v", first, want)
-	}
-	if !proto.Equal(second, want) {
-		t.Errorf("redelivered answer = %v, want %v", second, want)
-	}
-	if counts := panes.callCounts(); !maps.Equal(counts, map[string]int{"SendText": 1}) {
-		t.Errorf("handler calls = %v, want one SendText call", counts)
 	}
 	data, err := os.ReadFile(filepath.Join(stateDir, "fleet", "done", "4"))
 	if err != nil {
@@ -495,6 +493,21 @@ func TestPaneWorkHostAnswersARedeliveredSendFromItsDoneFile(t *testing.T) {
 	}
 	if !proto.Equal(stored, want) {
 		t.Errorf("done file = %v, want %v", stored, want)
+	}
+
+	next := <-clock.waits
+	next.ch <- time.Time{}
+	second := (<-controller.reports).GetResult()
+	endPaneHost(t, cancel, done)
+
+	if !proto.Equal(first, want) {
+		t.Errorf("first answer = %v, want %v", first, want)
+	}
+	if !proto.Equal(second, want) {
+		t.Errorf("answer on the next stream = %v, want the stored %v", second, want)
+	}
+	if counts := panes.callCounts(); !maps.Equal(counts, map[string]int{"SendText": 1}) {
+		t.Errorf("handler calls = %v, want one SendText call", counts)
 	}
 }
 
@@ -527,9 +540,9 @@ func TestPaneWatchPushHostPushesEachDeltaInOrder(t *testing.T) {
 	panes.deltas = []*orreryv1.WatchConversationResponse{watchDelta(1), watchDelta(2), watchDelta(3)}
 	controller := newPaneController(nil, takeStream{works: []*fleetv1.Work{watchWork()}, hold: true})
 	_, cancel, done := startPaneHost(t, newPanesHost(panes), nil, t.TempDir(), controller)
-	for _, delta := range panes.deltas {
-		if got := <-controller.reports; !proto.Equal(got, pushOf(delta)) {
-			t.Errorf("report = %v, want the delta %v pushed", got, delta)
+	for i, delta := range panes.deltas {
+		if got := <-controller.reports; !proto.Equal(got, pushOf(uint64(i+1), delta)) {
+			t.Errorf("report = %v, want the delta %v pushed as number %d", got, delta, i+1)
 		}
 	}
 	got := (<-controller.reports).GetResult()
@@ -557,7 +570,7 @@ func TestPaneWatchPushHostEndsTheWatchOnceAPushIsRefused(t *testing.T) {
 	}
 	controller := newPaneController(refuse, takeStream{works: []*fleetv1.Work{watchWork()}, hold: true})
 	_, cancel, done := startPaneHost(t, newPanesHost(panes), nil, t.TempDir(), controller)
-	if got := <-pushed; !proto.Equal(got, pushOf(panes.deltas[0])) {
+	if got := <-pushed; !proto.Equal(got, pushOf(1, panes.deltas[0])) {
 		t.Errorf("refused push = %v, want the first delta pushed", got)
 	}
 	got := (<-controller.reports).GetResult()
@@ -643,10 +656,10 @@ func TestStartFolderCheckedHostRefusesAFolderOutsideTheRoots(t *testing.T) {
 	got := (<-controller.reports).GetResult()
 	endPaneHost(t, cancel, done)
 	want := &fleetv1.Result{
-		Id:     "1",
-		Build:  testBuild,
-		Code:   connect.CodeInvalidArgument.String(),
-		Detail: fmt.Sprintf("node: folder %s is not under the agent's root %s", outside, root),
+		Id:         "1",
+		Build:      testBuild,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_INVALID_ARGUMENT,
+		Detail:     fmt.Sprintf("node: folder %s is not under the agent's root %s", outside, root),
 	}
 	if !proto.Equal(got, want) {
 		t.Errorf("result = %v, want %v", got, want)

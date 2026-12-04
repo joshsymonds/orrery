@@ -42,8 +42,8 @@ func (p *fakeHostPanes) DeclinePane(_ context.Context, pane, questionHash string
 }
 
 // TestNodeDeclinePane answers a decline-pane Work through the agent. The agent hands the pane and question hash to its
-// HostPanes, and each refusal the HostPanes gives keeps its code in the Result: a pane in a tmux mode, and any other
-// failure, which is a refusal. An agent with no panes refuses the op. A question not open is answered in
+// HostPanes, and each refusal the HostPanes gives keeps its result_code in the Result: a pane in a tmux mode, and any
+// other failure, which is FAILED. An agent with no panes fails the op. A question not open is answered in
 // TestAnswerWorkWakeDeclineAndState.
 func TestNodeDeclinePane(t *testing.T) {
 	declineWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_DeclinePane{DeclinePane: &fleetv1.DeclinePane{
@@ -52,17 +52,23 @@ func TestNodeDeclinePane(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		declineErr error
-		code       Code
+		code       fleetv1.ResultCode
 	}{
 		{name: "declined"},
-		{name: "pane in a tmux mode", declineErr: fmt.Errorf("copy mode: %w", ErrPaneInMode), code: CodePaneInMode},
-		{name: "other failure", declineErr: errors.New("tmux is gone"), code: CodeFailed},
+		{
+			name: "pane in a tmux mode", declineErr: fmt.Errorf("copy mode: %w", ErrPaneInMode),
+			code: fleetv1.ResultCode_RESULT_CODE_PANE_IN_MODE,
+		},
+		{
+			name: "other failure", declineErr: errors.New("tmux is gone"),
+			code: fleetv1.ResultCode_RESULT_CODE_FAILED,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			panes := &fakeHostPanes{declineErr: tc.declineErr}
 			rig := newAnswerRig(t, AgentConfig{Panes: panes})
 			got := rig.answer(t, declineWork)
-			if tc.code == "" {
+			if tc.code == fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED {
 				wantResult(t, got, &fleetv1.Result{Id: answerID, Ok: true})
 			} else {
 				wantCode(t, got, tc.code)
@@ -73,5 +79,5 @@ func TestNodeDeclinePane(t *testing.T) {
 		})
 	}
 	rig := newAnswerRig(t, AgentConfig{})
-	wantCode(t, rig.answer(t, declineWork), CodeFailed)
+	wantCode(t, rig.answer(t, declineWork), fleetv1.ResultCode_RESULT_CODE_FAILED)
 }

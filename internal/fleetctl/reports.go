@@ -22,9 +22,10 @@ import (
 // heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. A health
 // is stored as the host's newest health message, received at the controller's clock, and renews its heard time as a
 // heartbeat does, but it leaves the stored heartbeat and the pane rows as they are; a health with no time is refused,
-// since its host time would be unknown. The Result of one Work settles that item of the host's inbox, and the Result of a
-// host-work item, whose id begins with 'h', goes to the caller that waits on it. A delta of an open watch goes to the
-// caller that watches it, and a delta that names no open watch is refused with ErrNoWatch.
+// since its host time would be unknown. The Result of one Work is stored as the settlement of that item of the host's
+// inbox before Report returns, and it goes to the caller that waits on the item, when one does; otherwise it is passed to
+// Config.Owned for an owned item. A delta of an open watch is buffered for the caller that watches it, and Report returns
+// at once; a delta that names no open watch is refused with ErrNoWatch.
 func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
 	switch body := req.GetBody().(type) {
 	case *fleetv1.ReportRequest_Heartbeat:
@@ -32,13 +33,9 @@ func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportReq
 	case *fleetv1.ReportRequest_Pane:
 		return k.paneReport(ctx, host, body.Pane)
 	case *fleetv1.ReportRequest_Result:
-		if hostWorkID(body.Result.GetId()) {
-			k.settleHost(ctx, host, body.Result)
-			return nil
-		}
 		return k.settle(ctx, host, body.Result)
 	case *fleetv1.ReportRequest_PaneDelta:
-		return k.paneDelta(ctx, host, body.PaneDelta)
+		return k.paneDelta(host, body.PaneDelta)
 	case *fleetv1.ReportRequest_Health:
 		return k.health(ctx, host, body.Health)
 	default:
@@ -64,26 +61,18 @@ func (k *Keeper) health(ctx context.Context, host string, health *fleetv1.Health
 	return nil
 }
 
-// paneDelta passes one delta of an open watch of host to the caller that watches it. The delta waits until the caller takes
-// it, so the deltas of a watch reach its caller in the order the host reports them. A delta that names no open watch of
-// host, or whose watch ends before the caller takes it, is refused with ErrNoWatch.
-func (k *Keeper) paneDelta(ctx context.Context, host string, delta *fleetv1.PaneDelta) error {
+// paneDelta buffers one delta of an open watch of host for the caller that watches it, and returns at once. The caller passes
+// the buffered deltas on in the order they were reported, at its own pace, so the host's report never waits on the caller. A
+// delta that names no open watch of host is refused with ErrNoWatch, and so is one whose watch has ended.
+func (k *Keeper) paneDelta(host string, delta *fleetv1.PaneDelta) error {
 	id, ok := workID(delta.GetWatch())
 	if !ok {
 		return fmt.Errorf("report of %s: watch %q: %w", host, delta.GetWatch(), ErrNoWatch)
 	}
-	watching := k.openWatch(host, id)
-	if watching == nil {
+	if !k.bufferDelta(host, id, delta) {
 		return fmt.Errorf("report of %s: watch %d: %w", host, id, ErrNoWatch)
 	}
-	select {
-	case watching.deltas <- delta.GetDelta():
-		return nil
-	case <-watching.done:
-		return fmt.Errorf("report of %s: watch %d ended: %w", host, id, ErrNoWatch)
-	case <-ctx.Done():
-		return fmt.Errorf("report of %s: watch %d: %w", host, id, ctx.Err())
-	}
+	return nil
 }
 
 // heartbeat stores hb as host's last heartbeat, heard now, and syncs the pane rows of its listing.
@@ -189,19 +178,6 @@ func (k *Keeper) storedBehind(ctx context.Context, host string) (uint32, bool, e
 	return hb.GetProtocol(), hb.GetProtocol() != ProtocolVersion, nil
 }
 
-// checkBehind returns the *BehindError of host when host is behind, and nil when it is not. It returns the error that reading
-// the stored heartbeat failed with, too.
-func (k *Keeper) checkBehind(ctx context.Context, host string) error {
-	protocol, behind, err := k.storedBehind(ctx, host)
-	if err != nil {
-		return err
-	}
-	if behind {
-		return &BehindError{Host: host, Protocol: protocol}
-	}
-	return nil
-}
-
 // replacePane returns panes with each entry whose orrery id is id replaced by pane, or with pane added at the end when
 // no entry has that id.
 func replacePane(panes []*fleetv1.HostPane, id string, pane *fleetv1.HostPane) []*fleetv1.HostPane {
@@ -301,13 +277,28 @@ func paneOf(host string, snapshot node.PaneSnapshot) store.Pane {
 // transitionOf returns the node.PaneTransition of one reported transition.
 func transitionOf(change *fleetv1.PaneTransition) *node.PaneTransition {
 	return &node.PaneTransition{
-		From:        protocol.State(change.GetFrom()),
-		To:          protocol.State(change.GetTo()),
+		From:        paneStateName(change.GetFromState()),
+		To:          paneStateName(change.GetToState()),
 		Cwd:         change.GetCwd(),
 		BaseURL:     change.GetBaseUrl(),
 		Transcript:  change.GetTranscript(),
 		LastMessage: change.GetLastMessage(),
 		Failed:      change.GetFailed(),
 		APIError:    change.GetApiError(),
+	}
+}
+
+// paneStateName returns the protocol.State of state, or "" when state is PANE_STATE_UNSPECIFIED or names none of the three
+// pane states.
+func paneStateName(state fleetv1.PaneState) protocol.State {
+	switch state {
+	case fleetv1.PaneState_PANE_STATE_WORKING:
+		return protocol.StateWorking
+	case fleetv1.PaneState_PANE_STATE_WAITING:
+		return protocol.StateWaiting
+	case fleetv1.PaneState_PANE_STATE_DONE:
+		return protocol.StateDone
+	default:
+		return ""
 	}
 }

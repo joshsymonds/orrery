@@ -203,16 +203,16 @@ func runResult(res *fleetv1.Result) *fleetv1.Result {
 	return res
 }
 
-// file answers a file Work with the method its op names. An fs error of a kind an errno names is answered in the Errno, and
-// any other error fails the Work.
+// file answers a file Work with the method its operation names. An fs error of a kind a FileErrno names is answered in
+// the Error, and any other error fails the Work.
 func (k *localKeeper) file(ctx context.Context, spec *fleetv1.FileSpec) *fleetv1.Result {
 	answer, err := k.fileAnswer(ctx, spec)
 	if err != nil {
 		errno := errnoOf(err)
-		if errno == "" {
+		if errno == fleetv1.FileErrno_FILE_ERRNO_UNSPECIFIED {
 			return &fleetv1.Result{Detail: err.Error()}
 		}
-		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Errno: errno}}}
+		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: &fleetv1.FileAnswer{Error: errno}}}
 	}
 	return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_File{File: answer}}
 }
@@ -220,37 +220,39 @@ func (k *localKeeper) file(ctx context.Context, spec *fleetv1.FileSpec) *fleetv1
 // fileAnswer calls the method of the Local that spec's op names, and returns what the method returned.
 func (k *localKeeper) fileAnswer(ctx context.Context, spec *fleetv1.FileSpec) (*fleetv1.FileAnswer, error) {
 	path := spec.GetPath()
-	switch spec.GetOp() {
-	case string(node.FileRead):
+	switch spec.GetOperation() {
+	case fleetv1.FileOperation_FILE_OPERATION_READ:
 		data, err := k.local.ReadFile(ctx, path)
 		return &fleetv1.FileAnswer{Data: data}, err
-	case string(node.FileReadRooted):
+	case fleetv1.FileOperation_FILE_OPERATION_READ_ROOTED:
 		data, err := k.local.ReadRooted(ctx, spec.GetRoot(), spec.GetName())
 		return &fleetv1.FileAnswer{Data: data}, err
-	case string(node.FileStat):
+	case fleetv1.FileOperation_FILE_OPERATION_STAT:
 		return describe(k.local.Stat(ctx, path))
-	case string(node.FileLstat):
+	case fleetv1.FileOperation_FILE_OPERATION_LSTAT:
 		return describe(k.local.Lstat(ctx, path))
-	case string(node.FileReadDir):
+	case fleetv1.FileOperation_FILE_OPERATION_READ_DIR:
 		return listing(k.local.ReadDir(ctx, path))
-	case string(node.FileWrite):
+	case fleetv1.FileOperation_FILE_OPERATION_WRITE:
 		return &fleetv1.FileAnswer{}, k.local.WriteFile(ctx, path, spec.GetData(), fs.FileMode(spec.GetPerm()))
-	case string(node.FileSymlink):
+	case fleetv1.FileOperation_FILE_OPERATION_SYMLINK:
 		return &fleetv1.FileAnswer{}, k.local.Symlink(ctx, spec.GetTarget(), path)
-	case string(node.FileMkdirTemp):
+	case fleetv1.FileOperation_FILE_OPERATION_MKDIR_TEMP:
 		made, err := k.local.MkdirTemp(ctx, path, spec.GetPattern())
 		return &fleetv1.FileAnswer{Path: made}, err
-	case string(node.FileMkdirAll):
+	case fleetv1.FileOperation_FILE_OPERATION_MKDIR_ALL:
 		return &fleetv1.FileAnswer{}, k.local.MkdirAll(ctx, path, fs.FileMode(spec.GetPerm()))
-	case string(node.FileRemove):
+	case fleetv1.FileOperation_FILE_OPERATION_REMOVE:
 		return &fleetv1.FileAnswer{}, k.local.Remove(ctx, path)
-	case string(node.FileRemoveAll):
+	case fleetv1.FileOperation_FILE_OPERATION_REMOVE_ALL:
 		return &fleetv1.FileAnswer{}, k.local.RemoveAll(ctx, path)
-	case string(node.FileEvalSymlinks):
+	case fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS:
 		resolved, err := k.local.EvalSymlinks(ctx, path)
 		return &fleetv1.FileAnswer{Path: resolved}, err
+	case fleetv1.FileOperation_FILE_OPERATION_UNSPECIFIED:
+		// No method is named, so the error after the switch names the op.
 	}
-	return nil, fmt.Errorf("fake host: unknown file op %q", spec.GetOp())
+	return nil, fmt.Errorf("fake host: unknown file op %v", spec.GetOperation())
 }
 
 // describe returns the answer of a stat or lstat that returned info and err.
@@ -288,19 +290,20 @@ func infoOf(info fs.FileInfo) *fleetv1.FileInfo {
 	}
 }
 
-// errnoOf returns the errno that names the kind of fs error err is, or "" when it is none of the kinds an errno names.
-func errnoOf(err error) string {
+// errnoOf returns the FileErrno that names the kind of fs error err is, or FILE_ERRNO_UNSPECIFIED when it is none of
+// the kinds a FileErrno names.
+func errnoOf(err error) fleetv1.FileErrno {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return string(node.ErrnoNotExist)
+		return fleetv1.FileErrno_FILE_ERRNO_NOT_EXIST
 	case errors.Is(err, fs.ErrExist):
-		return string(node.ErrnoExist)
+		return fleetv1.FileErrno_FILE_ERRNO_EXIST
 	case errors.Is(err, fs.ErrPermission):
-		return string(node.ErrnoPermission)
+		return fleetv1.FileErrno_FILE_ERRNO_PERMISSION
 	case errors.Is(err, hostexec.ErrNotRegular):
-		return string(node.ErrnoNotRegular)
+		return fleetv1.FileErrno_FILE_ERRNO_NOT_REGULAR
 	}
-	return ""
+	return fleetv1.FileErrno_FILE_ERRNO_UNSPECIFIED
 }
 
 // gateLaunch starts the gate's child under a holder, and detaches from it, as the host's agent does.
@@ -335,7 +338,7 @@ func (k *localKeeper) exitRecord(dir string) *fleetv1.Result {
 // protoExit returns exit as the host sends it on the wire.
 func protoExit(exit holder.Exit) *fleetv1.Exit {
 	out := &fleetv1.Exit{
-		Reason:      exit.Reason,
+		ExitReason:  exitReasonOf(exit.Reason),
 		Code:        int64(exit.Code),
 		Signal:      exit.Signal,
 		StdoutEnd:   exit.StdoutEnd,
@@ -349,6 +352,20 @@ func protoExit(exit holder.Exit) *fleetv1.Exit {
 		out.Cost = &fleetv1.GateCost{CpuUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
 	}
 	return out
+}
+
+// exitReasonOf returns the ExitReason that the holder's reason names, or EXIT_REASON_UNSPECIFIED when it names none.
+func exitReasonOf(reason string) fleetv1.ExitReason {
+	switch reason {
+	case holder.ReasonExited:
+		return fleetv1.ExitReason_EXIT_REASON_EXITED
+	case holder.ReasonStopped:
+		return fleetv1.ExitReason_EXIT_REASON_STOPPED
+	case holder.ReasonLimit:
+		return fleetv1.ExitReason_EXIT_REASON_LIMIT
+	default:
+		return fleetv1.ExitReason_EXIT_REASON_UNSPECIFIED
+	}
 }
 
 // holderAlive answers a holder_alive Work with whether the holder of dir lives.
@@ -385,14 +402,14 @@ func gateResult(err error) *fleetv1.Result {
 	return &fleetv1.Result{Ok: true}
 }
 
-// failed returns the Result that reports err. Its Code names the holder class of err, as node.Code names it.
+// failed returns the Result that reports err. Its result_code names the holder class of err.
 func failed(err error) *fleetv1.Result {
 	res := &fleetv1.Result{Detail: err.Error()}
 	switch {
 	case errors.Is(err, holder.ErrGone):
-		res.Code = string(node.CodeGone)
+		res.ResultCode = fleetv1.ResultCode_RESULT_CODE_GONE
 	case errors.Is(err, holder.ErrUnattachable):
-		res.Code = string(node.CodeUnattachable)
+		res.ResultCode = fleetv1.ResultCode_RESULT_CODE_UNATTACHABLE
 	}
 	return res
 }
@@ -441,8 +458,8 @@ func procStartOf(t *testing.T, pid int) int64 {
 	return start
 }
 
-// downKeeper is the Keeper of a host that no Take reaches. Each call answers the unavailable error that fleetctl gives, and
-// the first call cancels cancel, so a call that asks again ends with its ctx.
+// downKeeper is the Keeper of a host that no Take reaches. As the fleetctl Keeper does, it holds each call until the call's ctx
+// ends, and then answers the unavailable error that fleetctl gives. The first call cancels cancel, so that call ends with its ctx.
 type downKeeper struct {
 	cancel context.CancelFunc
 	calls  int
@@ -451,24 +468,25 @@ type downKeeper struct {
 // Compile-time check that *downKeeper is a fleethost.Keeper.
 var _ fleethost.Keeper = (*downKeeper)(nil)
 
-// CallHost answers that the host is unavailable.
-func (k *downKeeper) CallHost(context.Context, string, *fleetv1.Work) (*fleetv1.Result, error) {
-	k.down()
+// CallHost holds the call until its ctx ends, and then answers that the host is unavailable.
+func (k *downKeeper) CallHost(ctx context.Context, _ string, _ *fleetv1.Work) (*fleetv1.Result, error) {
+	k.down(ctx)
 	return nil, &fleetctl.UnavailableError{Host: "h1"}
 }
 
-// Link answers that the host is unavailable.
-func (k *downKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	k.down()
+// Link holds the link until its ctx ends, and then answers that the host is unavailable.
+func (k *downKeeper) Link(ctx context.Context, _ string, _ *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+	k.down(ctx)
 	return nil, nil, &fleetctl.UnavailableError{Host: "h1"}
 }
 
-// down counts the call, and cancels the ctx of the first one.
-func (k *downKeeper) down() {
+// down counts the call, cancels the ctx of the first one, and holds the call until its ctx ends.
+func (k *downKeeper) down(ctx context.Context) {
 	k.calls++
 	if k.calls == 1 {
 		k.cancel()
 	}
+	<-ctx.Done()
 }
 
 // Ready reports the host not ready, with a channel that never closes.
@@ -999,9 +1017,8 @@ func requireAlive(t *testing.T, host *fleethost.Host, pid int, start int64, want
 	}
 }
 
-// TestExecUnreachable checks that a host op whose Keeper cannot reach the host, which reads offline, fails with an error that
-// matches holderhost.ErrUnreachable and names the host, whether or not its ctx has ended. HostState asks no host, since it
-// reads the host's health.
+// TestExecUnreachable checks that a host op the Keeper ends unanswered, as it does when the op's ctx ends, fails with an error
+// that matches holderhost.ErrUnreachable and names the host. HostState asks no host, since it reads the host's health.
 func TestExecUnreachable(t *testing.T) {
 	t.Parallel()
 	t.Run("a call ends with its ctx", func(t *testing.T) {
@@ -1034,36 +1051,32 @@ func TestExecUnreachable(t *testing.T) {
 	})
 }
 
-// offlineKeeper is the Keeper of a host that holds no open Take and reads offline. It refuses each call while ready is open,
-// as the fleetctl Keeper refuses a host with no open Take, and answers the call once ready is closed. Ready reports the host
-// not ready with ready as its change channel, and sends on parked each time a call waits on it, so the test knows the call
-// is waiting before it moves on.
+// offlineKeeper is the Keeper of a host that holds no open Take and reads offline. As the fleetctl Keeper does, it stores each
+// call and holds it until the host answers: its CallHost answers ProcessAlive once answer is closed, and sends on parked each
+// time a call is held, so the test knows the call is waiting before it moves on.
 type offlineKeeper struct {
 	calls  int
-	ready  chan struct{}
+	answer chan struct{}
 	parked chan struct{}
 }
 
 // Compile-time check that *offlineKeeper is a fleethost.Keeper.
 var _ fleethost.Keeper = (*offlineKeeper)(nil)
 
-// newOfflineKeeper returns an offlineKeeper whose host is not ready.
+// newOfflineKeeper returns an offlineKeeper whose host has not answered.
 func newOfflineKeeper() *offlineKeeper {
-	return &offlineKeeper{ready: make(chan struct{}), parked: make(chan struct{}, 1)}
+	return &offlineKeeper{answer: make(chan struct{}), parked: make(chan struct{}, 1)}
 }
 
-// CallHost answers an ok Result for ProcessAlive once the host is ready, and otherwise refuses the call as unavailable.
+// CallHost holds the call until the host answers, and then answers ProcessAlive with the host's answer.
 func (k *offlineKeeper) CallHost(context.Context, string, *fleetv1.Work) (*fleetv1.Result, error) {
 	k.calls++
-	select {
-	case <-k.ready:
-		return &fleetv1.Result{
-			Ok:     true,
-			Answer: &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{Alive: true}},
-		}, nil
-	default:
-		return nil, &fleetctl.UnavailableError{Host: "h1"}
-	}
+	k.parked <- struct{}{}
+	<-k.answer
+	return &fleetv1.Result{
+		Ok:     true,
+		Answer: &fleetv1.Result_ProcessAlive{ProcessAlive: &fleetv1.AliveAnswer{Alive: true}},
+	}, nil
 }
 
 // Link answers that the host is unavailable.
@@ -1071,10 +1084,9 @@ func (k *offlineKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, 
 	return nil, nil, &fleetctl.UnavailableError{Host: "h1"}
 }
 
-// Ready reports the host not ready, with the channel that closes once the test makes it ready, and signals parked.
-func (k *offlineKeeper) Ready(string) (bool, <-chan struct{}) {
-	k.parked <- struct{}{}
-	return false, k.ready
+// Ready reports the host not ready, with a channel that never closes.
+func (*offlineKeeper) Ready(string) (bool, <-chan struct{}) {
+	return false, make(chan struct{})
 }
 
 // Reach reports the host offline, with a channel that never closes.
@@ -1097,9 +1109,9 @@ func (*offlineKeeper) Health(context.Context, string) (*fleetv1.Health, time.Tim
 	return &fleetv1.Health{}, time.Time{}, nil
 }
 
-// TestExecWaitsOnAnOfflineHost checks that a host op whose Keeper refuses it, for a host that reads offline and holds no open
-// Take, waits for the host to be ready rather than giving up on it. It asks the host again once the host is ready, and ends
-// with the host's answer, so a caller that cannot end its ctx is not failed by a host that is offline for a while.
+// TestExecWaitsOnAnOfflineHost checks that a host op for a host that reads offline and holds no open Take is held by the Keeper
+// until the host answers, and ends with the host's answer. The op asks the host once: it does not ask again on a host's
+// readiness, so a caller that cannot end its ctx is not failed by a host that is offline for a while.
 func TestExecWaitsOnAnOfflineHost(t *testing.T) {
 	t.Parallel()
 	keeper := newOfflineKeeper()
@@ -1114,14 +1126,15 @@ func TestExecWaitsOnAnOfflineHost(t *testing.T) {
 	<-keeper.parked
 	select {
 	case err := <-answers:
-		t.Fatalf("the op ended with %v while the host was not ready, want it to wait for the host", err)
+		t.Fatalf("the op ended with %v while the host had not answered, want it to wait for the host", err)
 	default:
 	}
-	close(keeper.ready)
+	close(keeper.answer)
 	if err := <-answers; err != nil {
-		t.Fatalf("the op ended with %v once the host was ready, want the host's answer", err)
+		t.Fatalf("the op ended with %v once the host answered, want the host's answer", err)
 	}
-	if keeper.calls != 2 {
-		t.Fatalf("the op asked the host %d times, want 2: once while it was not ready, and once after", keeper.calls)
+	if keeper.calls != 1 {
+		t.Fatalf("the op asked the host %d times, want 1: the Keeper holds the call until the host answers",
+			keeper.calls)
 	}
 }

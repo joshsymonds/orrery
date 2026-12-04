@@ -1666,9 +1666,9 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 // process has here, so the next restore ends its grant.
 //
 // A request from another host's caller, which names no holder, has its client on that host, whose start time this
-// machine cannot read. It is stored with start time 0, which asks that host whether the client's pid lives, whatever its
-// start time (see node.OpProcessAlive). A grant of another host that names a holder is a gate this orreryd started on
-// that host, and its client is this orreryd, whose start time this machine reads.
+// machine cannot read. It is stored with start time 0, which asks that host whether the client's pid lives, whatever
+// its start time (see fleethost.Host.ProcessAlive). A grant of another host that names a holder is a gate this orreryd
+// started on that host, and its client is this orreryd, whose start time this machine reads.
 func (b *Broker) clientStartOf(ctx context.Context, req Request) int64 {
 	if b.remoteHost(req.Host) && req.Holder == "" {
 		return 0

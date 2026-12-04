@@ -378,11 +378,12 @@ func (r *Runner) hostFor(epic store.EpicRow, controller bool) (hostexec.Host, er
 	return host, nil
 }
 
-// Run ends the host calls a previous orreryd left under way (see endOrphanedCalls), recovers the planner's turns a
-// previous orreryd left running, then passes every open epic at once. With Config.Ticks set, it then passes every open
-// epic once per value it receives. Without it, it passes the epics a Wake named since its last pass, each once in
-// sorted order, and nothing on a clock of its own, until ctx ends. Config.Passed is called after each pass. When ctx
-// ends, Run cancels the work of every drive under way (see stopDrives), waits for the planner's turns and returns.
+// Run ends the host calls a previous orreryd left under way that own no unsettled Work (see endOrphanedCalls), recovers
+// the planner's turns a previous orreryd left running, then passes every open epic at once. With Config.Ticks set, it
+// then passes every open epic once per value it receives. Without it, it passes the epics a Wake named since its last
+// pass, each once in sorted order, and nothing on a clock of its own, until ctx ends. Config.Passed is called after
+// each pass. When ctx ends, Run cancels the work of every drive under way (see stopDrives), waits for the planner's
+// turns and returns.
 func (r *Runner) Run(ctx context.Context) {
 	r.endOrphanedCalls(ctx)
 	r.planner.Recover(ctx)
@@ -521,7 +522,7 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.EpicRow) {
 	planned := make(map[string]bool)
 	var candidates []stallable
 	for _, epic := range epics {
-		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld || r.driving(epic.ID) {
+		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld || r.busy(ctx, epic.ID) {
 			continue
 		}
 		flow, loadErr := loadFlow(epic)

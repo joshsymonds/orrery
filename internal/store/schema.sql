@@ -1355,17 +1355,6 @@ CREATE TABLE host_reports (
     heard INTEGER NOT NULL,
     heartbeat BLOB NOT NULL
 );
-CREATE TABLE host_inbox (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    host TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    work BLOB NOT NULL,
-    queued INTEGER NOT NULL,
-    taken INTEGER NULL,
-    settled INTEGER NULL,
-    result BLOB NULL
-);
-CREATE INDEX host_inbox_host_id ON host_inbox (host, id);
 CREATE TABLE pushed_design_notices (
     design TEXT NOT NULL,
     design_epic TEXT NOT NULL,
@@ -1432,6 +1421,20 @@ CREATE TABLE failure_occurrences (
     created INTEGER NOT NULL,
     UNIQUE (source, item)
 );
+CREATE TABLE host_inbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    work BLOB NOT NULL,
+    queued INTEGER NOT NULL,
+    taken INTEGER NULL,
+    settled INTEGER NULL,
+    result BLOB NULL,
+    owner_epic TEXT NULL,
+    owner_seq INTEGER NULL
+);
+CREATE INDEX host_inbox_host_id ON host_inbox (host, id);
+CREATE INDEX host_inbox_settled ON host_inbox (settled);
 CREATE TABLE contract_states (
     contract TEXT NOT NULL REFERENCES contracts (id),
     seq INTEGER NOT NULL,          -- counted from 1
@@ -1536,6 +1539,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (175,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (176,188,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (177,189,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (178,190,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (179,191,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

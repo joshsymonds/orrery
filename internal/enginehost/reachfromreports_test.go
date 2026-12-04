@@ -1,10 +1,9 @@
 package enginehost
 
 import (
-	"errors"
 	"os"
 	"os/exec"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -27,28 +27,16 @@ func neverFires(time.Duration) <-chan time.Time {
 	return nil
 }
 
-// requireUnreachableRefusal checks that err refuses work as unreachable: it matches ErrHostUnreachable, and its text
-// contains want, which names the host and when it was last heard.
-func requireUnreachableRefusal(t *testing.T, err error, want string) {
-	t.Helper()
-	if !errors.Is(err, ErrHostUnreachable) {
-		t.Fatalf("refusal = %v, want an error matching ErrHostUnreachable", err)
-	}
-	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("refusal %q does not name the host and when it was last heard, %q", err, want)
-	}
-}
-
-// TestReachFromReportsPlacementAcceptsHeard59sRefuses61s places work on a host whose last report is 59 s old, and then on
-// one whose last report is 61 s old. The first is placed; the second is refused as unreachable, naming when it was heard.
-func TestReachFromReportsPlacementAcceptsHeard59sRefuses61s(t *testing.T) {
+// TestReachFromReportsPlacementAcceptsHeard59sAnd61s places work on a host whose last report is 59 s old, and then on one
+// whose last report is 61 s old. Placement places the host both times: a host that reads unreachable is placed as a reachable
+// one is, since its work waits in its inbox.
+func TestReachFromReportsPlacementAcceptsHeard59sAnd61s(t *testing.T) {
 	t.Parallel()
 	fleet := fleettest.Start(t, reachTestRemote)
 	placement := NewPlacement(PlacementConfig{
 		Controller: reachTestController,
 		Hosts:      map[string]Reacher{reachTestRemote: fleet.Holders[reachTestRemote]},
 	})
-	heard := fleet.Holders[reachTestRemote].Heard()
 
 	fleet.AdvanceClock(59 * time.Second)
 	got, err := placement.Place(reachTestRemote)
@@ -60,20 +48,18 @@ func TestReachFromReportsPlacementAcceptsHeard59sRefuses61s(t *testing.T) {
 	}
 
 	fleet.AdvanceClock(2 * time.Second)
-	_, err = placement.Place(reachTestRemote)
-	if !errors.Is(err, ErrUnreachableHost) {
-		t.Fatalf("Place of host %s heard 61 s ago = %v, want an error matching ErrUnreachableHost",
-			reachTestRemote, err)
+	got, err = placement.Place(reachTestRemote)
+	if err != nil {
+		t.Fatalf("Place of host %s heard 61 s ago: %v", reachTestRemote, err)
 	}
-	want := (&fleetctl.UnavailableError{Host: reachTestRemote, Heard: heard}).Error()
-	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("Place error %q does not name the host and when it was last heard, %q", err, want)
+	if got != reachTestRemote {
+		t.Fatalf("Place of host %s heard 61 s ago = %q, want %q", reachTestRemote, got, reachTestRemote)
 	}
 }
 
-// TestReachFromReportsNeverHeardHostIsRefusedAsNeverHeard places work on a host that the controller has never heard from.
-// It is refused as unreachable, and its text says the host was never heard.
-func TestReachFromReportsNeverHeardHostIsRefusedAsNeverHeard(t *testing.T) {
+// TestReachFromReportsNeverHeardHostIsPlaced places work on a host that the controller has never heard from. It is placed:
+// its work waits in its inbox until the host first answers.
+func TestReachFromReportsNeverHeardHostIsPlaced(t *testing.T) {
 	t.Parallel()
 	s, _ := openStore(t)
 	keeper := fleetctl.New(fleetctl.Config{
@@ -84,20 +70,19 @@ func TestReachFromReportsNeverHeardHostIsRefusedAsNeverHeard(t *testing.T) {
 		Controller: reachTestController,
 		Hosts:      map[string]Reacher{reachTestRemote: host},
 	})
-	_, err := placement.Place(reachTestRemote)
-	if !errors.Is(err, ErrUnreachableHost) {
-		t.Fatalf("Place of a host never heard = %v, want an error matching ErrUnreachableHost", err)
+	got, err := placement.Place(reachTestRemote)
+	if err != nil {
+		t.Fatalf("Place of a host never heard: %v", err)
 	}
-	want := (&fleetctl.UnavailableError{Host: reachTestRemote}).Error()
-	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("Place error %q does not say the host was never heard, %q", err, want)
+	if got != reachTestRemote {
+		t.Fatalf("Place of a host never heard = %q, want %q", got, reachTestRemote)
 	}
 }
 
-// TestReachFromReportsStartSayResumeAcceptHeard59sRefuse61s starts, stops and resumes sessions on a host whose last report
-// is 59 s old, which accepts each. Once the host is 61 s since its last report, a Start on it and a Say that resumes a
-// session on it are refused, each naming when the host was heard.
-func TestReachFromReportsStartSayResumeAcceptHeard59sRefuse61s(t *testing.T) {
+// TestReachFromReportsStartSayAcceptHeard59sAnd61s starts and stops sessions on a host whose last report is 59 s old, and then
+// starts a session on it, and says to a stopped one, once the host is 61 s since its last report. Each is accepted: the work
+// of each is queued for the host and sent over its open Take, whatever the host's reach.
+func TestReachFromReportsStartSayAcceptHeard59sAnd61s(t *testing.T) {
 	t.Parallel()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -120,7 +105,6 @@ func TestReachFromReportsStartSayResumeAcceptHeard59sRefuse61s(t *testing.T) {
 	})
 	t.Cleanup(m.Close)
 	ctx := t.Context()
-	heard := fleet.Holders[reachTestRemote].Heard()
 
 	fleet.AdvanceClock(59 * time.Second)
 	id, err := m.Start(ctx, StartRequest{Dir: t.TempDir(), Prompt: nodePrompt, Host: reachTestRemote})
@@ -138,17 +122,20 @@ func TestReachFromReportsStartSayResumeAcceptHeard59sRefuse61s(t *testing.T) {
 	}
 
 	fleet.AdvanceClock(2 * time.Second)
-	want := (&fleetctl.UnavailableError{Host: reachTestRemote, Heard: heard}).Error()
-	const refused = "fedcba9876543210fedcba9876543210"
-	_, err = m.Start(ctx, StartRequest{ID: refused, Dir: t.TempDir(), Prompt: nodePrompt, Host: reachTestRemote})
-	requireUnreachableRefusal(t, err, want)
-	err = m.Say(ctx, SayRequest{ID: id, Text: "again"})
-	requireUnreachableRefusal(t, err, want)
+	const lateID = "fedcba9876543210fedcba9876543210"
+	late := StartRequest{ID: lateID, Dir: t.TempDir(), Prompt: nodePrompt, Host: reachTestRemote}
+	if _, err = m.Start(ctx, late); err != nil {
+		t.Fatalf("Start on host %s heard 61 s ago: %v", reachTestRemote, err)
+	}
+	if err = m.Say(ctx, SayRequest{ID: id, Text: "again"}); err != nil {
+		t.Fatalf("Say that resumes a session on host %s heard 61 s ago: %v", reachTestRemote, err)
+	}
 }
 
-// TestReachFromReportsFirstReportAfterSilenceIsReturn holds a session on a host that goes silent during its turn, and
-// resumes it only once the host's first report after the silence arrives: that report is the host's return.
-func TestReachFromReportsFirstReportAfterSilenceIsReturn(t *testing.T) {
+// TestReachFromReportsSilentHostKeepsItsSession runs a session in its turn on a host that goes silent. The silence does not
+// interrupt the session: its end watch waits for its host, so the session stays working and live, with no notice to its owner
+// and no resume. The host's first report after the silence is its return, and it resumes nothing, since nothing was held.
+func TestReachFromReportsSilentHostKeepsItsSession(t *testing.T) {
 	t.Parallel()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -180,20 +167,37 @@ func TestReachFromReportsFirstReportAfterSilenceIsReturn(t *testing.T) {
 	}
 	waitClaudeSession(t, applier, id)
 
-	// The host goes silent: its last report is 61 s old, and its agent stops. The session's holder link ends with the host,
-	// so the session is interrupted by the host's absence, held pending on it, and its owner is told.
+	// The host goes silent: its last report is 61 s old, and its agent stops. Its holder keeps running, so the session stays
+	// working and live, and its owner is told nothing.
 	fleet.AdvanceClock(fleetctl.OfflineAfter + time.Second)
 	fleet.StopAgent(t, reachTestRemote)
-	waitNotice(t, sink, hostAbsenceReason(reachTestRemote))
-	if n := resumePromptsOf(t, s, id); n != 0 {
-		t.Fatalf("the held session was resumed while its host was silent: %d resume prompts", n)
-	}
+	fleet.WaitReach(t, reachTestRemote, false)
+	requireSilentSession(t, m, s, sink, id, "while its host is silent")
 
-	// The host's first report after the silence is its return: the held session is resumed, and its owner is told so.
+	// The host's first report after the silence is its return. It resumes nothing: the session was never held.
 	fleet.RestartAgent(t, reachTestRemote)
-	waitNotice(t, sink, resumedBodyOf(hostAbsenceReason(reachTestRemote)))
-	if n := resumePromptsOf(t, s, id); n != 1 {
-		t.Fatalf("resume prompts after the host's return = %d, want 1", n)
+	requireSilentSession(t, m, s, sink, id, "after its host returned")
+}
+
+// requireSilentSession checks that session id is still working and live on its host, that its owner was told nothing, and
+// that no resume prompt was stored for it. when says when the check is made, for the failure's text.
+func requireSilentSession(t *testing.T, m *Manager, s *store.Store, sink *hostBackSink, id, when string) {
+	t.Helper()
+	row, err := s.EngineSession(t.Context(), id)
+	if err != nil {
+		t.Fatalf("engine row %s %s: %v", id, when, err)
+	}
+	if row.State != string(protocol.StateWorking) {
+		t.Fatalf("session %s %s is %s, want working", id, when, row.State)
+	}
+	if !slices.Contains(m.Live(), id) {
+		t.Fatalf("session %s %s is not live: live = %v", id, when, m.Live())
+	}
+	if got := sink.got(); len(got) != 0 {
+		t.Fatalf("notices %s = %+v, want none", when, got)
+	}
+	if n := resumePromptsOf(t, s, id); n != 0 {
+		t.Fatalf("resume prompts %s = %d, want none", when, n)
 	}
 }
 

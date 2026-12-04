@@ -9,8 +9,6 @@ import (
 	"net"
 	"testing"
 
-	"connectrpc.com/connect"
-
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
@@ -39,8 +37,11 @@ func newLinkAgent(t *testing.T, holders holderhost.Host, stateDir string, roots 
 // launchLinkSession launches the headless session id on agent, and waits until the session's keeper attaches to it.
 func launchLinkSession(t *testing.T, agent *Agent, kept <-chan string, id string) {
 	t.Helper()
-	if resp := agent.launch(t.Context(), Request{Session: id, Launch: &LaunchSpec{Dir: t.TempDir()}}); resp.Code != "" {
-		t.Fatalf("launch %s: %+v", id, resp)
+	work := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
+		Session: id, Launch: &fleetv1.LaunchSpec{Dir: t.TempDir()},
+	}}}
+	if res := agent.Answer(t.Context(), work); !res.GetOk() {
+		t.Fatalf("launch %s: %v", id, res)
 	}
 	awaitKept(t, kept, id)
 }
@@ -86,7 +87,7 @@ func TestHostLinkAttachSplicesHolder(t *testing.T) {
 
 	dial, controller := pipeLink(t)
 	res := agent.Link(t.Context(), attachWork("s1", 0), dial)
-	if !res.GetOk() || res.GetId() != linkID || res.GetCode() != "" {
+	if !res.GetOk() || res.GetId() != linkID || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED {
 		t.Fatalf("attach = %+v, want the ok Result of work %s", res, linkID)
 	}
 	frames := spliceAttach(t, controller, bufio.NewReader(controller), 0)
@@ -109,14 +110,14 @@ func TestHostLinkGateAttach(t *testing.T) {
 	g := newV2Gate(t)
 	const session = "gated"
 	spec := v2GateSpec(root, stateDir, g, session, v2HeldScript)
-	if resp := agent.gateLaunch(t.Context(), &spec); resp.Code != "" {
-		t.Fatalf("gate launch: %+v", resp)
+	if res := call(t, agent, v2GateLaunchWork(spec)); !res.GetOk() {
+		t.Fatalf("gate launch: %v", res)
 	}
 	g.awaitStarted(t)
 
 	dial, controller := pipeLink(t)
 	res := agent.Link(t.Context(), gateAttachWork(linkID, v2HolderDir(stateDir, session)), dial)
-	if !res.GetOk() || res.GetId() != linkID || res.GetCode() != "" {
+	if !res.GetOk() || res.GetId() != linkID || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNSPECIFIED {
 		t.Fatalf("gate attach = %+v, want the ok Result of work %s", res, linkID)
 	}
 	frames := spliceAttach(t, controller, bufio.NewReader(controller), 0)
@@ -162,7 +163,7 @@ func TestHostLinkGoneStreamsSpool(t *testing.T) {
 		t.Fatalf("gone = %+v, want the ok Result of work %s", res, linkID)
 	}
 	gone := res.GetGone()
-	if !gone.GetWritten() || gone.GetExit().GetReason() != holder.ReasonStopped {
+	if !gone.GetWritten() || gone.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_STOPPED {
 		t.Fatalf("gone answer = %+v, want the written stopped exit record", gone)
 	}
 	spool, err := io.ReadAll(controller)
@@ -185,8 +186,8 @@ func TestHostLinkGoneHolderNotFound(t *testing.T) {
 		return nil, errors.New("the link of an unknown holder was dialed")
 	}
 	res := agent.Link(t.Context(), goneWork(linkID, "unknown", 0), dial)
-	if res.GetOk() || res.GetCode() != connect.CodeNotFound.String() {
-		t.Fatalf("gone of an unknown session = %+v, want a failed Result with code %s", res, connect.CodeNotFound)
+	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
+		t.Fatalf("gone of an unknown session = %+v, want a failed Result with result_code NOT_FOUND", res)
 	}
 	if dialed {
 		t.Fatal("the link of an unknown session was dialed")

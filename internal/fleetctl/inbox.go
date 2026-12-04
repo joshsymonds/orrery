@@ -2,6 +2,7 @@ package fleetctl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -12,7 +13,7 @@ import (
 )
 
 // kindUpdateOrrery is the kind of the inbox item that asks a host to install a build of orrery.
-const kindUpdateOrrery = "update_orrery"
+const kindUpdateOrrery = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
 
 // unknownResultMessage is what the Keeper logs for a Result that settles no unsettled item of its host.
 const unknownResultMessage = "result for unknown or settled work"
@@ -40,13 +41,14 @@ func (t *take) ended(ctx context.Context) bool {
 	}
 }
 
-// Take streams the work queued for host to send, one Work to each message, until ctx ends, a later Take of host replaces
-// it, or send fails. It first sends every unsettled item of the host, taken or not, in id order, marking each untaken one
-// taken as it is sent. Then it sends each item queued for the host while it is open, as it is queued: QueueUpdate and
-// CallHost wake it. Each host-work item that CallHost or Link queued for the host is sent after the stored items that
-// are due, once, and is never stored. Items the stream does not settle stay unsettled, so the next Take of the host
-// sends them again, except a call or a watch that no caller waits on through this Take, which is withdrawn rather than
-// sent.
+// Take streams the unsettled work of host to send, one Work to each message, until ctx ends, a later Take of host replaces it,
+// or send fails. Each pass sends every unsettled item of host's inbox, in id order, whether or not an earlier Take sent it: a
+// stored item, a host-work item that CallHost or Link stored, and a cancel of a host-work item. A send settles nothing, so an
+// item stays unsettled until a Result settles it, and the next Take of host sends it again. A call or a watch is sent by any Take,
+// and only the cancel that its asker's leaving queues withdraws it. A taken item that an unsettled cancel names is not sent: only
+// the cancel is.
+// Then each item queued for the host while the Take is open is sent as it is queued: QueueUpdate, CallHost, Link and the other
+// queueing calls wake it.
 //
 // A host that is behind, whose stored heartbeat reports a protocol other than ProtocolVersion, takes only its unsettled
 // update_orrery items, which keep their decimal ids. Its other items stay unsettled, and host work waits, until its heartbeat
@@ -60,14 +62,12 @@ func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeR
 	if ready {
 		k.callReady(host)
 	}
-	// handled holds the id of each item this Take has sent, or has withdrawn unsent, so a later pass leaves it alone. A
-	// behind host's pass skips the items it may not send, and they stay out of handled until they are sent.
+	// handled holds the id of each item this Take has sent, or has settled without a send, so a later pass leaves it alone.
+	// The items a behind host may not send, and the taken items an unsettled cancel names, stay out of handled until they are sent
+	// or settled.
 	handled := make(map[int64]bool)
 	for {
 		err = k.sendQueued(ctx, host, open, handled, send)
-		if err == nil {
-			err = k.sendHostWork(ctx, host, open, send)
-		}
 		if err != nil {
 			if ctx.Err() != nil {
 				// The stream went with ctx, so its reads and sends fail for that reason and not for a fault.
@@ -175,6 +175,11 @@ func (k *Keeper) noteProtocol(host string, protocol uint32) bool {
 func (k *Keeper) wakeHost(host string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.signalTakeLocked(host)
+}
+
+// signalTakeLocked signals the open Take of host, without blocking, as wakeHost does. The caller holds k.mu.
+func (k *Keeper) signalTakeLocked(host string) {
 	if open := k.takes[host]; open != nil {
 		select {
 		case open.wake <- struct{}{}:
@@ -183,10 +188,79 @@ func (k *Keeper) wakeHost(host string) {
 	}
 }
 
-// sendQueued sends each unsettled item of host's inbox that handled does not hold, in id order, marking each untaken one
-// taken as it is sent, and adds each item it sends or withdraws to handled. While open's host is behind, it sends only the
-// update_orrery items, and leaves the others unhandled for a later pass. It sends nothing once open has ended. A call or a
-// watch that no caller waits on through open is withdrawn, not sent.
+// claimOutcome is what claimItem decides for an item of a host's inbox.
+type claimOutcome int
+
+const (
+	// claimSend means the item is marked taken, and the Take sends it now.
+	claimSend claimOutcome = iota
+	// claimDone means the item needs no send: it is no longer unsettled.
+	claimDone
+	// claimLater means the item waits: its host is behind, or an unsettled cancel names it.
+	claimLater
+)
+
+// claimItem decides whether open sends the item of id now, and marks the item taken when it does. The item is read fresh from the
+// store under k.mu, so the decision and a cancel of the item, which also reads under k.mu, cannot both settle it: a taken item is
+// one a cancel may name, and an untaken one is one a cancel settles, so a claim that finds the item untaken marks it before a
+// cancel can see it.
+func (k *Keeper) claimItem(
+	ctx context.Context,
+	host string,
+	open *take,
+	id int64,
+) (store.InboxItem, claimOutcome, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return store.InboxItem{}, claimLater, fmt.Errorf("list work of %s: %w", host, err)
+	}
+	item, found := itemOf(items, id)
+	if !found {
+		return store.InboxItem{}, claimDone, nil
+	}
+	named, err := namedByCancel(items, id)
+	if err != nil {
+		return store.InboxItem{}, claimLater, err
+	}
+	if !mayTakeLocked(open, item.Kind) || named {
+		return store.InboxItem{}, claimLater, nil
+	}
+	if item.Taken.IsZero() {
+		if err = k.cfg.Store.MarkTaken(ctx, host, id, k.cfg.Now()); err != nil {
+			return store.InboxItem{}, claimLater, fmt.Errorf("mark work %d of %s taken: %w", id, host, err)
+		}
+	}
+	return item, claimSend, nil
+}
+
+// mayTakeLocked reports whether open may send an item of kind now. An open Take of a behind host sends only update_orrery. The
+// caller holds k.mu.
+func mayTakeLocked(open *take, kind fleetv1.WorkKind) bool {
+	return kind == kindUpdateOrrery || !open.behind
+}
+
+// namedByCancel reports whether a cancel among items names the item of id.
+func namedByCancel(items []store.InboxItem, id int64) (bool, error) {
+	for _, item := range items {
+		if item.Kind != kindCancel {
+			continue
+		}
+		work, err := workOf(item)
+		if err != nil {
+			return false, err
+		}
+		if target, ok := workID(work.GetCancel().GetWork()); ok && target == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// sendQueued sends each unsettled item of host's inbox that handled does not hold, in id order, and adds each item it sends or
+// settles to handled. An item that claimItem leaves for later stays out of handled, so a later pass considers it again. It sends
+// nothing once open has ended.
 func (k *Keeper) sendQueued(
 	ctx context.Context,
 	host string,
@@ -205,42 +279,29 @@ func (k *Keeper) sendQueued(
 		if open.ended(ctx) {
 			return nil
 		}
-		if !k.mayTake(open, item.Kind) {
-			continue
+		claimed, outcome, claimErr := k.claimItem(ctx, host, open, item.ID)
+		if claimErr != nil {
+			return claimErr
 		}
-		if needsCaller(item.Kind) {
-			waited, waitErr := k.waitedOn(ctx, host, item.ID, open)
-			if waitErr != nil {
-				return waitErr
+		switch outcome {
+		case claimSend:
+			if sendErr := sendItem(host, claimed, send); sendErr != nil {
+				return sendErr
 			}
-			if !waited {
-				handled[item.ID] = true
-				continue
-			}
+			handled[item.ID] = true
+		case claimDone:
+			handled[item.ID] = true
+		case claimLater:
 		}
-		if sendErr := k.sendItem(ctx, host, item, send); sendErr != nil {
-			return sendErr
-		}
-		handled[item.ID] = true
 	}
 	return nil
 }
 
-// sendItem marks item of host taken if no Take has yet, and sends its Work through send.
-func (k *Keeper) sendItem(
-	ctx context.Context,
-	host string,
-	item store.InboxItem,
-	send func(*fleetv1.TakeResponse) error,
-) error {
+// sendItem sends the Work of item, which a claim marked taken, through send.
+func sendItem(host string, item store.InboxItem, send func(*fleetv1.TakeResponse) error) error {
 	work, err := workOf(item)
 	if err != nil {
 		return err
-	}
-	if item.Taken.IsZero() {
-		if markErr := k.cfg.Store.MarkTaken(ctx, host, item.ID, k.cfg.Now()); markErr != nil {
-			return fmt.Errorf("mark work %d of %s taken: %w", item.ID, host, markErr)
-		}
 	}
 	if sendErr := send(&fleetv1.TakeResponse{Work: work}); sendErr != nil {
 		return fmt.Errorf("send work %d to %s: %w", item.ID, host, sendErr)
@@ -248,9 +309,36 @@ func (k *Keeper) sendItem(
 	return nil
 }
 
-// settle records the Result of one Work of host, which settles the item it names. A Result that names no unsettled item
-// of host is logged and changes nothing. A failed Result of a send that no caller waits for is passed to
-// Config.Undelivered.
+// orphan is a Result that settled an item no caller in this process waits on: the item, and the Result that settled it.
+// undeliver is set for a send whose Result failed, which Config.Undelivered receives.
+type orphan struct {
+	item      store.InboxItem
+	result    *fleetv1.Result
+	undeliver bool
+}
+
+// notify hands each orphan to Config.Undelivered when it is a failed send, and to Config.Owned when its item is owned. Each is
+// called with no lock held.
+func (k *Keeper) notify(host string, orphans []orphan) error {
+	var errs []error
+	for _, entry := range orphans {
+		work, err := workOf(entry.item)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if entry.undeliver && k.cfg.Undelivered != nil {
+			k.cfg.Undelivered(host, work, entry.result)
+		}
+		if owner, owned := ownerOfItem(entry.item); owned && k.cfg.Owned != nil {
+			k.cfg.Owned(host, owner, work, entry.result)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// settle records the Result of one Work of host, which settles the item it names. A Result that names no unsettled item of host
+// is logged and changes nothing. A Result that settles an item no caller waits for is passed on as notify describes.
 func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result) error {
 	id, ok := workID(result.GetId())
 	if !ok {
@@ -261,67 +349,78 @@ func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result
 	if err != nil {
 		return fmt.Errorf("marshal result %d of %s: %w", id, host, err)
 	}
-	item, undeliver, err := k.settleResult(ctx, host, id, result, body)
+	orphans, err := k.settleResult(ctx, host, id, result, body)
 	if err != nil {
 		return err
 	}
-	if undeliver && k.cfg.Undelivered != nil {
-		work, workErr := workOf(item)
-		if workErr != nil {
-			return workErr
-		}
-		k.cfg.Undelivered(host, work, result)
-	}
-	return nil
+	return k.notify(host, orphans)
 }
 
-// settleResult settles item id of host with result, under k.mu. A caller waiting on the item gets the Result. Otherwise
-// the item is the one settled, and undeliver is true when it is a send whose Result failed with no caller to tell: the
-// caller then passes the item's Work to Config.Undelivered, once k.mu is released.
+// settleResult settles item id of host with result, under k.mu, and hands the Result to the caller that waits on the item. When no
+// caller waits, the item is returned as an orphan. A Result for a canceled item settles the item it cancels too, when that item is
+// still unsettled, since the host answers the cancel and not the item.
 func (k *Keeper) settleResult(
 	ctx context.Context,
 	host string,
 	id int64,
 	result *fleetv1.Result,
 	body []byte,
-) (item store.InboxItem, undeliver bool, err error) {
+) ([]orphan, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	waiting := k.waiters[id]
-	var found bool
-	if waiting == nil {
-		item, found, err = k.unsettledItem(ctx, host, id)
-		if err != nil {
-			return store.InboxItem{}, false, err
-		}
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("list work of %s: %w", host, err)
+	}
+	item, found := itemOf(items, id)
+	if !found {
+		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", id)
+		return nil, nil
 	}
 	settled, err := k.cfg.Store.SettleWork(ctx, host, id, body, k.cfg.Now())
 	if err != nil {
-		return store.InboxItem{}, false, fmt.Errorf("settle work %d of %s: %w", id, host, err)
+		return nil, fmt.Errorf("settle work %d of %s: %w", id, host, err)
 	}
 	if !settled {
 		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", id)
-		return store.InboxItem{}, false, nil
+		return nil, nil
 	}
-	if waiting != nil {
+	if waiting := k.waiters[id]; waiting != nil {
 		k.finishLocked(id, waiting, result)
-		return store.InboxItem{}, false, nil
+		return nil, nil
 	}
-	return item, found && !result.GetOk() && sendKind(item.Kind), nil
+	orphans := []orphan{{item: item, result: result, undeliver: !result.GetOk() && sendKind(item.Kind)}}
+	if item.Kind == kindCancel {
+		target, targetErr := k.cancelTargetLocked(ctx, host, items, item)
+		if targetErr != nil {
+			return nil, targetErr
+		}
+		orphans = append(orphans, target...)
+	}
+	return orphans, nil
 }
 
-// unsettledItem returns the item id of host's inbox, and whether no Result has settled it yet. The caller holds k.mu.
-func (k *Keeper) unsettledItem(ctx context.Context, host string, id int64) (store.InboxItem, bool, error) {
-	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+// cancelTargetLocked settles the item that cancel names, when it is among items and so still unsettled, with a canceled Result,
+// and returns it as an orphan. The caller holds k.mu.
+func (k *Keeper) cancelTargetLocked(
+	ctx context.Context,
+	host string,
+	items []store.InboxItem,
+	cancel store.InboxItem,
+) ([]orphan, error) {
+	work, err := workOf(cancel)
 	if err != nil {
-		return store.InboxItem{}, false, fmt.Errorf("list work of %s: %w", host, err)
+		return nil, err
 	}
-	for _, item := range items {
-		if item.ID == id {
-			return item, true, nil
-		}
+	target, ok := workID(work.GetCancel().GetWork())
+	if !ok {
+		return nil, nil
 	}
-	return store.InboxItem{}, false, nil
+	item, found := itemOf(items, target)
+	if !found {
+		return nil, nil
+	}
+	return k.settleCanceledLocked(ctx, host, item), nil
 }
 
 // unsettled returns host's unsettled inbox items in id order, read under k.mu, so that the waiter of an item queued by a
@@ -334,17 +433,6 @@ func (k *Keeper) unsettled(ctx context.Context, host string) ([]store.InboxItem,
 		return nil, fmt.Errorf("list work of %s: %w", host, err)
 	}
 	return items, nil
-}
-
-// mayTake reports whether open may send an item of kind now. An open Take of a behind host sends only update_orrery. The
-// behind state is read under k.mu at each item, so a heartbeat that makes the host behind ends the pass at its next item.
-func (k *Keeper) mayTake(open *take, kind string) bool {
-	if kind == kindUpdateOrrery {
-		return true
-	}
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return !open.behind
 }
 
 // QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the
@@ -384,10 +472,18 @@ func (k *Keeper) QueueUpdate(
 		return "", false, fmt.Errorf("marshal update of %s: %w", host, err)
 	}
 	superseded := supersededIDs(supersedes, unsettledUpdates)
-	id, err := k.cfg.Store.QueueWorkSettling(ctx, host, kindUpdateOrrery, body, k.cfg.Now(), superseded,
+	id, err := k.cfg.Store.QueueWorkSettling(
+		ctx,
+		host,
+		kindUpdateOrrery,
+		store.WorkOwner{},
+		body,
+		k.cfg.Now(),
+		superseded,
 		func(queued, old int64) ([]byte, error) {
 			return supersededResult(old, queued, target)
-		})
+		},
+	)
 	if err != nil {
 		return "", false, fmt.Errorf("queue update on %s: %w", host, err)
 	}
@@ -420,6 +516,66 @@ func supersededResult(old, queued int64, target string) ([]byte, error) {
 		return nil, fmt.Errorf("marshal superseded result %d: %w", old, err)
 	}
 	return body, nil
+}
+
+// CancelOrphans cancels the unsettled inbox items that the previous controller's callers left. It runs once when the
+// controller starts, before its Fleet service takes streams, over every unsettled item of every host. Those are the items no
+// drive owns, other than an UpdateOrrery, a send and a cancel: those stay unsettled and are sent on the next Take as they were.
+// An item no Take has sent is settled on the controller with a Result of code canceled, and it is never sent. An item a Take
+// has sent gets a cancel Work that names it, unless an unsettled cancel already names it, and the cancel's Result settles the
+// item too. A Result that arrives later for an item settled here settles nothing and is logged. A failure to read the inbox is
+// returned, and a failure to settle or queue one item is logged, so that item stays unsettled for the next start to cancel.
+func (k *Keeper) CancelOrphans(ctx context.Context) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	items, err := k.cfg.Store.UnsettledWorkAll(ctx)
+	if err != nil {
+		return fmt.Errorf("list unsettled work of every host: %w", err)
+	}
+	named, err := cancelTargets(items)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if !cancelsOnStart(item) {
+			continue
+		}
+		if item.Taken.IsZero() {
+			// The item is unowned and not a send, so the orphan settleCanceledLocked returns has no one to pass it to.
+			k.settleCanceledLocked(ctx, item.Host, item)
+		} else if !named[item.ID] {
+			k.queueCancelLocked(ctx, item.Host, item.ID)
+		}
+	}
+	return nil
+}
+
+// cancelsOnStart reports whether a controller that starts cancels item: no drive owns it, and it is neither an UpdateOrrery, a
+// send nor a cancel.
+func cancelsOnStart(item store.InboxItem) bool {
+	if _, owned := ownerOfItem(item); owned {
+		return false
+	}
+	return item.Kind != kindUpdateOrrery && item.Kind != kindCancel && !sendKind(item.Kind)
+}
+
+// cancelTargets returns the ids of the items that the cancels among items name. An id is unique in the inbox, whichever host
+// holds the item, so the ids alone name the items.
+func cancelTargets(items []store.InboxItem) (map[int64]bool, error) {
+	named := make(map[int64]bool)
+	for _, item := range items {
+		if item.Kind != kindCancel {
+			continue
+		}
+		work, err := workOf(item)
+		if err != nil {
+			return nil, err
+		}
+		if target, ok := workID(work.GetCancel().GetWork()); ok {
+			named[target] = true
+		}
+	}
+	return named, nil
 }
 
 // hostRecordOf returns the HostRecord of state: the heard time, build and protocol of the host's stored heartbeat, and
@@ -458,6 +614,24 @@ func workOf(item store.InboxItem) (*fleetv1.Work, error) {
 	}
 	work.Id = strconv.FormatInt(item.ID, 10)
 	return work, nil
+}
+
+// itemOf returns the item of id among items, and whether items holds it.
+func itemOf(items []store.InboxItem, id int64) (store.InboxItem, bool) {
+	for _, item := range items {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	return store.InboxItem{}, false
+}
+
+// ownerOfItem returns the Owner that item was queued under, and whether it has one.
+func ownerOfItem(item store.InboxItem) (Owner, bool) {
+	if item.Owner.Epic == "" {
+		return Owner{}, false
+	}
+	return Owner{Epic: item.Owner.Epic, Seq: item.Owner.Seq}, true
 }
 
 // workID parses an id that a Work or a Result names its item by, in decimal. The bool is false when id is not one.

@@ -54,15 +54,29 @@ type nodeTimer struct {
 	fire chan time.Time
 }
 
-// nodeReportClock is the clock of the node's reports. After hands each timer to the test, which fires it when the next
-// heartbeat is due, so that no heartbeat waits on the wall clock.
+// nodeReportClock is the clock of the node's reports and of its Take loop. A timer of fleetctl.HeartbeatInterval is handed
+// to the test, which fires it when the next heartbeat is due, so that no heartbeat waits on the wall clock. The unit watch
+// tick of an install lasts as long, so the test fires that tick the same way. Any other After is the reconnect wait of the
+// Take loop, which passes at once, so a node whose Take stream ends opens its next Take without a test firing anything.
+// Its duration is recorded on waits, which a test may wait on. Each caller of After has at most one timer pending, so the
+// timers buffer never fills and After never blocks. A nil waits records nothing.
 type nodeReportClock struct {
 	timers chan nodeTimer
+	waits  chan time.Duration
 }
 
-// After records a timer of d and returns the channel the test fires.
+// After hands a heartbeat timer of d to the test and returns the channel it fires on. Any other d is a reconnect wait:
+// After records d on waits without blocking, and returns a channel that has already fired.
 func (c *nodeReportClock) After(d time.Duration) <-chan time.Time {
 	fire := make(chan time.Time, 1)
+	if d != fleetctl.HeartbeatInterval {
+		select {
+		case c.waits <- d:
+		default:
+		}
+		fire <- time.Time{}
+		return fire
+	}
 	c.timers <- nodeTimer{d: d, fire: fire}
 	return fire
 }

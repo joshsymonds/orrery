@@ -125,10 +125,35 @@ type agentRun struct {
 // fake clock unless cfg sets one. The run ends when the test ends, unless the test stops it first.
 func startAgent(t *testing.T, cfg fleetagent.Config, works ...*fleetv1.Work) *agentRun {
 	t.Helper()
+	return startRefusingAgent(t, cfg, nil, works...)
+}
+
+// refuseReport is the refuse function of a controller that refuses every Report, so the host keeps the Result it sent.
+func refuseReport(*fleetv1.ReportRequest) error {
+	return errRefused
+}
+
+// startRefusingAgent is startAgent with a controller that refuses each Report that refuse returns an error for. A nil
+// refuse refuses none.
+func startRefusingAgent(
+	t *testing.T, cfg fleetagent.Config, refuse func(*fleetv1.ReportRequest) error, works ...*fleetv1.Work,
+) *agentRun {
+	t.Helper()
 	server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
 	server.streams <- takeStream{works: works, hold: true}
+	// A refused report never reaches the takeServer, so it is sent on the server's reports here, where the test reads it.
+	seeRefused := func(req *fleetv1.ReportRequest) error {
+		if refuse == nil {
+			return nil
+		}
+		if err := refuse(req); err != nil {
+			server.reports <- req
+			return err
+		}
+		return nil
+	}
 	cfg.Host = testHost
-	cfg.Fleet = newTakeClient(t, server)
+	cfg.Fleet = newTakeClient(t, &refusingFleet{takeServer: server, refuse: seeRefused})
 	if cfg.Clock == nil {
 		cfg.Clock = newFakeClock()
 	}
@@ -241,8 +266,9 @@ func TestUpdateOrreryOnTargetBuildRunsNoInstall(t *testing.T) {
 }
 
 // TestUpdateOrreryResultWhenReportShowsTarget checks that an agent restarted on the target build, after its install, is
-// delivered the UpdateOrrery again and answers it with an ok Result without running the install again. The Result is
-// stored, so an agent that answers the Work later, on any build, answers the same Result.
+// delivered the UpdateOrrery again and answers it with an ok Result without running the install again. The controller
+// refuses that Result, so the host keeps it, and an agent that starts later, on any build, sends the same Result without
+// running anything.
 func TestUpdateOrreryResultWhenReportShowsTarget(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -259,7 +285,7 @@ func TestUpdateOrreryResultWhenReportShowsTarget(t *testing.T) {
 	// The install's switch restarts the agent on the target build, which the controller delivers the Work to again.
 	after := cfg
 	after.Build = testBuild
-	second := startAgent(t, after, updateWork())
+	second := startRefusingAgent(t, after, refuseReport, updateWork())
 	got := nextResult(t, second)
 	second.stop(t)
 	want := &fleetv1.Result{Id: updateID, Ok: true, Build: testBuild}
@@ -270,7 +296,7 @@ func TestUpdateOrreryResultWhenReportShowsTarget(t *testing.T) {
 		t.Errorf("the install ran again on the target build %d times, want none", n)
 	}
 
-	stored := startAgent(t, before, updateWork())
+	stored := startAgent(t, before)
 	again := nextResult(t, stored)
 	stored.stop(t)
 	if !proto.Equal(again, want) {
@@ -347,7 +373,7 @@ func TestUpdateOrreryFailedStartAnswersFailure(t *testing.T) {
 	sys.runErr = errors.New("no user manager")
 	cfg := fleetagent.Config{Build: preBuild, StateDir: stateDir, RunUnit: sys.RunUnit, UnitState: sys.UnitState}
 
-	first := startAgent(t, cfg, updateWork())
+	first := startRefusingAgent(t, cfg, refuseReport, updateWork())
 	recv(t, first, sys.runs)
 	got := nextResult(t, first)
 	first.stop(t)
@@ -356,7 +382,7 @@ func TestUpdateOrreryFailedStartAnswersFailure(t *testing.T) {
 		t.Errorf("answer = %v, want a failed Result that names unit %s and the failure", got, unitName)
 	}
 
-	second := startAgent(t, cfg, updateWork())
+	second := startAgent(t, cfg)
 	again := nextResult(t, second)
 	second.stop(t)
 	if !proto.Equal(again, got) {
@@ -397,9 +423,9 @@ func checkEnded(t *testing.T, got *fleetv1.Result) {
 
 // TestUpdateEndedSettlesOnOpenStream checks that an install started on an open Take stream is answered once its unit has
 // ended, with no new delivery. The agent checks the unit when the fake clock fires its watch, so the unit that reads
-// inactive then is answered at once. The Result is not ok, since the host runs preBuild and not the target. The stream
-// is still open when the Result arrives, so nothing is delivered again. The done file keeps the Result, and the next
-// delivery answers it without running the install again.
+// inactive then is answered at once. The Result is not ok, since the host runs preBuild and not the target. The Result
+// arrives on the open stream, so nothing is delivered again. The controller refuses it, so the done file keeps the Result,
+// and a later Take sends that Result without running the install again.
 func TestUpdateEndedSettlesOnOpenStream(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -409,7 +435,7 @@ func TestUpdateEndedSettlesOnOpenStream(t *testing.T) {
 	cfg := fleetagent.Config{
 		Build: preBuild, StateDir: stateDir, RunUnit: sys.RunUnit, UnitState: sys.UnitState, Clock: clock,
 	}
-	run := startAgent(t, cfg, updateWork())
+	run := startRefusingAgent(t, cfg, refuseReport, updateWork())
 	recv(t, run, sys.runs)
 	watch := recv(t, run, clock.waits)
 	if watch.d != 10*time.Second {
@@ -435,8 +461,8 @@ func TestUpdateEndedSettlesOnOpenStream(t *testing.T) {
 		t.Errorf("host reported %v after the Result, want none", extra)
 	}
 
-	// The controller delivers the Work again: the stored Result is sent, and the install is not run again.
-	second := startAgent(t, cfg, updateWork())
+	// The next Take sends the stored Result before it delivers anything, and the install is not run again.
+	second := startAgent(t, cfg)
 	again := nextResult(t, second)
 	second.stop(t)
 	if !proto.Equal(again, got) {

@@ -23,6 +23,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 // panesBase is the URL that the agent's Panes client names. The client calls its handler in this process, so the URL
@@ -367,13 +368,27 @@ func windowOf(window int) (int32, error) {
 // transitionOf returns the fleet PaneTransition of one transition the pane watch delivered.
 func transitionOf(change *node.PaneTransition) *fleetv1.PaneTransition {
 	return &fleetv1.PaneTransition{
-		From:        string(change.From),
-		To:          string(change.To),
+		FromState:   paneStateOf(change.From),
+		ToState:     paneStateOf(change.To),
 		Cwd:         change.Cwd,
 		BaseUrl:     change.BaseURL,
 		Transcript:  change.Transcript,
 		LastMessage: change.LastMessage,
 		Failed:      change.Failed,
 		ApiError:    change.APIError,
+	}
+}
+
+// paneStateOf returns the PaneState of state, or PANE_STATE_UNSPECIFIED when state is none of the three pane states.
+func paneStateOf(state protocol.State) fleetv1.PaneState {
+	switch state {
+	case protocol.StateWorking:
+		return fleetv1.PaneState_PANE_STATE_WORKING
+	case protocol.StateWaiting:
+		return fleetv1.PaneState_PANE_STATE_WAITING
+	case protocol.StateDone:
+		return fleetv1.PaneState_PANE_STATE_DONE
+	default:
+		return fleetv1.PaneState_PANE_STATE_UNSPECIFIED
 	}
 }

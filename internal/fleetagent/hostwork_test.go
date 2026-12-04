@@ -2,18 +2,16 @@ package fleetagent_test
 
 import (
 	"context"
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 )
 
 // blockedWorkID is the id of the host-work item of the concurrency test that does not finish until it is released, and
@@ -47,10 +45,28 @@ func hostWorkResult(id string) *fleetv1.Result {
 	return &fleetv1.Result{Id: id, Ok: true, Build: testBuild}
 }
 
+// ackedClient is the controller client of the concurrency test. Each Report that the controller accepts is signaled on acked,
+// with the id of its Result, so the test ends the Take only once the controller has stored each Result.
+type ackedClient struct {
+	fleetv1connect.FleetClient
+	acked chan string
+}
+
+// Report makes the Report, and signals the id of its Result on acked when the controller accepts it.
+func (c ackedClient) Report(ctx context.Context, req *connect.Request[fleetv1.ReportRequest]) (
+	*connect.Response[fleetv1.ReportResponse], error,
+) {
+	resp, err := c.FleetClient.Report(ctx, req)
+	if err == nil {
+		c.acked <- req.Msg.GetResult().GetId()
+	}
+	return resp, err
+}
+
 // TestTakeHostWorkConcurrent delivers a host-work item that does not finish, and then a host-work item after it. The later
 // item is answered and sent while the earlier one is still running. The test sees that through signals: the earlier item's
 // Answer signals that it has started and waits for release, and the later item's Result is received before release is
-// closed. Neither item keeps a done file.
+// closed. Once the controller has accepted each Result, neither item keeps a started or done file.
 func TestTakeHostWorkConcurrent(t *testing.T) {
 	server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
 	blocked := &fleetv1.Work{Id: blockedWorkID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: "s"}}}
@@ -58,9 +74,10 @@ func TestTakeHostWorkConcurrent(t *testing.T) {
 	server.streams <- takeStream{works: []*fleetv1.Work{blocked, quick}, hold: true}
 	host := blockingHostWork{started: make(chan struct{}), release: make(chan struct{})}
 	stateDir := t.TempDir()
+	acked := make(chan string, 2)
 	cfg := fleetagent.Config{
 		Host:     testHost,
-		Fleet:    newTakeClient(t, server),
+		Fleet:    ackedClient{FleetClient: newTakeClient(t, server), acked: acked},
 		Build:    testBuild,
 		StateDir: stateDir,
 		Clock:    newFakeClock(),
@@ -79,13 +96,17 @@ func TestTakeHostWorkConcurrent(t *testing.T) {
 	if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult(blockedWorkID)) {
 		t.Fatalf("second report = %v, want the Result of work %s", got, blockedWorkID)
 	}
+	// Both Results are accepted before the Take is cancelled: a Report cut short by the cancel would keep its records.
+	for range 2 {
+		<-acked
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	for _, id := range []string{blockedWorkID, quickWorkID} {
-		if _, err := os.Stat(filepath.Join(stateDir, "fleet", "done", id)); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("host-work item %s left a done file, or cannot be inspected: %v", id, err)
+	for _, dir := range []string{"started", "done"} {
+		if names := recordNames(t, stateDir, dir); len(names) != 0 {
+			t.Errorf("%s directory holds %v after the controller stored the results, want none", dir, names)
 		}
 	}
 }
@@ -114,15 +135,14 @@ func TestTakeHostWorkUnimplemented(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Take: %v", err)
 	}
-	if got.GetId() != launchWorkID || got.GetOk() || got.GetCode() != connect.CodeUnimplemented.String() ||
-		!strings.Contains(got.GetDetail(), "launch") || got.GetBuild() != testBuild {
+	if got.GetId() != launchWorkID || got.GetOk() ||
+		got.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED ||
+		!strings.Contains(got.GetDetail(), "launch") ||
+		got.GetBuild() != testBuild {
 		t.Errorf("answer = %v, want a failed unimplemented Result of work %s that names the launch kind",
 			got, launchWorkID)
 	}
 }
-
-// runWorkID is the id of the command host-work item of the run tests, whose run ends with its ctx.
-const runWorkID = "h1"
 
 // endingHostWork is the HostWork of the run tests. Its Answer of a command blocks until its ctx ends, then records the id of
 // the command on ended, and returns its Result. Any other Work is answered at once. Link is not called in these tests, so the
@@ -159,58 +179,39 @@ func startRunTake(t *testing.T, server *takeServer, host fleetagent.HostWork) (c
 	return cancel, done
 }
 
-// TestHostWorkRunEnds checks that a host-work run ends when its controller withdraws it or ends the Take stream that delivered
-// it, and that a withdrawn run sends no Result. A Withdraw of no running run is ignored, and a run that finishes on its own
-// reports its Result.
+// TestHostWorkRunEnds checks that a host-work run that finishes on its own reports its Result, and that a cancel which names
+// an item that has been given its Result sends no second Result for it: the cancel is answered ok, and nothing else is sent.
+// The stream that delivers a cancel is opened after the item's Result has been reported.
 func TestHostWorkRunEnds(t *testing.T) {
 	t.Parallel()
-	command := &fleetv1.Work{Id: runWorkID, Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{
-		Command: &fleetv1.CommandSpec{Dir: "/", Argv: []string{"true"}},
-	}}}
-	t.Run("withdraw_ends_run", func(t *testing.T) {
+	t.Run("cancel_after_result_sends_no_second_result", func(t *testing.T) {
 		t.Parallel()
-		withdraw := &fleetv1.Work{Id: "h2", Kind: &fleetv1.Work_Withdraw{Withdraw: &fleetv1.Withdraw{Work: runWorkID}}}
-		quick := &fleetv1.Work{Id: "h3", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
-		server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
-		server.streams <- takeStream{works: []*fleetv1.Work{command, withdraw, quick}, hold: true}
-		host := endingHostWork{ended: make(chan string, 1)}
-		cancel, done := startRunTake(t, server, host)
-		if got := <-host.ended; got != runWorkID {
-			t.Fatalf("run ended for work %s, want %s", got, runWorkID)
+		quick := &fleetv1.Work{Id: "h1", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
+		cancelWork := &fleetv1.Work{Id: "h2", Kind: &fleetv1.Work_Cancel{Cancel: &fleetv1.Cancel{Work: "h1"}}}
+		server := &takeServer{streams: make(chan takeStream, 2), reports: make(chan *fleetv1.ReportRequest, 16)}
+		server.streams <- takeStream{works: []*fleetv1.Work{quick}}
+		server.streams <- takeStream{works: []*fleetv1.Work{cancelWork}, hold: true}
+		clock := newFakeClock()
+		cfg := fleetagent.Config{
+			Host:     testHost,
+			Fleet:    newTakeClient(t, server),
+			Build:    testBuild,
+			StateDir: t.TempDir(),
+			Clock:    clock,
+			HostWork: endingHostWork{ended: make(chan string, 1)},
 		}
-		// The withdrawn run answers after its ctx ends, and sends no Result. The Result of the later Work is the first report.
-		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h3")) {
-			t.Fatalf("first report = %v, want the Result of work h3: the withdrawn run %s sends none", got, runWorkID)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- fleetagent.Take(ctx, cfg) }()
+		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h1")) {
+			t.Fatalf("first report = %v, want the Result of work h1", got)
 		}
-		cancel()
-		if err := <-done; err != nil {
-			t.Fatalf("Take: %v", err)
-		}
-	})
-	t.Run("stream_end_ends_run", func(t *testing.T) {
-		t.Parallel()
-		server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
-		// The stream is not held, so the controller ends it after the command.
-		server.streams <- takeStream{works: []*fleetv1.Work{command}}
-		host := endingHostWork{ended: make(chan string, 1)}
-		cancel, done := startRunTake(t, server, host)
-		if got := <-host.ended; got != runWorkID {
-			t.Fatalf("run ended for work %s, want %s", got, runWorkID)
-		}
-		cancel()
-		if err := <-done; err != nil {
-			t.Fatalf("Take: %v", err)
-		}
-	})
-	t.Run("withdraw_of_unknown_item_ignored", func(t *testing.T) {
-		t.Parallel()
-		withdraw := &fleetv1.Work{Id: "h1", Kind: &fleetv1.Work_Withdraw{Withdraw: &fleetv1.Withdraw{Work: "h9"}}}
-		quick := &fleetv1.Work{Id: "h2", Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
-		server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
-		server.streams <- takeStream{works: []*fleetv1.Work{withdraw, quick}, hold: true}
-		cancel, done := startRunTake(t, server, endingHostWork{ended: make(chan string, 1)})
-		if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h2")) {
-			t.Fatalf("first report = %v, want the Result of work h2 after the ignored withdraw", got)
+		// The first stream has ended, and the Take waits to reconnect. The reconnect delivers the cancel, which finds h1 given.
+		(<-clock.waits).ch <- time.Time{}
+		got := (<-server.reports).GetResult()
+		if got.GetId() != "h2" || !got.GetOk() || got.GetBuild() != testBuild {
+			t.Fatalf("second report = %v, want the ok Result of the cancel h2 and no second Result of h1", got)
 		}
 		cancel()
 		if err := <-done; err != nil {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -12,37 +14,27 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// CallTimeout is how long a Call or a Send waits for its host to answer. A Call that waits this long fails with an
-// UnavailableError; a Send that waits this long answers queued, and its Work waits in the host's inbox to land.
+// CallTimeout is how long a Send waits for its host to answer, when the host holds a Take. A Send that waits this long
+// answers queued, and its Work waits in the host's inbox to land. A Call waits for its host with no timer: it is answered
+// when the host answers it, and only its asker's leaving withdraws it.
 const CallTimeout = 15 * time.Second
 
-// UnavailableError is the error a Call answers with when its host is not connected or does not answer within
-// CallTimeout. Host is the host's orrery name, and Heard is when the host was last heard from, or the zero time when it
-// has never been heard. Cause, when it is not nil, is why a connected host cannot answer, such as the *BehindError of a host
-// that is behind. Keeper.Call answers with a *UnavailableError.
+// UnavailableError is the error a host-work wait answers with when its caller's ctx ends before the host answers. Host is the
+// host's orrery name, and Heard is when the host was last heard from, or the zero time when it has never been heard.
 type UnavailableError struct {
 	Host  string
 	Heard time.Time
-	Cause error
 }
 
-// Error names the host and when it was last heard, or says that it has never been heard. With a Cause it is the Cause's
-// message.
+// Error names the host and when it was last heard, or says that it has never been heard.
 func (e *UnavailableError) Error() string {
-	if e.Cause != nil {
-		return e.Cause.Error()
-	}
 	if e.Heard.IsZero() {
 		return fmt.Sprintf("host %s is unavailable: it has never been heard", e.Host)
 	}
 	return fmt.Sprintf("host %s is unavailable: it was last heard at %s", e.Host, e.Heard.Format(time.RFC3339))
-}
-
-// Unwrap returns the Cause, so that errors.As finds it.
-func (e *UnavailableError) Unwrap() error {
-	return e.Cause
 }
 
 // Is reports whether target is holderhost.ErrUnreachable. An unavailable host is the unreachable host that a host op of a
@@ -52,9 +44,8 @@ func (e *UnavailableError) Is(target error) bool {
 }
 
 // BehindError is the error of a host that is behind: its stored heartbeat reports Protocol, a fleet protocol other than
-// ProtocolVersion, the one this controller speaks. A behind host takes only its UpdateOrrery until it updates, so work for it
-// waits rather than fails. The error matches holderhost.ErrUnreachable, which a host op asks again after each retry wait, and
-// a caller tells it from a host that does not answer by its type.
+// ProtocolVersion, the one this controller speaks. A behind host takes only its UpdateOrrery until it updates. The error
+// matches holderhost.ErrUnreachable, which a host op asks again after each retry wait.
 type BehindError struct {
 	Host     string
 	Protocol uint32
@@ -75,31 +66,30 @@ func (e *BehindError) Is(target error) bool {
 // controller has open, so there is no stream to send it to.
 var ErrNoWatch = errors.New("no open watch for the pane delta")
 
-// kindWatch is the kind of the inbox item that asks a host to stream the deltas of one pane's conversation.
-const kindWatch = "watch_conversation"
+// detailCallerWent is the detail of the canceled Result that settles an item whose caller went before it settled.
+const detailCallerWent = "the caller went before the item settled"
 
-// codeUnavailable is the Connect code the Result of a withdrawn item carries.
-const codeUnavailable = "unavailable"
-
-// The reasons an item is withdrawn, which the Result of the withdrawn item names.
-const (
-	detailCallerWent = "the caller went before the item settled"
-	detailTakeEnded  = "the host's take ended before the item settled"
-	detailTimedOut   = "the host did not answer within CallTimeout"
-	detailStreamLost = "the caller's stream failed before the watch ended"
-	detailUnwaited   = "no caller waits on the item through the host's open take"
-)
-
-// waiter is the caller waiting on one item of a host's inbox. It is registered under Keeper.mu when the item is queued,
-// and removed when the item settles: by its Result, which sets result, or by withdrawal, which leaves result nil. done is
-// closed when that happens. take is the open Take the item was queued to, for a call or a watch. deltas carries each
-// delta of a watch to the watch's caller, and is nil for a call or a send.
+// waiter is the caller waiting on one item of a host's inbox, keyed by the item's store id. It is registered under Keeper.mu
+// when the item is queued, and removed when the item settles: by its Result, which sets result, or by its cancel, which leaves
+// result nil. done is closed when a Result settles it.
+//
+// A watch's waiter also takes the deltas its host reports for the watch. watch is set for it, and Report appends each delta to
+// pending under Keeper.mu and signals arrived, without blocking, so Report never waits on the caller, which passes the deltas
+// on from its own goroutine.
+//
+// A link is host work whose caller also waits for the connection the host dials for the item: link is set, and dialed is closed
+// when the dial delivers conn. A link's waiter stays registered after its Result, since the dial may still come, until the Link
+// that waits on it ends.
 type waiter struct {
-	host   string
-	take   *take
-	result *fleetv1.Result
-	done   chan struct{}
-	deltas chan *orreryv1.WatchConversationResponse
+	host    string
+	result  *fleetv1.Result
+	done    chan struct{}
+	watch   bool
+	pending []*fleetv1.PaneDelta
+	arrived chan struct{}
+	link    bool
+	conn    net.Conn
+	dialed  chan struct{}
 }
 
 // newWaiter returns the waiter of an item of host that has not settled.
@@ -107,39 +97,39 @@ func newWaiter(host string) *waiter {
 	return &waiter{host: host, done: make(chan struct{})}
 }
 
-// Call runs work on host and answers with the Result the host gives it. It waits up to CallTimeout for the host to
-// answer; when the host is not connected or does not answer in time, it fails with an *UnavailableError that names
-// the host and when it was last heard. A behind host fails it with an *UnavailableError whose Cause is its *BehindError,
-// and queues nothing.
+// newWatchWaiter returns the waiter of a watch of host, which takes the deltas the host reports for it.
+func newWatchWaiter(host string) *waiter {
+	waiting := newWaiter(host)
+	waiting.watch = true
+	waiting.arrived = make(chan struct{}, 1)
+	return waiting
+}
+
+// Call runs work on host and answers with the Result the host gives it. The item is queued whether or not host holds an
+// open Take, and whether or not it is behind. It waits for the host however long that takes: a Take that ends or is
+// replaced leaves it unsettled for the next Take to send, and no timer ends the wait. Only the asker's ctx ending withdraws
+// it. Then the item is cancelled as host work is, and Call answers with the ctx's error.
 func (k *Keeper) Call(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	kind, body, err := encodeWork(work)
 	if err != nil {
 		return nil, fmt.Errorf("call on %s: %w", host, err)
 	}
 	if !callKind(kind) {
-		return nil, fmt.Errorf("call on %s: %s is not a call", host, kind)
+		return nil, fmt.Errorf("call on %s: %s is not a call", host, kindName(kind))
 	}
 	waiting := newWaiter(host)
-	id, queued, err := k.queueOpen(ctx, host, kind, body, waiting)
+	id, _, err := k.queuePane(ctx, host, kind, body, waiting)
 	if err != nil {
 		return nil, err
 	}
-	if !queued {
-		return nil, k.unavailable(ctx, host)
-	}
-	k.wakeHost(host)
-	result := k.awaitCall(ctx, id, waiting)
-	if result == nil {
-		return nil, k.unavailable(context.WithoutCancel(ctx), host)
-	}
-	return result, nil
+	return k.awaitCall(ctx, host, id, waiting)
 }
 
-// Send queues work in host's inbox and answers with the item's id. It waits up to CallTimeout for the host to answer
-// the Work with a Result, which it answers with and leaves queued false. When the host is not connected or does not
-// answer in time, Send answers queued true with no result: the Work was accepted and waits in the host's inbox to land.
-// If the Work later lands with a failed Result, Config.Undelivered receives it. A behind host fails the Send with an
-// *UnavailableError whose Cause is its *BehindError, and queues nothing.
+// Send queues work in host's inbox and answers with the item's id. The item is queued whether or not host holds an open
+// Take, and whether or not it is behind. When host holds an open Take, Send waits up to CallTimeout for the host to answer
+// the Work with a Result, which it answers with and leaves queued false. When it holds none, or the host does not answer in
+// time, Send answers queued true with no result: the Work waits in the host's inbox to land, and no timer or caller withdraws
+// it. If the Work later lands with a failed Result, Config.Undelivered receives it.
 func (k *Keeper) Send(
 	ctx context.Context,
 	host string,
@@ -150,31 +140,29 @@ func (k *Keeper) Send(
 		return "", false, nil, fmt.Errorf("send to %s: %w", host, err)
 	}
 	if !sendKind(kind) {
-		return "", false, nil, fmt.Errorf("send to %s: %s is not a send", host, kind)
+		return "", false, nil, fmt.Errorf("send to %s: %s is not a send", host, kindName(kind))
 	}
 	waiting := newWaiter(host)
-	itemID, open, err := k.queueAny(ctx, host, kind, body, waiting)
+	itemID, open, err := k.queuePane(ctx, host, kind, body, waiting)
 	if err != nil {
 		return "", false, nil, err
 	}
-	id = strconv.FormatInt(itemID, 10)
-	if !open {
-		return id, true, nil, nil
-	}
-	k.wakeHost(host)
-	timeout := k.cfg.After(CallTimeout)
-	select {
-	case <-waiting.done:
-	case <-ctx.Done():
-	case <-timeout:
+	if open {
+		timeout := k.cfg.After(CallTimeout)
+		select {
+		case <-waiting.done:
+		case <-ctx.Done():
+		case <-timeout:
+		}
 	}
 	result = k.endSendWait(itemID, waiting)
-	return id, result == nil, result, nil
+	return strconv.FormatInt(itemID, 10), result == nil, result, nil
 }
 
-// Watch streams the deltas of req for a pane on host to send, one delta at a time, in the order the host reads them.
-// It holds the watch open until ctx ends, the host's stream ends, or send fails, and answers with send's error when
-// send fails. A behind host fails the watch with an *UnavailableError whose Cause is its *BehindError, and queues nothing.
+// Watch streams the deltas of req for a pane on host to send, one delta at a time, in the order the host reported them. The
+// watch is queued whether or not host holds an open Take, and whether or not it is behind. It holds the watch open until ctx
+// ends, the host's stream ends, or send fails, and answers with send's error when send fails. A delta the host reports is
+// buffered for the watch and Report does not wait on send.
 func (k *Keeper) Watch(
 	ctx context.Context,
 	host string,
@@ -185,41 +173,32 @@ func (k *Keeper) Watch(
 	if err != nil {
 		return fmt.Errorf("watch on %s: %w", host, err)
 	}
-	waiting := newWaiter(host)
-	waiting.deltas = make(chan *orreryv1.WatchConversationResponse)
-	id, queued, err := k.queueOpen(ctx, host, kind, body, waiting)
+	waiting := newWatchWaiter(host)
+	id, _, err := k.queuePane(ctx, host, kind, body, waiting)
 	if err != nil {
 		return err
 	}
-	if !queued {
-		return k.unavailable(ctx, host)
-	}
-	k.wakeHost(host)
 	return k.pushDeltas(ctx, host, id, waiting, send)
 }
 
-// awaitCall waits until the item id that waiting waits on is settled, and returns its Result. It returns nil when the
-// item was withdrawn: when ctx ends, when its Take ends or is replaced, or when CallTimeout passes first.
-func (k *Keeper) awaitCall(ctx context.Context, id int64, waiting *waiter) *fleetv1.Result {
-	host := waiting.host
-	timeout := k.cfg.After(CallTimeout)
+// awaitCall waits until the item id that waiting waits on is settled by its Result, and returns that Result. When ctx ends
+// first, the item is cancelled, and the Result that settled it first is returned instead when one did.
+func (k *Keeper) awaitCall(ctx context.Context, host string, id int64, waiting *waiter) (*fleetv1.Result, error) {
 	select {
 	case <-waiting.done:
+		return waiting.result, nil
 	case <-ctx.Done():
-		k.withdraw(ctx, host, id, detailCallerWent)
-	case <-waiting.take.replaced:
-		k.withdraw(ctx, host, id, detailTakeEnded)
-	case <-waiting.take.exited:
-		k.withdraw(ctx, host, id, detailTakeEnded)
-	case <-timeout:
-		k.withdraw(ctx, host, id, detailTimedOut)
 	}
-	return k.resultOf(waiting)
+	if result := k.cancelCaller(ctx, host, id, waiting); result != nil {
+		return result, nil
+	}
+	return nil, fmt.Errorf("call on %s: the caller went before the host answered: %w", host, ctx.Err())
 }
 
-// pushDeltas passes each delta of the watch id of host to send, in the order the host reports them, until the watch
-// ends: its Result settles it, its Take ends or is replaced, ctx ends, or send fails. Then the item is withdrawn if it is
-// still unsettled, so when pushDeltas returns, the watch's done is closed and no delta is taken for it.
+// pushDeltas passes the deltas of the watch id of host to send, in the order Report buffered them. The watch ends when its
+// Result settles it, once the deltas buffered before the Result have passed. It also ends when ctx ends, or when send fails,
+// and then the watch is cancelled, as a call is when its caller goes. It returns send's error when send fails, and nil
+// otherwise.
 func (k *Keeper) pushDeltas(
 	ctx context.Context,
 	host string,
@@ -227,26 +206,78 @@ func (k *Keeper) pushDeltas(
 	waiting *waiter,
 	send func(*orreryv1.WatchConversationResponse) error,
 ) error {
+	var run deltaRun
 	for {
+		ended := false
 		select {
 		case <-waiting.done:
-			return nil
+			ended = true
 		case <-ctx.Done():
-			k.withdraw(ctx, host, id, detailCallerWent)
+			k.cancelCaller(ctx, host, id, waiting)
 			return nil
-		case <-waiting.take.replaced:
-			k.withdraw(ctx, host, id, detailTakeEnded)
-			return nil
-		case <-waiting.take.exited:
-			k.withdraw(ctx, host, id, detailTakeEnded)
-			return nil
-		case delta := <-waiting.deltas:
-			if err := send(delta); err != nil {
-				k.withdraw(ctx, host, id, detailStreamLost)
+		case <-waiting.arrived:
+		}
+		for _, pushed := range k.takeDeltas(waiting) {
+			if !run.take(pushed.GetSeq()) {
+				continue
+			}
+			if err := send(pushed.GetDelta()); err != nil {
+				k.cancelCaller(ctx, host, id, waiting)
 				return fmt.Errorf("send a delta of watch %d to %s: %w", id, host, err)
 			}
 		}
+		if ended {
+			return nil
+		}
 	}
+}
+
+// deltaRun tells which deltas of one watch pass to its caller. A host numbers the deltas of each run of a watch from 1, so a
+// delta whose seq is at most the last seq passed in the run has passed already and is dropped, and a seq of 1 after a higher
+// one starts a new run. A delta whose seq is 0 was not numbered at all, as a host that predates the numbering sends them, so it
+// always passes, since dropping it would lose the delta.
+type deltaRun struct {
+	last uint64
+}
+
+// take reports whether the delta of seq passes, and records seq as the run's last one when it does.
+func (r *deltaRun) take(seq uint64) bool {
+	if seq == 0 {
+		return true
+	}
+	newRun := seq == 1 && r.last > 1
+	if !newRun && seq <= r.last {
+		return false
+	}
+	r.last = seq
+	return true
+}
+
+// takeDeltas returns the deltas buffered for the watch waiting waits on, in the order Report buffered them, and empties the
+// buffer.
+func (k *Keeper) takeDeltas(waiting *waiter) []*fleetv1.PaneDelta {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	deltas := waiting.pending
+	waiting.pending = nil
+	return deltas
+}
+
+// bufferDelta appends delta to the deltas buffered for the open watch id of host, and signals its caller, without waiting for
+// the caller. It reports false, and buffers nothing, when host has no open watch with that id.
+func (k *Keeper) bufferDelta(host string, id int64, delta *fleetv1.PaneDelta) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	waiting := k.waiters[id]
+	if waiting == nil || waiting.host != host || !waiting.watch {
+		return false
+	}
+	waiting.pending = append(waiting.pending, delta)
+	select {
+	case waiting.arrived <- struct{}{}:
+	default:
+	}
+	return true
 }
 
 // endSendWait ends the wait of waiting on item id, and returns the Result that settled the item. It returns nil when no
@@ -261,150 +292,50 @@ func (k *Keeper) endSendWait(id int64, waiting *waiter) *fleetv1.Result {
 	return waiting.result
 }
 
-// queueOpen queues body of kind in host's inbox and registers waiting as the waiter of the item, when host holds an open
-// Take. When it holds none, it queues nothing and reports false. The Take is read, and the item queued and registered,
-// under k.mu, so no Take can send the item before it is registered.
-func (k *Keeper) queueOpen(
+// queuePane queues body of kind in host's inbox and registers waiting as the waiter of the item, under k.mu, so a Take that
+// sends the item finds its waiter in place. The item waits for a Take that may send it: a host with no Take, or one that is
+// behind, holds it until one may. It reports whether host holds an open Take, and signals that Take.
+func (k *Keeper) queuePane(
 	ctx context.Context,
-	host, kind string,
+	host string,
+	kind fleetv1.WorkKind,
 	body []byte,
 	waiting *waiter,
 ) (int64, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if err := k.refuseBehind(ctx, host); err != nil {
-		return 0, false, err
-	}
-	open := k.takes[host]
-	if open == nil {
-		return 0, false, nil
-	}
-	id, err := k.enqueueLocked(ctx, host, kind, body, waiting, open)
+	id, err := k.cfg.Store.QueueWork(ctx, host, kind, store.WorkOwner{}, body, k.cfg.Now())
 	if err != nil {
-		return 0, false, err
+		return 0, false, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
-	return id, true, nil
+	k.waiters[id] = waiting
+	k.signalTakeLocked(host)
+	return id, k.takes[host] != nil, nil
 }
 
-// queueAny queues body of kind in host's inbox whether or not host holds an open Take. When it does, waiting is registered
-// as the waiter of the item. When it holds none, the item has no waiter, so its failed Result goes to Config.Undelivered.
-// It reports whether host held an open Take.
-func (k *Keeper) queueAny(
-	ctx context.Context,
-	host, kind string,
-	body []byte,
-	waiting *waiter,
-) (int64, bool, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if err := k.refuseBehind(ctx, host); err != nil {
-		return 0, false, err
-	}
-	open := k.takes[host]
-	id, err := k.enqueueLocked(ctx, host, kind, body, waiting, open)
-	if err != nil {
-		return 0, false, err
-	}
-	return id, open != nil, nil
-}
-
-// refuseBehind returns the *UnavailableError a pane answers with when host is behind, whose Cause is the *BehindError. It
-// returns nil when host is not behind, or the error that reading its stored heartbeat failed with. A pane answer for a
-// behind host queues nothing. The caller holds k.mu.
-func (k *Keeper) refuseBehind(ctx context.Context, host string) error {
-	err := k.checkBehind(ctx, host)
-	var behind *BehindError
-	if errors.As(err, &behind) {
-		return &UnavailableError{Host: host, Cause: behind}
-	}
-	return err
-}
-
-// enqueueLocked queues body of kind in host's inbox. When open is not nil, waiting is registered as the waiter of the item,
-// with open as its Take. The caller holds k.mu.
-func (k *Keeper) enqueueLocked(
-	ctx context.Context,
-	host, kind string,
-	body []byte,
-	waiting *waiter,
-	open *take,
-) (int64, error) {
-	id, err := k.cfg.Store.QueueWork(ctx, host, kind, body, k.cfg.Now())
-	if err != nil {
-		return 0, fmt.Errorf("queue %s for %s: %w", kind, host, err)
-	}
-	if open != nil {
-		waiting.take = open
-		k.waiters[id] = waiting
-	}
-	return id, nil
-}
-
-// finishLocked ends the wait of waiting on item id, which the Result settles, or which is withdrawn when result is nil. It
-// does nothing when waiting no longer waits on id. The caller holds k.mu.
+// finishLocked ends the wait of waiting on item id with the Result that settles it. It does nothing when waiting no longer
+// waits on id. A link's waiter stays registered, for the dial, until its Link ends it. The caller holds k.mu.
 func (k *Keeper) finishLocked(id int64, waiting *waiter, result *fleetv1.Result) {
 	if k.waiters[id] != waiting {
 		return
 	}
-	delete(k.waiters, id)
+	if !waiting.link {
+		delete(k.waiters, id)
+	}
 	waiting.result = result
 	close(waiting.done)
 }
 
-// resultOf returns the Result that settled the item waiting waits on, or nil when the item was withdrawn.
-func (k *Keeper) resultOf(waiting *waiter) *fleetv1.Result {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return waiting.result
-}
-
-// withdraw withdraws item id of host, for reason, unless a Result has settled it first. A store refusal is logged. The
-// wait of the caller ends either way, and the item stays unsettled with no caller, so the next Take that reads it
-// withdraws it again rather than sending it.
-func (k *Keeper) withdraw(ctx context.Context, host string, id int64, reason string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if err := k.withdrawLocked(context.WithoutCancel(ctx), host, id, reason); err != nil {
-		k.cfg.Logger.ErrorContext(ctx, "fleetctl: withdraw work", "host", host, "id", id, "error", err)
+// cancelCaller cancels item id of host, whose caller stopped waiting for it, as cancelHost cancels host work. It returns the
+// Result that settled the item first, or nil when none did. An item the cancel settles is passed on as notify passes an
+// orphan, and a failure to pass it on is logged.
+func (k *Keeper) cancelCaller(ctx context.Context, host string, id int64, waiting *waiter) *fleetv1.Result {
+	bg := context.WithoutCancel(ctx)
+	result, orphans := k.cancelHost(bg, host, id, waiting)
+	if err := k.notify(host, orphans); err != nil {
+		k.cfg.Logger.ErrorContext(bg, "fleetctl: notify a canceled item", "host", host, "id", id, "error", err)
 	}
-}
-
-// withdrawLocked settles item id of host with a failed Result that names reason, so no Take sends it again, and ends the
-// wait of its caller, if one still waits, with no Result. The caller holds k.mu.
-func (k *Keeper) withdrawLocked(ctx context.Context, host string, id int64, reason string) error {
-	if waiting := k.waiters[id]; waiting != nil {
-		k.finishLocked(id, waiting, nil)
-	}
-	body, err := proto.Marshal(&fleetv1.Result{Id: strconv.FormatInt(id, 10), Detail: reason, Code: codeUnavailable})
-	if err != nil {
-		return fmt.Errorf("marshal the withdrawal of work %d of %s: %w", id, host, err)
-	}
-	if _, err = k.cfg.Store.SettleWork(ctx, host, id, body, k.cfg.Now()); err != nil {
-		return fmt.Errorf("withdraw work %d of %s: %w", id, host, err)
-	}
-	return nil
-}
-
-// waitedOn reports whether item id of host, an item of a call or a watch, still has a caller waiting on it through open,
-// the Take that would send it. When none does, it withdraws the item, so no Take sends it, and reports false.
-func (k *Keeper) waitedOn(ctx context.Context, host string, id int64, open *take) (bool, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if waiting := k.waiters[id]; waiting != nil && waiting.take == open {
-		return true, nil
-	}
-	return false, k.withdrawLocked(ctx, host, id, detailUnwaited)
-}
-
-// openWatch returns the waiter of the open watch id of host, or nil when host has no open watch with that id.
-func (k *Keeper) openWatch(host string, id int64) *waiter {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	waiting := k.waiters[id]
-	if waiting == nil || waiting.host != host || waiting.deltas == nil {
-		return nil
-	}
-	return waiting
+	return result
 }
 
 // unavailable returns the *UnavailableError of host, which names when the controller last heard from it, or the error
@@ -422,70 +353,53 @@ func (k *Keeper) unavailable(ctx context.Context, host string) error {
 }
 
 // encodeWork returns the inbox kind that work is queued under, and the marshaled work the inbox stores.
-func encodeWork(work *fleetv1.Work) (string, []byte, error) {
-	kind, err := kindOf(work)
+func encodeWork(work *fleetv1.Work) (fleetv1.WorkKind, []byte, error) {
+	kind, err := workKindOf(work)
 	if err != nil {
-		return "", nil, err
+		return fleetv1.WorkKind_WORK_KIND_UNSPECIFIED, nil, err
 	}
 	body, err := proto.Marshal(work)
 	if err != nil {
-		return "", nil, fmt.Errorf("marshal %s work: %w", kind, err)
+		return fleetv1.WorkKind_WORK_KIND_UNSPECIFIED, nil, fmt.Errorf("marshal %s work: %w", kindName(kind), err)
 	}
 	return kind, body, nil
 }
 
-// kindOf returns the inbox kind of work, which is the name of its oneof kind. It fails when work has no kind.
-func kindOf(work *fleetv1.Work) (string, error) {
-	switch work.GetKind().(type) {
-	case *fleetv1.Work_UpdateOrrery:
-		return kindUpdateOrrery, nil
-	case *fleetv1.Work_Screen:
-		return "screen", nil
-	case *fleetv1.Work_Conversation:
-		return "conversation", nil
-	case *fleetv1.Work_SendText:
-		return "send_text", nil
-	case *fleetv1.Work_SendKeys:
-		return "send_keys", nil
-	case *fleetv1.Work_MarkSeen:
-		return "mark_seen", nil
-	case *fleetv1.Work_Rename:
-		return "rename", nil
-	case *fleetv1.Work_PullQueued:
-		return "pull_queued", nil
-	case *fleetv1.Work_Older:
-		return "older", nil
-	case *fleetv1.Work_WatchConversation:
-		return kindWatch, nil
-	case *fleetv1.Work_CheckFolder:
-		return "check_folder", nil
-	case nil:
+// workKindOf returns the kind of work, which is the number of the field of its oneof kind that work sets: a WorkKind
+// takes the number of the field it names. It fails when work has no kind.
+func workKindOf(work *fleetv1.Work) (fleetv1.WorkKind, error) {
+	msg := work.ProtoReflect()
+	field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("kind"))
+	if field == nil {
+		return fleetv1.WorkKind_WORK_KIND_UNSPECIFIED, errors.New("work carries no kind")
 	}
-	if kind, ok := hostWorkKind(work); ok {
-		return kind, nil
-	}
-	return "", errors.New("work carries no kind")
+	return fleetv1.WorkKind(field.Number()), nil
+}
+
+// kindName returns the name of kind, the name of the Work's oneof field that kind is the number of. It is how a kind
+// is named in messages and by the host-work code.
+func kindName(kind fleetv1.WorkKind) string {
+	return strings.ToLower(strings.TrimPrefix(kind.String(), "WORK_KIND_"))
 }
 
 // callKind reports whether kind is the kind of a Work a Call runs.
-func callKind(kind string) bool {
+func callKind(kind fleetv1.WorkKind) bool {
 	switch kind {
-	case "screen", "conversation", "older", "pull_queued", "check_folder":
+	case fleetv1.WorkKind_WORK_KIND_SCREEN, fleetv1.WorkKind_WORK_KIND_CONVERSATION, fleetv1.WorkKind_WORK_KIND_OLDER,
+		fleetv1.WorkKind_WORK_KIND_PULL_QUEUED, fleetv1.WorkKind_WORK_KIND_CHECK_FOLDER:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // sendKind reports whether kind is the kind of a Work a Send queues.
-func sendKind(kind string) bool {
+func sendKind(kind fleetv1.WorkKind) bool {
 	switch kind {
-	case "send_text", "send_keys", "mark_seen", "rename":
+	case fleetv1.WorkKind_WORK_KIND_SEND_TEXT, fleetv1.WorkKind_WORK_KIND_SEND_KEYS,
+		fleetv1.WorkKind_WORK_KIND_MARK_SEEN, fleetv1.WorkKind_WORK_KIND_RENAME:
 		return true
+	default:
+		return false
 	}
-	return false
-}
-
-// needsCaller reports whether an item of kind is sent only while a caller waits for it: a call's or a watch's.
-func needsCaller(kind string) bool {
-	return callKind(kind) || kind == kindWatch
 }
