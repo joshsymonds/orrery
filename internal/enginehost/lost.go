@@ -47,30 +47,33 @@ func unattachableClass(row store.EngineRow) lossClass {
 	return lossClass{state: state, reason: fmt.Sprintf("its holder on %s could not be attached", row.Host)}
 }
 
-// drainOrLose drains the session of row from its holder, which the adoption found ended on its host (see drainGone). A
-// holder the host no longer lists has no spool to drain. On a remote host, where the drain failed and the holder is not
-// listed, the session is recorded lost, as goneClass says, since its host reported no holder for it, and the owner is told.
-// A drain that fails while the holder is listed is logged as before. It reports whether the row was settled.
-func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow) bool {
-	err := m.drain(ctx, row)
-	if err == nil {
-		return true
+// drainOrLose settles the session of row, whose holder the adoption found ended on its host, with holderErr, the word the
+// adoption carries (see readoptHolder). A holder on this machine is drained as drainGone drains it. On a remote host the
+// host's word decides, and nothing is read over a holder link: a holder the host reports gone, or with no exit record, is
+// recorded lost, as lossOf says. It reports whether the row was settled.
+func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderErr error) bool {
+	place, err := m.hostOf(row)
+	if err != nil || place.name == m.hostName {
+		return m.drainGone(ctx, row)
 	}
-	place, hostErr := m.hostOf(row)
-	if hostErr != nil || place.name == m.hostName || !m.holderAbsent(ctx, place, row.ID) {
-		m.logger.WarnContext(ctx, "drain session", "session", row.ID, "err", err)
+	if lostErr := m.recordLost(ctx, row, lossOf(row, session.Exited{ExitErr: holderErr})); lostErr != nil {
+		m.logger.WarnContext(ctx, "record session lost", "session", row.ID, "err", lostErr)
 		return false
 	}
-	class := goneClass(row)
+	return true
+}
+
+// recordLost records the session of row lost as class says, with its unfinished text cleared, and tells the owner. It returns
+// the error of the write.
+func (m *Manager) recordLost(ctx context.Context, row store.EngineRow, class lossClass) error {
 	state, reason, question := class.state, class.reason, ""
 	changes := store.EngineChanges{State: &state, Question: &question, Reason: &reason}
-	if commitErr := m.writer.Commit(ctx, row.ID, store.EngineTextClear{ID: row.ID},
-		store.EngineSet{ID: row.ID, Changes: changes}); commitErr != nil {
-		m.logger.WarnContext(ctx, "record session lost", "session", row.ID, "err", commitErr)
-		return false
+	if err := m.writer.Commit(ctx, row.ID, store.EngineTextClear{ID: row.ID},
+		store.EngineSet{ID: row.ID, Changes: changes}); err != nil {
+		return fmt.Errorf("record session %s lost: %w", row.ID, err)
 	}
 	m.notify(ctx, row.ID, row.Dir, state, reason)
-	return true
+	return nil
 }
 
 // holderAbsent reports whether place's host lists no holder directory for session id. A listing that fails is not taken as
