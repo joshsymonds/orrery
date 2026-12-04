@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -102,29 +101,6 @@ func (k *localKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work
 		}}, nil
 	}
 	return &fleetv1.Result{Detail: "fake host: unknown work"}, nil
-}
-
-// Link dials the holder socket of the gate directory that a gate_attach Work names. A holder that has ended is answered
-// gone, and the connection is returned only with an ok Result.
-func (k *localKeeper) Link(ctx context.Context, _ string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	dir := work.GetGateAttach().GetHolderDir()
-	alive, err := holder.Live(dir)
-	switch {
-	case err != nil:
-		return nil, failed(err), nil
-	case !alive:
-		return nil, failed(holder.ErrGone), nil
-	}
-	sock, err := holder.SocketPath(dir)
-	if err != nil {
-		return nil, failed(err), nil
-	}
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", sock)
-	if err != nil {
-		return nil, failed(err), nil
-	}
-	return conn, &fleetv1.Result{Ok: true}, nil
 }
 
 // Ready reports the host ready, with a channel that never closes.
@@ -596,12 +572,6 @@ func (k *downKeeper) CallHost(ctx context.Context, _ string, _ *fleetv1.Work) (*
 	return nil, &fleetctl.UnavailableError{Host: "h1"}
 }
 
-// Link holds the link until its ctx ends, and then answers that the host is unavailable.
-func (k *downKeeper) Link(ctx context.Context, _ string, _ *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	k.down(ctx)
-	return nil, nil, &fleetctl.UnavailableError{Host: "h1"}
-}
-
 // down counts the call, cancels the ctx of the first one, and holds the call until its ctx ends.
 func (k *downKeeper) down(ctx context.Context) {
 	k.calls++
@@ -636,7 +606,7 @@ func (*downKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, 
 	return &fleetv1.Health{}, time.Time{}, nil
 }
 
-// Follow answers that the host is unavailable, as Link does, since the down host runs no follow.
+// Follow answers that the host is unavailable, since the down host runs no follow.
 func (*downKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
 	return "", &fleetctl.UnavailableError{Host: "h1"}
 }
@@ -1222,11 +1192,6 @@ func (k *offlineKeeper) CallHost(context.Context, string, *fleetv1.Work) (*fleet
 	}, nil
 }
 
-// Link answers that the host is unavailable.
-func (k *offlineKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	return nil, nil, &fleetctl.UnavailableError{Host: "h1"}
-}
-
 // Ready reports the host not ready, with a channel that never closes.
 func (*offlineKeeper) Ready(string) (bool, <-chan struct{}) {
 	return false, make(chan struct{})
@@ -1252,7 +1217,7 @@ func (*offlineKeeper) Health(context.Context, string) (*fleetv1.Health, time.Tim
 	return &fleetv1.Health{}, time.Time{}, nil
 }
 
-// Follow answers that the host is unavailable, as Link does, since the offline host runs no follow.
+// Follow answers that the host is unavailable, since the offline host runs no follow.
 func (*offlineKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
 	return "", &fleetctl.UnavailableError{Host: "h1"}
 }

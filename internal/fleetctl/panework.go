@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -76,10 +75,6 @@ const detailCallerWent = "the caller went before the item settled"
 // A watch's waiter also takes the deltas its host reports for the watch. watch is set for it, and Report appends each delta to
 // pending under Keeper.mu and signals arrived, without blocking, so Report never waits on the caller, which passes the deltas
 // on from its own goroutine.
-//
-// A link is host work whose caller also waits for the connection the host dials for the item: link is set, and dialed is closed
-// when the dial delivers conn. A link's waiter stays registered after its Result, since the dial may still come, until the Link
-// that waits on it ends.
 type waiter struct {
 	host    string
 	result  *fleetv1.Result
@@ -87,9 +82,6 @@ type waiter struct {
 	watch   bool
 	pending []*fleetv1.PaneDelta
 	arrived chan struct{}
-	link    bool
-	conn    net.Conn
-	dialed  chan struct{}
 }
 
 // newWaiter returns the waiter of an item of host that has not settled.
@@ -314,14 +306,12 @@ func (k *Keeper) queuePane(
 }
 
 // finishLocked ends the wait of waiting on item id with the Result that settles it. It does nothing when waiting no longer
-// waits on id. A link's waiter stays registered, for the dial, until its Link ends it. The caller holds k.mu.
+// waits on id. The caller holds k.mu.
 func (k *Keeper) finishLocked(id int64, waiting *waiter, result *fleetv1.Result) {
 	if k.waiters[id] != waiting {
 		return
 	}
-	if !waiting.link {
-		delete(k.waiters, id)
-	}
+	delete(k.waiters, id)
 	waiting.result = result
 	close(waiting.done)
 }

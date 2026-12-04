@@ -3,7 +3,6 @@ package fleethost_test
 import (
 	"context"
 	"errors"
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -41,11 +40,6 @@ func (k *declinedKeeper) CallHost(context.Context, string, *fleetv1.Work) (*flee
 		return nil, errors.New("declinedKeeper: the op asked the host again after its Work was declined")
 	}
 	return k.declined, nil
-}
-
-// Link is not called for a declined host-work item, so it fails.
-func (*declinedKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	return nil, nil, errors.New("declinedKeeper: a declined work is not linked")
 }
 
 // Ready reports the host ready, with the change channel of the test.
