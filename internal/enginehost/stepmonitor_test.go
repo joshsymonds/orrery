@@ -110,7 +110,7 @@ func TestParseStepMonitorReturnsEachVerdict(t *testing.T) {
 	t.Parallel()
 	for _, verdict := range []string{watchVerdictProgressing, watchVerdictLongCommand, watchVerdictLooping, watchVerdictWedged} {
 		raw := json.RawMessage(`{"verdict":"` + verdict + `","doing":"running the suite"}`)
-		gotVerdict, gotDoing, err := parseStepMonitor(raw)
+		gotVerdict, gotDoing, err := parseStepMonitor(raw, false)
 		if err != nil {
 			t.Fatalf("verdict %q: unexpected error %v", verdict, err)
 		}
@@ -123,7 +123,7 @@ func TestParseStepMonitorReturnsEachVerdict(t *testing.T) {
 func TestParseStepMonitorTrimsDoing(t *testing.T) {
 	t.Parallel()
 	raw := json.RawMessage(`{"verdict":"progressing","doing":"   editing the parser  \t"}`)
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -135,7 +135,7 @@ func TestParseStepMonitorTrimsDoing(t *testing.T) {
 func TestParseStepMonitorKeepsOnlyFirstLine(t *testing.T) {
 	t.Parallel()
 	raw := json.RawMessage(`{"verdict":"looping","doing":"  rerunning the build\nthen a second line\n"}`)
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -151,7 +151,7 @@ func TestParseStepMonitorCutsLongDoingAtTwoHundredBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -168,7 +168,7 @@ func TestParseStepMonitorCutsOnRuneBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -191,7 +191,7 @@ func TestParseStepMonitorFailsBadReplies(t *testing.T) {
 		"doing missing":      `{"verdict":"progressing"}`,
 		"verdict wrong case": `{"verdict":"Progressing","doing":"writing docs"}`,
 	} {
-		if _, _, err := parseStepMonitor(json.RawMessage(raw)); err == nil {
+		if _, _, err := parseStepMonitor(json.RawMessage(raw), false); err == nil {
 			t.Fatalf("%s: parseStepMonitor(%s) returned no error", name, raw)
 		}
 	}
