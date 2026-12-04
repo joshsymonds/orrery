@@ -280,11 +280,11 @@ func TestTaskSplitPromptNamesSplitTasks(t *testing.T) {
 		{Seq: 2, Title: "Part A", Status: taskOpen, SplitFrom: 1},
 		{Seq: 3, Title: "Part B", Status: taskDone, SplitFrom: 1},
 	}
-	summary, err := summaryTaskLines(tasks, nil)
+	summary, err := summaryTaskLines(tasks, nil, nil)
 	if err != nil {
 		t.Fatalf("summaryTaskLines: %v", err)
 	}
-	full, err := taskLines(tasks)
+	full, err := taskLines(tasks, nil)
 	if err != nil {
 		t.Fatalf("taskLines: %v", err)
 	}

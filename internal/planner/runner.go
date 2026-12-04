@@ -47,6 +47,7 @@ type Store interface {
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	ParkHistory(ctx context.Context, epic string) (store.ParkHistory, error)
 	TaskParkHistory(ctx context.Context, epic string, seq int64) (store.ParkHistory, error)
+	LabelledSteps(ctx context.Context, epic, task string) ([]store.StepRow, error)
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
@@ -346,15 +347,12 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the park chain of epic %s: %w", epic, err)
 	}
-	taskChains, err := r.taskParkChains(ctx, epic, row.Tasks)
+	held, err := r.heldReads(ctx, epic, row.Tasks)
 	if err != nil {
 		return "", err
 	}
-	wait, waiting, err := r.store.StandingWait(ctx, epic)
-	if err != nil {
-		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
-	}
-	held := Held{Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps, TaskChains: taskChains}
+	held.At = r.now()
+	held.Gaps = gaps
 	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, held, history)
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
@@ -374,7 +372,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, waiting, givenGaps(triggers)), woken),
+		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {
@@ -1054,6 +1052,50 @@ func wokenTasks(tasks []store.EpicTask, triggers []store.EpicTrigger) []store.Ep
 		}
 	}
 	return woken
+}
+
+// heldReads returns the store-read fields of the Held a turn of epic is prompted with: the standing wait, the park
+// chain of each task, and the implementer time of each task. A read that fails is returned.
+func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.EpicTask) (Held, error) {
+	taskChains, err := r.taskParkChains(ctx, epic, tasks)
+	if err != nil {
+		return Held{}, err
+	}
+	wait, waiting, err := r.store.StandingWait(ctx, epic)
+	if err != nil {
+		return Held{}, fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
+	}
+	implementTimes, err := r.implementTimes(ctx, epic, tasks)
+	if err != nil {
+		return Held{}, err
+	}
+	return Held{Wait: wait, Waiting: waiting, TaskChains: taskChains, ImplementTimes: implementTimes}, nil
+}
+
+// implementTimes returns the wall time each of tasks spent in its implementer steps, by task number. An implementer
+// step is a writing step labeled with the task whose purpose starts `Implement T<n>:`, and its time runs from its
+// start to its end. A step that has not ended has no end to count to, so it adds nothing; a task with no implementer
+// step has no entry. A store read that fails is returned.
+func (r *Runner) implementTimes(
+	ctx context.Context, epic string, tasks []store.EpicTask,
+) (map[int64]time.Duration, error) {
+	rows, err := r.store.LabelledSteps(ctx, epic, "")
+	if err != nil {
+		return nil, fmt.Errorf("read the steps of epic %s: %w", epic, err)
+	}
+	seqs := make(map[string]int64, len(tasks))
+	for _, task := range tasks {
+		seqs[fmt.Sprintf("T%d", task.Seq)] = task.Seq
+	}
+	times := make(map[int64]time.Duration, len(tasks))
+	for _, row := range rows {
+		seq, ok := seqs[row.Task]
+		if !ok || row.ReadOnly || row.Ended.IsZero() || !strings.HasPrefix(row.Purpose, "Implement "+row.Task+":") {
+			continue
+		}
+		times[seq] += row.Ended.Sub(row.Started)
+	}
+	return times, nil
 }
 
 // taskParkChains returns the history of each task park among tasks, by task number, as the store reads it for the turn
