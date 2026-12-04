@@ -519,7 +519,7 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
 		Heartbeat: &fleetv1.Heartbeat{Protocol: fleetctl.ProtocolVersion},
 	}}
-	if err := keeper.Report(t.Context(), host, req); err != nil {
+	if _, err := keeper.Report(t.Context(), host, req); err != nil {
 		t.Fatalf("report the heartbeat of %s: %v", host, err)
 	}
 }

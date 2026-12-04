@@ -2968,6 +2968,15 @@ UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ?;
 -- name: SettleInboxItem :execrows
 UPDATE host_inbox SET settled = ?, result = ? WHERE host = ? AND id = ? AND settled IS NULL;
 
+-- name: GetInboxItem :one
+SELECT * FROM host_inbox WHERE host = ? AND id = ?;
+
+-- name: InsertFollowInboxItem :one
+INSERT INTO host_inbox (host, kind, work, queued, follow) VALUES (?, ?, ?, ?, ?) RETURNING id;
+
+-- name: ReplaceUntakenCursor :one
+UPDATE host_inbox SET work = ? WHERE host = ? AND kind = ? AND follow = ? AND taken IS NULL AND settled IS NULL RETURNING id;
+
 -- name: InboxStats :many
 SELECT host, CAST(COUNT(*) AS INTEGER) AS untaken, CAST(MIN(queued) AS INTEGER) AS oldest
 FROM host_inbox WHERE taken IS NULL GROUP BY host ORDER BY host;

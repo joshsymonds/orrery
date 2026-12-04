@@ -216,23 +216,23 @@ func TestHostTakesSettledOnlyByResult(t *testing.T) {
 		t.Fatalf("Take settled work: unsettled = %v, want %v", idsOf(items), want)
 	}
 
-	if err := keeper.Report(ctx, "b", resultReport("99")); err != nil {
+	if _, err := keeper.Report(ctx, "b", resultReport("99")); err != nil {
 		t.Fatalf("Report unknown id: %v", err)
 	}
-	if err := keeper.Report(ctx, "c", resultReport(id)); err != nil {
+	if _, err := keeper.Report(ctx, "c", resultReport(id)); err != nil {
 		t.Fatalf("Report on another host: %v", err)
 	}
 	if items, err = st.UnsettledWork(ctx, "b"); err != nil || len(items) != 1 {
 		t.Fatalf("Results for unknown or another host's id settled work: unsettled = %v, %v", idsOf(items), err)
 	}
 
-	if err := keeper.Report(ctx, "b", resultReport(id)); err != nil {
+	if _, err := keeper.Report(ctx, "b", resultReport(id)); err != nil {
 		t.Fatalf("Report: %v", err)
 	}
 	if items, err = st.UnsettledWork(ctx, "b"); err != nil || len(items) != 0 {
 		t.Fatalf("after Result, unsettled = %v, %v, want none", idsOf(items), err)
 	}
-	if err := keeper.Report(ctx, "b", resultReport(id)); err != nil {
+	if _, err := keeper.Report(ctx, "b", resultReport(id)); err != nil {
 		t.Fatalf("Report of a settled id: %v", err)
 	}
 
@@ -279,7 +279,7 @@ func TestHostTakesReconnectGetsUnsettledAgain(t *testing.T) {
 		t.Fatalf("reconnected Take sent %v, want the two unsettled updates in order", sent)
 	}
 
-	if err := keeper.Report(ctx, "b", resultReport(first)); err != nil {
+	if _, err := keeper.Report(ctx, "b", resultReport(first)); err != nil {
 		t.Fatalf("Report first: %v", err)
 	}
 	if sent := takeWorks(t, keeper, "b", 1); len(sent) != 1 || !proto.Equal(sent[0], updateWork(second, "2222")) {
@@ -352,7 +352,7 @@ func TestHostTakesQueueUpdateOnce(t *testing.T) {
 		t.Fatalf("host c unsettled = %v, %v, want only %s", idsOf(elsewhereItems), err, elsewhere)
 	}
 
-	if err := keeper.Report(ctx, "b", resultReport(first)); err != nil {
+	if _, err := keeper.Report(ctx, "b", resultReport(first)); err != nil {
 		t.Fatalf("Report: %v", err)
 	}
 	requeued, queued, err := keeper.QueueUpdate(ctx, "b", "1111", testArgv(), nil)
@@ -398,7 +398,7 @@ func TestHostTakesListsUnsettledUpdates(t *testing.T) {
 	}
 	checkHosts("with two hosts' updates", want)
 
-	if err := keeper.Report(ctx, "b", resultReport(first)); err != nil {
+	if _, err := keeper.Report(ctx, "b", resultReport(first)); err != nil {
 		t.Fatalf("Report: %v", err)
 	}
 	want[0].Updates = want[0].Updates[1:]

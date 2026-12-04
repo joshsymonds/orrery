@@ -389,6 +389,9 @@ func (k *Keeper) settleResult(
 		k.finishLocked(id, waiting, result)
 		return nil, nil
 	}
+	if k.finishFeedLocked(host, id, result) {
+		return nil, nil
+	}
 	orphans := []orphan{{item: item, result: result, undeliver: !result.GetOk() && sendKind(item.Kind)}}
 	if item.Kind == kindCancel {
 		target, targetErr := k.cancelTargetLocked(ctx, host, items, item)
@@ -551,9 +554,13 @@ func (k *Keeper) CancelOrphans(ctx context.Context) error {
 }
 
 // cancelsOnStart reports whether a controller that starts cancels item: no drive owns it, and it is neither an UpdateOrrery, a
-// send nor a cancel.
+// send, a cancel nor a follow's item. A follow, its writes and its cursors are settled by their Results or a cancel, and their
+// session's row owns them, so they are left unsettled.
 func cancelsOnStart(item store.InboxItem) bool {
 	if _, owned := ownerOfItem(item); owned {
+		return false
+	}
+	if followKind(item.Kind) {
 		return false
 	}
 	return item.Kind != kindUpdateOrrery && item.Kind != kindCancel && !sendKind(item.Kind)

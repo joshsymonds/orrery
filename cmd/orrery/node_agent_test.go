@@ -83,12 +83,15 @@ type nodeAgentKeeper struct {
 }
 
 // Report stores the report of host with the Keeper, and then hands the report to reports.
-func (k *nodeAgentKeeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
-	if err := k.Keeper.Report(ctx, host, req); err != nil {
-		return fmt.Errorf("agent test: report from %s: %w", host, err)
+func (k *nodeAgentKeeper) Report(
+	ctx context.Context, host string, req *fleetv1.ReportRequest,
+) (*fleetv1.ReportResponse, error) {
+	resp, err := k.Keeper.Report(ctx, host, req)
+	if err != nil {
+		return nil, fmt.Errorf("agent test: report from %s: %w", host, err)
 	}
 	k.reports <- req
-	return nil
+	return resp, nil
 }
 
 // Take holds the Take stream of host open on the Keeper. When takes is set, it serves the stream through takes.

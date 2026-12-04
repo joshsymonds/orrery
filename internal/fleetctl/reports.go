@@ -17,16 +17,29 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Report records one report of host, the host the relay named. A heartbeat is stored as the host's latest, heard at the
-// controller's clock, and its listing syncs the host's pane rows. A pane report replaces that pane in the host's stored
+// Report records one report of host, the host the relay named, and answers it. A heartbeat is stored as the host's latest, heard
+// at the controller's clock, and its listing syncs the host's pane rows. A pane report replaces that pane in the host's stored
 // heartbeat, renews its heard time, stores its row, and goes to Config.Transitions when it carries a transition. A health
 // is stored as the host's newest health message, received at the controller's clock, and renews its heard time as a
 // heartbeat does, but it leaves the stored heartbeat and the pane rows as they are; a health with no time is refused,
 // since its host time would be unknown. The Result of one Work is stored as the settlement of that item of the host's
 // inbox before Report returns, and it goes to the caller that waits on the item, when one does; otherwise it is passed to
 // Config.Owned for an owned item. A delta of an open watch is buffered for the caller that watches it, and Report returns
-// at once; a delta that names no open watch is refused with ErrNoWatch.
-func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
+// at once; a delta that names no open watch is refused with ErrNoWatch. An Output is one push of the stdout of a follow, and
+// its answer is what push gives: the need of a push at a gap, or a hold when no feed takes the follow. Any other report is
+// answered with an empty ReportResponse.
+func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) (*fleetv1.ReportResponse, error) {
+	if out, ok := req.GetBody().(*fleetv1.ReportRequest_Output); ok {
+		return k.push(host, out.Output), nil
+	}
+	if err := k.record(ctx, host, req); err != nil {
+		return nil, err
+	}
+	return &fleetv1.ReportResponse{}, nil
+}
+
+// record stores one report of host other than an Output, as Report describes it.
+func (k *Keeper) record(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
 	switch body := req.GetBody().(type) {
 	case *fleetv1.ReportRequest_Heartbeat:
 		return k.heartbeat(ctx, host, body.Heartbeat)

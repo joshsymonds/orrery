@@ -33,8 +33,9 @@ type Fleet struct {
 // Keeper is what the Take and Report RPCs and the Hosts RPCs call: the controller's record of its hosts and of the
 // inbox each host takes its work from, such as fleetctl.Keeper.
 type Keeper interface {
-	// Report records one report of host: its heartbeat, a pane report, or the Result of one Work.
-	Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error
+	// Report records one report of host: its heartbeat, a pane report, the Result of one Work, or one push of a follow's
+	// stdout, which it answers with the need or the hold the node acts on.
+	Report(ctx context.Context, host string, req *fleetv1.ReportRequest) (*fleetv1.ReportResponse, error)
 	// Take streams the work queued for host to send, one Work to each call, until ctx ends or send fails.
 	Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error
 	// QueueUpdate queues an UpdateOrrery that installs target on host by running argv, and returns the item's id. It also
@@ -161,13 +162,14 @@ func (s *fleetService) Report(
 	if host == "" {
 		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
-	if err := s.fleet.Keeper.Report(ctx, host, req.Msg); err != nil {
+	resp, err := s.fleet.Keeper.Report(ctx, host, req.Msg)
+	if err != nil {
 		if errors.Is(err, fleetctl.ErrNoWatch) {
 			return nil, refuseFleet(connect.CodeNotFound, err.Error())
 		}
 		return nil, fmt.Errorf("report from %s: %w", host, err)
 	}
-	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
+	return connect.NewResponse(resp), nil
 }
 
 // WatchDesk streams the desk's lines to the caller: the hello line, then each notice posted while the stream is open.

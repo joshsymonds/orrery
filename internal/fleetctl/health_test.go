@@ -95,7 +95,7 @@ func TestHealthInboxKeeperRefusesHealthWithoutTime(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(keeperStart, 0)}
 	keeper := fleetctl.New(fleetctl.Config{Store: st, Now: clock.Now})
 
-	err := keeper.Report(t.Context(), keeperHost, healthReport(&fleetv1.Health{Build: "synthetic-build-a"}))
+	_, err := keeper.Report(t.Context(), keeperHost, healthReport(&fleetv1.Health{Build: "synthetic-build-a"}))
 	if err == nil || !strings.Contains(err.Error(), keeperHost) {
 		t.Fatalf("Report of a health with no time = %v, want an error naming %s", err, keeperHost)
 	}

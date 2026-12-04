@@ -199,11 +199,13 @@ type fakeKeeper struct {
 	queuedID        string
 }
 
-func (k *fakeKeeper) Report(_ context.Context, host string, req *fleetv1.ReportRequest) error {
+func (k *fakeKeeper) Report(
+	_ context.Context, host string, req *fleetv1.ReportRequest,
+) (*fleetv1.ReportResponse, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.reportHost, k.report = host, req
-	return nil
+	return &fleetv1.ReportResponse{}, nil
 }
 
 func (k *fakeKeeper) Take(_ context.Context, host string, send func(*fleetv1.TakeResponse) error) error {

@@ -68,6 +68,8 @@ type Keeper struct {
 	takes   map[string]*take
 	waiters map[int64]*waiter
 	readies map[string]chan struct{}
+	// feeds is the feed that Feed registered for each follow, by host and follow id. A push of a follow with no feed is held.
+	feeds map[feedKey]*followFeed
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
@@ -115,6 +117,7 @@ func New(cfg Config) *Keeper {
 		takes:   make(map[string]*take),
 		waiters: make(map[int64]*waiter),
 		readies: make(map[string]chan struct{}),
+		feeds:   make(map[feedKey]*followFeed),
 		watches: make(map[string]*reachWatch),
 	}
 	keeper.seedHeard()

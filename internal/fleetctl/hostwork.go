@@ -31,7 +31,7 @@ func hostKind(kind string) bool {
 	switch kind {
 	case "launch", "attach", "stop", "kill", "clear", "stop_orphan", "gone", "sessions", "end", "git", "command",
 		"file", "gate_launch", "gate_attach", "gate_stop", "gate_clear", "exit_record", "kill_leftovers",
-		"process_alive", "holder_alive", "wake_pane", "decline_pane":
+		"process_alive", "holder_alive", "wake_pane", "decline_pane", "follow", "write", "cursor":
 		return true
 	}
 	return false
@@ -104,55 +104,6 @@ func (k *Keeper) Link(ctx context.Context, host string, work *fleetv1.Work) (net
 		return nil, nil, errors.Join(unavailable, closeLink(k.endLink(id, waiting)))
 	}
 	return k.endLink(id, waiting), result, nil
-}
-
-// errFollowUnbuilt is the error that the follow methods of the Keeper answer with until follows are built.
-var errFollowUnbuilt = errors.New("fleetctl: follows are not built yet")
-
-// Follow is a stub until follows are built: it stores no follow Work and answers errFollowUnbuilt.
-func (k *Keeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
-	return "", errFollowUnbuilt
-}
-
-// Feed is a stub until follows are built: the FollowFeed it returns has no pushes, and its Result is a failed
-// Result coded UNIMPLEMENTED.
-func (k *Keeper) Feed(string, string, int64) fleethost.FollowFeed {
-	return unbuiltFeed{}
-}
-
-// Cursor is a stub until follows are built: it stores no cursor and answers errFollowUnbuilt.
-func (k *Keeper) Cursor(context.Context, string, string, int64, int64) error {
-	return errFollowUnbuilt
-}
-
-// unbuiltFeed is the FollowFeed that Keeper.Feed returns until follows are built. Its Read fails with
-// errFollowUnbuilt, its Done is closed, since no follow runs to settle, and its Result is a failed Result coded
-// UNIMPLEMENTED.
-type unbuiltFeed struct{}
-
-// Read fails with errFollowUnbuilt, since no follow pushes anything.
-func (unbuiltFeed) Read([]byte) (int, error) {
-	return 0, errFollowUnbuilt
-}
-
-// Done returns a closed channel, since no follow runs to settle.
-func (unbuiltFeed) Done() <-chan struct{} {
-	done := make(chan struct{})
-	close(done)
-	return done
-}
-
-// Result returns the failed Result that says follows are not built yet.
-func (unbuiltFeed) Result() *fleetv1.Result {
-	return &fleetv1.Result{
-		Detail:     errFollowUnbuilt.Error(),
-		ResultCode: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
-	}
-}
-
-// Close ends no registration, since none was made.
-func (unbuiltFeed) Close() error {
-	return nil
 }
 
 // queueHost stores work of kind in host's inbox, owned by the Owner that ctx carries, and registers waiting as the waiter of the
@@ -248,6 +199,9 @@ func (k *Keeper) settleCanceledLocked(ctx context.Context, host string, item sto
 		return nil
 	}
 	if !settled {
+		return nil
+	}
+	if k.finishFeedLocked(host, item.ID, result) {
 		return nil
 	}
 	return []orphan{{item: item, result: result}}

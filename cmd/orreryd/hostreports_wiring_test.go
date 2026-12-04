@@ -54,7 +54,7 @@ func TestHostReportsTransitionReachesHub(t *testing.T) {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
 
-	if err := keeper.Report(ctx, noticeHostA, waitingPaneReport(noticeHostA)); err != nil {
+	if _, err := keeper.Report(ctx, noticeHostA, waitingPaneReport(noticeHostA)); err != nil {
 		t.Fatalf("Report of %s: %v", noticeHostA, err)
 	}
 	hub.router.Wait()
