@@ -89,7 +89,7 @@ type Fleet struct {
 	Origin string
 	// clock is the clock of the Keeper and of the fleethost Holders. Only WaitReach moves it.
 	clock *fakeClock
-	// handler serves the Fleet service and the link route that each relay admits calls to.
+	// handler serves the Fleet service that each relay admits calls to.
 	handler http.Handler
 	// acks records each heartbeat and Result that the Keeper stores, so a test can wait for one.
 	acks *acks
@@ -301,24 +301,12 @@ func (s *takeSet) cancelHost(host string) {
 	}
 }
 
-// newHandler returns the handler that each relay admits calls to: the Fleet service over ctl, and the link route of the
-// controller's Keeper.
+// newHandler returns the handler that each relay admits calls to: the Fleet service over ctl.
 func newHandler(ctl *controller, acks *acks) http.Handler {
 	mux := http.NewServeMux()
 	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{ctl: ctl, acks: acks})
 	mux.Handle(fleetPath, fleetHandler)
-	mux.Handle(protocol.LinkPath, linkRoute{ctl: ctl})
 	return mux
-}
-
-// linkRoute is the link route of the controller, which serves each link through the controller's current Keeper.
-type linkRoute struct {
-	ctl *controller
-}
-
-// ServeHTTP serves the link of the request through the current Keeper's link handler.
-func (l linkRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	l.ctl.current().LinkHandler().ServeHTTP(w, r)
 }
 
 // inboxCounter is the fleethost.Keeper of the fleet's Holders. It answers each call as Keeper does, and counts the calls that
@@ -338,16 +326,6 @@ func (k *inboxCounter) CallHost(ctx context.Context, host string, work *fleetv1.
 		return nil, fmt.Errorf("fleettest: call host %s: %w", host, err)
 	}
 	return res, nil
-}
-
-// Link queues work in host's inbox for a link, and counts the round trip.
-func (k *inboxCounter) Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	k.count(host)
-	conn, res, err := k.Keeper.Link(ctx, host, work)
-	if err != nil {
-		return conn, nil, fmt.Errorf("fleettest: link to host %s: %w", host, err)
-	}
-	return conn, res, nil
 }
 
 // Follow queues a follow Work in host's inbox, and counts the round trip.

@@ -26,20 +26,8 @@ func startCallHost(ctx context.Context, keeper *fleetctl.Keeper, work *fleetv1.W
 	return answers
 }
 
-// startLink runs a Link of work on paneHost in its own goroutine, and returns the channel its answer comes on. The answer's
-// result is the Link's Result, and its err is the Link's error.
-func startLink(ctx context.Context, keeper *fleetctl.Keeper, work *fleetv1.Work) <-chan callAnswer {
-	answers := make(chan callAnswer, 1)
-	go func() {
-		_, result, err := keeper.Link(ctx, paneHost, work)
-		answers <- callAnswer{result: result, err: err}
-	}()
-	return answers
-}
-
 // TestHostWorkCallAnswers checks that CallHost stores its host-work Work as an inbox item, sends it on the host's open Take under
-// the item's id in decimal, and answers with the Result the host reports for that id. A sessions item is not a link kind, and
-// CallHost never asks for a timer.
+// the item's id in decimal, and answers with the Result the host reports for that id. CallHost never asks for a timer.
 func TestHostWorkCallAnswers(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
@@ -87,14 +75,14 @@ func fileWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{}}}
 }
 
-// gateAttachWork returns the Work of a gate_attach link kind, without an id. A Link of it waits for the connection the host dials.
+// gateAttachWork returns the Work of a gate_attach host-work kind, without an id. A CallHost of it waits without a bound.
 func gateAttachWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_GateAttach{GateAttach: &fleetv1.GateAttach{HolderDir: "/holder"}}}
 }
 
 // TestHostWorkRunEndsCancelSent checks that a host-work item its host's open Take already sent is canceled on the host too: when
-// its caller stops waiting for it, a cancel Work that names it is sent on that Take, and the caller gets no Result. A link waits
-// with no timer of its own, and a file item starts none either.
+// its caller stops waiting for it, a cancel Work that names it is sent on that Take, and the caller gets no Result. A file item
+// starts no timer either.
 func TestHostWorkRunEndsCancelSent(t *testing.T) {
 	t.Parallel()
 	t.Run("caller_ctx_ends_after_send", func(t *testing.T) {
@@ -110,26 +98,6 @@ func TestHostWorkRunEndsCancelSent(t *testing.T) {
 		}
 		if got := <-works; got.GetCancel() == nil || got.GetCancel().GetWork() != sent.GetId() {
 			t.Fatalf("next Work = %v, want a cancel that names item %s", got, sent.GetId())
-		}
-		endTake(t, cancelTake, takeErr)
-	})
-	t.Run("link_ctx_ends_after_send", func(t *testing.T) {
-		t.Parallel()
-		rig := newPaneRig(t)
-		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
-		ctx, cancel := context.WithCancel(t.Context())
-		answers := startLink(ctx, rig.keeper, gateAttachWork())
-		sent := <-works
-		cancel()
-		unavailableOf(t, (<-answers).err)
-		if got := <-works; got.GetCancel() == nil || got.GetCancel().GetWork() != sent.GetId() {
-			t.Fatalf("next Work = %v, want a cancel that names item %s", got, sent.GetId())
-		}
-		// The answer comes after Link has passed its wait, so a timer it would have started is already on the channel.
-		select {
-		case timer := <-rig.timers:
-			t.Fatalf("Link started a timer of %v, want none: a link has no bound of its own", timer.duration)
-		default:
 		}
 		endTake(t, cancelTake, takeErr)
 	})

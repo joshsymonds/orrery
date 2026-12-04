@@ -1,5 +1,5 @@
 // Package fleethost is the controller's side of one remote host over the inbox. A Host runs a host's session holders and
-// host operations by queuing a Work for the host in its inbox, and by taking the connection a holder link carries.
+// host operations by queuing a Work for the host in its inbox, and by waiting for each Result.
 package fleethost
 
 import (
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -20,8 +19,7 @@ import (
 )
 
 // Keeper is the controller's record of its hosts that a Host works through: it queues Work for a host and waits for the
-// Result, it takes the connection a host dials for a Work, and it reports each host's reachability and heartbeat. The
-// fleetctl Keeper is one.
+// Result, and it reports each host's reachability and heartbeat. The fleetctl Keeper is one.
 type Keeper interface {
 	// CallHost stores work in host's inbox, waits for the host to answer it, and returns the Result the host gives it. The work
 	// is stored whether or not host holds an open Take and whether or not it is behind, and it waits however long the host is
@@ -29,10 +27,6 @@ type Keeper interface {
 	// holderhost.ErrUnreachable and names host. A write Work is the exception: it stays stored unsettled when ctx ends, so
 	// the host still applies it once, and its error is ctx's.
 	CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
-	// Link stores work in host's inbox for a host-work kind that needs a connection, and returns the connection the host dialed
-	// for it, and the Result the host gives the Work. The connection is nil unless the Result is ok, and it stays open after ctx
-	// ends. The Link waits as CallHost does; when ctx ends first, the error matches holderhost.ErrUnreachable and names host.
-	Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error)
 	// Ready reports whether host is ready to take work: it holds an open Take and is not behind. It also returns a channel that
 	// closes at the next change in that. A host op does not wait on it: the Keeper stores the op's Work whether or not host is
 	// ready.

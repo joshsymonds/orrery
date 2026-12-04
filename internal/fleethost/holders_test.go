@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,7 +141,7 @@ func (k *fakeKeeper) dirOf(session string) string {
 	return filepath.Join(k.holders, session)
 }
 
-// CallHost carries out each Work that is not a link, and answers with its Result.
+// CallHost carries out each Work it knows, and answers with its Result.
 func (k *fakeKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	k.record(work)
 	if k.reply != nil {
@@ -170,12 +169,6 @@ func (k *fakeKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work)
 		return k.agent.Answer(ctx, work), nil
 	}
 	return nil, fmt.Errorf("fake keeper: no host answers a work of kind %T", work.GetKind())
-}
-
-// Link records each link Work, and fails it, since no host of the fake keeper links a work.
-func (k *fakeKeeper) Link(_ context.Context, _ string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	k.record(work)
-	return nil, nil, fmt.Errorf("fake keeper: no host links a work of kind %T", work.GetKind())
 }
 
 // Ready answers the reach field as the host's readiness, with a channel that never closes.
