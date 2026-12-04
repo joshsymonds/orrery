@@ -17,20 +17,20 @@ const minSplitDescendants = 2
 
 // splitTask splits the task action names into the descendants action holds, in the caller's write, as CarryOutAction
 // describes. The task must be open, on whatever try it is on, and a descendant of a split may split as any task may. The
-// split has at least two descendants, each with files, no file in two descendants or twice in one, and the descendants'
-// files together exactly the task's current files. Each Requirement the task claims is claimed by exactly one
-// descendant, and no descendant claims a Requirement the task does not. Any other split is a RefusalError and writes
-// nothing.
+// split has at least two descendants, each with files, and no file in two descendants or twice in one. The descendants'
+// files need not be the task's files: a descendant may name a file the task did not own, and the task's files need not
+// all be taken. Each Requirement the task claims is claimed by exactly one descendant, and no descendant claims a
+// Requirement the task does not. Any other split is a RefusalError and writes nothing.
 //
 // The write sets the task's status to TaskSplit and removes its claim rows, so its claims move to its descendants. It
 // inserts each descendant as an open ordinary task with the next seqs, planned on the action's turn, with its title,
-// deliverable, gate, evidence item, files, test changes, claims and contributions as given, and with the task as its
-// SplitFrom. A descendant has no depends_on and no build, and no build child run, as the task reopenDesign inserts has
-// none; it starts on rung 1 like any fresh task, and starting it is not done here. A task whose depends_on names the
-// task depends on the descendants instead, in the task's place, in seq order, with no entry repeated. An orchestrator's
-// question the task's build holds, still open, is overtaken as `T<seq> moved on without its answer: it was split into
-// T<a>, T<b>`, since a split task never runs again (overtakeAsk). It returns the ids of the task's steps with no end, for
-// the runner to stop.
+// deliverable, gate, evidence item, files, test changes, claims and contributions as given, with the task's depends_on,
+// and with the task as its SplitFrom. A descendant has no build, and no build child run, as the task reopenDesign
+// inserts has none; it starts on rung 1 like any fresh task, and starting it is not done here. A task whose depends_on
+// names the task depends on the descendants instead, in the task's place, in seq order, with no entry repeated. An
+// orchestrator's question the task's build holds, still open, is overtaken as `T<seq> moved on without its answer: it
+// was split into T<a>, T<b>`, since a split task never runs again (overtakeAsk). It returns the ids of the task's steps
+// with no end, for the runner to stop.
 func splitTask(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
 ) ([]string, error) {
@@ -59,7 +59,7 @@ func writeSplit(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 	}); err != nil {
 		return fmt.Errorf("remove claims of task %d of epic %s: %w", action.Task, action.Epic, err)
 	}
-	seqs, err := insertDescendants(ctx, queries, action)
+	seqs, err := insertDescendants(ctx, queries, action, task.DependsOn)
 	if err != nil {
 		return err
 	}
@@ -79,9 +79,11 @@ func splitHow(seqs []int64) string {
 	return "it was split into " + strings.Join(names, ", ")
 }
 
-// insertDescendants inserts each descendant of action as the next task seqs of its epic, in order, in the caller's write,
-// and returns those seqs.
-func insertDescendants(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction) ([]int64, error) {
+// insertDescendants inserts each descendant of action as the next task seqs of its epic, in order, in the caller's
+// write, each with the depends_on of the split task, dependsOn, and returns those seqs.
+func insertDescendants(
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, dependsOn string,
+) ([]int64, error) {
 	highest, err := queries.MaxEpicTaskSeq(ctx, action.Epic)
 	if err != nil {
 		return nil, fmt.Errorf("read task count of epic %s: %w", action.Epic, err)
@@ -89,7 +91,7 @@ func insertDescendants(ctx context.Context, queries *sqlcgen.Queries, action Pla
 	seqs := make([]int64, len(action.Split))
 	err = insertInOrder(action.Split, func(position int64, descendant SplitTask) error {
 		seqs[position-1] = highest + position
-		return insertDescendant(ctx, queries, action, seqs[position-1], descendant)
+		return insertDescendant(ctx, queries, action, seqs[position-1], descendant, dependsOn)
 	})
 	return seqs, err
 }
@@ -111,30 +113,19 @@ func checkSplit(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return RefusalError(fmt.Sprintf("the split of task %d of epic %s has fewer than two descendants",
 			action.Task, action.Epic))
 	}
-	owned, err := ownedFiles(ctx, queries, action.Epic, action.Task)
-	if err != nil {
-		return err
-	}
 	claims, err := claimsOf(ctx, queries, action.Epic, action.Task)
 	if err != nil {
 		return err
 	}
-	return checkSplitPartition(action, owned, claims)
-}
-
-// checkSplitPartition returns the RefusalError that checkSplitFiles or checkSplitClaims gives for action, given the files
-// and the Requirements the task holds, or nil when the split partitions both.
-func checkSplitPartition(action PlannerAction, owned, claims []string) error {
-	if err := checkSplitFiles(action, owned); err != nil {
+	if err = checkSplitFiles(action); err != nil {
 		return err
 	}
 	return checkSplitClaims(action, claims)
 }
 
-// checkSplitFiles returns a RefusalError unless each descendant of action has files, no file is named twice, and the
-// descendants' files are exactly owned, the files task action names holds.
-func checkSplitFiles(action PlannerAction, owned []string) error {
-	var all []string
+// checkSplitFiles returns a RefusalError unless each descendant of action has files, and no file is named twice, either
+// within one descendant or by two of them. The descendants' files need not be the files the task holds.
+func checkSplitFiles(action PlannerAction) error {
 	owner := map[string]int{}
 	for i, descendant := range action.Split {
 		if len(descendant.Files) == 0 {
@@ -151,21 +142,9 @@ func checkSplitFiles(action PlannerAction, owned []string) error {
 					file, j+1, i+1, action.Task))
 			}
 			owner[file] = i
-			all = append(all, file)
 		}
 	}
-	if !sameFiles(all, owned) {
-		return RefusalError(fmt.Sprintf("the files of the split of task %d are not exactly its files", action.Task))
-	}
 	return nil
-}
-
-// sameFiles reports whether a and b hold the same paths, in any order.
-func sameFiles(a, b []string) bool {
-	x, y := slices.Clone(a), slices.Clone(b)
-	slices.Sort(x)
-	slices.Sort(y)
-	return slices.Equal(x, y)
 }
 
 // checkSplitClaims returns a RefusalError unless each Requirement a descendant of action claims is one of claims, the
@@ -208,9 +187,11 @@ func claimsOf(ctx context.Context, queries *sqlcgen.Queries, epic string, seq in
 }
 
 // insertDescendant stores descendant as the open task seq of the epic of action, planned on action's turn and split
-// from action's task, with its files, claims, contributions and test changes, in the caller's write.
+// from action's task, with its files, claims, contributions and test changes, and with the depends_on of the split
+// task, dependsOn, in the caller's write.
 func insertDescendant(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, seq int64, descendant SplitTask,
+	dependsOn string,
 ) error {
 	epic := action.Epic
 	item, err := encodeItem(descendant.Evidence)
@@ -219,7 +200,7 @@ func insertDescendant(
 	}
 	if err = queries.InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
 		Epic: epic, Seq: seq, Turn: action.Turn, Title: descendant.Title, Deliverable: descendant.Deliverable,
-		Gate: descendant.Gate, Evidence: item,
+		Gate: descendant.Gate, Evidence: item, DependsOn: dependsOn,
 	}); err != nil {
 		return fmt.Errorf("insert task %d of epic %s: %w", seq, epic, err)
 	}

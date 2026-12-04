@@ -180,9 +180,9 @@ func TestTaskSplitMovesClaims(t *testing.T) {
 	}
 }
 
-// TestTaskSplitRefusesFilesNotAPartition checks that a split is refused, and writes nothing, when its descendants' files do
-// not partition the task's files: a descendant with no files, a file in two descendants, a file named twice in one, and a
-// descendant set whose files are not exactly the task's.
+// TestTaskSplitRefusesFilesNotAPartition checks that a split is refused, and writes nothing, when its descendants' files
+// repeat one another: a descendant with no files, a file in two descendants, and a file named twice in one. A descendant
+// may name a file the task did not own, and the task's files need not all be taken.
 func TestTaskSplitRefusesFilesNotAPartition(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -204,16 +204,6 @@ func TestTaskSplitRefusesFilesNotAPartition(t *testing.T) {
 			name:    "a file named twice in one descendant",
 			files:   [][]string{{"index.go", "index.go"}, {"store.go"}},
 			refusal: "descendant 1 of the split of task 1 names index.go twice",
-		},
-		{
-			name:    "a file the task does not own",
-			files:   [][]string{{"index.go"}, {"store.go", "extra.go"}},
-			refusal: "the files of the split of task 1 are not exactly its files",
-		},
-		{
-			name:    "a file of the task that no descendant holds",
-			files:   [][]string{{"index.go"}, {"new.go"}},
-			refusal: "the files of the split of task 1 are not exactly its files",
 		},
 	}
 	for _, c := range cases {
