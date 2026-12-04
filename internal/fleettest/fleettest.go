@@ -242,17 +242,20 @@ func (c *controller) replace(keeper *fleetctl.Keeper) {
 	c.keeper = keeper
 }
 
-// takeSet holds the Take stream that the controller serves for each host, so a test can end the streams of a host.
+// takeSet holds the Take stream that the controller serves for each host, so a test can end the streams of a host, and hand
+// a Work to the stream of a host again.
 type takeSet struct {
 	mu      sync.Mutex
 	next    int
 	streams map[int]takeStream
 }
 
-// takeStream is one Take stream the controller serves: the host it serves, and the cancel that ends it.
+// takeStream is one Take stream the controller serves: the host it serves, the cancel that ends it, and the send that hands a
+// response to it.
 type takeStream struct {
 	host   string
 	cancel context.CancelFunc
+	send   func(*fleetv1.TakeResponse) error
 }
 
 // newTakeSet returns a takeSet that holds no stream.
@@ -260,13 +263,29 @@ func newTakeSet() *takeSet {
 	return &takeSet{streams: make(map[int]takeStream)}
 }
 
-// add records the stream of host that cancel ends, and returns its id.
-func (s *takeSet) add(host string, cancel context.CancelFunc) int {
+// add records the stream of host that cancel ends and send hands responses to, and returns its id.
+func (s *takeSet) add(host string, cancel context.CancelFunc, send func(*fleetv1.TakeResponse) error) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next++
-	s.streams[s.next] = takeStream{host: host, cancel: cancel}
+	s.streams[s.next] = takeStream{host: host, cancel: cancel, send: send}
 	return s.next
+}
+
+// sendTo hands resp to the newest stream of host, and fails when host has no stream open.
+func (s *takeSet) sendTo(host string, resp *fleetv1.TakeResponse) error {
+	s.mu.Lock()
+	newest, found := 0, takeStream{}
+	for id, stream := range s.streams {
+		if stream.host == host && id > newest {
+			newest, found = id, stream
+		}
+	}
+	s.mu.Unlock()
+	if newest == 0 {
+		return fmt.Errorf("fleettest: host %s has no Take stream open", host)
+	}
+	return found.send(resp)
 }
 
 // remove forgets the stream id, once it has ended.
@@ -397,13 +416,18 @@ func (s *fleetService) Take(
 	ctx context.Context, req *connect.Request[fleetv1.TakeRequest], stream *connect.ServerStream[fleetv1.TakeResponse],
 ) error {
 	host := req.Header().Get(protocol.HeaderHost)
+	// The stream is sent on by the Keeper and, for a test that hands a Work again (see Fleet.Redeliver), by the test's goroutine,
+	// so each send holds sendMu.
+	var sendMu sync.Mutex
 	send := func(resp *fleetv1.TakeResponse) error {
+		sendMu.Lock()
+		defer sendMu.Unlock()
 		s.acks.recordDelivery(host, resp.GetWork())
 		return stream.Send(resp)
 	}
 	takeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	id := s.ctl.takes.add(host, cancel)
+	id := s.ctl.takes.add(host, cancel, send)
 	defer s.ctl.takes.remove(id)
 	if err := s.ctl.current().Take(takeCtx, host, send); err != nil {
 		return fmt.Errorf("fleettest: take for %s: %w", host, err)
@@ -930,6 +954,33 @@ func (f *Fleet) CarryOuts(tb testing.TB, name, kind string) int {
 	return f.acks.carryOutsOf(name, kind)
 }
 
+// LastDelivered returns the last Work of kind, as node.KindName names it, that the controller handed to the host named name on a
+// Take stream, or nil when it handed none. It fails the test for a name the fleet does not have.
+func (f *Fleet) LastDelivered(tb testing.TB, name, kind string) *fleetv1.Work {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	return f.acks.lastDeliveredOf(name, kind)
+}
+
+// Redeliver hands work to the host named name on the Take stream that the controller has open for it, so the host receives a Work
+// it has received before, as a Take does that listed the Work before the Work's Result was stored. It fails the test when the host
+// has no Take open, and for a name the fleet does not have.
+func (f *Fleet) Redeliver(tb testing.TB, name string, work *fleetv1.Work) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	if err := f.ctl.takes.sendTo(name, &fleetv1.TakeResponse{Work: work}); err != nil {
+		tb.Fatalf("redeliver work %s to %s: %v", work.GetId(), name, err)
+	}
+}
+
+// AwaitResults waits until the host named name has had at least n Results stored for the Work id. It fails the test for a name the
+// fleet does not have.
+func (f *Fleet) AwaitResults(tb testing.TB, name, id string, n int) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	f.acks.awaitResultsOf(name, id, n)
+}
+
 // AdvanceClock moves the fleet's clock on by d, and fires each Keeper timer it passes. No agent sends a heartbeat meanwhile,
 // so each host reads as it was last heard, d later: a host last heard OfflineAfter or more ago reads unreachable.
 func (f *Fleet) AdvanceClock(d time.Duration) {
@@ -1202,6 +1253,9 @@ type acks struct {
 	carried   map[hostKind]int
 	ends      map[hostSession]int
 	follows   map[hostSession]int
+	// last holds the last Work handed to each host's Take, by host and kind, and resultsOf counts the Results stored, by host and id.
+	last      map[hostKind]*fleetv1.Work
+	resultsOf map[hostWork]int
 }
 
 // hostKind names the Works of one kind that one host has: the host's name, and the kind's name as node.KindName gives it.
@@ -1240,6 +1294,8 @@ func newAcks() *acks {
 		carried:      make(map[hostKind]int),
 		ends:         make(map[hostSession]int),
 		follows:      make(map[hostSession]int),
+		last:         make(map[hostKind]*fleetv1.Work),
+		resultsOf:    make(map[hostWork]int),
 	}
 }
 
@@ -1252,6 +1308,7 @@ func (a *acks) record(host string, req *fleetv1.ReportRequest) {
 		a.beats[host]++
 	case *fleetv1.ReportRequest_Result:
 		a.results[body.Result.GetId()] = true
+		a.resultsOf[hostWork{host: host, id: body.Result.GetId()}]++
 	}
 	a.wake()
 }
@@ -1298,6 +1355,7 @@ func (a *acks) recordDelivery(host string, work *fleetv1.Work) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.delivered[hostKind{host: host, kind: node.KindName(work)}]++
+	a.last[hostKind{host: host, kind: node.KindName(work)}] = work
 	a.handed[hostWork{host: host, id: work.GetId()}] = node.KindName(work)
 	if end := work.GetEnd(); end != nil {
 		a.ends[hostSession{host: host, session: end.GetSession()}]++
@@ -1350,6 +1408,18 @@ func (a *acks) carryOutsOf(host, kind string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.carried[hostKind{host: host, kind: kind}]
+}
+
+// lastDeliveredOf returns the last Work of kind that host was handed on a Take stream, or nil when it was handed none.
+func (a *acks) lastDeliveredOf(host, kind string) *fleetv1.Work {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.last[hostKind{host: host, kind: kind}]
+}
+
+// awaitResultsOf waits until host has had at least n Results stored for the Work id.
+func (a *acks) awaitResultsOf(host, id string, n int) {
+	a.await(func() bool { return a.resultsOf[hostWork{host: host, id: id}] >= n })
 }
 
 // recordUndelivery notes one send of host that the Keeper passed to Undelivered, and wakes each waiter.

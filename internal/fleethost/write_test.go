@@ -107,7 +107,8 @@ func awaitPrompts(t *testing.T, errs <-chan error) {
 }
 
 // requireStdin checks that the child's stdin file holds one line for each of ids, in order, and that each line names its id. So
-// each write reached the child once, and in the order the ids name.
+// each write reached the child once, and in the order the ids name. A failure names every line the child read, and each write
+// id the child read more than once.
 func requireStdin(t *testing.T, path string, ids ...string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -116,13 +117,32 @@ func requireStdin(t *testing.T, path string, ids ...string) {
 	}
 	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 	if len(lines) != len(ids) {
-		t.Fatalf("the child read %d stdin lines, want %d, one for each of %v", len(lines), len(ids), ids)
+		t.Fatalf("the child read %d stdin lines, want %d, one for each of %v; it read %q; the write ids read more than once: %v",
+			len(lines), len(ids), ids, lines, repeatedIDs(lines, ids))
 	}
 	for i, id := range ids {
 		if !strings.Contains(lines[i], `"`+id+`"`) {
-			t.Fatalf("stdin line %d is %q, want the write %s", i, lines[i], id)
+			t.Fatalf("stdin line %d is %q, want the write %s; the child read %q; the write ids read more than once: %v",
+				i, lines[i], id, lines, repeatedIDs(lines, ids))
 		}
 	}
+}
+
+// repeatedIDs returns each of ids that more than one of lines names, in the order of ids.
+func repeatedIDs(lines, ids []string) []string {
+	var repeated []string
+	for _, id := range ids {
+		n := 0
+		for _, line := range lines {
+			if strings.Contains(line, `"`+id+`"`) {
+				n++
+			}
+		}
+		if n > 1 {
+			repeated = append(repeated, id)
+		}
+	}
+	return repeated
 }
 
 // requireWrittenOnReattach detaches sess, as a controller does when it stops, and re-attaches the holder of session id at replayFrom,

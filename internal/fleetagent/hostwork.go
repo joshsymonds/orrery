@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strconv"
 	"sync"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -48,27 +49,34 @@ func isHostWork(work *fleetv1.Work) bool {
 
 // hostRun is one host-work run that the node carries out. cancel ends its run's ctx. canceled is whether a cancel Work named
 // the item while the run was live. returned is whether the run's Answer has returned, so that the Result it settles the
-// item with is on its way and no cancel may settle the item again.
+// item with is on its way and no cancel may settle the item again. follow is the follow that a write run writes to, and
+// write is whether the run is a write. followRun is whether the run is a follow.
 type hostRun struct {
-	cancel   context.CancelFunc
-	canceled bool
-	returned bool
+	cancel    context.CancelFunc
+	canceled  bool
+	returned  bool
+	write     bool
+	follow    string
+	followRun bool
 }
 
 // hostRuns holds the host-work items of the node process, which every Take stream of the process shares. runs holds the
 // items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. given
-// holds the ids whose Result has been reported. A run returns on its own goroutine, so mu guards both maps and the fields
-// of each hostRun. wg counts the runs, so that Take returns only once each has settled its item.
+// holds the ids whose Result has been reported. settled holds, by follow, the highest id of a write whose Result has been
+// reported for that follow, so a write delivered again at or below it is not carried out again (see settledWrite). A run
+// returns on its own goroutine, so mu guards the maps and the fields of each hostRun. wg counts the runs, so that Take
+// returns only once each has settled its item.
 type hostRuns struct {
-	mu    sync.Mutex
-	runs  map[string]*hostRun
-	given map[string]bool
-	wg    sync.WaitGroup
+	mu      sync.Mutex
+	runs    map[string]*hostRun
+	given   map[string]bool
+	settled map[string]int64
+	wg      sync.WaitGroup
 }
 
 // newHostRuns returns the hostRuns of a node process that has carried out no host work.
 func newHostRuns() *hostRuns {
-	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]bool{}}
+	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]bool{}, settled: map[string]int64{}}
 }
 
 // live reports whether the item id has a live run.
@@ -76,6 +84,38 @@ func (r *hostRuns) live(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.runs[id] != nil
+}
+
+// settledWrite reports whether the write Work id, of the follow named follow, is at or below the highest write of that follow
+// whose Result has been reported. The host makes the writes of one follow one at a time, each after the Result of the one before
+// it, and the controller stores each Work in id order. So a copy of a write at or below that id is delivered before the agent can
+// see a write that was queued after the settled one, and the agent answers it rather than carrying it out again. A follow with no
+// settled write has none, so nothing is answered that way.
+func (r *hostRuns) settledWrite(follow, id string) bool {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	highest, ok := r.settled[follow]
+	return ok && n <= highest
+}
+
+// noteSettled records what a run that has reported its Result settles: a write run raises the highest settled write of its
+// follow to its id, and a follow run forgets its follow's mark, since a follow that has ended has no tender to write to, so a
+// write to it is not applied. The caller has stored the Result and sent it.
+func (r *hostRuns) noteSettled(id string, run *hostRun) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if run.write {
+		if n, err := strconv.ParseInt(id, 10, 64); err == nil && n > r.settled[run.follow] {
+			r.settled[run.follow] = n
+		}
+	}
+	if run.followRun {
+		delete(r.settled, id)
+	}
 }
 
 // wait returns once every run that start has begun has settled its item.
@@ -93,6 +133,10 @@ func (r *hostRuns) start(ctx context.Context, cfg Config, work *fleetv1.Work) er
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &hostRun{cancel: cancel}
+	if w := work.GetWrite(); w != nil {
+		run.write, run.follow = true, w.GetFollow()
+	}
+	_, run.followRun = work.GetKind().(*fleetv1.Work_Follow)
 	r.mu.Lock()
 	r.runs[id] = run
 	r.mu.Unlock()
@@ -129,6 +173,7 @@ func (r *hostRuns) finish(ctx context.Context, cfg Config, id string, run *hostR
 		cfg.Logger.InfoContext(ctx, "fleetagent: host work stopped, no result sent", "id", id)
 		r.end(id, false)
 	default:
+		r.noteSettled(id, run)
 		r.end(id, true)
 	}
 }

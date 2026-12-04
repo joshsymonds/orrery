@@ -166,9 +166,11 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 
 // answerDelivered answers work, which the stream delivered. A Work whose id names no record is declined: it is answered with a
 // failed Result and keeps no record. A Work whose done file holds a Result is answered with that Result, as it was recorded.
-// A host-work item whose run is live is joined to that run, which settles it. Otherwise the Work starts by its kind: a cancel
-// settles the item it names through runs.cancel, a host-work kind starts its run, a link Work starts over its holder link,
-// and a watch starts on its own goroutine. Each of those keeps its own records and answers on its own. Any other Work is
+// A host-work item whose run is live is joined to that run, which settles it. A write at or below the highest write of its
+// follow that the agent has settled is answered failed and not carried out again (see hostRuns.settledWrite). Otherwise the
+// Work starts by its kind: a cancel settles the item it names through runs.cancel, a host-work kind starts its run, a link
+// Work starts over its holder link, and a watch starts on its own goroutine. Each of those keeps its own records and answers
+// on its own. Any other Work is
 // carried out by takeWork, and it is recorded in started when its install has started and yields no Result yet, and removed
 // from started otherwise. An install that work starts when it is carried out waits in waiting, for startNext.
 func answerDelivered(
@@ -200,6 +202,18 @@ func answerDelivered(
 	if isHostWork(work) && runs.live(id) {
 		cfg.Logger.InfoContext(ctx, "fleetagent: host work is already running", "id", id)
 		return nil
+	}
+	if w := work.GetWrite(); w != nil && runs.settledWrite(w.GetFollow(), id) {
+		// A copy of a write that was settled already: its records are gone, and the holder may have forgotten its id, so
+		// carrying it out again would apply the write a second time. The controller has the write's Result, so this answer
+		// settles nothing.
+		cfg.Logger.InfoContext(ctx, "fleetagent: write settled already, not carried out again", "id", id)
+		return sendResult(ctx, cfg, &fleetv1.Result{
+			Id:         id,
+			Build:      cfg.Build,
+			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
+			Detail:     fmt.Sprintf("write %s was settled already, so it is not carried out again", id),
+		})
 	}
 	switch {
 	case isCancel(work):
