@@ -179,10 +179,8 @@ type stepRunConfig struct {
 	repository string
 	task       string
 	upkeep     UpkeepRecorder
-	// task is the task label the step is started under, which a failed gate's triage is given. triageFlag is the flag the
-	// step was started with, and triage is the Steps' triage it asks about a failed gate of its done return (see
-	// stepRun.triageGate); a nil triage asks none.
-	task       string
+	// triageFlag is the flag the step was started with, and triage is the Steps' triage it asks about a failed gate of its
+	// done return, given the task above (see stepRun.triageGate); a nil triage asks none.
 	triageFlag bool
 	triage     StepGateTriage
 

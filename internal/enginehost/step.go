@@ -462,7 +462,6 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		repository: upkeepRepoOf(start.ReadOnly, start.Workspace),
 		task:       start.Task,
 		upkeep:     s.upkeep,
-		task:       start.Task,
 		triageFlag: start.TriageGate,
 		triage:     s.gateTriage,
 	}
