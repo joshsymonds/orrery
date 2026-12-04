@@ -1,12 +1,10 @@
 package node
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +14,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 )
 
@@ -132,56 +129,51 @@ func exitStopped(exit *fleetv1.ExitAnswer) bool {
 	return exit.GetWritten() && exit.GetExit().GetExitReason() == fleetv1.ExitReason_EXIT_REASON_STOPPED
 }
 
-// spliceAttach speaks the holder wire over the splice that conn is: it greets the holder, attaches at offset, and returns
-// the frames that the holder sends from then on.
-func spliceAttach(t *testing.T, conn net.Conn, reader *bufio.Reader, offset int64) *holder.FrameReader {
+// newKeptAgent returns an Agent over holders and stateDir, and the channel on which its keepers report their attaches.
+// A test calls Follow or Answer on it.
+func newKeptAgent(t *testing.T, holders holderhost.Host, stateDir string) (*Agent, <-chan string) {
 	t.Helper()
-	writeHolderFrame(t, conn, holder.Frame{Type: holder.TypeHello, Version: holder.WireVersion})
-	frames := holder.NewFrameReader(reader)
-	if got := readHolderFrame(t, frames); got.Type != holder.TypeHello {
-		t.Fatalf("holder answered hello with %q, want hello", got.Type)
-	}
-	writeHolderFrame(t, conn, holder.Frame{Type: holder.TypeAttach, ReplayFrom: offset})
-	if got := readHolderFrame(t, frames); got.Type != holder.TypeAttached {
-		t.Fatalf("holder answered attach with %q, want attached", got.Type)
-	}
-	return frames
-}
-
-// writeHolderFrame writes frame to conn in the holder wire's form.
-func writeHolderFrame(t *testing.T, conn net.Conn, frame holder.Frame) {
-	t.Helper()
-	if err := holder.WriteFrame(conn, frame); err != nil {
-		t.Fatalf("write a %s frame: %v", frame.Type, err)
-	}
-}
-
-// readHolderFrame reads the next frame that the holder sent.
-func readHolderFrame(t *testing.T, frames *holder.FrameReader) holder.Frame {
-	t.Helper()
-	frame, err := frames.Read()
+	kept := make(chan string, 64)
+	agent, err := NewAgent(AgentConfig{
+		Holders:  holders,
+		StateDir: stateDir,
+		Logger:   slog.New(keptLog{kept: kept}),
+	})
 	if err != nil {
-		t.Fatalf("read a holder frame: %v", err)
+		t.Fatal(err)
 	}
-	return frame
+	return agent, kept
 }
 
-// readOutput reads the child's stdout from frames, which start at offset, until it has n bytes, and returns them. Each out
-// frame must start where the one before it ended.
-func readOutput(t *testing.T, frames *holder.FrameReader, offset int64, n int) string {
+// launchKeptSession launches the headless session id on agent, and waits until the session's keeper attaches to it.
+func launchKeptSession(t *testing.T, agent *Agent, kept <-chan string, id string) {
 	t.Helper()
-	var out []byte
-	for len(out) < n {
-		frame := readHolderFrame(t, frames)
-		if frame.Type != holder.TypeOut {
-			t.Fatalf("holder sent a %s frame, want out", frame.Type)
-		}
-		if want := offset + int64(len(out)); frame.Offset != want {
-			t.Fatalf("out frame at offset %d, want %d", frame.Offset, want)
-		}
-		out = append(out, frame.Data...)
+	work := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
+		Session: id, Launch: &fleetv1.LaunchSpec{Dir: t.TempDir()},
+	}}}
+	if res := agent.Answer(t.Context(), work); !res.GetOk() {
+		t.Fatalf("launch %s: %v", id, res)
 	}
-	return string(out)
+	awaitKept(t, kept, id)
+}
+
+// followUntilStdout follows session on agent from offset from, until the stdout the follow has pushed is want, and then
+// cancels the follow. It returns the pushes the follow made. The child runs on after the cancel, so the follow settles
+// failed.
+func followUntilStdout(t *testing.T, agent *Agent, session string, from int64, want string) *followPushes {
+	t.Helper()
+	echo := newEchoFollow()
+	pushes := &followPushes{reply: echo.reply}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan *fleetv1.Result, 1)
+	go func() { done <- agent.Follow(ctx, followWork(session, from), pushes.push) }()
+	echo.awaitStdout(t, want)
+	cancel()
+	if res := <-done; res.GetOk() {
+		t.Fatalf("follow of %s ended by its cancel = %v, want a failed Result", session, res)
+	}
+	return pushes
 }
 
 // launchRecorder is a holderhost.Host that records the Spec of each launch, and refuses the launch, so a test sees the
@@ -239,41 +231,23 @@ func sessionWork(kind, session string) *fleetv1.Work {
 	}
 }
 
-// TestNodeAgentLaunchesAttachesAndStaysAttached launches a headless session on the agent's Local, under the agent's state
-// directory. It attaches to the session's holder over a link from the start and then from an offset, reading the child's
-// output each time. Once the controller closes each link, the agent keeps the holder attached.
+// TestNodeAgentLaunchesAttachesAndStaysAttached launches a headless session on the agent's Local, under the agent's
+// state directory. It follows the session's holder from the start and then from an offset, reading the child's output
+// each time. Once each follow ends, the agent keeps the holder attached.
 func TestNodeAgentLaunchesAttachesAndStaysAttached(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "s1")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "s1")
 	if _, err := os.Stat(filepath.Join(stateDir, holdersName, "s1")); err != nil {
 		t.Fatalf("the session has no holder directory under the agent's state directory: %v", err)
 	}
 
-	dial, controller := pipeLink(t)
-	if res := agent.Link(t.Context(), attachWork("s1", 0), dial); !res.GetOk() {
-		t.Fatalf("attach from offset 0 = %+v, want the ok Result", res)
-	}
-	frames := spliceAttach(t, controller, bufio.NewReader(controller), 0)
-	if got, want := readOutput(t, frames, 0, len(firstLine)+len(secondLine)), firstLine+secondLine; got != want {
-		t.Fatalf("stdout from offset 0 = %q, want %q", got, want)
-	}
-	if err := controller.Close(); err != nil {
-		t.Fatal(err)
-	}
+	wantAll := firstLine + secondLine
+	wantStream(t, followUntilStdout(t, agent, "s1", 0, wantAll).all(), 0, wantAll)
 	awaitKept(t, kept, "s1")
 
-	dial, controller = pipeLink(t)
-	if res := agent.Link(t.Context(), attachWork("s1", int64(len(firstLine))), dial); !res.GetOk() {
-		t.Fatalf("attach from offset %d = %+v, want the ok Result", len(firstLine), res)
-	}
-	frames = spliceAttach(t, controller, bufio.NewReader(controller), int64(len(firstLine)))
-	if got := readOutput(t, frames, int64(len(firstLine)), len(secondLine)); got != secondLine {
-		t.Fatalf("stdout from offset %d = %q, want %q", len(firstLine), got, secondLine)
-	}
-	if err := controller.Close(); err != nil {
-		t.Fatal(err)
-	}
+	from := int64(len(firstLine))
+	wantStream(t, followUntilStdout(t, agent, "s1", from, secondLine).all(), from, secondLine)
 	awaitKept(t, kept, "s1")
 }
 
@@ -282,7 +256,7 @@ func TestNodeAgentLaunchesAttachesAndStaysAttached(t *testing.T) {
 func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	specs := make(chan holderhost.Spec, 4)
-	agent, _ := newLinkAgent(t, launchRecorder{Local: local, specs: specs}, stateDir)
+	agent, _ := newKeptAgent(t, launchRecorder{Local: local, specs: specs}, stateDir)
 	for _, tc := range []struct {
 		name string
 		spec *fleetv1.LaunchSpec
@@ -315,13 +289,13 @@ func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 	}
 }
 
-// TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors lists the session that a launch started. It answers a Work
-// that Answer does not serve, and an op on a session the agent does not know, with a failed Result, and an attach to such a
-// session fails its link with not_found.
+// TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors lists the session that a launch started. It answers a
+// Work that Answer does not serve, and an op on a session the agent does not know, with a failed Result, and a follow
+// of such a session settles with gone.
 func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "listed")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "listed")
 
 	listed := call(t, agent, &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}})
 	if !slices.Equal(listed.GetSessions().GetSessions(), []string{"listed"}) {
@@ -332,19 +306,16 @@ func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T)
 	for _, kind := range []string{"stop", "kill", "clear", "stop-orphan", "end"} {
 		wantCode(t, call(t, agent, sessionWork(kind, "unknown")), fleetv1.ResultCode_RESULT_CODE_GONE)
 	}
-	dial, _ := pipeLink(t)
-	res := agent.Link(t.Context(), attachWork("unknown", 0), dial)
-	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
-		t.Fatalf("attach to an unknown session = %+v, want a failed Result with result_code NOT_FOUND", res)
-	}
+	pushes := &followPushes{}
+	wantCode(t, agent.Follow(t.Context(), followWork("unknown", 0), pushes.push), fleetv1.ResultCode_RESULT_CODE_GONE)
 }
 
 // TestNodeAgentEndWaitsUntilStop has end wait on a session while the controller stops it, and then answers with the exit
 // record that the stop left.
 func TestNodeAgentEndWaitsUntilStop(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "ended")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "ended")
 
 	ended := make(chan *fleetv1.Result, 1)
 	go func() { ended <- call(t, agent, sessionWork("end", "ended")) }()
@@ -361,9 +332,9 @@ func TestNodeAgentEndWaitsUntilStop(t *testing.T) {
 // the session unknown and sessions no longer lists it.
 func TestNodeAgentStopKillAndClearEndSession(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
+	agent, kept := newKeptAgent(t, local, stateDir)
 	for _, id := range []string{"stopped", "killed", "cleared"} {
-		launchLinkSession(t, agent, kept, id)
+		launchKeptSession(t, agent, kept, id)
 	}
 
 	if res := call(t, agent, sessionWork("stop", "stopped")); !res.GetOk() {
