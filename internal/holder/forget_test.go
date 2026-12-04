@@ -69,6 +69,11 @@ func TestStdinWriteOnceHolderForgetsSettled(t *testing.T) {
 		t.Fatalf("read the child's stdin: %v", err)
 	}
 	if !bytes.Equal(raw, want) {
-		t.Fatalf("child's stdin is %d bytes, want %d: %d writes once each, then DIE", len(raw), len(want), settledWrites+1)
+		t.Fatalf(
+			"child's stdin is %d bytes, want %d: %d writes once each, then DIE",
+			len(raw),
+			len(want),
+			settledWrites+1,
+		)
 	}
 }
