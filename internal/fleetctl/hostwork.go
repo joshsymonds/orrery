@@ -141,9 +141,9 @@ func (k *Keeper) stopWaiters(ctx context.Context, host, session string) ([]*wait
 		if item.Kind != fleetv1.WorkKind_WORK_KIND_STOP {
 			continue
 		}
-		work, err := workOf(item)
-		if err != nil {
-			return nil, err
+		work, workErr := workOf(item)
+		if workErr != nil {
+			return nil, workErr
 		}
 		if work.GetStop().GetSession() != session {
 			continue
