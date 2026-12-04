@@ -42,8 +42,8 @@ func newRunner(cfg Config) *runner {
 
 // watch records the watch that work asks for as started, and starts it on its own goroutine, which answers the Work once the
 // watch ends, so the Take stream goes on past it. A Work whose watch is already running on the host starts no second watch:
-// the running watch answers the Work when it ends.
-func (r *runner) watch(ctx context.Context, cfg Config, work *fleetv1.Work) error {
+// the running watch answers the Work when it ends. runs keeps the settled marks of the follows, as settle needs.
+func (r *runner) watch(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) error {
 	id := work.GetId()
 	if !r.begin(id) {
 		cfg.Logger.InfoContext(ctx, "fleetagent: watch already running", "id", id)
@@ -55,7 +55,7 @@ func (r *runner) watch(ctx context.Context, cfg Config, work *fleetv1.Work) erro
 	}
 	go func() {
 		defer r.end(id)
-		if _, err := settle(ctx, cfg, id, r.runWatch(ctx, cfg, work)); err != nil {
+		if _, err := settle(ctx, cfg, runs, id, r.runWatch(ctx, cfg, work)); err != nil {
 			cfg.Logger.WarnContext(ctx, "fleetagent: watch result not sent", "id", id, "error", err)
 		}
 	}()

@@ -146,7 +146,7 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 			}
 		case <-tick:
 			tick = nil
-			if err := checkUnits(ctx, cfg, run, started); err != nil {
+			if err := checkUnits(ctx, cfg, run, runs, started); err != nil {
 				return err
 			}
 		case <-recv.finished:
@@ -155,7 +155,7 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 			}
 			return nil
 		}
-		if err := startNext(ctx, cfg, run, started, waiting); err != nil {
+		if err := startNext(ctx, cfg, run, runs, started, waiting); err != nil {
 			return err
 		}
 		if tick == nil && (len(started) > 0 || len(waiting) > 0) {
@@ -166,9 +166,11 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 
 // answerDelivered answers work, which the stream delivered. A Work whose id names no record is declined: it is answered with a
 // failed Result and keeps no record. A Work whose done file holds a Result is answered with that Result, as it was recorded.
-// A host-work item whose run is live is joined to that run, which settles it. Otherwise the Work starts by its kind: a cancel
-// settles the item it names through runs.cancel, a host-work kind starts its run, a link Work starts over its holder link,
-// and a watch starts on its own goroutine. Each of those keeps its own records and answers on its own. Any other Work is
+// A host-work item whose run is live is joined to that run, which settles it. A write at or below the highest write of its
+// follow that the agent has settled is answered failed and not carried out again (see hostRuns.settledWrite). Otherwise the
+// Work starts by its kind: a cancel settles the item it names through runs.cancel, a host-work kind starts its run, a link
+// Work starts over its holder link, and a watch starts on its own goroutine. Each of those keeps its own records and answers
+// on its own. Any other Work is
 // carried out by takeWork, and it is recorded in started when its install has started and yields no Result yet, and removed
 // from started otherwise. An install that work starts when it is carried out waits in waiting, for startNext.
 func answerDelivered(
@@ -195,11 +197,10 @@ func answerDelivered(
 		return err
 	}
 	if prior.result != nil {
-		return sendRecorded(ctx, cfg, id, prior.result)
+		return sendRecorded(ctx, cfg, runs, id, prior.result)
 	}
-	if isHostWork(work) && runs.live(id) {
-		cfg.Logger.InfoContext(ctx, "fleetagent: host work is already running", "id", id)
-		return nil
+	if handled, joinErr := joinOrAnswerSettled(ctx, cfg, runs, work); handled || joinErr != nil {
+		return joinErr
 	}
 	switch {
 	case isCancel(work):
@@ -207,16 +208,16 @@ func answerDelivered(
 	case isHostWork(work):
 		return runs.start(ctx, cfg, work)
 	case isLink(work):
-		return startLink(ctx, cfg, work)
+		return startLink(ctx, cfg, runs, work)
 	}
 	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
-		return run.watch(ctx, cfg, work)
+		return run.watch(ctx, cfg, runs, work)
 	}
 	if !prior.started && waitsForInstall(cfg, work) {
 		waiting[id] = work
 		return nil
 	}
-	unanswered, err := takeWork(ctx, cfg, run, work, prior.started)
+	unanswered, err := takeWork(ctx, cfg, run, runs, work, prior.started)
 	if err != nil {
 		return err
 	}
@@ -228,6 +229,30 @@ func answerDelivered(
 	return nil
 }
 
+// joinOrAnswerSettled handles a delivered Work that needs no run of its own. A host-work item whose run is live is joined to that
+// run, which settles it. A write at or below the highest settled write of its follow is answered failed and is not carried out
+// again (see hostRuns.settledWrite): its records are gone, and the holder may have forgotten its id, so carrying it out again would
+// apply the write a second time. The controller has the write's Result, so that answer settles nothing. It reports whether the
+// Work was handled here.
+func joinOrAnswerSettled(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) (bool, error) {
+	id := work.GetId()
+	if isHostWork(work) && runs.live(id) {
+		cfg.Logger.InfoContext(ctx, "fleetagent: host work is already running", "id", id)
+		return true, nil
+	}
+	write := work.GetWrite()
+	if write == nil || !runs.settledWrite(write.GetFollow(), id) {
+		return false, nil
+	}
+	cfg.Logger.InfoContext(ctx, "fleetagent: write settled already, not carried out again", "id", id)
+	return true, sendResult(ctx, cfg, &fleetv1.Result{
+		Id:         id,
+		Build:      cfg.Build,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
+		Detail:     fmt.Sprintf("write %s was settled already, so it is not carried out again", id),
+	})
+}
+
 // answerCancel answers the cancel Work, which names a host-work item. The cancel is recorded as started, and runs.cancel settles
 // the item it names. The cancel is then answered ok, and its Result is recorded before it is sent.
 func answerCancel(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) error {
@@ -237,7 +262,7 @@ func answerCancel(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1
 	if err := runs.cancel(ctx, cfg, work.GetCancel().GetWork()); err != nil {
 		return err
 	}
-	_, err := settle(ctx, cfg, work.GetId(), okResult(work.GetId(), cfg.Build))
+	_, err := settle(ctx, cfg, runs, work.GetId(), okResult(work.GetId(), cfg.Build))
 	return err
 }
 
@@ -245,7 +270,9 @@ func answerCancel(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1
 // activating. The units are read only here, when an install is about to start, and while one is running nothing
 // starts. One install starts at a time, so the next waits for a later call, which comes on the next unitWatch tick or
 // delivery. An install that starts is recorded in started, and is checked on its unit until it has ended.
-func startNext(ctx context.Context, cfg Config, run *runner, started, waiting map[string]*fleetv1.Work) error {
+func startNext(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, started, waiting map[string]*fleetv1.Work,
+) error {
 	if len(waiting) == 0 {
 		return nil
 	}
@@ -263,7 +290,7 @@ func startNext(ctx context.Context, cfg Config, run *runner, started, waiting ma
 	work := waiting[id]
 	delete(waiting, id)
 	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
-	unanswered, err := settleWork(ctx, cfg, run, work, false)
+	unanswered, err := settleWork(ctx, cfg, run, runs, work, false)
 	if err != nil {
 		return err
 	}
@@ -291,9 +318,9 @@ func lowestID(waiting map[string]*fleetv1.Work) (string, error) {
 // checkUnits checks the unit of each started Work, whose install has started. A Work whose unit has stopped running is
 // answered and stored as settleWork answers one, and is removed from started. A Work whose unit still runs stays
 // started. A unit that cannot be read is returned as an error, which ends the stream.
-func checkUnits(ctx context.Context, cfg Config, run *runner, started map[string]*fleetv1.Work) error {
+func checkUnits(ctx context.Context, cfg Config, run *runner, runs *hostRuns, started map[string]*fleetv1.Work) error {
 	for id, work := range started {
-		unanswered, err := answerWork(ctx, cfg, run, work, true)
+		unanswered, err := answerWork(ctx, cfg, run, runs, work, true)
 		if err != nil {
 			return err
 		}
@@ -307,24 +334,30 @@ func checkUnits(ctx context.Context, cfg Config, run *runner, started map[string
 // takeWork carries out one Work that a Take stream delivered, which is not answered from its records. It returns whether the
 // Work is still unanswered, which is so when its install has started and yields no Result yet. A Work that cannot be answered
 // is returned as an error, which ends the stream, so the controller sends the Work again on the next one.
-func takeWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started bool) (bool, error) {
+func takeWork(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
+) (bool, error) {
 	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", work.GetId())
-	return settleWork(ctx, cfg, run, work, started)
+	return settleWork(ctx, cfg, run, runs, work, started)
 }
 
 // settleWork records work as started, then carries it out and settles the Result it yields. started is whether the
 // Work's done file marks an install that has started. It returns whether the Work is still unanswered.
-func settleWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started bool) (bool, error) {
+func settleWork(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
+) (bool, error) {
 	if err := writeStarted(cfg.StateDir, work); err != nil {
 		return false, err
 	}
-	return answerWork(ctx, cfg, run, work, started)
+	return answerWork(ctx, cfg, run, runs, work, started)
 }
 
 // answerWork carries out work, whose started file is already written, and settles the Result it yields. started is whether
 // the Work's done file marks an install that has started. It returns whether the Work is still unanswered: which is so when
 // it yields no Result yet, or when ctx has ended before it did.
-func answerWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started bool) (bool, error) {
+func answerWork(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
+) (bool, error) {
 	id := work.GetId()
 	path, err := donePath(cfg.StateDir, id)
 	if err != nil {
@@ -337,7 +370,7 @@ func answerWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work
 	if !answered {
 		return true, nil
 	}
-	sent, err := settle(ctx, cfg, id, result)
+	sent, err := settle(ctx, cfg, runs, id, result)
 	return !sent, err
 }
 

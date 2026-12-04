@@ -26,14 +26,14 @@ func isLink(work *fleetv1.Work) bool {
 // startLink records work, a link Work, as started, and carries it out on a goroutine of its own, so that the Take stream goes
 // on past it. The Result that the link answers with names this host's build, and is stored and reported as settle does. Its
 // dial is cfg.LinkDial for the Work's id. A host with no HostWork or no LinkDial answers the Work with a failed Result, as
-// errNoLinks describes.
-func startLink(ctx context.Context, cfg Config, work *fleetv1.Work) error {
+// errNoLinks describes. runs keeps the settled marks of the follows, as settle needs.
+func startLink(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) error {
 	id := work.GetId()
 	if err := writeStarted(cfg.StateDir, work); err != nil {
 		return err
 	}
 	go func() {
-		if _, err := settle(ctx, cfg, id, runLink(ctx, cfg, work)); err != nil {
+		if _, err := settle(ctx, cfg, runs, id, runLink(ctx, cfg, work)); err != nil {
 			cfg.Logger.WarnContext(ctx, "fleetagent: link result not sent", "id", id, "error", err)
 		}
 	}()

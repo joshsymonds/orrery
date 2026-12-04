@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strconv"
 	"sync"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -48,27 +49,31 @@ func isHostWork(work *fleetv1.Work) bool {
 
 // hostRun is one host-work run that the node carries out. cancel ends its run's ctx. canceled is whether a cancel Work named
 // the item while the run was live. returned is whether the run's Answer has returned, so that the Result it settles the
-// item with is on its way and no cancel may settle the item again.
+// item with is on its way and no cancel may settle the item again. followRun is whether the run is a follow.
 type hostRun struct {
-	cancel   context.CancelFunc
-	canceled bool
-	returned bool
+	cancel    context.CancelFunc
+	canceled  bool
+	returned  bool
+	followRun bool
 }
 
 // hostRuns holds the host-work items of the node process, which every Take stream of the process shares. runs holds the
 // items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. given
-// holds the ids whose Result has been reported. A run returns on its own goroutine, so mu guards both maps and the fields
-// of each hostRun. wg counts the runs, so that Take returns only once each has settled its item.
+// holds the ids whose Result has been reported. settled holds, by follow, the highest id of a write whose Result has been
+// reported for that follow, so a write delivered again at or below it is not carried out again (see settledWrite). A run
+// returns on its own goroutine, so mu guards the maps and the fields of each hostRun. wg counts the runs, so that Take
+// returns only once each has settled its item.
 type hostRuns struct {
-	mu    sync.Mutex
-	runs  map[string]*hostRun
-	given map[string]bool
-	wg    sync.WaitGroup
+	mu      sync.Mutex
+	runs    map[string]*hostRun
+	given   map[string]bool
+	settled map[string]int64
+	wg      sync.WaitGroup
 }
 
 // newHostRuns returns the hostRuns of a node process that has carried out no host work.
 func newHostRuns() *hostRuns {
-	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]bool{}}
+	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]bool{}, settled: map[string]int64{}}
 }
 
 // live reports whether the item id has a live run.
@@ -76,6 +81,46 @@ func (r *hostRuns) live(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.runs[id] != nil
+}
+
+// settledWrite reports whether the write Work id, of the follow named follow, is at or below the highest write of that follow
+// whose Result has been reported. The host makes the writes of one follow one at a time, each after the Result of the one before
+// it, and the controller stores each Work in id order. So a copy of a write at or below that id is delivered before the agent can
+// see a write that was queued after the settled one, and the agent answers it rather than carrying it out again. A follow with no
+// settled write has none, so nothing is answered that way.
+func (r *hostRuns) settledWrite(follow, id string) bool {
+	writeNum, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	highest, ok := r.settled[follow]
+	return ok && writeNum <= highest
+}
+
+// raiseSettled raises the settled mark of follow to the write id, the Work id of a write whose Result the controller has stored,
+// so that a copy of that write at or below id is answered and not carried out again. A mark only rises: a write below it leaves it
+// as it is. settleRecordedWrite calls it once the Result is sent, before it tells the follow's holder to forget the write, so a
+// write is never forgotten by the holder without its mark.
+func (r *hostRuns) raiseSettled(follow, id string) {
+	writeNum, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if highest, ok := r.settled[follow]; !ok || writeNum > highest {
+		r.settled[follow] = writeNum
+	}
+}
+
+// forgetFollow drops the settled mark of the follow that the follow run of the item id ran. A follow that has ended has no tender
+// to write to, so a write to it is not applied, and its mark goes with it.
+func (r *hostRuns) forgetFollow(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.settled, id)
 }
 
 // wait returns once every run that start has begun has settled its item.
@@ -93,6 +138,7 @@ func (r *hostRuns) start(ctx context.Context, cfg Config, work *fleetv1.Work) er
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &hostRun{cancel: cancel}
+	_, run.followRun = work.GetKind().(*fleetv1.Work_Follow)
 	r.mu.Lock()
 	r.runs[id] = run
 	r.mu.Unlock()
@@ -110,7 +156,8 @@ func (r *hostRuns) start(ctx context.Context, cfg Config, work *fleetv1.Work) er
 // settles it canceled, whatever the Answer returned. Otherwise result is the Result of the item, and it is stored and sent as
 // settle does, on ctx, the Take's, so it reaches the controller on whichever stream is open then. When the Take ended first,
 // nothing is stored or sent: the item stays unanswered, and the controller sends it again to the next Take. A Result that
-// cannot be sent is logged, and the item's records stay for the next Take to send.
+// cannot be sent is logged, and the item's records stay for the next Take to send. A write's follow mark is raised by settle,
+// with the write's settlement; a follow run's settlement drops its follow's mark here.
 func (r *hostRuns) finish(ctx context.Context, cfg Config, id string, run *hostRun, result *fleetv1.Result) {
 	r.mu.Lock()
 	run.returned = true
@@ -120,7 +167,7 @@ func (r *hostRuns) finish(ctx context.Context, cfg Config, id string, run *hostR
 		result = canceledResult(id)
 	}
 	result.Build = cfg.Build
-	sent, err := settle(ctx, cfg, id, result)
+	sent, err := settle(ctx, cfg, r, id, result)
 	switch {
 	case err != nil:
 		cfg.Logger.WarnContext(ctx, "fleetagent: host-work result not sent", "id", id, "error", err)
@@ -129,6 +176,9 @@ func (r *hostRuns) finish(ctx context.Context, cfg Config, id string, run *hostR
 		cfg.Logger.InfoContext(ctx, "fleetagent: host work stopped, no result sent", "id", id)
 		r.end(id, false)
 	default:
+		if run.followRun {
+			r.forgetFollow(id)
+		}
 		r.end(id, true)
 	}
 }
@@ -176,7 +226,7 @@ func (r *hostRuns) cancel(ctx context.Context, cfg Config, id string) error {
 	r.mu.Unlock()
 	result := canceledResult(id)
 	result.Build = cfg.Build
-	sent, err := settle(ctx, cfg, id, result)
+	sent, err := settle(ctx, cfg, r, id, result)
 	if err != nil || !sent {
 		r.end(id, false)
 		return err
