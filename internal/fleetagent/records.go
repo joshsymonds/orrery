@@ -34,7 +34,7 @@ type restartClass int
 
 const (
 	// restartRerun is a Work that is carried out again when it is delivered again: a read, a watch, a folder check, a link,
-	// a cancel, and the host-work kinds that change nothing.
+	// a cancel, a follow, a write, a cursor, and the host-work kinds that change nothing.
 	restartRerun restartClass = iota
 	// restartInterrupt is a Work that changes the host and may already have done so. It is answered with an INTERRUPTED
 	// Result when the agent starts, and it is never carried out again, which includes each send.
@@ -73,6 +73,11 @@ func restartClassOf(work *fleetv1.Work) restartClass {
 			return restartRerun
 		}
 		return restartInterrupt
+	case *fleetv1.Work_Follow, *fleetv1.Work_Write, *fleetv1.Work_Cursor:
+		// A follow attaches again and pushes from its replay_from. A write is answered from the holder's record of its id,
+		// which the holder applies once. A cursor only acks the holder. None of them changes the host by being carried out
+		// again.
+		return restartRerun
 	default:
 		return restartRerun
 	}
@@ -372,13 +377,35 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 	return sendRecorded(ctx, cfg, id, prior.result)
 }
 
-// sendRecorded sends result, which the done file of the Work id holds, through Report. Once Report returns without error, the
-// controller has stored result, so the Work's started and done files are removed.
+// sendRecorded sends result, which the done file of the Work id holds, through Report. Once Report returns without
+// error, the controller has stored result: the follow of a write Work is told the write is settled, and the Work's
+// started and done files are removed.
 func sendRecorded(ctx context.Context, cfg Config, id string, result *fleetv1.Result) error {
 	if err := sendResult(ctx, cfg, result); err != nil {
 		return err
 	}
+	if err := settleRecordedWrite(cfg, id); err != nil {
+		return err
+	}
 	return removeRecords(cfg.StateDir, id)
+}
+
+// settleRecordedWrite tells the follow of the write that the started file of the Work id holds that the write's Result
+// has been reported. The started file is still there, since it is removed only after the Result is sent. A Work that is
+// not a write, or whose started file is gone, has no write to settle.
+func settleRecordedWrite(cfg Config, id string) error {
+	path, err := startedPath(cfg.StateDir, id)
+	if err != nil {
+		return err
+	}
+	work, ok, err := readStarted(path)
+	if err != nil {
+		return err
+	}
+	if ok && work.GetWrite() != nil {
+		settleWrite(cfg, work)
+	}
+	return nil
 }
 
 // settle answers the Work id with result. While ctx is live, it stores result as the Work's done file, then sends it, and
