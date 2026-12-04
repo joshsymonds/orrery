@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -355,7 +356,15 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
 	}
-	held := Held{Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps, TaskChains: taskChains}
+	known, knownErr := r.store.KnownFailures(ctx, knownFailureQuery(row))
+	if knownErr != nil {
+		r.logger.ErrorContext(ctx, "read known failures of planner turn",
+			"epic", epic, "turn", turn.Seq, "err", knownErr)
+	}
+	held := Held{
+		Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps, TaskChains: taskChains,
+		Known: known, KnownErr: knownErr,
+	}
 	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, held, history)
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
@@ -389,6 +398,23 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		return id, fmt.Errorf("start planner step: %w", err)
 	}
 	return id, nil
+}
+
+// knownFailureQuery returns the query of the known failures a planner turn of row is shown. Its directories are the
+// directories of the files of the epic's tasks that are not failed or split, each once, and it is a first turn when the
+// epic has no task.
+func knownFailureQuery(row store.EpicRow) store.KnownFailureQuery {
+	var dirs []string
+	for _, task := range row.Tasks {
+		if task.Status == taskFailed || task.Status == store.TaskSplit {
+			continue
+		}
+		for _, file := range task.Files {
+			dirs = append(dirs, path.Dir(file))
+		}
+	}
+	slices.Sort(dirs)
+	return store.KnownFailureQuery{Epic: row.ID, Dirs: slices.Compact(dirs), FirstTurn: len(row.Tasks) == 0}
 }
 
 // recordStep records step id on turn seq of epic. A record the store refuses as busy is tried again stepRecordRetry
