@@ -309,7 +309,7 @@ func endedOn(ctx context.Context, dir string, clock Clock) (Exit, bool, error) {
 	if err != nil {
 		return Exit{}, false, fmt.Errorf("holder: wait for %s: %w", dir, err)
 	}
-	exit, found, err := readGoneExit(dir)
+	exit, found, err := readEndedExit(dir)
 	if closeErr := lock.Close(); closeErr != nil {
 		err = errors.Join(err, fmt.Errorf("holder: release lock of %s: %w", dir, closeErr))
 	}

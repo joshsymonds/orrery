@@ -2,7 +2,6 @@ package holder
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
 // ErrGone means a write was made to the stdin of a session whose holder has ended, so no child reads it.
@@ -35,8 +38,16 @@ type Gone struct {
 
 // OpenGone returns the session process a gone holder left in dir. Its stdout starts at offset from and runs to the last
 // spooled byte. An offset below the first retained byte fails with ErrTrimmed, and an offset past the last byte fails
-// too.
+// too. A dir that holds the directory of an ended holder of another wire is cleared unread, and what it returns is a
+// Gone with no stdout and no exit record, as for a holder that ended before it wrote one.
 func OpenGone(dir string, from int64) (*Gone, error) {
+	cleared, err := clearUnwiredEnded(dir)
+	if err != nil {
+		return nil, err
+	}
+	if cleared {
+		return &Gone{dir: dir, next: from}, nil
+	}
 	segs, err := goneSegments(dir)
 	if err != nil {
 		return nil, err
@@ -211,7 +222,8 @@ func goneSegments(dir string) ([]segment, error) {
 	return segs, nil
 }
 
-// readGoneExit returns the exit record the holder wrote in dir, and whether it wrote one.
+// readGoneExit returns the exit record the holder wrote in dir, and whether it wrote one. The record is a holder/v1
+// Exit message.
 func readGoneExit(dir string) (Exit, bool, error) {
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ExitName)))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -220,9 +232,26 @@ func readGoneExit(dir string) (Exit, bool, error) {
 	if err != nil {
 		return Exit{}, false, fmt.Errorf("holder: read %s in %s: %w", ExitName, dir, err)
 	}
-	var exit Exit
-	if err = json.Unmarshal(data, &exit); err != nil {
+	var msg holderv1.Exit
+	if err = proto.Unmarshal(data, &msg); err != nil {
 		return Exit{}, false, fmt.Errorf("holder: decode %s in %s: %w", ExitName, dir, err)
 	}
-	return exit, true, nil
+	return *exitFromMessage(&msg), true, nil
+}
+
+// readEndedExit is readGoneExit for a caller that holds dir's session lock, so the holder in dir has ended. A dir whose
+// wire file names another version, or none, holds a holder of another wire, which is cleared unread: it has no exit
+// record.
+func readEndedExit(dir string) (Exit, bool, error) {
+	version, err := readWire(dir)
+	if err != nil {
+		return Exit{}, false, err
+	}
+	if version != WireVersion {
+		if err = os.RemoveAll(dir); err != nil {
+			return Exit{}, false, fmt.Errorf("holder: clear ended holder of wire %d in %s: %w", version, dir, err)
+		}
+		return Exit{}, false, nil
+	}
+	return readGoneExit(dir)
 }

@@ -117,6 +117,11 @@ func openHolder(cfg Config, lock *os.File) (*holder, error) {
 	if !errors.Is(statErr, fs.ErrNotExist) {
 		return nil, fmt.Errorf("holder: inspect exit file: %w", statErr)
 	}
+	// The wire file names the version this holder speaks before it listens, so a controller that finds the lock held
+	// reads the version from it.
+	if err := writeWire(cfg.Dir, cfg.version); err != nil {
+		return nil, err
+	}
 	sockPath, err := SocketPath(cfg.Dir)
 	if err != nil {
 		return nil, err

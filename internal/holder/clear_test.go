@@ -170,6 +170,9 @@ func TestClearWithLockHeldAndCancelledContextKeepsDir(t *testing.T) {
 		t.Fatalf("PrepareDir: %v", err)
 	}
 	lockForTest(t, filepath.Join(cfg.Dir, LockName))
+	if err := writeWire(cfg.Dir, WireVersion); err != nil {
+		t.Fatalf("writeWire: %v", err)
+	}
 	if err := WriteExit(filepath.Join(cfg.Dir, ExitName), Exit{Reason: ReasonExited, Code: 0}); err != nil {
 		t.Fatalf("WriteExit: %v", err)
 	}
@@ -180,17 +183,21 @@ func TestClearWithLockHeldAndCancelledContextKeepsDir(t *testing.T) {
 	if !errors.Is(err, ErrLocked) {
 		t.Fatalf("Clear = %v, want an error matching ErrLocked", err)
 	}
-	assertDirNames(t, cfg.Dir, ExitName, LockName)
+	assertDirNames(t, cfg.Dir, ExitName, LockName, WireName)
 }
 
 // startLockHolder starts a sleep that holds the session lock at path, as a holder does while it runs. The sleep inherits
 // the locked file descriptor, so the lock stays held after the test closes its own copy. The sleep leads its own process
-// group, and the test's cleanup kills it and reaps it. It returns the sleep's pid and start time.
+// group, and the test's cleanup kills it and reaps it. It writes the wire file of WireVersion that a holder writes once it
+// holds the lock, so the sleep stands for a holder of this build. It returns the sleep's pid and start time.
 func startLockHolder(t *testing.T, path string) (int, string) {
 	t.Helper()
 	file, err := Lock(path)
 	if err != nil {
 		t.Fatalf("Lock(%s): %v", path, err)
+	}
+	if err = writeWire(filepath.Dir(path), WireVersion); err != nil {
+		t.Fatalf("writeWire: %v", err)
 	}
 	cmd := exec.Command(shPath(t), "-c", orphanChildScript)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
