@@ -2,7 +2,6 @@ package fleetctl_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"testing"
@@ -25,8 +24,7 @@ func protocolHeartbeat(protocol uint32) *fleetv1.ReportRequest {
 	}}
 }
 
-// attachWork returns the Work of an attach host-work kind, without an id. A Link of it waits for the connection the host
-// dials.
+// attachWork returns the Work of an attach host-work kind, without an id. A CallHost of it waits without a bound.
 func attachWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: "synthetic-session"}}}
 }
@@ -152,41 +150,6 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		reportFrom(t, keeper, reportOf(want))
 		if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, want) {
 			t.Fatalf("CallHost = %v, %v, want the Result %v, not a refusal", answer.result, answer.err, want)
-		}
-		endTake(t, cancelTake, takeErr)
-	})
-
-	t.Run("link_to_a_behind_host_waits_not_fails", func(t *testing.T) {
-		t.Parallel()
-		rig := newDurableRig(t)
-		keeper := rig.newKeeper()
-		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, works, takeErr := startOpenTake(t, keeper)
-		clearQueued(rig.clock)
-		answers := startLink(t.Context(), keeper, attachWork())
-		awaitQueued(rig.clock, keeper)
-
-		// As in the call's subtest, the link's item is stored before the fence is queued, so the fence is the first Work sent.
-		fence := queueUpdate(t, keeper, paneHost, "1111")
-		if got := <-works; got.GetId() != fence {
-			t.Fatalf("Work = %s, want the fence %s: the link to the behind host was sent", got.GetId(), fence)
-		}
-
-		// Once the host reports the controller's protocol, the link is sent, and the Link is answered with the Result the host
-		// gives, not with a behind error.
-		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
-		sent := receiveWork(t, works, answers)
-		failed := &fleetv1.Result{
-			Id:         sent.GetId(),
-			Ok:         false,
-			Detail:     "no holder",
-			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
-		}
-		reportFrom(t, keeper, reportOf(failed))
-		answer := <-answers
-		var behind *fleetctl.BehindError
-		if errors.As(answer.err, &behind) || answer.err == nil {
-			t.Fatalf("Link = %v, want the failed Result as its error, not a behind error", answer.err)
 		}
 		endTake(t, cancelTake, takeErr)
 	})

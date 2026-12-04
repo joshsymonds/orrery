@@ -208,7 +208,6 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	upkeepPath, upkeepHandler := enginev1connect.NewUpkeepHandler(
 		&upkeepService{upkeep: cfg.Upkeep, now: time.Now}, opts...)
 	mux := http.NewServeMux()
-	mux.Handle(protocol.LinkPath, linkHandler(cfg.Fleet))
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
 	mux.Handle(epicsPath, epicsHandler)
