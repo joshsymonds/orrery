@@ -29,13 +29,6 @@ type lostExit struct {
 	unstopped bool
 }
 
-// rowReachable reports whether the host row names reads reachable now. A host that names no host this controller runs
-// sessions on reads unreachable.
-func (m *Manager) rowReachable(row store.EngineRow) bool {
-	place, err := m.hostOf(row)
-	return err == nil && hostReachable(place.host)
-}
-
 // changes returns the state change a lost exit writes: its state and reason, and no question, as a restart's
 // interruption writes it.
 func (l lostExit) changes() store.EngineChanges {
@@ -46,9 +39,8 @@ func (l lostExit) changes() store.EngineChanges {
 // settleLoss tells the owner of lost.row, the session of a lost exit that live ran, its state and reason in lost.class.
 // It is the one place a loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing
 // (see tellOwner). A session whose turn was working, and that resumableOf accepts, is recovered. A lost one is settled
-// by settleLost. An interrupted one, interrupted by its host's absence, is resumed once live's pump has ended when the
-// host reads reachable now. Otherwise it is held pending on the host until the host's reach returns (see holdHostBack),
-// and the owner is told of the interruption now.
+// by settleLost. An interrupted one is resumed once live's pump has ended, as a lost one is (see resumeAfterPump). Any
+// other is told now.
 func (m *Manager) settleLoss(ctx context.Context, live *liveSession, lost lostExit) {
 	row, class := lost.row, lost.class
 	place, err := m.hostOf(row)
@@ -60,14 +52,8 @@ func (m *Manager) settleLoss(ctx context.Context, live *liveSession, lost lostEx
 		m.settleLost(ctx, live, place, lost)
 		return
 	}
-	reachable, changed := place.host.Reach()
-	if !reachable {
-		m.holdHostBack(ctx, place, row, changed)
-		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
-		return
-	}
 	m.resumes.Add(1)
-	go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, place, row, class)
+	go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, row, class)
 }
 
 // LossChoice is what a LossJudge decides to do with a lost session.

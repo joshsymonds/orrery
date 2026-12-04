@@ -114,17 +114,12 @@ func (h linkedHolder) Done() <-chan struct{} {
 }
 
 // Wait returns the holder's end as Gone.Wait reports it from the exit record, once the link reports the holder ended.
-// Without an exit record it returns a *NoExitRecordError, which takes the host and whether it left from the link when the
-// link is a HostLeaver.
+// Without an exit record it returns a *NoExitRecordError that names the link as the place its record was looked for.
 func (h linkedHolder) Wait() error {
 	<-h.link.Done()
 	exit, ok := h.link.Exit()
 	if !ok {
-		e := &NoExitRecordError{Where: "the link"}
-		if leaver, isLeaver := h.link.(HostLeaver); isLeaver {
-			e.Host, e.HostGone = leaver.HostLeft()
-		}
-		return e
+		return &NoExitRecordError{Where: "the link"}
 	}
 	return (&Gone{exit: &exit}).Wait()
 }

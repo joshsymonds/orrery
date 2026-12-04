@@ -48,8 +48,9 @@ const resumedBody = "orreryd restarted during the turn; resumed it"
 // a write are settled in one store transaction, so a row that needs nothing, with no text and no turn running, is not
 // written. A write that fails stops no other row. A host that reads unreachable is passed over as one whose holders cannot
 // be listed is: its holders are not asked for, and none of its rows is settled, until its reach changes to reachable, when
-// each of its sessions is reconciled (see watchHost). Its remote rows are adopted by their follows meanwhile, without waiting
-// on the host, so a host that is away ends no session (see adoptRows). It returns the first read or write error.
+// each of its sessions is reconciled (see watchHostAdopting). Its remote rows are adopted by their follows meanwhile,
+// without waiting on the host, so a host that is away ends no session (see adoptRows). It returns the first read or
+// write error.
 func (m *Manager) Reconcile(ctx context.Context) error {
 	defer m.calls.enter()()
 	quietErr := m.readQuiet(ctx)
@@ -161,16 +162,17 @@ func (m *Manager) notifySettled(ctx context.Context, rows []store.EngineRow, err
 // drained, and whose row the drain settled, the names of the hosts whose holders could not be listed, and the first
 // error reading a row other than its absence. A host whose holders cannot be listed is logged and passed over, and its
 // holders are not visited. A host that reads unreachable, or that is not ready to take work, is passed over the same way,
-// without being waited on, and its reach is watched (see watchHost). A missing holders directory, or an empty state
-// directory, has nothing to go through.
+// without being waited on, and its reach is watched (see watchHostAdopting). A missing holders directory, or an empty
+// state directory, has nothing to go through.
 func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[string]bool, error) {
 	settled := map[string]bool{}
 	unlisted := map[string]bool{}
 	var readErr error
 	for _, held := range m.holderHosts() {
 		// A host that reads unreachable is not asked for its holders, so this pass does not wait on it. Its reach is
-		// watched instead, and its sessions are reconciled once it reads reachable again (see watchHost). Its remote
-		// rows are adopted by their follows meanwhile, by that watch, which does not wait on the host (see adoptRows).
+		// watched instead, and its sessions are reconciled once it reads reachable again (see watchHostAdopting). Its
+		// remote rows are adopted by their follows meanwhile, by that watch, which does not wait on the host (see
+		// adoptRows).
 		reachable, changed := held.host.Reach()
 		if !reachable {
 			m.logger.WarnContext(ctx, "host unreachable; its sessions are left as they are", "host", held.name)
@@ -288,23 +290,14 @@ func deferResumes(ctx context.Context) (context.Context, *resumeQueue) {
 	return context.WithValue(ctx, resumeQueueKey{}, queue), queue
 }
 
-// watchHost starts the goroutine that watches held's host for its reach to change, and reconciles the host each time it
-// reads reachable (see watchReach). changed closes at the next change of the host's reach, as the Reach that read the host
+// watchHostAdopting starts the goroutine that watches held's host for its reach to change, and reconciles the host each
+// time it reads reachable (see watchReach). It is started for a host that a Reconcile pass found unreachable or not
+// ready to take work, and its watch first adopts the remote rows of the host by their follows (see adoptRows), which
+// the pass does not wait for. changed closes at the next change of the host's reach, as the Reach that read the host
 // unreachable or unlisted returned it. A host has one watcher, and no watcher starts once Close has begun. Close cancels
-// each watcher, and so each reconcile it runs. The watcher keeps ctx's values, not its cancellation, since it outlives the
-// call that starts it.
-func (m *Manager) watchHost(ctx context.Context, held placedHost, changed <-chan struct{}) {
-	m.startWatch(ctx, held, changed, false)
-}
-
-// watchHostAdopting is watchHost for a host that a Reconcile pass found unreachable or not ready to take work. Its watch first
-// adopts the remote rows of the host by their follows (see adoptRows), which the pass does not wait for.
+// each watcher, and so each reconcile it runs. The watcher keeps ctx's values, not its cancellation, since it outlives
+// the call that starts it.
 func (m *Manager) watchHostAdopting(ctx context.Context, held placedHost, changed <-chan struct{}) {
-	m.startWatch(ctx, held, changed, true)
-}
-
-// startWatch starts the watch of held's host (see watchHost), which adopts the host's remote rows first when adopt is set.
-func (m *Manager) startWatch(ctx context.Context, held placedHost, changed <-chan struct{}, adopt bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, watched := m.watching[held.name]; m.closed || watched {
@@ -313,7 +306,7 @@ func (m *Manager) startWatch(ctx context.Context, held placedHost, changed <-cha
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.watching[held.name] = cancel
 	m.watchers.Add(1)
-	go m.watchReach(ctx, held, changed, adopt)
+	go m.watchReach(ctx, held, changed)
 }
 
 // adoptRows adopts, by their follows, the sessions whose rows run on held and are readoptable, as readopt adopts a remote
@@ -348,14 +341,12 @@ func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
 	}
 }
 
-// watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable and is ready to
-// take work (see awaitHostReady). Once that reconcile is done, it resumes each row pending on the host (see
-// resumeHostBacks). When adopt is set, the watch first adopts the host's remote rows (see adoptRows). It ends when ctx ends.
-func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}, adopt bool) {
+// watchReach first adopts the host's remote rows (see adoptRows), then waits for each change of held's reach, and
+// reconciles the host whenever it reads reachable and is ready to take work (see awaitHostReady). It ends when ctx
+// ends.
+func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}) {
 	defer m.watchers.Done()
-	if adopt {
-		m.adoptRows(ctx, held)
-	}
+	m.adoptRows(ctx, held)
 	for {
 		select {
 		case <-changed:
@@ -366,7 +357,6 @@ func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-cha
 		reachable, changed = held.host.Reach()
 		if reachable && awaitHostReady(ctx, held.host, changed) {
 			m.reconcileReachable(ctx, held)
-			m.resumeHostBacks(ctx, held)
 		}
 	}
 }
