@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -118,10 +119,13 @@ func (r *Runner) implementerStart(
 		return enginehost.StepStart{}, fmt.Errorf("prepare worktree: %w", err)
 	}
 	red, redLog, redStderr := r.redEvidence(ctx, task)
+	known, knownErr := r.store.KnownFailures(ctx, knownFailureQuery(epic, task))
+	prompt := Brief(epic, task, gate, red, redLog, redStderr, task.Build.Failure) + "\n" +
+		knownFailuresBlock(known, knownErr)
 	return enginehost.StepStart{
 		ID:          id,
 		Agent:       agent,
-		Prompt:      Brief(epic, task, gate, red, redLog, redStderr, task.Build.Failure),
+		Prompt:      prompt,
 		Schema:      ImplementerSchema,
 		Workspace:   path,
 		Revision:    task.Build.Base,
@@ -172,6 +176,17 @@ func (r *Runner) redEvidence(ctx context.Context, task store.EpicTask) (store.Ev
 		}
 	}
 	return *task.Red, redLog, redStderr
+}
+
+// knownFailureQuery returns the query of the known failures an implementer of task in epic is shown: the open items
+// epic reported, and the open items in the directories of task's files, each directory once.
+func knownFailureQuery(epic store.EpicRow, task store.EpicTask) store.KnownFailureQuery {
+	dirs := make([]string, 0, len(task.Files))
+	for _, file := range task.Files {
+		dirs = append(dirs, path.Dir(file))
+	}
+	slices.Sort(dirs)
+	return store.KnownFailureQuery{Epic: epic.ID, Dirs: slices.Compact(dirs)}
 }
 
 // reviewStart returns the start of the review step id for task of epic: the epic's task-stage reviewer named by the
