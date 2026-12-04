@@ -607,10 +607,12 @@ func reopenDesign(ctx context.Context, queries *sqlcgen.Queries, action PlannerA
 // that does not exist, a task that is not open (notOpenRefusal), and a file the version refuses (refuseApproachFiles) are
 // each a RefusalError, and writes nothing.
 //
-// The version is the newest one in force, whatever the task's try and earlier versions. Unless the task is awaiting its
-// change of approach on the approach rung's own try (awaitsApproachTry), the change ends the task's try and starts the
-// next, as startApproachTry does. The version is the try's own then, and the build keeps it as it is. A unit running on the
-// task is stopped, since the returned steps are its open ones.
+// The version is the newest one in force, whatever the task's try and earlier versions. A task that has not started
+// (notStarted) gets its version only, of source planner: its build, rungs and asks stay as they are, and it starts no
+// try. Otherwise, unless the task is awaiting its change of approach on the approach rung's own try
+// (awaitsApproachTry), the change ends the task's try and starts the next, as startApproachTry does. The version is the
+// try's own then, and the build keeps it as it is. A unit running on the task is stopped, since the returned steps are
+// its open ones.
 func changeApproach(
 	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
 ) ([]string, error) {
@@ -636,19 +638,23 @@ func changeApproach(
 	if err != nil {
 		return nil, err
 	}
-	rungRows, err := queries.ListEpicTaskRungs(ctx, action.Epic)
-	if err != nil {
-		return nil, fmt.Errorf("read rungs of epic %s: %w", action.Epic, err)
-	}
 	from := buildOf(task)
-	if !awaitsApproachTry(from, taskRungsOf(rungRows)[action.Task], versions[action.Task]) {
-		err = startApproachTry(ctx, queries, action, from, at)
-		if err != nil {
-			return nil, err
+	source := SourcePlanner
+	if !notStarted(from) {
+		source = SourceApproach
+		rungRows, rungErr := queries.ListEpicTaskRungs(ctx, action.Epic)
+		if rungErr != nil {
+			return nil, fmt.Errorf("read rungs of epic %s: %w", action.Epic, rungErr)
+		}
+		if !awaitsApproachTry(from, taskRungsOf(rungRows)[action.Task], versions[action.Task]) {
+			err = startApproachTry(ctx, queries, action, from, at)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	in := TaskVersionInput{
-		Source: SourceApproach, Reason: action.Reason, Deliverable: &action.Deliverable,
+		Source: source, Reason: action.Reason, Deliverable: &action.Deliverable,
 		Files: action.Files, Remove: action.Remove,
 	}
 	if !reflect.ValueOf(action.Item).IsZero() {
@@ -668,6 +674,13 @@ func changeApproach(
 func awaitsApproachTry(from TaskBuild, rungs []TaskRung, versions []TaskVersion) bool {
 	return AwaitsApproach(rungs) && !ApproachStands(versions) &&
 		from.Stage == stageImplement && from.Step == "" && from.Refs == ""
+}
+
+// notStarted reports whether a build has not started, the stored build of a task that has no build yet: no stage and no
+// attempt, the state interpret.awaitsDependencies reads as waiting on the task's dependencies. A change of approach to
+// such a task writes its version only, since it has no try to end or start.
+func notStarted(build TaskBuild) bool {
+	return build.Stage == "" && build.Attempt == 0
 }
 
 // stageImplement is the stage of a build that runs its implementer, the stage a change of approach starts its try on.
