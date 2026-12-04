@@ -87,7 +87,7 @@ func (a *Agent) linkGone(
 	}
 	gone, err := holder.OpenGone(dir, spec.GetOffset())
 	if err != nil {
-		return linkFailure(id, fmt.Errorf("node: open gone holder of session %s: %w", session, err))
+		return linkFailure(id, err)
 	}
 	conn, err := dial(ctx)
 	if err != nil {
