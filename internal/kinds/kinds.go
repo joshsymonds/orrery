@@ -243,15 +243,15 @@ func anyTaskOpen(tasks []store.EpicTask) bool {
 // and that no fail_task climbed before it started, waits for the tasks it depends on, and only those: a design task
 // holds a task only when the task names it in depends_on. A lost one wakes the planner once, and the build waits on
 // (awaitDependencies). A dependency that its batch composed is lost too when Rows.Stranded holds it: a failed batch
-// composed it, and the base a fresh task starts on does not hold its work. A try a send_back, a retry_task or a change
-// of approach put on waits the same way until its first unit starts (plannedTryAwaitsStart). Otherwise it returns run
-// when the epic has a base and its phase is not ended, and none when it does not.
+// composed it, and the base a fresh task starts on does not hold its work. Any try that has not started its first unit
+// waits the same way (tryAwaitsStart), except one a fail_task climbed. Otherwise it returns run when the epic has a base
+// and its phase is not ended, and none when it does not.
 func (Build) Decide(node Node, rows Rows) Action {
 	task, open := openTask(rows.Epic.Tasks, node.Run.Task)
 	if !open {
 		return Action{Kind: ActEnd}
 	}
-	if (task.Build.Stage == "" && task.Build.Attempt == 0) || plannedTryAwaitsStart(task) {
+	if (task.Build.Stage == "" && task.Build.Attempt == 0) || tryAwaitsStart(task) {
 		if action, waiting := awaitDependencies(task, rows); waiting {
 			return action
 		}
@@ -272,15 +272,16 @@ func openTask(tasks []store.EpicTask, seq int64) (store.EpicTask, bool) {
 	return store.EpicTask{}, false
 }
 
-// plannedTryAwaitsStart reports whether the try task's build is on waits for its depends_on before its first unit
-// starts: a try a send_back, a retry_task or a change of approach put on, whatever its attempt. The try's row shows how
-// it started (store.TaskRung). A change of approach starts its try as kind approach. A send_back moves the task onto
-// rung 1 moved by send_back. A try that follows an orchestrator decision's park (fail_decision, cannot_meet) starts
-// only once the planner's retry_task releases the park. A try a fail_task climbed, or one a unit or a finding moved
-// onto, runs as it does. A try whose unit has started (its Step, Refs or Revision is set) is not held back.
-func plannedTryAwaitsStart(task store.EpicTask) bool {
+// tryAwaitsStart reports whether the try task's build is on waits for its depends_on before its first unit starts. A
+// try has started its first unit once its build has a Step, Refs or Revision, or a Rerun: a request rerun inside a try
+// sets Rerun and clears Step, and a started try is never held back. An unstarted try waits, whatever started it, except
+// a try a fail_task climbed before it started, which runs as it did. The try's row shows how it started (store.TaskRung):
+// a change of approach stores its try as kind approach, and a try whose row is moved by fail_task is the climb. A try
+// with no row runs as it did. Every other try, including one a send_back, a retry_task or a unit or a finding started,
+// waits, so no list of causes is kept here.
+func tryAwaitsStart(task store.EpicTask) bool {
 	build := task.Build
-	if build.Step != "" || build.Refs != "" || build.Revision != "" {
+	if build.Step != "" || build.Refs != "" || build.Revision != "" || build.Rerun > 0 {
 		return false
 	}
 	rung := store.RungOf(build)
@@ -289,11 +290,7 @@ func plannedTryAwaitsStart(task store.EpicTask) bool {
 		return false
 	}
 	row := task.Rungs[i]
-	switch row.MovedBy {
-	case store.MovedBySendBack, store.MovedByFailDecision, store.MovedByCannotMeet:
-		return true
-	}
-	return row.Kind == store.RungApproach
+	return row.Kind == store.RungApproach || row.MovedBy != store.MovedByFailTask
 }
 
 // LostTriggerPrefix is the prefix of the id of the trigger that wakes the planner for a task that waits on a lost

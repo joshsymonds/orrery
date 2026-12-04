@@ -81,6 +81,37 @@ func TestDependsOnAnyAttemptRetryTaskWaits(t *testing.T) {
 	checkDecisions(t, Build{}, cases)
 }
 
+// TestDependsOnAnyAttemptRetryTaskCopiedMovedByWaits checks that a try a retry_task started waits for its depends_on at
+// attempt 2 while one is pending, and runs once it is integrated, whatever moved_by its row copied from the try before
+// it: a unit or a finding, as a retry_task after a repeated failure leaves it.
+func TestDependsOnAnyAttemptRetryTaskCopiedMovedByWaits(t *testing.T) {
+	t.Parallel()
+	retried := store.TaskBuild{Stage: "implement", Base: "base-1", Attempt: 2}
+	var cases []decideCase
+	for _, movedBy := range []string{store.MovedByUnit, store.MovedByFinding} {
+		rungs := []store.TaskRung{
+			{Rung: 1, Kind: store.RungAttempt, MovedBy: store.MovedByUnit, Outcome: store.RungFailed},
+			{Rung: 2, Kind: store.RungAttempt, MovedBy: movedBy},
+		}
+		task := anyAttemptTask(retried, rungs...)
+		cases = append(cases,
+			decideCase{
+				"retry_task's try moved by " + movedBy + " waits while its dependency is pending",
+				rollingNode(2),
+				anyAttemptRows(task, anyAttemptPending(), false),
+				Action{Kind: ActNone},
+			},
+			decideCase{
+				"retry_task's try moved by " + movedBy + " runs once its dependency is integrated",
+				rollingNode(2),
+				anyAttemptRows(task, anyAttemptPending(), true),
+				Action{Kind: ActRun},
+			},
+		)
+	}
+	checkDecisions(t, Build{}, cases)
+}
+
 // TestDependsOnAnyAttemptChangeApproachWaits checks that a change of approach's try waits for its depends_on at attempt
 // 2 while one is pending, and runs once it is integrated.
 func TestDependsOnAnyAttemptChangeApproachWaits(t *testing.T) {
@@ -164,12 +195,15 @@ func TestDependsOnAnyAttemptClimbedUnstartedRuns(t *testing.T) {
 }
 
 // TestDependsOnAnyAttemptStartedTryRuns checks that a planner-started try whose first unit has started is not held back
-// by a pending dependency: once its step runs, or once its implementer's step has ended.
+// by a pending dependency: once its step runs, once its implementer's step has ended, once its refs are set, or once
+// it has rerun.
 func TestDependsOnAnyAttemptStartedTryRuns(t *testing.T) {
 	t.Parallel()
 	rungs := []store.TaskRung{{Rung: 1, Kind: store.RungAttempt, MovedBy: store.MovedBySendBack}}
 	running := store.TaskBuild{Stage: "implement", Base: "base-1", Attempt: 1, Step: "step-1"}
 	ended := store.TaskBuild{Stage: "green", Base: "base-1", Attempt: 1, Revision: "rev-1"}
+	withRefs := store.TaskBuild{Stage: "implement", Base: "base-1", Attempt: 1, Refs: "refs-1"}
+	reran := store.TaskBuild{Stage: "implement", Base: "base-1", Attempt: 1, Rerun: 1}
 	cases := []decideCase{
 		{
 			"send_back's try whose unit is running runs beside its pending dependency",
@@ -181,6 +215,18 @@ func TestDependsOnAnyAttemptStartedTryRuns(t *testing.T) {
 			"send_back's try whose implementer step has ended runs beside its pending dependency",
 			rollingNode(2),
 			anyAttemptRows(anyAttemptTask(ended, rungs...), anyAttemptPending(), false),
+			Action{Kind: ActRun},
+		},
+		{
+			"send_back's try whose refs are set runs beside its pending dependency",
+			rollingNode(2),
+			anyAttemptRows(anyAttemptTask(withRefs, rungs...), anyAttemptPending(), false),
+			Action{Kind: ActRun},
+		},
+		{
+			"send_back's try that has rerun runs beside its pending dependency",
+			rollingNode(2),
+			anyAttemptRows(anyAttemptTask(reran, rungs...), anyAttemptPending(), false),
 			Action{Kind: ActRun},
 		},
 	}
