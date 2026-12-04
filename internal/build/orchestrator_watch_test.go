@@ -20,7 +20,8 @@ func watchFixture(t *testing.T) (*passFixture, string) {
 	build := f.task().Build
 	build.Base = f.base
 	f.setBuild(build)
-	return f, f.addTaskWorktree("implement")
+	worktree := f.addTaskWorktree("implement")
+	return f, worktree
 }
 
 // TestOrchestratorWatchShowsTheEscalatedStepInTheRequestPrompt: the prompt of a request whose implementer step ended
@@ -86,7 +87,9 @@ func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 		Result: `{"status":"blocked","summary":"the spec is short"}`,
 	}
 	ctx := context.Background()
-	got, err := f.runner.orchestratorPrompt(ctx, hostexec.NewLocal(), f.epic(), View{Task: f.task(), Returned: &row}, nil)
+	got, err := f.runner.orchestratorPrompt(
+		ctx, hostexec.NewLocal(), f.epic(), View{Task: f.task(), Returned: &row}, nil,
+	)
 	if err != nil {
 		t.Fatalf("orchestratorPrompt: %v", err)
 	}

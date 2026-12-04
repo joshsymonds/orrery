@@ -201,7 +201,8 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 		"Wall time: " + watchWallText(step),
 	}
 	if tree.head == "" {
-		lines = append(lines, "Commits from the base: None. The worktree could not be read; the Worktree section says why.")
+		lines = append(lines,
+			"Commits from the base: "+noneText+" The worktree could not be read; the Worktree section says why.")
 	} else {
 		subjects := make([]string, 0, watchSubjects)
 		for _, commit := range tree.log {
@@ -214,7 +215,7 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 		lines = append(lines, planner.ListLines(
 			fmt.Sprintf("Commits from the base: %d, newest first", len(tree.log)), subjects)...)
 	}
-	escalation := "None."
+	escalation := noneText
 	if step.End == enginehost.EndEscalated && step.Reason != "" {
 		escalation = step.Reason
 	}
@@ -237,10 +238,13 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 	return append(lines, planner.ListLines("Monitor verdicts", verdicts)...)
 }
 
+// noneText is what a part of the Watch section says when it has nothing.
+const noneText = "None."
+
 // watchTimeText returns t in RFC 3339, or None. for the zero time.
 func watchTimeText(t time.Time) string {
 	if t.IsZero() {
-		return "None."
+		return noneText
 	}
 	return t.Format(time.RFC3339)
 }
@@ -248,7 +252,7 @@ func watchTimeText(t time.Time) string {
 // watchWallText returns the wall time from step's start to its end, to the second, or None. when either is unknown.
 func watchWallText(step *store.StepRow) string {
 	if step.Started.IsZero() || step.Ended.IsZero() {
-		return "None."
+		return noneText
 	}
 	return step.Ended.Sub(step.Started).Round(time.Second).String()
 }
@@ -256,7 +260,7 @@ func watchWallText(step *store.StepRow) string {
 // watchOrNone returns text, or None. when it is blank.
 func watchOrNone(text string) string {
 	if text == "" {
-		return "None."
+		return noneText
 	}
 	return text
 }
