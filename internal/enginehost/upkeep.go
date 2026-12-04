@@ -6,8 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -15,19 +19,23 @@ import (
 const upkeepKey = "upkeep"
 
 // upkeepDescription is the description of the upkeep property a step session's schema gives. It tells the model what
-// upkeep is, and that it changes nothing about the return.
+// upkeep is, that a finding of a failure listed as known names that failure's item, and that upkeep changes nothing
+// about the return.
 const upkeepDescription = "Failures or costs you met in this repository outside what you were asked to change, " +
 	"such as a flake your own gate met. Give each with its identity, its package, test, file and kind, a " +
-	"description, and the evidence you saw. Give none when you met none. These change nothing about your return: " +
-	"its status and every other property are judged as if upkeep were absent."
+	"description, and the evidence you saw. A finding of a failure listed as known puts that item's id in item. " +
+	"Give none when you met none. These change nothing about your return: its status and every other property are " +
+	"judged as if upkeep were absent."
 
 // UpkeepRecorder records a failure in the failure ledger of a repository. *store.Store satisfies it.
 type UpkeepRecorder interface {
 	RecordFailure(ctx context.Context, rec store.FailureRecord, at time.Time) error
 }
 
-// upkeepFinding is one upkeep finding a return carries, spelled as upkeepNode spells it.
+// upkeepFinding is one upkeep finding a return carries, spelled as upkeepNode spells it. Item is the id of the known
+// failure's item the finding reports, zero when it names none.
 type upkeepFinding struct {
+	Item        int64  `json:"item"`
 	Package     string `json:"package"`
 	Test        string `json:"test"`
 	File        string `json:"file"`
@@ -106,10 +114,11 @@ const (
 	nodeType        = "type"
 	nodeDescription = "description"
 	nodeKind        = "kind"
+	nodeItem        = "item"
 )
 
 // upkeepNode returns the schema node of the upkeep property: an array of objects, each with the string package, test,
-// file, kind, description and evidence it requires, and a kind from store.FailureKinds.
+// file, kind, description and evidence it requires, a kind from store.FailureKinds, and the optional integer item.
 func upkeepNode() map[string]any {
 	kinds := store.FailureKinds()
 	enum := make([]any, 0, len(kinds))
@@ -119,13 +128,14 @@ func upkeepNode() map[string]any {
 	text := map[string]any{nodeType: schemaString}
 	// The fields are the string properties every finding requires, in the order the node lists them.
 	fields := []string{"package", "test", "file", nodeKind, nodeDescription, "evidence"}
-	properties := make(map[string]any, len(fields))
+	properties := make(map[string]any, len(fields)+1)
 	required := make([]any, 0, len(fields))
 	for _, name := range fields {
 		properties[name] = text
 		required = append(required, name)
 	}
 	properties[nodeKind] = map[string]any{nodeType: schemaString, "enum": enum}
+	properties[nodeItem] = map[string]any{nodeType: schemaInteger}
 	return map[string]any{
 		nodeType:        schemaArray,
 		nodeDescription: upkeepDescription,
@@ -207,12 +217,43 @@ func readUpkeep(raw json.RawMessage) ([]upkeepFinding, error) {
 	return findings, nil
 }
 
+// RepositoryModule returns the Go module path of the repository at dir on host: the path on the module line of dir's
+// go.mod. It returns "" when go.mod cannot be read, or names no module, so a caller that keys packages by module path
+// keeps them as given. An empty dir names no repository, so it returns "" too.
+func RepositoryModule(ctx context.Context, host hostexec.Host, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	gomod, err := host.ReadFile(ctx, filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	return goModulePath(gomod)
+}
+
+// goModulePath returns the path on the module line of gomod, a go.mod file's text, unquoted, or "" when it has none.
+func goModulePath(gomod []byte) string {
+	for _, line := range strings.Split(string(gomod), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "module" {
+			continue
+		}
+		if path, err := strconv.Unquote(fields[1]); err == nil {
+			return path
+		}
+		return fields[1]
+	}
+	return ""
+}
+
 // recordUpkeep takes the upkeep findings out of a step's return value and returns the value without them. That value
 // is what the return is validated, checked, judged and stored as, so a return with upkeep ends exactly as the same
 // return without it. When the step names an epic, or has a repository (see upkeepRepoOf), and a recorder is set, each
 // finding is recorded in the failure ledger under that epic, or else under that repository, reported from the step, at
-// the step's revision, with its evidence as the key lines and no item named, so it joins the open item of its identity
-// or makes one. Upkeep that cannot be read, and a write that fails, are logged and change nothing else.
+// the step's revision, with its evidence as the key lines. A finding that names an item (its item) joins that item when
+// it is open in the repository; otherwise it joins the open item of its identity or makes one. The record's Module is
+// the module path of the step's directory (RepositoryModule), empty when it has none. Upkeep that cannot be read, and a
+// write that fails, are logged and change nothing else.
 func (r *stepRun) recordUpkeep(ctx context.Context, value json.RawMessage) json.RawMessage {
 	rest, raw, found := splitUpkeep(value)
 	if !found {
@@ -227,10 +268,11 @@ func (r *stepRun) recordUpkeep(ctx context.Context, value json.RawMessage) json.
 		return rest
 	}
 	at := r.now()
+	module := RepositoryModule(ctx, r.host, r.dir)
 	for _, finding := range findings {
 		rec := store.FailureRecord{
-			Epic: r.epic, Repository: r.repository, Source: r.id, Commit: r.start,
-			Ruling: store.FailureRulingUpkeep, KeyLines: finding.Evidence,
+			Epic: r.epic, Repository: r.repository, Source: r.id, Commit: r.start, Module: module,
+			Ruling: store.FailureRulingUpkeep, KeyLines: finding.Evidence, Item: finding.Item,
 			Identity: store.FailureIdentity{
 				Package: finding.Package, Test: finding.Test, File: finding.File, Kind: finding.Kind,
 				Description: finding.Description,
