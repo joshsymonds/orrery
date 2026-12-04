@@ -139,9 +139,11 @@ func (l *Local) settings(ctx context.Context, spec Spec) (string, error) {
 // Reattach takes over the holder of session id on this machine at replayFrom, speaking version, as holder.Reattach does
 // on the session's holder directory, scoped as the Local's Scope names. Its attach is bounded by the Local's attach
 // timeout when that is not zero.
+//
+//nolint:ireturn // Process is the view of a session the Host contract returns, which *holder.Process satisfies.
 func (l *Local) Reattach(
 	ctx context.Context, id string, replayFrom int64, version int,
-) (*holder.Process, []string, error) {
+) (Process, []string, error) {
 	opts := []holder.ReattachOption{holder.WithScope(l.cfg.Scope)}
 	if timeout := time.Duration(l.attachTimeout.Load()); timeout != 0 {
 		opts = append(opts, holder.WithAttachTimeout(timeout))

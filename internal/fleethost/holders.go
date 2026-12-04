@@ -7,24 +7,18 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
-	"github.com/joshsymonds/orrery/internal/node"
 )
 
-// endRetry is how long a holder's end watch waits before it asks again, after the host failed to answer its end Work. It
-// is the pause of node.Client's end watch, which is its Bound over the five retries a Bound holds.
-const endRetry = node.DefaultBound / 5
-
 // Launch starts the session that spec describes under a holder on the host, and returns it as a session. The host's launch
-// Work starts the holder, and the session reads the holder over a link that attaches it at offset 0. A host whose holder of
-// the session is live already answers RESULT_CODE_HOLDER_LIVE, which is not a failure: Launch adopts that holder and
-// attaches it the same way.
+// Work starts the holder, and the session's output is the follow of the holder that the host's node pushes, queued at offset
+// 0 after the launch. A host whose holder of the session is live already answers RESULT_CODE_HOLDER_LIVE, which is not a
+// failure: Launch follows that holder the same way.
 func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
 	op := fmt.Sprintf("launch %q", spec.Session)
 	res, err := call(ctx, h, op, launchWork(spec))
@@ -36,9 +30,9 @@ func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Sessi
 			return nil, failure
 		}
 	}
-	process, _, err := holder.ReattachLink(ctx, newLink(h, spec.Session), 0, holder.WireVersion)
+	process, err := h.startFollow(ctx, spec.Session, 0, holder.WireVersion)
 	if err != nil {
-		return nil, fmt.Errorf("fleethost: attach %s on %s: %w", spec.Session, h.cfg.Name, err)
+		return nil, err
 	}
 	sess, err := session.New(process)
 	if err != nil {
@@ -47,15 +41,20 @@ func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Sessi
 	return sess, nil
 }
 
-// Reattach takes over the holder of session id at replayFrom, speaking version, through a link to the host.
+// Reattach takes over the holder of session id at replayFrom, speaking version: it queues the follow of the session at
+// replayFrom, or finds the unsettled one, and returns the process that reads its pushes. A follow carries no record of the
+// write ids the holder has applied, so the returned write ids are none. The host's word on a holder that is gone or cannot be
+// attached is the Wait of the process, which settles with it.
+//
+//nolint:ireturn // Process is the view of a session the Host contract returns, which a follow satisfies.
 func (h *Host) Reattach(
 	ctx context.Context, id string, replayFrom int64, version int,
-) (*holder.Process, []string, error) {
-	process, written, err := holder.ReattachLink(ctx, newLink(h, id), replayFrom, version)
+) (holderhost.Process, []string, error) {
+	process, err := h.startFollow(ctx, id, replayFrom, version)
 	if err != nil {
-		return nil, nil, fmt.Errorf("fleethost: reattach %s on %s: %w", id, h.cfg.Name, err)
+		return nil, nil, err
 	}
-	return process, written, nil
+	return process, nil, nil
 }
 
 // Stop ends the holder of session id on the host, and leaves its directory in place.
@@ -272,89 +271,9 @@ func launchWork(spec holderhost.Spec) *fleetv1.Work {
 	}}}
 }
 
-// attachWork returns the attach Work that splices a connection onto the holder of session id. The stdout offset is not sent:
-// the holder's wire carries it, as the link's attach sends it.
-func attachWork(id string) *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: id}}}
-}
-
 // goneWork returns the gone Work that reads the gone holder of session id, with its stdout from offset from.
 func goneWork(id string, from int64) *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_Gone{Gone: &fleetv1.Gone{Session: id, Offset: from}}}
-}
-
-// endWork returns the end Work that waits for the holder of session id to end.
-func endWork(id string) *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: id}}}
-}
-
-// link is the holder.Link of one session on the host. Dial attaches the session's holder over a connection that the host
-// dialed for an attach Work, and the end of the holder is the host's answer to an end Work.
-type link struct {
-	host *Host
-	id   string
-	// watch starts the end watch, on the first call of Done.
-	watch sync.Once
-	// done closes once the holder has ended. exit and found are set before it closes.
-	done  chan struct{}
-	exit  holder.Exit
-	found bool
-}
-
-// newLink returns the link of session id on h, whose end watch has not started.
-func newLink(h *Host, id string) *link {
-	return &link{host: h, id: id, done: make(chan struct{})}
-}
-
-var (
-	_ holder.Link       = (*link)(nil)
-	_ holder.HostLeaver = (*link)(nil)
-)
-
-// Dial returns a connection to the session's holder, which the host dialed for an attach Work and spliced onto the holder's
-// socket. The connection outlives ctx.
-func (l *link) Dial(parent context.Context) (net.Conn, error) {
-	conn, _, err := linked(parent, l.host, fmt.Sprintf("attach %q", l.id), attachWork(l.id))
-	return conn, err
-}
-
-// Done returns the channel that closes once the holder has ended. The first call starts the end watch.
-func (l *link) Done() <-chan struct{} {
-	l.watch.Do(func() { go l.watchEnd() })
-	return l.done
-}
-
-// Exit returns the holder's exit record, and whether the holder wrote one. It is meaningful once Done has closed.
-func (l *link) Exit() (holder.Exit, bool) {
-	return l.exit, l.found
-}
-
-// HostLeft returns the host's name, and false: the end watch never takes the host as having left, since its end Work waits for
-// the host's answer however long the host is away.
-func (l *link) HostLeft() (string, bool) {
-	return l.host.cfg.Name, false
-}
-
-// watchEnd asks the host for the holder's end with an end Work, until the answer comes. The Work waits for the host however
-// long it is away, and a Take that ends leaves the Work to the host's next Take, so the watch never takes a host that restarts
-// as having left. A Keeper error, or an answer that fails other than by the holder's being gone, is asked again after endRetry
-// on the clock, as node.Client's end watch asks again. An answer that the holder is gone closes done with no exit record.
-func (l *link) watchEnd() {
-	for {
-		res, err := l.host.cfg.Keeper.CallHost(context.Background(), l.host.cfg.Name, endWork(l.id))
-		switch {
-		case err == nil && res.GetOk():
-			l.exit, l.found = answerExit(res.GetEnd())
-			close(l.done)
-			return
-		case err == nil && res.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_GONE:
-			close(l.done)
-			return
-		}
-		l.host.cfg.Logger.Debug("fleethost: end watch: retry", "host", l.host.cfg.Name, "session", l.id,
-			"err", err, "detail", res.GetDetail())
-		<-l.host.cfg.Clock.After(endRetry)
-	}
 }
 
 // goneSpool is the holderhost.Gone of a session whose holder has ended on the host. Its stdout is the spool the host streamed

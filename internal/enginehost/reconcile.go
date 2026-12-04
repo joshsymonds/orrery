@@ -616,6 +616,14 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow) error {
 	if err != nil {
 		return fmt.Errorf("replay session %s: %w", row.ID, err)
 	}
+	// The writes of the session's prime wait for its host, which a host that is away answers only once it is back. So once ctx
+	// ends, as the close of the manager ends the watch that re-adopts the session, the session is detached, and its writes end.
+	stop := context.AfterFunc(ctx, func() {
+		if detachErr := sess.Detach(); detachErr != nil {
+			m.logger.WarnContext(ctx, "detach session ended with its re-adoption", "session", row.ID, "err", detachErr)
+		}
+	})
+	defer stop()
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
 	re := &readoption{row: row, lines: lines, written: written, draining: draining}

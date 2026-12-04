@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -22,6 +22,8 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // hostName is the orrery name of the host the tests run against.
@@ -38,26 +40,52 @@ while IFS= read -r _; do :; done
 `
 
 // fakeKeeper is the fleethost.Keeper of these tests. It carries out each Work of its host on local, so the holders it
-// starts, attaches, ends and reads are real holders, and it answers each Work with the Result that a host gives it.
+// starts, reads and ends are real holders, and it answers each Work with the Result that a host gives it. Each follow runs on
+// a node.Agent over local, so its pushes are the holder's stdout, as a host's node pushes them.
 type fakeKeeper struct {
 	local *holderhost.Local
+	// agent is the node that carries out the follows of the host over local.
+	agent *node.Agent
 	// holders is the directory that holds each session's holder directory.
 	holders string
 	// reply, when set, answers each CallHost in place of the holder Works. The pane tests set it.
 	reply func(*fleetv1.Work) (*fleetv1.Result, error)
-	// dropEnds makes that many end Works fail with a Keeper error before one is answered, as a Keeper fails an end Work whose
-	// call ends before it is answered. It counts down under mu.
-	dropEnds int
 	// reach, heard and heartbeat are what Reach, Heard and Heartbeat answer.
 	reach     bool
 	heard     time.Time
 	heartbeat *fleetv1.Heartbeat
-	// mu guards asked and conns.
-	mu sync.Mutex
+	// mu guards asked, follows, followSeq and followed. cond wakes each awaitFollows that waits on a follow queued.
+	mu   sync.Mutex
+	cond *sync.Cond
 	// asked holds each Work the Keeper was asked to carry out, in order.
 	asked []*fleetv1.Work
-	// conns holds each attach connection the Keeper dialed.
-	conns []net.Conn
+	// follows holds each follow by its id, and followed counts the follows queued.
+	follows   map[string]*fakeFollow
+	followSeq int
+	followed  int
+}
+
+// fakeFollow is one follow of the fake host. Its pushes go to the feed registered for it, and its Result settles it.
+type fakeFollow struct {
+	id, session string
+	// cancel ends the run of the follow on the node.
+	cancel context.CancelFunc
+	// mu guards every field below, and cond wakes each Read of the feed that waits.
+	mu   sync.Mutex
+	cond *sync.Cond
+	// feed is the registered feed, nil when none is. result is the Result that settled the follow, nil until it settles, and done
+	// closes with it.
+	feed   *fakeFeed
+	result *fleetv1.Result
+	done   chan struct{}
+}
+
+// fakeFeed is one registration of a fake follow: the pushes it has not been read, and the offset of the next push it takes.
+type fakeFeed struct {
+	follow  *fakeFollow
+	next    int64
+	pending []byte
+	closed  bool
 }
 
 var _ fleethost.Keeper = (*fakeKeeper)(nil)
@@ -67,6 +95,30 @@ func (k *fakeKeeper) record(work *fleetv1.Work) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.asked = append(k.asked, work)
+}
+
+// awaitFollows waits until the Keeper has queued at least n follows.
+func (k *fakeKeeper) awaitFollows(n int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for k.followed < n {
+		k.cond.Wait()
+	}
+}
+
+// cancelFollows withdraws each unsettled follow of session: each settles with a CANCELED Result, as a withdrawn follow does, and
+// its run on the node is ended.
+func (k *fakeKeeper) cancelFollows(session string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, f := range k.follows {
+		if f.session == session && !f.settled() {
+			f.finish(&fleetv1.Result{
+				Id: f.id, ResultCode: fleetv1.ResultCode_RESULT_CODE_CANCELED, Detail: "the follow was withdrawn",
+			})
+			f.cancel()
+		}
+	}
 }
 
 // works returns each Work the Keeper was asked to carry out, in order.
@@ -84,18 +136,6 @@ func (k *fakeKeeper) kinds() []string {
 		kinds = append(kinds, fmt.Sprintf("%T", work.GetKind()))
 	}
 	return kinds
-}
-
-// dropConns closes every attach connection the Keeper dialed, as a host that left drops its connections. It returns the
-// errors of closing them.
-func (k *fakeKeeper) dropConns() error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	var errs error
-	for _, conn := range k.conns {
-		errs = errors.Join(errs, conn.Close())
-	}
-	return errs
 }
 
 // dirOf returns the holder directory of session.
@@ -127,23 +167,17 @@ func (k *fakeKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work)
 		}
 		sessions := &fleetv1.SessionsAnswer{Sessions: ids}
 		return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_Sessions{Sessions: sessions}}, nil
-	case *fleetv1.Work_End:
-		if k.dropOneEnd() {
-			return nil, errors.New("the call ended before the end was answered")
-		}
-		return k.end(kind.End.GetSession()), nil
+	case *fleetv1.Work_Write, *fleetv1.Work_Cursor:
+		return k.agent.Answer(ctx, work), nil
 	}
 	return nil, fmt.Errorf("fake keeper: no host answers a work of kind %T", work.GetKind())
 }
 
-// Link carries out each link Work: an attach dials the holder's socket, and a gone Work streams the spool of the gone
-// holder over a pipe. Each answers with the Result that a host gives.
-func (k *fakeKeeper) Link(ctx context.Context, _ string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
+// Link carries out each link Work: a gone Work streams the spool of the gone holder over a pipe. It answers with the Result
+// that a host gives.
+func (k *fakeKeeper) Link(_ context.Context, _ string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
 	k.record(work)
-	switch kind := work.GetKind().(type) {
-	case *fleetv1.Work_Attach:
-		return k.attach(ctx, kind.Attach.GetSession())
-	case *fleetv1.Work_Gone:
+	if kind, ok := work.GetKind().(*fleetv1.Work_Gone); ok {
 		return k.gone(kind.Gone)
 	}
 	return nil, nil, fmt.Errorf("fake keeper: no host links a work of kind %T", work.GetKind())
@@ -174,19 +208,154 @@ func (k *fakeKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time
 	return &fleetv1.Health{}, time.Time{}, nil
 }
 
-// Follow refuses the call, since the fake host runs no follow.
-func (k *fakeKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
-	return "", errors.New("fake keeper: no follow")
+// Follow queues the follow work of the fake host, or finds the unsettled follow of its session, and starts the follow's run on the
+// node. It returns the follow's id.
+func (k *fakeKeeper) Follow(ctx context.Context, _ string, work *fleetv1.Work) (string, error) {
+	k.record(work)
+	session := work.GetFollow().GetSession()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, f := range k.follows {
+		if f.session == session && !f.settled() {
+			return f.id, nil
+		}
+	}
+	k.followSeq++
+	followCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	f := &fakeFollow{id: strconv.Itoa(k.followSeq), session: session, cancel: cancel, done: make(chan struct{})}
+	f.cond = sync.NewCond(&f.mu)
+	k.follows[f.id] = f
+	k.followed++
+	k.cond.Broadcast()
+	work.Id = f.id
+	go func() {
+		f.finish(k.agent.Follow(followCtx, work, f.push))
+	}()
+	return f.id, nil
 }
 
-// Feed returns a FollowFeed with no pushes, since the fake host runs no follow.
-func (k *fakeKeeper) Feed(string, string, int64) fleethost.FollowFeed {
-	return refusedFeed{}
+// Feed registers the reader of the pushes of follow id from offset from. A follow the node has settled is read at once with the
+// Result that settled it, as a Keeper's feed of a settled follow is.
+func (k *fakeKeeper) Feed(_ string, id string, from int64) fleethost.FollowFeed {
+	k.mu.Lock()
+	f := k.follows[id]
+	k.mu.Unlock()
+	if f == nil {
+		return refusedFeed{}
+	}
+	return f.register(from)
 }
 
-// Cursor refuses the call, since the fake host runs no follow.
-func (k *fakeKeeper) Cursor(context.Context, string, string, int64, int64) error {
-	return errors.New("fake keeper: no follow")
+// Cursor stores the cursor of follow on the node, which acks the holder.
+func (k *fakeKeeper) Cursor(ctx context.Context, _, follow string, consumed, replayFrom int64) error {
+	res := k.agent.Answer(ctx, &fleetv1.Work{Kind: &fleetv1.Work_Cursor{Cursor: &fleetv1.Cursor{
+		Follow: follow, Consumed: consumed, ReplayFrom: replayFrom,
+	}}})
+	if !res.GetOk() {
+		return fmt.Errorf("fake keeper: cursor of follow %s: %s", follow, res.GetDetail())
+	}
+	return nil
+}
+
+// settled reports whether the follow has settled. The caller holds the Keeper's mu.
+func (f *fakeFollow) settled() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.result != nil
+}
+
+// finish settles the follow with res, and ends the feed that reads it. A follow settles once: a Result that comes after the
+// first is dropped.
+func (f *fakeFollow) finish(res *fleetv1.Result) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	select {
+	case <-f.done:
+		return
+	default:
+	}
+	f.result = res
+	f.feed = nil
+	close(f.done)
+	f.cond.Broadcast()
+}
+
+// register returns a feed of f from offset from. A follow that has settled has no feed to register, and its feed reads nothing.
+func (f *fakeFollow) register(from int64) *fakeFeed {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	feed := &fakeFeed{follow: f, next: from}
+	if f.result == nil {
+		if prev := f.feed; prev != nil {
+			prev.closed = true
+		}
+		f.feed = feed
+	}
+	f.cond.Broadcast()
+	return feed
+}
+
+// push takes one push of the node's stdout. A push with no feed registered is held, and a push past the feed's next offset is
+// answered with that offset, so the node pushes from it again.
+func (f *fakeFollow) push(_ context.Context, out *fleetv1.Output) (*fleetv1.ReportResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	feed := f.feed
+	if feed == nil {
+		return &fleetv1.ReportResponse{Hold: true}, nil
+	}
+	offset, data := out.GetOffset(), out.GetData()
+	if offset > feed.next {
+		return &fleetv1.ReportResponse{Need: feed.next}, nil
+	}
+	end := offset + int64(len(data))
+	if end > feed.next {
+		feed.pending = append(feed.pending, data[feed.next-offset:]...)
+		feed.next = end
+		f.cond.Broadcast()
+	}
+	return &fleetv1.ReportResponse{}, nil
+}
+
+// Read gives the pushed bytes once each, in offset order, and waits while there are none and the follow has not settled.
+func (r *fakeFeed) Read(p []byte) (int, error) {
+	f := r.follow
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for !r.closed && len(r.pending) == 0 && f.result == nil {
+		f.cond.Wait()
+	}
+	if r.closed || len(r.pending) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.pending)
+	r.pending = r.pending[n:]
+	return n, nil
+}
+
+// Done returns a channel that closes once the follow settles.
+func (r *fakeFeed) Done() <-chan struct{} {
+	return r.follow.done
+}
+
+// Result returns the Result that settled the follow, nil until it settles.
+func (r *fakeFeed) Result() *fleetv1.Result {
+	r.follow.mu.Lock()
+	defer r.follow.mu.Unlock()
+	return r.follow.result
+}
+
+// Close ends the registration of the feed.
+func (r *fakeFeed) Close() error {
+	f := r.follow
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r.closed = true
+	if f.feed == r {
+		f.feed = nil
+	}
+	f.cond.Broadcast()
+	return nil
 }
 
 // refusedFeed is the FollowFeed of a fake Keeper that runs no follow. Its Read fails, and its Result is a failed Result
@@ -225,63 +394,6 @@ func (k *fakeKeeper) launch(ctx context.Context, launch *fleetv1.Launch) error {
 	return sess.Detach()
 }
 
-// end answers an end Work once the holder of session has ended. The holder holds its session lock while it runs, so the
-// wait blocks on that lock and needs no timer. A holder whose lock file is missing, or whose end cannot be read once the
-// lock is free, answers gone.
-func (k *fakeKeeper) end(session string) *fleetv1.Result {
-	dir := k.dirOf(session)
-	lock, err := os.Open(filepath.Join(dir, holder.LockName))
-	if err != nil {
-		return goneResult()
-	}
-	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return result(err)
-	}
-	gone, err := holder.OpenGone(dir, 0)
-	if err != nil {
-		return goneResult()
-	}
-	exit, found := gone.Exit()
-	return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_End{End: exitAnswer(exit, found)}}
-}
-
-// dropOneEnd reports whether the next end Work fails, and counts it down when it does.
-func (k *fakeKeeper) dropOneEnd() bool {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.dropEnds == 0 {
-		return false
-	}
-	k.dropEnds--
-	return true
-}
-
-// attach dials the socket of the holder of session, which the host splices its connection onto. A holder that is not live
-// is gone.
-func (k *fakeKeeper) attach(ctx context.Context, session string) (net.Conn, *fleetv1.Result, error) {
-	dir := k.dirOf(session)
-	live, err := holder.Live(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !live {
-		return nil, goneResult(), nil
-	}
-	sock, err := holder.SocketPath(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", sock)
-	if err != nil {
-		return nil, nil, err
-	}
-	k.mu.Lock()
-	k.conns = append(k.conns, conn)
-	k.mu.Unlock()
-	return conn, &fleetv1.Result{Ok: true}, nil
-}
-
 // gone opens the gone holder of the Work's session at its offset, and streams its stdout over a pipe that closes at the end of
 // the spool. The Result answers with the holder's exit record.
 func (k *fakeKeeper) gone(work *fleetv1.Gone) (net.Conn, *fleetv1.Result, error) {
@@ -307,11 +419,6 @@ func result(err error) *fleetv1.Result {
 		return &fleetv1.Result{Detail: err.Error(), ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}
 	}
 	return &fleetv1.Result{Ok: true}
-}
-
-// goneResult returns the failed Result of a session whose holder is gone: no holder holds its session lock.
-func goneResult() *fleetv1.Result {
-	return &fleetv1.Result{Detail: "no holder holds the session", ResultCode: fleetv1.ResultCode_RESULT_CODE_GONE}
 }
 
 // exitAnswer returns the answer of an end or gone Work for a holder's exit record, and whether the holder wrote one.
@@ -365,7 +472,16 @@ func newFixture(t *testing.T) *fixture {
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
 		StateDir: root,
 	})
-	keeper := &fakeKeeper{local: local, holders: filepath.Join(root, "holders")}
+	agent, err := node.NewAgent(node.AgentConfig{
+		Holders: local, StateDir: root, Roots: []string{root}, Local: hostexec.NewLocal(),
+	})
+	if err != nil {
+		t.Fatalf("new agent: %v", err)
+	}
+	keeper := &fakeKeeper{
+		local: local, agent: agent, holders: filepath.Join(root, "holders"), follows: map[string]*fakeFollow{},
+	}
+	keeper.cond = sync.NewCond(&keeper.mu)
 	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: keeper})
 	return &fixture{host: host, keeper: keeper, local: local}
 }
@@ -490,9 +606,12 @@ func TestHoldersStopKillClearOrphan(t *testing.T) {
 	if want := []string{"killed", "orphaned", "stopped"}; !slices.Equal(sessions, want) {
 		t.Fatalf("Sessions = %q, want %q: Stop and Kill keep their directories, and Clear removes one", sessions, want)
 	}
-	_, _, err = f.host.Reattach(ctx, "cleared", 0, holder.WireVersion)
-	if !errors.Is(err, holder.ErrGone) {
-		t.Fatalf("Reattach of a cleared session = %v, want holder.ErrGone", err)
+	process, _, err := f.host.Reattach(ctx, "cleared", 0, holder.WireVersion)
+	if err != nil {
+		t.Fatalf("Reattach of a cleared session: %v", err)
+	}
+	if err = process.Wait(); !errors.Is(err, holder.ErrGone) {
+		t.Fatalf("Wait of a cleared session = %v, want holder.ErrGone", err)
 	}
 }
 
@@ -571,33 +690,21 @@ func TestHoldersEndWithoutExitRecord(t *testing.T) {
 	}
 }
 
-// firedClock is a holder.Clock whose timers have all fired already, so a retry that waits on one goes at once.
-type firedClock struct{}
-
-// After returns a timer that has fired already.
-func (firedClock) After(time.Duration) <-chan time.Time {
-	fired := make(chan time.Time, 1)
-	fired <- time.Time{}
-	return fired
-}
-
-// TestHoldersEndDroppedIsAskedAgain checks that an end Work the Keeper fails before it is answered is asked again, and that
-// the holder's end is then reported: a host whose connections drop, and whose end Work fails, has not left while the holder
-// ends, so the linked process ends with a holder.NoExitRecordError that names the host and does not say the host left.
+// TestHoldersEndDroppedIsAskedAgain checks that a follow the host cancels is queued again, and that the holder's end is then
+// reported: a host whose follow is cancelled has not left while the holder ends, so the process ends with a
+// holder.NoExitRecordError that names the host and does not say the host left.
 func TestHoldersEndDroppedIsAskedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	startHolder(t, f, "left")
-	f.keeper.dropEnds = 1
-	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: f.keeper, Clock: firedClock{}})
-	process, _, err := host.Reattach(t.Context(), "left", 0, holder.WireVersion)
+	process, _, err := f.host.Reattach(t.Context(), "left", 0, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("Reattach: %v", err)
 	}
-	// The host's connections drop with its take, and the holder is killed, so it ends with no exit record.
-	if err = f.keeper.dropConns(); err != nil {
-		t.Fatalf("drop the host's connections: %v", err)
-	}
+	f.keeper.awaitFollows(1)
+	// The host cancels the follow, as a host whose connections drop does, and the holder is then killed with no exit record.
+	f.keeper.cancelFollows("left")
+	f.keeper.awaitFollows(2)
 	if err = f.local.Kill(t.Context(), "left"); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
@@ -615,13 +722,16 @@ func TestHoldersEndDroppedIsAskedAgain(t *testing.T) {
 			hostName,
 		)
 	}
-	ends := 0
+	if err = process.Detach(); err != nil {
+		t.Fatalf("Detach: %v", err)
+	}
+	follows := 0
 	for _, work := range f.keeper.works() {
-		if _, isEnd := work.GetKind().(*fleetv1.Work_End); isEnd {
-			ends++
+		if _, isFollow := work.GetKind().(*fleetv1.Work_Follow); isFollow {
+			follows++
 		}
 	}
-	if ends != 2 {
-		t.Fatalf("the end Work was asked %d times, want 2: the dropped one, and the one asked again", ends)
+	if follows != 2 {
+		t.Fatalf("the follow was queued %d times, want 2: the cancelled one, and the one queued again", follows)
 	}
 }

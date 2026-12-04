@@ -2,7 +2,6 @@ package fleethost_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
 
@@ -42,24 +41,36 @@ func (k liveGateKeeper) CallHost(ctx context.Context, name string, work *fleetv1
 	return k.localKeeper.CallHost(ctx, name, work)
 }
 
+// liveLaunchKeeper is the Keeper of a host whose holder of the session is live when a launch of the session reaches it. Its
+// launch answers HOLDER_LIVE, and its other Works run on the fakeKeeper, which follows the live holder.
+type liveLaunchKeeper struct {
+	*fakeKeeper
+}
+
+// Compile-time check that liveLaunchKeeper is a fleethost.Keeper.
+var _ fleethost.Keeper = liveLaunchKeeper{}
+
+// CallHost answers a launch with HOLDER_LIVE, and any other Work on the fakeKeeper.
+func (k liveLaunchKeeper) CallHost(ctx context.Context, name string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	if work.GetLaunch() == nil {
+		return k.fakeKeeper.CallHost(ctx, name, work)
+	}
+	k.record(work)
+	return holderLiveResult(), nil
+}
+
 // TestNodeAnswersOnceControllerAdoptsLiveHolder starts a session's holder on the host, then launches the session through a
-// host whose launch answers HOLDER_LIVE. Launch returns the session attached to that holder with no error, and the session
-// reads the holder's stdout from offset 0, so its first line starts at 0. The launch Work is followed by the attach alone.
+// host whose launch answers HOLDER_LIVE. Launch returns the session following that holder with no error, and the session
+// reads the holder's stdout from offset 0, so its first line starts at 0. The launch Work is followed by the follow alone,
+// queued at offset 0.
 func TestNodeAnswersOnceControllerAdoptsLiveHolder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	const id = "adopted"
 	startHolder(t, f, id)
-	// The launch answers HOLDER_LIVE. The end watch the attach starts is refused as a host that has left, so it ends and does
-	// not ask again on the clock.
-	f.keeper.reply = func(work *fleetv1.Work) (*fleetv1.Result, error) {
-		if work.GetLaunch() == nil {
-			return nil, errors.New("the fake host answers only the launch")
-		}
-		return holderLiveResult(), nil
-	}
+	host := fleethost.New(fleethost.Config{Name: hostName, Keeper: liveLaunchKeeper{fakeKeeper: f.keeper}})
 
-	sess, err := f.host.Launch(t.Context(), holderhost.Spec{Session: id, Dir: t.TempDir()})
+	sess, err := host.Launch(t.Context(), holderhost.Spec{Session: id, Dir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("Launch over a live holder: %v", err)
 	}
@@ -76,8 +87,8 @@ func TestNodeAnswersOnceControllerAdoptsLiveHolder(t *testing.T) {
 	if err = sess.Detach(); err != nil {
 		t.Fatalf("Detach: %v", err)
 	}
-	// The attach starts an end watch, which may record an end Work after the two, so only the first two are checked.
-	wantKinds := []string{"*fleetv1.Work_Launch", "*fleetv1.Work_Attach"}
+	// The session's initialize write and its later writes follow the follow, so only the first two Works are checked.
+	wantKinds := []string{"*fleetv1.Work_Launch", "*fleetv1.Work_Follow"}
 	if got := f.keeper.kinds(); len(got) < len(wantKinds) || !slices.Equal(got[:len(wantKinds)], wantKinds) {
 		t.Fatalf("Works = %q, want them to begin with %q", got, wantKinds)
 	}
