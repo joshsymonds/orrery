@@ -15,7 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // reattachRig is a controller whose host b is the fleet's host b, an agent that runs b's holders under b's environment
@@ -159,12 +158,11 @@ func TestNodeReattachSessionOutlivesDroppedLink(t *testing.T) {
 		return hasBlock(t, h, "fake reply 1")
 	})
 	pid := fakePID(t, dir)
-	dials := rig.fleet.LinkDials(t, "b")
+	followed := rig.fleet.Deliveries(t, "b", "follow")
 
-	rig.fleet.CutLinks(t, "b")
-	waittest.Until(t, nil, "the controller's link to b attaches again", func() bool {
-		return rig.fleet.LinkDials(t, "b") > dials
-	})
+	// The Take stream of b drops, and the controller's follow of the session is handed to b again over the new Take.
+	rig.fleet.DropTake(t, "b")
+	rig.fleet.AwaitDeliveries(t, "b", "follow", followed+1)
 
 	requireProcessRunning(t, pid)
 	if err := m.Say(t.Context(), SayRequest{ID: id, Text: "again"}); err != nil {
@@ -254,6 +252,9 @@ func TestNodeReattachUnreachableHostLeavesSessionAlone(t *testing.T) {
 	if err := down.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile while b is unreachable: %v", err)
 	}
+	// down watches b's reach, and would re-adopt the session as soon as b reads reachable, racing the next controller for the
+	// one follow the session has. It is closed here, as the controller it stands for has stopped.
+	down.Close()
 	requireProcessRunning(t, pid)
 	requireEngineRows(t, rig.s, map[string]restartRow{id: {state: "working"}})
 	if n := countRows(t, rig.path, "engine_text"); n != 1 {

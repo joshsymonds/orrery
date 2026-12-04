@@ -71,10 +71,17 @@ type Fleet struct {
 	Hosts hostexec.Map
 	// Holders maps each agent's name to its fleethost Host, which holds the agent's roots and heartbeat.
 	Holders map[string]*fleethost.Host
-	// Keeper is the controller's record of its hosts, which every agent reports to and takes its work from.
+	// Keeper is the controller's record of its hosts, which every agent reports to and takes its work from. RestartController
+	// replaces it with a Keeper over the same store.
 	Keeper *fleetctl.Keeper
 	// inbox is the fleethost.Keeper of each agent's Holders, which answers as Keeper does and counts each call to a host.
 	inbox *inboxCounter
+	// ctl is the controller the relays serve: its current Keeper, and the Take streams it serves.
+	ctl *controller
+	// store is the controller's store, which outlives RestartController, and names holds the agents' names, which each Keeper
+	// is configured with.
+	store *store.Store
+	names []string
 	// Roots holds the root of each agent, by the agent's name. An agent's git and file ops act under its own root.
 	Roots map[string]string
 	// StateDirs holds the state directory of each agent, by the agent's name. An agent's holders keep their sessions under
@@ -172,28 +179,25 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 		}
 	})
 	acks := newAcks()
-	keeper := fleetctl.New(fleetctl.Config{
-		Store: st, Hosts: agents, Now: clock.Now, After: clock.After,
-		Undelivered: func(host string, work *fleetv1.Work, result *fleetv1.Result) {
-			acks.recordUndelivery(host, work, result)
-		},
-	})
 	fleet := &Fleet{
 		Controller: controllerName,
 		Hosts:      hostexec.Map{controllerName: hostexec.NewLocal()},
 		Holders:    make(map[string]*fleethost.Host, len(agents)),
-		Keeper:     keeper,
-		inbox:      &inboxCounter{Keeper: keeper, calls: make(map[string]int)},
+		store:      st,
+		names:      agents,
 		Roots:      make(map[string]string, len(agents)),
 		StateDirs:  make(map[string]string, len(agents)),
 		Origin:     filepath.Join(base, "origin.git"),
 		clock:      clock,
-		handler:    newHandler(keeper, acks),
 		acks:       acks,
 		agents:     make(map[string]*agentRig, len(agents)),
 		refusers:   make(map[string]*refuser, len(agents)),
 		opts:       opts,
 	}
+	fleet.Keeper = fleet.newKeeper()
+	fleet.inbox = &inboxCounter{Keeper: fleet.Keeper, calls: make(map[string]int)}
+	fleet.ctl = &controller{keeper: fleet.Keeper, takes: newTakeSet()}
+	fleet.handler = newHandler(fleet.ctl, acks)
 	runGit(tb, base, "init", "-q", "--bare", "--initial-branch=main", "origin.git")
 	fleet.PushCommit(tb, "initial commit")
 	for _, name := range agents {
@@ -206,14 +210,101 @@ func StartWith(tb testing.TB, opts Options, agents ...string) *Fleet {
 	return fleet
 }
 
-// newHandler returns the handler that each relay admits calls to: the Fleet service over keeper, and the link route of
-// keeper.
-func newHandler(keeper *fleetctl.Keeper, acks *acks) http.Handler {
+// newKeeper returns a Keeper over the fleet's store, which the fleet's agents, hosts and clock configure, as Start does.
+func (f *Fleet) newKeeper() *fleetctl.Keeper {
+	return fleetctl.New(fleetctl.Config{
+		Store: f.store, Hosts: f.names, Now: f.clock.Now, After: f.clock.After,
+		Undelivered: func(host string, work *fleetv1.Work, result *fleetv1.Result) {
+			f.acks.recordUndelivery(host, work, result)
+		},
+	})
+}
+
+// controller is the controller the fleet's relays serve. Its keeper is the Keeper that serves each call, which RestartController
+// replaces, and takes holds the Take streams it serves.
+type controller struct {
+	mu     sync.Mutex
+	keeper *fleetctl.Keeper
+	takes  *takeSet
+}
+
+// current returns the Keeper that serves each call now.
+func (c *controller) current() *fleetctl.Keeper {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.keeper
+}
+
+// replace makes keeper the Keeper that serves each call.
+func (c *controller) replace(keeper *fleetctl.Keeper) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.keeper = keeper
+}
+
+// takeSet holds the Take stream that the controller serves for each host, so a test can end the streams of a host.
+type takeSet struct {
+	mu      sync.Mutex
+	next    int
+	streams map[int]takeStream
+}
+
+// takeStream is one Take stream the controller serves: the host it serves, and the cancel that ends it.
+type takeStream struct {
+	host   string
+	cancel context.CancelFunc
+}
+
+// newTakeSet returns a takeSet that holds no stream.
+func newTakeSet() *takeSet {
+	return &takeSet{streams: make(map[int]takeStream)}
+}
+
+// add records the stream of host that cancel ends, and returns its id.
+func (s *takeSet) add(host string, cancel context.CancelFunc) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.next++
+	s.streams[s.next] = takeStream{host: host, cancel: cancel}
+	return s.next
+}
+
+// remove forgets the stream id, once it has ended.
+func (s *takeSet) remove(id int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.streams, id)
+}
+
+// cancelHost ends each stream that serves host, or every stream when host is empty.
+func (s *takeSet) cancelHost(host string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, stream := range s.streams {
+		if host == "" || stream.host == host {
+			stream.cancel()
+		}
+	}
+}
+
+// newHandler returns the handler that each relay admits calls to: the Fleet service over ctl, and the link route of the
+// controller's Keeper.
+func newHandler(ctl *controller, acks *acks) http.Handler {
 	mux := http.NewServeMux()
-	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{keeper: keeper, acks: acks})
+	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{ctl: ctl, acks: acks})
 	mux.Handle(fleetPath, fleetHandler)
-	mux.Handle(protocol.LinkPath, keeper.LinkHandler())
+	mux.Handle(protocol.LinkPath, linkRoute{ctl: ctl})
 	return mux
+}
+
+// linkRoute is the link route of the controller, which serves each link through the controller's current Keeper.
+type linkRoute struct {
+	ctl *controller
+}
+
+// ServeHTTP serves the link of the request through the current Keeper's link handler.
+func (l linkRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	l.ctl.current().LinkHandler().ServeHTTP(w, r)
 }
 
 // inboxCounter is the fleethost.Keeper of the fleet's Holders. It answers each call as Keeper does, and counts the calls that
@@ -264,6 +355,13 @@ func (k *inboxCounter) Cursor(ctx context.Context, host, follow string, consumed
 	return nil
 }
 
+// swap makes keeper the Keeper that answers each call, as RestartController does.
+func (k *inboxCounter) swap(keeper fleethost.Keeper) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.Keeper = keeper
+}
+
 // count adds one round trip to host's count.
 func (k *inboxCounter) count(host string) {
 	k.mu.Lock()
@@ -271,16 +369,16 @@ func (k *inboxCounter) count(host string) {
 	k.calls[host]++
 }
 
-// fleetService is the Fleet service of the test controller. Take and Report answer from the Keeper, as the controller's
-// Fleet service does, and each Report the Keeper stores is recorded in acks. ReportSeen and WatchDesk are not served.
+// fleetService is the Fleet service of the test controller. Take and Report answer from the controller's current Keeper, as the
+// controller's Fleet service does, and each Report the Keeper stores is recorded in acks. ReportSeen and WatchDesk are not served.
 type fleetService struct {
 	fleetv1connect.UnimplementedFleetHandler
-	keeper *fleetctl.Keeper
-	acks   *acks
+	ctl  *controller
+	acks *acks
 }
 
-// Take streams the work the Keeper queues for the caller's host until the caller goes. Each Work is counted as it is handed to
-// the stream.
+// Take streams the work the Keeper queues for the caller's host until the caller goes, or until the stream is ended (see
+// Fleet.DropTake). Each Work is counted as it is handed to the stream.
 func (s *fleetService) Take(
 	ctx context.Context, req *connect.Request[fleetv1.TakeRequest], stream *connect.ServerStream[fleetv1.TakeResponse],
 ) error {
@@ -289,7 +387,11 @@ func (s *fleetService) Take(
 		s.acks.recordDelivery(host, resp.GetWork())
 		return stream.Send(resp)
 	}
-	if err := s.keeper.Take(ctx, host, send); err != nil {
+	takeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	id := s.ctl.takes.add(host, cancel)
+	defer s.ctl.takes.remove(id)
+	if err := s.ctl.current().Take(takeCtx, host, send); err != nil {
 		return fmt.Errorf("fleettest: take for %s: %w", host, err)
 	}
 	return nil
@@ -304,7 +406,7 @@ func (s *fleetService) Report(
 	if s.acks.refuseResult(host, req.Msg) {
 		return nil, fmt.Errorf("fleettest: the controller refuses the results of %s", host)
 	}
-	resp, err := s.keeper.Report(ctx, host, req.Msg)
+	resp, err := s.ctl.current().Report(ctx, host, req.Msg)
 	if err != nil {
 		return nil, fmt.Errorf("fleettest: report from %s: %w", host, err)
 	}
@@ -531,6 +633,69 @@ func (f *Fleet) RestartAgent(tb testing.TB, name string) {
 	f.markReady(tb, name)
 }
 
+// DropTake ends each Take stream that the controller serves for the agent named name, as a connection that drops does, and
+// returns once the agent has opened its Take again. The agent opens it again once its reconnect wait ends on its clock, which
+// awaitReconnect fires, so no wait of the test runs on a clock of its own. It fails the test for a name the fleet does not have.
+func (f *Fleet) DropTake(tb testing.TB, name string) {
+	tb.Helper()
+	rig := f.rig(tb, name)
+	f.ctl.takes.cancelHost(name)
+	f.awaitDropped(name)
+	f.awaitReconnect(rig, name)
+}
+
+// RestartController runs the controller again over the store it kept: each Take stream is ended, a new Keeper is made over the same
+// store, and each running agent opens its Take on the new Keeper. The fleet's Keeper and Holders reach the new Keeper, so each
+// follow the store holds is the one the new Keeper serves. It returns once each running agent's Take is open on it.
+func (f *Fleet) RestartController(tb testing.TB) {
+	tb.Helper()
+	f.ctl.takes.cancelHost("")
+	keeper := f.newKeeper()
+	f.ctl.replace(keeper)
+	f.inbox.swap(keeper)
+	f.Keeper = keeper
+	for _, name := range f.names {
+		if rig, ok := f.agents[name]; ok && !rig.stopped.Load() {
+			f.awaitDropped(name)
+			f.awaitReconnect(rig, name)
+		}
+	}
+}
+
+// awaitDropped waits until the controller reads the Take of the host named name as not open, so that the stream that was ended
+// is no longer taken for open.
+func (f *Fleet) awaitDropped(name string) {
+	keeper := f.ctl.current()
+	for {
+		ready, changed := keeper.Ready(name)
+		if !ready {
+			return
+		}
+		<-changed
+	}
+}
+
+// awaitReconnect waits until the Take of the host named name is open on the controller's current Keeper. Each time the agent's
+// clock has a timer set, it fires the timers, so the agent's reconnect wait ends, and the agent opens its Take again.
+func (f *Fleet) awaitReconnect(rig *agentRig, name string) {
+	keeper := f.ctl.current()
+	for {
+		if ready, _ := keeper.Ready(name); ready {
+			return
+		}
+		rig.clock.awaitTimer()
+		rig.clock.fire()
+		ready, changed := keeper.Ready(name)
+		if ready {
+			return
+		}
+		select {
+		case <-changed:
+		case <-rig.clock.armed:
+		}
+	}
+}
+
 // LinkDials returns how many holder links the agent named name has been asked to dial. The agent dials one for each
 // attach, gate_attach and gone Work it is given.
 func (f *Fleet) LinkDials(tb testing.TB, name string) int {
@@ -653,12 +818,29 @@ func (f *Fleet) AwaitRefused(tb testing.TB, name string, n int) {
 	f.acks.awaitRefused(name, n)
 }
 
+// AwaitRefusedKind waits until the controller has refused at least n Results of Works of kind, as node.KindName names it, of the
+// host named name. A Result of another kind, such as a cursor's, is not counted. It fails the test for a name the fleet does not
+// have.
+func (f *Fleet) AwaitRefusedKind(tb testing.TB, name, kind string, n int) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	f.acks.awaitRefusedKind(name, kind, n)
+}
+
 // Deliveries returns how many Works of kind, as node.KindName names it, the controller has handed to the Take streams of the
 // host named name. It fails the test for a name the fleet does not have.
 func (f *Fleet) Deliveries(tb testing.TB, name, kind string) int {
 	tb.Helper()
 	f.refuserOf(tb, name)
 	return f.acks.deliveriesOf(name, kind)
+}
+
+// AwaitDeliveries waits until the controller has handed at least n Works of kind, as node.KindName names it, to the Take streams of
+// the host named name. It fails the test for a name the fleet does not have.
+func (f *Fleet) AwaitDeliveries(tb testing.TB, name, kind string, n int) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	f.acks.awaitDelivered(hostKind{host: name, kind: kind}, n)
 }
 
 // AwaitEndDeliveries waits until the controller has handed at least n end Works of the session id to the Take streams of the
@@ -668,6 +850,15 @@ func (f *Fleet) AwaitEndDeliveries(tb testing.TB, name, session string, n int) {
 	tb.Helper()
 	f.refuserOf(tb, name)
 	f.acks.awaitEnds(name, session, n)
+}
+
+// AwaitFollowDeliveries waits until the controller has handed at least n follow Works of the session id to the Take streams of
+// the host named name, so the follow of that session is on the stream n times. It fails the test for a name the fleet does not
+// have.
+func (f *Fleet) AwaitFollowDeliveries(tb testing.TB, name, session string, n int) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	f.acks.awaitFollows(name, session, n)
 }
 
 // CarryOuts returns how many Works of kind, as node.KindName names it, the host named name has carried out, across its
@@ -941,11 +1132,16 @@ type acks struct {
 	// holds marks each host whose Results are refused (see Fleet.HoldResults), and refused counts the Results refused, by host.
 	holds   map[string]bool
 	refused map[string]int
+	// refusedKinds counts the Results refused by host and by the kind of the Work each answers, and handed names the kind of each
+	// Work handed to a host's Take, by host and id.
+	refusedKinds map[hostKind]int
+	handed       map[hostWork]string
 	// delivered counts the Works handed to each host's Take, and carried counts the Works each host carries out, by host and
-	// kind. ends counts the end Works handed to each host's Take, by host and session.
+	// kind. ends counts the end Works handed to each host's Take, and follows the follow Works, by host and session.
 	delivered map[hostKind]int
 	carried   map[hostKind]int
 	ends      map[hostSession]int
+	follows   map[hostSession]int
 }
 
 // hostKind names the Works of one kind that one host has: the host's name, and the kind's name as node.KindName gives it.
@@ -953,7 +1149,12 @@ type hostKind struct {
 	host, kind string
 }
 
-// hostSession names the end watch of one session on one host: the host's name, and the session's id.
+// hostWork names one Work of one host by the id the Work carries.
+type hostWork struct {
+	host, id string
+}
+
+// hostSession names one session's Works on one host, such as its end or its follow: the host's name, and the session's id.
 type hostSession struct {
 	host, session string
 }
@@ -968,14 +1169,17 @@ type undelivery struct {
 // newAcks returns an acks that has recorded nothing.
 func newAcks() *acks {
 	return &acks{
-		changed:   make(chan struct{}),
-		beats:     make(map[string]int),
-		results:   make(map[string]bool),
-		holds:     make(map[string]bool),
-		refused:   make(map[string]int),
-		delivered: make(map[hostKind]int),
-		carried:   make(map[hostKind]int),
-		ends:      make(map[hostSession]int),
+		changed:      make(chan struct{}),
+		beats:        make(map[string]int),
+		results:      make(map[string]bool),
+		holds:        make(map[string]bool),
+		refused:      make(map[string]int),
+		refusedKinds: make(map[hostKind]int),
+		handed:       make(map[hostWork]string),
+		delivered:    make(map[hostKind]int),
+		carried:      make(map[hostKind]int),
+		ends:         make(map[hostSession]int),
+		follows:      make(map[hostSession]int),
 	}
 }
 
@@ -1001,6 +1205,8 @@ func (a *acks) refuseResult(host string, req *fleetv1.ReportRequest) bool {
 		return false
 	}
 	a.refused[host]++
+	kind := a.handed[hostWork{host: host, id: req.GetResult().GetId()}]
+	a.refusedKinds[hostKind{host: host, kind: kind}]++
 	a.wake()
 	return true
 }
@@ -1018,6 +1224,11 @@ func (a *acks) awaitRefused(host string, n int) {
 	a.await(func() bool { return a.refused[host] >= n })
 }
 
+// awaitRefusedKind waits until the controller has refused at least n Results of Works of kind on host.
+func (a *acks) awaitRefusedKind(host, kind string, n int) {
+	a.await(func() bool { return a.refusedKinds[hostKind{host: host, kind: kind}] >= n })
+}
+
 // recordDelivery counts work as handed to the Take stream of host, and wakes each waiter. A TakeResponse with no Work counts
 // nothing.
 func (a *acks) recordDelivery(host string, work *fleetv1.Work) {
@@ -1027,10 +1238,19 @@ func (a *acks) recordDelivery(host string, work *fleetv1.Work) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.delivered[hostKind{host: host, kind: node.KindName(work)}]++
+	a.handed[hostWork{host: host, id: work.GetId()}] = node.KindName(work)
 	if end := work.GetEnd(); end != nil {
 		a.ends[hostSession{host: host, session: end.GetSession()}]++
 	}
+	if follow := work.GetFollow(); follow != nil {
+		a.follows[hostSession{host: host, session: follow.GetSession()}]++
+	}
 	a.wake()
+}
+
+// awaitDelivered waits until the controller has handed at least n Works of hk to a Take stream.
+func (a *acks) awaitDelivered(hk hostKind, n int) {
+	a.await(func() bool { return a.delivered[hk] >= n })
 }
 
 // deliveriesOf returns how many Works of kind the controller has handed to the Take streams of host.
@@ -1043,6 +1263,11 @@ func (a *acks) deliveriesOf(host, kind string) int {
 // awaitEnds waits until the controller has handed at least n end Works of session to the Take streams of host.
 func (a *acks) awaitEnds(host, session string, n int) {
 	a.await(func() bool { return a.ends[hostSession{host: host, session: session}] >= n })
+}
+
+// awaitFollows waits until the controller has handed at least n follow Works of session to the Take streams of host.
+func (a *acks) awaitFollows(host, session string, n int) {
+	a.await(func() bool { return a.follows[hostSession{host: host, session: session}] >= n })
 }
 
 // recordCarryOut counts work as carried out by host, and wakes each waiter.

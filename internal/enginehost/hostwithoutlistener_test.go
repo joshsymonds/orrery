@@ -91,18 +91,8 @@ func (r hwlRig) hwlDialed(t *testing.T) {
 		hwlHost, r.fleet.AdvertisedAddress(t, hwlHost), inbound, r.fleet.RoundTrips(t, hwlHost))
 }
 
-// hwlOverLink fails the test unless the controller made no call to the host's inbox since before: a step on a live session
-// goes over the holder link the host dialed back, not through a new round trip.
-func (r hwlRig) hwlOverLink(t *testing.T, before int, what string) {
-	t.Helper()
-	if after := r.fleet.RoundTrips(t, hwlHost); after != before {
-		t.Fatalf("%s made %d round trips to host %s, want none: it goes over the link the host dialed back",
-			what, after-before, hwlHost)
-	}
-}
-
 // hwlRoundTrips fails the test unless the controller's calls to the host's inbox have grown since before: a step that the
-// host carried out took at least one round trip through its relay.
+// host carried out took at least one round trip through its relay, as a write to a session's follow does.
 func (r hwlRig) hwlRoundTrips(t *testing.T, before int, what string) {
 	t.Helper()
 	if after := r.fleet.RoundTrips(t, hwlHost); after <= before {
@@ -184,9 +174,9 @@ func TestHostWithoutListener(t *testing.T) {
 		t.Parallel()
 		hwlClear(t)
 	})
-	t.Run("holder link", func(t *testing.T) {
+	t.Run("holder follow", func(t *testing.T) {
 		t.Parallel()
-		hwlHolderLink(t)
+		hwlHolderFollow(t)
 	})
 	t.Run("git and file reads", func(t *testing.T) {
 		t.Parallel()
@@ -302,8 +292,8 @@ func hwlLaunch(t *testing.T) {
 	rig.hwlDialed(t)
 }
 
-// hwlSay sends a prompt to a live step on hwlHost with Continue, the step's say, and the step replies to it. The prompt goes
-// over the holder link the host dialed back, so it takes no round trip through the host's inbox.
+// hwlSay sends a prompt to a live step on hwlHost with Continue, the step's say, and the step replies to it. The prompt is a
+// write to the step's follow, which the host's inbox carries, so it takes a round trip through the host's relay.
 func hwlSay(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
@@ -315,7 +305,7 @@ func hwlSay(t *testing.T) {
 	if err := rig.m.Continue(t.Context(), id, StepPrompt{Text: "again"}); err != nil {
 		t.Fatalf("Continue of the live step on %s: %v", hwlHost, err)
 	}
-	rig.hwlOverLink(t, before, "the say")
+	rig.hwlRoundTrips(t, before, "the say")
 	waitHistory(t, engineOf(rig.m), rig.path, id, "the second reply block", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake reply 2")
 	})
@@ -329,8 +319,8 @@ func hwlSay(t *testing.T) {
 	rig.hwlDialed(t)
 }
 
-// hwlInterrupt interrupts a turn that is running on hwlHost. The interrupt goes over the holder link, the turn ends with an
-// error, and the session stays alive on the host.
+// hwlInterrupt interrupts a turn that is running on hwlHost. The interrupt is a write to the step's follow, which the host's
+// inbox carries, the turn ends with an error, and the session stays alive on the host.
 func hwlInterrupt(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
@@ -343,7 +333,7 @@ func hwlInterrupt(t *testing.T) {
 	if err := rig.m.Interrupt(t.Context(), id); err != nil {
 		t.Fatalf("Interrupt of the turn on %s: %v", hwlHost, err)
 	}
-	rig.hwlOverLink(t, before, "the interrupt")
+	rig.hwlRoundTrips(t, before, "the interrupt")
 	waitHistory(t, engineOf(rig.m), rig.path, id, "the turn ended with an error", func(h store.EngineHistory) bool {
 		return turnEndsWithError(t, h)
 	})
@@ -394,9 +384,10 @@ func hwlClear(t *testing.T) {
 	rig.hwlDialed(t)
 }
 
-// hwlHolderLink dials the holder link of a live session back through the relay after the link drops. The host dials the
-// link, so the session carries on over the link it dialed, and a message reaches it.
-func hwlHolderLink(t *testing.T) {
+// hwlHolderFollow drops the Take stream of hwlHost while a live session runs there. The host's inbox hands the session's follow to
+// the host again over the new Take, so the session carries on through its follow, and a message reaches it. Then the holder ends,
+// and its exit reaches the controller through the follow, which drops the session from the live set.
+func hwlHolderFollow(t *testing.T) {
 	t.Helper()
 	rig := newHWLRig(t)
 	id, dir := rig.hwlStep(t, "hi")
@@ -404,17 +395,21 @@ func hwlHolderLink(t *testing.T) {
 		return hasBlock(t, h, "fake reply 1")
 	})
 	pid := fakePID(t, dir)
-	dials := rig.fleet.LinkDials(t, hwlHost)
-	rig.fleet.CutLinks(t, hwlHost)
-	waittest.Until(t, nil, "the host dials the holder link again", func() bool {
-		return rig.fleet.LinkDials(t, hwlHost) > dials
-	})
+	followed := rig.fleet.Deliveries(t, hwlHost, "follow")
+	rig.fleet.DropTake(t, hwlHost)
+	rig.fleet.AwaitDeliveries(t, hwlHost, "follow", followed+1)
 	requireProcessRunning(t, pid)
 	if err := rig.m.Continue(t.Context(), id, StepPrompt{Text: "again"}); err != nil {
-		t.Fatalf("Continue over the re-dialed link to %s: %v", hwlHost, err)
+		t.Fatalf("Continue through the follow after the drop on %s: %v", hwlHost, err)
 	}
 	waitHistory(t, engineOf(rig.m), rig.path, id, "the second reply block", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake reply 2")
+	})
+	if err := rig.fleet.Holders[hwlHost].Stop(t.Context(), id); err != nil {
+		t.Fatalf("Stop of the holder on %s: %v", hwlHost, err)
+	}
+	waitUntil(t, engineOf(rig.m), "the session's end reaches the controller through its follow", func() bool {
+		return !slices.Contains(rig.m.Live(), id)
 	})
 	rig.hwlDialed(t)
 }

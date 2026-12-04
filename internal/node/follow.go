@@ -233,12 +233,22 @@ func (t *tender) run(ctx context.Context) (*holder.Exit, error) {
 	}
 }
 
+// ended reports whether the tender's holder has ended: its lock is free. A holder whose lock cannot be checked is not taken as
+// ended.
+func (t *tender) ended() bool {
+	live, err := holder.Live(t.dir)
+	return err == nil && !live
+}
+
 // follow streams the holder from offset from. The holder is attached while it is live, and its spool is read once it has
 // ended.
 func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 	conn, _, err := holder.AttachLive(ctx, t.dir, from)
 	switch {
 	case errors.Is(err, holder.ErrGone):
+		return t.spooled(ctx, from)
+	case err != nil && errors.Is(err, holder.ErrUnattachable) && t.ended():
+		// The holder ended between its lock's check and its attach, so it is gone and its spool is read as an ended holder's is.
 		return t.spooled(ctx, from)
 	case err != nil:
 		return streamEnd{}, fmt.Errorf("node: attach follow %s: %w", t.id, err)

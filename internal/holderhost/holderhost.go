@@ -26,7 +26,7 @@ type Host interface {
 	// Reattach takes over the holder of session id, at replayFrom, speaking version, as holder.Reattach does. Its errors
 	// match holder.ErrGone, holder.ErrUnattachable and holder.ErrNoAnswer exactly as holder.Reattach's do, or match
 	// ErrUnreachable.
-	Reattach(ctx context.Context, id string, replayFrom int64, version int) (*holder.Process, []string, error)
+	Reattach(ctx context.Context, id string, replayFrom int64, version int) (Process, []string, error)
 	// Stop ends the holder of session id, and leaves its directory in place, as holder.Stop does.
 	Stop(ctx context.Context, id string) error
 	// Kill ends the holder of session id without asking it, as holder.Kill does.
@@ -43,6 +43,24 @@ type Host interface {
 	// Reach reports whether the host is reachable now, and returns a channel that closes at the next change in that.
 	Reach() (bool, <-chan struct{})
 }
+
+// Process is a session's child as its host hands it over: a session.Process that a caller may leave running, Detach, that
+// takes the stdout offset its output resumes from, SetReplayFrom, whose exit record Exit returns, and that reports the wire
+// version its holder speaks, Version. *holder.Process satisfies Process, and so does a process whose holder is followed
+// through its host.
+type Process interface {
+	session.Process
+	// Detach leaves the child running and ends the process, so that its holder keeps the child for the next attach.
+	Detach() error
+	// SetReplayFrom tells the process the stdout offset its output resumes from.
+	SetReplayFrom(off int64)
+	// Exit returns the exit record, and whether the holder wrote one. It is meaningful once the child has ended.
+	Exit() (holder.Exit, bool)
+	// Version returns the wire version the holder speaks.
+	Version() int
+}
+
+var _ Process = (*holder.Process)(nil)
 
 // Gone is a session's child as its gone holder leaves it: a session.Process whose exit record Exit returns. Its stdin
 // takes no writes and its Stop does nothing, since the child has ended. *holder.Gone satisfies Gone.
