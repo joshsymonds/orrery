@@ -221,6 +221,97 @@ func (x *FailureOccurrence) GetCreated() int64 {
 	return 0
 }
 
+// FailureMaker is who moved a ledger item to its state, and why.
+type FailureMaker struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The kind of maker: owner_serve, owner_conversation or conversation.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The owner's words, for owner_conversation.
+	Quote string `protobuf:"bytes,2,opt,name=quote,proto3" json:"quote,omitempty"`
+	// The reason the maker gave, for conversation.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The design whose delegation a conversation rests on.
+	Design string `protobuf:"bytes,4,opt,name=design,proto3" json:"design,omitempty"`
+	// The seq of that delegation in the design's delegations; 0 for none.
+	Delegation int64 `protobuf:"varint,5,opt,name=delegation,proto3" json:"delegation,omitempty"`
+	// The delegation's message, filled on reads.
+	DelegationWords string `protobuf:"bytes,6,opt,name=delegation_words,json=delegationWords,proto3" json:"delegation_words,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *FailureMaker) Reset() {
+	*x = FailureMaker{}
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FailureMaker) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FailureMaker) ProtoMessage() {}
+
+func (x *FailureMaker) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FailureMaker.ProtoReflect.Descriptor instead.
+func (*FailureMaker) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *FailureMaker) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *FailureMaker) GetQuote() string {
+	if x != nil {
+		return x.Quote
+	}
+	return ""
+}
+
+func (x *FailureMaker) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *FailureMaker) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *FailureMaker) GetDelegation() int64 {
+	if x != nil {
+		return x.Delegation
+	}
+	return 0
+}
+
+func (x *FailureMaker) GetDelegationWords() string {
+	if x != nil {
+		return x.DelegationWords
+	}
+	return ""
+}
+
 // FailureItem is one ledger item: a failure a repository's gates reported, with its state and its newest occurrence.
 type FailureItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -241,14 +332,18 @@ type FailureItem struct {
 	// When the item was first recorded, in unix seconds.
 	Created int64 `protobuf:"varint,8,opt,name=created,proto3" json:"created,omitempty"`
 	// When the item last changed, in unix seconds.
-	Changed       int64 `protobuf:"varint,9,opt,name=changed,proto3" json:"changed,omitempty"`
+	Changed int64 `protobuf:"varint,9,opt,name=changed,proto3" json:"changed,omitempty"`
+	// The epic the item is being fixed by; empty unless the item is fixing.
+	FixingEpic string `protobuf:"bytes,10,opt,name=fixing_epic,json=fixingEpic,proto3" json:"fixing_epic,omitempty"`
+	// Who moved the item to its state, and why.
+	Maker         *FailureMaker `protobuf:"bytes,11,opt,name=maker,proto3" json:"maker,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FailureItem) Reset() {
 	*x = FailureItem{}
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[2]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -260,7 +355,7 @@ func (x *FailureItem) String() string {
 func (*FailureItem) ProtoMessage() {}
 
 func (x *FailureItem) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[2]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -273,7 +368,7 @@ func (x *FailureItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FailureItem.ProtoReflect.Descriptor instead.
 func (*FailureItem) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{2}
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *FailureItem) GetId() int64 {
@@ -339,6 +434,20 @@ func (x *FailureItem) GetChanged() int64 {
 	return 0
 }
 
+func (x *FailureItem) GetFixingEpic() string {
+	if x != nil {
+		return x.FixingEpic
+	}
+	return ""
+}
+
+func (x *FailureItem) GetMaker() *FailureMaker {
+	if x != nil {
+		return x.Maker
+	}
+	return nil
+}
+
 // ListFailuresRequest asks for the ledger items of one repository.
 type ListFailuresRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -350,7 +459,7 @@ type ListFailuresRequest struct {
 
 func (x *ListFailuresRequest) Reset() {
 	*x = ListFailuresRequest{}
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[3]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -362,7 +471,7 @@ func (x *ListFailuresRequest) String() string {
 func (*ListFailuresRequest) ProtoMessage() {}
 
 func (x *ListFailuresRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[3]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -375,7 +484,7 @@ func (x *ListFailuresRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFailuresRequest.ProtoReflect.Descriptor instead.
 func (*ListFailuresRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{3}
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListFailuresRequest) GetRepository() string {
@@ -396,7 +505,7 @@ type ListFailuresResponse struct {
 
 func (x *ListFailuresResponse) Reset() {
 	*x = ListFailuresResponse{}
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[4]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -408,7 +517,7 @@ func (x *ListFailuresResponse) String() string {
 func (*ListFailuresResponse) ProtoMessage() {}
 
 func (x *ListFailuresResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[4]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -421,7 +530,7 @@ func (x *ListFailuresResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFailuresResponse.ProtoReflect.Descriptor instead.
 func (*ListFailuresResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{4}
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListFailuresResponse) GetItems() []*FailureItem {
@@ -442,7 +551,7 @@ type GetFailureRequest struct {
 
 func (x *GetFailureRequest) Reset() {
 	*x = GetFailureRequest{}
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[5]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -454,7 +563,7 @@ func (x *GetFailureRequest) String() string {
 func (*GetFailureRequest) ProtoMessage() {}
 
 func (x *GetFailureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[5]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,7 +576,7 @@ func (x *GetFailureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFailureRequest.ProtoReflect.Descriptor instead.
 func (*GetFailureRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{5}
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetFailureRequest) GetItem() int64 {
@@ -490,7 +599,7 @@ type GetFailureResponse struct {
 
 func (x *GetFailureResponse) Reset() {
 	*x = GetFailureResponse{}
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[6]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -502,7 +611,7 @@ func (x *GetFailureResponse) String() string {
 func (*GetFailureResponse) ProtoMessage() {}
 
 func (x *GetFailureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[6]
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -515,7 +624,7 @@ func (x *GetFailureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFailureResponse.ProtoReflect.Descriptor instead.
 func (*GetFailureResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{6}
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetFailureResponse) GetItem() *FailureItem {
@@ -532,32 +641,38 @@ func (x *GetFailureResponse) GetOccurrences() []*FailureOccurrence {
 	return nil
 }
 
-// ReopenFailureRequest asks for a ledger item to be reopened.
-type ReopenFailureRequest struct {
+// SetFailureRequest asks for a ledger item to be moved to a state.
+type SetFailureRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The id of the item to reopen.
+	// The id of the item to move.
 	Item int64 `protobuf:"varint,1,opt,name=item,proto3" json:"item,omitempty"`
-	// The words the item is reopened with.
-	Words         string `protobuf:"bytes,2,opt,name=words,proto3" json:"words,omitempty"`
+	// The state the item is moved to: open, fixing, closed or set_aside.
+	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	// The words the item's state change is made with.
+	Words string `protobuf:"bytes,3,opt,name=words,proto3" json:"words,omitempty"`
+	// The epic fixing the item, for fixing.
+	Epic string `protobuf:"bytes,4,opt,name=epic,proto3" json:"epic,omitempty"`
+	// Who moves the item, and why.
+	Maker         *FailureMaker `protobuf:"bytes,5,opt,name=maker,proto3" json:"maker,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ReopenFailureRequest) Reset() {
-	*x = ReopenFailureRequest{}
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[7]
+func (x *SetFailureRequest) Reset() {
+	*x = SetFailureRequest{}
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ReopenFailureRequest) String() string {
+func (x *SetFailureRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ReopenFailureRequest) ProtoMessage() {}
+func (*SetFailureRequest) ProtoMessage() {}
 
-func (x *ReopenFailureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[7]
+func (x *SetFailureRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -568,49 +683,70 @@ func (x *ReopenFailureRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ReopenFailureRequest.ProtoReflect.Descriptor instead.
-func (*ReopenFailureRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{7}
+// Deprecated: Use SetFailureRequest.ProtoReflect.Descriptor instead.
+func (*SetFailureRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *ReopenFailureRequest) GetItem() int64 {
+func (x *SetFailureRequest) GetItem() int64 {
 	if x != nil {
 		return x.Item
 	}
 	return 0
 }
 
-func (x *ReopenFailureRequest) GetWords() string {
+func (x *SetFailureRequest) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *SetFailureRequest) GetWords() string {
 	if x != nil {
 		return x.Words
 	}
 	return ""
 }
 
-// ReopenFailureResponse carries the ledger item reopened by ReopenFailure.
-type ReopenFailureResponse struct {
+func (x *SetFailureRequest) GetEpic() string {
+	if x != nil {
+		return x.Epic
+	}
+	return ""
+}
+
+func (x *SetFailureRequest) GetMaker() *FailureMaker {
+	if x != nil {
+		return x.Maker
+	}
+	return nil
+}
+
+// SetFailureResponse carries the ledger item moved by SetFailure.
+type SetFailureResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The ledger item, now open.
+	// The ledger item, in the state asked for.
 	Item          *FailureItem `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ReopenFailureResponse) Reset() {
-	*x = ReopenFailureResponse{}
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[8]
+func (x *SetFailureResponse) Reset() {
+	*x = SetFailureResponse{}
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ReopenFailureResponse) String() string {
+func (x *SetFailureResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ReopenFailureResponse) ProtoMessage() {}
+func (*SetFailureResponse) ProtoMessage() {}
 
-func (x *ReopenFailureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_failure_proto_msgTypes[8]
+func (x *SetFailureResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_engine_v1_failure_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -621,12 +757,12 @@ func (x *ReopenFailureResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ReopenFailureResponse.ProtoReflect.Descriptor instead.
-func (*ReopenFailureResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{8}
+// Deprecated: Use SetFailureResponse.ProtoReflect.Descriptor instead.
+func (*SetFailureResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_engine_v1_failure_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *ReopenFailureResponse) GetItem() *FailureItem {
+func (x *SetFailureResponse) GetItem() *FailureItem {
 	if x != nil {
 		return x.Item
 	}
@@ -653,7 +789,16 @@ const file_orrery_engine_v1_failure_proto_rawDesc = "" +
 	"\x06ruling\x18\x05 \x01(\tR\x06ruling\x12\x1b\n" +
 	"\tkey_lines\x18\x06 \x01(\tR\bkeyLines\x12 \n" +
 	"\vdescription\x18\a \x01(\tR\vdescription\x12\x18\n" +
-	"\acreated\x18\b \x01(\x03R\acreated\"\xc4\x02\n" +
+	"\acreated\x18\b \x01(\x03R\acreated\"\xb3\x01\n" +
+	"\fFailureMaker\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05quote\x18\x02 \x01(\tR\x05quote\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06design\x18\x04 \x01(\tR\x06design\x12\x1e\n" +
+	"\n" +
+	"delegation\x18\x05 \x01(\x03R\n" +
+	"delegation\x12)\n" +
+	"\x10delegation_words\x18\x06 \x01(\tR\x0fdelegationWords\"\x9b\x03\n" +
 	"\vFailureItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1e\n" +
 	"\n" +
@@ -665,7 +810,11 @@ const file_orrery_engine_v1_failure_proto_rawDesc = "" +
 	"\x10occurrence_count\x18\x06 \x01(\x03R\x0foccurrenceCount\x12;\n" +
 	"\x06newest\x18\a \x01(\v2#.orrery.engine.v1.FailureOccurrenceR\x06newest\x12\x18\n" +
 	"\acreated\x18\b \x01(\x03R\acreated\x12\x18\n" +
-	"\achanged\x18\t \x01(\x03R\achanged\"5\n" +
+	"\achanged\x18\t \x01(\x03R\achanged\x12\x1f\n" +
+	"\vfixing_epic\x18\n" +
+	" \x01(\tR\n" +
+	"fixingEpic\x124\n" +
+	"\x05maker\x18\v \x01(\v2\x1e.orrery.engine.v1.FailureMakerR\x05maker\"5\n" +
 	"\x13ListFailuresRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -676,17 +825,21 @@ const file_orrery_engine_v1_failure_proto_rawDesc = "" +
 	"\x04item\x18\x01 \x01(\x03R\x04item\"\x8e\x01\n" +
 	"\x12GetFailureResponse\x121\n" +
 	"\x04item\x18\x01 \x01(\v2\x1d.orrery.engine.v1.FailureItemR\x04item\x12E\n" +
-	"\voccurrences\x18\x02 \x03(\v2#.orrery.engine.v1.FailureOccurrenceR\voccurrences\"@\n" +
-	"\x14ReopenFailureRequest\x12\x12\n" +
+	"\voccurrences\x18\x02 \x03(\v2#.orrery.engine.v1.FailureOccurrenceR\voccurrences\"\x9d\x01\n" +
+	"\x11SetFailureRequest\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\x03R\x04item\x12\x14\n" +
-	"\x05words\x18\x02 \x01(\tR\x05words\"J\n" +
-	"\x15ReopenFailureResponse\x121\n" +
-	"\x04item\x18\x01 \x01(\v2\x1d.orrery.engine.v1.FailureItemR\x04item2\xa4\x02\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x14\n" +
+	"\x05words\x18\x03 \x01(\tR\x05words\x12\x12\n" +
+	"\x04epic\x18\x04 \x01(\tR\x04epic\x124\n" +
+	"\x05maker\x18\x05 \x01(\v2\x1e.orrery.engine.v1.FailureMakerR\x05maker\"G\n" +
+	"\x12SetFailureResponse\x121\n" +
+	"\x04item\x18\x01 \x01(\v2\x1d.orrery.engine.v1.FailureItemR\x04item2\x9b\x02\n" +
 	"\bFailures\x12]\n" +
 	"\fListFailures\x12%.orrery.engine.v1.ListFailuresRequest\x1a&.orrery.engine.v1.ListFailuresResponse\x12W\n" +
 	"\n" +
-	"GetFailure\x12#.orrery.engine.v1.GetFailureRequest\x1a$.orrery.engine.v1.GetFailureResponse\x12`\n" +
-	"\rReopenFailure\x12&.orrery.engine.v1.ReopenFailureRequest\x1a'.orrery.engine.v1.ReopenFailureResponseB\xcc\x01\n" +
+	"GetFailure\x12#.orrery.engine.v1.GetFailureRequest\x1a$.orrery.engine.v1.GetFailureResponse\x12W\n" +
+	"\n" +
+	"SetFailure\x12#.orrery.engine.v1.SetFailureRequest\x1a$.orrery.engine.v1.SetFailureResponseB\xcc\x01\n" +
 	"\x14com.orrery.engine.v1B\fFailureProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
@@ -701,36 +854,39 @@ func file_orrery_engine_v1_failure_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_failure_proto_rawDescData
 }
 
-var file_orrery_engine_v1_failure_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_orrery_engine_v1_failure_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_orrery_engine_v1_failure_proto_goTypes = []any{
-	(*FailureIdentity)(nil),       // 0: orrery.engine.v1.FailureIdentity
-	(*FailureOccurrence)(nil),     // 1: orrery.engine.v1.FailureOccurrence
-	(*FailureItem)(nil),           // 2: orrery.engine.v1.FailureItem
-	(*ListFailuresRequest)(nil),   // 3: orrery.engine.v1.ListFailuresRequest
-	(*ListFailuresResponse)(nil),  // 4: orrery.engine.v1.ListFailuresResponse
-	(*GetFailureRequest)(nil),     // 5: orrery.engine.v1.GetFailureRequest
-	(*GetFailureResponse)(nil),    // 6: orrery.engine.v1.GetFailureResponse
-	(*ReopenFailureRequest)(nil),  // 7: orrery.engine.v1.ReopenFailureRequest
-	(*ReopenFailureResponse)(nil), // 8: orrery.engine.v1.ReopenFailureResponse
+	(*FailureIdentity)(nil),      // 0: orrery.engine.v1.FailureIdentity
+	(*FailureOccurrence)(nil),    // 1: orrery.engine.v1.FailureOccurrence
+	(*FailureMaker)(nil),         // 2: orrery.engine.v1.FailureMaker
+	(*FailureItem)(nil),          // 3: orrery.engine.v1.FailureItem
+	(*ListFailuresRequest)(nil),  // 4: orrery.engine.v1.ListFailuresRequest
+	(*ListFailuresResponse)(nil), // 5: orrery.engine.v1.ListFailuresResponse
+	(*GetFailureRequest)(nil),    // 6: orrery.engine.v1.GetFailureRequest
+	(*GetFailureResponse)(nil),   // 7: orrery.engine.v1.GetFailureResponse
+	(*SetFailureRequest)(nil),    // 8: orrery.engine.v1.SetFailureRequest
+	(*SetFailureResponse)(nil),   // 9: orrery.engine.v1.SetFailureResponse
 }
 var file_orrery_engine_v1_failure_proto_depIdxs = []int32{
-	0, // 0: orrery.engine.v1.FailureItem.identity:type_name -> orrery.engine.v1.FailureIdentity
-	1, // 1: orrery.engine.v1.FailureItem.newest:type_name -> orrery.engine.v1.FailureOccurrence
-	2, // 2: orrery.engine.v1.ListFailuresResponse.items:type_name -> orrery.engine.v1.FailureItem
-	2, // 3: orrery.engine.v1.GetFailureResponse.item:type_name -> orrery.engine.v1.FailureItem
-	1, // 4: orrery.engine.v1.GetFailureResponse.occurrences:type_name -> orrery.engine.v1.FailureOccurrence
-	2, // 5: orrery.engine.v1.ReopenFailureResponse.item:type_name -> orrery.engine.v1.FailureItem
-	3, // 6: orrery.engine.v1.Failures.ListFailures:input_type -> orrery.engine.v1.ListFailuresRequest
-	5, // 7: orrery.engine.v1.Failures.GetFailure:input_type -> orrery.engine.v1.GetFailureRequest
-	7, // 8: orrery.engine.v1.Failures.ReopenFailure:input_type -> orrery.engine.v1.ReopenFailureRequest
-	4, // 9: orrery.engine.v1.Failures.ListFailures:output_type -> orrery.engine.v1.ListFailuresResponse
-	6, // 10: orrery.engine.v1.Failures.GetFailure:output_type -> orrery.engine.v1.GetFailureResponse
-	8, // 11: orrery.engine.v1.Failures.ReopenFailure:output_type -> orrery.engine.v1.ReopenFailureResponse
-	9, // [9:12] is the sub-list for method output_type
-	6, // [6:9] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	0,  // 0: orrery.engine.v1.FailureItem.identity:type_name -> orrery.engine.v1.FailureIdentity
+	1,  // 1: orrery.engine.v1.FailureItem.newest:type_name -> orrery.engine.v1.FailureOccurrence
+	2,  // 2: orrery.engine.v1.FailureItem.maker:type_name -> orrery.engine.v1.FailureMaker
+	3,  // 3: orrery.engine.v1.ListFailuresResponse.items:type_name -> orrery.engine.v1.FailureItem
+	3,  // 4: orrery.engine.v1.GetFailureResponse.item:type_name -> orrery.engine.v1.FailureItem
+	1,  // 5: orrery.engine.v1.GetFailureResponse.occurrences:type_name -> orrery.engine.v1.FailureOccurrence
+	2,  // 6: orrery.engine.v1.SetFailureRequest.maker:type_name -> orrery.engine.v1.FailureMaker
+	3,  // 7: orrery.engine.v1.SetFailureResponse.item:type_name -> orrery.engine.v1.FailureItem
+	4,  // 8: orrery.engine.v1.Failures.ListFailures:input_type -> orrery.engine.v1.ListFailuresRequest
+	6,  // 9: orrery.engine.v1.Failures.GetFailure:input_type -> orrery.engine.v1.GetFailureRequest
+	8,  // 10: orrery.engine.v1.Failures.SetFailure:input_type -> orrery.engine.v1.SetFailureRequest
+	5,  // 11: orrery.engine.v1.Failures.ListFailures:output_type -> orrery.engine.v1.ListFailuresResponse
+	7,  // 12: orrery.engine.v1.Failures.GetFailure:output_type -> orrery.engine.v1.GetFailureResponse
+	9,  // 13: orrery.engine.v1.Failures.SetFailure:output_type -> orrery.engine.v1.SetFailureResponse
+	11, // [11:14] is the sub-list for method output_type
+	8,  // [8:11] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_failure_proto_init() }
@@ -744,7 +900,7 @@ func file_orrery_engine_v1_failure_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_failure_proto_rawDesc), len(file_orrery_engine_v1_failure_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

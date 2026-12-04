@@ -177,9 +177,11 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		agentGate:  agent,
 		checks:     s.checks,
 		judgeBar:   s.judgeBarOf(row.ID, row.Task),
+		escalation: s.escalationOf(row.ID, row.Epic, row.Task),
 		publish:    s.publish,
 		wake:       s.stored,
 		epic:       row.Epic,
+		repository: upkeepRepoOf(row.ReadOnly, row.Workspace),
 		upkeep:     s.upkeep,
 	}
 	folder := readoptPlace(&cfg, row, host)

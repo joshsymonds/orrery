@@ -3,13 +3,16 @@ package enginehost
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -156,8 +159,7 @@ func TestFailureLedgerReads_ServiceListAndGet(t *testing.T) {
 	}
 }
 
-// TestFailureLedgerReads_ServiceUnknownItem checks that GetFailure and ReopenFailure refuse an id no item has as
-// NotFound.
+// TestFailureLedgerReads_ServiceUnknownItem checks that GetFailure and SetFailure refuse an id no item has as NotFound.
 func TestFailureLedgerReads_ServiceUnknownItem(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -168,10 +170,11 @@ func TestFailureLedgerReads_ServiceUnknownItem(t *testing.T) {
 
 	_, err := client.GetFailure(ctx, connect.NewRequest(&v1.GetFailureRequest{Item: failureTestMissing}))
 	wantFailureCode(t, "GetFailure of an unknown item", err, connect.CodeNotFound)
-	_, err = client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{
-		Item: failureTestMissing, Words: "Reopened by the owner.",
+	_, err = client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: failureTestMissing, State: store.FailureOpen, Words: "Reopened by the owner.",
+		Maker: &v1.FailureMaker{Kind: store.StageMakerOwnerServe},
 	}))
-	wantFailureCode(t, "ReopenFailure of an unknown item", err, connect.CodeNotFound)
+	wantFailureCode(t, "SetFailure of an unknown item", err, connect.CodeNotFound)
 }
 
 // TestFailureLedgerReads_ServiceNilLedgerUnavailable checks that with no failure ledger every Failures RPC is refused
@@ -185,14 +188,17 @@ func TestFailureLedgerReads_ServiceNilLedgerUnavailable(t *testing.T) {
 	wantFailureCode(t, "ListFailures with no ledger", err, connect.CodeUnavailable)
 	_, err = client.GetFailure(ctx, connect.NewRequest(&v1.GetFailureRequest{Item: 1}))
 	wantFailureCode(t, "GetFailure with no ledger", err, connect.CodeUnavailable)
-	_, err = client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{Item: 1, Words: "Reopened."}))
-	wantFailureCode(t, "ReopenFailure with no ledger", err, connect.CodeUnavailable)
+	_, err = client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: 1, State: store.FailureOpen, Words: "Reopened.",
+		Maker: &v1.FailureMaker{Kind: store.StageMakerOwnerServe},
+	}))
+	wantFailureCode(t, "SetFailure with no ledger", err, connect.CodeUnavailable)
 }
 
-// TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords checks that a second record of a failure joins its item,
-// that ReopenFailure moves a closed item back to open with the words given and answers it with its occurrences kept,
-// and that blank words are refused as InvalidArgument and change nothing.
-func TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords(t *testing.T) {
+// TestFailureLedgerRecordsAndJoins_ServiceSetKeepsWords checks that a second record of a failure joins its item, that
+// SetFailure moves a closed item back to open with the words given and answers it with its occurrences kept, and that
+// blank words are refused as InvalidArgument and change nothing.
+func TestFailureLedgerRecordsAndJoins_ServiceSetKeepsWords(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	st := epicTestStore(t)
@@ -207,23 +213,29 @@ func TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords(t *testing.T) {
 	}
 	id := listed[0].ID
 	closedAt := time.Unix(1_700_006_300, 0)
-	if err = st.SetFailureState(ctx, id, store.FailureClosed, "Closed by the owner.", closedAt); err != nil {
-		t.Fatalf("SetFailureState closed: %v", err)
+	closed := store.FailureStateChange{State: store.FailureClosed, Words: "Closed by the owner."}
+	if err = st.SetFailure(ctx, id, closed, closedAt); err != nil {
+		t.Fatalf("SetFailure closed: %v", err)
 	}
 	client := startFailureServer(t, st)
 
-	_, err = client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{Item: id, Words: " \t"}))
-	wantFailureCode(t, "ReopenFailure with blank words", err, connect.CodeInvalidArgument)
+	owner := &v1.FailureMaker{Kind: store.StageMakerOwnerServe}
+	_, err = client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: id, State: store.FailureOpen, Words: " \t", Maker: owner,
+	}))
+	wantFailureCode(t, "SetFailure with blank words", err, connect.CodeInvalidArgument)
 	stillClosed, err := st.FailureItems(ctx, failureTestRepoA)
 	if err != nil || stillClosed[0].State != store.FailureClosed || stillClosed[0].Words != "Closed by the owner." {
-		t.Fatalf("after a refused reopen the item is %q with words %q, %v, want closed", stillClosed[0].State,
+		t.Fatalf("after a refused set the item is %q with words %q, %v, want closed", stillClosed[0].State,
 			stillClosed[0].Words, err)
 	}
 
 	const words = "Reopened: the gate still fails."
-	reopened, err := client.ReopenFailure(ctx, connect.NewRequest(&v1.ReopenFailureRequest{Item: id, Words: words}))
+	reopened, err := client.SetFailure(ctx, connect.NewRequest(&v1.SetFailureRequest{
+		Item: id, State: store.FailureOpen, Words: words, Maker: owner,
+	}))
 	if err != nil {
-		t.Fatalf("ReopenFailure: %v", err)
+		t.Fatalf("SetFailure: %v", err)
 	}
 	if item := reopened.Msg.GetItem(); item.GetState() != store.FailureOpen || item.GetWords() != words ||
 		item.GetOccurrenceCount() != 2 {
@@ -241,5 +253,291 @@ func TestFailureLedgerRecordsAndJoins_ServiceReopenKeepsWords(t *testing.T) {
 	}
 	if len(got.Msg.GetOccurrences()) != 2 {
 		t.Errorf("GetFailure after reopen has %d occurrences, want 2", len(got.Msg.GetOccurrences()))
+	}
+}
+
+// The SetFailure tests' conversation session, the design its delegation is of, the message of that delegation, and the
+// time the service's clock reads in them, in unix seconds.
+const (
+	failureTestSession    = "engine-failure-set"
+	failureTestDesign     = "synthetic-failure-design"
+	failureTestDelegation = "Set aside what the gate keeps reporting."
+	failureTestSetUnix    = 1_700_006_500
+)
+
+// setFailureFixture returns a store holding one open item of failureTestRepoA, recorded by failureTestEpicA, with the
+// conversation session failureTestSession and failureTestEpicB of the same repository, and a service over it whose
+// clock reads failureTestSetUnix. It returns the store, the service and the item's id.
+func setFailureFixture(t *testing.T) (*store.Store, *failureService, int64) {
+	t.Helper()
+	ctx := t.Context()
+	st := epicTestStore(t)
+	session := store.EngineAdd{ID: failureTestSession, Dir: "/work/failure-set"}
+	if err := st.ApplyEngine(ctx, []store.EngineOp{session}, time.Unix(1_700_006_000, 0)); err != nil {
+		t.Fatalf("ApplyEngine: %v", err)
+	}
+	createFailureTestEpic(t, st, failureTestEpicA, failureTestRepoA)
+	createFailureTestEpic(t, st, failureTestEpicB, failureTestRepoA)
+	recordFailureTest(t, st, failureTestEpicA, "gate:set", failureTestIdentity("TestSetFailure", "boom"), 1_700_006_100)
+	items, err := st.FailureItems(ctx, failureTestRepoA)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("FailureItems of %s = %d items, %v, want one", failureTestRepoA, len(items), err)
+	}
+	svc := &failureService{ledger: st, now: func() time.Time { return time.Unix(failureTestSetUnix, 0) }}
+	return st, svc, items[0].ID
+}
+
+// delegateFailureSet stores the delegation of failureTestDesign by failureTestSession, and returns its seq.
+func delegateFailureSet(t *testing.T, st *store.Store) int64 {
+	t.Helper()
+	delegation, err := st.Delegate(t.Context(), store.DesignDelegation{
+		Design: failureTestDesign, Kinds: []string{store.DecisionDisposition}, Message: failureTestDelegation,
+		Session: failureTestSession, At: 1_700_006_050,
+	})
+	if err != nil {
+		t.Fatalf("Delegate: %v", err)
+	}
+	return delegation.Seq
+}
+
+// setFailureCall makes a SetFailure call of msg on svc, with the caller headers of session, or none when session is "".
+func setFailureCall(
+	t *testing.T, svc *failureService, session string, msg *v1.SetFailureRequest,
+) (*connect.Response[v1.SetFailureResponse], error) {
+	t.Helper()
+	req := connect.NewRequest(msg)
+	if session != "" {
+		req.Header().Set(protocol.HeaderSession, session)
+	}
+	return svc.SetFailure(t.Context(), req)
+}
+
+// TestSetFailureState_OwnerServeCloses checks that the owner, through serve's call with no session, closes an item with
+// words, and that the response reads the item back closed, with the words, its change time and owner_serve as its
+// maker.
+func TestSetFailureState_OwnerServeCloses(t *testing.T) {
+	t.Parallel()
+	_, svc, id := setFailureFixture(t)
+	resp, err := setFailureCall(t, svc, "", &v1.SetFailureRequest{
+		Item: id, State: store.FailureClosed, Words: "Closed by the owner.",
+		Maker: &v1.FailureMaker{Kind: store.StageMakerOwnerServe},
+	})
+	if err != nil {
+		t.Fatalf("SetFailure closed by serve: %v", err)
+	}
+	item := resp.Msg.GetItem()
+	if item.GetState() != store.FailureClosed || item.GetWords() != "Closed by the owner." ||
+		item.GetChanged() != failureTestSetUnix {
+		t.Errorf("item is %q with words %q changed %d, want closed, the words and %d", item.GetState(),
+			item.GetWords(), item.GetChanged(), failureTestSetUnix)
+	}
+	if want := (&v1.FailureMaker{Kind: store.StageMakerOwnerServe}); !proto.Equal(item.GetMaker(), want) {
+		t.Errorf("maker = %v, want %v", item.GetMaker(), want)
+	}
+}
+
+// TestSetFailureState_FixingByEpic checks that a conversation moves an item to fixing by an epic that exists, and that
+// the response reads back the fixing epic and the maker's reason, while the store keeps the session the caller resolved
+// to.
+func TestSetFailureState_FixingByEpic(t *testing.T) {
+	t.Parallel()
+	st, svc, id := setFailureFixture(t)
+	resp, err := setFailureCall(t, svc, failureTestSession, &v1.SetFailureRequest{
+		Item: id, State: store.FailureFixing, Words: "Fixing in the tip.", Epic: failureTestEpicB,
+		Maker: &v1.FailureMaker{Kind: store.StageMakerConversation, Reason: "The owner asked for the fix."},
+	})
+	if err != nil {
+		t.Fatalf("SetFailure fixing by an epic: %v", err)
+	}
+	item := resp.Msg.GetItem()
+	if item.GetState() != store.FailureFixing || item.GetFixingEpic() != failureTestEpicB {
+		t.Errorf("item is %q fixing %q, want fixing %s", item.GetState(), item.GetFixingEpic(), failureTestEpicB)
+	}
+	if got := item.GetMaker(); got.GetKind() != store.StageMakerConversation ||
+		got.GetReason() != "The owner asked for the fix." {
+		t.Errorf("maker = %v, want the conversation's reason", got)
+	}
+	stored, err := st.FailureItems(t.Context(), failureTestRepoA)
+	if err != nil || len(stored) != 1 || stored[0].Maker.Session != failureTestSession {
+		t.Errorf("stored maker of the item = %+v, %v, want the session %s", stored, err, failureTestSession)
+	}
+}
+
+// TestSetFailureState_OpenByOwnerConversation checks that the owner, in the conversation, reopens a closed item with
+// the quote of the owner's words, and that the response reads the item back open with the quote as its maker's.
+func TestSetFailureState_OpenByOwnerConversation(t *testing.T) {
+	t.Parallel()
+	st, svc, id := setFailureFixture(t)
+	if err := st.SetFailure(t.Context(), id, store.FailureStateChange{State: store.FailureClosed, Words: "Closed."},
+		time.Unix(1_700_006_200, 0)); err != nil {
+		t.Fatalf("SetFailure closed: %v", err)
+	}
+	const quote = "Reopen it, the gate still fails."
+	resp, err := setFailureCall(t, svc, failureTestSession, &v1.SetFailureRequest{
+		Item: id, State: store.FailureOpen, Words: "Reopened on the owner's word.",
+		Maker: &v1.FailureMaker{Kind: store.StageMakerOwnerConversation, Quote: quote},
+	})
+	if err != nil {
+		t.Fatalf("SetFailure open by the owner in the conversation: %v", err)
+	}
+	item := resp.Msg.GetItem()
+	if item.GetState() != store.FailureOpen || item.GetWords() != "Reopened on the owner's word." {
+		t.Errorf("item is %q with words %q, want open with the words", item.GetState(), item.GetWords())
+	}
+	want := &v1.FailureMaker{Kind: store.StageMakerOwnerConversation, Quote: quote}
+	if !proto.Equal(item.GetMaker(), want) {
+		t.Errorf("maker = %v, want %v", item.GetMaker(), want)
+	}
+}
+
+// TestSetFailureState_SetAsideByDelegation checks that a conversation naming a delegation the design holds sets an item
+// aside, and that the response reads back the design, the delegation and the delegation's words in the maker.
+func TestSetFailureState_SetAsideByDelegation(t *testing.T) {
+	t.Parallel()
+	st, svc, id := setFailureFixture(t)
+	seq := delegateFailureSet(t, st)
+	resp, err := setFailureCall(t, svc, failureTestSession, &v1.SetFailureRequest{
+		Item: id, State: store.FailureSetAside, Words: "Set aside for the owner.",
+		Maker: &v1.FailureMaker{
+			Kind: store.StageMakerConversation, Reason: "The gate reports it on every run.",
+			Design: failureTestDesign, Delegation: seq,
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetFailure set aside by a delegation: %v", err)
+	}
+	item := resp.Msg.GetItem()
+	want := &v1.FailureMaker{
+		Kind: store.StageMakerConversation, Reason: "The gate reports it on every run.", Design: failureTestDesign,
+		Delegation: seq, DelegationWords: failureTestDelegation,
+	}
+	if item.GetState() != store.FailureSetAside || !proto.Equal(item.GetMaker(), want) {
+		t.Errorf("item is %q with maker %v, want set_aside with %v", item.GetState(), item.GetMaker(), want)
+	}
+}
+
+// TestSetFailureState_RefusesRequests checks that a SetFailure with blank words, an item no one holds, a state that is
+// not one of the four, a fixing move with no epic or with an epic no one holds, and an epic with another state is
+// refused with the code its field earns, and that each refusal moves nothing.
+func TestSetFailureState_RefusesRequests(t *testing.T) {
+	t.Parallel()
+	st, svc, id := setFailureFixture(t)
+	serve := &v1.FailureMaker{Kind: store.StageMakerOwnerServe}
+	refusals := []struct {
+		name string
+		msg  *v1.SetFailureRequest
+		code connect.Code
+	}{
+		{"blank words", &v1.SetFailureRequest{Item: id, State: store.FailureClosed, Words: " \t", Maker: serve},
+			connect.CodeInvalidArgument},
+		{"an unknown item", &v1.SetFailureRequest{
+			Item: failureTestMissing, State: store.FailureClosed, Words: "Closed.", Maker: serve,
+		}, connect.CodeNotFound},
+		{"an unknown state", &v1.SetFailureRequest{Item: id, State: "bogus", Words: "Moved.", Maker: serve},
+			connect.CodeInvalidArgument},
+		{"fixing with no epic", &v1.SetFailureRequest{
+			Item: id, State: store.FailureFixing, Words: "Fixing.", Maker: serve,
+		}, connect.CodeInvalidArgument},
+		{"fixing an epic no one holds", &v1.SetFailureRequest{
+			Item: id, State: store.FailureFixing, Words: "Fixing.", Epic: "synthetic-repo-2c3d4e5/failure-missing",
+			Maker: serve,
+		}, connect.CodeInvalidArgument},
+		{"closed with an epic", &v1.SetFailureRequest{
+			Item: id, State: store.FailureClosed, Words: "Closed.", Epic: failureTestEpicB, Maker: serve,
+		}, connect.CodeInvalidArgument},
+	}
+	for _, refusal := range refusals {
+		_, err := setFailureCall(t, svc, "", refusal.msg)
+		wantFailureCode(t, "SetFailure with "+refusal.name, err, refusal.code)
+	}
+	items, err := st.FailureItems(t.Context(), failureTestRepoA)
+	if err != nil || len(items) != 1 || items[0].State != store.FailureOpen || items[0].Words != "" {
+		t.Fatalf("item after the refusals = %+v, %v, want open with no words", items, err)
+	}
+}
+
+// TestSetFailureState_RefusesMakerOfWrongKind checks that a maker whose caller is of the wrong kind, a maker that is
+// none of the three kinds, and a maker missing the evidence its kind takes are refused, and that each refusal moves
+// nothing.
+func TestSetFailureState_RefusesMakerOfWrongKind(t *testing.T) {
+	t.Parallel()
+	st, svc, id := setFailureFixture(t)
+	refusals := []struct {
+		name    string
+		session string
+		maker   *v1.FailureMaker
+		code    connect.Code
+	}{
+		{"owner_serve with a session", failureTestSession, &v1.FailureMaker{Kind: store.StageMakerOwnerServe},
+			connect.CodePermissionDenied},
+		{"owner_conversation with no session", "", &v1.FailureMaker{
+			Kind: store.StageMakerOwnerConversation, Quote: "Close it.",
+		}, connect.CodePermissionDenied},
+		{"conversation with no session", "", &v1.FailureMaker{
+			Kind: store.StageMakerConversation, Reason: "The gate is flaky.",
+		}, connect.CodePermissionDenied},
+		{"owner_conversation with no quote", failureTestSession, &v1.FailureMaker{
+			Kind: store.StageMakerOwnerConversation,
+		}, connect.CodeInvalidArgument},
+		{"conversation with no reason", failureTestSession, &v1.FailureMaker{
+			Kind: store.StageMakerConversation,
+		}, connect.CodeInvalidArgument},
+		{"a kind none of the three", failureTestSession, &v1.FailureMaker{Kind: "upkeep_authorization"},
+			connect.CodeInvalidArgument},
+		{"no maker", failureTestSession, nil, connect.CodeInvalidArgument},
+	}
+	for _, refusal := range refusals {
+		_, err := setFailureCall(t, svc, refusal.session, &v1.SetFailureRequest{
+			Item: id, State: store.FailureClosed, Words: "Closed.", Maker: refusal.maker,
+		})
+		wantFailureCode(t, "SetFailure with "+refusal.name, err, refusal.code)
+	}
+	items, err := st.FailureItems(t.Context(), failureTestRepoA)
+	if err != nil || len(items) != 1 || items[0].State != store.FailureOpen {
+		t.Fatalf("item after the refused makers = %+v, %v, want open", items, err)
+	}
+}
+
+// TestSetFailureState_RefusesSetAsideUnlessDelegated checks that a conversation naming no design and delegation may not
+// set an item aside, as PermissionDenied, and that a conversation naming a design and a delegation the design does not
+// hold is refused as FailedPrecondition naming the pair, whichever state it moves the item to.
+func TestSetFailureState_RefusesSetAsideUnlessDelegated(t *testing.T) {
+	t.Parallel()
+	st, svc, id := setFailureFixture(t)
+	seq := delegateFailureSet(t, st)
+	conversation := &v1.FailureMaker{Kind: store.StageMakerConversation, Reason: "The gate is flaky."}
+
+	_, err := setFailureCall(t, svc, failureTestSession, &v1.SetFailureRequest{
+		Item: id, State: store.FailureSetAside, Words: "Set aside.", Maker: conversation,
+	})
+	wantFailureCode(t, "set_aside by a conversation with no delegation", err, connect.CodePermissionDenied)
+
+	unheld := &v1.FailureMaker{
+		Kind:       store.StageMakerConversation,
+		Reason:     "The gate is flaky.",
+		Design:     failureTestDesign,
+		Delegation: seq + 1,
+	}
+	_, err = setFailureCall(t, svc, failureTestSession, &v1.SetFailureRequest{
+		Item: id, State: store.FailureSetAside, Words: "Set aside.", Maker: unheld,
+	})
+	wantFailureCode(t, "set_aside by a delegation the design does not hold", err, connect.CodeFailedPrecondition)
+	if err == nil || !strings.Contains(err.Error(), failureTestDesign) {
+		t.Errorf("refusal %v does not name design %s", err, failureTestDesign)
+	}
+
+	named := &v1.FailureMaker{
+		Kind:   store.StageMakerConversation,
+		Reason: "The gate is flaky.",
+		Design: failureTestDesign,
+	}
+	_, err = setFailureCall(t, svc, failureTestSession, &v1.SetFailureRequest{
+		Item: id, State: store.FailureClosed, Words: "Closed.", Maker: named,
+	})
+	wantFailureCode(t, "closed by a design named with no delegation", err, connect.CodeFailedPrecondition)
+
+	items, err := st.FailureItems(t.Context(), failureTestRepoA)
+	if err != nil || len(items) != 1 || items[0].State != store.FailureOpen {
+		t.Fatalf("item after the refusals = %+v, %v, want open", items, err)
 	}
 }

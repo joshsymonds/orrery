@@ -73,7 +73,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/summary"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
-	"github.com/joshsymonds/orrery/internal/upkeep"
 )
 
 // Exit codes.
@@ -1080,11 +1079,9 @@ type sessionHost struct {
 	steering   enginehost.SteeringSessions
 	contracts  *enginehost.Contracts
 	designs    *enginehost.Designs
-	upkeepEpic *enginehost.UpkeepEpics
 	stage      enginev1connect.StageHandler
 	accounts   *enginehost.Accounts
 	failures   enginehost.FailureStore
-	upkeep     enginehost.UpkeepStore
 	writer     *enginehost.Writer
 	broker     *grants.Broker
 	pools      enginehost.PoolCommands
@@ -1122,12 +1119,6 @@ type sessionHost struct {
 
 	// designNoticesDone is closed when the design notice loop returns, and is nil when no loop runs.
 	designNoticesDone chan struct{}
-
-	// upkeepNoticesDone is closed when the upkeep notice loop returns, and is nil when no loop runs.
-	upkeepNoticesDone chan struct{}
-
-	// upkeepDraftsDone is closed when the upkeep drafting pass returns, and is nil when no pass runs.
-	upkeepDraftsDone chan struct{}
 
 	// stopProbes cancels the limit prober's Run, which closes probesDone when it returns. Both are nil when no prober
 	// runs (see startProbes).
@@ -1302,14 +1293,10 @@ func startSessions(
 		acceptCheck := host.wireStage(st, steps, host.manager, getenv, hosts, hostName, remotes)
 		host.wireStore(st)
 		commands, stepCommands = host.manager, host.steps
-		host.epics, host.steering, host.contracts, host.accounts, host.failures, host.upkeep = st,
+		host.epics, host.steering, host.contracts, host.accounts, host.failures = st,
 			epicSteering(host.manager, st, hosts, hostName), contractsOf(st, hosts, hostName, acceptCheck),
-			&enginehost.Accounts{Store: st, Now: time.Now}, st, st
-		host.designs, host.upkeepEpic = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement},
-			enginehost.NewUpkeepEpics(enginehost.UpkeepConfig{
-				Contracts: host.contracts, Epics: host.epics, Steering: host.steering, Hosts: hosts, Host: hostName,
-				Placement: placement, Roots: rootListers(remotes), Records: st,
-			})
+			&enginehost.Accounts{Store: st, Now: time.Now}, st
+		host.designs = &enginehost.Designs{Store: st, Now: time.Now, Placement: placement}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed})
 		host.startWriter(ctx)
@@ -1530,7 +1517,6 @@ func (h *sessionHost) serveConfig(
 		Stage:      h.stage,
 		Accounts:   h.accounts,
 		Failures:   h.failures,
-		Upkeep:     h.upkeep,
 		PaneSends:  h.paneSends,
 		Host:       hostName,
 		CallerHost: callerHost,
@@ -1605,34 +1591,6 @@ func readoptCheck(
 			return check, err
 		}
 		return verify(ctx, row)
-	}
-}
-
-// awaitUpkeepDrafts waits for the upkeep drafting pass to return, when one runs. The pass returns once the flow stops.
-func (h *sessionHost) awaitUpkeepDrafts() {
-	if h.upkeepDraftsDone != nil {
-		<-h.upkeepDraftsDone
-	}
-}
-
-// readoptStepCheck is the ReadoptCheck of the steps: readoptCheck, and for a re-adopted drafting step, the check its
-// drafting pass gives it (upkeep.ReadoptCheck), which checks the return against the upkeep epics the host makes. The host
-// makes its upkeep epics after its steps, so a drafting row is checked against them when it is re-adopted, and a drafting
-// row re-adopted before they are made is an error, which leaves the row unregistered.
-func (h *sessionHost) readoptStepCheck(
-	st *store.Store,
-	hosts hostexec.Hosts,
-	getenv func(string) string,
-) func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
-	check := readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv)
-	return func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error) {
-		if row.Schema != upkeep.DraftSchema {
-			return check(ctx, row)
-		}
-		if h.upkeepEpic == nil {
-			return nil, errors.New("upkeep epics are not made yet")
-		}
-		return upkeep.ReadoptCheck(st, h.upkeepEpic)(ctx, row)
 	}
 }
 
@@ -1988,9 +1946,10 @@ func (h *sessionHost) newSteps(
 		Haiku:        haiku,
 		GateStateDir: filepath.Join(stateDir, "gates"),
 		GateScope:    opts.holderScope,
-		ReadoptCheck: h.readoptStepCheck(st, hosts, getenv),
+		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
+		Escalation:   build.WatchEscalation(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep: st,
 		Host:   hostName, Hosts: hosts, Placement: placement,
@@ -2115,16 +2074,6 @@ func (h *sessionHost) startFlow(
 		flow.WaitDrives()
 		close(h.flowDone)
 	}()
-	// The drafting pass starts upkeep epics for each authorized repository, under the flow's context, so it stops with the
-	// flow. It needs no router: a draft's end reaches the owner through the upkeep notices.
-	drafts := upkeep.NewPass(upkeep.PassConfig{
-		Store: st, Steps: h.steps, Epics: h.upkeepEpic, Getenv: getenv, Logger: logger,
-	})
-	h.upkeepDraftsDone = make(chan struct{})
-	go func() {
-		drafts.Run(flowCtx)
-		close(h.upkeepDraftsDone)
-	}()
 	if router == nil {
 		return
 	}
@@ -2141,12 +2090,6 @@ func (h *sessionHost) startFlow(
 	go func() {
 		designNotices.Run(flowCtx)
 		close(h.designNoticesDone)
-	}()
-	upkeepNotices := upkeep.NewNoticePass(upkeep.Config{Store: st, Router: router, Logger: logger})
-	h.upkeepNoticesDone = make(chan struct{})
-	go func() {
-		upkeepNotices.Run(flowCtx)
-		close(h.upkeepNoticesDone)
 	}()
 }
 
@@ -2871,7 +2814,6 @@ func (h *sessionHost) shutdown() {
 			h.stopFlow()
 			<-h.flowDone
 		})
-		h.phase("upkeep drafts", h.awaitUpkeepDrafts)
 		h.phase("node checks", h.checks.Close)
 		h.phase("evidence", h.evidence.Close)
 		h.phase("gatherers", h.gatherers.Close)
@@ -2929,9 +2871,6 @@ func (h *sessionHost) shutdown() {
 		h.phase("captures", h.captures.Close)
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
-	}
-	if h.upkeepNoticesDone != nil {
-		h.phase("upkeep notices", func() { <-h.upkeepNoticesDone })
 	}
 	if h.writer != nil {
 		h.phase("writer", func() {
@@ -3379,15 +3318,14 @@ func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 
 // newRelay returns hub with the router cfg builds, which hub routes its notices through. The router restores each
 // stored notice through the rebuild of its source kind: a session notice through enginehost.RestoreNotice, an epic
-// notice through planner.RestoreNotice, a design notice through designnotice.RestoreNotice, an upkeep notice through
-// upkeep.RestoreNotice, a pane notice through hub's rebuildPane. So hub is built first, and cfg's Rebuild is set here.
+// notice through planner.RestoreNotice, a design notice through designnotice.RestoreNotice, a pane notice through hub's
+// rebuildPane. So hub is built first, and cfg's Rebuild is set here.
 // A set webhook attaches to the router.
 func newRelay(cfg route.Config, hub *relay) *relay {
 	cfg.Rebuild = map[string]route.Rebuild{
 		enginehost.SessionSource: enginehost.RestoreNotice,
 		planner.EpicSource:       planner.RestoreNotice,
 		designnotice.SourceKind:  designnotice.RestoreNotice,
-		upkeep.SourceKind:        upkeep.RestoreNotice,
 		paneSourceKind:           hub.rebuildPane,
 	}
 	hub.router = route.New(cfg)

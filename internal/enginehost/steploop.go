@@ -167,12 +167,18 @@ type stepRunConfig struct {
 	returnCheck func(value json.RawMessage) []string
 	unjudged    bool
 	judgeBar    func(ctx context.Context) ([]string, error)
-	publish     func(ctx context.Context, id string)
-	wake        func()
+	// escalation is asked at each monitor call for the escalation the step's watch offers and the rulings it shows the
+	// monitor on the step's task (see StepEscalation). A nil escalation gives no rulings.
+	escalation func(ctx context.Context) (StepEscalation, error)
+	publish    func(ctx context.Context, id string)
+	wake       func()
 	// epic is the epic the step names, whose failure ledger its upkeep findings are recorded under, and empty when it
-	// names none. upkeep records those findings, and a nil upkeep records none (see recordUpkeep).
-	epic   string
-	upkeep UpkeepRecorder
+	// names none. repository is the repository a read-only step's upkeep is recorded under when it names no epic (see
+	// upkeepRepoOf), and empty for a writing step. upkeep records those findings, and a nil upkeep records none (see
+	// recordUpkeep).
+	epic       string
+	repository string
+	upkeep     UpkeepRecorder
 
 	host       hostexec.Host
 	writing    bool

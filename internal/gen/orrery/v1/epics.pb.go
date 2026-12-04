@@ -3366,9 +3366,7 @@ type Epic struct {
 	Created int64 `protobuf:"varint,25,opt,name=created,proto3" json:"created,omitempty"`
 	// The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
 	// a step passed.
-	ReleaseTag string `protobuf:"bytes,26,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
-	// Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-	Upkeep        bool `protobuf:"varint,27,opt,name=upkeep,proto3" json:"upkeep,omitempty"`
+	ReleaseTag    string `protobuf:"bytes,26,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3562,13 +3560,6 @@ func (x *Epic) GetReleaseTag() string {
 		return x.ReleaseTag
 	}
 	return ""
-}
-
-func (x *Epic) GetUpkeep() bool {
-	if x != nil {
-		return x.Upkeep
-	}
-	return false
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.
@@ -6318,7 +6309,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02by\x18\x03 \x01(\tR\x02by\"\x14\n" +
-	"\x12EpicsCloseResponse\"\xd6\x05\n" +
+	"\x12EpicsCloseResponse\"\xcc\x05\n" +
 	"\x04Epic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -6347,9 +6338,8 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x04host\x18\x18 \x01(\tR\x04host\x12\x18\n" +
 	"\acreated\x18\x19 \x01(\x03R\acreated\x12\x1f\n" +
 	"\vrelease_tag\x18\x1a \x01(\tR\n" +
-	"releaseTag\x12\x16\n" +
-	"\x06upkeep\x18\x1b \x01(\bR\x06upkeepJ\x04\b\t\x10\n" +
-	"J\x04\b\v\x10\fJ\x04\b\f\x10\rR\aproblemR\x0eoutcome_detailR\awaiting\"\xbe\x02\n" +
+	"releaseTagJ\x04\b\t\x10\n" +
+	"J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x1b\x10\x1cR\aproblemR\x0eoutcome_detailR\awaitingR\x06upkeep\"\xbe\x02\n" +
 	"\rEpicBuildTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +

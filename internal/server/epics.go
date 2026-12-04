@@ -77,8 +77,6 @@ func (e epicsServer) List(
 		id := summary.GetId()
 		epic := storedEpicMessage(id, summary, summary.GetRepository(), summary.GetOpenQuestions(),
 			runningCounts(byEpic[id], ended[id]))
-		// A stored epic's Get answers StoredEpic, which carries no upkeep flag, so only the list marks upkeep epics.
-		epic.Upkeep = summary.GetUpkeep()
 		epics = append(epics, epic)
 	}
 	markEpics(epics, marks, now)

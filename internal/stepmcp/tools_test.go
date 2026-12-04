@@ -420,6 +420,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"evidence_run",
 		"failure_get",
 		"failure_list",
+		"failure_set",
 		"step_check",
 		"step_list",
 		"step_result",

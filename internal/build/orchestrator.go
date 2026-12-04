@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/planner"
@@ -832,9 +833,10 @@ func onlyOwnedFailed(step *store.StepRow) bool {
 }
 
 // requestFallback returns the failure the implementer step an orchestrate unit decides carries: a returned end fails
-// the try as returnedFail gives, and a checks_failed end fails it as spend gives. A decision's record, its refused files
-// and an orchestrator park name the request by it (requestText, requestRefusals). It is carried out only for a step
-// that is not read, which ends the try, since no orchestrator can decide a request it cannot read.
+// the try as returnedFail gives, an escalated end fails it as `escalated: <reason>`, carrying the watch evidence its
+// reason holds, and a checks_failed end fails it as spend gives. A decision's record, its refused files and an
+// orchestrator park name the request by it (requestText, requestRefusals). It is carried out only for a step that is
+// not read, which ends the try, since no orchestrator can decide a request it cannot read.
 func requestFallback(view View) Action {
 	step := view.Returned
 	if step == nil {
@@ -845,6 +847,9 @@ func requestFallback(view View) Action {
 	}
 	if step.End == endChecksFailed {
 		return spend(view, endText(step))
+	}
+	if step.End == enginehost.EndEscalated {
+		return Action{Kind: ActFail, Reason: "escalated: " + step.Reason}
 	}
 	ret, _ := parseImplementerReturn(step.Result)
 	return returnedFail(step, ret)
@@ -1158,7 +1163,7 @@ func keyOf(value any) string {
 // rerun, grant or re_brief whose key is the key of any decision orreryd carried out on the task since the build last
 // parked or asked (TaskBuild.Decided) is not carried out: it would send the implementer back as that one did, so the
 // request goes to the planner (repeatPark), whichever earlier decision it repeats. Every decision carried out counts one
-// more decision on the build and records an epic decision (decisionText). On a request, a rerun, grant or re_brief moves
+// more decision on the build and records an epic decision (recordedText). On a request, a rerun, grant or re_brief moves
 // the build to implement at its next rerun, with no step, keeping its try, its key added to the decisions carried out,
 // and the failure fallbackText gives, which on a needs_context request also says what the version granted (grantedText),
 // held waiting when it names tasks to wait for, and stores the version it returns (versionInput) (ActDecide). On a failed
@@ -1185,7 +1190,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	next := view.Task.Build
 	next.Decisions++
 	decision := &store.TaskDecision{
-		ID: fmt.Sprintf("%s-request-%d", taskLabel(seq), next.Decisions), Text: decisionText(seq, ret),
+		ID: fmt.Sprintf("%s-request-%d", taskLabel(seq), next.Decisions), Text: recordedText(view, ret),
 	}
 	switch ret.Decision {
 	case decisionFail:
@@ -1304,9 +1309,45 @@ func versionInput(view View, ret orchestratorReturn) store.TaskVersionInput {
 	return in
 }
 
-// decisionText returns the epic decision that records ret on task seq: `T<seq> <decision>`, with the files a grant's
-// version adds, the catastrophe of an ask and the tasks a rerun or grant waits for, then `: ` and the reason.
+// escalatedMark is what the head of an epic decision carries when the request it decided was an implementer's
+// escalation (recordedText). The decision record keeps no other trace of the request, so WatchEscalation finds the
+// rulings on escalations by it (escalatedDecision).
+const escalatedMark = " (escalated)"
+
+// recordedText returns the text of the epic decision that records ret, carried out on the request or failed try of
+// view: decisionText, with escalatedMark in its head when the request was an implementer's escalation
+// (escalatedRequest).
+func recordedText(view View, ret orchestratorReturn) string {
+	head := decisionHead(view.Task.Seq, ret)
+	if escalatedRequest(view) {
+		head += escalatedMark
+	}
+	return head + ": " + ret.Reason
+}
+
+// escalatedRequest reports whether view's orchestrate unit decides a request its implementer's escalation made: the
+// implementer step it reads ended escalated, and its try is open, since a failed try's decision answers the try and not
+// the escalation that failed it.
+func escalatedRequest(view View) bool {
+	return !endedTry(view.Task) && view.Returned != nil && view.Returned.End == enginehost.EndEscalated
+}
+
+// escalatedDecision reports whether the epic decision text is a decision on an escalated request (recordedText): its
+// head, the text before the first `: `, ends in escalatedMark.
+func escalatedDecision(text string) bool {
+	head, _, _ := strings.Cut(text, ": ")
+	return strings.HasSuffix(head, escalatedMark)
+}
+
+// decisionText returns the text of the decision that records ret on task seq, which the orchestrator's prompt names in
+// its history: decisionHead, then `: ` and the reason.
 func decisionText(seq int64, ret orchestratorReturn) string {
+	return decisionHead(seq, ret) + ": " + ret.Reason
+}
+
+// decisionHead returns the head of the epic decision that records ret on task seq: `T<seq> <decision>`, with the files
+// a grant's version adds, the catastrophe of an ask and the tasks a rerun or grant waits for.
+func decisionHead(seq int64, ret orchestratorReturn) string {
 	head := taskLabel(seq) + " " + ret.Decision
 	switch ret.Decision {
 	case decisionGrant:
@@ -1321,7 +1362,7 @@ func decisionText(seq int64, ret orchestratorReturn) string {
 		}
 		head += " after " + strings.Join(labels, ", ")
 	}
-	return head + ": " + ret.Reason
+	return head
 }
 
 // decideWait returns the action for a build held waiting. It waits while the epic is paused or parked. A task it waits

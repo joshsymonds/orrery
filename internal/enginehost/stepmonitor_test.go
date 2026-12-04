@@ -74,11 +74,13 @@ func TestStepMonitorInputDefinesVerdictsAndCarriesWhyNudgesAndRecent(t *testing.
 	nudges := "12m0s ago: a periodic trip judged looping."
 	verdicts := "2 verdicts on this step: 2 long_command."
 	rounds := "round 1 failed: gate: gate exited 1"
-	got := stepMonitorInput(why, nudges, verdicts, rounds, "10:02 bash: go test ./...")
+	got := stepMonitorInput(stepMonitorParts{
+		why: why, nudges: nudges, verdicts: verdicts, rounds: rounds, recent: "10:02 bash: go test ./...",
+	})
 	for _, want := range []string{
 		watchVerdictProgressing + ": real progress since the last check. The step carries on.",
 		watchVerdictLongCommand + ": waiting on one long command still plausibly working",
-		"asked about again after 30 more minutes",
+		"asked about again after 5 more minutes",
 		watchVerdictLooping + ": repeating actions without progress",
 		watchVerdictWedged + ": stuck, no sign of recovery",
 		"A looping or wedged verdict nudges the step",
@@ -108,7 +110,7 @@ func TestParseStepMonitorReturnsEachVerdict(t *testing.T) {
 	t.Parallel()
 	for _, verdict := range []string{watchVerdictProgressing, watchVerdictLongCommand, watchVerdictLooping, watchVerdictWedged} {
 		raw := json.RawMessage(`{"verdict":"` + verdict + `","doing":"running the suite"}`)
-		gotVerdict, gotDoing, err := parseStepMonitor(raw)
+		gotVerdict, gotDoing, err := parseStepMonitor(raw, false)
 		if err != nil {
 			t.Fatalf("verdict %q: unexpected error %v", verdict, err)
 		}
@@ -121,7 +123,7 @@ func TestParseStepMonitorReturnsEachVerdict(t *testing.T) {
 func TestParseStepMonitorTrimsDoing(t *testing.T) {
 	t.Parallel()
 	raw := json.RawMessage(`{"verdict":"progressing","doing":"   editing the parser  \t"}`)
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -133,7 +135,7 @@ func TestParseStepMonitorTrimsDoing(t *testing.T) {
 func TestParseStepMonitorKeepsOnlyFirstLine(t *testing.T) {
 	t.Parallel()
 	raw := json.RawMessage(`{"verdict":"looping","doing":"  rerunning the build\nthen a second line\n"}`)
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -149,7 +151,7 @@ func TestParseStepMonitorCutsLongDoingAtTwoHundredBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -166,7 +168,7 @@ func TestParseStepMonitorCutsOnRuneBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, doing, err := parseStepMonitor(raw)
+	_, doing, err := parseStepMonitor(raw, false)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -189,7 +191,7 @@ func TestParseStepMonitorFailsBadReplies(t *testing.T) {
 		"doing missing":      `{"verdict":"progressing"}`,
 		"verdict wrong case": `{"verdict":"Progressing","doing":"writing docs"}`,
 	} {
-		if _, _, err := parseStepMonitor(json.RawMessage(raw)); err == nil {
+		if _, _, err := parseStepMonitor(json.RawMessage(raw), false); err == nil {
 			t.Fatalf("%s: parseStepMonitor(%s) returned no error", name, raw)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -268,8 +269,8 @@ func implementerNoVerdictKey(view View) string {
 // implementer starts. An ended step first checks the ref moves it made, and then its end: a finished return guards its
 // commit before the build moves to green there, or to review for a closure-kind task, which runs no green. A step the
 // engine ended failed for a fault it names reruns free (stepFault). Any other end ends the try, pauses or reruns
-// the unit. A returned end that ruleGrant cannot grant, and a checks_failed end whose only failed check is owned, are
-// requests: the orchestrator decides them (request).
+// the unit. A returned end that ruleGrant cannot grant, a checks_failed end whose only failed check is owned, and an
+// escalated end, which its watch stopped on its evidence, are requests: the orchestrator decides them (request).
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -314,6 +315,8 @@ func decideImplement(view View) Action {
 		if onlyOwnedFailed(step) {
 			return request(view)
 		}
+	case enginehost.EndEscalated:
+		return request(view)
 	case endStopped:
 		return holdStopped(build)
 	case endEngineRestarted:

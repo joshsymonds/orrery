@@ -1191,18 +1191,25 @@ type EvidenceRun struct {
 }
 
 type FailureItem struct {
-	ID          int64
-	Repository  string
-	Package     string
-	Test        string
-	File        string
-	Sign        string
-	Kind        string
-	Description string
-	State       string
-	Words       string
-	Created     int64
-	Changed     int64
+	ID              int64
+	Repository      string
+	Package         string
+	Test            string
+	File            string
+	Sign            string
+	Kind            string
+	Description     string
+	State           string
+	Words           string
+	Created         int64
+	Changed         int64
+	FixingEpic      string
+	Maker           string
+	MakerQuote      string
+	MakerReason     string
+	MakerSession    string
+	MakerDesign     string
+	MakerDelegation int64
 }
 
 type FailureOccurrence struct {
@@ -1649,56 +1656,4 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
-}
-
-type UpkeepAuthorization struct {
-	ID          int64
-	Repository  string
-	Words       string
-	Granted     int64
-	Revoked     int64
-	RevokeWords string
-}
-
-type UpkeepDraft struct {
-	Step          string
-	Repository    string
-	Authorization int64
-	Mark          string
-	Started       int64
-	Ended         int64
-	Outcome       string
-	Why           string
-}
-
-type UpkeepEpic struct {
-	Epic          string
-	Repository    string
-	Authorization int64
-	Created       int64
-	Settled       int64
-	SettledPhase  string
-}
-
-type UpkeepEpicItem struct {
-	Epic string
-	Item int64
-}
-
-type UpkeepNotice struct {
-	ID         int64
-	Repository string
-	Kind       string
-	Epic       string
-	Items      string
-	Text       string
-	At         int64
-	Told       int64
-}
-
-type UpkeepSetAside struct {
-	Item   int64
-	Reason string
-	Step   string
-	At     int64
 }

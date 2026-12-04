@@ -259,14 +259,13 @@ func TestFailureLedgerRecordsAndJoins_ClosedItemReopens(t *testing.T) {
 	identity := ledgerIdentity("TestClosed", "closed failure")
 	recordLedger(t, s, ledgerEpicA, "gate:a", identity, 1_700_000_100)
 	item := ledgerItems(t, s, ledgerRepo, 1)[0]
-	if err := s.SetFailureState(
+	if err := s.SetFailure(
 		ctx,
 		item.ID,
-		FailureClosed,
-		"fixed in the tip",
+		FailureStateChange{State: FailureClosed, Words: "fixed in the tip"},
 		time.Unix(1_700_000_150, 0),
 	); err != nil {
-		t.Fatalf("SetFailureState to closed: %v", err)
+		t.Fatalf("SetFailure to closed: %v", err)
 	}
 
 	recordLedger(t, s, ledgerEpicB, "gate:b", identity, 1_700_000_200)
@@ -302,14 +301,12 @@ func TestFailureLedgerRecordsAndJoins_SetAsideStaysSetAside(t *testing.T) {
 			identity := ledgerIdentity("TestHeld", "held failure")
 			recordLedger(t, s, ledgerEpicA, "gate:a", identity, 1_700_000_100)
 			item := ledgerItems(t, s, ledgerRepo, 1)[0]
-			if err := s.SetFailureState(
-				ctx,
-				item.ID,
-				state,
-				"held for the owner",
-				time.Unix(1_700_000_150, 0),
-			); err != nil {
-				t.Fatalf("SetFailureState to %s: %v", state, err)
+			change := FailureStateChange{State: state, Words: "held for the owner"}
+			if state == FailureFixing {
+				change.Epic = ledgerEpicB
+			}
+			if err := s.SetFailure(ctx, item.ID, change, time.Unix(1_700_000_150, 0)); err != nil {
+				t.Fatalf("SetFailure to %s: %v", state, err)
 			}
 
 			recordLedger(t, s, ledgerEpicB, "gate:b", identity, 1_700_000_200)
@@ -379,13 +376,63 @@ func TestFailureLedgerRecordsAndJoins_WritesMoveNoEpicRevision(t *testing.T) {
 	identity := ledgerIdentity("TestRevision", "revision failure")
 	recordLedger(t, s, ledgerEpicA, "gate:one", identity, 1_700_000_100)
 	item := ledgerItems(t, s, ledgerRepo, 1)[0]
-	if err := s.SetFailureState(ctx, item.ID, FailureClosed, "fixed", time.Unix(1_700_000_150, 0)); err != nil {
-		t.Fatalf("SetFailureState: %v", err)
+	change := FailureStateChange{State: FailureClosed, Words: "fixed"}
+	if err := s.SetFailure(ctx, item.ID, change, time.Unix(1_700_000_150, 0)); err != nil {
+		t.Fatalf("SetFailure: %v", err)
 	}
 	recordLedger(t, s, ledgerEpicA, "gate:two", identity, 1_700_000_200)
 	if got := epicRevision(t, s, ledgerEpicA); got != before {
 		t.Fatalf("revision of %s after the ledger writes = %d, want %d unmoved", ledgerEpicA, got, before)
 	}
+}
+
+// TestFailureLedgerRecordsAndJoins_RepositoryWithNoEpic checks that a record naming no epic is recorded under its
+// Repository with no epic, and joins the open item of its identity whichever epic's record made it. A record that names
+// an epic is recorded under the epic's repository whatever its Repository says, and a record that names neither is
+// refused with ErrFailureRecordUnnamed and writes nothing.
+func TestFailureLedgerRecordsAndJoins_RepositoryWithNoEpic(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	identity := ledgerIdentity("TestNoEpic", "upkeep of a read-only step")
+	if err := s.RecordFailure(ctx, FailureRecord{
+		Repository: ledgerRepo, Source: "step:read", Commit: ledgerCommit, Ruling: FailureRulingUpkeep,
+		KeyLines: "no-epic key lines", Identity: identity,
+	}, time.Unix(1_700_000_100, 0)); err != nil {
+		t.Fatalf("RecordFailure with no epic: %v", err)
+	}
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+	_, occurrences, err := s.FailureItemOccurrences(ctx, item.ID)
+	if err != nil {
+		t.Fatalf("FailureItemOccurrences: %v", err)
+	}
+	if len(occurrences) != 1 || occurrences[0].Epic != "" || occurrences[0].Source != "step:read" {
+		t.Fatalf("occurrences of a record with no epic = %+v, want one with no epic from step:read", occurrences)
+	}
+
+	recordLedger(t, s, ledgerEpicA, "gate:epic", identity, 1_700_000_200)
+	joined := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if joined.ID != item.ID || joined.Occurrences != 2 {
+		t.Fatalf("record of an epic joined item %d with %d occurrences, want item %d with 2",
+			joined.ID, joined.Occurrences, item.ID)
+	}
+
+	if err = s.RecordFailure(ctx, FailureRecord{
+		Epic: ledgerEpicA, Repository: ledgerOtherRepo, Source: "gate:named", Commit: ledgerCommit,
+		Ruling: FailureRulingBase, KeyLines: "named", Identity: ledgerIdentity("TestEpicWins", "epic wins"),
+	}, time.Unix(1_700_000_300, 0)); err != nil {
+		t.Fatalf("RecordFailure naming an epic and a repository: %v", err)
+	}
+	ledgerItems(t, s, ledgerRepo, 2)
+	ledgerItems(t, s, ledgerOtherRepo, 0)
+
+	if err = s.RecordFailure(ctx, FailureRecord{
+		Source: "nobody", Identity: ledgerIdentity("TestNeither", "lost"),
+	}, time.Unix(1_700_000_400, 0)); !errors.Is(err, ErrFailureRecordUnnamed) {
+		t.Fatalf("RecordFailure naming neither = %v, want ErrFailureRecordUnnamed", err)
+	}
+	ledgerItems(t, s, "", 2)
 }
 
 // TestFailureLedgerReads_ItemsAndOccurrences checks the ledger's reads: the items of a repository and of every
@@ -425,8 +472,9 @@ func TestFailureLedgerReads_ItemsAndOccurrences(t *testing.T) {
 		t.Fatalf("item Y = %+v, want one occurrence from gate:y", y)
 	}
 
-	if err := s.SetFailureState(ctx, y.ID, FailureClosed, "fixed", time.Unix(400, 0)); err != nil {
-		t.Fatalf("SetFailureState: %v", err)
+	change := FailureStateChange{State: FailureClosed, Words: "fixed"}
+	if err := s.SetFailure(ctx, y.ID, change, time.Unix(400, 0)); err != nil {
+		t.Fatalf("SetFailure: %v", err)
 	}
 	open, err := s.OpenFailureItems(ctx, ledgerRepo)
 	if err != nil {
@@ -467,20 +515,14 @@ func TestFailureLedgerReads_ItemsAndOccurrences(t *testing.T) {
 	if _, _, err = s.FailureItemOccurrences(ctx, 999_999); !errors.Is(err, ErrFailureItemNotFound) {
 		t.Fatalf("FailureItemOccurrences of an unknown item = %v, want ErrFailureItemNotFound", err)
 	}
-	if err = s.SetFailureState(
-		ctx,
-		999_999,
-		FailureOpen,
-		"",
-		time.Unix(500, 0),
-	); !errors.Is(
-		err,
-		ErrFailureItemNotFound,
+	if err = s.SetFailure(ctx, 999_999, FailureStateChange{State: FailureOpen}, time.Unix(500, 0)); !errors.Is(
+		err, ErrFailureItemNotFound,
 	) {
-		t.Fatalf("SetFailureState of an unknown item = %v, want ErrFailureItemNotFound", err)
+		t.Fatalf("SetFailure of an unknown item = %v, want ErrFailureItemNotFound", err)
 	}
-	if err = s.SetFailureState(ctx, x.ID, "bogus", "", time.Unix(500, 0)); !errors.Is(err, ErrFailureStateUnknown) {
-		t.Fatalf("SetFailureState to an unknown state = %v, want ErrFailureStateUnknown", err)
+	bogus := FailureStateChange{State: "bogus"}
+	if err = s.SetFailure(ctx, x.ID, bogus, time.Unix(500, 0)); !errors.Is(err, ErrFailureStateUnknown) {
+		t.Fatalf("SetFailure to an unknown state = %v, want ErrFailureStateUnknown", err)
 	}
 	if got, _, err := s.FailureItemOccurrences(ctx, y.ID); err != nil || got.State != FailureClosed {
 		t.Fatalf("item Y after the refusals = %+v, %v, want still closed", got, err)
@@ -522,5 +564,251 @@ func TestFailureLedgerReads_MigrationCreatesAndDropsTables(t *testing.T) {
 	}
 	if got := tables(); !slices.Equal(got, want) {
 		t.Fatalf("ledger tables after the second Up = %v, want %v", got, want)
+	}
+}
+
+// ledgerDesign is the design the store tests delegate failure decisions under, and ledgerMissingEpic an epic no test
+// creates.
+const (
+	ledgerDesign      = "orrery-8c9d0e1/ledger-design"
+	ledgerMissingEpic = "orrery-8c9d0e1/ledger-missing"
+)
+
+// delegateLedger stores a delegation of ledgerDesign with message, and returns its seq.
+func delegateLedger(t *testing.T, s *Store, message string) int64 {
+	t.Helper()
+	delegation, err := s.Delegate(context.Background(), DesignDelegation{
+		Design: ledgerDesign, Kinds: []string{DecisionDisposition}, Message: message, Session: ledgerWriter,
+		At: 1_700_000_100,
+	})
+	if err != nil {
+		t.Fatalf("Delegate: %v", err)
+	}
+	return delegation.Seq
+}
+
+// setLedgerState moves item to change at unix second at, and fails the test unless the store stores the move.
+func setLedgerState(t *testing.T, s *Store, item int64, change FailureStateChange, at int64) {
+	t.Helper()
+	if err := s.SetFailure(context.Background(), item, change, time.Unix(at, 0)); err != nil {
+		t.Fatalf("SetFailure to %s: %v", change.State, err)
+	}
+}
+
+// TestSetFailureState_OpenWithMaker checks that a move to open with words and an owner_serve maker stores the words,
+// the maker and the change time, and that FailureItems reads them back.
+func TestSetFailureState_OpenWithMaker(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestOpen", "open failure"), 1_700_000_100)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+	setLedgerState(t, s, item.ID, FailureStateChange{State: FailureClosed, Words: "fixed in the tip"}, 1_700_000_150)
+
+	setLedgerState(t, s, item.ID, FailureStateChange{
+		State: FailureOpen, Words: "reopened by serve", Maker: FailureMaker{Kind: StageMakerOwnerServe},
+	}, 1_700_000_200)
+	got := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if got.State != FailureOpen || got.Words != "reopened by serve" || !got.Changed.Equal(time.Unix(1_700_000_200, 0)) {
+		t.Fatalf("item after the move to open is %q with words %q changed %v, want open, the words and 200",
+			got.State, got.Words, got.Changed)
+	}
+	if want := (FailureMaker{Kind: StageMakerOwnerServe}); got.Maker != want {
+		t.Errorf("maker after the move to open = %+v, want %+v", got.Maker, want)
+	}
+}
+
+// TestSetFailureState_FixingNamesEpic checks that a move to fixing with a conversation maker stores the epic that fixes
+// the item as its fixing epic, and the maker's reason and session.
+func TestSetFailureState_FixingNamesEpic(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	createLedgerEpic(t, s, ledgerEpicB, ledgerRepo)
+	recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestFixing", "fixing failure"), 1_700_000_100)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+
+	maker := FailureMaker{Kind: StageMakerConversation, Reason: "The owner asked for the fix.", Session: ledgerWriter}
+	setLedgerState(t, s, item.ID, FailureStateChange{
+		State: FailureFixing, Words: "fixing in the tip", Epic: ledgerEpicB, Maker: maker,
+	}, 1_700_000_200)
+	got := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if got.State != FailureFixing || got.Words != "fixing in the tip" || got.FixingEpic != ledgerEpicB {
+		t.Fatalf("item after the move to fixing is %q with words %q fixing %q, want fixing, the words and %s",
+			got.State, got.Words, got.FixingEpic, ledgerEpicB)
+	}
+	if got.Maker != maker {
+		t.Errorf("maker after the move to fixing = %+v, want %+v", got.Maker, maker)
+	}
+}
+
+// TestSetFailureState_ClosedWithMaker checks that a move to closed with an owner_conversation maker stores the owner's
+// quoted words as the maker's quote, and names no fixing epic.
+func TestSetFailureState_ClosedWithMaker(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestClosed", "closed failure"), 1_700_000_100)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+
+	maker := FailureMaker{Kind: StageMakerOwnerConversation, Quote: "close it, it is fixed", Session: ledgerWriter}
+	setLedgerState(t, s, item.ID, FailureStateChange{
+		State: FailureClosed, Words: "closed by the owner", Maker: maker,
+	}, 1_700_000_200)
+	got := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if got.State != FailureClosed || got.Words != "closed by the owner" || got.FixingEpic != "" {
+		t.Fatalf("item after the move to closed is %q with words %q fixing %q, want closed, the words and no epic",
+			got.State, got.Words, got.FixingEpic)
+	}
+	if got.Maker != maker {
+		t.Errorf("maker after the move to closed = %+v, want %+v", got.Maker, maker)
+	}
+}
+
+// TestSetFailureState_SetAsideWithDelegation checks that a conversation naming a design and a delegation sets an item
+// aside, and that the item reads back with the maker's design and delegation and the delegation's words, from
+// FailureItems and FailureItemOccurrences alike.
+func TestSetFailureState_SetAsideWithDelegation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestSetAside", "set aside failure"), 1_700_000_100)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+
+	const message = "Set aside the failures the gate keeps reporting."
+	seq := delegateLedger(t, s, message)
+	maker := FailureMaker{
+		Kind: StageMakerConversation, Reason: "The gate reports it on every run.", Session: ledgerWriter,
+		Design: ledgerDesign, Delegation: seq,
+	}
+	setLedgerState(t, s, item.ID, FailureStateChange{
+		State: FailureSetAside, Words: "set aside for the owner", Maker: maker,
+	}, 1_700_000_200)
+
+	want := maker
+	want.DelegationWords = message
+	got := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if got.State != FailureSetAside || got.Words != "set aside for the owner" {
+		t.Fatalf(
+			"item after the move to set_aside is %q with words %q, want set_aside and the words",
+			got.State,
+			got.Words,
+		)
+	}
+	if got.Maker != want {
+		t.Errorf("maker after the move to set_aside = %+v, want %+v", got.Maker, want)
+	}
+	read, _, err := s.FailureItemOccurrences(ctx, item.ID)
+	if err != nil {
+		t.Fatalf("FailureItemOccurrences: %v", err)
+	}
+	if read.Maker != want {
+		t.Errorf("maker read by FailureItemOccurrences = %+v, want %+v", read.Maker, want)
+	}
+}
+
+// TestSetFailureState_KeepsFixingEpic checks that a move to a state other than fixing names no epic and keeps the
+// fixing epic the item had, while the words and the maker are the move's own.
+func TestSetFailureState_KeepsFixingEpic(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	createLedgerEpic(t, s, ledgerEpicB, ledgerRepo)
+	recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestKept", "kept failure"), 1_700_000_100)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+	setLedgerState(t, s, item.ID, FailureStateChange{
+		State: FailureFixing, Words: "fixing", Epic: ledgerEpicB,
+	}, 1_700_000_150)
+
+	maker := FailureMaker{Kind: StageMakerOwnerServe}
+	setLedgerState(t, s, item.ID, FailureStateChange{
+		State: FailureClosed, Words: "fixed by the epic", Maker: maker,
+	}, 1_700_000_200)
+	got := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if got.State != FailureClosed || got.Words != "fixed by the epic" || got.FixingEpic != ledgerEpicB {
+		t.Fatalf("item after the move to closed is %q with words %q fixing %q, want closed, its words and %s",
+			got.State, got.Words, got.FixingEpic, ledgerEpicB)
+	}
+	if got.Maker != maker {
+		t.Errorf("maker after the move to closed = %+v, want %+v", got.Maker, maker)
+	}
+}
+
+// TestSetFailureState_RefusesEpicThatDoesNotFit checks that a fixing move that names no epic, a move to another state
+// that names one, and a fixing move to an epic no one holds are refused, and that each leaves the item as it was.
+func TestSetFailureState_RefusesEpicThatDoesNotFit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestEpic", "epic failure"), 1_700_000_100)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+
+	refusals := []struct {
+		name   string
+		change FailureStateChange
+		want   error
+	}{
+		{"fixing with no epic", FailureStateChange{State: FailureFixing, Words: "fixing"}, ErrFailureEpicState},
+		{
+			"closed with an epic", FailureStateChange{State: FailureClosed, Words: "fixed", Epic: ledgerEpicA},
+			ErrFailureEpicState,
+		},
+		{
+			"fixing an epic no one holds",
+			FailureStateChange{State: FailureFixing, Words: "fixing", Epic: ledgerMissingEpic},
+			ErrNoEpic,
+		},
+	}
+	for _, refusal := range refusals {
+		if err := s.SetFailure(
+			ctx,
+			item.ID,
+			refusal.change,
+			time.Unix(1_700_000_150, 0),
+		); !errors.Is(
+			err,
+			refusal.want,
+		) {
+			t.Errorf("SetFailure of %s = %v, want %v", refusal.name, err, refusal.want)
+		}
+	}
+	got := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if got.State != FailureOpen || got.Words != "" || got.FixingEpic != "" || got.Maker != (FailureMaker{}) ||
+		!got.Changed.Equal(time.Unix(1_700_000_100, 0)) {
+		t.Fatalf("item after the refusals is %+v, want open and as recorded", got)
+	}
+}
+
+// TestSetFailureState_RefusesUnheldDelegation checks that a maker naming a design and delegation that
+// design_delegations does not hold is refused with ErrFailureDelegationNotFound, as is a delegation named with no
+// design and a design named with no delegation, and that each refusal moves nothing.
+func TestSetFailureState_RefusesUnheldDelegation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createLedgerEpic(t, s, ledgerEpicA, ledgerRepo)
+	recordLedger(t, s, ledgerEpicA, "gate:one", ledgerIdentity("TestUnheld", "unheld failure"), 1_700_000_100)
+	item := ledgerItems(t, s, ledgerRepo, 1)[0]
+	seq := delegateLedger(t, s, "Decide what the conversation sees fit.")
+
+	const other = "orrery-8c9d0e1/other-design"
+	makers := []FailureMaker{
+		{Kind: StageMakerConversation, Reason: "r", Session: ledgerWriter, Design: ledgerDesign, Delegation: seq + 1},
+		{Kind: StageMakerConversation, Reason: "r", Session: ledgerWriter, Design: ledgerDesign},
+		{Kind: StageMakerConversation, Reason: "r", Session: ledgerWriter, Delegation: seq},
+		{Kind: StageMakerConversation, Reason: "r", Session: ledgerWriter, Design: other, Delegation: seq},
+	}
+	for i, maker := range makers {
+		change := FailureStateChange{State: FailureSetAside, Words: "set aside", Maker: maker}
+		err := s.SetFailure(ctx, item.ID, change, time.Unix(1_700_000_150, 0))
+		if !errors.Is(err, ErrFailureDelegationNotFound) {
+			t.Errorf("SetFailure with maker %d (%+v) = %v, want ErrFailureDelegationNotFound", i, maker, err)
+		}
+	}
+	got := ledgerItems(t, s, ledgerRepo, 1)[0]
+	if got.State != FailureOpen || got.Maker != (FailureMaker{}) {
+		t.Fatalf("item after the refused makers is %q with maker %+v, want open with none", got.State, got.Maker)
 	}
 }

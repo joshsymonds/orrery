@@ -165,6 +165,19 @@ type StepStore interface {
 	EpicHost(ctx context.Context, epic string) (string, error)
 }
 
+// EndEscalated is the end a step stopped by an escalate verdict is stored with. Its reason holds the watch evidence the
+// monitor saw.
+const EndEscalated = "escalated"
+
+// StepEscalation is what the watch of a started step offers its monitor and tells it, as StepsConfig.Escalation gives
+// it. Offered is whether the step's monitor may give the escalate verdict, which only a task's implementer step is
+// offered. Rulings are the orchestrator's decision and reason on each earlier escalation of the task's current try, one
+// line each, oldest first.
+type StepEscalation struct {
+	Offered bool
+	Rulings []string
+}
+
 // StepsConfig configures Steps. Sessions starts and stops the step sessions, Store reads the step rows and Writer
 // stores the ops of the step loops. Pools queues each named gate's run for its needs; a nil Pools fails a gate that
 // runs. Environ is the environment gates run in, and the one a named gate is resolved under.
@@ -185,6 +198,9 @@ type StepStore interface {
 // engine holds that show the step's work is not done, which the judge's reason then names (see stepRun.judgeReturn). It
 // is asked for every judged return, of a started step and of a re-adopted one alike, so it reads what it needs from the
 // store. No lines leave the verdict to the judge, and a nil JudgeBar bars nothing.
+// Escalation returns, for a step by its id, its epic, task label and id, the escalation the step's watch offers its
+// monitor and the rulings it tells it (see StepEscalation). It is asked for every started step and every re-adopted one
+// alike, so it reads what it needs from the store. A nil Escalation offers nothing and gives no rulings.
 // Stored, when set, is called once after each end or hold a subscription is handed, once the row is stored, so a caller
 // can wake to deliver it. A nil Stored does nothing.
 // EpicWake, when set, is called with the epic of each stored end or hold whose step has an epic, after Stored, so a caller
@@ -193,8 +209,8 @@ type StepStore interface {
 // hostexec.LocalHosts, which every name resolves to the local host.
 // Checks runs the test runs each agent gate step's returns ask for, as node checks of the step (see
 // stepRun.gateReturned). A nil Checks runs none, and such a return ends by its verdict.
-// Upkeep records the upkeep findings each started step's returns carry, under the step's epic (see
-// stepRun.recordUpkeep). A nil Upkeep records none.
+// Upkeep records the upkeep findings each started step's returns carry, under the step's epic or, for a read-only step
+// with no epic, under its repository (see stepRun.recordUpkeep). A nil Upkeep records none.
 type StepsConfig struct {
 	Sessions     stepSessions
 	Store        StepStore
@@ -211,6 +227,7 @@ type StepsConfig struct {
 	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	Escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	Stored       func()
 	EpicWake     func(epic string)
 	Checks       *NodeChecks
@@ -253,6 +270,7 @@ type Steps struct {
 	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
@@ -314,6 +332,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		readoptCheck: cfg.ReadoptCheck,
 		readoptGate:  cfg.ReadoptGate,
 		judgeBar:     cfg.JudgeBar,
+		escalation:   cfg.Escalation,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
 		host:         cfg.Host,
@@ -343,6 +362,17 @@ func (s *Steps) judgeBarOf(id, task string) func(ctx context.Context) ([]string,
 	}
 	return func(ctx context.Context) ([]string, error) {
 		return s.judgeBar(ctx, id, task)
+	}
+}
+
+// escalationOf returns the escalation of the step with id, epic and task label: the Steps' Escalation asked for that step,
+// or nil when the Steps has none. A step's monitor is given its rulings through it at each monitor call.
+func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (StepEscalation, error) {
+	if s.escalation == nil {
+		return nil
+	}
+	return func(ctx context.Context) (StepEscalation, error) {
+		return s.escalation(ctx, epic, task, id)
 	}
 }
 
@@ -413,12 +443,14 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
-		judgeBar: s.judgeBarOf(id, start.Task),
-		publish:  s.publish,
-		wake:     s.stored,
-		closing:  s.closing,
-		epic:     start.Epic,
-		upkeep:   s.upkeep,
+		judgeBar:   s.judgeBarOf(id, start.Task),
+		escalation: s.escalationOf(id, start.Epic, start.Task),
+		publish:    s.publish,
+		wake:       s.stored,
+		closing:    s.closing,
+		epic:       start.Epic,
+		repository: upkeepRepoOf(start.ReadOnly, start.Workspace),
+		upkeep:     s.upkeep,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.
@@ -592,8 +624,9 @@ func (s *Steps) hostNamed(name string) (hostexec.Host, error) {
 }
 
 // resolveStart resolves start's gate on host, the Host named hostName, and returns start as the step runs it, with the
-// gate, and the schema its session is given, which offers upkeep (see upkeepSchema). An agent gate sets start's agent,
-// schema and prompt, and the schema is checked whatever set it. A refusal returns its error and no start.
+// gate, and the schema its session is given, which offers upkeep to a step with an epic or read-only (see
+// offeredSchema). An agent gate sets start's agent, schema and prompt, and the schema is checked whatever set it. A
+// refusal returns its error and no start.
 func (s *Steps) resolveStart(
 	ctx context.Context, hostName string, host hostexec.Host, start StepStart,
 ) (StepStart, stepGate, string, error) {
@@ -609,7 +642,7 @@ func (s *Steps) resolveStart(
 	if err != nil {
 		return StepStart{}, stepGate{}, "", err
 	}
-	offered, err := upkeepSchema(start.Schema)
+	offered, err := offeredSchema(start.Schema, start.Epic, start.ReadOnly)
 	if err != nil {
 		return StepStart{}, stepGate{}, "", err
 	}

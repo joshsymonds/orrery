@@ -812,8 +812,9 @@ message Epic {
   // a step passed.
   string release_tag = 26;
 
-  // Whether the epic is an upkeep epic, made from a repository's failure-ledger items under its upkeep authorization.
-  bool upkeep = 27;
+  // Field 27 is reserved, so its number and name are never reused.
+  reserved 27;
+  reserved "upkeep";
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.

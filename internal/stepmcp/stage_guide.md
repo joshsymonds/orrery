@@ -121,6 +121,17 @@ The owner accepts past what is open by naming the ids in accepting: each open le
 
 Items and questions that name another contract of the design do not refuse this one. A contract that the contract stage did not propose is checked by none of the steelman, ledger and question rules.
 
+## Working the failure ledger
+
+The failure ledger holds the gate failures an epic did not cause, each as an item with a state: open, fixing, closed or set_aside. A Director works the ledger on the owner's delegation. No work starts from an item by itself: the Director or the owner starts it.
+
+- failure_list reads the items, most recently changed first, and takes repository to read one repository's items. failure_get reads one item with its occurrences, oldest first.
+- For each open item that no live epic covers, draft a contract for it through the ordinary stage, as this guide describes for any contract. A live epic is one that is not yet released, done or closed. An item in state fixing names the epic fixing it, and a live epic covers the item.
+- Mark an item fixing with failure_set: give state fixing, epic naming the epic that fixes it, words, and the maker. The epic must exist, and only fixing names one.
+- When that epic releases, mark the item closed with failure_set. When the epic closes as superseded or abandoned, mark the item open again with failure_set, since nothing fixes it.
+- Set an item aside only on the owner's word. failure_set refuses set_aside unless its maker is owner_conversation, with quote holding the owner's words, or conversation, with reason and with the design and delegation it rests on, where that delegation is one the design holds, stored by design_delegate. Without the owner's word, leave the item as it is and tell the owner.
+- When a failure the ledger already holds recurs, the engine reopens a closed item by itself, and an item that is fixing or set aside stays as it was. failure_set answers the item as moved, with its state, words, fixing epic and maker.
+
 ## The contract's sections
 
 A contract renders its sections in this order, its checks last:

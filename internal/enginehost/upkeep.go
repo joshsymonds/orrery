@@ -69,6 +69,37 @@ func upkeepSchema(schema string) (string, error) {
 	return string(widened), nil
 }
 
+// upkeepOffered reports whether a step is offered the upkeep property. A step with an epic records its findings under
+// the epic. A read-only step records them under its repository, the one its detached worktree is cut from, so it is
+// offered the property with no epic too. A writing step with no epic runs in a linked worktree, which is no repository,
+// so it is offered none.
+func upkeepOffered(epic string, readOnly bool) bool {
+	return epic != "" || readOnly
+}
+
+// offeredSchema returns the schema a step session is given: schema with upkeep added (see upkeepSchema) when a step with
+// epic and readOnly is offered upkeep, and schema as it is otherwise. A schema that declares upkeep is refused either
+// way, since the engine reads that property out of every return.
+func offeredSchema(schema, epic string, readOnly bool) (string, error) {
+	widened, err := upkeepSchema(schema)
+	if err != nil {
+		return "", err
+	}
+	if !upkeepOffered(epic, readOnly) {
+		return schema, nil
+	}
+	return widened, nil
+}
+
+// upkeepRepoOf returns the repository a step's upkeep is recorded under when the step names no epic (see recordUpkeep):
+// the workspace of a read-only step, which its detached worktree is cut from, and empty for a writing step.
+func upkeepRepoOf(readOnly bool, workspace string) string {
+	if !readOnly {
+		return ""
+	}
+	return workspace
+}
+
 // The keys a schema node is spelled with, and the fields of a finding that the upkeep node names. They are constants so
 // the package does not repeat the literals.
 const (
@@ -178,10 +209,10 @@ func readUpkeep(raw json.RawMessage) ([]upkeepFinding, error) {
 
 // recordUpkeep takes the upkeep findings out of a step's return value and returns the value without them. That value
 // is what the return is validated, checked, judged and stored as, so a return with upkeep ends exactly as the same
-// return without it. When the step names an epic and a recorder is set, each finding is recorded in the failure ledger
-// under that epic, reported from the step, at the step's revision, with its evidence as the key lines and no item
-// named, so it joins the open item of its identity or makes one. Upkeep that cannot be read, and a write that fails,
-// are logged and change nothing else.
+// return without it. When the step names an epic, or has a repository (see upkeepRepoOf), and a recorder is set, each
+// finding is recorded in the failure ledger under that epic, or else under that repository, reported from the step, at
+// the step's revision, with its evidence as the key lines and no item named, so it joins the open item of its identity
+// or makes one. Upkeep that cannot be read, and a write that fails, are logged and change nothing else.
 func (r *stepRun) recordUpkeep(ctx context.Context, value json.RawMessage) json.RawMessage {
 	rest, raw, found := splitUpkeep(value)
 	if !found {
@@ -192,14 +223,14 @@ func (r *stepRun) recordUpkeep(ctx context.Context, value json.RawMessage) json.
 		r.logger.ErrorContext(ctx, "read upkeep of step", "step", r.id, "err", err)
 		return rest
 	}
-	if r.epic == "" || r.upkeep == nil {
+	if r.upkeep == nil || (r.epic == "" && r.repository == "") {
 		return rest
 	}
 	at := r.now()
 	for _, finding := range findings {
 		rec := store.FailureRecord{
-			Epic: r.epic, Source: r.id, Commit: r.start, Ruling: store.FailureRulingUpkeep,
-			KeyLines: finding.Evidence,
+			Epic: r.epic, Repository: r.repository, Source: r.id, Commit: r.start,
+			Ruling: store.FailureRulingUpkeep, KeyLines: finding.Evidence,
 			Identity: store.FailureIdentity{
 				Package: finding.Package, Test: finding.Test, File: finding.File, Kind: finding.Kind,
 				Description: finding.Description,

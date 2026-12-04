@@ -1732,5 +1732,57 @@
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "failure_set",
+    "description": "Move a failure ledger item to open, fixing, closed or set_aside with words, and the maker who moved it: owner_serve for the owner through serve, owner_conversation for the owner in the conversation with quote, or conversation for the owner's decision with reason, which names the design and delegation it rests on. Only the owner, or a conversation naming a delegation its design holds, may set an item aside. epic names the epic fixing the item, for fixing. Returns the item as moved.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "type": "integer",
+          "description": "the id of the ledger item to move"
+        },
+        "state": {
+          "type": "string",
+          "description": "the state to move it to: open, fixing, closed or set_aside"
+        },
+        "words": {
+          "type": "string",
+          "description": "the words the state change is made with"
+        },
+        "epic": {
+          "type": "string",
+          "description": "the epic fixing the item, for fixing"
+        },
+        "maker": {
+          "type": "string",
+          "description": "owner_serve, owner_conversation or conversation"
+        },
+        "quote": {
+          "type": "string",
+          "description": "the owner's words, for owner_conversation"
+        },
+        "reason": {
+          "type": "string",
+          "description": "why the conversation decides, for conversation"
+        },
+        "design": {
+          "type": "string",
+          "description": "the design whose delegation the conversation rests on, for conversation"
+        },
+        "delegation": {
+          "type": "integer",
+          "description": "the seq of that delegation in the design's delegations, for conversation"
+        }
+      },
+      "required": [
+        "item",
+        "state",
+        "words",
+        "maker"
+      ],
+      "additionalProperties": false
+    }
   }
 ]

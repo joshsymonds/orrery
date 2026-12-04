@@ -241,14 +241,10 @@ func TestStepsStartWritingHandsStartStepTheStepAndRunsItsLoop(t *testing.T) {
 	}
 
 	step := f.sessions.first(t)
-	offered, err := upkeepSchema(start.Schema)
-	if err != nil {
-		t.Fatalf("upkeepSchema of the start schema: %v", err)
-	}
 	if step.ID != id || step.Dir != linked || step.Agent != start.Agent || step.Prompt != start.Prompt ||
-		step.Schema != offered {
-		t.Fatalf("StartStep got id %q dir %q agent %q prompt %q schema %q, want the schema with upkeep %q",
-			step.ID, step.Dir, step.Agent, step.Prompt, step.Schema, offered)
+		step.Schema != start.Schema {
+		t.Fatalf("StartStep got id %q dir %q agent %q prompt %q schema %q, want the start's schema %q",
+			step.ID, step.Dir, step.Agent, step.Prompt, step.Schema, start.Schema)
 	}
 	if step.Observer == nil {
 		t.Fatal("StartStep got a nil Observer")

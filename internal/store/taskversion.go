@@ -13,10 +13,12 @@ import (
 )
 
 // The sources a task spec version can come from. SourcePlanner is the source of version 1, the planner's epic_tasks row,
-// which is never stored as a version row. SourceOrchestrator writes a rerun, grant or re-brief, SourceGrant a rule's
-// grant of files, SourceApproach the planner's recarve, and SourceCarry the work a climb could not carry onto its base.
-// SourceSendBack writes the record of a planner's send_back, which changes no field. A version of source rescue is still
-// read from its stored row, though no version is written with that source.
+// which is never stored as a version row, and of the version a change of approach stores on a task that has not
+// started: that version starts no try, so it is not a change of approach that stands. SourceOrchestrator writes a
+// rerun, grant or re-brief, SourceGrant a rule's grant of files, SourceApproach the planner's recarve, and SourceCarry
+// the work a climb could not carry onto its base. SourceSendBack writes the record of a planner's send_back, which
+// changes no field. A version of source rescue is still read from its stored row, though no version is written with
+// that source.
 const (
 	SourcePlanner      = "planner"
 	SourceOrchestrator = "orchestrator"
