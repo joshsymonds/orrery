@@ -22,7 +22,7 @@ func TestUpdateOrreryListsEveryHostsTomlHost(t *testing.T) {
 	heartbeat := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
 		Heartbeat: &fleetv1.Heartbeat{Build: build, Protocol: fleetctl.ProtocolVersion},
 	}}
-	if err := keeper.Report(t.Context(), "b", heartbeat); err != nil {
+	if _, err := keeper.Report(t.Context(), "b", heartbeat); err != nil {
 		t.Fatalf("Report of b: %v", err)
 	}
 	update := queueUpdate(t, keeper, "c", "4444")

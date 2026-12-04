@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"path/filepath"
 	"sync"
 
@@ -26,8 +24,8 @@ type AgentConfig struct {
 	// Holders is this machine's holders, which the ops act on. In production it is a holderhost.Local over StateDir.
 	Holders holderhost.Host
 	// StateDir is the state directory that Holders keeps its sessions in, so each session's holder directory is
-	// StateDir/holders/<id>. The attach and gate-attach links, the keepers and the end op reach a holder's socket and
-	// lock there, so they fail when it is empty.
+	// StateDir/holders/<id>. The follows and the end op reach a holder's socket and lock there, so they fail when it is
+	// empty.
 	StateDir string
 	// Scope is the absolute path of systemd-run that runs each holder in its own user scope, as holderhost.LocalConfig.Scope
 	// names it. Empty when the holders run plainly.
@@ -57,16 +55,14 @@ type AgentConfig struct {
 	Logger *slog.Logger
 }
 
-// Agent runs the host work of this machine's holders: Answer runs the work that needs no connection, and Link the work that
-// splices one.
+// Agent runs the host work of this machine's holders: Answer runs the work that needs no connection, and Follow the
+// work that follows a holder's stdout.
 type Agent struct {
 	cfg AgentConfig
-	// mu guards keepers and splices.
+	// mu guards tenders.
 	mu sync.Mutex
-	// keepers holds the keeper running on each session that has one.
-	keepers map[string]*keeper
-	// splices counts the splices open on each session. No keeper attaches to a session while a splice is open on it.
-	splices map[string]int
+	// tenders holds the tender of each follow Work that is running, by the Work's id.
+	tenders map[string]*tender
 }
 
 // NewAgent returns the Agent that cfg describes. It fails when cfg has no Holders, since an agent with no holders has
@@ -81,7 +77,10 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 	if cfg.Local == nil {
 		cfg.Local = hostexec.NewLocal()
 	}
-	return &Agent{cfg: cfg, keepers: make(map[string]*keeper), splices: make(map[string]int)}, nil
+	return &Agent{
+		cfg:     cfg,
+		tenders: make(map[string]*tender),
+	}, nil
 }
 
 // wakePane types wake's text into pane wake's pane of the tmux server wake's server, through the agent's WakePane, and
@@ -122,7 +121,7 @@ func (a *Agent) sessions(ctx context.Context, result *fleetv1.Result) error {
 }
 
 // launch starts the session that launch names under a holder on this machine, and then detaches the launch's own
-// process and keeps the holder attached. The launch's step flag and its claude agent, agents and schema options pass to
+// process. The launch's step flag and its claude agent, agents and schema options pass to
 // the holder unchanged, so a step or a session that names those options runs on this machine too. A launch that names
 // no spec is refused. A session whose holder is live fails with HOLDER_LIVE, and so does a holder launch that reports
 // the session's lock held, since the launch does not start a second holder over a live one.
@@ -162,7 +161,6 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 	if err = sess.Detach(); err != nil {
 		a.cfg.Logger.WarnContext(ctx, "node: detach a launched session", "session", session, "err", err)
 	}
-	a.keep(ctx, session)
 	return nil
 }
 
@@ -182,61 +180,6 @@ func (a *Agent) holderOp(ctx context.Context, id string, op func(context.Context
 		return err
 	}
 	return op(ctx, id)
-}
-
-// end waits until session id's holder has ended, and answers with the exit record it wrote, when it wrote one. The wait
-// ends when ctx does, since a caller of Answer has no connection whose end would end it early.
-func (a *Agent) end(ctx context.Context, id string, result *fleetv1.Result) error {
-	dir, err := a.holderOf(id)
-	if err != nil {
-		return err
-	}
-	exit, found, err := holder.Ended(ctx, dir)
-	if err != nil {
-		return fmt.Errorf("node: wait for the holder of session %s to end: %w", id, err)
-	}
-	var record *holder.Exit
-	if found {
-		record = &exit
-	}
-	result.Answer = &fleetv1.Result_End{End: exitAnswer(record)}
-	return nil
-}
-
-// dialHolder dials the socket of the holder in dir. A dial that fails is classed by the holder's lock, as
-// holder.AttachError classes it.
-func (a *Agent) dialHolder(ctx context.Context, dir string) (net.Conn, error) {
-	sock, err := holder.SocketPath(dir)
-	if err != nil {
-		return nil, fmt.Errorf("node: socket of %s: %w", dir, err)
-	}
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", sock)
-	if err != nil {
-		return nil, fmt.Errorf("node: dial the holder of %s: %w", dir, holder.AttachError(dir, err))
-	}
-	return conn, nil
-}
-
-// pump copies bytes both ways between conn and holderConn until one side ends, and then closes both. The bytes that
-// reader yields go to holderConn, and a link passes its conn as reader.
-func (a *Agent) pump(ctx context.Context, conn net.Conn, reader io.Reader, holderConn net.Conn) {
-	ended := make(chan error, 2)
-	go func() {
-		_, err := io.Copy(holderConn, reader)
-		ended <- err
-	}()
-	go func() {
-		_, err := io.Copy(conn, holderConn)
-		ended <- err
-	}()
-	first := <-ended
-	a.closeConn(ctx, conn)
-	a.closeConn(ctx, holderConn)
-	second := <-ended
-	if err := errors.Join(first, second); err != nil {
-		a.cfg.Logger.DebugContext(ctx, "node: splice ended", "remote", conn.RemoteAddr().String(), "err", err)
-	}
 }
 
 // holderPath returns the holder directory of session id under the state directory. It fails when the agent names no state
@@ -266,11 +209,4 @@ func (a *Agent) holderOf(id string) (string, error) {
 		return "", fmt.Errorf("node: inspect the holder of session %s: %w", id, statErr)
 	}
 	return dir, nil
-}
-
-// closeConn closes conn. A conn that is already closed is not an error.
-func (a *Agent) closeConn(ctx context.Context, conn net.Conn) {
-	if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		a.cfg.Logger.WarnContext(ctx, "node: close a connection", "remote", conn.RemoteAddr().String(), "err", err)
-	}
 }

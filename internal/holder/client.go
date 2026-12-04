@@ -91,12 +91,14 @@ func (c *Conn) Stop() error {
 }
 
 // Attach asks the holder to stream its stdout from replayFrom and returns the attached frame. A holder whose version is
-// neither this controller's nor one less is refused with a *VersionError before anything is sent. The connection then
-// closes, and the holder keeps running. An error frame from the holder becomes an error carrying its message, and the
+// neither this controller's nor one less is refused with a *VersionError before anything is sent, and so is a holder of
+// the JSON wire, legacyWireVersion or older, which no frame of this build is sent to. The connection then closes, and
+// the holder keeps running. An error frame from the holder becomes an error carrying its message, and the
 // connection closes.
 func (c *Conn) Attach(replayFrom int64) (Frame, error) {
 	holderVersion := c.Version()
-	if holderVersion != c.controllerVersion && holderVersion != c.controllerVersion-1 {
+	jsonWire := holderVersion <= legacyWireVersion
+	if jsonWire || (holderVersion != c.controllerVersion && holderVersion != c.controllerVersion-1) {
 		return Frame{}, c.closeAfter(&VersionError{
 			Session:    c.Session(),
 			Holder:     holderVersion,
@@ -127,9 +129,10 @@ func (c *Conn) Write(id string, data []byte) error {
 }
 
 // Ack tells the holder that the controller has consumed the stdout below consumed and needs no output below replayFrom,
-// so the holder may trim its spool to replayFrom.
-func (c *Conn) Ack(consumed, replayFrom int64) error {
-	return c.send(Frame{Type: TypeAck, Consumed: consumed, ReplayFrom: replayFrom})
+// so the holder may trim its spool to replayFrom. It also names the stdin writes the controller has settled in settled,
+// which the holder forgets. A caller with no settled writes passes nil.
+func (c *Conn) Ack(consumed, replayFrom int64, settled []string) error {
+	return c.send(Frame{Type: TypeAck, Consumed: consumed, ReplayFrom: replayFrom, Settled: settled})
 }
 
 // Close closes the connection. Only the first call closes it, so later calls return nil.

@@ -23,15 +23,16 @@ type WorkOwner struct {
 
 // InboxItem is one item of a host's inbox. ID is the item's id, which the host names in its Result. Host is the host
 // whose inbox holds it, Kind the kind of work, Owner the row that owns it, and Work the marshaled
-// orrery.fleet.v1.Work. Queued is when the item was queued. Taken and Settled are when the host took the item and when
-// its Result arrived, zero when not yet; Result is the marshaled orrery.fleet.v1.Result, nil when the item is not
-// settled.
+// orrery.fleet.v1.Work. Follow is the id, in decimal, of the follow a write or cursor item belongs to, and is empty for
+// any other item. Queued is when the item was queued. Taken and Settled are when the host took the item and when its Result
+// arrived, zero when not yet; Result is the marshaled orrery.fleet.v1.Result, nil when the item is not settled.
 type InboxItem struct {
 	ID      int64
 	Host    string
 	Kind    fleetv1.WorkKind
 	Owner   WorkOwner
 	Work    []byte
+	Follow  string
 	Queued  time.Time
 	Taken   time.Time
 	Settled time.Time
@@ -194,6 +195,94 @@ func (s *Store) SettleWork(ctx context.Context, host string, id int64, result []
 	return rows > 0, nil
 }
 
+// PutCursor stores work, a cursor Work, in host's inbox for the follow named follow, queued at now. It replaces in place the
+// cursor of that follow that no Take has sent, so the newest cursor is the one a Take sends. When each cursor of the follow
+// has been taken or settled, it queues work as a new item. Each cursor is one item, which only a Result settles.
+func (s *Store) PutCursor(ctx context.Context, host, follow string, work []byte, now time.Time) error {
+	kind := int64(fleetv1.WorkKind_WORK_KIND_CURSOR)
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		_, replaceErr := queries.ReplaceUntakenCursor(ctx, sqlcgen.ReplaceUntakenCursorParams{
+			Work: work, Host: host, Kind: kind, Follow: follow,
+		})
+		if replaceErr == nil {
+			return nil
+		}
+		if !errors.Is(replaceErr, sql.ErrNoRows) {
+			return fmt.Errorf("replace untaken cursor: %w", replaceErr)
+		}
+		if _, insertErr := queries.InsertFollowInboxItem(ctx, sqlcgen.InsertFollowInboxItemParams{
+			Host: host, Kind: kind, Work: work, Queued: now.Unix(), Follow: follow,
+		}); insertErr != nil {
+			return fmt.Errorf("insert cursor item: %w", insertErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("store cursor of %s on %s: %w", follow, host, err)
+	}
+	return nil
+}
+
+// QueueFollowWork adds work of kind, which belongs to the follow named follow, to the inbox of host, queued at now, and returns
+// the id the new item takes. The item carries no owner, and it starts untaken and unsettled, as QueueWork's item does.
+func (s *Store) QueueFollowWork(
+	ctx context.Context,
+	host string,
+	kind fleetv1.WorkKind,
+	follow string,
+	work []byte,
+	now time.Time,
+) (int64, error) {
+	var id int64
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var insertErr error
+		id, insertErr = queries.InsertFollowInboxItem(ctx, sqlcgen.InsertFollowInboxItemParams{
+			Host: host, Kind: int64(kind), Work: work, Queued: now.Unix(), Follow: follow,
+		})
+		if insertErr != nil {
+			return fmt.Errorf("insert follow inbox item: %w", insertErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("queue work of follow %s for %s: %w", follow, host, err)
+	}
+	return id, nil
+}
+
+// InboxItemsOfKind returns every item of kind in host's inbox, settled or not, in id order.
+func (s *Store) InboxItemsOfKind(ctx context.Context, host string, kind fleetv1.WorkKind) ([]InboxItem, error) {
+	rows, err := sqlcgen.New(s.read).ListInboxOfKind(ctx, sqlcgen.ListInboxOfKindParams{Host: host, Kind: int64(kind)})
+	if err != nil {
+		return nil, fmt.Errorf("list work of kind %s of %s: %w", kind, host, err)
+	}
+	items := make([]InboxItem, 0, len(rows))
+	for _, row := range rows {
+		item, convErr := inboxItemOf(row)
+		if convErr != nil {
+			return nil, fmt.Errorf("read work of kind %s of %s: %w", kind, host, convErr)
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// WorkItem returns the item of id in host's inbox, taken, settled or not, and whether host holds it.
+func (s *Store) WorkItem(ctx context.Context, host string, id int64) (InboxItem, bool, error) {
+	row, err := sqlcgen.New(s.read).GetInboxItem(ctx, sqlcgen.GetInboxItemParams{Host: host, ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return InboxItem{}, false, nil
+	}
+	if err != nil {
+		return InboxItem{}, false, fmt.Errorf("read work %d of %s: %w", id, host, err)
+	}
+	item, convErr := inboxItemOf(row)
+	if convErr != nil {
+		return InboxItem{}, false, fmt.Errorf("read work %d of %s: %w", id, host, convErr)
+	}
+	return item, true, nil
+}
+
 // InboxStats returns, for each host with untaken inbox items, how many there are and when the oldest was queued. A
 // host with none is absent from the map. It reads on the store's read connection and returns an error that matches
 // ErrUnavailable when the store file is missing or the database is busy.
@@ -310,8 +399,12 @@ func inboxItemOf(row sqlcgen.HostInbox) (InboxItem, error) {
 	if err != nil {
 		return InboxItem{}, fmt.Errorf("item %d kind: %w", row.ID, err)
 	}
+	follow, err := nullableString(row.Follow)
+	if err != nil {
+		return InboxItem{}, fmt.Errorf("item %d follow: %w", row.ID, err)
+	}
 	return InboxItem{
-		ID: row.ID, Host: row.Host, Kind: kind, Owner: owner, Work: row.Work,
+		ID: row.ID, Host: row.Host, Kind: kind, Owner: owner, Work: row.Work, Follow: follow,
 		Queued: time.Unix(row.Queued, 0), Taken: taken, Settled: settled, Result: result,
 	}, nil
 }
@@ -363,4 +456,16 @@ func nullableBytes(value any) ([]byte, error) {
 		return nil, fmt.Errorf("column holds %T, want []byte", value)
 	}
 	return blob, nil
+}
+
+// nullableString converts a nullable text column to its string, and a NULL to "".
+func nullableString(value any) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	text, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("column holds %T, want string", value)
+	}
+	return text, nil
 }

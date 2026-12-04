@@ -2,15 +2,18 @@ package holder
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
 const (
@@ -54,35 +57,46 @@ func procStartOf(t *testing.T, pid int) string {
 	return fields[pidsStartField]
 }
 
-// readPidsRecord returns the pids record at path. It fails the test when the file cannot be read or decoded.
+// readPidsRecord returns the pids record at path, a holder/v1 Pids message. It fails the test when the file cannot be
+// read or decoded.
 func readPidsRecord(t *testing.T, path string) Pids {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		t.Fatalf("read pids %s: %v", path, err)
 	}
-	var pids Pids
-	if err = json.Unmarshal(data, &pids); err != nil {
+	var msg holderv1.Pids
+	if err = proto.Unmarshal(data, &msg); err != nil {
 		t.Fatalf("decode pids %s: %v", path, err)
 	}
-	return pids
+	return pidsFromMessage(&msg)
 }
 
-// requirePidsKeys fails unless the record at path holds exactly the keys its shape names.
+// requirePidsKeys fails unless the record at path holds exactly the fields its shape names: holder, holder_start, child
+// and child_start, numbered 1 to 4.
 func requirePidsKeys(t *testing.T, path string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		t.Fatalf("read pids %s: %v", path, err)
 	}
-	var fields map[string]json.RawMessage
-	if err = json.Unmarshal(data, &fields); err != nil {
-		t.Fatalf("decode pids %s: %v", path, err)
+	var got []protowire.Number
+	for raw := data; len(raw) > 0; {
+		num, typ, n := protowire.ConsumeTag(raw)
+		if n < 0 {
+			t.Fatalf("decode pids %s: %v", path, protowire.ParseError(n))
+		}
+		raw = raw[n:]
+		m := protowire.ConsumeFieldValue(num, typ, raw)
+		if m < 0 {
+			t.Fatalf("decode pids %s: %v", path, protowire.ParseError(m))
+		}
+		got = append(got, num)
+		raw = raw[m:]
 	}
-	got := slices.Sorted(maps.Keys(fields))
-	want := []string{"child", "childStart", "holder", "holderStart"}
+	want := []protowire.Number{1, 2, 3, 4}
 	if !slices.Equal(got, want) {
-		t.Errorf("pids record keys = %q, want %q", got, want)
+		t.Errorf("pids record fields = %v, want %v", got, want)
 	}
 }
 
@@ -266,5 +280,5 @@ func TestPidsHolderWithUnwritableRecordStopsChildAndWritesExit(t *testing.T) {
 	}
 	requireNoSocket(t, socketOf(t, cfg.Dir))
 	awaitLockFree(t, cfg.Dir)
-	assertDirNames(t, cfg.Dir, ExitName, PidsName, LockName, segmentName(0))
+	assertDirNames(t, cfg.Dir, ExitName, PidsName, LockName, segmentName(0), WireName)
 }

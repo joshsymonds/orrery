@@ -125,7 +125,7 @@ func passGitAnswer(work *fleetv1.Work) *fleetv1.Result {
 // reportPassResult reports result from host to keeper.
 func reportPassResult(ctx context.Context, keeper *fleetctl.Keeper, host string, result *fleetv1.Result) error {
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: result}}
-	if err := keeper.Report(ctx, host, req); err != nil {
+	if _, err := keeper.Report(ctx, host, req); err != nil {
 		return fmt.Errorf("report result of %s: %w", host, err)
 	}
 	return nil
@@ -138,7 +138,7 @@ func reportPassHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string, pro
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
 		Heartbeat: &fleetv1.Heartbeat{Protocol: protocol},
 	}}
-	if err := keeper.Report(t.Context(), host, req); err != nil {
+	if _, err := keeper.Report(t.Context(), host, req); err != nil {
 		t.Fatalf("report the heartbeat of %s: %v", host, err)
 	}
 }

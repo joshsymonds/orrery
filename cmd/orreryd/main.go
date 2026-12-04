@@ -1758,13 +1758,12 @@ func (h *sessionHost) stop() error {
 }
 
 // drainingRelay returns next, which serves the relay's calls, refusing each call but a host's own once draining is set.
-// A host's own calls are the Fleet service, through which it takes its work and reports its results, and the holder
-// links it dials back for that work (protocol.LinkPath). Every other call, as a host's CLI or MCP call that would start
-// new work, is answered 503, which a Connect client reads as unavailable.
+// A host's own calls are the Fleet service, through which it takes its work and reports its results. Every other call, as
+// a host's CLI or MCP call that would start new work, is answered 503, which a Connect client reads as unavailable.
 func drainingRelay(next http.Handler, draining *atomic.Bool) http.Handler {
 	fleet := "/" + fleetv1connect.FleetName + "/"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hosts := strings.HasPrefix(r.URL.Path, fleet) || strings.HasPrefix(r.URL.Path, protocol.LinkPath)
+		hosts := strings.HasPrefix(r.URL.Path, fleet)
 		if draining.Load() && !hosts {
 			http.Error(w, "orreryd is shutting down", http.StatusServiceUnavailable)
 			return
@@ -1952,6 +1951,7 @@ func (h *sessionHost) newSteps(
 		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
+		Escalation:   build.WatchEscalation(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
 		GateTriage: triage,

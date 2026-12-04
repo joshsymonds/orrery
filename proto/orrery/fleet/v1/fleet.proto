@@ -103,10 +103,6 @@ message Work {
     // Launch asks the host to start the session of a launch under a holder, as holderhost.Host.Launch does.
     Launch launch = 13;
 
-    // Attach asks the host to splice a connection onto the holder socket of a session, as holderhost.Host.Reattach does.
-    // The host dials the connection over the link that the Work's id names.
-    Attach attach = 14;
-
     // Stop asks the host to end the holder of a session and leave its directory in place, as holderhost.Host.Stop does.
     Stop stop = 15;
 
@@ -120,16 +116,8 @@ message Work {
     // does.
     StopOrphan stop_orphan = 18;
 
-    // Gone asks the host for the gone holder of a session: its exit record in the Result, and its stdout from the
-    // Gone's offset to its end over the link that the Work's id names.
-    Gone gone = 19;
-
     // Sessions asks the host for the ids of the sessions that have a holder directory on it.
     Sessions sessions = 20;
-
-    // End waits until the holder of a session has ended, then answers with its exit record, which is absent when the
-    // holder wrote none, as after a kill.
-    End end = 21;
 
     // Git asks the host to run one git, as hostexec.Host.Git does.
     Git git = 22;
@@ -142,10 +130,6 @@ message Work {
 
     // GateLaunch asks the host to start a gate's child under a holder, as hostexec.Host.Launch does.
     GateLaunch gate_launch = 25;
-
-    // GateAttach asks the host to splice a connection onto the holder socket of a gate directory, as hostexec.Host.Reattach
-    // does. The host dials the connection over the link that the Work's id names.
-    GateAttach gate_attach = 26;
 
     // GateStop asks the host to end the holder of a gate directory and leave the directory in place, as hostexec.Host.Stop
     // does.
@@ -177,6 +161,22 @@ message Work {
     // Cancel names a host-work item the controller cancels. The host stops that item's run if it is still running, answers
     // the item with a canceled Result unless it has given the item a Result already, and answers the cancel ok.
     Cancel cancel = 37;
+
+    // Follow asks the host to follow the holder of a session, or of a gate's holder directory when holder_dir is set. The
+    // host pushes the holder's stdout to the controller as Output reports, from the offset replay_from, for as long as the
+    // follow is unsettled, and it writes the stdin that the Write Works of this Work's id name. The follow settles with
+    // the exit record the holder writes, as an ExitAnswer of its Result. A follow of a holder the host does not have
+    // settles with RESULT_CODE_GONE, and a follow of a live holder of another wire version settles with
+    // RESULT_CODE_UNATTACHABLE.
+    Follow follow = 38;
+
+    // Write asks the host to write data to the stdin of the holder that the follow named by follow reads. The host applies
+    // each write_id once: a write it has applied already answers with a WriteAnswer whose duplicate is true.
+    Write write = 39;
+
+    // Cursor tells the host how much of the follow's stdout the controller has consumed, and the stdout offset that the
+    // follow's pushes start at from then on.
+    Cursor cursor = 40;
   }
 
   // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
@@ -186,6 +186,22 @@ message Work {
   // Field 33 and the name host_state were the HostState field, which the host's Health replaces.
   reserved 33;
   reserved "host_state";
+
+  // Field 14 and the name attach were the Attach field, which the follow of a session replaces.
+  reserved 14;
+  reserved "attach";
+
+  // Field 19 and the name gone were the Gone field, which the follow of a session replaces.
+  reserved 19;
+  reserved "gone";
+
+  // Field 21 and the name end were the End field, which the follow of a session replaces.
+  reserved 21;
+  reserved "end";
+
+  // Field 26 and the name gate_attach were the GateAttach field, which the follow of a gate replaces.
+  reserved 26;
+  reserved "gate_attach";
 }
 
 // WorkKind names the kind of a Work, one value for each field of the Work's kind oneof. Each value is the number of the
@@ -230,8 +246,9 @@ enum WorkKind {
   // The kind of launch.
   WORK_KIND_LAUNCH = 13;
 
-  // The kind of attach.
-  WORK_KIND_ATTACH = 14;
+  // The value 14 and the name WORK_KIND_ATTACH were the kind of attach, which the follow of a session replaces.
+  reserved 14;
+  reserved "WORK_KIND_ATTACH";
 
   // The kind of stop.
   WORK_KIND_STOP = 15;
@@ -245,14 +262,16 @@ enum WorkKind {
   // The kind of stop_orphan.
   WORK_KIND_STOP_ORPHAN = 18;
 
-  // The kind of gone.
-  WORK_KIND_GONE = 19;
+  // The value 19 and the name WORK_KIND_GONE were the kind of gone, which the follow of a session replaces.
+  reserved 19;
+  reserved "WORK_KIND_GONE";
 
   // The kind of sessions.
   WORK_KIND_SESSIONS = 20;
 
-  // The kind of end.
-  WORK_KIND_END = 21;
+  // The value 21 and the name WORK_KIND_END were the kind of end, which the follow of a session replaces.
+  reserved 21;
+  reserved "WORK_KIND_END";
 
   // The kind of git.
   WORK_KIND_GIT = 22;
@@ -266,8 +285,9 @@ enum WorkKind {
   // The kind of gate_launch.
   WORK_KIND_GATE_LAUNCH = 25;
 
-  // The kind of gate_attach.
-  WORK_KIND_GATE_ATTACH = 26;
+  // The value 26 and the name WORK_KIND_GATE_ATTACH were the kind of gate_attach, which the follow of a gate replaces.
+  reserved 26;
+  reserved "WORK_KIND_GATE_ATTACH";
 
   // The kind of gate_stop.
   WORK_KIND_GATE_STOP = 27;
@@ -295,6 +315,15 @@ enum WorkKind {
 
   // The kind of cancel.
   WORK_KIND_CANCEL = 37;
+
+  // The kind of follow.
+  WORK_KIND_FOLLOW = 38;
+
+  // The kind of write.
+  WORK_KIND_WRITE = 39;
+
+  // The kind of cursor.
+  WORK_KIND_CURSOR = 40;
 
   // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
   reserved 36;
@@ -354,16 +383,6 @@ message LaunchSpec {
   bool step = 7;
 }
 
-// Attach names the session whose holder an attach Work splices a connection onto, and the stdout offset the attach
-// replays from.
-message Attach {
-  // The session whose holder the connection is spliced onto. Its holder is found by this id.
-  string session = 1;
-
-  // The stdout offset the attach replays from.
-  int64 offset = 2;
-}
-
 // Stop names the session whose holder a stop Work ends.
 message Stop {
   // The session whose holder ends. Its holder directory is left in place.
@@ -388,23 +407,8 @@ message StopOrphan {
   string session = 1;
 }
 
-// Gone names the session whose gone holder a gone Work reads, and the stdout offset its stdout streams from.
-message Gone {
-  // The session whose gone holder is read. Its holder is found by this id.
-  string session = 1;
-
-  // The stdout offset the spooled stdout streams from.
-  int64 offset = 2;
-}
-
 // Sessions asks for the ids of the sessions that have a holder directory on the host. It has no fields.
 message Sessions {}
-
-// End names the session whose holder an end Work waits on.
-message End {
-  // The session whose holder has ended when the Result comes.
-  string session = 1;
-}
 
 // Git names one git run a git Work makes on the host.
 message Git {
@@ -564,15 +568,6 @@ message GateSpec {
   int64 tail = 9;
 }
 
-// GateAttach names the gate directory whose holder a gate_attach Work splices a connection onto.
-message GateAttach {
-  // The holder directory of the gate.
-  string holder_dir = 1;
-
-  // The systemd-run path the holder was launched under, or empty when it was started plainly.
-  string scope = 2;
-}
-
 // GateStop names the gate directory whose holder a gate_stop Work ends, leaving the directory in place.
 message GateStop {
   // The holder directory of the gate.
@@ -639,6 +634,45 @@ message Cancel {
   string work = 1;
 }
 
+// Follow names the holder a follow Work follows: the session's holder, or the holder of a gate directory when gate is set.
+message Follow {
+  // The session whose holder is followed. Its holder is found by this id. Empty when holder_dir names the holder.
+  string session = 1;
+
+  // The holder directory of the gate whose holder is followed, in place of session.
+  string holder_dir = 2;
+
+  // Whether the holder is a gate's.
+  bool gate = 3;
+
+  // The stdout offset the node's pushes of the follow start at.
+  int64 replay_from = 4;
+}
+
+// Write names one write to the stdin of a followed holder.
+message Write {
+  // The id of the follow Work whose holder is written to, in decimal.
+  string follow = 1;
+
+  // The controller's id of this write. A write whose id the holder has applied already is not written again.
+  string write_id = 2;
+
+  // The bytes written to the holder's stdin.
+  bytes data = 3;
+}
+
+// Cursor names how far the controller has consumed the stdout of a follow.
+message Cursor {
+  // The id of the follow Work whose stdout is consumed, in decimal.
+  string follow = 1;
+
+  // The stdout offset just past the last byte the controller has consumed.
+  int64 consumed = 2;
+
+  // The stdout offset that the follow's pushes start at from this cursor on.
+  int64 replay_from = 3;
+}
+
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
 // Result of one Work.
 message ReportRequest {
@@ -659,11 +693,34 @@ message ReportRequest {
 
     // Health is the host's health: its clock, the stats of its status command, its readings and its build.
     Health health = 5;
+
+    // Output is one push of the stdout of a follow, named by the follow's Work.
+    Output output = 6;
   }
 }
 
-// ReportResponse is the reply to a Report. It has no fields.
-message ReportResponse {}
+// Output is one push of the stdout of a followed holder: the bytes from offset onward, as the holder wrote them.
+message Output {
+  // The id of the follow Work the push belongs to, in decimal.
+  string follow = 1;
+
+  // The stdout offset of data's first byte.
+  int64 offset = 2;
+
+  // The stdout bytes pushed.
+  bytes data = 3;
+}
+
+// ReportResponse is the reply to a Report.
+message ReportResponse {
+  // The stdout offset the controller needs when a push arrived at a gap: the node pushes again from it. It is 0 when the
+  // push was taken.
+  int64 need = 1;
+
+  // Whether no reader takes the follow yet. The node pushes nothing more for the follow until its next cursor, and then
+  // pushes from that cursor's replay_from.
+  bool hold = 2;
+}
 
 // Heartbeat is the state of a host: its panes, the folders under its roots, the roots and the build its running orrery
 // was built from.
@@ -884,13 +941,6 @@ message Result {
     // ExitRecord answers an exit_record Work with the exit record of the gate directory's holder.
     ExitAnswer exit_record = 16;
 
-    // End answers an end Work with the exit record of the session's holder.
-    ExitAnswer end = 17;
-
-    // Gone answers a gone Work with the exit record of the session's gone holder. The stdout that follows comes over the
-    // link that the Work's id names.
-    ExitAnswer gone = 18;
-
     // Git answers a git Work with what git wrote and how it ended.
     GitAnswer git = 19;
 
@@ -908,10 +958,24 @@ message Result {
 
     // WakePane answers a wake_pane Work with whether the pane was woken.
     WakePaneAnswer wake_pane = 25;
+
+    // Follow answers a follow Work with the exit record that the followed holder wrote when the follow settles.
+    ExitAnswer follow = 27;
+
+    // Write answers a write Work with whether the holder had already applied the write.
+    WriteAnswer write = 28;
   }
 
   reserved 24;
   reserved "host_state";
+
+  // Field 17 and the name end were the End answer, which the follow of a session answers with.
+  reserved 17;
+  reserved "end";
+
+  // Field 18 and the name gone were the Gone answer, which the follow of a session answers with.
+  reserved 18;
+  reserved "gone";
 }
 
 // ResultCode names why a failed Result failed: a Connect code name, or a holder class the node protocol names.
@@ -1001,8 +1065,8 @@ message SessionsAnswer {
   repeated string sessions = 1;
 }
 
-// ExitAnswer is the answer of an exit_record, end or gone Work: the exit record of a holder, and whether the holder
-// wrote one.
+// ExitAnswer is the answer of an exit_record or follow Work: the exit record of a holder, and whether the holder wrote
+// one.
 message ExitAnswer {
   // The exit record. It is set only when written is true.
   Exit exit = 1;
@@ -1173,6 +1237,13 @@ message AliveAnswer {
 message WakePaneAnswer {
   // Whether the pane was woken.
   bool woke = 1;
+}
+
+// WriteAnswer is the answer of a write Work: whether the holder had already applied the write, so that nothing was written
+// again.
+message WriteAnswer {
+  // Whether the write's id was applied already.
+  bool duplicate = 1;
 }
 
 // ReportSeenRequest names the tmux pane the caller's host saw, and when.

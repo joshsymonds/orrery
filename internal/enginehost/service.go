@@ -203,7 +203,6 @@ func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	failuresPath, failuresHandler := enginev1connect.NewFailuresHandler(
 		&failureService{ledger: cfg.Failures, now: time.Now}, opts...)
 	mux := http.NewServeMux()
-	mux.Handle(protocol.LinkPath, linkHandler(cfg.Fleet))
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
 	mux.Handle(epicsPath, epicsHandler)

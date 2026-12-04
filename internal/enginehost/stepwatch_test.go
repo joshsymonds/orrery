@@ -49,7 +49,7 @@ func watchWantQuiet(t *testing.T, w *stepWatch, d time.Duration) {
 
 // watchApply applies verdict to trip at d and returns the action.
 func watchApply(w *stepWatch, d time.Duration, trip watchTrip, verdict string) watchAction {
-	return w.apply(watchAt(d), trip, verdict)
+	return w.apply(watchAt(d), trip, verdict, "doing "+string(trip.Kind))
 }
 
 // watchNudgeLands applies verdict to trip at d, asserts that it calls for a nudge, and lands that nudge at d, as the run
@@ -109,14 +109,17 @@ func TestWatchSilenceCountsModelTimeOnly(t *testing.T) {
 	w := watchNewAt(time.Hour)
 	watchStart(w, 0)
 	watchOpen(w, time.Minute)
-	// Eleven minutes of wall time pass with the call open. Silence must not have accrued, so the periodic
-	// check is what trips, not silent.
-	watchApply(w, 12*time.Minute, watchWantDue(t, w, 12*time.Minute, watchTripPeriodic), watchVerdictProgressing)
-	watchApply(w, 20*time.Minute, watchWantDue(t, w, 20*time.Minute, watchTripPeriodic), watchVerdictProgressing)
-	watchClose(w, 21*time.Minute)
-	// Model time resumes at the tool result, so nine minutes of model time have passed at 30 minutes.
-	watchApply(w, 30*time.Minute, watchWantDue(t, w, 30*time.Minute, watchTripPeriodic), watchVerdictProgressing)
-	watchWantDue(t, w, 31*time.Minute, watchTripSilent)
+	// Eleven minutes of wall time pass with the call open, and its tool_stuck trip comes at each five minutes of it.
+	// Silence must not have accrued, so each trip is the call's, not silent.
+	trip := watchWantDue(t, w, 6*time.Minute, watchTripToolStuck)
+	watchApply(w, 6*time.Minute, trip, watchVerdictLongCommand)
+	trip = watchWantDue(t, w, 11*time.Minute, watchTripToolStuck)
+	watchApply(w, 11*time.Minute, trip, watchVerdictLongCommand)
+	watchClose(w, 12*time.Minute)
+	// Model time resumes at the tool result, so the periodic check is due five minutes after the last verdict, and the
+	// silent trip ten minutes after the result.
+	watchApply(w, 16*time.Minute, watchWantDue(t, w, 16*time.Minute, watchTripPeriodic), watchVerdictProgressing)
+	watchWantDue(t, w, 22*time.Minute, watchTripSilent)
 }
 
 // Time between turns is not model time: the overtime limit counts only the two turns' running time.
@@ -172,29 +175,28 @@ func TestWatchAnyEventResetsSilence(t *testing.T) {
 	watchWantDue(t, w, 19*time.Minute, watchTripSilent)
 }
 
-// A tool call open thirty minutes is stuck. Silence does not accrue while it is open.
+// A tool call open five minutes is stuck. Silence does not accrue while it is open.
 func TestWatchToolStuckAtThirtyMinutes(t *testing.T) {
 	t.Parallel()
 	w := watchNewAt(time.Hour)
 	watchStart(w, 0)
 	watchOpen(w, 0)
-	watchPeriodicChecks(t, w, 0, 30*time.Minute)
-	watchWantQuiet(t, w, 29*time.Minute)
-	trip := watchWantDue(t, w, 30*time.Minute, watchTripToolStuck)
+	watchWantQuiet(t, w, 4*time.Minute+59*time.Second)
+	trip := watchWantDue(t, w, 5*time.Minute, watchTripToolStuck)
 	if trip.ToolUseID != watchToolID {
 		t.Fatalf("tool_stuck names call %q, want %q", trip.ToolUseID, watchToolID)
 	}
 }
 
-// A long_command verdict extends the named call on each of its trips: the call trips again thirty minutes after each
+// A long_command verdict extends the named call on each of its trips: the call trips again five minutes after each
 // verdict, and its time never ends the step.
 func TestWatchLongCommandExtendsOnEachTrip(t *testing.T) {
 	t.Parallel()
 	w := watchNewAt(3 * time.Hour)
 	watchStart(w, 0)
 	watchOpen(w, 0)
-	for _, at := range []time.Duration{30 * time.Minute, 60 * time.Minute, 90 * time.Minute} {
-		watchPeriodicChecks(t, w, at-30*time.Minute, at)
+	for _, at := range []time.Duration{5 * time.Minute, 10 * time.Minute, 15 * time.Minute} {
+		watchPeriodicChecks(t, w, at-5*time.Minute, at)
 		watchWantQuiet(t, w, at-time.Minute)
 		trip := watchWantDue(t, w, at, watchTripToolStuck)
 		if got := watchApply(w, at, trip, watchVerdictLongCommand); got != (watchAction{Kind: watchActExtend}) {
@@ -253,7 +255,7 @@ func TestWatchCarryOnVerdictRestartsTheTrippedBackstop(t *testing.T) {
 		carry watchActionKind
 	}{
 		{kind: watchTripOvertime, limit: 4 * time.Minute, at: 4 * time.Minute, carry: watchActNone},
-		{kind: watchTripToolStuck, limit: time.Hour, at: 30 * time.Minute, open: true, carry: watchActExtend},
+		{kind: watchTripToolStuck, limit: time.Hour, at: 5 * time.Minute, open: true, carry: watchActExtend},
 		{kind: watchTripSilent, limit: time.Hour, at: 10 * time.Minute, carry: watchActNone},
 	}
 	for _, k := range kinds {
@@ -287,7 +289,7 @@ func TestWatchLoopingOrWedgedNudgesThenEnds(t *testing.T) {
 		open  bool
 	}{
 		{kind: watchTripOvertime, limit: 4 * time.Minute, at: 4 * time.Minute},
-		{kind: watchTripToolStuck, limit: 2 * time.Hour, at: 30 * time.Minute, open: true},
+		{kind: watchTripToolStuck, limit: 2 * time.Hour, at: 5 * time.Minute, open: true},
 		{kind: watchTripSilent, limit: time.Hour, at: 10 * time.Minute},
 		{kind: watchTripPeriodic, limit: time.Hour, at: 5 * time.Minute},
 	}
@@ -447,10 +449,9 @@ func TestWatchStaleTripActsNone(t *testing.T) {
 		w := watchNewAt(time.Hour)
 		watchStart(w, 0)
 		watchOpen(w, 0)
-		watchPeriodicChecks(t, w, 0, 30*time.Minute)
-		trip := watchWantDue(t, w, 30*time.Minute, watchTripToolStuck)
-		watchClose(w, 31*time.Minute)
-		if got := watchApply(w, 31*time.Minute, trip, watchVerdictLongCommand); got != none {
+		trip := watchWantDue(t, w, 5*time.Minute, watchTripToolStuck)
+		watchClose(w, 6*time.Minute)
+		if got := watchApply(w, 6*time.Minute, trip, watchVerdictLongCommand); got != none {
 			t.Fatalf("closed call: got %+v, want none", got)
 		}
 	})
@@ -624,7 +625,7 @@ func TestWatchEventRacesDue(t *testing.T) {
 		for i := 1; i <= 500; i++ {
 			d := time.Duration(i) * time.Second
 			if trip, ok := w.due(watchAt(d)); ok {
-				w.apply(watchAt(d), trip, watchVerdictProgressing)
+				w.apply(watchAt(d), trip, watchVerdictProgressing, watchLoopDoing)
 			}
 		}
 	}()
@@ -635,19 +636,18 @@ func TestWatchEventRacesDue(t *testing.T) {
 }
 
 // A nudge on a stuck tool call quiets the watch until the interrupted turn ends and the next begins, so the same call
-// does not trip again on the next tick.
+// does not trip again on the next tick. The nudge restarts the call's five minutes, which run out before the turn ends.
 func TestWatchNudgeQuietsUntilNextTurn(t *testing.T) {
 	t.Parallel()
 	w := watchNewAt(2 * time.Hour)
 	watchStart(w, 0)
 	watchOpen(w, 0)
-	watchPeriodicChecks(t, w, 0, 30*time.Minute)
-	watchNudgeLands(t, w, 30*time.Minute, watchWantDue(t, w, 30*time.Minute, watchTripToolStuck), watchVerdictLooping)
-	watchWantQuiet(t, w, 30*time.Minute+5*time.Second)
-	watchWantQuiet(t, w, 40*time.Minute)
-	watchEndTurn(w, 40*time.Minute+time.Second)
-	watchStart(w, 40*time.Minute+2*time.Second)
-	watchWantDue(t, w, 45*time.Minute+2*time.Second, watchTripPeriodic)
+	watchNudgeLands(t, w, 5*time.Minute, watchWantDue(t, w, 5*time.Minute, watchTripToolStuck), watchVerdictLooping)
+	watchWantQuiet(t, w, 5*time.Minute+5*time.Second)
+	watchWantQuiet(t, w, 9*time.Minute)
+	watchEndTurn(w, 9*time.Minute+time.Second)
+	watchStart(w, 9*time.Minute+2*time.Second)
+	watchWantDue(t, w, 14*time.Minute+2*time.Second, watchTripPeriodic)
 }
 
 // A stale apply still restarts the periodic count, so no periodic check follows it on the next tick.
@@ -656,12 +656,11 @@ func TestWatchStaleApplyRestartsPeriodic(t *testing.T) {
 	w := watchNewAt(2 * time.Hour)
 	watchStart(w, 0)
 	watchOpen(w, 0)
-	watchPeriodicChecks(t, w, 0, 30*time.Minute)
-	trip := watchWantDue(t, w, 30*time.Minute, watchTripToolStuck)
-	watchClose(w, 31*time.Minute)
-	if got := watchApply(w, 31*time.Minute, trip, watchVerdictLongCommand); got.Kind != watchActNone {
+	trip := watchWantDue(t, w, 5*time.Minute, watchTripToolStuck)
+	watchClose(w, 6*time.Minute)
+	if got := watchApply(w, 6*time.Minute, trip, watchVerdictLongCommand); got.Kind != watchActNone {
 		t.Fatalf("closed call: got %+v, want none", got)
 	}
-	watchWantQuiet(t, w, 31*time.Minute+5*time.Second)
-	watchWantDue(t, w, 36*time.Minute, watchTripPeriodic)
+	watchWantQuiet(t, w, 6*time.Minute+5*time.Second)
+	watchWantDue(t, w, 11*time.Minute, watchTripPeriodic)
 }

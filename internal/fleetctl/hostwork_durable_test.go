@@ -2,7 +2,6 @@ package fleetctl_test
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -22,23 +21,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// hostWorkKinds returns each kind of host work, from launch on, which a CallHost or a Link queues in a host's inbox.
+// hostWorkKinds returns each kind of host work, from launch on, which a CallHost queues in a host's inbox.
 func hostWorkKinds() []fleetv1.WorkKind {
 	return []fleetv1.WorkKind{
 		fleetv1.WorkKind_WORK_KIND_LAUNCH,
-		fleetv1.WorkKind_WORK_KIND_ATTACH,
+		fleetv1.WorkKind_WORK_KIND_FOLLOW,
 		fleetv1.WorkKind_WORK_KIND_STOP,
 		fleetv1.WorkKind_WORK_KIND_KILL,
 		fleetv1.WorkKind_WORK_KIND_CLEAR,
 		fleetv1.WorkKind_WORK_KIND_STOP_ORPHAN,
-		fleetv1.WorkKind_WORK_KIND_GONE,
 		fleetv1.WorkKind_WORK_KIND_SESSIONS,
-		fleetv1.WorkKind_WORK_KIND_END,
 		fleetv1.WorkKind_WORK_KIND_GIT,
 		fleetv1.WorkKind_WORK_KIND_COMMAND,
 		fleetv1.WorkKind_WORK_KIND_FILE,
 		fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH,
-		fleetv1.WorkKind_WORK_KIND_GATE_ATTACH,
 		fleetv1.WorkKind_WORK_KIND_GATE_STOP,
 		fleetv1.WorkKind_WORK_KIND_GATE_CLEAR,
 		fleetv1.WorkKind_WORK_KIND_EXIT_RECORD,
@@ -220,14 +216,7 @@ func TestFleetWorkDurableKeeperStoresEveryHostKind(t *testing.T) {
 	works, takeDone := runTake(ctx, keeper)
 	for _, kind := range hostWorkKinds() {
 		work := emptyWorkOf(t, kind)
-		var answers <-chan callAnswer
-		link := kind == fleetv1.WorkKind_WORK_KIND_ATTACH || kind == fleetv1.WorkKind_WORK_KIND_GATE_ATTACH ||
-			kind == fleetv1.WorkKind_WORK_KIND_GONE
-		if link {
-			answers = startLink(t.Context(), keeper, work)
-		} else {
-			answers = startCallHost(t.Context(), keeper, work)
-		}
+		answers := startCallHost(t.Context(), keeper, work)
 		sent := receiveWork(t, works, answers)
 		id := sent.GetId()
 		if _, err := strconv.ParseInt(id, 10, 64); err != nil {
@@ -237,19 +226,14 @@ func TestFleetWorkDurableKeeperStoresEveryHostKind(t *testing.T) {
 			t.Fatalf("sent %v, want the %s Work under id %s", sent, kind, id)
 		}
 		requireStoredItem(t, rig.store, id, kind, true)
-		// A failed Result answers a link without a dial, and an ok one answers a call.
 		result := &fleetv1.Result{
 			Id:         id,
-			Ok:         !link,
+			Ok:         true,
 			Detail:     "stored",
 			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
 		}
 		reportFrom(t, keeper, reportOf(result))
-		answer := <-answers
-		if link && answer.err == nil {
-			t.Fatalf("Link answered %v, want the failed Result as its error", answer.result)
-		}
-		if !link && (answer.err != nil || !proto.Equal(answer.result, result)) {
+		if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, result) {
 			t.Fatalf("CallHost answered %v, %v, want the Result %v", answer.result, answer.err, result)
 		}
 		if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
@@ -315,20 +299,20 @@ func TestFleetWorkDurableKeeperRedeliversAfterTakeReplaced(t *testing.T) {
 	endTake(t, cancelSecond, secondDone)
 }
 
-// TestFleetWorkDurableKeeperNoTimeoutWithdrawal checks that a link waits with no timeout of its own: the clock is advanced past
+// TestFleetWorkDurableKeeperNoTimeoutWithdrawal checks that host work waits with no timeout of its own: the clock is advanced past
 // CallTimeout while the item is sent and unanswered, and the item stays unsettled, so the next Take sends it again. The Keeper
-// asks for no timer for host work at all, and the Link ends with the Result the host gives, not with a timeout.
+// asks for no timer for host work at all, and the CallHost ends with the Result the host gives, not with a timeout.
 func TestFleetWorkDurableKeeperNoTimeoutWithdrawal(t *testing.T) {
 	t.Parallel()
 	rig := newDurableRig(t)
 	keeper := rig.newKeeper()
 	firstCtx, cancelFirst := context.WithCancel(t.Context())
 	firstWorks, firstDone := runTake(firstCtx, keeper)
-	answers := startLink(t.Context(), keeper, gateAttachWork())
+	answers := startCallHost(t.Context(), keeper, followWork("s"))
 	first := receiveWork(t, firstWorks, answers)
 
 	rig.clock.advance(fleetctl.CallTimeout + time.Hour)
-	requireStoredItem(t, rig.store, first.GetId(), fleetv1.WorkKind_WORK_KIND_GATE_ATTACH, true)
+	requireStoredItem(t, rig.store, first.GetId(), fleetv1.WorkKind_WORK_KIND_FOLLOW, true)
 	endTake(t, cancelFirst, firstDone)
 
 	secondCtx, cancelSecond := context.WithCancel(t.Context())
@@ -345,10 +329,9 @@ func TestFleetWorkDurableKeeperNoTimeoutWithdrawal(t *testing.T) {
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
 	}
 	reportFrom(t, keeper, reportOf(failed))
-	answer := <-answers
-	var unavailable *fleetctl.UnavailableError
-	if errors.As(answer.err, &unavailable) || answer.err == nil {
-		t.Fatalf("Link answered %v, want the failed Result as its error, not a timeout", answer.err)
+	if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, failed) {
+		t.Fatalf("CallHost answered %v, %v, want the failed Result %v, not a timeout",
+			answer.result, answer.err, failed)
 	}
 	if asked := rig.clock.timersAsked(); asked != 0 {
 		t.Fatalf("the Keeper asked for %d timers for host work, want none", asked)
@@ -549,4 +532,48 @@ func TestFleetWorkDurableKeeperHoldsNoDeliveryState(t *testing.T) {
 	if scanned == 0 {
 		t.Fatal("found no fleetctl source to scan")
 	}
+}
+
+// TestFleetWorkDurableStartCancelsRemovedKinds checks that a start cancels each unsettled item of a kind this build no longer
+// knows, which an older build queued, whether or not a drive owns it: each is settled canceled on the controller, and the next
+// Take sends neither, so no node is handed an item it cannot carry out.
+func TestFleetWorkDurableStartCancelsRemovedKinds(t *testing.T) {
+	t.Parallel()
+	rig := newDurableRig(t)
+	owner := fleetctl.Owner{Epic: "orrery-0668c87/fleet-durable-messages", Seq: 7}
+	// Kind 14 was the attach kind, which the fleet proto no longer names, so the store holds it as a number this build does not know.
+	removed := fleetv1.WorkKind(14)
+	unowned, err := rig.store.QueueWork(t.Context(), paneHost, removed, store.WorkOwner{}, []byte{}, inboxNow())
+	if err != nil {
+		t.Fatalf("QueueWork of an unowned removed kind: %v", err)
+	}
+	owned, err := rig.store.QueueWork(
+		t.Context(), paneHost, removed, store.WorkOwner{Epic: owner.Epic, Seq: owner.Seq}, []byte{}, inboxNow(),
+	)
+	if err != nil {
+		t.Fatalf("QueueWork of an owned removed kind: %v", err)
+	}
+	ids := []string{strconv.FormatInt(unowned, 10), strconv.FormatInt(owned, 10)}
+
+	keeper := rig.newKeeper()
+	if err := keeper.CancelOrphans(t.Context()); err != nil {
+		t.Fatalf("CancelOrphans: %v", err)
+	}
+	for _, id := range ids {
+		if got := storedResult(t, rig.path, id).GetResultCode(); got != fleetv1.ResultCode_RESULT_CODE_CANCELED {
+			t.Fatalf("removed kind item %s result_code = %v, want RESULT_CODE_CANCELED", id, got)
+		}
+	}
+	if left := unsettledIDs(t, rig.store); len(left) != 0 {
+		t.Fatalf("unsettled after the start = %v, want the removed kind items settled", left)
+	}
+
+	// The first Work the Take sends is the fence, so no removed kind item is handed to the host.
+	takeCtx, cancelTake := context.WithCancel(t.Context())
+	works, done := runTake(takeCtx, keeper)
+	fence := queueUpdate(t, keeper, paneHost, "1111")
+	if got := <-works; got.GetId() != fence {
+		t.Fatalf("the first Work = %s, want the fence %s: a removed kind item was sent", got.GetId(), fence)
+	}
+	endTake(t, cancelTake, done)
 }

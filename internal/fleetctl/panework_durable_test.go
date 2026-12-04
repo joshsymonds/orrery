@@ -274,7 +274,7 @@ func TestPaneWorkMessagesAskerGoneCancelsWatch(t *testing.T) {
 		if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
 			t.Fatalf("unsettled after the asker went = %v, want the watch settled canceled", ids)
 		}
-		err := rig.keeper.Report(t.Context(), paneHost, deltaReport(watchID, 1))
+		_, err := rig.keeper.Report(t.Context(), paneHost, deltaReport(watchID, 1))
 		if !errors.Is(err, fleetctl.ErrNoWatch) {
 			t.Fatalf("delta of the cancelled watch = %v, want ErrNoWatch", err)
 		}
@@ -302,7 +302,7 @@ func TestPaneWorkMessagesAskerGoneCancelsWatch(t *testing.T) {
 		if err := <-watchErr; err != nil {
 			t.Fatalf("Watch after its asker went = %v, want nil", err)
 		}
-		err := rig.keeper.Report(t.Context(), paneHost, deltaReport(watchID, 1))
+		_, err := rig.keeper.Report(t.Context(), paneHost, deltaReport(watchID, 1))
 		if !errors.Is(err, fleetctl.ErrNoWatch) {
 			t.Fatalf("delta of the cancelled watch = %v, want ErrNoWatch", err)
 		}

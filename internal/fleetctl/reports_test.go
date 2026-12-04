@@ -80,7 +80,7 @@ func paneReportRequest(pane *fleetv1.HostPane, transition *fleetv1.PaneTransitio
 // mustReport sends req from keeperHost to keeper, and fails the test when the report is refused.
 func mustReport(t *testing.T, keeper *fleetctl.Keeper, req *fleetv1.ReportRequest) {
 	t.Helper()
-	if err := keeper.Report(t.Context(), keeperHost, req); err != nil {
+	if _, err := keeper.Report(t.Context(), keeperHost, req); err != nil {
 		t.Fatalf("Report: %v", err)
 	}
 }

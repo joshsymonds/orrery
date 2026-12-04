@@ -389,6 +389,9 @@ func (k *Keeper) settleResult(
 		k.finishLocked(id, waiting, result)
 		return nil, nil
 	}
+	if k.finishFeedLocked(host, id, result) {
+		return nil, nil
+	}
 	orphans := []orphan{{item: item, result: result, undeliver: !result.GetOk() && sendKind(item.Kind)}}
 	if item.Kind == kindCancel {
 		target, targetErr := k.cancelTargetLocked(ctx, host, items, item)
@@ -520,11 +523,12 @@ func supersededResult(old, queued int64, target string) ([]byte, error) {
 
 // CancelOrphans cancels the unsettled inbox items that the previous controller's callers left. It runs once when the
 // controller starts, before its Fleet service takes streams, over every unsettled item of every host. Those are the items no
-// drive owns, other than an UpdateOrrery, a send and a cancel: those stay unsettled and are sent on the next Take as they were.
-// An item no Take has sent is settled on the controller with a Result of code canceled, and it is never sent. An item a Take
-// has sent gets a cancel Work that names it, unless an unsettled cancel already names it, and the cancel's Result settles the
-// item too. A Result that arrives later for an item settled here settles nothing and is logged. A failure to read the inbox is
-// returned, and a failure to settle or queue one item is logged, so that item stays unsettled for the next start to cancel.
+// drive owns, other than an UpdateOrrery, a send and a cancel, and each item of a kind this build no longer knows, which an
+// older build queued and no node can carry out. Other items stay unsettled and are sent on the next Take as they were. An item
+// no Take has sent is settled on the controller with a Result of code canceled, and it is never sent. An item a Take has sent
+// gets a cancel Work that names it, unless an unsettled cancel already names it, and the cancel's Result settles the item too.
+// A Result that arrives later for an item settled here settles nothing and is logged. A failure to read the inbox is returned,
+// and a failure to settle or queue one item is logged, so that item stays unsettled for the next start to cancel.
 func (k *Keeper) CancelOrphans(ctx context.Context) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -541,7 +545,8 @@ func (k *Keeper) CancelOrphans(ctx context.Context) error {
 			continue
 		}
 		if item.Taken.IsZero() {
-			// The item is unowned and not a send, so the orphan settleCanceledLocked returns has no one to pass it to.
+			// The orphan settleCanceledLocked returns has no one to pass it to: an unowned item has no drive, and an owned item of
+			// a kind this build does not know has a drive of the previous build, which no flow waits on at start.
 			k.settleCanceledLocked(ctx, item.Host, item)
 		} else if !named[item.ID] {
 			k.queueCancelLocked(ctx, item.Host, item.ID)
@@ -550,10 +555,18 @@ func (k *Keeper) CancelOrphans(ctx context.Context) error {
 	return nil
 }
 
-// cancelsOnStart reports whether a controller that starts cancels item: no drive owns it, and it is neither an UpdateOrrery, a
-// send nor a cancel.
+// cancelsOnStart reports whether a controller that starts cancels item. An item of a kind this build does not know is cancelled
+// whatever owns it, since no node can carry it out and a Take would otherwise hand it to one. Any other item must have no drive
+// owner, and be neither an UpdateOrrery, a send, a cancel nor a follow's item. A follow, its writes and its cursors are settled by
+// their Results or a cancel, and their session's row owns them, so they are left unsettled.
 func cancelsOnStart(item store.InboxItem) bool {
+	if _, known := fleetv1.WorkKind_name[int32(item.Kind)]; !known {
+		return true
+	}
 	if _, owned := ownerOfItem(item); owned {
+		return false
+	}
+	if followKind(item.Kind) {
 		return false
 	}
 	return item.Kind != kindUpdateOrrery && item.Kind != kindCancel && !sendKind(item.Kind)

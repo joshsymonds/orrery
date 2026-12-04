@@ -90,8 +90,10 @@ type watchlessKeeper struct {
 }
 
 // Report refuses the report of host, which names no open watch.
-func (k *watchlessKeeper) Report(_ context.Context, host string, _ *fleetv1.ReportRequest) error {
-	return fmt.Errorf("report of %s: %w", host, fleetctl.ErrNoWatch)
+func (k *watchlessKeeper) Report(
+	_ context.Context, host string, _ *fleetv1.ReportRequest,
+) (*fleetv1.ReportResponse, error) {
+	return nil, fmt.Errorf("report of %s: %w", host, fleetctl.ErrNoWatch)
 }
 
 // paneWorkHosts serves the Hosts service over httptest with fleet, and returns the client that dials it.

@@ -166,7 +166,7 @@ func TestClientDialSendsItsVersionAndWriteAckAndReadMoveTheirFrames(t *testing.T
 	if got := peer.read(); got.Type != TypeWrite || got.ID != "w1" || string(got.Data) != "in" {
 		t.Errorf("frame for Write = %+v, want write w1 carrying %q", got, "in")
 	}
-	if err := conn.Ack(5, 3); err != nil {
+	if err := conn.Ack(5, 3, nil); err != nil {
 		t.Fatalf("Ack = %v, want nil", err)
 	}
 	if got := peer.read(); got.Type != TypeAck || got.Consumed != 5 || got.ReplayFrom != 3 {

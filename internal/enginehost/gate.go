@@ -466,10 +466,12 @@ func gateWaitEnd(
 // the gate's end is waited for as an attempt waits for it. When the holder has ended, its exit record gives the outcome:
 // an exit or a limit is the result, and runs nothing, once the grant the pools may still keep for the ended holder is
 // ended, and a stop, which an owner hold makes, reruns the gate once on grantID. A holder that cannot be attached but
-// has written its record is read the same way. Any other outcome, and a reclaim the pools refuse, is errGateLost. The
-// gate's holder is then ended and cleared, so no later call reads a record that could rerun it. It returns
-// errGateNoPools when pools is nil. A gate that ends on its own is entered in run.Ledger (see gateLedger.record), with
-// its run time measured from grantID's stored start (see readoptStarted).
+// has written its record is read the same way. A holder live at another wire version is stopped by signal, and its
+// records are not read: a release step's gate runs again from its start on grantID (see readoptOlderWire). Any other
+// outcome, and a reclaim the pools refuse, is errGateLost. The gate's holder is then ended and cleared, so no later
+// call reads a record that could rerun it. It returns errGateNoPools when pools is nil. A gate that ends on its own is
+// entered in run.Ledger (see gateLedger.record), with its run time measured from grantID's stored start (see
+// readoptStarted).
 func readoptGrantedGate(
 	ctx context.Context,
 	pools PoolCommands,
@@ -509,12 +511,36 @@ func readoptGrantedGateEnd(
 	case errors.Is(err, hostexec.ErrGone):
 		return readoptEnded(ctx, pools, req, run, plan, grantID)
 	}
+	// A holder of another wire writes records this build cannot read, so it is judged before any record is read.
+	var versionErr *hostexec.VersionError
+	if errors.As(err, &versionErr) && releaseStepArgv(run.Argv) {
+		return readoptOlderWire(ctx, pools, req, run, plan, grantID)
+	}
 	// A holder writes its exit record before it removes its socket, and frees its lock last, so a holder that is ending
 	// can be unattachable with its record already written. That record is the gate's outcome.
 	if _, recorded := gateExitRecord(plan.host, plan.dir); recorded {
 		return readoptEnded(ctx, pools, req, run, plan, grantID)
 	}
 	return gateResult{}, errors.Join(errGateLost, err, gateEnd(ctx, plan.host, plan.dir))
+}
+
+// readoptOlderWire takes over a release step's gate whose holder is live at another wire version. That holder cannot be
+// attached, and its records are not read: gateClear stops it by signal and clears its directory, as holder.Clear does
+// for a holder of another wire. The gate then runs again from its start on grantID, the grant it held. The step's check
+// runs first, and a check that already holds records the step as met without running the step's command. A holder that
+// cannot be cleared is errGateLost, as any gate whose holder cannot be ended is.
+func readoptOlderWire(
+	ctx context.Context,
+	pools PoolCommands,
+	req grants.Request,
+	run gateRun,
+	plan gatePlan,
+	grantID string,
+) (gateResult, error) {
+	if err := gateClear(ctx, plan.host, plan.dir); err != nil {
+		return gateResult{}, errors.Join(errGateLost, err)
+	}
+	return gateRerun(ctx, pools, req, run, grantID)
 }
 
 // readoptServed reclaims grantID for req, naming the holder that process is attached to, and waits for the gate's end

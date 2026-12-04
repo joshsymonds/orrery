@@ -23,7 +23,7 @@ const (
 )
 
 // blockingHostWork is the HostWork of the concurrency test. Its Answer of blockedWorkID signals started, and then waits
-// until release is closed. Any other Work is answered at once. Link is not called in these tests, so the embedded nil
+// until release is closed. Any other Work is answered at once. Follow is not called in these tests, so the embedded nil
 // HostWork supplies it.
 type blockingHostWork struct {
 	fleetagent.HostWork
@@ -69,7 +69,7 @@ func (c ackedClient) Report(ctx context.Context, req *connect.Request[fleetv1.Re
 // closed. Once the controller has accepted each Result, neither item keeps a started or done file.
 func TestTakeHostWorkConcurrent(t *testing.T) {
 	server := &takeServer{streams: make(chan takeStream, 1), reports: make(chan *fleetv1.ReportRequest, 16)}
-	blocked := &fleetv1.Work{Id: blockedWorkID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: "s"}}}
+	blocked := &fleetv1.Work{Id: blockedWorkID, Kind: &fleetv1.Work_Stop{Stop: &fleetv1.Stop{Session: "s"}}}
 	quick := &fleetv1.Work{Id: quickWorkID, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
 	server.streams <- takeStream{works: []*fleetv1.Work{blocked, quick}, hold: true}
 	host := blockingHostWork{started: make(chan struct{}), release: make(chan struct{})}

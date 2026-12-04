@@ -201,21 +201,13 @@ const HeaderHost = "Orrery-Host"
 // controller reports it in each HostRecord. fleetctl.ProtocolVersion is this value. It lives here so the release step
 // can read it: fleetctl imports the store, which imports the release step, so the step cannot import fleetctl. It changes
 // with any fleet proto message or the Work id form; fleetctl's wire_test.go pins the fingerprint of each version's wire.
-const FleetProtocolVersion uint32 = 4
+const FleetProtocolVersion uint32 = 5
 
 // HeaderSecret carries the fleet secret that a host's forwarder sets on each session-service call it relays to the
 // controller. The relay admits a call only when the secret it carries matches the relay's own.
 //
 //nolint:gosec // G101 matches the name, but the value is the name of an HTTP header, which holds no credential.
 const HeaderSecret = "Orrery-Fleet-Secret"
-
-// LinkPath is the path a host dials for the holder link of a host-work Work. The Work's id follows it, so the link of
-// the Work named h5 is dialed at /orrery.fleet.v1.Link/h5.
-const LinkPath = "/orrery.fleet.v1.Link/"
-
-// LinkUpgrade is the HTTP/1.1 Upgrade token of the holder link. A host dials LinkPath with it for an attach, gate_attach
-// or gone Work, and the connection that the upgrade leaves open carries the holder's wire.
-const LinkUpgrade = "orrery-link"
 
 // SocketPath resolves the daemon socket: flagValue when non-empty, else ORRERY_SOCKET,
 // else $XDG_RUNTIME_DIR/orrery/orreryd.sock. It returns an error when none of them is set.

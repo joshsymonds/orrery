@@ -21,9 +21,9 @@ type callOutcome struct {
 }
 
 // TestNodeAnswersOnceReplay20261201 replays the node restart of 2026-12-01 on a fake node. Two sessions run on b with
-// their end watches open. A launch of a third session is in flight on b, and a step's Work is answered there too: the
+// their follows open. A launch of a third session is in flight on b, and a step's Work is answered there too: the
 // controller refuses both Results, so the node records each Result before it sends it, and the Take drops with both
-// still unstored. Restarting b keeps every session: none is recorded failed or interrupted, each end watch is handed to
+// still unstored. Restarting b keeps every session: none is recorded failed or interrupted, each follow is handed to
 // the new Take and waits there, and each holder's exit reaches the controller once the holder ends. The node carries the
 // launch out once and sends its recorded Result before it opens the new Take, so the controller hands the launch to b
 // once and its holder starts once. The step's Result, recorded before the restart, reaches the controller after it.
@@ -48,7 +48,7 @@ func TestNodeAnswersOnceReplay20261201(t *testing.T) {
 		dirs = append(dirs, dir)
 	}
 	for _, id := range sessions {
-		fleet.AwaitEndDeliveries(t, "b", id, 1)
+		fleet.AwaitFollowDeliveries(t, "b", id, 1)
 	}
 	// The launches of the sessions above are final, so the launch in flight is the difference from their counts.
 	launchesCarried, launchesHanded := fleet.CarryOuts(t, "b", "launch"), fleet.Deliveries(t, "b", "launch")
@@ -67,8 +67,10 @@ func TestNodeAnswersOnceReplay20261201(t *testing.T) {
 		}})
 		stepped <- callOutcome{res: res, err: err}
 	}()
-	// Both Results are refused once the node has recorded them, so the restart finds each one on its disk.
-	fleet.AwaitRefused(t, "b", 2)
+	// Both Results are refused once the node has recorded them, so the restart finds each one on its disk. The cursors of the
+	// sessions' follows are answered too, so only the Results of the step and of the launch are waited for.
+	fleet.AwaitRefusedKind(t, "b", "sessions", 1)
+	fleet.AwaitRefusedKind(t, "b", "launch", 1)
 
 	fleet.StopAgent(t, "b")
 	fleet.ReleaseResults(t, "b")
@@ -104,9 +106,9 @@ func TestNodeAnswersOnceReplay20261201(t *testing.T) {
 	if n := fleet.Deliveries(t, "b", "launch") - launchesHanded; n != 1 {
 		t.Errorf("the launch in flight was handed to b %d times, want once", n)
 	}
-	// No holder has ended, so each end watch of a session on b is handed to the new Take again, and the node waits on it.
+	// No holder has ended, so each follow of a session on b is handed to the new Take again, and the node waits on it.
 	for _, id := range sessions {
-		fleet.AwaitEndDeliveries(t, "b", id, 2)
+		fleet.AwaitFollowDeliveries(t, "b", id, 2)
 	}
 
 	all := append(slices.Clone(sessions), launch.id)
@@ -140,7 +142,7 @@ func TestNodeAnswersOnceReplay20261201(t *testing.T) {
 		requireProcessRunning(t, fakePID(t, dir))
 	}
 
-	// Each holder ends now, and its end watch reports the exit, so the controller drops the session from its live set.
+	// Each holder ends now, and its follow reports the exit, so the controller drops the session from its live set.
 	for _, id := range all {
 		if err := rig.fleet.Holders["b"].Stop(t.Context(), id); err != nil {
 			t.Fatalf("Stop of session %s on b: %v", id, err)

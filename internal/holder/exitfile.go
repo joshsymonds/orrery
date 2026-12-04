@@ -1,23 +1,24 @@
 package holder
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // ErrExitExists means the exit file already exists, so the holder's exit record was already written.
 var ErrExitExists = errors.New("exit file already exists")
 
-// WriteExit writes exit as JSON to path. The file is created with mode 0600. WriteExit refuses with ErrExitExists
-// when path exists and never replaces an existing file. It writes the record to a temporary file in path's
+// WriteExit writes exit to path as a holder/v1 Exit message. The file is created with mode 0600. WriteExit refuses with
+// ErrExitExists when path exists and never replaces an existing file. It writes the record to a temporary file in path's
 // directory and hard-links that file to path, so a reader sees either no file or the whole record. The temporary
 // file is removed on every return.
 func WriteExit(path string, exit Exit) (err error) {
-	data, err := json.Marshal(exit)
+	data, err := proto.Marshal(exitMessage(&exit))
 	if err != nil {
 		return fmt.Errorf("holder: encode exit: %w", err)
 	}

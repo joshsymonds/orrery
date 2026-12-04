@@ -3,7 +3,6 @@ package fleethost_test
 import (
 	"context"
 	"errors"
-	"net"
 	"reflect"
 	"slices"
 	"strings"
@@ -22,14 +21,13 @@ func healthReceivedAt() time.Time {
 }
 
 // healthKeeper is the fleethost.Keeper of the health tests. Its Health answers health, received at received, or readErr when
-// readErr is set. It counts each CallHost and Link, so a test sees whether the Host queued any Work for its host.
+// readErr is set. It counts each CallHost, so a test sees whether the Host queued any Work for its host.
 type healthKeeper struct {
 	health   *fleetv1.Health
 	received time.Time
 	readErr  error
-	// calls and links count the CallHost and Link calls.
+	// calls counts the CallHost calls.
 	calls int
-	links int
 }
 
 // Compile-time check that *healthKeeper is a fleethost.Keeper.
@@ -39,12 +37,6 @@ var _ fleethost.Keeper = (*healthKeeper)(nil)
 func (k *healthKeeper) CallHost(context.Context, string, *fleetv1.Work) (*fleetv1.Result, error) {
 	k.calls++
 	return nil, errors.New("health keeper: unexpected work")
-}
-
-// Link counts the call and refuses it, since a health read queues no Work.
-func (k *healthKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	k.links++
-	return nil, nil, errors.New("health keeper: unexpected link")
 }
 
 // Ready reports the host ready, with a channel that never closes.
@@ -75,11 +67,28 @@ func (k *healthKeeper) Health(context.Context, string) (*fleetv1.Health, time.Ti
 	return k.health, k.received, nil
 }
 
-// requireNoWork fails t unless the Keeper was asked for no Work: neither a CallHost nor a Link.
+// Follow counts the call and refuses it, since a health read queues no Work.
+func (k *healthKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	k.calls++
+	return "", errors.New("health keeper: unexpected follow")
+}
+
+// Feed returns a FollowFeed with no pushes, since a health read runs no follow.
+func (k *healthKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor counts the call and refuses it, since a health read queues no Work.
+func (k *healthKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	k.calls++
+	return errors.New("health keeper: unexpected cursor")
+}
+
+// requireNoWork fails t unless the Keeper was asked for no Work: no CallHost.
 func (k *healthKeeper) requireNoWork(t *testing.T) {
 	t.Helper()
-	if k.calls != 0 || k.links != 0 {
-		t.Fatalf("the host was asked %d calls and %d links, want none: a health read queues no Work", k.calls, k.links)
+	if k.calls != 0 {
+		t.Fatalf("the host was asked %d calls, want none: a health read queues no Work", k.calls)
 	}
 }
 

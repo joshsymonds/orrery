@@ -15,7 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // reattachRig is a controller whose host b is the fleet's host b, an agent that runs b's holders under b's environment
@@ -159,12 +158,11 @@ func TestNodeReattachSessionOutlivesDroppedLink(t *testing.T) {
 		return hasBlock(t, h, "fake reply 1")
 	})
 	pid := fakePID(t, dir)
-	dials := rig.fleet.LinkDials(t, "b")
+	followed := rig.fleet.Deliveries(t, "b", "follow")
 
-	rig.fleet.CutLinks(t, "b")
-	waittest.Until(t, nil, "the controller's link to b attaches again", func() bool {
-		return rig.fleet.LinkDials(t, "b") > dials
-	})
+	// The Take stream of b drops, and the controller's follow of the session is handed to b again over the new Take.
+	rig.fleet.DropTake(t, "b")
+	rig.fleet.AwaitDeliveries(t, "b", "follow", followed+1)
 
 	requireProcessRunning(t, pid)
 	if err := m.Say(t.Context(), SayRequest{ID: id, Text: "again"}); err != nil {
@@ -211,12 +209,20 @@ func TestNodeReattachEndedSessionIsDrainedAfterRestart(t *testing.T) {
 	if err := second.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile of the new controller: %v", err)
 	}
+	// The session's follow settles with its holder's end once it is taken, and the session is drained when that settlement
+	// reaches its pump, which can be after Reconcile returns. So the drain is waited for, and the warnings are checked after it.
+	holderPath := holderDir(t, rig.fleet.StateDirs["b"], id)
+	drained := "the ended session drained: its row done, not live, and its holder directory gone"
+	waitUntil(t, engineOf(second), drained, func() bool {
+		row, err := rig.s.EngineSession(t.Context(), id)
+		if err != nil || row.State != "done" || slices.Contains(second.Live(), id) {
+			return false
+		}
+		_, statErr := os.Lstat(holderPath)
+		return errors.Is(statErr, os.ErrNotExist)
+	})
 	if got := warnings.String(); got != "" {
 		t.Fatalf("Reconcile of the ended session logged warnings:\n%s", got)
-	}
-	requireDirGone(t, holderDir(t, rig.fleet.StateDirs["b"], id))
-	if slices.Contains(second.Live(), id) {
-		t.Fatalf("session %s is live after Reconcile, want it drained", id)
 	}
 	requireEngineRows(t, rig.s, map[string]restartRow{id: {state: "done"}})
 	requireBlocks(t, rig.path, id, "fake reply 1")
@@ -254,6 +260,9 @@ func TestNodeReattachUnreachableHostLeavesSessionAlone(t *testing.T) {
 	if err := down.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile while b is unreachable: %v", err)
 	}
+	// down watches b's reach, and would re-adopt the session as soon as b reads reachable, racing the next controller for the
+	// one follow the session has. It is closed here, as the controller it stands for has stopped.
+	down.Close()
 	requireProcessRunning(t, pid)
 	requireEngineRows(t, rig.s, map[string]restartRow{id: {state: "working"}})
 	if n := countRows(t, rig.path, "engine_text"); n != 1 {

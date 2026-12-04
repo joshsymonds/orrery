@@ -24,7 +24,7 @@ func TestTaskVersionPlannerPromptRendersTheCurrentVersion(t *testing.T) {
 		}},
 	}
 	plain := store.EpicTask{Seq: 2, Title: "plain task", Deliverable: "a plain deliverable", Status: "open", Version: 1}
-	got, err := taskLines([]store.EpicTask{changed, plain})
+	got, err := taskLines([]store.EpicTask{changed, plain}, nil)
 	if err != nil {
 		t.Fatalf("taskLines: %v", err)
 	}

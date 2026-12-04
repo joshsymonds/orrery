@@ -6,12 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -138,9 +136,9 @@ func gatesDir(t *testing.T, state string) string {
 	return dir
 }
 
-// agentHost is the hostexec.Host of an Agent. Each call is a Work that Agent.Answer runs, or a link that Agent.Link serves,
-// and each Result is turned into the value or the error that hostexec.Local returns for the same call. The held calls
-// attach to a gate's holder through a holder.Link whose connections the agent splices.
+// agentHost is the hostexec.Host of an Agent. Each call is a Work that Agent.Answer runs, and each Result is turned into
+// the value or the error that hostexec.Local returns for the same call. The held calls follow a gate's holder through a
+// follow Work that the agent tends.
 type agentHost struct {
 	agent *Agent
 }
@@ -484,7 +482,7 @@ func (agentHost) SessionDir(holders, session string) (string, error) {
 }
 
 // Launch starts the child cfg describes under a holder on the agent. It clears the session's directory, has the agent
-// launch the gate, and attaches to the gate's holder through a link, and returns the child's Held once the attach succeeds.
+// launch the gate, and returns the child's Held, whose follow of the gate's holder runs from then on.
 func (h agentHost) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	dir, err := holder.SessionDir(filepath.Join(cfg.StateDir, holdersName), cfg.Session)
 	if err != nil {
@@ -509,24 +507,87 @@ func (h agentHost) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.He
 	if _, err = h.answer(ctx, launchWork); err != nil {
 		return nil, err
 	}
-	return h.attach(ctx, dir)
+	return followGate(ctx, h.agent, dir), nil
 }
 
-// Reattach takes over the gate holder that serves dir, through a link that the agent serves. The agent's Link takes no
-// scope, so scope is not sent.
+// Reattach takes over the gate holder that serves dir, through a follow that the agent tends. The agent's follow takes
+// no scope, so scope is not sent. A holder that is not live fails with an error matching ErrGone. A follow of a holder
+// that has ended settles at once, from the holder's spool, so the check comes first.
 func (h agentHost) Reattach(ctx context.Context, dir, _ string) (hostexec.Held, error) {
-	return h.attach(ctx, dir)
-}
-
-// attach takes over the gate holder in dir through a holderLink, as holder.ReattachLink does, and returns the holder's
-// process. A holder that has ended fails with an error matching ErrGone.
-func (h agentHost) attach(ctx context.Context, dir string) (hostexec.Held, error) {
-	link := &holderLink{agent: h.agent, dir: dir, done: make(chan struct{})}
-	process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
+	live, err := holder.Live(dir)
 	if err != nil {
 		return nil, err
 	}
-	return process, nil
+	if !live {
+		return nil, fmt.Errorf("reattach %s: no live holder: %w", dir, hostexec.ErrGone)
+	}
+	return followGate(ctx, h.agent, dir), nil
+}
+
+// followHeld is the hostexec.Held of a gate child whose holder a follow Work of the agent tends. settled closes once the
+// follow has settled, and res is set before it closes.
+type followHeld struct {
+	dir     string
+	cancel  context.CancelFunc
+	settled chan struct{}
+	res     *fleetv1.Result
+}
+
+// Compile-time check that *followHeld is a hostexec.Held.
+var _ hostexec.Held = (*followHeld)(nil)
+
+// followGate returns the Held of the gate in dir. The agent runs its follow on a goroutine of its own until the child ends
+// or the Held is detached. The follow pushes nothing for a gate, and settles with the child's exit record.
+func followGate(ctx context.Context, agent *Agent, dir string) hostexec.Held {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	held := &followHeld{dir: dir, cancel: cancel, settled: make(chan struct{})}
+	work := &fleetv1.Work{Id: dir, Kind: &fleetv1.Work_Follow{Follow: &fleetv1.Follow{Gate: true, HolderDir: dir}}}
+	go func() {
+		defer close(held.settled)
+		held.res = agent.Follow(ctx, work, (&followPushes{}).push)
+	}()
+	return held
+}
+
+// Wait returns once the follow has settled, and reports the child's end as the settled exit record gives it: nil for
+// exit status 0, "exit status N" for a status N, and "signal: NAME" for a signal. A follow that failed returns its
+// failure.
+func (h *followHeld) Wait() error {
+	<-h.settled
+	if !h.res.GetOk() {
+		return resultErr(h.res)
+	}
+	if !h.res.GetFollow().GetWritten() {
+		return &holder.NoExitRecordError{Where: h.dir}
+	}
+	exit := exitOfAnswer(h.res.GetFollow().GetExit())
+	switch {
+	case exit.Signal != "":
+		return errors.New("signal: " + exit.Signal)
+	case exit.Code != 0:
+		return fmt.Errorf("exit status %d", exit.Code)
+	}
+	return nil
+}
+
+// Detach ends the follow, which leaves the child running under its holder, and returns once the follow has settled.
+func (h *followHeld) Detach() error {
+	h.cancel()
+	<-h.settled
+	return nil
+}
+
+// Exit returns the exit record that the follow settled with, and false until it has settled with one.
+func (h *followHeld) Exit() (hostexec.Exit, bool) {
+	select {
+	case <-h.settled:
+	default:
+		return hostexec.Exit{}, false
+	}
+	if !h.res.GetOk() || !h.res.GetFollow().GetWritten() {
+		return hostexec.Exit{}, false
+	}
+	return exitOfAnswer(h.res.GetFollow().GetExit()), true
 }
 
 // Stop ends the gate holder that serves dir on the agent, and leaves dir in place. A dir with no holder is not an error.
@@ -591,55 +652,6 @@ func (h agentHost) KillLeftovers(dir string) error {
 	work := &fleetv1.Work{Kind: &fleetv1.Work_KillLeftovers{KillLeftovers: &fleetv1.KillLeftovers{HolderDir: dir}}}
 	_, err := h.answer(context.Background(), work)
 	return err
-}
-
-// holderLink is the holder.Link of a gate holder that an agent serves. Dial links a gate_attach of the holder through
-// Agent.Link, and Done closes once the holder has ended.
-type holderLink struct {
-	agent *Agent
-	dir   string
-	// once starts the end watch on the first call of Done.
-	once sync.Once
-	// done closes once the holder has ended, and exit and found are set before it closes.
-	done  chan struct{}
-	exit  holder.Exit
-	found bool
-}
-
-// Compile-time check that *holderLink is a holder.Link.
-var _ holder.Link = (*holderLink)(nil)
-
-// Dial links a gate_attach of the holder in dir, and returns the controller end of the link once the agent has spliced
-// the holder onto the other end. The connection outlives ctx, as the splice of Agent.Link does. A link the agent refuses
-// fails with the error of its Result, which matches ErrGone for a holder that has ended.
-func (l *holderLink) Dial(ctx context.Context) (net.Conn, error) {
-	agentEnd, controllerEnd := net.Pipe()
-	dial := func(context.Context) (net.Conn, error) { return agentEnd, nil }
-	res := l.agent.Link(context.WithoutCancel(ctx), gateAttachWork(linkID, l.dir), dial)
-	if err := resultErr(res); err != nil {
-		return nil, errors.Join(err, agentEnd.Close(), controllerEnd.Close())
-	}
-	return controllerEnd, nil
-}
-
-// Done returns the channel that closes once the holder has ended. The first call starts the watch.
-func (l *holderLink) Done() <-chan struct{} {
-	l.once.Do(func() { go l.watch() })
-	return l.done
-}
-
-// watch waits until the holder in dir has ended, as holder.Ended reports it, and records the exit record it left. A dir
-// with no holder ends with no record, and so does one whose record cannot be read.
-func (l *holderLink) watch() {
-	defer close(l.done)
-	if exit, found, err := holder.Ended(context.Background(), l.dir); err == nil {
-		l.exit, l.found = exit, found
-	}
-}
-
-// Exit returns the exit record the holder left, and whether it left one. It is meaningful once Done has closed.
-func (l *holderLink) Exit() (holder.Exit, bool) {
-	return l.exit, l.found
 }
 
 // runCase runs c on env's host, and then clears each session that c launched through it. The clearing happens in the

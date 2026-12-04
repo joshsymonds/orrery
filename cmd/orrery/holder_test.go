@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -241,12 +243,12 @@ func TestHolderServesHelloAndStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read exit file: %v", err)
 	}
-	var exit holder.Exit
-	if err = json.Unmarshal(data, &exit); err != nil {
+	var exit holderv1.Exit
+	if err = proto.Unmarshal(data, &exit); err != nil {
 		t.Fatalf("decode exit file: %v", err)
 	}
-	if exit.Reason != holder.ReasonStopped {
-		t.Errorf("exit reason %q, want %q", exit.Reason, holder.ReasonStopped)
+	if exit.GetReason() != holder.ReasonStopped {
+		t.Errorf("exit reason %q, want %q", exit.GetReason(), holder.ReasonStopped)
 	}
 }
 

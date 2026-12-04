@@ -518,7 +518,7 @@ func (s restartState) same(o restartState) bool {
 
 // awaitStepEnds returns the rows of the steps that the subscription sub reports ended, by id, once n of them have
 // ended, and fails the test when the test's context ends first. The subscription reports each end once. While it waits,
-// it fires the fixture's clocks, so a link that re-dials its holder retries until the agent answers.
+// it fires the fixture's clocks, so a follow that is handed to the agent again retries until the agent answers.
 func (f *restartFixture) awaitStepEnds(t *testing.T, sub *enginehost.StepSubscription, n int) map[string]store.StepRow {
 	t.Helper()
 	ended := map[string]store.StepRow{}
@@ -582,9 +582,9 @@ func TestRemoteRestart(t *testing.T) {
 		}
 	})
 	t.Run("a restart of b's agent keeps the steps running on b", func(t *testing.T) {
-		// The controller's link to each holder is dialed again through the new agent. That the link re-attached is
-		// shown by the first step's return reaching the controller at the end of the test, since that return can come
-		// only through the link.
+		// The controller's follow of each holder is handed to the new agent again. That the follow came through is shown
+		// by the first step's return reaching the controller at the end of the test, since that return comes through the
+		// follow, delivered again to the new agent.
 		f.stopAgent(t)
 		f.startAgent(t)
 		f.awaitTake(t)

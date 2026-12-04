@@ -309,7 +309,7 @@ func endedOn(ctx context.Context, dir string, clock Clock) (Exit, bool, error) {
 	if err != nil {
 		return Exit{}, false, fmt.Errorf("holder: wait for %s: %w", dir, err)
 	}
-	exit, found, err := readGoneExit(dir)
+	exit, found, err := readEndedExit(dir)
 	if closeErr := lock.Close(); closeErr != nil {
 		err = errors.Join(err, fmt.Errorf("holder: release lock of %s: %w", dir, closeErr))
 	}
@@ -333,99 +333,6 @@ func AttachError(dir string, cause error) error {
 	}
 }
 
-// Keeper is a controller that keeps a live holder attached while no controller is, as Keep makes it. Done closes once the
-// keeper has ended, and Err then gives why.
-type Keeper struct {
-	done chan struct{}
-	err  error
-}
-
-// Keep attaches to the live holder serving dir as a controller that reads nothing back, so that whoever stops the holder's
-// scope once its child ends is attached while no other controller is. The attach is at the end of the holder's spool. The keeper reads each out frame and discards it,
-// and never acks, so the spool keeps every byte above the last ack that a controller sent. When the holder's child ends,
-// the keeper waits for the holder's lock to be free and then stops the holder's scope, as a launched Process does. Keep
-// returns ErrGone when no holder holds the session in dir, and the error AttachError gives when the attach fails. ctx ends
-// the keeper.
-func Keep(ctx context.Context, dir, scope string) (*Keeper, error) {
-	live, err := Live(dir)
-	switch {
-	case err != nil:
-		return nil, err
-	case !live:
-		return nil, ErrGone
-	}
-	end, err := spoolEnd(dir)
-	if err != nil {
-		return nil, err
-	}
-	sock, err := SocketPath(dir)
-	if err != nil {
-		return nil, err
-	}
-	stopper, err := readScopeStopper(dir, scope)
-	if err != nil {
-		return nil, err
-	}
-	conn, _, err := attachBounded(ctx, sock, end, WireVersion, AttachTimeout)
-	if err != nil {
-		return nil, AttachError(dir, err)
-	}
-	k := &Keeper{done: make(chan struct{})}
-	go k.run(ctx, conn, dir, stopper)
-	return k, nil
-}
-
-// Done closes once the keeper has ended: its ctx ended, a later attach replaced it, its holder ended, or its connection
-// failed.
-func (k *Keeper) Done() <-chan struct{} {
-	return k.done
-}
-
-// Err returns why the keeper ended, or nil when its ctx ended, a later attach replaced it, or its holder ended cleanly. It
-// is valid once Done has closed.
-func (k *Keeper) Err() error {
-	return k.err
-}
-
-// run reads the holder's frames and discards them until the connection ends. An exit frame means the child has ended, and
-// the holder ends with it, so run then stops the holder's scope. ctx ends the connection.
-func (k *Keeper) run(ctx context.Context, conn *Conn, dir string, stopper scopeStopper) {
-	defer close(k.done)
-	closed := make(chan error, 1)
-	stop := context.AfterFunc(ctx, func() { closed <- conn.Close() })
-	exited, err := drainFrames(conn)
-	if !stop() {
-		// ctx ended first, so its close of the connection is the one close, and its error is waited for here.
-		err = errors.Join(err, <-closed)
-	}
-	closeErr := conn.Close()
-	if exited {
-		k.err = errors.Join(closeErr, stopAfterExit(ctx, dir, stopper))
-		return
-	}
-	if ctx.Err() == nil {
-		k.err = errors.Join(err, closeErr)
-	}
-}
-
-// drainFrames reads frames from conn and discards each out frame, until the connection ends. It reports whether an exit
-// frame ended the reading. A clean end of the connection is no error.
-func drainFrames(conn *Conn) (bool, error) {
-	for {
-		frame, err := conn.Read()
-		switch {
-		case errors.Is(err, io.EOF):
-			return false, nil
-		case err != nil:
-			return false, err
-		case frame.Type == TypeExit:
-			return true, nil
-		case frame.Type == TypeError:
-			return false, errors.New(frame.Message)
-		}
-	}
-}
-
 // stopAfterExit runs once the holder's child has exited. It waits, past ctx, until the holder has released its lock, and
 // then stops the holder's scope, so a ctx that ends meanwhile does not leave the scope running. A holder whose directory
 // is already gone has released its lock.
@@ -437,11 +344,56 @@ func stopAfterExit(ctx context.Context, dir string, stopper scopeStopper) error 
 	return stopper.stop(ctx)
 }
 
-// spoolEnd returns the stdout offset just past the last byte the spool in dir holds.
-func spoolEnd(dir string) (int64, error) {
-	segs, err := goneSegments(dir)
-	if err != nil {
-		return 0, err
+// AttachLive attaches to the live holder serving dir at replayFrom, for a controller that reads the holder's frames itself.
+// It returns the connection with the holder's attached frame, and the caller reads, writes and acks over it. ErrGone means no
+// holder holds the session in dir. A live holder that speaks another wire version wraps ErrUnattachable with its
+// VersionError, and nothing is sent to it. Any other failure to attach is what AttachError gives it.
+func AttachLive(ctx context.Context, dir string, replayFrom int64) (*Conn, Frame, error) {
+	live, err := Live(dir)
+	switch {
+	case err != nil:
+		return nil, Frame{}, err
+	case !live:
+		return nil, Frame{}, ErrGone
 	}
-	return segs[len(segs)-1].end(), nil
+	version, err := readWire(dir)
+	if err != nil {
+		return nil, Frame{}, unattachable(err)
+	}
+	if version != WireVersion {
+		versionErr := &VersionError{Session: filepath.Base(dir), Holder: version, Controller: WireVersion}
+		return nil, Frame{}, unattachable(versionErr)
+	}
+	sock, err := SocketPath(dir)
+	if err != nil {
+		return nil, Frame{}, err
+	}
+	conn, attached, err := attachBounded(ctx, sock, replayFrom, WireVersion, AttachTimeout)
+	if err != nil {
+		return nil, Frame{}, attachEndedError(dir, err)
+	}
+	return conn, attached, nil
+}
+
+// attachEndedError returns the error of an attach to the live holder in dir that failed with cause. A holder that has recorded its
+// exit has ended its child, and has stopped serving its socket while it winds down: it closes the socket before its lock is released,
+// so an attach in that window finds no one to answer it. Such an attach is ErrGone, as the holder has ended, and its exit record and
+// spool are read as an ended holder's. Any other failure is AttachError's.
+func attachEndedError(dir string, cause error) error {
+	_, exited, err := readGoneExit(dir)
+	if err == nil && exited {
+		return errors.Join(ErrGone, cause)
+	}
+	return AttachError(dir, cause)
+}
+
+// StopScope stops the user scope that the holder in dir runs in, once the holder has ended, as a launched Process does when
+// its holder's child ends. It waits, past ctx, for the holder's lock to be free, and then stops the scope named under scope,
+// the systemd-run path the holder was launched with. A holder that ran plainly has no scope to stop.
+func StopScope(ctx context.Context, dir, scope string) error {
+	stopper, err := readScopeStopper(dir, scope)
+	if err != nil {
+		return err
+	}
+	return stopAfterExit(ctx, dir, stopper)
 }

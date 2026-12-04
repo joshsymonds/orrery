@@ -216,7 +216,7 @@ func promptSizeFullRender(t *testing.T, epic store.EpicRow) string {
 	if err != nil {
 		t.Fatalf("contract of the fixture: %v", err)
 	}
-	tasks, err := taskLines(epic.Tasks)
+	tasks, err := taskLines(epic.Tasks, nil)
 	if err != nil {
 		t.Fatalf("tasks of the fixture: %v", err)
 	}

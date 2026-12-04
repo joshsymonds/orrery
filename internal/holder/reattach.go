@@ -115,6 +115,16 @@ func reattach(
 	if free {
 		return nil, nil, errors.Join(ErrGone, lock.Close())
 	}
+	// A live holder whose wire file names another version is never sent a frame. It is refused here, and Stop is the
+	// call that stops it.
+	holderWire, err := readWire(dir)
+	if err != nil {
+		return nil, nil, failedAttach(lock, err)
+	}
+	if holderWire != WireVersion {
+		versionErr := &VersionError{Session: filepath.Base(dir), Holder: holderWire, Controller: version}
+		return nil, nil, failedAttach(lock, versionErr)
+	}
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return nil, nil, failedAttach(lock, err)
@@ -301,9 +311,9 @@ func awaitEnd(dir string, lock *os.File) (*Gone, error) {
 }
 
 // readEnd returns the holder's end in dir as a Gone: the exit record the holder wrote there, if it wrote one. A holder
-// killed before it wrote one has a Gone with no exit record, which Gone.Wait reports.
+// killed before it wrote one has a Gone with no exit record, which Gone.Wait reports. The caller holds the session lock.
 func readEnd(dir string) (*Gone, error) {
-	exit, found, err := readGoneExit(dir)
+	exit, found, err := readEndedExit(dir)
 	if err != nil {
 		return nil, err
 	}

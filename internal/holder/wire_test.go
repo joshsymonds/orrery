@@ -2,13 +2,18 @@ package holder
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
 // endlessLine yields 'x' bytes with no line end until limit bytes have been read; read counts them.
@@ -39,99 +44,192 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// messageFrame returns an error frame whose encoded line, LF included, is exactly size bytes.
+// keyLinesField is the number of the exit record's key_lines field.
+const keyLinesField protowire.Number = 7
+
+// lengthPrefixed returns body with its uvarint length in front, as a frame on the wire carries it.
+func lengthPrefixed(body []byte) []byte {
+	return append(binary.AppendUvarint(nil, uint64(len(body))), body...)
+}
+
+// frameField returns the marshaled Frame whose one message is field num, holding inner.
+func frameField(num protowire.Number, inner []byte) []byte {
+	return protowire.AppendBytes(protowire.AppendTag(nil, num, protowire.BytesType), inner)
+}
+
+// marshaledFrame returns the frame's bytes on the wire, length prefix included.
+func marshaledFrame(t *testing.T, frame Frame) []byte {
+	t.Helper()
+	msg, err := frameMessage(frame)
+	if err != nil {
+		t.Fatalf("frameMessage() error = %v", err)
+	}
+	body, err := proto.Marshal(msg)
+	if err != nil {
+		t.Fatalf("proto.Marshal() error = %v", err)
+	}
+	return lengthPrefixed(body)
+}
+
+// encodedLen returns the number of bytes frame takes on the wire, length prefix included.
+func encodedLen(t *testing.T, frame Frame) int {
+	t.Helper()
+	msg, err := frameMessage(frame)
+	if err != nil {
+		t.Fatalf("frameMessage() error = %v", err)
+	}
+	body := proto.Size(msg)
+	return len(binary.AppendUvarint(nil, uint64(body))) + body
+}
+
+// messageFrame returns an error frame whose encoded size, length prefix included, is exactly size bytes.
 func messageFrame(t *testing.T, size int) Frame {
 	t.Helper()
-	probe, err := json.Marshal(Frame{Type: TypeError, Message: "x"})
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
+	n := size - encodedLen(t, Frame{Type: TypeError})
+	for range 64 {
+		frame := Frame{Type: TypeError, Message: strings.Repeat("x", n)}
+		got := encodedLen(t, frame)
+		if got == size {
+			return frame
+		}
+		n -= got - size
 	}
-	return Frame{Type: TypeError, Message: strings.Repeat("x", size-len(probe))}
+	t.Fatalf("no error frame encodes to %d bytes", size)
+	return Frame{}
+}
+
+// fieldNumbers returns the numbers of the fields that the marshaled message raw holds, in order.
+func fieldNumbers(t *testing.T, raw []byte) []protowire.Number {
+	t.Helper()
+	var nums []protowire.Number
+	for len(raw) > 0 {
+		num, typ, n := protowire.ConsumeTag(raw)
+		if n < 0 {
+			t.Fatalf("read a tag: %v", protowire.ParseError(n))
+		}
+		raw = raw[n:]
+		m := protowire.ConsumeFieldValue(num, typ, raw)
+		if m < 0 {
+			t.Fatalf("read field %d: %v", num, protowire.ParseError(m))
+		}
+		nums = append(nums, num)
+		raw = raw[m:]
+	}
+	return nums
 }
 
 func TestFrameRoundTripKeepsEveryField(t *testing.T) {
 	t.Parallel()
 
-	want := Frame{
-		Type:       TypeOut,
-		Version:    WireVersion,
-		Session:    "session-1",
-		ReplayFrom: 1 << 40,
-		Consumed:   2 << 40,
-		Start:      3,
-		End:        7,
-		Written:    []string{"write-1", "write-2"},
-		Offset:     9,
-		Data:       []byte{0x00, 0xff, 'a', '\n', 0x7f},
-		ID:         "write-3",
-		Duplicate:  true,
-		Exit: &Exit{
-			Reason:    ReasonExited,
-			Code:      -1,
-			Signal:    "SIGKILL",
-			StdoutEnd: 11,
-			Stderr:    "tail \"quoted\"\n",
-			KeyLines:  []string{"--- FAIL: TestX (0.10s)", "FAIL\tgithub.com/x/y"},
+	data := []byte{0x00, 0xff, 'a', '\n', 0x7f}
+	frames := []Frame{
+		{Type: TypeHello, Version: WireVersion, Session: "session-1"},
+		{Type: TypeStop},
+		{Type: TypeStopped},
+		{Type: TypeAttach, ReplayFrom: 1 << 40},
+		{
+			Type:       TypeAttached,
+			ReplayFrom: 1 << 40,
+			Consumed:   2 << 40,
+			Start:      3,
+			End:        7,
+			Written:    []string{"write-1", "write-2"},
 		},
-		Message: "message",
+		{Type: TypeOut, Offset: 9, Data: data},
+		{Type: TypeAck, Consumed: 2 << 40, ReplayFrom: 1 << 40},
+		{Type: TypeWrite, ID: "write-3", Data: data},
+		{Type: TypeWritten, ID: "write-3", Duplicate: true},
+		{
+			Type: TypeExit,
+			Exit: &Exit{
+				Reason:      ReasonExited,
+				Code:        -1,
+				Signal:      "SIGKILL",
+				StdoutEnd:   11,
+				Stdout:      "out",
+				Stderr:      "tail \"quoted\"\n",
+				KeyLines:    []string{"--- FAIL: TestX (0.10s)", "FAIL\tgithub.com/x/y"},
+				MemoryKills: 2,
+				Cost:        &GateCost{CPUUsec: 5, PeakBytes: 6},
+			},
+		},
+		{Type: TypeError, ID: "write-3", Message: "message"},
 	}
-	var buf bytes.Buffer
-	if err := WriteFrame(&buf, want); err != nil {
-		t.Fatalf("WriteFrame() error = %v", err)
-	}
-	got, err := NewFrameReader(&buf).Read()
-	if err != nil {
-		t.Fatalf("Read() error = %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("Read() = %+v, want %+v", got, want)
+	for _, want := range frames {
+		t.Run(want.Type, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			if err := WriteFrame(&buf, want); err != nil {
+				t.Fatalf("WriteFrame() error = %v", err)
+			}
+			got, err := NewFrameReader(&buf).Read()
+			if err != nil {
+				t.Fatalf("Read() error = %v", err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("Read() = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
-// TestExitKeyLinesAreOmittedWhenNone: an exit record with no key lines carries no keyLines key, and a record with no
-// such key, as an older holder writes it, reads as one with no key lines.
+// TestExitKeyLinesAreOmittedWhenNone: an exit record with no key lines carries no key_lines field, and a record with no
+// such field, as an older holder writes it, reads as one with no key lines.
 func TestExitKeyLinesAreOmittedWhenNone(t *testing.T) {
 	t.Parallel()
 
-	line, err := json.Marshal(Exit{Reason: ReasonExited, Code: 1, Stdout: "out", Stderr: "err"})
+	line, err := proto.Marshal(exitMessage(&Exit{Reason: ReasonExited, Code: 1, Stdout: "out", Stderr: "err"}))
 	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
+		t.Fatalf("proto.Marshal() error = %v", err)
 	}
-	if strings.Contains(string(line), "keyLines") {
-		t.Errorf("record with no key lines = %s, want no keyLines key", line)
+	if slices.Contains(fieldNumbers(t, line), keyLinesField) {
+		t.Errorf("record with no key lines = %x, want no key_lines field", line)
 	}
-	var older Exit
-	if err = json.Unmarshal([]byte(`{"reason":"exited","code":1,"stdoutEnd":0,"stdout":"out","stderr":"err"}`),
-		&older); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v", err)
+	var older holderv1.Exit
+	if err = proto.Unmarshal(line, &older); err != nil {
+		t.Fatalf("proto.Unmarshal() error = %v", err)
 	}
-	if older.KeyLines != nil || older.Code != 1 || older.Stderr != "err" {
-		t.Errorf("older holder's record = %+v, want it read with no key lines", older)
+	read := exitFromMessage(&older)
+	if read.KeyLines != nil || read.Code != 1 || read.Stderr != "err" {
+		t.Errorf("older holder's record = %+v, want it read with no key lines", read)
+	}
+
+	withLines, err := proto.Marshal(exitMessage(&Exit{Reason: ReasonExited, KeyLines: []string{"FAIL"}}))
+	if err != nil {
+		t.Fatalf("proto.Marshal() error = %v", err)
+	}
+	if !slices.Contains(fieldNumbers(t, withLines), keyLinesField) {
+		t.Errorf("record with key lines = %x, want a key_lines field", withLines)
 	}
 }
 
+// TestHelloAndStopKeepTheirFrozenShape: hello, stop and stopped keep the field numbers they had, so a controller of any
+// version reads them.
 func TestHelloAndStopKeepTheirFrozenShape(t *testing.T) {
 	t.Parallel()
 
+	hello := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), WireVersion)
+	hello = protowire.AppendString(protowire.AppendTag(hello, 2, protowire.BytesType), "s")
 	cases := []struct {
 		name  string
 		frame Frame
-		want  string
+		want  []byte
 	}{
 		{
 			name:  "hello",
 			frame: Frame{Type: TypeHello, Version: WireVersion, Session: "s"},
-			want:  fmt.Sprintf(`{"type":"hello","version":%d,"session":"s"}`, WireVersion),
+			want:  lengthPrefixed(frameField(1, hello)),
 		},
 		{
 			name:  "stop",
 			frame: Frame{Type: TypeStop},
-			want:  `{"type":"stop"}`,
+			want:  lengthPrefixed(frameField(2, nil)),
 		},
 		{
 			name:  "stopped",
 			frame: Frame{Type: TypeStopped},
-			want:  `{"type":"stopped"}`,
+			want:  lengthPrefixed(frameField(3, nil)),
 		},
 	}
 	for _, tc := range cases {
@@ -139,8 +237,8 @@ func TestHelloAndStopKeepTheirFrozenShape(t *testing.T) {
 		if err := WriteFrame(&buf, tc.frame); err != nil {
 			t.Fatalf("%s: WriteFrame() error = %v", tc.name, err)
 		}
-		if got := buf.String(); got != tc.want+"\n" {
-			t.Fatalf("%s: WriteFrame() wrote %q, want %q", tc.name, got, tc.want+"\n")
+		if !bytes.Equal(buf.Bytes(), tc.want) {
+			t.Fatalf("%s: WriteFrame() wrote %x, want %x", tc.name, buf.Bytes(), tc.want)
 		}
 	}
 }
@@ -152,17 +250,21 @@ func TestWriteFrameIssuesOneWriteCarryingTheLine(t *testing.T) {
 	if err := WriteFrame(writer, Frame{Type: TypeAck, Consumed: 5}); err != nil {
 		t.Fatalf("WriteFrame() error = %v", err)
 	}
-	want := `{"type":"ack","consumed":5}` + "\n"
-	if len(writer.payloads) != 1 || string(writer.payloads[0]) != want {
-		t.Fatalf("WriteFrame() issued %q, want one Write of %q", writer.payloads, want)
+	// An ack frame of consumed 5: length 4, then field 7 of length 2 holding field 1 of value 5.
+	want := []byte{0x04, 0x3a, 0x02, 0x08, 0x05}
+	if len(writer.payloads) != 1 || !bytes.Equal(writer.payloads[0], want) {
+		t.Fatalf("WriteFrame() issued %x, want one Write of %x", writer.payloads, want)
 	}
 }
 
 func TestFrameReaderIgnoresUnknownFields(t *testing.T) {
 	t.Parallel()
 
-	line := `{"type":"ack","consumed":7,"future":{"nested":[1,2]},"unknownFlag":true}` + "\n"
-	got, err := NewFrameReader(strings.NewReader(line)).Read()
+	ack := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 7)
+	ack = protowire.AppendVarint(protowire.AppendTag(ack, 1000, protowire.VarintType), 1)
+	body := frameField(7, ack)
+	body = protowire.AppendBytes(protowire.AppendTag(body, 1001, protowire.BytesType), []byte("future"))
+	got, err := NewFrameReader(bytes.NewReader(lengthPrefixed(body))).Read()
 	if err != nil {
 		t.Fatalf("Read() error = %v", err)
 	}
@@ -175,19 +277,22 @@ func TestFrameReaderIgnoresUnknownFields(t *testing.T) {
 func TestFrameReaderRejectsBadFrames(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]string{
-		"empty type":      `{"type":""}` + "\n",
-		"missing type":    `{"version":1}` + "\n",
-		"non-string type": `{"type":5}` + "\n",
-		"invalid JSON":    `{"type":` + "\n",
-		"empty line":      "\n",
-		"unterminated":    `{"type":"ack"}`,
+	unknownOnly := protowire.AppendVarint(protowire.AppendTag(nil, 1000, protowire.VarintType), 1)
+	wrongWireType := protowire.AppendVarint(protowire.AppendTag(nil, 2, protowire.VarintType), 1)
+	unterminated := marshaledFrame(t, Frame{Type: TypeAck, Consumed: 5})
+	cases := map[string][]byte{
+		"empty frame":      {0x00},
+		"missing type":     lengthPrefixed(unknownOnly),
+		"wrong wire type":  lengthPrefixed(wrongWireType),
+		"invalid protobuf": {0x02, 0xff, 0xff},
+		"short length":     []byte("\n"),
+		"unterminated":     unterminated[:len(unterminated)-1],
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := NewFrameReader(strings.NewReader(input)).Read()
+			_, err := NewFrameReader(bytes.NewReader(input)).Read()
 			if !errors.Is(err, ErrBadFrame) {
 				t.Fatalf("Read() error = %v, want ErrBadFrame", err)
 			}
@@ -202,7 +307,7 @@ func TestFrameReaderReturnsEOFAtCleanEnd(t *testing.T) {
 		t.Fatalf("Read() of empty stream error = %v, want io.EOF", err)
 	}
 
-	reader := NewFrameReader(strings.NewReader(`{"type":"stop"}` + "\n"))
+	reader := NewFrameReader(bytes.NewReader(lengthPrefixed(frameField(2, nil))))
 	if _, err := reader.Read(); err != nil {
 		t.Fatalf("Read() error = %v", err)
 	}
@@ -251,11 +356,7 @@ func TestFrameLimitIncludesLFOnBothSides(t *testing.T) {
 		t.Fatalf("WriteFrame(frame of MaxFrameBytes+1) wrote %d bytes", buf.Len())
 	}
 
-	raw, err := json.Marshal(overLimit)
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
-	_, err = NewFrameReader(bytes.NewReader(append(raw, '\n'))).Read()
+	_, err = NewFrameReader(bytes.NewReader(marshaledFrame(t, overLimit))).Read()
 	if !errors.Is(err, ErrFrameTooLong) {
 		t.Fatalf("Read(frame of MaxFrameBytes+1) error = %v, want ErrFrameTooLong", err)
 	}
@@ -264,12 +365,14 @@ func TestFrameLimitIncludesLFOnBothSides(t *testing.T) {
 func TestFrameReaderStopsAtLimitWithoutLineEnd(t *testing.T) {
 	t.Parallel()
 
+	// A length of MaxFrameBytes+1 is refused on its own, so the reader never reads the endless body behind it.
 	source := &endlessLine{limit: 2 * MaxFrameBytes}
-	_, err := NewFrameReader(source).Read()
+	prefix := binary.AppendUvarint(nil, MaxFrameBytes+1)
+	_, err := NewFrameReader(io.MultiReader(bytes.NewReader(prefix), source)).Read()
 	if !errors.Is(err, ErrFrameTooLong) {
 		t.Fatalf("Read() error = %v, want ErrFrameTooLong", err)
 	}
 	if source.read > MaxFrameBytes+ChunkBytes {
-		t.Fatalf("Read() consumed %d bytes of an endless line, want at most %d", source.read, MaxFrameBytes+ChunkBytes)
+		t.Fatalf("Read() consumed %d bytes of an endless frame, want at most %d", source.read, MaxFrameBytes+ChunkBytes)
 	}
 }

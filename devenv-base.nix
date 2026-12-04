@@ -37,6 +37,7 @@ in
     pkgs.protoc-gen-connect-go
     pkgs.protoc-gen-es
     pkgs.protoc-gen-go
+    pkgs.ripgrep
     pkgs.rsync
     pkgs.sqlc
     pkgs.tmux

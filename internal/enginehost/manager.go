@@ -267,6 +267,11 @@ type liveSession struct {
 	// every op an answer causes is queued after that state, and by deliver while it decides and writes a message, so the
 	// pump's turn ends and those decisions never interleave.
 	order sync.Mutex
+	// followed is set for a session re-adopted over a remote host's follow (see readoption.followed). holderEnd is set once
+	// the exit of such a session that ends it by draining was read, so the session is drained rather than recorded (see
+	// drainEnded).
+	followed  bool
+	holderEnd *session.Exited
 }
 
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
@@ -360,15 +365,11 @@ type Manager struct {
 	resumeMu sync.Mutex
 	// hostLocks holds the lock of each remote host, by name (see hostLock). The controller's own host has none here.
 	hostLocks map[string]*sync.Mutex
-	// watching holds the cancel of each remote host's watcher, by name (see watchHost). Close cancels each, so each watcher and
-	// the reconciles it runs end. It is guarded by mu.
+	// watching holds the cancel of each remote host's watcher, by name (see watchHostAdopting). Close cancels each, so
+	// each watcher and the reconciles it runs end. It is guarded by mu.
 	watching map[string]context.CancelFunc
 	// watchers counts the goroutines that watch hosts. Close waits for each to end once it has cancelled them.
 	watchers sync.WaitGroup
-	// hostPending holds, by session id, the engine rows whose turn their host's absence interrupted, as each row was
-	// before its loss. Each is resumed when its host reads reachable again (see holdHostBack and resumeHostBacks), and
-	// an owner's Say drops it (see Say). It is guarded by mu.
-	hostPending map[string]store.EngineRow
 	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump), and the loss
 	// judgements that do (see judgeAfterPump). Close waits for each.
 	resumes sync.WaitGroup
@@ -434,7 +435,6 @@ func NewManager(cfg Config) *Manager {
 		kept:          map[string]*liveSession{},
 		unlisted:      map[string]bool{},
 		quiet:         map[string]struct{}{},
-		hostPending:   map[string]store.EngineRow{},
 		lostResumed:   map[string]bool{},
 		lossWaits:     map[string]*lossWait{},
 		attempts:      map[attemptKey]*attempt{},
@@ -777,12 +777,10 @@ type SayRequest struct {
 // does nothing else, even after a restart. It returns ErrEmptyPrompt for empty text, an error wrapping ErrNoSession when no
 // engine row has the id, and the errors of resumeSession when a live session cannot be started.
 //
-// The owner's Say drops the session from the rows that resume once their host reads reachable again (see holdHostBack),
-// and ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is then refused, so
-// the owner's call is the one that acts on the row.
+// The owner's Say ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is
+// then refused, so the owner's call is the one that acts on the row.
 func (m *Manager) Say(ctx context.Context, req SayRequest) error {
 	defer m.calls.enter()()
-	m.dropHostPending(req.ID)
 	m.endLossWait(req.ID)
 	if err := m.sayPrompt(ctx, req); err != nil {
 		return err
@@ -1846,12 +1844,14 @@ func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (
 
 // readoption is what register primes a re-adopted session with before its pump starts: the row the session's state is
 // taken from, the lines its replay read, the write ids its holder has applied to its stdin, and whether its holder is one
-// version older than the controller's, so the session is draining (see retireLocked).
+// version older than the controller's, so the session is draining (see retireLocked). followed is set when the holder is
+// one a remote host's follow carries, whose end the follow settles with (see drainEnded).
 type readoption struct {
 	row      store.EngineRow
 	lines    []session.Line
 	written  []string
 	draining bool
+	followed bool
 }
 
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
@@ -1865,7 +1865,7 @@ func (m *Manager) register(
 	pumpCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	live := &liveSession{id: id, dir: dir, sess: sess, host: sp.host, rec: rec, done: make(chan struct{}),
 		cancel: cancel, step: sp.step, agent: sp.agent, schema: sp.schema != "", observer: sp.observer,
-		requests: map[string]struct{}{}, draining: re != nil && re.draining}
+		requests: map[string]struct{}{}, draining: re != nil && re.draining, followed: re != nil && re.followed}
 	reply := ""
 	if re != nil {
 		var err error
@@ -1963,7 +1963,8 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 }
 
 // sendUnwritten sends each prompt the store has for live's session, in order, whose write id is not in written, the write
-// ids its holder has applied. Each send marks the turn running.
+// ids its holder has applied. A prompt the holder applied is never sent again, since the holder forgets a write once it is
+// settled, so it would apply it twice. Each send marks the turn running.
 func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, written []string) error {
 	prompts, err := m.store.HolderPrompts(ctx, live.id)
 	if err != nil {
@@ -2043,7 +2044,7 @@ func (m *Manager) Close() {
 		live.cancel()
 	}
 	m.pumps.Wait()
-	// Each host watcher ends at once, since Close cancelled it (see watchHost), and none starts after the close.
+	// Each host watcher ends at once, since Close cancelled it (see watchHostAdopting), and none starts after the close.
 	m.watchers.Wait()
 	// Each resume that waits for a pump ends with the pump, or with the close (see resumeAfterPump).
 	m.resumes.Wait()
@@ -2472,10 +2473,18 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 		delete(m.sessions, live.id)
 	}
 	m.disarmIdleLocked(live)
+	if live.holderEnd != nil {
+		// The drain of the session is a stop of it, which the engine's work waits on until the drain has settled its row.
+		m.beginStopLocked(live)
+	}
 	if !live.step || !live.retired {
 		m.wakeEvent()
 	}
 	m.mu.Unlock()
+	if live.holderEnd != nil {
+		m.drainEnded(ctx, live.id, *live.holderEnd)
+		m.endStop(live)
+	}
 	close(live.done)
 	live.cancel()
 	if !live.step {
@@ -2502,6 +2511,30 @@ func eventOps(rec *recorder, event session.Event, note noted, lost *lostExit) []
 	default:
 		return rec.turnEnd(ended, protocol.StateDone, note.ownerInterrupted)
 	}
+}
+
+// lostEvent returns the lost exit that event, of the running session live, is recorded as: an exit with no exit record or with
+// the host's word on its holder (see noExitRecord), classified from the session's row as the exit found it. It returns nil for
+// any other event. It reports false when that row cannot be read, so the event is not recorded. An unattachable holder is
+// stopped here, before its loss is told, so no resume starts another holder beside it (see settleLoss).
+func (m *Manager) lostEvent(ctx context.Context, live *liveSession, event session.Event) (*lostExit, bool) {
+	exit, ok := event.(session.Exited)
+	if !ok || !noExitRecord(exit) {
+		return nil, true
+	}
+	row, err := m.engineRow(ctx, live.id)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read session before its exit", "session", live.id, "err", err)
+		return nil, false
+	}
+	lost := &lostExit{row: row, class: lossOf(row, exit), ended: endedOf(exit)}
+	if holderWord(exit) {
+		m.metrics.HolderLost(ctx)
+	}
+	if errors.Is(exit.ExitErr, holder.ErrUnattachable) {
+		lost.unstopped = !m.stopUnattached(ctx, row, exit.ExitErr)
+	}
+	return lost, true
 }
 
 // recordedEvent is an event of a line the pump has recorded, with what its owner notice and observer call need: the
@@ -2562,15 +2595,15 @@ func (m *Manager) lineOps(
 			// Marked before the turn's end is written, so the mark is in place once the store holds the end.
 			m.noteTurnEnded(live.id)
 		}
-		var lost *lostExit
-		if exit, ok := event.(session.Exited); ok && noExitRecord(exit) {
-			// The row is read before the exit is written, so the loss is classified from the row as the exit found it.
-			row, err := m.engineRow(ctx, live.id)
-			if err != nil {
-				m.logger.WarnContext(ctx, "read session before its exit", "session", live.id, "err", err)
-				continue
-			}
-			lost = &lostExit{row: row, class: m.classifyLoss(row, exit), ended: endedOf(exit)}
+		if exit, isExit := event.(session.Exited); isExit && live.followed && drainsOnExit(exit) {
+			// The exit is not recorded here, since it would record the session stopped. The session is drained once its lines are
+			// read (see drainEnded).
+			live.holderEnd = &exit
+			continue
+		}
+		lost, read := m.lostEvent(ctx, live, event)
+		if !read {
+			continue
 		}
 		if note.opened {
 			ops = append(ops, rec.turnOpened()...)
@@ -2993,20 +3026,37 @@ func (m *Manager) wakeIfNoneOpen(live *liveSession, hadOpen bool) {
 	}
 }
 
-// noExitRecord reports whether ev ended with no exit record (see holder.ErrNoExitRecord). Such an exit is a loss, not a
-// failure: the holder wrote no record of how its child ended.
+// noExitRecord reports whether ev ended with no exit record (see holder.ErrNoExitRecord), or with the host's word on its
+// holder (see holderWord). Such an exit is a loss, not a failure: the holder wrote no record of how its child ended, or
+// the host has no holder to ask.
 func noExitRecord(ev session.Exited) bool {
-	return errors.Is(ev.ExitErr, holder.ErrNoExitRecord)
+	return errors.Is(ev.ExitErr, holder.ErrNoExitRecord) || holderWord(ev)
 }
 
-// classifyLoss returns how the exit ev of a session whose row was row before the exit is recorded. The session is
-// interrupted when its host went away with the record, which the error reports as HostGone, or when the row's host
-// reads unreachable now. Otherwise the host answered and the holder left no record, so the session is lost.
-func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass {
-	var noRecord *holder.NoExitRecordError
-	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord != nil && noRecord.HostGone
-	if hostGone || !m.rowReachable(row) {
-		return lossClass{state: stateInterrupted, reason: hostAbsenceReason(row.Host)}
+// holderWord reports whether ev ended with the host's word on its holder, which a remote session's follow settles with (see
+// fleethost.Host): the host reports no holder (holder.ErrGone), or reports that the holder cannot be attached
+// (holder.ErrUnattachable).
+func holderWord(ev session.Exited) bool {
+	return errors.Is(ev.ExitErr, holder.ErrGone) || errors.Is(ev.ExitErr, holder.ErrUnattachable)
+}
+
+// drainsOnExit reports whether the exit ev of a session re-adopted over a remote follow ends the session by draining it (see
+// drainEnded): the holder ended with its exit record, or the host reports the holder cannot be attached. A host's word that
+// the holder is gone is a loss instead (see lostEvent).
+func drainsOnExit(ev session.Exited) bool {
+	return !noExitRecord(ev) || errors.Is(ev.ExitErr, holder.ErrUnattachable)
+}
+
+// lossOf returns how the exit ev of a session whose row was row before the exit is recorded. A host that reports no
+// holder loses the session, with a reason that says so (see goneClass). A holder that cannot be attached is recorded as
+// unattachableClass. Otherwise the holder ended with no exit record, which is a loss of the holder as its host reports
+// it, whatever the host's reach: the session is lost.
+func lossOf(row store.EngineRow, ev session.Exited) lossClass {
+	switch {
+	case errors.Is(ev.ExitErr, holder.ErrGone):
+		return goneClass(row)
+	case errors.Is(ev.ExitErr, holder.ErrUnattachable):
+		return unattachableClass(row)
 	}
 	return lossClass{state: stateLost, reason: fmt.Sprintf("its holder ended with no exit record on %s", row.Host)}
 }

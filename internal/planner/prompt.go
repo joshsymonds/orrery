@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,17 +32,19 @@ const (
 // Held is what an epic holds when its planner turn is prompted. Wait is the standing wait the epic holds, and Waiting is set
 // when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
 // check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them. TaskChains
-// is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it. Known are
+// is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
+// ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known are
 // the known failures the turn is shown, as Store.KnownFailures chose them, and KnownErr is set when that read failed, so
 // the Known failures section states the failure in their place.
 type Held struct {
-	Wait       store.Wait
-	Waiting    bool
-	At         time.Time
-	Gaps       []string
-	TaskChains map[int64]store.ParkHistory
-	Known      []store.KnownFailure
-	KnownErr   error
+	Wait           store.Wait
+	Waiting        bool
+	At             time.Time
+	Gaps           []string
+	TaskChains     map[int64]store.ParkHistory
+	ImplementTimes map[int64]time.Duration
+	Known          []store.KnownFailure
+	KnownErr       error
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
@@ -76,7 +79,7 @@ func Prompt(
 	WriteSection(&out, "New notes", newNoteLines(epic.Decisions, last, found))
 	WriteSection(&out, "Open questions", questionLines(epic.Questions))
 	WriteSection(&out, "Advice followed", followLines(follows))
-	tasks, err := summaryTaskLines(epic.Tasks, triggers)
+	tasks, err := summaryTaskLines(epic.Tasks, triggers, held.ImplementTimes)
 	if err != nil {
 		return "", fmt.Errorf("tasks section: %w", err)
 	}
@@ -573,8 +576,9 @@ func taskHead(task store.EpicTask) string {
 // each indented two spaces, when the task's current version is past version 1, then one rungLine for each rung of its
 // ladder in rung order, then its deliverable, files, requirements, contributes, test_changes, gate, and its evidence
 // item as compact JSON, then the guard's last refusal of its build when there is one, then the gate-needed changes its
-// implementers declared when there are any. A failed or gapped task is followed by failedLines.
-func taskLines(tasks []store.EpicTask) ([]string, error) {
+// implementers declared when there are any. A done task is followed by its implementer cost line (implementerCostLine),
+// and a failed or gapped task by failedLines. implement is the implementer time of each task (Held.ImplementTimes).
+func taskLines(tasks []store.EpicTask, implement map[int64]time.Duration) ([]string, error) {
 	lines := make([]string, 0, 8*len(tasks))
 	for _, task := range tasks {
 		evidence, err := json.Marshal(task.Evidence)
@@ -582,6 +586,9 @@ func taskLines(tasks []store.EpicTask) ([]string, error) {
 			return nil, fmt.Errorf("encode evidence of T%d: %w", task.Seq, err)
 		}
 		lines = append(lines, taskHead(task))
+		if task.Status == taskDone {
+			lines = append(lines, implementerCostLine(task, implement))
+		}
 		for _, line := range taskspec.Lines(task) {
 			lines = append(lines, "  "+line)
 		}
@@ -612,17 +619,20 @@ func taskLines(tasks []store.EpicTask) ([]string, error) {
 
 // summaryTaskLines returns the Tasks section of a turn that claimed triggers, each task as a summary of its state. A
 // task a trigger names renders in full, as taskLines renders it: a trigger names task n when its id, split on ':' and
-// '-', has the token Tn. A done task no trigger names is one line, its head line from taskHead. Any other task no
-// trigger names renders its head line, its rungs, its files, requirements and contributes, and when it failed or
-// gapped, its failure's first line and the files its implementer named as needed, as failedLines gives them. It
-// renders no deliverable, evidence, version lines, test changes, guard refusal or gate-needed changes unless a trigger
-// names it. It returns an error when a task a trigger names cannot be encoded.
-func summaryTaskLines(tasks []store.EpicTask, triggers []store.EpicTrigger) ([]string, error) {
+// '-', has the token Tn. A done task no trigger names is its head line from taskHead, then its implementer cost line
+// (implementerCostLine). Any other task no trigger names renders its head line, its rungs, its files, requirements and
+// contributes, and when it failed or gapped, its failure's first line and the files its implementer named as needed,
+// as failedLines gives them. It renders no deliverable, evidence, version lines, test changes, guard refusal or
+// gate-needed changes unless a trigger names it. It returns an error when a task a trigger names cannot be encoded.
+// implement is the implementer time of each task (Held.ImplementTimes).
+func summaryTaskLines(
+	tasks []store.EpicTask, triggers []store.EpicTrigger, implement map[int64]time.Duration,
+) ([]string, error) {
 	tokens := triggerTokens(triggers)
 	lines := make([]string, 0, 8*len(tasks))
 	for _, task := range tasks {
 		if tokens[fmt.Sprintf("T%d", task.Seq)] {
-			full, err := taskLines([]store.EpicTask{task})
+			full, err := taskLines([]store.EpicTask{task}, implement)
 			if err != nil {
 				return nil, err
 			}
@@ -631,6 +641,7 @@ func summaryTaskLines(tasks []store.EpicTask, triggers []store.EpicTrigger) ([]s
 		}
 		lines = append(lines, taskHead(task))
 		if task.Status == taskDone {
+			lines = append(lines, implementerCostLine(task, implement))
 			continue
 		}
 		for _, rung := range task.Rungs {
@@ -764,6 +775,14 @@ func allIntegrated(seqs []int64, integrated map[int64]bool) bool {
 		}
 	}
 	return true
+}
+
+// implementerCostLine returns the line that shows what a done task's implementer steps cost, `  implementer <m>
+// min, <k> files`: m is the time implement gives the task, rounded to whole minutes (zero for a task with no
+// entry), and k is the task's file count.
+func implementerCostLine(task store.EpicTask, implement map[int64]time.Duration) string {
+	minutes := math.Round(implement[task.Seq].Minutes())
+	return fmt.Sprintf("  implementer %d min, %d files", int64(minutes), len(task.Files))
 }
 
 // triggerTokens returns each token of the ids of triggers: each id split on ':' and '-'.

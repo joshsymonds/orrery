@@ -417,6 +417,9 @@ linters:
         - github.com/joshsymonds/orrery/internal/hostexec.Host
         - github.com/joshsymonds/orrery/internal/hostexec.Hosts
         - github.com/joshsymonds/orrery/internal/hostexec.Held
+        # fleethost.Keeper's Feed returns the FollowFeed interface, the reader of a follow's pushes that the Keeper hands
+        # out by its contract, and fleetctl.Keeper answers it with the same interface.
+        - github.com/joshsymonds/orrery/internal/fleethost.FollowFeed
 
     wrapcheck:
       ignore-sigs:

@@ -14,7 +14,7 @@ import (
 )
 
 // Answer runs the host-work item work and returns the Result it answers with. It serves the host-work kinds from launch
-// on, except attach, gate_attach and gone, which Link serves. Each kind has the outcome and the checks of the op of the
+// on, except follow, which Follow serves. Each kind has the outcome and the checks of the op of the
 // same name, since it runs the same method of the agent that the op runs. A run that fails answers a failed Result,
 // whose result_code is the ResultCode that resultCodeOf gives the failure and whose detail is its message. Any other
 // kind is answered failed with result_code unimplemented, which names the kind.
@@ -27,9 +27,9 @@ func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result 
 }
 
 // carryOut runs the work of work's kind, which Answer serves, and sets the answer it gives on result. The holder, gate and
-// session kinds run here, and the host's own kinds in carryOutHost. Git, command and end run on ctx alone, since a Work has
-// no connection whose end would end them: the run ends when its ctx ends, which on a host is when the controller withdraws
-// the item or the Take stream that delivered it ends.
+// session kinds, and the write and cursor kinds of a follow, run here, and the host's own kinds in carryOutHost. Git and command
+// run on ctx alone, since a Work has no connection whose end would end them: the run ends when its ctx ends, which on
+// a host is when the controller withdraws the item or the Take stream that delivered it ends.
 func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_Launch:
@@ -44,8 +44,6 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 		return a.holderOp(ctx, kind.StopOrphan.GetSession(), a.cfg.Holders.StopOrphan)
 	case *fleetv1.Work_Sessions:
 		return a.sessions(ctx, result)
-	case *fleetv1.Work_End:
-		return a.end(ctx, kind.End.GetSession(), result)
 	case *fleetv1.Work_GateLaunch:
 		return a.gateLaunch(ctx, kind.GateLaunch.GetGate())
 	case *fleetv1.Work_GateStop:
@@ -56,13 +54,17 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 		return a.exitRecord(kind.ExitRecord.GetHolderDir(), result)
 	case *fleetv1.Work_KillLeftovers:
 		return a.killLeftovers(kind.KillLeftovers.GetHolderDir())
+	case *fleetv1.Work_Write:
+		return a.write(ctx, kind.Write, result)
+	case *fleetv1.Work_Cursor:
+		return a.cursor(kind.Cursor)
 	default:
 		return a.carryOutHost(ctx, work, result)
 	}
 }
 
 // carryOutHost runs the work of work's kind when carryOut does not hold it: the host's own git, command, file, liveness
-// and pane kinds. Any other kind is unimplemented here, since Link serves it.
+// and pane kinds. Any other kind is unimplemented here.
 func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_Git:

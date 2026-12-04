@@ -43,6 +43,9 @@ const (
 // Exit records how a session's child ended. It is holder.Exit.
 type Exit = holder.Exit
 
+// VersionError means a holder speaks a wire version this controller does not attach. It is holder.VersionError.
+type VersionError = holder.VersionError
+
 // Host is one machine that engine work runs on: its git, its file system and the session holders that run gates and
 // sessions. Its methods are safe for concurrent use.
 type Host interface {

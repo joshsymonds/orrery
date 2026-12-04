@@ -1293,6 +1293,7 @@ type HostInbox struct {
 	Result    interface{}
 	OwnerEpic interface{}
 	OwnerSeq  interface{}
+	Follow    interface{}
 }
 
 type HostReport struct {

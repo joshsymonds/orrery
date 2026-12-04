@@ -63,7 +63,7 @@ func nodeRestartClaude(t *testing.T) string {
 // nodeRestartStart launches the session through a first agent over a state directory of its own, and attaches to it at
 // offset 0. It returns the state directory, the first agent, the session's process and the reader of its stdout. The
 // session's holder is ended when the test ends.
-func nodeRestartStart(t *testing.T) (string, nodeAgentRun, *holder.Process, *nodeRestartStdout) {
+func nodeRestartStart(t *testing.T) (string, nodeAgentRun, holderhost.Process, *nodeRestartStdout) {
 	t.Helper()
 	stateDir := shortStateDir(t)
 	dir := sessionDirOf(t, stateDir, nodeRestartSession)
@@ -88,7 +88,7 @@ func nodeRestartStart(t *testing.T) (string, nodeAgentRun, *holder.Process, *nod
 }
 
 // nodeRestartTurn writes turn to the session's stdin, and reads the stdout line that the turn's echo makes.
-func nodeRestartTurn(t *testing.T, process *holder.Process, stdout *nodeRestartStdout, turn string) {
+func nodeRestartTurn(t *testing.T, process holderhost.Process, stdout *nodeRestartStdout, turn string) {
 	t.Helper()
 	if _, err := process.Stdin().Write([]byte(turn + "\n")); err != nil {
 		t.Fatalf("write %s: %v", turn, err)

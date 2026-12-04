@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -328,9 +326,6 @@ func (a *relayAgent) start(t *testing.T) {
 		Clock:    a.cfg.clock,
 		Logger:   slog.New(slog.DiscardHandler),
 		HostWork: agent,
-		LinkDial: func(ctx context.Context, id string) (net.Conn, error) {
-			return dialRelayLink(ctx, a.cfg.relay, a.cfg.secret, a.cfg.bind, id)
-		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 2)
@@ -408,55 +403,6 @@ func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(clone)
 }
 
-// dialRelayLink dials the holder link of the Work whose id is id through the relay at addr, as an agent's LinkDial does: it
-// sends the upgrade of protocol.LinkPath with the fleet secret, and returns the connection once the controller answers 101
-// Switching Protocols. Any other answer fails the dial, and so does a ctx that ends before the answer.
-func dialRelayLink(ctx context.Context, addr, secret, bind, id string) (net.Conn, error) {
-	conn, err := relayDialer(bind).DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return nil, fmt.Errorf("dial the relay: %w", err)
-	}
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		"http://"+addr+protocol.LinkPath+url.PathEscape(id),
-		nil,
-	)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("holder link request: %w", err), conn.Close())
-	}
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", protocol.LinkUpgrade)
-	req.Header.Set(protocol.HeaderSecret, secret)
-	// The connection closes if ctx ends while the controller is answering, so the upgrade cannot wait on it forever.
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	reader := bufio.NewReader(conn)
-	err = req.Write(conn)
-	var resp *http.Response
-	if err == nil {
-		resp, err = http.ReadResponse(reader, req)
-	}
-	if !stop() {
-		return nil, fmt.Errorf("holder link %s: %w", id, ctx.Err())
-	}
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("holder link %s: %w", id, err), conn.Close())
-	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		return nil, errors.Join(
-			fmt.Errorf("holder link %s answered %s, not 101 Switching Protocols", id, resp.Status),
-			resp.Body.Close(), conn.Close(),
-		)
-	}
-	// The reader that read the answer must hold no bytes of the link, since the link would lose them.
-	if buffered := reader.Buffered(); buffered > 0 {
-		return nil, errors.Join(
-			fmt.Errorf("holder link %s carried %d bytes before the host answered", id, buffered), conn.Close(),
-		)
-	}
-	return conn, nil
-}
-
 // idlePanes is the panes of an agent in these tests: a host with no tmux pane. Its listing is empty, its watch reports
 // nothing until its context ends, and it has no load to report.
 type idlePanes struct{}
@@ -519,7 +465,7 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
 		Heartbeat: &fleetv1.Heartbeat{Protocol: fleetctl.ProtocolVersion},
 	}}
-	if err := keeper.Report(t.Context(), host, req); err != nil {
+	if _, err := keeper.Report(t.Context(), host, req); err != nil {
 		t.Fatalf("report the heartbeat of %s: %v", host, err)
 	}
 }

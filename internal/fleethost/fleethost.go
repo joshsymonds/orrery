@@ -1,5 +1,5 @@
 // Package fleethost is the controller's side of one remote host over the inbox. A Host runs a host's session holders and
-// host operations by queuing a Work for the host in its inbox, and by taking the connection a holder link carries.
+// host operations by queuing a Work for the host in its inbox, and by waiting for each Result.
 package fleethost
 
 import (
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -20,18 +19,14 @@ import (
 )
 
 // Keeper is the controller's record of its hosts that a Host works through: it queues Work for a host and waits for the
-// Result, it takes the connection a host dials for a Work, and it reports each host's reachability and heartbeat. The
-// fleetctl Keeper is one.
+// Result, and it reports each host's reachability and heartbeat. The fleetctl Keeper is one.
 type Keeper interface {
 	// CallHost stores work in host's inbox, waits for the host to answer it, and returns the Result the host gives it. The work
 	// is stored whether or not host holds an open Take and whether or not it is behind, and it waits however long the host is
 	// away: the call has no bound of its own. When ctx ends first, the work is cancelled, and the error matches
-	// holderhost.ErrUnreachable and names host.
+	// holderhost.ErrUnreachable and names host. A write Work is the exception: it stays stored unsettled when ctx ends, so
+	// the host still applies it once, and its error is ctx's.
 	CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error)
-	// Link stores work in host's inbox for a host-work kind that needs a connection, and returns the connection the host dialed
-	// for it, and the Result the host gives the Work. The connection is nil unless the Result is ok, and it stays open after ctx
-	// ends. The Link waits as CallHost does; when ctx ends first, the error matches holderhost.ErrUnreachable and names host.
-	Link(ctx context.Context, host string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error)
 	// Ready reports whether host is ready to take work: it holds an open Take and is not behind. It also returns a channel that
 	// closes at the next change in that. A host op does not wait on it: the Keeper stores the op's Work whether or not host is
 	// ready.
@@ -45,6 +40,49 @@ type Keeper interface {
 	// Health returns host's newest health message and the time the controller received it. A host that has sent none has an
 	// empty Health and the zero time.
 	Health(ctx context.Context, host string) (*fleetv1.Health, time.Time, error)
+	// Follow stores a follow Work in host's inbox, or finds the unsettled follow of the same session or holder_dir, and
+	// returns the follow's id. The follow's pushes are read through Feed, and its cursors are stored through Cursor.
+	Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error)
+	// Feed registers the reader of the pushes of the follow named follow on host, from the stdout offset from. The
+	// returned FollowFeed gives the bytes of each push once each, in offset order, and its Close ends the registration.
+	Feed(host, follow string, from int64) FollowFeed
+	// Cursor stores the cursor of the follow named follow on host: the stdout offset consumed, and the offset replayFrom
+	// that the follow's pushes start at. It replaces a cursor that no Take has sent. The cursor is stored whether or not
+	// host holds an open Take.
+	Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error
+}
+
+// WrittenKeeper is a Keeper that also tells which stdin writes of a follow's session its host has applied. The fleetctl Keeper is
+// one. A Keeper that is not one has no record of the writes, so Reattach returns none, as it did before the record was kept.
+type WrittenKeeper interface {
+	// Written returns the write ids that the holder of the session of the follow named follow has applied, as the controller
+	// holds them, so that a re-attached process does not write them again.
+	Written(ctx context.Context, host, follow string) ([]string, error)
+}
+
+// StoringKeeper is a Keeper that also stores a Work of a follow in host's inbox without waiting for the Result the host gives it,
+// and that waits for the stops of a session stored there. The fleetctl Keeper is one. A Keeper that is not one cannot store a
+// stop without waiting for its Result, so a stop of a session on it is an error rather than a wait.
+type StoringKeeper interface {
+	// StoreFollowWork stores work, a host-work Work that belongs to the follow named follow, in host's inbox as an item of that
+	// follow, and returns once the item is stored. It waits for nothing: the item stays unsettled until the Result the host gives
+	// it, or a cancel, settles it, and each Take of host sends it until then, whether or not ctx has ended.
+	StoreFollowWork(ctx context.Context, host, follow string, work *fleetv1.Work) error
+	// AwaitStops waits until each stop of the session named session that host's inbox holds unsettled has its Result, and returns
+	// once none is unsettled. When ctx ends first, it returns ctx's error, and the stops stay stored and unsettled.
+	AwaitStops(ctx context.Context, host, session string) error
+}
+
+// FollowFeed is the reader of the pushes of one follow, which Keeper.Feed registers.
+type FollowFeed interface {
+	// Read gives the pushed bytes once each, in offset order.
+	Read(p []byte) (int, error)
+	// Done returns a channel that closes once the follow settles.
+	Done() <-chan struct{}
+	// Result returns the Result that settles the follow.
+	Result() *fleetv1.Result
+	// Close ends the registration.
+	Close() error
 }
 
 // Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's

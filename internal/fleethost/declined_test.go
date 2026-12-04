@@ -3,7 +3,6 @@ package fleethost_test
 import (
 	"context"
 	"errors"
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -43,11 +42,6 @@ func (k *declinedKeeper) CallHost(context.Context, string, *fleetv1.Work) (*flee
 	return k.declined, nil
 }
 
-// Link is not called for a declined host-work item, so it fails.
-func (*declinedKeeper) Link(context.Context, string, *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	return nil, nil, errors.New("declinedKeeper: a declined work is not linked")
-}
-
 // Ready reports the host ready, with the change channel of the test.
 func (k *declinedKeeper) Ready(string) (bool, <-chan struct{}) {
 	return true, k.changed
@@ -71,6 +65,21 @@ func (*declinedKeeper) Heartbeat(context.Context, string) (*fleetv1.Heartbeat, t
 // Health has no health message to return, since the declined host sends none.
 func (*declinedKeeper) Health(context.Context, string) (*fleetv1.Health, time.Time, error) {
 	return &fleetv1.Health{}, time.Time{}, nil
+}
+
+// Follow refuses the call, since the declined host runs no follow.
+func (*declinedKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	return "", errors.New("declinedKeeper: a declined host runs no follow")
+}
+
+// Feed returns a FollowFeed with no pushes, since the declined host runs no follow.
+func (*declinedKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor refuses the call, since the declined host runs no follow.
+func (*declinedKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	return errors.New("declinedKeeper: a declined host runs no follow")
 }
 
 // TestAgentDeclinesUnreadableWorkSettlesFailed checks that when the agent answers a Work it cannot read with a failed
