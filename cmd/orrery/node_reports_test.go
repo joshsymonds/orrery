@@ -37,9 +37,11 @@ type nodeReportKeeper struct {
 }
 
 // Report hands the report of host to reports.
-func (k *nodeReportKeeper) Report(_ context.Context, host string, req *fleetv1.ReportRequest) error {
+func (k *nodeReportKeeper) Report(
+	_ context.Context, host string, req *fleetv1.ReportRequest,
+) (*fleetv1.ReportResponse, error) {
 	k.reports <- nodeReport{host: host, req: req}
-	return nil
+	return &fleetv1.ReportResponse{}, nil
 }
 
 // Take sends no work to host and returns nil once ctx ends, so the node's stream stays open for the whole test.

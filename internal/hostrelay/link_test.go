@@ -143,7 +143,7 @@ func openLinkTake(t *testing.T, keeper *fleetctl.Keeper) (<-chan *fleetv1.Work, 
 		t.Fatalf("first Work = %s, want the marker update %s", got.GetId(), marker)
 	}
 	settle := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: &fleetv1.Result{Id: marker, Ok: true}}}
-	if err := keeper.Report(ctx, linkHost, settle); err != nil {
+	if _, err := keeper.Report(ctx, linkHost, settle); err != nil {
 		t.Fatalf("Report marker: %v", err)
 	}
 	return works, cancel, done
@@ -223,7 +223,7 @@ func TestLinkPairsHostDial(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok := &fleetv1.Result{Id: id, Ok: true}
-	if err := keeper.Report(t.Context(), linkHost, &fleetv1.ReportRequest{
+	if _, err := keeper.Report(t.Context(), linkHost, &fleetv1.ReportRequest{
 		Body: &fleetv1.ReportRequest_Result{Result: ok},
 	}); err != nil {
 		t.Fatalf("Report: %v", err)

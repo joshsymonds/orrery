@@ -139,7 +139,7 @@ func deltaReport(watch string, seq int64) *fleetv1.ReportRequest {
 // reportFrom sends req from paneHost to keeper, and fails the test when the report is refused.
 func reportFrom(t *testing.T, keeper *fleetctl.Keeper, req *fleetv1.ReportRequest) {
 	t.Helper()
-	if err := keeper.Report(t.Context(), paneHost, req); err != nil {
+	if _, err := keeper.Report(t.Context(), paneHost, req); err != nil {
 		t.Fatalf("Report from %s: %v", paneHost, err)
 	}
 }
@@ -559,7 +559,7 @@ func TestPaneWatchPushKeeperDeltasInOrder(t *testing.T) {
 	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
 		t.Fatalf("unsettled after the watch's Result = %v, want none", ids)
 	}
-	if err := rig.keeper.Report(ctx, "b", deltaReport(watchID, 4)); !errors.Is(err, fleetctl.ErrNoWatch) {
+	if _, err := rig.keeper.Report(ctx, "b", deltaReport(watchID, 4)); !errors.Is(err, fleetctl.ErrNoWatch) {
 		t.Fatalf("delta after the watch ended = %v, want ErrNoWatch", err)
 	}
 	endTake(t, cancelTake, takeErr)
@@ -589,7 +589,7 @@ func TestPaneWatchPushKeeperRefusesDeltaAfterCallerLeaves(t *testing.T) {
 		t.Fatalf("unsettled after the cancel's Result = %v, want the watch settled", ids)
 	}
 	for _, watch := range []string{watchID, "999999"} {
-		if err := rig.keeper.Report(ctx, "b", deltaReport(watch, 1)); !errors.Is(err, fleetctl.ErrNoWatch) {
+		if _, err := rig.keeper.Report(ctx, "b", deltaReport(watch, 1)); !errors.Is(err, fleetctl.ErrNoWatch) {
 			t.Fatalf("delta of watch %s = %v, want ErrNoWatch", watch, err)
 		}
 	}
@@ -621,7 +621,7 @@ func TestPaneWatchPushKeeperSendFailureWithdraws(t *testing.T) {
 	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
 		t.Fatalf("unsettled after the cancel's Result = %v, want the watch settled", ids)
 	}
-	if err := rig.keeper.Report(ctx, "b", deltaReport(watchID, 2)); !errors.Is(err, fleetctl.ErrNoWatch) {
+	if _, err := rig.keeper.Report(ctx, "b", deltaReport(watchID, 2)); !errors.Is(err, fleetctl.ErrNoWatch) {
 		t.Fatalf("delta after the send failed = %v, want ErrNoWatch", err)
 	}
 	endTake(t, cancelTake, takeErr)

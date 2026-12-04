@@ -304,11 +304,12 @@ func (s *fleetService) Report(
 	if s.acks.refuseResult(host, req.Msg) {
 		return nil, fmt.Errorf("fleettest: the controller refuses the results of %s", host)
 	}
-	if err := s.keeper.Report(ctx, host, req.Msg); err != nil {
+	resp, err := s.keeper.Report(ctx, host, req.Msg)
+	if err != nil {
 		return nil, fmt.Errorf("fleettest: report from %s: %w", host, err)
 	}
 	s.acks.record(host, req.Msg)
-	return connect.NewResponse(&fleetv1.ReportResponse{}), nil
+	return connect.NewResponse(resp), nil
 }
 
 // startAgent starts the agent named name for the first time. It makes the agent's root and state directory, registers

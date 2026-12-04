@@ -227,7 +227,7 @@ func (r *paneWorkRig) reportHeard(t *testing.T) {
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
 		Heartbeat: &fleetv1.Heartbeat{Protocol: fleetctl.ProtocolVersion},
 	}}
-	if err := r.keeper.Report(t.Context(), routingHost, req); err != nil {
+	if _, err := r.keeper.Report(t.Context(), routingHost, req); err != nil {
 		t.Fatalf("Report of the heartbeat of %s: %v", routingHost, err)
 	}
 }

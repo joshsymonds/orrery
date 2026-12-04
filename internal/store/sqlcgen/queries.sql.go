@@ -3066,6 +3066,34 @@ func (q *Queries) GetHostReport(ctx context.Context, host string) (HostReport, e
 	return i, err
 }
 
+const getInboxItem = `-- name: GetInboxItem :one
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE host = ? AND id = ?
+`
+
+type GetInboxItemParams struct {
+	Host string
+	ID   int64
+}
+
+func (q *Queries) GetInboxItem(ctx context.Context, arg GetInboxItemParams) (HostInbox, error) {
+	row := q.db.QueryRowContext(ctx, getInboxItem, arg.Host, arg.ID)
+	var i HostInbox
+	err := row.Scan(
+		&i.ID,
+		&i.Host,
+		&i.Kind,
+		&i.Work,
+		&i.Queued,
+		&i.Taken,
+		&i.Settled,
+		&i.Result,
+		&i.OwnerEpic,
+		&i.OwnerSeq,
+		&i.Follow,
+	)
+	return i, err
+}
+
 const getLLMAccount = `-- name: GetLLMAccount :one
 SELECT id, name, provider, plan, fingerprint, created, kind, seat, group_id FROM llm_accounts WHERE id = ?
 `
@@ -6359,6 +6387,31 @@ func (q *Queries) InsertFailureOccurrenceOnce(ctx context.Context, arg InsertFai
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const insertFollowInboxItem = `-- name: InsertFollowInboxItem :one
+INSERT INTO host_inbox (host, kind, work, queued, follow) VALUES (?, ?, ?, ?, ?) RETURNING id
+`
+
+type InsertFollowInboxItemParams struct {
+	Host   string
+	Kind   int64
+	Work   []byte
+	Queued int64
+	Follow interface{}
+}
+
+func (q *Queries) InsertFollowInboxItem(ctx context.Context, arg InsertFollowInboxItemParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertFollowInboxItem,
+		arg.Host,
+		arg.Kind,
+		arg.Work,
+		arg.Queued,
+		arg.Follow,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertGateCost = `-- name: InsertGateCost :exec
@@ -16584,7 +16637,7 @@ func (q *Queries) ListUnservedEpicBriefs(ctx context.Context, epic string) ([]Li
 }
 
 const listUnsettledInbox = `-- name: ListUnsettledInbox :many
-SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id
 `
 
 func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostInbox, error) {
@@ -16607,6 +16660,7 @@ func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostIn
 			&i.Result,
 			&i.OwnerEpic,
 			&i.OwnerSeq,
+			&i.Follow,
 		); err != nil {
 			return nil, err
 		}
@@ -16622,7 +16676,7 @@ func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostIn
 }
 
 const listUnsettledInboxAll = `-- name: ListUnsettledInboxAll :many
-SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq FROM host_inbox WHERE settled IS NULL ORDER BY host, id
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE settled IS NULL ORDER BY host, id
 `
 
 func (q *Queries) ListUnsettledInboxAll(ctx context.Context) ([]HostInbox, error) {
@@ -16645,6 +16699,7 @@ func (q *Queries) ListUnsettledInboxAll(ctx context.Context) ([]HostInbox, error
 			&i.Result,
 			&i.OwnerEpic,
 			&i.OwnerSeq,
+			&i.Follow,
 		); err != nil {
 			return nil, err
 		}
@@ -16660,7 +16715,7 @@ func (q *Queries) ListUnsettledInboxAll(ctx context.Context) ([]HostInbox, error
 }
 
 const listUnsettledInboxAllByID = `-- name: ListUnsettledInboxAllByID :many
-SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq FROM host_inbox WHERE settled IS NULL ORDER BY id
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE settled IS NULL ORDER BY id
 `
 
 func (q *Queries) ListUnsettledInboxAllByID(ctx context.Context) ([]HostInbox, error) {
@@ -16683,6 +16738,7 @@ func (q *Queries) ListUnsettledInboxAllByID(ctx context.Context) ([]HostInbox, e
 			&i.Result,
 			&i.OwnerEpic,
 			&i.OwnerSeq,
+			&i.Follow,
 		); err != nil {
 			return nil, err
 		}
@@ -17992,6 +18048,29 @@ func (q *Queries) RenameSession(ctx context.Context, arg RenameSessionParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const replaceUntakenCursor = `-- name: ReplaceUntakenCursor :one
+UPDATE host_inbox SET work = ? WHERE host = ? AND kind = ? AND follow = ? AND taken IS NULL AND settled IS NULL RETURNING id
+`
+
+type ReplaceUntakenCursorParams struct {
+	Work   []byte
+	Host   string
+	Kind   int64
+	Follow interface{}
+}
+
+func (q *Queries) ReplaceUntakenCursor(ctx context.Context, arg ReplaceUntakenCursorParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, replaceUntakenCursor,
+		arg.Work,
+		arg.Host,
+		arg.Kind,
+		arg.Follow,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const replacedEpicTask = `-- name: ReplacedEpicTask :one

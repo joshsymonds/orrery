@@ -1496,9 +1496,10 @@ CREATE TABLE host_inbox (
     result BLOB NULL,
     owner_epic TEXT NULL,
     owner_seq INTEGER NULL
-);
+, follow TEXT NULL);
 CREATE INDEX host_inbox_host_id ON host_inbox (host, id);
 CREATE INDEX host_inbox_settled ON host_inbox (settled);
+CREATE INDEX host_inbox_follow ON host_inbox (host, follow);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1587,6 +1588,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (175,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (176,188,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (177,189,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (178,190,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (179,191,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);

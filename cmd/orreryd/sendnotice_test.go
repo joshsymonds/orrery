@@ -68,7 +68,7 @@ func startSendNoticeTake(t *testing.T, keeper *fleetctl.Keeper, host string) (<-
 func reportSendNoticeResult(t *testing.T, keeper *fleetctl.Keeper, host string, result *fleetv1.Result) {
 	t.Helper()
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: result}}
-	if err := keeper.Report(t.Context(), host, req); err != nil {
+	if _, err := keeper.Report(t.Context(), host, req); err != nil {
 		t.Fatalf("Report of %s: %v", host, err)
 	}
 }

@@ -31,14 +31,17 @@ type nodeTakeKeeper struct {
 }
 
 // Report records the report of host with the keeper, and then hands the Result of the report to settled.
-func (k *nodeTakeKeeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
-	if err := k.Keeper.Report(ctx, host, req); err != nil {
-		return fmt.Errorf("take test: report from %s: %w", host, err)
+func (k *nodeTakeKeeper) Report(
+	ctx context.Context, host string, req *fleetv1.ReportRequest,
+) (*fleetv1.ReportResponse, error) {
+	resp, err := k.Keeper.Report(ctx, host, req)
+	if err != nil {
+		return nil, fmt.Errorf("take test: report from %s: %w", host, err)
 	}
 	if result := req.GetResult(); result != nil {
 		k.settled <- result
 	}
-	return nil
+	return resp, nil
 }
 
 // startNodeTakeController starts the test controller's relay, which admits agent b of hosts.toml at hostAddr, and whose

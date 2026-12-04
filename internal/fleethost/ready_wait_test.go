@@ -119,7 +119,7 @@ func reportHeartbeat(t *testing.T, keeper *fleetctl.Keeper, protocol uint32) {
 	req := &fleetv1.ReportRequest{
 		Body: &fleetv1.ReportRequest_Heartbeat{Heartbeat: &fleetv1.Heartbeat{Protocol: protocol}},
 	}
-	if err := keeper.Report(t.Context(), readyHost, req); err != nil {
+	if _, err := keeper.Report(t.Context(), readyHost, req); err != nil {
 		t.Fatalf("report the heartbeat of %s: %v", readyHost, err)
 	}
 }
@@ -170,7 +170,7 @@ func receiveReadyWork(t *testing.T, works <-chan *fleetv1.Work, answers <-chan a
 func reportResult(t *testing.T, keeper *fleetctl.Keeper, res *fleetv1.Result) {
 	t.Helper()
 	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: res}}
-	if err := keeper.Report(t.Context(), readyHost, req); err != nil {
+	if _, err := keeper.Report(t.Context(), readyHost, req); err != nil {
 		t.Fatalf("report the Result of %s: %v", res.GetId(), err)
 	}
 }
