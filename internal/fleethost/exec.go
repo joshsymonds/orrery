@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"path/filepath"
-	"sync"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -21,10 +19,6 @@ const holdersName = "holders"
 
 // opBound is how long an op that has no context of its own waits for the host. It is the Bound that node.Client defaults to.
 const opBound = node.DefaultBound
-
-// retryWait is how long the end watch of a gate waits before it asks the host again, unless the gate's connection closes
-// first. It is the interval node.Client waits between its retries, which is its Bound divided by five.
-const retryWait = node.DefaultBound / 5
 
 // Exec is the git, file-system and process operations of one remote host. It has the methods of hostexec.Host, which it
 // runs through the host's inbox.
@@ -259,10 +253,10 @@ func (e *Exec) SessionDir(holders, session string) (string, error) {
 	return dir, nil
 }
 
-// Launch starts the child cfg describes under a holder on the host, and returns it once the holder is attached. A launch
-// needs a state directory, which the holder's directory is computed from, and it fails on a LimitSignal, which is a test seam
-// that does not travel to the host. A host whose gate holder of the session is live already answers RESULT_CODE_HOLDER_LIVE,
-// and Launch reattaches that holder under cfg's scope rather than failing.
+// Launch starts the child cfg describes under a holder on the host, and returns it once the gate's follow is queued after the
+// launch. A launch needs a state directory, which the holder's directory is computed from, and it fails on a LimitSignal, which
+// is a test seam that does not travel to the host. A host whose gate holder of the session is live already answers
+// RESULT_CODE_HOLDER_LIVE, and Launch follows that holder under cfg's scope rather than failing.
 func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
 	host := e.host
 	switch {
@@ -298,26 +292,28 @@ func (e *Exec) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, 
 	if err != nil {
 		return nil, err
 	}
-	process, err := host.attachGate(ctx, host.newGateLink(dir, cfg.Scope))
+	hold, err := host.startGateFollow(ctx, dir)
 	if err != nil {
-		// The failed attach stops the gate's holder, and dir stays. A child that ended before the attach has its exit record in
+		// The failed follow stops the gate's holder, and dir stays. A child that ended before the follow has its exit record in
 		// dir, and the engine reads the gate's outcome from that record when its launch fails, so clearing dir would turn a gate
 		// that ran into a launch that never did. The engine clears dir itself when the record shows no outcome.
 		cleanCtx, cancel := host.bound(context.WithoutCancel(ctx))
 		defer cancel()
 		return nil, errors.Join(host.opErr("launch "+cfg.Session, err), host.stopGate(cleanCtx, dir))
 	}
-	return process, nil
+	return hold, nil
 }
 
-// Reattach takes over the gate holder that serves dir on the host, launched under scope, through a gate_attach link. It fails
-// with an error matching hostexec.ErrGone when no holder holds the session.
-func (e *Exec) Reattach(ctx context.Context, dir, scope string) (hostexec.Held, error) {
-	process, err := e.host.attachGate(ctx, e.host.newGateLink(dir, scope))
+// Reattach takes over the gate holder that serves dir on the host, through a follow of the gate. The follow is queued at once,
+// so Reattach does not wait for the host: a holder the host does not have settles the follow GONE, and the held's Wait returns
+// an error matching hostexec.ErrGone. The follow names no scope, since the host's node ends a holder's scope under the scope
+// the node itself runs with.
+func (e *Exec) Reattach(ctx context.Context, dir string, _ string) (hostexec.Held, error) {
+	hold, err := e.host.startGateFollow(ctx, dir)
 	if err != nil {
-		return nil, fmt.Errorf("fleethost: reattach %s on %s: %w", dir, e.host.cfg.Name, err)
+		return nil, err
 	}
-	return process, nil
+	return hold, nil
 }
 
 // Stop ends the holder that serves dir on the host and leaves dir in place. A dir with no holder is not an error.
@@ -557,135 +553,4 @@ func holderReason(reason fleetv1.ExitReason) string {
 	default:
 		return ""
 	}
-}
-
-// gateEnded reports whether the gate holder of dir has ended on the host, and the exit record it left once it has, or nil
-// when it left none.
-func (h *Host) gateEnded(ctx context.Context, dir string) (*holder.Exit, bool, error) {
-	alive, err := h.HolderAlive(ctx, dir)
-	if err != nil || alive {
-		return nil, false, err
-	}
-	exit, found, err := h.exitRecord(ctx, dir)
-	if err != nil {
-		return nil, false, err
-	}
-	if !found {
-		return nil, true, nil
-	}
-	return &exit, true, nil
-}
-
-// attachGate takes over the gate holder that link reaches, as holder.ReattachLink does. The link's dial waits for the host
-// however long it is away, so the attach ends only when the host answers or ctx ends.
-func (h *Host) attachGate(ctx context.Context, link *gateLink) (*holder.Process, error) {
-	process, _, err := holder.ReattachLink(ctx, link, 0, holder.WireVersion)
-	if err != nil {
-		return nil, fmt.Errorf("fleethost: attach the gate holder: %w", err)
-	}
-	return process, nil
-}
-
-// gateLink is the holder.Link of one gate's holder on the host, the holder that serves the directory holderDir names. Dial
-// attaches it through gate_attach, and its end is learned by the end watch, as node.Client's gate link learns it.
-type gateLink struct {
-	host      *Host
-	holderDir string
-	scope     string
-	// lost receives each time a connection that Dial returned closes, so the end watch asks whether the holder has ended.
-	lost chan struct{}
-	// watch starts the end watch, on the first call of Done.
-	watch sync.Once
-	// done closes once the holder has ended, and exit and found are set before it closes.
-	done  chan struct{}
-	exit  holder.Exit
-	found bool
-}
-
-var _ holder.Link = (*gateLink)(nil)
-var _ holder.HostLeaver = (*gateLink)(nil)
-
-// newGateLink returns the gateLink of the gate holder that serves dir on the host, launched under scope.
-func (h *Host) newGateLink(dir, scope string) *gateLink {
-	return &gateLink{host: h, holderDir: dir, scope: scope, lost: make(chan struct{}, 1), done: make(chan struct{})}
-}
-
-// Dial asks the host to splice a connection onto the socket of the gate holder, and returns the connection once the host
-// answers that the splice is made. The connection stays open after ctx ends.
-func (l *gateLink) Dial(ctx context.Context) (net.Conn, error) {
-	host := l.host
-	attach := &fleetv1.GateAttach{HolderDir: l.holderDir, Scope: l.scope}
-	work := &fleetv1.Work{Kind: &fleetv1.Work_GateAttach{GateAttach: attach}}
-	conn, res, err := host.cfg.Keeper.Link(ctx, host.cfg.Name, work)
-	if err != nil {
-		return nil, host.opErr("gate attach", err)
-	}
-	if !res.GetOk() {
-		return nil, host.failure("gate attach", res)
-	}
-	if conn == nil {
-		return nil, host.missing("gate attach")
-	}
-	return &gateConn{Conn: conn, lost: l.lost}, nil
-}
-
-// Done returns the channel that closes once the holder has ended. The first call starts the end watch.
-func (l *gateLink) Done() <-chan struct{} {
-	l.watch.Do(func() { go l.watchGateEnd() })
-	return l.done
-}
-
-// Exit returns the holder's exit record, and whether the holder wrote one. It is meaningful once Done has closed.
-func (l *gateLink) Exit() (holder.Exit, bool) {
-	return l.exit, l.found
-}
-
-// HostLeft returns the host's name, and false: the end watch of a gate never finds the host gone without its answer.
-func (l *gateLink) HostLeft() (string, bool) {
-	return l.host.cfg.Name, false
-}
-
-// watchGateEnd learns the end of the gate's holder, and then closes done. Each time a connection to the holder closes, as the
-// holder's end closes it, and after each retry wait, it asks the host whether the holder lives. Once the holder does not, it
-// reads the exit record the holder left, and closes done.
-func (l *gateLink) watchGateEnd() {
-	host := l.host
-	for {
-		select {
-		case <-l.lost:
-		case <-host.cfg.Clock.After(retryWait):
-		}
-		exit, ended, err := host.gateEnded(context.Background(), l.holderDir)
-		if err != nil {
-			host.cfg.Logger.Debug("fleethost: gate end watch", "host", host.cfg.Name, "dir", l.holderDir, "err", err)
-			continue
-		}
-		if ended {
-			if exit != nil {
-				l.exit, l.found = *exit, true
-			}
-			close(l.done)
-			return
-		}
-	}
-}
-
-// gateConn is a connection that a gate's link dialed to the holder. Its close sends on the link's lost, so the link's end
-// watch asks whether the holder has ended: a Process closes its connection when the holder's stream ends, and when the
-// connection fails.
-type gateConn struct {
-	net.Conn
-	lost chan<- struct{}
-}
-
-// Close closes the connection, and tells the end watch that a connection to the holder has closed.
-func (c *gateConn) Close() error {
-	select {
-	case c.lost <- struct{}{}:
-	default:
-	}
-	if err := c.Conn.Close(); err != nil {
-		return fmt.Errorf("fleethost: close the gate holder's connection: %w", err)
-	}
-	return nil
 }

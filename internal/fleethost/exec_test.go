@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -26,7 +28,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/holdertest"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/node"
 )
 
 // gateScript is the child the gate tests run. It blocks until a line arrives on its release FIFO, then writes done and exits 3.
@@ -50,25 +51,24 @@ func TestMain(m *testing.M) {
 	os.Exit(holdertest.Main(m))
 }
 
-// testClock is the clock of the Hosts in these tests. Every wait shorter than node.DefaultBound is a gate end watch's retry
-// wait, which fires at once, so the watch asks the host again without a pause. Every bound waits forever, so no call times out.
+// testClock is the clock of the Hosts in these tests. The only wait a Host makes on it is a host op's bound, which no call of these
+// tests reaches, so After returns a channel that never fires and no call times out.
 type testClock struct{}
 
-// After returns a channel that has fired when d is a retry wait, and one that never fires otherwise.
-func (testClock) After(d time.Duration) <-chan time.Time {
-	ch := make(chan time.Time, 1)
-	if d < node.DefaultBound {
-		ch <- time.Time{}
-	}
-	return ch
+// After returns a channel that never fires.
+func (testClock) After(time.Duration) <-chan time.Time {
+	return make(chan time.Time)
 }
 
 // localKeeper is the Keeper of a host whose work runs on this machine. It answers each Work from a hostexec.Local, as the
-// host's agent answers the same op, and it dials a gate holder's socket for each gate_attach Work. Its health carries state
-// as the host's readings.
+// host's agent answers the same op, and it dials a gate holder's socket for each gate_attach Work. It settles each gate follow
+// from the gate's holder on this machine, as the host's node settles it. Its health carries state as the host's readings.
 type localKeeper struct {
 	local *hostexec.Local
 	state grants.HostState
+	// mu guards follows, which holds each gate follow that Follow queued, by its id.
+	mu      sync.Mutex
+	follows map[string]*localFollow
 }
 
 // Compile-time check that *localKeeper is a fleethost.Keeper.
@@ -152,14 +152,121 @@ func (k *localKeeper) Health(context.Context, string) (*fleetv1.Health, time.Tim
 	return &fleetv1.Health{Readings: hostReadingsOf(k.state)}, healthReceivedAt(), nil
 }
 
-// Follow refuses the call, since the fake host runs no follow.
-func (*localKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
-	return "", errors.New("local keeper: no follow")
+// Follow queues a follow of a gate's holder, and settles it from that holder on this machine, as the host's node does. The holder
+// is attached before Follow returns, so the attach happens in the order the calls are made: a later attach of the same holder
+// replaces the stream of an earlier one, as the holder replaces its attached controller. A follow of a session is refused, since
+// the fake host runs no session's follow.
+func (k *localKeeper) Follow(ctx context.Context, _ string, work *fleetv1.Work) (string, error) {
+	spec := work.GetFollow()
+	if !spec.GetGate() {
+		return "", errors.New("local keeper: no follow of a session")
+	}
+	dir := spec.GetHolderDir()
+	held, attachErr := k.local.Reattach(ctx, dir, "")
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.follows == nil {
+		k.follows = make(map[string]*localFollow)
+	}
+	id := strconv.Itoa(len(k.follows) + 1)
+	follow := &localFollow{done: make(chan struct{})}
+	k.follows[id] = follow
+	go func() {
+		follow.result = k.gateResult(dir, held, attachErr)
+		close(follow.done)
+	}()
+	return id, nil
 }
 
-// Feed returns a FollowFeed with no pushes, since the fake host runs no follow.
-func (*localKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+// Feed returns the feed of the gate follow named follow, which is done once the follow settles. Any other follow has no feed.
+func (k *localKeeper) Feed(_ string, follow string, _ int64) fleethost.FollowFeed {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if settled := k.follows[follow]; settled != nil {
+		return localFeed{follow: settled}
+	}
 	return refusedFeed{}
+}
+
+// gateResult settles a gate follow of dir, whose attach to the holder gave held or attachErr, as the host's node does. A live
+// holder's follow ends with the exit record the child's end leaves. A holder that has ended answers with the record it left, and a
+// dir the host does not have is GONE.
+func (k *localKeeper) gateResult(dir string, held hostexec.Held, attachErr error) *fleetv1.Result {
+	switch {
+	case errors.Is(attachErr, hostexec.ErrGone):
+		return k.endedGate(dir)
+	case attachErr != nil:
+		return failed(attachErr)
+	}
+	// The exit record carries the child's status, which Wait returns, so that error is kept as the answer's detail.
+	status := held.Wait()
+	res := followAnswer(held.Exit())
+	if status != nil {
+		res.Detail = status.Error()
+	}
+	return res
+}
+
+// endedGate answers a gate follow of a holder that has ended with the exit record the holder left. A dir the host does not have
+// is GONE.
+func (k *localKeeper) endedGate(dir string) *fleetv1.Result {
+	_, err := os.Lstat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return failed(holder.ErrGone)
+	case err != nil:
+		return failed(err)
+	}
+	exit, found := k.local.ExitRecord(dir)
+	return followAnswer(exit, found)
+}
+
+// followAnswer returns the Result of a gate follow that settled with the exit record exit, which the holder wrote when found.
+func followAnswer(exit holder.Exit, found bool) *fleetv1.Result {
+	answer := &fleetv1.ExitAnswer{Written: found}
+	if found {
+		answer.Exit = protoExit(exit)
+	}
+	return &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_Follow{Follow: answer}}
+}
+
+// localFollow is a gate follow that localKeeper settles. done closes once result is set.
+type localFollow struct {
+	done   chan struct{}
+	result *fleetv1.Result
+}
+
+// localFeed is the FollowFeed of a gate follow that localKeeper settles. A gate's follow pushes no output, so Read gives io.EOF.
+type localFeed struct {
+	follow *localFollow
+}
+
+// Compile-time check that localFeed is a fleethost.FollowFeed.
+var _ fleethost.FollowFeed = localFeed{}
+
+// Read gives io.EOF, since a gate's follow pushes no output.
+func (localFeed) Read([]byte) (int, error) {
+	return 0, io.EOF
+}
+
+// Done returns the channel that closes once the follow settles.
+func (f localFeed) Done() <-chan struct{} {
+	return f.follow.done
+}
+
+// Result returns the Result that settled the follow, and nil until it does.
+func (f localFeed) Result() *fleetv1.Result {
+	select {
+	case <-f.follow.done:
+		return f.follow.result
+	default:
+		return nil
+	}
+}
+
+// Close does nothing, since the feed holds no registration.
+func (localFeed) Close() error {
+	return nil
 }
 
 // Cursor refuses the call, since the fake host runs no follow.
@@ -906,34 +1013,35 @@ func TestExecGateLaunchAndEnd(t *testing.T) {
 	})
 	t.Run("reattach to no holder is gone", func(t *testing.T) {
 		t.Parallel()
-		_, err := exec.Reattach(t.Context(), filepath.Join(stateDir, "holders", "nobody"), "")
-		requireErrIs(t, err, hostexec.ErrGone)
+		held, err := exec.Reattach(t.Context(), filepath.Join(stateDir, "holders", "nobody"), "")
+		if err != nil {
+			t.Fatalf("Reattach: %v", err)
+		}
+		requireErrIs(t, held.Wait(), hostexec.ErrGone)
 	})
 }
 
-// endingBeforeAttach is a Keeper whose gate attach runs only once the gate's child has ended. Its Link calls beforeAttach with
-// the holder's directory before it attaches, as a child that ends within the attach's round trip does.
+// endingBeforeAttach is a Keeper whose gate follow is queued only once the gate's child has ended. Its Follow calls beforeAttach
+// with the holder's directory before it follows, as a child that ends within the launch's round trip does.
 type endingBeforeAttach struct {
 	*localKeeper
 	beforeAttach func(dir string)
 }
 
-// Link calls beforeAttach for a gate_attach Work, and then attaches as localKeeper does.
-func (k endingBeforeAttach) Link(
-	ctx context.Context, name string, work *fleetv1.Work,
-) (net.Conn, *fleetv1.Result, error) {
-	if attach := work.GetGateAttach(); attach != nil {
-		k.beforeAttach(attach.GetHolderDir())
+// Follow calls beforeAttach for a gate's follow, and then follows as localKeeper does.
+func (k endingBeforeAttach) Follow(ctx context.Context, name string, work *fleetv1.Work) (string, error) {
+	if spec := work.GetFollow(); spec.GetGate() {
+		k.beforeAttach(spec.GetHolderDir())
 	}
-	return k.localKeeper.Link(ctx, name, work)
+	return k.localKeeper.Follow(ctx, name, work)
 }
 
-// TestExecGateEndedBeforeAttachKeepsItsRecord launches a gate whose child ends before the Exec attaches to its holder, as a
-// child that ends within the attach's round trip does. The Exec launches the gate and leaves it detached, so the child is held
-// until the test releases it, after the launch and before the attach. The attach then fails with the holder ended, and the
-// failure must leave the gate's exit record in its directory: the engine reads a gate's outcome from that record when its
-// launch fails, so clearing the record would make a gate that ran look like a launch that never did. The holder is waited for
-// with holder.Ended, which waits on the holder's lock.
+// TestExecGateEndedBeforeAttachKeepsItsRecord launches a gate whose child ends before the Exec's follow of it is queued, as a
+// child that ends within the launch's round trip does. The child is held until the test releases it, after the launch, and the
+// follow is queued only once the holder has ended, which holder.Ended waits for on the holder's lock. The follow then settles
+// with the record the holder left, which Wait returns, and the record must stay in the gate's directory: the engine reads a
+// gate's outcome from that record when its launch fails, so clearing it would make a gate that ran look like a launch that
+// never did.
 func TestExecGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	t.Parallel()
 	stateDir := shortStateDir(t)
@@ -955,7 +1063,7 @@ func TestExecGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 			t.Errorf("clear %s: %v", dir, clearErr)
 		}
 	})
-	_, err = exec.Launch(t.Context(), hostexec.Launch{
+	held, err := exec.Launch(t.Context(), hostexec.Launch{
 		StateDir: stateDir,
 		Session:  session,
 		Path:     "/bin/sh",
@@ -963,9 +1071,14 @@ func TestExecGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 		Env:      []string{"RELEASE=" + fifo},
 		Limit:    gateLimit,
 	})
-	requireErrIs(t, err, holder.ErrGone)
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	if err = held.Wait(); err == nil || err.Error() != "exit status 3" {
+		t.Fatalf("Wait = %v, want exit status 3: the follow reads the record of a child that ended before it", err)
+	}
 	if _, err = os.Lstat(dir); err != nil {
-		t.Fatalf("the failed attach left no directory at %s: %v", dir, err)
+		t.Fatalf("the follow left no directory at %s: %v", dir, err)
 	}
 	requireExit(t, exec, dir)
 }

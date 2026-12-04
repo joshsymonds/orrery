@@ -13,6 +13,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // followProcess is the holderhost.Process of a session whose holder runs on a host, whose output the host's node pushes to
@@ -533,6 +534,142 @@ func newWriteID() (string, error) {
 // followWork returns the follow Work of the session, from replayFrom.
 func followWork(session string, replayFrom int64) *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_Follow{Follow: &fleetv1.Follow{Session: session, ReplayFrom: replayFrom}}}
+}
+
+// gateFollowWork returns the follow Work of the gate whose holder directory is dir. A gate's follow pushes no output.
+func gateFollowWork(dir string) *fleetv1.Work {
+	return &fleetv1.Work{Kind: &fleetv1.Work_Follow{Follow: &fleetv1.Follow{HolderDir: dir, Gate: true}}}
+}
+
+// gateHold is the hostexec.Held of a gate's child on a host. The child's end is the gate's follow, which names the gate's holder
+// directory: it pushes no output and settles with the gate's exit record. Wait returns once the follow has settled with the
+// host's word, and Detach leaves the follow queued, so the host's node keeps the child running and holds the record for the
+// next follow of the gate. A follow that settles with a Result the host does not give the word of is queued again, as a
+// session's follow is.
+type gateHold struct {
+	host *Host
+	dir  string
+	// settled closes once the follow has settled with the host's word. err, exit and found are set before it closes.
+	settled chan struct{}
+	// detached closes once Detach has begun, which ends the watch of the follow.
+	detached chan struct{}
+
+	// mu guards every field below.
+	mu sync.Mutex
+	// feed is the feed of the follow queued now, which Detach closes. ended is set once the follow has settled or Detach has begun.
+	feed  FollowFeed
+	ended bool
+	err   error
+	exit  holder.Exit
+	found bool
+}
+
+// Compile-time check that a gateHold is a hostexec.Held.
+var _ hostexec.Held = (*gateHold)(nil)
+
+// startGateFollow queues the follow of the gate whose holder directory is dir on h, or finds its unsettled follow, registers the
+// follow's feed, and returns the gateHold that waits for the follow to settle. An error names the gate and the host.
+func (h *Host) startGateFollow(ctx context.Context, dir string) (*gateHold, error) {
+	name := h.cfg.Name
+	follow, err := h.cfg.Keeper.Follow(ctx, name, gateFollowWork(dir))
+	if err != nil {
+		return nil, fmt.Errorf("fleethost: follow gate %s on %s: %w", dir, name, err)
+	}
+	feed := h.cfg.Keeper.Feed(name, follow, 0)
+	hold := &gateHold{host: h, dir: dir, settled: make(chan struct{}), detached: make(chan struct{}), feed: feed}
+	// The watch outlives ctx, which is the launch's or the re-attach's, so it carries ctx's values but not its cancel.
+	go hold.watch(context.WithoutCancel(ctx), feed)
+	return hold, nil
+}
+
+// Wait returns once the follow has settled: nil for a child that exited with status 0, "exit status N" for one that exited with
+// status N, "signal: NAME" for one a signal ended, and a NoExitRecordError when the holder wrote no exit record. A GONE Result
+// wraps holder.ErrGone, and an UNATTACHABLE one wraps holder.ErrUnattachable.
+func (g *gateHold) Wait() error {
+	<-g.settled
+	return g.err
+}
+
+// Detach ends this caller's hold on the child and leaves the follow queued: the host's node keeps the child running and holds the
+// record for the next follow of the gate. Detach is idempotent.
+func (g *gateHold) Detach() error {
+	g.mu.Lock()
+	if g.ended {
+		g.mu.Unlock()
+		return nil
+	}
+	g.ended = true
+	feed := g.feed
+	close(g.detached)
+	g.mu.Unlock()
+	if err := feed.Close(); err != nil {
+		return fmt.Errorf("fleethost: close the feed of gate %s: %w", g.dir, err)
+	}
+	return nil
+}
+
+// Exit returns the exit record of the settled follow, and whether the holder wrote one. Before the follow settles it returns no
+// record.
+func (g *gateHold) Exit() (holder.Exit, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.exit, g.found
+}
+
+// watch waits for feed to settle, then settles the hold with the follow's Result, or queues the follow again when the Result is
+// not the host's word. It ends once the hold has settled, or once Detach has begun.
+func (g *gateHold) watch(ctx context.Context, feed FollowFeed) {
+	select {
+	case <-feed.Done():
+	case <-g.detached:
+		return
+	}
+	name := g.host.cfg.Name
+	res := feed.Result()
+	switch {
+	case res == nil:
+		g.finish(fmt.Errorf("fleethost: gate %s on %s settled with no Result", g.dir, name), holder.Exit{}, false)
+	case !hostHasWord(res):
+		g.queueAgain(ctx)
+	case !res.GetOk():
+		g.finish(holderErr(g.host, fmt.Sprintf("follow of gate %q", g.dir), res), holder.Exit{}, false)
+	default:
+		exit, found := answerExit(res.GetFollow())
+		g.finish(waitErr(name, exit, found), exit, found)
+	}
+}
+
+// queueAgain queues the follow of the gate again, and watches the new follow in place of the one that settled without the host's
+// word. A follow queued once Detach has begun is closed at once.
+func (g *gateHold) queueAgain(ctx context.Context) {
+	keeper, name := g.host.cfg.Keeper, g.host.cfg.Name
+	follow, err := keeper.Follow(ctx, name, gateFollowWork(g.dir))
+	if err != nil {
+		g.finish(fmt.Errorf("fleethost: follow gate %s on %s: %w", g.dir, name, err), holder.Exit{}, false)
+		return
+	}
+	feed := keeper.Feed(name, follow, 0)
+	g.mu.Lock()
+	if g.ended {
+		g.mu.Unlock()
+		if closeErr := feed.Close(); closeErr != nil {
+			g.host.cfg.Logger.DebugContext(ctx, "fleethost: close the feed of a detached gate", "host", name,
+				"err", closeErr)
+		}
+		return
+	}
+	g.feed = feed
+	g.mu.Unlock()
+	go g.watch(ctx, feed)
+}
+
+// finish settles the hold with err, exit and found, which Wait and Exit then report.
+func (g *gateHold) finish(err error, exit holder.Exit, found bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.ended = true
+	g.err, g.exit, g.found = err, exit, found
+	close(g.settled)
 }
 
 // writeWork returns the write Work that writes data to the stdin of the follow named follow, under writeID.
