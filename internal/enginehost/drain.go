@@ -18,9 +18,10 @@ import (
 // reason is exited, the child ending on its own. Any other exit, or none, records nothing for the session's end, since the
 // child was stopped, idled, or ended with no record of why. A holder on a remote host is not read: its follow pushed every
 // line the holder spooled before it settled, so the pump has recorded them, and the row is settled from that (see settleEnded).
-// But a remote host that no longer lists the holder has none to settle from, so the row is recorded lost, as goneClass says,
-// since no row of a holder its host does not have ends done. A row whose host names no host this controller runs sessions on
-// is not drained, and the error says so.
+// A remote host that no longer lists the holder has none to settle from, so the row is recorded lost, as goneClass says. A
+// remote host whose listing fails has given no word either way, so the row is not settled, and the error says so: no row of
+// a holder its host does not have ends done. A row whose host names no host this controller runs sessions on is not drained,
+// and the error says so.
 func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	place, err := m.hostOf(row)
 	if err != nil {
@@ -30,7 +31,11 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	// cleared with lines unrecorded. The spool is finite, so the drain still ends.
 	recordCtx := context.WithoutCancel(ctx)
 	if place.name != m.hostName {
-		if m.holderAbsent(recordCtx, place, row.ID) {
+		absent, listErr := m.holderAbsent(recordCtx, place, row.ID)
+		if listErr != nil {
+			return fmt.Errorf("settle session %s: %w", row.ID, listErr)
+		}
+		if absent {
 			return m.recordLost(recordCtx, row, goneClass(row))
 		}
 		return m.settleEnded(recordCtx, place.host, row.ID)

@@ -79,16 +79,16 @@ func (m *Manager) recordLost(ctx context.Context, row store.EngineRow, class los
 	return nil
 }
 
-// holderAbsent reports whether place's host lists no holder directory for session id. A listing that fails is not taken as
-// absence, so the holder is not thereby taken for lost.
-func (m *Manager) holderAbsent(ctx context.Context, place placedHost, id string) bool {
+// holderAbsent reports whether place's host lists no holder directory for session id. A listing that fails is an error and
+// not an absence: the host's word is not known, so the holder is neither taken for lost nor settled as ended.
+func (m *Manager) holderAbsent(ctx context.Context, place placedHost, id string) (bool, error) {
 	listCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
 	ids, err := place.host.Sessions(listCtx)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("list the holders of %s: %w", place.name, err)
 	}
-	return !slices.Contains(ids, id)
+	return !slices.Contains(ids, id), nil
 }
 
 // resumableOf reports whether row, an engine row whose turn was running, is resumed when its loss is told as class. A

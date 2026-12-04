@@ -59,12 +59,15 @@ func TestHolderEndMessageEndedReadsNoSpool(t *testing.T) {
 		t.Fatalf("%d gone Works are queued for the ended session on b, want none: "+
 			"the controller reads no spool over a holder link", len(gone))
 	}
+	if stop := rig.fleet.Queued(t, "b", fleetv1.WorkKind_WORK_KIND_STOP_ORPHAN); len(stop) != 0 {
+		t.Fatalf("%d stop_orphan Works are queued for the ended session on b, want none", len(stop))
+	}
 }
 
 // TestHolderEndMessageGoneReadoptLost settles the adoption of a session whose host b reports no holder. b's holder directory is
-// cleared, so the follow of the session settles GONE, and the adoption's ErrGone is the host's word. The session is recorded
-// lost, with a reason that says its host reported no holder, and not settled done: nothing is read over the holder link to tell
-// an ended holder from a gone one.
+// cleared, so the follow of the session settles GONE, and the adoption carries that word as holder.ErrGone (see readoptHolder).
+// The session is recorded lost, with a reason that says its host reported no holder, and not settled done: nothing is read
+// over the holder link to tell an ended holder from a gone one.
 func TestHolderEndMessageGoneReadoptLost(t *testing.T) {
 	t.Parallel()
 	rig := newReattachRig(t)
