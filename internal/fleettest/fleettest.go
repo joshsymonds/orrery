@@ -865,6 +865,15 @@ func (f *Fleet) AwaitDeliveries(tb testing.TB, name, kind string, n int) {
 	f.acks.awaitDelivered(hostKind{host: name, kind: kind}, n)
 }
 
+// FollowDeliveries returns how many follow Works of the session id the controller has handed to the Take streams of the host
+// named name, so each follow the session has had on the host is counted once. It fails the test for a name the fleet does not
+// have.
+func (f *Fleet) FollowDeliveries(tb testing.TB, name, session string) int {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	return f.acks.followsOf(name, session)
+}
+
 // AwaitEndDeliveries waits until the controller has handed at least n end Works of the session id to the Take streams of the
 // host named name, so the end watch of that session is on the stream n times. It fails the test for a name the fleet does not
 // have.
@@ -881,6 +890,35 @@ func (f *Fleet) AwaitFollowDeliveries(tb testing.TB, name, session string, n int
 	tb.Helper()
 	f.refuserOf(tb, name)
 	f.acks.awaitFollows(name, session, n)
+}
+
+// AwaitCursorsAnswered waits until the host named name has answered each cursor the controller holds for it. The host answers a
+// cursor once its node has handled it, so each ack the cursor carries has been sent on the connection to its holder by then. It
+// fails the test for a name the fleet does not have.
+func (f *Fleet) AwaitCursorsAnswered(tb testing.TB, name string) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	for {
+		changed := f.acks.changes()
+		items, err := f.store.UnsettledWork(tb.Context(), name)
+		if err != nil {
+			tb.Fatalf("list the unsettled work of %s: %v", name, err)
+		}
+		if !hasCursor(items) {
+			return
+		}
+		<-changed
+	}
+}
+
+// hasCursor reports whether items holds a cursor Work.
+func hasCursor(items []store.InboxItem) bool {
+	for _, item := range items {
+		if item.Kind == fleetv1.WorkKind_WORK_KIND_CURSOR {
+			return true
+		}
+	}
+	return false
 }
 
 // CarryOuts returns how many Works of kind, as node.KindName names it, the host named name has carried out, across its
@@ -1287,6 +1325,13 @@ func (a *acks) awaitEnds(host, session string, n int) {
 	a.await(func() bool { return a.ends[hostSession{host: host, session: session}] >= n })
 }
 
+// followsOf returns how many follow Works of session the controller has handed to the Take streams of host.
+func (a *acks) followsOf(host, session string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.follows[hostSession{host: host, session: session}]
+}
+
 // awaitFollows waits until the controller has handed at least n follow Works of session to the Take streams of host.
 func (a *acks) awaitFollows(host, session string, n int) {
 	a.await(func() bool { return a.follows[hostSession{host: host, session: session}] >= n })
@@ -1313,6 +1358,13 @@ func (a *acks) recordUndelivery(host string, work *fleetv1.Work, result *fleetv1
 	defer a.mu.Unlock()
 	a.undelivered = append(a.undelivered, undelivery{host: host, work: work, result: result})
 	a.wake()
+}
+
+// changes returns the channel that the next record, delivery or undelivery closes.
+func (a *acks) changes() <-chan struct{} {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.changed
 }
 
 // wake wakes each waiter. The caller holds mu.
