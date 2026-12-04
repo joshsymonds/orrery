@@ -40,7 +40,8 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 	if !due {
 		return true
 	}
-	verdict, doing, callErr := r.watchMonitor(ctx, trip)
+	reply, callErr := r.watchJudge(ctx, trip)
+	verdict, doing := reply.verdict, reply.doing
 	action := watchAction{Kind: watchActRetry}
 	if callErr != nil {
 		r.watch.failed(r.now())
@@ -69,10 +70,20 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 		return false
 	}
 	if kind == watchActEnd {
-		r.finish(ctx, string(action.End), "", watchLoopSummary(trip, doing))
+		reason := watchLoopSummary(trip, doing)
+		if action.End == watchEndEscalated {
+			reason = reply.evidence
+		}
+		r.finish(ctx, string(action.End), "", reason)
 		return false
 	}
 	return true
+}
+
+// watchReply is what one monitor call gives: the verdict and doing line the monitor gave, and the evidence it was
+// given, which an escalate ends its step with.
+type watchReply struct {
+	verdict, doing, evidence string
 }
 
 // monitorDownWake returns the trigger id and cause that wake the step when its monitor could not judge an overtime
@@ -88,36 +99,50 @@ func (r *stepRun) monitorDownWake(callErr error) (id, cause string) {
 		r.id, model.Round(time.Second), callErr)
 }
 
-// watchMonitor makes the monitor call for trip and returns the verdict and doing line it gives. The call shows the
-// monitor the watch evidence: the step's wall time, its commits and diff stat since its start, its earlier verdicts,
-// its long tool calls and the rulings escalation gives its task, each read as the call is made. A read-only step has no
-// worktree to read. A run with no Haiku caller, a failed call and an unparsable reply each return an error and an empty
-// verdict.
+// watchMonitor makes the monitor call for trip and returns the verdict and doing line it gives, as watchJudge does, and
+// leaves out the evidence the monitor was given.
 func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, doing string, err error) {
+	reply, err := r.watchJudge(ctx, trip)
+	return reply.verdict, reply.doing, err
+}
+
+// watchJudge makes the monitor call for trip and returns the verdict and doing line it gives with the evidence it was
+// given. The call shows the monitor the watch evidence: the step's wall time, its commits and diff stat since its
+// start, its earlier verdicts, its long tool calls and the rulings escalation gives its task, each read as the call is
+// made. The escalation also says whether the step is offered escalate, which sets the schema of the call and the
+// verdicts its reply may give. A read-only step has no worktree to read. A run with no Haiku caller, a failed call and
+// an unparsable reply each return an error and an empty reply.
+func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, error) {
 	if r.haiku == nil {
-		return "", "", errWatchLoopNoCaller
+		return watchReply{}, errWatchLoopNoCaller
 	}
 	now := r.now()
 	work := stepMonitorNoWorktree
 	if r.writing && r.dir != "" {
 		work = stepMonitorWork(ctx, r.host, r.dir, r.start)
 	}
-	input := stepMonitorInput(stepMonitorParts{
+	offered, rulings := stepMonitorEscalationOf(ctx, r.escalation)
+	parts := stepMonitorParts{
 		why:      trip.Why,
 		wall:     fmt.Sprintf("Wall time since the step started: %s.", max(now.Sub(r.started), 0).Round(time.Second)),
 		work:     work,
 		nudges:   r.watch.nudgeLog(now),
 		verdicts: r.watch.verdictLog(now),
 		tools:    r.watch.toolLog(now),
-		rulings:  stepMonitorRulings(ctx, r.escalation),
+		rulings:  rulings,
 		rounds:   stepMonitorRounds(r.failures),
 		recent:   r.watch.recent(now),
-	})
-	raw, err := r.haiku.Call(ctx, stepMonitorSchema, input)
-	if err != nil {
-		return "", "", fmt.Errorf("monitor call: %w", err)
+		offered:  offered,
 	}
-	return parseStepMonitor(raw)
+	raw, err := r.haiku.Call(ctx, stepMonitorSchemaFor(offered), stepMonitorInput(parts))
+	if err != nil {
+		return watchReply{}, fmt.Errorf("monitor call: %w", err)
+	}
+	verdict, doing, err := parseStepMonitor(raw, offered)
+	if err != nil {
+		return watchReply{}, err
+	}
+	return watchReply{verdict: verdict, doing: doing, evidence: stepMonitorEvidence(parts)}, nil
 }
 
 // watchNudge interrupts the step for trip with its verdict and doing line. A landed interrupt records the nudge on the

@@ -14,8 +14,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepMonitorSchema is the JSON schema the monitor's reply must match: one of the watch's four verdicts and a one-line
-// account of what the step is doing now.
+// stepMonitorSchema is the JSON schema the monitor's reply must match for a step not offered escalate: one of the
+// watch's four verdicts and a one-line account of what the step is doing now. stepMonitorSchemaEscalate is the schema
+// of a step offered escalate, and stepMonitorSchemaFor picks between them.
 const stepMonitorSchema = `{
 	"type": "object",
 	"properties": {
@@ -26,12 +27,32 @@ const stepMonitorSchema = `{
 	"additionalProperties": false
 }`
 
+// stepMonitorSchemaEscalate is stepMonitorSchema for a step offered escalate: its verdict enum adds escalate.
+const stepMonitorSchemaEscalate = `{
+	"type": "object",
+	"properties": {
+		"verdict": {"type": "string", "enum": ["progressing", "long_command", "looping", "wedged", "escalate"]},
+		"doing": {"type": "string"}
+	},
+	"required": ["verdict", "doing"],
+	"additionalProperties": false
+}`
+
+// stepMonitorSchemaFor returns the schema the monitor's reply must match: stepMonitorSchemaEscalate for a step offered
+// escalate, and stepMonitorSchema for any other.
+func stepMonitorSchemaFor(offered bool) string {
+	if offered {
+		return stepMonitorSchemaEscalate
+	}
+	return stepMonitorSchema
+}
+
 // stepMonitorDoingBytes is the longest doing line kept.
 const stepMonitorDoingBytes = 200
 
-// stepMonitorInstruction closes the monitor's input, after its tagged parts. It defines each verdict, says what each one
-// makes the watch do, and asks for the doing line.
-const stepMonitorInstruction = "A coding step has tripped a watch. Judge what it is doing from the recent events, " +
+// stepMonitorOpen opens the monitor's instruction, which closes its input after its tagged parts. It says what the
+// watch judges from, and defines each verdict a step not offered escalate can get and what each makes the watch do.
+const stepMonitorOpen = "A coding step has tripped a watch. Judge what it is doing from the recent events, " +
 	"its earlier nudges, your earlier verdicts on it and the rounds it was sent back for failing its checks since it " +
 	"last passed them: rounds that fail alike, however many commits they made, are no progress.\n" +
 	"Verdicts, and what each makes the watch do:\n" +
@@ -39,14 +60,45 @@ const stepMonitorInstruction = "A coding step has tripped a watch. Judge what it
 	"- " + watchVerdictLongCommand + ": waiting on one long command still plausibly working, such as tests or a build. " +
 	"The step carries on, and a tool call that tripped the watch is asked about again after 5 more minutes.\n" +
 	"- " + watchVerdictLooping + ": repeating actions without progress.\n" +
-	"- " + watchVerdictWedged + ": stuck, no sign of recovery.\n" +
-	"A looping or wedged verdict nudges the step: its turn is interrupted, and it is told your doing line and to " +
-	"continue or return. When a nudge has landed and no verdict since has said the step carries on, as earlier_nudges " +
-	"says, a looping or wedged verdict ends the step instead.\n" +
-	"Also give doing: one line under 100 characters saying what the step is doing now."
+	"- " + watchVerdictWedged + ": stuck, no sign of recovery.\n"
 
-// errStepMonitorVerdict reports a monitor reply whose verdict is not one of the four.
-var errStepMonitorVerdict = errors.New("enginehost: monitor verdict is not one of the four")
+// stepMonitorNudgeText says what a looping or wedged verdict does, after the verdicts.
+const stepMonitorNudgeText = "A looping or wedged verdict nudges the step: its turn is interrupted, and it is told " +
+	"your doing line and to continue or return. When a nudge has landed and no verdict since has said the step carries " +
+	"on, as earlier_nudges says, a looping or wedged verdict ends the step instead.\n"
+
+// stepMonitorDoingAsk asks for the doing line, which closes the instruction.
+const stepMonitorDoingAsk = "Also give doing: one line under 100 characters saying what the step is doing now."
+
+// stepMonitorInstruction closes the input of a step not offered escalate.
+const stepMonitorInstruction = stepMonitorOpen + stepMonitorNudgeText + stepMonitorDoingAsk
+
+// stepMonitorEscalateBullet is the escalate verdict's line among the verdicts of a step offered it.
+const stepMonitorEscalateBullet = "- " + watchVerdictEscalate + ": the step stops at once and is handed to its " +
+	"orchestrator with this evidence. Give it only as the paragraph after the nudges says.\n"
+
+// stepMonitorEscalatePolicy says when a step offered escalate is given it: churn and a long command are usually wrong
+// for an implementer, unless a ruling in rulings shows the orchestrator ruled that command normal.
+const stepMonitorEscalatePolicy = "For this implementer step, churn and a command running over a few minutes are " +
+	"usually wrong, unless a ruling in rulings shows the orchestrator ruled that command normal. Churn is no commits " +
+	"for a long stretch, rewriting or restating the same work, or rerunning the same failing or hanging tests. In those " +
+	"cases give escalate, with no nudge first: the orchestrator decides what the step does next.\n"
+
+// stepMonitorInstructionEscalate closes the input of a step offered escalate: its verdicts name escalate, and it says
+// when to give it.
+const stepMonitorInstructionEscalate = stepMonitorOpen + stepMonitorEscalateBullet + stepMonitorNudgeText +
+	stepMonitorEscalatePolicy + stepMonitorDoingAsk
+
+// stepMonitorInstructionFor returns the instruction that closes the monitor's input for a step offered escalate or not.
+func stepMonitorInstructionFor(offered bool) string {
+	if offered {
+		return stepMonitorInstructionEscalate
+	}
+	return stepMonitorInstruction
+}
+
+// errStepMonitorVerdict reports a monitor reply whose verdict is not one of the verdicts its step is offered.
+var errStepMonitorVerdict = errors.New("enginehost: monitor verdict is not one of the verdicts the step is offered")
 
 // errStepMonitorDoing reports a monitor reply with no doing line after trimming.
 var errStepMonitorDoing = errors.New("enginehost: monitor doing line is empty")
@@ -64,21 +116,40 @@ const stepMonitorNoRulings = "No rulings have been given on this step's task."
 // its recent events.
 type stepMonitorParts struct {
 	why, wall, work, nudges, verdicts, tools, rulings, rounds, recent string
+
+	// offered is whether the step is offered escalate, which picks the instruction that closes the input.
+	offered bool
 }
 
-// stepMonitorInput builds the monitor's stdin from its parts, each under its tag in the order stepMonitorParts lists them.
+// tagged returns the parts in the order stepMonitorParts lists them, each under its tag.
+func (p stepMonitorParts) tagged() []haikuprompt.Part {
+	return []haikuprompt.Part{
+		{Tag: "why", Text: p.why},
+		{Tag: "wall_time", Text: p.wall},
+		{Tag: "work_since_start", Text: p.work},
+		{Tag: "earlier_nudges", Text: p.nudges},
+		{Tag: "earlier_verdicts", Text: p.verdicts},
+		{Tag: "long_tool_calls", Text: p.tools},
+		{Tag: "rulings", Text: p.rulings},
+		{Tag: "rounds", Text: p.rounds},
+		{Tag: "recent_events", Text: p.recent},
+	}
+}
+
+// stepMonitorInput builds the monitor's stdin from its parts, each under its tag in the order stepMonitorParts lists
+// them, then the instruction for a step offered escalate or not.
 func stepMonitorInput(parts stepMonitorParts) string {
-	return haikuprompt.Input(stepMonitorInstruction,
-		haikuprompt.Part{Tag: "why", Text: parts.why},
-		haikuprompt.Part{Tag: "wall_time", Text: parts.wall},
-		haikuprompt.Part{Tag: "work_since_start", Text: parts.work},
-		haikuprompt.Part{Tag: "earlier_nudges", Text: parts.nudges},
-		haikuprompt.Part{Tag: "earlier_verdicts", Text: parts.verdicts},
-		haikuprompt.Part{Tag: "long_tool_calls", Text: parts.tools},
-		haikuprompt.Part{Tag: "rulings", Text: parts.rulings},
-		haikuprompt.Part{Tag: "rounds", Text: parts.rounds},
-		haikuprompt.Part{Tag: "recent_events", Text: parts.recent},
-	)
+	return haikuprompt.Input(stepMonitorInstructionFor(parts.offered), parts.tagged()...)
+}
+
+// stepMonitorEvidence returns the tagged parts of the monitor's input without its instruction, laid out as haikuprompt
+// lays them out. It is the watch evidence an escalate ends its step with.
+func stepMonitorEvidence(parts stepMonitorParts) string {
+	var out strings.Builder
+	for _, part := range parts.tagged() {
+		fmt.Fprintf(&out, "<%s>\n%s\n</%s>\n\n", part.Tag, strings.TrimRight(part.Text, "\n"), part.Tag)
+	}
+	return strings.TrimRight(out.String(), "\n")
 }
 
 // stepMonitorWork renders the commits a step made since the commit it started at, oldest first, and the diff stat from
@@ -111,20 +182,23 @@ func stepMonitorWork(ctx context.Context, host hostexec.Host, dir, start string)
 	return out.String()
 }
 
-// stepMonitorRulings renders the rulings escalation gives for the step, one per line. A nil escalation, and one that gives
-// none, have the line that says so. A call that fails is the text of the line, and does not fail the monitor call.
-func stepMonitorRulings(ctx context.Context, escalation func(ctx context.Context) (StepEscalation, error)) string {
+// stepMonitorEscalationOf asks escalation for the step's escalation. It returns whether the step is offered escalate
+// and the rulings escalation gives for it, one per line. A nil escalation, and one that gives none, have the line that
+// says so. A call that fails is offered nothing, and the text of the rulings line, and does not fail the monitor call.
+func stepMonitorEscalationOf(
+	ctx context.Context, escalation func(ctx context.Context) (StepEscalation, error),
+) (offered bool, rulings string) {
 	if escalation == nil {
-		return stepMonitorNoRulings
+		return false, stepMonitorNoRulings
 	}
 	given, err := escalation(ctx)
 	if err != nil {
-		return "The rulings on this step's task could not be read: " + err.Error()
+		return false, "The rulings on this step's task could not be read: " + err.Error()
 	}
 	if len(given.Rulings) == 0 {
-		return stepMonitorNoRulings
+		return given.Offered, stepMonitorNoRulings
 	}
-	return strings.Join(given.Rulings, "\n")
+	return given.Offered, strings.Join(given.Rulings, "\n")
 }
 
 // stepMonitorRounds renders the rounds a step was sent back for since it last passed its checks, oldest first: each
@@ -145,8 +219,8 @@ func stepMonitorRounds(failures []store.StepLoopFailure) string {
 
 // parseStepMonitor reads the monitor's reply. It returns the verdict and the doing line, trimmed, reduced to its first
 // line, and cut to stepMonitorDoingBytes at a rune boundary. It fails when the reply is not JSON, its verdict is not
-// one of the four, or its doing line is blank.
-func parseStepMonitor(raw json.RawMessage) (verdict, doing string, err error) {
+// one of the verdicts its step is offered (escalate only when offered), or its doing line is blank.
+func parseStepMonitor(raw json.RawMessage, offered bool) (verdict, doing string, err error) {
 	var reply struct {
 		Verdict string `json:"verdict"`
 		Doing   string `json:"doing"`
@@ -156,6 +230,9 @@ func parseStepMonitor(raw json.RawMessage) (verdict, doing string, err error) {
 		return "", "", fmt.Errorf("enginehost: monitor reply is not JSON: %w", err)
 	}
 	verdicts := []string{watchVerdictProgressing, watchVerdictLongCommand, watchVerdictLooping, watchVerdictWedged}
+	if offered {
+		verdicts = append(verdicts, watchVerdictEscalate)
+	}
 	if !slices.Contains(verdicts, reply.Verdict) {
 		return "", "", fmt.Errorf("%w: %q", errStepMonitorVerdict, reply.Verdict)
 	}
