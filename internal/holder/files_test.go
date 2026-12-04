@@ -1,13 +1,16 @@
 package holder
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
 // filesTestMode is the mode the contract requires of both the lock file and the exit file: only the holder's user
@@ -39,19 +42,19 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 	}
 }
 
-// readExitRecord returns the exit record WriteExit wrote to path. It fails the test when the file cannot be read or
-// decoded.
+// readExitRecord returns the exit record WriteExit wrote to path, a holder/v1 Exit message. It fails the test when the
+// file cannot be read or decoded.
 func readExitRecord(t *testing.T, path string) Exit {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		t.Fatalf("read exit %s: %v", path, err)
 	}
-	var exit Exit
-	if err = json.Unmarshal(data, &exit); err != nil {
+	var msg holderv1.Exit
+	if err = proto.Unmarshal(data, &msg); err != nil {
 		t.Fatalf("decode exit %s: %v", path, err)
 	}
-	return exit
+	return *exitFromMessage(&msg)
 }
 
 // assertDirNames fails unless dir holds exactly the names in want, so a leftover temporary file shows up.

@@ -91,12 +91,14 @@ func (c *Conn) Stop() error {
 }
 
 // Attach asks the holder to stream its stdout from replayFrom and returns the attached frame. A holder whose version is
-// neither this controller's nor one less is refused with a *VersionError before anything is sent. The connection then
-// closes, and the holder keeps running. An error frame from the holder becomes an error carrying its message, and the
+// neither this controller's nor one less is refused with a *VersionError before anything is sent, and so is a holder of
+// the JSON wire, legacyWireVersion or older, which no frame of this build is sent to. The connection then closes, and
+// the holder keeps running. An error frame from the holder becomes an error carrying its message, and the
 // connection closes.
 func (c *Conn) Attach(replayFrom int64) (Frame, error) {
 	holderVersion := c.Version()
-	if holderVersion != c.controllerVersion && holderVersion != c.controllerVersion-1 {
+	jsonWire := holderVersion <= legacyWireVersion
+	if jsonWire || (holderVersion != c.controllerVersion && holderVersion != c.controllerVersion-1) {
 		return Frame{}, c.closeAfter(&VersionError{
 			Session:    c.Session(),
 			Holder:     holderVersion,

@@ -27,8 +27,10 @@ const stopAnswerDivisor = 2
 // socket and waits for the holder to answer stopped, but not past ctx's deadline, so a holder that never answers does not
 // hang it. When that fails while the session lock is still held, Stop SIGKILLs the holder that dir's pids record names
 // and then the child it records, each only when /proc confirms the recorded start. Stop then waits until the session
-// lock is free and releases it. When ctx ends first, Stop returns an error that wraps ErrLocked. A dir that does not
-// exist has no holder, so Stop returns nil for it.
+// lock is free and releases it. A holder whose wire file names another version than WireVersion, or none, is never sent
+// a frame: Stop stops it by signal the same way, and returns an error that wraps ErrUnattachable and a *VersionError. When
+// ctx ends first, Stop returns an error that wraps ErrLocked. A dir that does not exist has no holder, so Stop returns nil
+// for it.
 func Stop(ctx context.Context, dir string) error {
 	return stopWith(ctx, dir, SystemClock{})
 }
@@ -40,10 +42,14 @@ func stopWith(ctx context.Context, dir string, clock Clock) error {
 		return err
 	}
 	lock, err := stopHolder(ctx, dir, clock)
-	if err != nil {
+	if lock == nil {
 		return fmt.Errorf("holder: stop %s: %w", dir, err)
 	}
-	if closeErr := lock.Close(); closeErr != nil {
+	closeErr := lock.Close()
+	if err != nil {
+		return errors.Join(fmt.Errorf("holder: stop %s: %w", dir, err), closeErr)
+	}
+	if closeErr != nil {
 		return fmt.Errorf("holder: release lock of %s: %w", dir, closeErr)
 	}
 	return nil
@@ -77,9 +83,10 @@ func Kill(ctx context.Context, dir string) error {
 }
 
 // Clear empties the session holder directory dir so a new holder can start there. A holder serving dir's socket is
-// stopped first, as Stop stops it, and the session lock stays held until dir is removed. Once the session lock is free,
-// Clear removes dir with everything in it. A dir that does not exist is already empty, so Clear returns nil. When ctx
-// ends while the lock is still held, Clear returns an error that wraps ErrLocked and leaves dir in place.
+// stopped first, as Stop stops it, and the session lock stays held until dir is removed. A holder of another wire is
+// stopped by signal, and removed with dir all the same. Once the session lock is free, Clear removes dir with everything
+// in it. A dir that does not exist is already empty, so Clear returns nil. When ctx ends while the lock is still held,
+// Clear returns an error that wraps ErrLocked and leaves dir in place.
 func Clear(ctx context.Context, dir string) error {
 	return clearWith(ctx, dir, SystemClock{})
 }
@@ -91,7 +98,9 @@ func clearWith(ctx context.Context, dir string, clock Clock) error {
 		return err
 	}
 	lock, err := stopHolder(ctx, dir, clock)
-	if err != nil {
+	// A holder of another wire is stopped by signal, and its lock comes with the error that names it. Clear's job is the
+	// removal, which goes ahead. Any other failure leaves dir in place.
+	if err != nil && (lock == nil || !errors.Is(err, ErrUnattachable)) {
 		// The controller of a holder that ended removes its directory, and can do so while this clear runs. A
 		// directory gone by now is as cleared as this clear would leave it.
 		if stillPresent, checkErr := dirPresent(dir); checkErr == nil && !stillPresent {
@@ -122,10 +131,27 @@ func dirPresent(dir string) (bool, error) {
 // wait for the holder's answer is timed on clock: it ends answerWait of the time left before ctx's deadline, and has no
 // bound when ctx has none. The caller holds the lock until it has left dir or removed it, so no holder starts there in
 // between. The holder is killed only while ctx is live: a caller whose ctx has ended asked Stop to give up, not to kill.
+// A live holder whose wire file names another version than WireVersion is never dialed: stopHolder stops it by signal,
+// and returns its lock with an error that wraps ErrUnattachable and a *VersionError.
 func stopHolder(ctx context.Context, dir string, clock Clock) (*os.File, error) {
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return nil, err
+	}
+	lockPath := filepath.Join(dir, LockName)
+	held, err := lockHeld(lockPath)
+	if err != nil {
+		return nil, err
+	}
+	if held {
+		wire, wireErr := readWire(dir)
+		if wireErr != nil {
+			return nil, wireErr
+		}
+		if wire != WireVersion {
+			versionErr := &VersionError{Session: filepath.Base(dir), Holder: wire, Controller: WireVersion}
+			return stopOtherWire(ctx, dir, lockPath, versionErr)
+		}
 	}
 	var due <-chan time.Time
 	if deadline, ok := ctx.Deadline(); ok {
@@ -136,7 +162,62 @@ func stopHolder(ctx context.Context, dir string, clock Clock) (*os.File, error) 
 			return nil, errors.Join(stopErr, err)
 		}
 	}
-	return awaitLock(ctx, filepath.Join(dir, LockName))
+	return awaitLock(ctx, lockPath)
+}
+
+// stopOtherWire stops by signal the live holder of dir whose lock is at lockPath and whose wire file names another version,
+// which is never sent a frame. Once the holder's lock is free, it returns the lock with an error that wraps ErrUnattachable
+// and versionErr. The holder is killed only while ctx is live, as stopHolder kills a holder.
+func stopOtherWire(ctx context.Context, dir, lockPath string, versionErr *VersionError) (*os.File, error) {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		// The lock is still held, and the caller gave up: it is ErrLocked, as awaitLock reports it.
+		return nil, errors.Join(versionErr, ErrLocked, ctxErr)
+	}
+	if err := killUnattachable(ctx, dir); err != nil {
+		return nil, unattachable(errors.Join(versionErr, err))
+	}
+	lock, err := awaitLock(ctx, lockPath)
+	if err != nil {
+		return nil, errors.Join(versionErr, err)
+	}
+	return lock, fmt.Errorf("%w: %w", ErrUnattachable, versionErr)
+}
+
+// clearUnwiredEnded clears dir when it is the directory of an ended holder of another wire: its session lock file is
+// free, and its wire file names a version other than WireVersion, or none. It holds the lock while it removes dir, so
+// no holder starts there meanwhile, and reports whether it cleared dir. A dir with no lock file holds no holder, and is
+// left alone. A dir whose lock is held is a live holder's: it is left alone too, and the error wraps ErrUnattachable.
+func clearUnwiredEnded(dir string) (bool, error) {
+	version, err := readWire(dir)
+	if err != nil || version == WireVersion {
+		return false, err
+	}
+	lockPath := filepath.Join(dir, LockName)
+	file, err := openLock(lockPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	lock, err := takeLock(file, lockPath)
+	if errors.Is(err, ErrLocked) {
+		versionErr := &VersionError{Session: filepath.Base(dir), Holder: version, Controller: WireVersion}
+		return false, unattachable(versionErr)
+	}
+	if err != nil {
+		return false, err
+	}
+	removeErr := os.RemoveAll(dir)
+	closeErr := lock.Close()
+	if closeErr != nil {
+		closeErr = fmt.Errorf("holder: release lock %s: %w", lockPath, closeErr)
+	}
+	if removeErr != nil {
+		removeErr = fmt.Errorf("holder: clear ended holder of wire %d in %s: %w", version, dir, removeErr)
+		return false, errors.Join(removeErr, closeErr)
+	}
+	return true, closeErr
 }
 
 // answerWait returns how long a stop waits for a holder's answer when left is the time before ctx's deadline: the longer
@@ -212,7 +293,7 @@ func killUnattachable(ctx context.Context, dir string) error {
 	if err = syscall.Kill(pids.Holder, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return fmt.Errorf("holder: kill holder %d: %w", pids.Holder, err)
 	}
-	return StopOrphan(ctx, dir)
+	return stopRecordedChild(ctx, dir)
 }
 
 // lockHeld reports whether the session lock at path is held. A lock that is free is taken and released again. A lock

@@ -176,7 +176,7 @@ func TestHolderWhoseDirectoryIsReplacedLeavesTheNewHolder(t *testing.T) {
 		t.Errorf("first exit = %+v, want reason %q by %s", run.exit, ReasonStopped, childSignalTerm)
 	}
 	requireChildGroupGone(t, pid)
-	assertDirNames(t, cfg.Dir, PidsName, LockName, SocketName, segmentName(0))
+	assertDirNames(t, cfg.Dir, PidsName, LockName, SocketName, segmentName(0), WireName)
 
 	stopper := dialHolder(t, nextRun, sock)
 	stopper.hello(WireVersion)
