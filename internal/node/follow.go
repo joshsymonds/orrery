@@ -22,7 +22,8 @@ type pushFunc = func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse,
 // holder at the follow's replay_from and holds the splice mark of the session, so the tender is the holder's only attacher.
 // Each out frame of the holder's stdout is pushed with the follow's id, its offset and its bytes. A push answered with need
 // re-attaches at that offset, and a push answered with hold pushes nothing more until a cursor for the follow arrives, and
-// then pushes from that cursor's replay_from. When the child ends, the tender pushes the rest of the spool and settles ok
+// then pushes from that cursor's replay_from. A later cursor whose consumed and replay_from are equal, below what the follow has
+// pushed, restarts the pushes at that replay_from. When the child ends, the tender pushes the rest of the spool and settles ok
 // with the exit record. A follow of a holder that has already ended pushes its spool from replay_from and settles the same
 // way. A gate's follow pushes no output and settles with the gate's exit record. A holder the host does not have settles
 // GONE, and a live holder of another wire version settles UNATTACHABLE, without attaching.
@@ -188,6 +189,15 @@ type tender struct {
 	// last is the ack of the latest cursor. An ack that carries settled writes repeats it when no cursor's ack is pending, since a
 	// holder whose child writes no stdout takes no cursor.
 	last *cursorAck
+	// floorConsumed and floorReplayFrom are the consumed and replay-from offsets the holder has recorded: the attached frame's, and
+	// those of each ack sent. An ack is raised to them, since the holder refuses an ack below what it has recorded.
+	floorConsumed   int64
+	floorReplayFrom int64
+	// frontier is the offset just past the last byte the tender pushed.
+	frontier int64
+	// restart is set when a cursor asks the stream to restart at resume. The attached connection, if any, is detached then, and
+	// the stream restarts at once (see takeRestart).
+	restart bool
 	// writes holds each write that waits for the holder's answer, by its id.
 	writes map[string]*pendingWrite
 	// done is set once run has returned, so no write waits on the holder any more.
@@ -246,7 +256,7 @@ func (t *tender) ended() bool {
 // follow streams the holder from offset from. The holder is attached while it is live, and its spool is read once it has
 // ended.
 func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
-	conn, _, err := holder.AttachLive(ctx, t.dir, from)
+	conn, att, err := holder.AttachLive(ctx, t.dir, from)
 	switch {
 	case errors.Is(err, holder.ErrGone):
 		return t.spooled(ctx, from)
@@ -256,17 +266,24 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 	case err != nil:
 		return streamEnd{}, fmt.Errorf("node: attach follow %s: %w", t.id, err)
 	}
-	if err = t.attached(conn); err != nil {
+	if err = t.attached(conn, att); err != nil {
 		t.detach(conn)
 		return streamEnd{}, err
+	}
+	if restartAt, ok := t.takeRestart(); ok {
+		t.detach(conn)
+		return streamEnd{from: restartAt}, nil
 	}
 	return t.stream(ctx, conn)
 }
 
-// attached makes conn the tender's connection, and sends the ack that a cursor left for the holder while it was not attached.
-func (t *tender) attached(conn *holder.Conn) error {
+// attached makes conn the tender's connection, and sends the ack that a cursor left for the holder while it was not attached. att
+// is the attached frame the holder answered, whose consumed and replay-from are the floor the acks are raised to.
+func (t *tender) attached(conn *holder.Conn, att holder.Frame) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.floorConsumed = max(t.floorConsumed, att.Consumed)
+	t.floorReplayFrom = max(t.floorReplayFrom, att.ReplayFrom)
 	t.conn = conn
 	t.changeLocked()
 	t.dueAckLocked()
@@ -283,6 +300,9 @@ func (t *tender) stream(ctx context.Context, conn *holder.Conn) (streamEnd, erro
 	for {
 		frame, err := conn.Read()
 		if err != nil {
+			if restartAt, ok := t.takeRestart(); ok {
+				return streamEnd{from: restartAt}, nil
+			}
 			return streamEnd{}, ctxOr(ctx, err)
 		}
 		switch frame.Type {
@@ -290,6 +310,7 @@ func (t *tender) stream(ctx context.Context, conn *holder.Conn) (streamEnd, erro
 			if t.gate {
 				continue
 			}
+			t.advance(frame.Offset + int64(len(frame.Data)))
 			seen := t.cursorCount()
 			resp, pushErr := t.push(ctx, &fleetv1.Output{Follow: t.id, Offset: frame.Offset, Data: frame.Data})
 			if pushErr != nil {
@@ -379,7 +400,9 @@ func (t *tender) pushSpool(
 func (t *tender) hold(ctx context.Context, conn *holder.Conn, seen uint64) (streamEnd, error) {
 	t.mu.Lock()
 	if t.cursors != seen {
+		// The cursor taken since the push resumes the stream at its replay_from, where a restart it asked for resumes too.
 		from := t.resume
+		t.restart = false
 		t.mu.Unlock()
 		return streamEnd{from: from}, nil
 	}
@@ -420,11 +443,14 @@ func (t *tender) detach(conn *holder.Conn) {
 	}
 }
 
-// cursor takes a cursor for the follow. It acks the holder with the cursor's consumed and replay_from when the tender is attached,
-// and otherwise keeps the ack for the next attach. A cursor that comes while the tender holds resumes it at replay_from.
+// cursor takes a cursor for the follow. It acks the holder with the cursor's consumed and replay_from when the tender is
+// attached, and otherwise keeps the ack for the next attach. A cursor that comes while the tender holds resumes it at
+// replay_from. A cursor after the first, whose consumed and replay_from are equal and below the offset the tender has
+// pushed, restarts the stream at replay_from: the controller has taken nothing past that offset, so a feed registered there
+// lacks the bytes pushed beyond it, and they are pushed again. The first cursor is the register of the feed that started the
+// tender, whose stream already starts there. The attached connection is detached, and the stream restarts (see takeRestart).
 func (t *tender) cursor(consumed, replayFrom int64) error {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.cursors++
 	t.resume = replayFrom
 	t.ack = &cursorAck{consumed: consumed, replayFrom: replayFrom}
@@ -435,18 +461,61 @@ func (t *tender) cursor(consumed, replayFrom int64) error {
 		default:
 		}
 	}
-	return t.sendAckLocked()
+	err := t.sendAckLocked()
+	if err != nil || t.held || !t.restartsLocked(consumed, replayFrom) {
+		t.mu.Unlock()
+		return err
+	}
+	t.restart = true
+	stale := t.conn
+	t.conn = nil
+	t.changeLocked()
+	t.mu.Unlock()
+	if stale != nil {
+		t.detach(stale)
+	}
+	return nil
+}
+
+// restartsLocked reports whether the cursor just taken, of consumed and replayFrom, restarts the stream: it is not the tender's
+// first cursor, and consumed and replayFrom are equal and below the pushed frontier. The caller holds mu.
+func (t *tender) restartsLocked(consumed, replayFrom int64) bool {
+	return t.cursors > 1 && consumed == replayFrom && replayFrom < t.frontier
+}
+
+// takeRestart reports whether a cursor asked the stream to restart, and the offset the stream restarts at, which is the latest
+// cursor's replay_from. It clears the request.
+func (t *tender) takeRestart() (int64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.restart {
+		return 0, false
+	}
+	t.restart = false
+	return t.resume, true
+}
+
+// advance records that the tender has pushed the stdout below end.
+func (t *tender) advance(end int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.frontier = max(t.frontier, end)
 }
 
 // sendAckLocked sends the pending ack to the holder, with the writes settled since the last ack, and forgets both once it has
-// gone. With no connection attached, or no ack pending, it sends nothing. The caller holds mu.
+// gone. The ack is raised to the offsets the holder has recorded, so the holder does not refuse it, and replay_from stays
+// no higher than consumed. With no connection attached, or no ack pending, it sends nothing. The caller holds mu.
 func (t *tender) sendAckLocked() error {
 	if t.conn == nil || t.ack == nil {
 		return nil
 	}
-	if err := t.conn.Ack(t.ack.consumed, t.ack.replayFrom, t.settled); err != nil {
+	consumed := max(t.ack.consumed, t.floorConsumed)
+	replayFrom := min(max(t.ack.replayFrom, t.floorReplayFrom), consumed)
+	if err := t.conn.Ack(consumed, replayFrom, t.settled); err != nil {
 		return fmt.Errorf("node: ack follow %s: %w", t.id, err)
 	}
+	t.floorConsumed = consumed
+	t.floorReplayFrom = replayFrom
 	t.ack = nil
 	t.settled = nil
 	return nil
