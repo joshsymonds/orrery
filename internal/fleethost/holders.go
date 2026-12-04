@@ -85,16 +85,40 @@ func (h *Host) Stop(ctx context.Context, id string) error {
 	return act(ctx, h, fmt.Sprintf("stop %q", id), work)
 }
 
+// queueStop stores the stop of session id in the host's inbox, as an item of the follow named follow, and returns once the item is
+// stored. It waits for nothing, so a host that is away does not hold its caller: the item stays unsettled, and each Take of the host
+// sends it until a Result or a cancel settles it. A stop the Keeper cannot store this way is an error. Stop is the call that waits.
+func (h *Host) queueStop(ctx context.Context, follow, id string) error {
+	op := fmt.Sprintf("stop %q", id)
+	keeper, ok := h.cfg.Keeper.(StoringKeeper)
+	if !ok {
+		return opErr(h, op, errors.New("the keeper cannot store a stop without waiting for the host's Result"))
+	}
+	work := &fleetv1.Work{Kind: &fleetv1.Work_Stop{Stop: &fleetv1.Stop{Session: id}}}
+	if err := keeper.StoreFollowWork(ctx, h.cfg.Name, follow, work); err != nil {
+		return opErr(h, op, err)
+	}
+	return nil
+}
+
 // Kill ends the holder of session id on the host without asking it.
 func (h *Host) Kill(ctx context.Context, id string) error {
 	work := &fleetv1.Work{Kind: &fleetv1.Work_Kill{Kill: &fleetv1.Kill{Session: id}}}
 	return act(ctx, h, fmt.Sprintf("kill %q", id), work)
 }
 
-// Clear empties the holder directory of session id on the host.
+// Clear empties the holder directory of session id on the host. On a Keeper that stores work, it first waits for the stops of the
+// session that are still stored for the host, so the stop and the clear never run on the host together. The wait is bounded by
+// ctx: when ctx ends first, the clear is not sent, and the directory is left for a later clear.
 func (h *Host) Clear(ctx context.Context, id string) error {
+	op := fmt.Sprintf("clear %q", id)
+	if keeper, ok := h.cfg.Keeper.(StoringKeeper); ok {
+		if err := keeper.AwaitStops(ctx, h.cfg.Name, id); err != nil {
+			return opErr(h, op, err)
+		}
+	}
 	work := &fleetv1.Work{Kind: &fleetv1.Work_Clear{Clear: &fleetv1.Clear{Session: id}}}
-	return act(ctx, h, fmt.Sprintf("clear %q", id), work)
+	return act(ctx, h, op, work)
 }
 
 // StopOrphan stops the child that the gone holder of session id recorded on the host.

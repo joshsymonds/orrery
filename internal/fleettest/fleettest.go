@@ -374,6 +374,33 @@ func (k *inboxCounter) Cursor(ctx context.Context, host, follow string, consumed
 	return nil
 }
 
+// StoreFollowWork stores a host-work Work of the follow named follow in host's inbox, without waiting for its Result, as
+// fleethost.StoringKeeper does, and counts the round trip.
+func (k *inboxCounter) StoreFollowWork(ctx context.Context, host, follow string, work *fleetv1.Work) error {
+	keeper, ok := k.Keeper.(fleethost.StoringKeeper)
+	if !ok {
+		return fmt.Errorf("fleettest: the keeper of host %s stores no work without its Result", host)
+	}
+	k.count(host)
+	if err := keeper.StoreFollowWork(ctx, host, follow, work); err != nil {
+		return fmt.Errorf("fleettest: store work on host %s: %w", host, err)
+	}
+	return nil
+}
+
+// AwaitStops waits for the stops of session that host's inbox holds unsettled, as fleethost.StoringKeeper does. It counts no round
+// trip, since the wait reads the controller's store and no host is called.
+func (k *inboxCounter) AwaitStops(ctx context.Context, host, session string) error {
+	keeper, ok := k.Keeper.(fleethost.StoringKeeper)
+	if !ok {
+		return fmt.Errorf("fleettest: the keeper of host %s stores no work without its Result", host)
+	}
+	if err := keeper.AwaitStops(ctx, host, session); err != nil {
+		return fmt.Errorf("fleettest: await the stops on host %s: %w", host, err)
+	}
+	return nil
+}
+
 // Written returns the write ids that the controller holds as applied for the follow named follow, as fleethost.WrittenKeeper gives
 // them. It counts no round trip, since no host is called.
 func (k *inboxCounter) Written(ctx context.Context, host, follow string) ([]string, error) {
@@ -943,6 +970,26 @@ func hasCursor(items []store.InboxItem) bool {
 		}
 	}
 	return false
+}
+
+// Queued returns the items of kind in the inbox of the host named name, settled or not, in id order. It reads the controller's
+// store, so it runs whether or not the host is up. It fails the test for a name the fleet does not have.
+func (f *Fleet) Queued(tb testing.TB, name string, kind fleetv1.WorkKind) []store.InboxItem {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	items, err := f.store.InboxItemsOfKind(context.Background(), name, kind)
+	if err != nil {
+		tb.Fatalf("read the inbox of host %s: %v", name, err)
+	}
+	return items
+}
+
+// AwaitResult waits until the controller has stored the Result of the Work whose id is id, as the host named name reported it. It
+// fails the test for a name the fleet does not have.
+func (f *Fleet) AwaitResult(tb testing.TB, name, id string) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	f.acks.awaitResult(id)
 }
 
 // CarryOuts returns how many Works of kind, as node.KindName names it, the host named name has carried out, across its

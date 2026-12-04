@@ -846,9 +846,15 @@ func (m *Manager) clearHolder(ctx context.Context, host holderhost.Host, id stri
 }
 
 // clearStopped clears the holder directory of live's session on the host that ran it, once its process has stopped,
-// so the host keeps no directory of a session that has ended. The clear is not cut short by ctx, since the stop has
-// already ended the holder.
+// so the host keeps no directory of a session that has ended. The clear is not cut short by ctx. On a reachable host the
+// stop is only stored, so the clear waits for the stop to run (see Host.Clear), and the two never run together on the host.
+// A host that reads unreachable cannot answer the clear, so the clear is not sent: the stop stays stored and the directory
+// stays until Reconcile lists it when the host reads reachable again, which clears a stopped row's holder (see
+// reconcileHolder). So a stop of a session on an absent host ends its row at once.
 func (m *Manager) clearStopped(ctx context.Context, live *liveSession) {
+	if !hostReachable(live.host) {
+		return
+	}
 	m.clearHolder(context.WithoutCancel(ctx), live.host, live.id)
 }
 
