@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/exectest"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 )
 
@@ -29,31 +29,6 @@ const (
 	firstLine  = "{\"type\":\"system\",\"subtype\":\"init\"}\n"
 	secondLine = "{\"type\":\"fake\",\"n\":2}\n"
 )
-
-// keptLog is a slog handler that sends the session of each keeper's attach on kept. A test waits on kept for a keeper to
-// attach, so that it never sleeps.
-type keptLog struct {
-	kept chan<- string
-}
-
-func (keptLog) Enabled(context.Context, slog.Level) bool { return true }
-
-func (k keptLog) Handle(_ context.Context, record slog.Record) error {
-	if record.Message != keptMessage {
-		return nil
-	}
-	record.Attrs(func(attr slog.Attr) bool {
-		if attr.Key == "session" {
-			k.kept <- attr.Value.String()
-		}
-		return true
-	})
-	return nil
-}
-
-func (k keptLog) WithAttrs([]slog.Attr) slog.Handler { return k }
-
-func (k keptLog) WithGroup(string) slog.Handler { return k }
 
 // newShortRoot creates a temporary directory to use as a state directory. A socket path must fit in the socket address
 // limit, which a t.TempDir path can exceed. The caller removes the root.
@@ -115,38 +90,24 @@ func clearSessions(t *testing.T, local *holderhost.Local) {
 	}
 }
 
-// awaitKept waits until a keeper reports that it attached to session id.
-func awaitKept(t *testing.T, kept <-chan string, id string) {
-	t.Helper()
-	if got := <-kept; got != id {
-		t.Fatalf("keeper attached to session %q, want %q", got, id)
-	}
-}
-
 // exitStopped reports whether exit is the exit record of a child that a stop ended: the holder wrote the record, and it says
 // the child was stopped.
 func exitStopped(exit *fleetv1.ExitAnswer) bool {
 	return exit.GetWritten() && exit.GetExit().GetExitReason() == fleetv1.ExitReason_EXIT_REASON_STOPPED
 }
 
-// newKeptAgent returns an Agent over holders and stateDir, and the channel on which its keepers report their attaches.
-// A test calls Follow or Answer on it.
-func newKeptAgent(t *testing.T, holders holderhost.Host, stateDir string) (*Agent, <-chan string) {
+// newKeptAgent returns an Agent over holders and stateDir. A test calls Follow or Answer on it.
+func newKeptAgent(t *testing.T, holders holderhost.Host, stateDir string) *Agent {
 	t.Helper()
-	kept := make(chan string, 64)
-	agent, err := NewAgent(AgentConfig{
-		Holders:  holders,
-		StateDir: stateDir,
-		Logger:   slog.New(keptLog{kept: kept}),
-	})
+	agent, err := NewAgent(AgentConfig{Holders: holders, StateDir: stateDir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return agent, kept
+	return agent
 }
 
-// launchKeptSession launches the headless session id on agent, and waits until the session's keeper attaches to it.
-func launchKeptSession(t *testing.T, agent *Agent, kept <-chan string, id string) {
+// launchKeptSession launches the headless session id on agent. Its holder runs on, unattached.
+func launchKeptSession(t *testing.T, agent *Agent, id string) {
 	t.Helper()
 	work := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Launch{Launch: &fleetv1.Launch{
 		Session: id, Launch: &fleetv1.LaunchSpec{Dir: t.TempDir()},
@@ -154,7 +115,6 @@ func launchKeptSession(t *testing.T, agent *Agent, kept <-chan string, id string
 	if res := agent.Answer(t.Context(), work); !res.GetOk() {
 		t.Fatalf("launch %s: %v", id, res)
 	}
-	awaitKept(t, kept, id)
 }
 
 // followUntilStdout follows session on agent from offset from, until the stdout the follow has pushed is want, and then
@@ -233,22 +193,23 @@ func sessionWork(kind, session string) *fleetv1.Work {
 
 // TestNodeAgentLaunchesAttachesAndStaysAttached launches a headless session on the agent's Local, under the agent's
 // state directory. It follows the session's holder from the start and then from an offset, reading the child's output
-// each time. Once each follow ends, the agent keeps the holder attached.
+// each time. Once each follow ends, the session's holder is still live.
 func TestNodeAgentLaunchesAttachesAndStaysAttached(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newKeptAgent(t, local, stateDir)
-	launchKeptSession(t, agent, kept, "s1")
+	agent := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, "s1")
 	if _, err := os.Stat(filepath.Join(stateDir, holdersName, "s1")); err != nil {
 		t.Fatalf("the session has no holder directory under the agent's state directory: %v", err)
 	}
 
 	wantAll := firstLine + secondLine
 	wantStream(t, followUntilStdout(t, agent, "s1", 0, wantAll).all(), 0, wantAll)
-	awaitKept(t, kept, "s1")
 
 	from := int64(len(firstLine))
 	wantStream(t, followUntilStdout(t, agent, "s1", from, secondLine).all(), from, secondLine)
-	awaitKept(t, kept, "s1")
+	if live, err := holder.Live(v2HolderDir(stateDir, "s1")); err != nil || !live {
+		t.Fatalf("holder live after the follows = %v, %v, want the session still running", live, err)
+	}
 }
 
 // TestNodeAgentPassesStepAndClaudeOptionsToHolders hands a step launch, and a launch that names claude's agent, agents or
@@ -256,7 +217,7 @@ func TestNodeAgentLaunchesAttachesAndStaysAttached(t *testing.T) {
 func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	specs := make(chan holderhost.Spec, 4)
-	agent, _ := newKeptAgent(t, launchRecorder{Local: local, specs: specs}, stateDir)
+	agent := newKeptAgent(t, launchRecorder{Local: local, specs: specs}, stateDir)
 	for _, tc := range []struct {
 		name string
 		spec *fleetv1.LaunchSpec
@@ -294,8 +255,8 @@ func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 // of such a session settles with gone.
 func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newKeptAgent(t, local, stateDir)
-	launchKeptSession(t, agent, kept, "listed")
+	agent := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, "listed")
 
 	listed := call(t, agent, &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}})
 	if !slices.Equal(listed.GetSessions().GetSessions(), []string{"listed"}) {
@@ -314,8 +275,8 @@ func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T)
 // record that the stop left.
 func TestNodeAgentEndWaitsUntilStop(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newKeptAgent(t, local, stateDir)
-	launchKeptSession(t, agent, kept, "ended")
+	agent := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, "ended")
 
 	ended := make(chan *fleetv1.Result, 1)
 	go func() { ended <- call(t, agent, sessionWork("end", "ended")) }()
@@ -332,9 +293,9 @@ func TestNodeAgentEndWaitsUntilStop(t *testing.T) {
 // the session unknown and sessions no longer lists it.
 func TestNodeAgentStopKillAndClearEndSession(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newKeptAgent(t, local, stateDir)
+	agent := newKeptAgent(t, local, stateDir)
 	for _, id := range []string{"stopped", "killed", "cleared"} {
-		launchKeptSession(t, agent, kept, id)
+		launchKeptSession(t, agent, id)
 	}
 
 	if res := call(t, agent, sessionWork("stop", "stopped")); !res.GetOk() {
@@ -360,5 +321,26 @@ func TestNodeAgentStopKillAndClearEndSession(t *testing.T) {
 	listed := call(t, agent, &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}})
 	if !slices.Equal(listed.GetSessions().GetSessions(), []string{"killed", "stopped"}) {
 		t.Fatalf("sessions after clear = %v, want [killed stopped]", listed.GetSessions().GetSessions())
+	}
+}
+
+// TestFollowTakesOverSecondFollowOfHolder follows a session, and then follows it again while the first follow runs.
+// The second follow takes the holder over: the first follow settles CANCELED, and the second attaches and pushes the
+// holder's stdout from the start, until its child is stopped.
+func TestFollowTakesOverSecondFollowOfHolder(t *testing.T) {
+	local, stateDir := nodeLocal(t)
+	agent := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, "twice")
+	firstEcho := newEchoFollow()
+	first := runFollow(t, agent, followWork("twice", 0), &followPushes{reply: firstEcho.reply})
+	firstEcho.awaitStdout(t, firstLine+secondLine)
+
+	secondEcho := newEchoFollow()
+	second := runFollow(t, agent, followWork("twice", 0), &followPushes{reply: secondEcho.reply})
+	wantCode(t, <-first, fleetv1.ResultCode_RESULT_CODE_CANCELED)
+	secondEcho.awaitStdout(t, firstLine+secondLine)
+	stopSession(t, agent, "twice")
+	if res := <-second; !res.GetOk() || !exitStopped(res.GetFollow()) {
+		t.Fatalf("second follow = %v, want ok with the exit record of a stopped child", res)
 	}
 }

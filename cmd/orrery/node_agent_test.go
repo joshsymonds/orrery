@@ -403,7 +403,7 @@ func nodeAgentTmux(t *testing.T) (tmuxctl.Server, string) {
 }
 
 // TestNodeAgentServeLaunchesAndAttaches has the controller launch a session on the agent, lists it among the sessions,
-// and then attaches to its holder, which the agent splices onto the holder's socket. No session is listed before the launch.
+// and then attaches to its holder with the host's Reattach. No session is listed before the launch.
 func TestNodeAgentServeLaunchesAndAttaches(t *testing.T) {
 	agent := startNodeAgent(t, tmuxctl.Server{})
 	before, err := agent.host.Sessions(t.Context())
