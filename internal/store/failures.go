@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -359,6 +360,110 @@ func (s *Store) FailureItems(ctx context.Context, repository string) ([]FailureI
 		return err
 	})
 	return items, err
+}
+
+// The reasons a known failure is chosen for, in the order a selection tries them. KnownFailureReported is an open item
+// an occurrence of the epic reported, KnownFailureDirectory an open item whose package is one of the query's
+// directories, and KnownFailureRepository an open item of the repository, chosen on an epic's first turn with no
+// directory.
+const (
+	KnownFailureReported   = "reported"
+	KnownFailureDirectory  = "directory"
+	KnownFailureRepository = "repository"
+)
+
+// KnownFailureQuery names the known failures an epic's turn is shown. Epic is the epic, Dirs the repository-relative
+// directories the turn works in, and FirstTurn says the epic has no task yet, which with no directory asks for every
+// open item of the repository.
+type KnownFailureQuery struct {
+	Epic      string
+	Dirs      []string
+	FirstTurn bool
+}
+
+// KnownFailure is an open ledger item a KnownFailureQuery chose, and Why, the reason it was chosen:
+// KnownFailureReported, KnownFailureDirectory or KnownFailureRepository.
+type KnownFailure struct {
+	FailureItem
+	Why string
+}
+
+// KnownFailures returns the open items a query chooses, each once under its first reason, in the order those reasons
+// are tried: the items an occurrence of q.Epic reported, items with no package included; the items whose package is one
+// of q.Dirs; and, when q.FirstTurn and no directory is named, every open item of the repository LedgerRepository gives
+// for q.Epic. Within each reason the items are ordered by occurrence count, most first, then most recently changed. A
+// directory is compared as the ledger keys packages, with a leading "./" and a trailing "/" trimmed, and a directory
+// that is empty once trimmed names no package. It returns an error that matches ErrNoEpic when no epic has q.Epic.
+func (s *Store) KnownFailures(ctx context.Context, q KnownFailureQuery) ([]KnownFailure, error) {
+	out := []KnownFailure{}
+	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
+		repository, err := ledgerRepository(ctx, queries, q.Epic)
+		if err != nil {
+			return err
+		}
+		packages := knownPackages(q.Dirs)
+		chosen := make(map[int64]bool)
+		add := func(why string, rows []sqlcgen.FailureItem) error {
+			for _, row := range rows {
+				if chosen[row.ID] {
+					continue
+				}
+				chosen[row.ID] = true
+				item, err := failureItemWithOccurrences(ctx, queries, row)
+				if err != nil {
+					return err
+				}
+				out = append(out, KnownFailure{FailureItem: item, Why: why})
+			}
+			return nil
+		}
+		reported, err := queries.ListEpicReportedOpenFailureItems(ctx, sqlcgen.ListEpicReportedOpenFailureItemsParams{
+			Repository: repository, Epic: q.Epic,
+		})
+		if err != nil {
+			return fmt.Errorf("list open failure items reported by epic %s: %w", q.Epic, err)
+		}
+		if err = add(KnownFailureReported, reported); err != nil {
+			return err
+		}
+		if len(packages) > 0 {
+			inDirs, err := queries.ListOpenFailureItemsInPackages(ctx, sqlcgen.ListOpenFailureItemsInPackagesParams{
+				Repository: repository, Packages: packages,
+			})
+			if err != nil {
+				return fmt.Errorf("list open failure items in the directories of %s: %w", q.Epic, err)
+			}
+			if err = add(KnownFailureDirectory, inDirs); err != nil {
+				return err
+			}
+		}
+		if q.FirstTurn && len(packages) == 0 {
+			all, err := queries.ListOpenFailureItemsByOccurrences(ctx, repository)
+			if err != nil {
+				return fmt.Errorf("list open failure items of %s: %w", repository, err)
+			}
+			if err = add(KnownFailureRepository, all); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// knownPackages returns dirs as the ledger keys packages: each with a leading "./" and a trailing "/" trimmed, and
+// without the directories that are empty once trimmed.
+func knownPackages(dirs []string) []string {
+	packages := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		if pkg := strings.TrimSuffix(strings.TrimPrefix(dir, "./"), "/"); pkg != "" {
+			packages = append(packages, pkg)
+		}
+	}
+	return packages
 }
 
 // FailureItemOccurrences returns the item with id, with its occurrence count and newest occurrence, and its
