@@ -245,6 +245,25 @@ func (k *inboxCounter) Link(ctx context.Context, host string, work *fleetv1.Work
 	return conn, res, nil
 }
 
+// Follow queues a follow Work in host's inbox, and counts the round trip.
+func (k *inboxCounter) Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error) {
+	k.count(host)
+	id, err := k.Keeper.Follow(ctx, host, work)
+	if err != nil {
+		return "", fmt.Errorf("fleettest: follow on host %s: %w", host, err)
+	}
+	return id, nil
+}
+
+// Cursor stores a follow's cursor in host's inbox, and counts the round trip.
+func (k *inboxCounter) Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error {
+	k.count(host)
+	if err := k.Keeper.Cursor(ctx, host, follow, consumed, replayFrom); err != nil {
+		return fmt.Errorf("fleettest: cursor on host %s: %w", host, err)
+	}
+	return nil
+}
+
 // count adds one round trip to host's count.
 func (k *inboxCounter) count(host string) {
 	k.mu.Lock()
@@ -465,6 +484,15 @@ func (c countedHostWork) Link(
 ) *fleetv1.Result {
 	c.acks.recordCarryOut(c.host, work)
 	return c.HostWork.Link(ctx, work, dial)
+}
+
+// Follow counts work as carried out, then runs it.
+func (c countedHostWork) Follow(
+	ctx context.Context, work *fleetv1.Work,
+	push func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse, error),
+) *fleetv1.Result {
+	c.acks.recordCarryOut(c.host, work)
+	return c.HostWork.Follow(ctx, work, push)
 }
 
 // StopAgent stops the agent named name. It ends the agent's Take and Report loops, and then closes its relay, so the

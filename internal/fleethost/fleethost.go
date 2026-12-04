@@ -45,6 +45,28 @@ type Keeper interface {
 	// Health returns host's newest health message and the time the controller received it. A host that has sent none has an
 	// empty Health and the zero time.
 	Health(ctx context.Context, host string) (*fleetv1.Health, time.Time, error)
+	// Follow stores a follow Work in host's inbox, or finds the unsettled follow of the same session or holder_dir, and
+	// returns the follow's id. The follow's pushes are read through Feed, and its cursors are stored through Cursor.
+	Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error)
+	// Feed registers the reader of the pushes of the follow named follow on host, from the stdout offset from. The
+	// returned FollowFeed gives the bytes of each push once each, in offset order, and its Close ends the registration.
+	Feed(host, follow string, from int64) FollowFeed
+	// Cursor stores the cursor of the follow named follow on host: the stdout offset consumed, and the offset replayFrom
+	// that the follow's pushes start at. It replaces a cursor that no Take has sent. The cursor is stored whether or not
+	// host holds an open Take.
+	Cursor(ctx context.Context, host, follow string, consumed, replayFrom int64) error
+}
+
+// FollowFeed is the reader of the pushes of one follow, which Keeper.Feed registers.
+type FollowFeed interface {
+	// Read gives the pushed bytes once each, in offset order.
+	Read(p []byte) (int, error)
+	// Done returns a channel that closes once the follow settles.
+	Done() <-chan struct{}
+	// Result returns the Result that settles the follow.
+	Result() *fleetv1.Result
+	// Close ends the registration.
+	Close() error
 }
 
 // Config is what a Host works with. Name is the orrery name of the host, as hosts.toml names it. Keeper queues the host's

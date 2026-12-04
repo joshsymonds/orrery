@@ -1,0 +1,196 @@
+syntax = "proto3";
+
+// The wire of a session holder's socket, which the holder speaks to the controller that attaches to it. Each frame on the
+// socket is its length followed by the marshaled Frame.
+package orrery.holder.v1;
+
+// Frame is one message on a holder's socket. Exactly one of its messages is set.
+message Frame {
+  oneof frame {
+    // Hello opens the socket, from the holder or the controller, with the wire version and the session.
+    Hello hello = 1;
+
+    // Stop asks the holder to end its child.
+    Stop stop = 2;
+
+    // Stopped answers a Stop once the holder has ended its child.
+    Stopped stopped = 3;
+
+    // Attach asks the holder to replay its stdout from an offset and then push it.
+    Attach attach = 4;
+
+    // Attached answers an Attach with the holder's spool: the offsets it holds and the writes it has applied.
+    Attached attached = 5;
+
+    // Out pushes a chunk of the child's stdout.
+    Out out = 6;
+
+    // Ack tells the holder what the controller has consumed and settled, so the holder may forget it.
+    Ack ack = 7;
+
+    // Write writes data to the child's stdin under the id that the controller chose for it.
+    Write write = 8;
+
+    // Written answers a Write with whether the holder had already applied its id.
+    Written written = 9;
+
+    // ExitFrame carries the exit record once the child has ended.
+    ExitFrame exit = 10;
+
+    // Error reports that the holder refused a frame, with the id it echoes when the frame carried one.
+    Error error = 11;
+  }
+}
+
+// Hello opens a socket: each side names the wire version it speaks, and the holder names its session.
+message Hello {
+  // The wire version the sender speaks.
+  int32 version = 1;
+
+  // The session the holder runs for.
+  string session = 2;
+}
+
+// Stop asks the holder to end its child. It has no fields.
+message Stop {}
+
+// Stopped answers a Stop once the holder has ended its child. It has no fields.
+message Stopped {}
+
+// Attach asks the holder to replay its stdout from replay_from and then push it.
+message Attach {
+  // The stdout offset the holder's out frames start at.
+  int64 replay_from = 1;
+}
+
+// Attached answers an Attach with the holder's spool.
+message Attached {
+  // The spool's replay-from offset, the floor a re-attaching controller acks at or above.
+  int64 replay_from = 1;
+
+  // The stdout offset the controller has consumed, as the spool records it.
+  int64 consumed = 2;
+
+  // The first stdout offset the spool still holds.
+  int64 start = 3;
+
+  // The stdout offset just past the last byte the spool holds.
+  int64 end = 4;
+
+  // The ids of the writes already applied to the child's stdin, in the order they were written, so the controller does not
+  // resend them.
+  repeated string written = 5;
+}
+
+// Out pushes a chunk of the child's stdout.
+message Out {
+  // The stdout offset of data's first byte.
+  int64 offset = 1;
+
+  // The stdout bytes pushed.
+  bytes data = 2;
+}
+
+// Ack tells the holder what the controller has consumed and settled.
+message Ack {
+  // The stdout offset the controller has consumed. The holder reads the child's stdout no further than the cap above it.
+  int64 consumed = 1;
+
+  // The stdout offset below which the controller needs no output again, so the holder may delete the segments wholly below
+  // it.
+  int64 replay_from = 2;
+
+  // The ids of the writes the controller has settled. The holder forgets them.
+  repeated string settled = 3;
+}
+
+// Write writes data to the child's stdin.
+message Write {
+  // The controller's id of this write.
+  string id = 1;
+
+  // The bytes written to the child's stdin.
+  bytes data = 2;
+}
+
+// Written answers a Write.
+message Written {
+  // The id of the write that is answered, as the Write carried it.
+  string id = 1;
+
+  // Whether the holder had already applied the id, so that nothing was written again.
+  bool duplicate = 2;
+}
+
+// ExitFrame carries the exit record of the child.
+message ExitFrame {
+  // The exit record.
+  Exit exit = 1;
+}
+
+// Error reports that the holder refused a frame.
+message Error {
+  // The id of the frame that is refused, when it carried one.
+  string id = 1;
+
+  // Why the holder refused the frame.
+  string message = 2;
+}
+
+// Exit records how the child ended. The holder writes it to the exit file and sends it in an ExitFrame.
+message Exit {
+  // The reason the child ended, such as exited, stopped or limit.
+  string reason = 1;
+
+  // The child's exit status, or -1 when a signal ended it.
+  int64 code = 2;
+
+  // The signal that ended the child, or empty.
+  string signal = 3;
+
+  // The stdout offset just past the last byte the spool holds.
+  int64 stdout_end = 4;
+
+  // The tail of the child's stdout. Only a gate keeps one.
+  string stdout = 5;
+
+  // The tail of the child's stderr. When the scope's memory cap killed a process while the child ran, its last line names the
+  // cap and memory_kills.
+  string stderr = 6;
+
+  // The key lines of the child's stdout and stderr, in the order the child wrote them. Only a gate keeps them.
+  repeated string key_lines = 7;
+
+  // The number of processes of the holder's scope that the kernel killed at the scope's memory cap while the child ran.
+  int64 memory_kills = 8;
+
+  // What the gate cost its holder's scope, when the cost could be read.
+  GateCost cost = 9;
+
+  // Why the cost could not be read for a gate, or empty when it was read.
+  string cost_unread = 10;
+}
+
+// GateCost is what a gate cost its holder's scope while it ran.
+message GateCost {
+  // The scope's CPU time in microseconds.
+  int64 cpu_usec = 1;
+
+  // The most memory the scope reached, in bytes.
+  int64 peak_bytes = 2;
+}
+
+// Pids records a holder and its child: each process id with its start time from /proc, as the holder's record keeps them.
+message Pids {
+  // The holder's process id.
+  int64 holder = 1;
+
+  // The holder's start time, as a decimal string, or empty where /proc holds no stat for it.
+  string holder_start = 2;
+
+  // The child's process id.
+  int64 child = 3;
+
+  // The child's start time, as a decimal string, or empty where /proc holds no stat for it.
+  string child_start = 4;
+}

@@ -37,6 +37,14 @@ func (h linkHostWork) Answer(_ context.Context, work *fleetv1.Work) *fleetv1.Res
 	return &fleetv1.Result{Id: work.GetId(), Detail: "Answer ran for a link Work"}
 }
 
+// Follow fails the test, since the link test delivers no follow Work.
+func (h linkHostWork) Follow(
+	_ context.Context, work *fleetv1.Work, _ func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse, error),
+) *fleetv1.Result {
+	h.t.Errorf("Follow ran for work %s, which the link test does not deliver", work.GetId())
+	return &fleetv1.Result{Id: work.GetId(), Detail: "Follow ran for a link test Work"}
+}
+
 // Link dials the link through dial, reads the controller's marker from it, and answers ok.
 func (h linkHostWork) Link(
 	ctx context.Context, work *fleetv1.Work, dial func(context.Context) (net.Conn, error),

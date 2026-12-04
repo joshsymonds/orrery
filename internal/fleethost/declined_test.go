@@ -73,6 +73,21 @@ func (*declinedKeeper) Health(context.Context, string) (*fleetv1.Health, time.Ti
 	return &fleetv1.Health{}, time.Time{}, nil
 }
 
+// Follow refuses the call, since the declined host runs no follow.
+func (*declinedKeeper) Follow(context.Context, string, *fleetv1.Work) (string, error) {
+	return "", errors.New("declinedKeeper: a declined host runs no follow")
+}
+
+// Feed returns a FollowFeed with no pushes, since the declined host runs no follow.
+func (*declinedKeeper) Feed(string, string, int64) fleethost.FollowFeed {
+	return refusedFeed{}
+}
+
+// Cursor refuses the call, since the declined host runs no follow.
+func (*declinedKeeper) Cursor(context.Context, string, string, int64, int64) error {
+	return errors.New("declinedKeeper: a declined host runs no follow")
+}
+
 // TestAgentDeclinesUnreadableWorkSettlesFailed checks that when the agent answers a Work it cannot read with a failed
 // Result, the op that sent the Work fails with that Result's detail. The error does not match ErrUnreachable, so the op
 // does not ask the host again, and the host stays reachable with the heard time it had.

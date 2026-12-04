@@ -52,6 +52,14 @@ func (h *countingHostWork) Link(
 	return &fleetv1.Result{Id: work.GetId(), Ok: true}
 }
 
+// Follow counts the carry-out of work, and settles it ok at once, with no push.
+func (h *countingHostWork) Follow(
+	_ context.Context, work *fleetv1.Work, _ func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse, error),
+) *fleetv1.Result {
+	h.count(work.GetId())
+	return &fleetv1.Result{Id: work.GetId(), Ok: true}
+}
+
 // count adds one carry-out of the Work id.
 func (h *countingHostWork) count(id string) {
 	h.mu.Lock()

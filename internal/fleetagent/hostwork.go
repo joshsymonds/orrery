@@ -19,6 +19,12 @@ type HostWork interface {
 	Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result
 	// Link runs work, a Work of kind attach, gate_attach or gone, over the connection dial returns.
 	Link(ctx context.Context, work *fleetv1.Work, dial func(context.Context) (net.Conn, error)) *fleetv1.Result
+	// Follow runs work, a Work of kind follow, until the follow settles, and returns its Result. Each push of the holder's
+	// stdout goes to push, which returns the ReportResponse of the report that carried it.
+	Follow(
+		ctx context.Context, work *fleetv1.Work,
+		push func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse, error),
+	) *fleetv1.Result
 }
 
 // Compile-time check that the node Agent is the HostWork of its host.
