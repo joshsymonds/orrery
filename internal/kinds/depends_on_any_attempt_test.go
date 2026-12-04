@@ -87,7 +87,7 @@ func TestDependsOnAnyAttemptRetryTaskWaits(t *testing.T) {
 func TestDependsOnAnyAttemptRetryTaskCopiedMovedByWaits(t *testing.T) {
 	t.Parallel()
 	retried := store.TaskBuild{Stage: "implement", Base: "base-1", Attempt: 2}
-	var cases []decideCase
+	cases := make([]decideCase, 0, 4)
 	for _, movedBy := range []string{store.MovedByUnit, store.MovedByFinding} {
 		rungs := []store.TaskRung{
 			{Rung: 1, Kind: store.RungAttempt, MovedBy: store.MovedByUnit, Outcome: store.RungFailed},
