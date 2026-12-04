@@ -66,6 +66,19 @@ type WrittenKeeper interface {
 	Written(ctx context.Context, host, follow string) ([]string, error)
 }
 
+// StoringKeeper is a Keeper that also stores a Work of a follow in host's inbox without waiting for the Result the host gives it,
+// and that waits for the stops of a session stored there. The fleetctl Keeper is one. A Keeper that is not one cannot store a
+// stop without waiting for its Result, so a stop of a session on it is an error rather than a wait.
+type StoringKeeper interface {
+	// StoreFollowWork stores work, a host-work Work that belongs to the follow named follow, in host's inbox as an item of that
+	// follow, and returns once the item is stored. It waits for nothing: the item stays unsettled until the Result the host gives
+	// it, or a cancel, settles it, and each Take of host sends it until then, whether or not ctx has ended.
+	StoreFollowWork(ctx context.Context, host, follow string, work *fleetv1.Work) error
+	// AwaitStops waits until each stop of the session named session that host's inbox holds unsettled has its Result, and returns
+	// once none is unsettled. When ctx ends first, it returns ctx's error, and the stops stay stored and unsettled.
+	AwaitStops(ctx context.Context, host, session string) error
+}
+
 // FollowFeed is the reader of the pushes of one follow, which Keeper.Feed registers.
 type FollowFeed interface {
 	// Read gives the pushed bytes once each, in offset order.

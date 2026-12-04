@@ -24,6 +24,7 @@ import (
 var (
 	_ fleethost.Keeper        = (*Keeper)(nil)
 	_ fleethost.WrittenKeeper = (*Keeper)(nil)
+	_ fleethost.StoringKeeper = (*Keeper)(nil)
 )
 
 // kindCancel is the kind of the inbox item that cancels a host-work item a Take has already sent.
@@ -81,6 +82,80 @@ func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) 
 		return nil, err
 	}
 	return k.awaitResult(ctx, host, id, waiting)
+}
+
+// StoreFollowWork stores work, a host-work Work that belongs to the follow named follow, in host's inbox as an item of that follow,
+// and returns once the item is stored. Nothing waits for the Result: the item has no waiter, so the Result that settles it reaches
+// no caller. Each Take of host sends it until a Result or a cancel settles it. Unlike CallHost, it is not cancelled when ctx ends:
+// ctx only bounds the store. A work that is not host work, or that names no follow, is an error.
+func (k *Keeper) StoreFollowWork(ctx context.Context, host, follow string, work *fleetv1.Work) error {
+	kind, body, err := encodeWork(work)
+	if err != nil {
+		return fmt.Errorf("store work on %s: %w", host, err)
+	}
+	if !hostKind(kindName(kind)) {
+		return fmt.Errorf("store work on %s: %s is not host work", host, kindName(kind))
+	}
+	if follow == "" {
+		return fmt.Errorf("store work on %s: %s names no follow", host, kindName(kind))
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if _, err = k.cfg.Store.QueueFollowWork(ctx, host, kind, follow, body, k.cfg.Now()); err != nil {
+		return fmt.Errorf("queue %s of follow %s for %s: %w", kindName(kind), follow, host, err)
+	}
+	k.signalTakeLocked(host)
+	return nil
+}
+
+// AwaitStops waits until each stop of the session named session that host's inbox holds unsettled has its Result, so that a clear of
+// the session's holder runs after the stops have run. A stop that no caller waits for gets a waiter here, which the Result that
+// settles it finishes. It returns once no stop of the session is unsettled. When ctx ends first, it returns ctx's error and cancels
+// nothing: the stops stay stored and unsettled.
+func (k *Keeper) AwaitStops(ctx context.Context, host, session string) error {
+	waiters, err := k.stopWaiters(ctx, host, session)
+	if err != nil {
+		return err
+	}
+	for _, waiting := range waiters {
+		select {
+		case <-waiting.done:
+		case <-ctx.Done():
+			return fmt.Errorf("await the stops of session %s on %s: %w", session, host, ctx.Err())
+		}
+	}
+	return nil
+}
+
+// stopWaiters returns the waiter of each stop of session that host's inbox holds unsettled. A stop that has no waiter gets a new one,
+// registered under k.mu with the listing of the unsettled work, so that the Result which settles the stop finds it.
+func (k *Keeper) stopWaiters(ctx context.Context, host, session string) ([]*waiter, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("list unsettled work of %s: %w", host, err)
+	}
+	var waiters []*waiter
+	for _, item := range items {
+		if item.Kind != fleetv1.WorkKind_WORK_KIND_STOP {
+			continue
+		}
+		work, workErr := workOf(item)
+		if workErr != nil {
+			return nil, workErr
+		}
+		if work.GetStop().GetSession() != session {
+			continue
+		}
+		waiting := k.waiters[item.ID]
+		if waiting == nil {
+			waiting = newWaiter(host)
+			k.waiters[item.ID] = waiting
+		}
+		waiters = append(waiters, waiting)
+	}
+	return waiters, nil
 }
 
 // callWrite stores body, a write Work of the follow named follow, as an item of that follow, and waits for the Result the host gives

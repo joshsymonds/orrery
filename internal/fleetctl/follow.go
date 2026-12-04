@@ -161,10 +161,13 @@ func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (s
 	return strconv.FormatInt(id, 10), nil
 }
 
-// followKind reports whether kind is the kind of an item that a follow owns: the follow itself, its writes and its cursors.
+// followKind reports whether kind is the kind of an item that a follow owns: the follow itself, its writes and its cursors. A stop
+// is listed too, so that a controller that starts leaves an unsettled stop for the host to carry out when it next takes its inbox,
+// as it leaves a write (see StoreFollowWork).
 func followKind(kind fleetv1.WorkKind) bool {
 	switch kind {
-	case fleetv1.WorkKind_WORK_KIND_FOLLOW, fleetv1.WorkKind_WORK_KIND_WRITE, fleetv1.WorkKind_WORK_KIND_CURSOR:
+	case fleetv1.WorkKind_WORK_KIND_FOLLOW, fleetv1.WorkKind_WORK_KIND_WRITE, fleetv1.WorkKind_WORK_KIND_CURSOR,
+		fleetv1.WorkKind_WORK_KIND_STOP:
 		return true
 	default:
 		return false

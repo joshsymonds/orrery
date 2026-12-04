@@ -21,7 +21,7 @@ import (
 // offset order, and the offset the reader has consumed is stored, with the replay-from, as the follow's cursor, which the node
 // acks to the holder. Each stdin write is a write Work of the follow. A follow that settles with a Result the host does not
 // give the word of, a cancel or any other failure, is queued again at the offset the reader has taken, so the session ends
-// only with the host's word: the child's exit, GONE or UNATTACHABLE.
+// only with the host's word: the child's exit, GONE or UNATTACHABLE, or with a stop of its own that Stop stores.
 type followProcess struct {
 	host    *Host
 	session string
@@ -236,10 +236,13 @@ func (p *followProcess) drain(old FollowFeed) error {
 
 // finish ends the reads and settles the process with err, exit and found, which Wait and Exit then report. settled closes
 // before the reads end, so that a Read that returns io.EOF, which closes the stdin of the session's transport, finds the process
-// settled.
+// settled. A process that is settled already, by its stop, keeps the end it has.
 func (p *followProcess) finish(err error, exit holder.Exit, found bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.isSettled() {
+		return
+	}
 	p.err, p.exit, p.found = err, exit, found
 	close(p.settled)
 	p.ended = true
@@ -371,17 +374,44 @@ func (p *followProcess) Stderr() string {
 	return ""
 }
 
-// Stop stops the child: the host stops the holder of the session, and the follow settles with the child's exit record. A follow
-// that has settled stops nothing, and a holder that is gone has nothing left to stop.
+// Stop stops the child: the stop is stored in the host's inbox as an item of the follow, and the process settles at once with the
+// stop as its end, so Wait returns nil and the reads end. It does not wait for the host's Result, so a host that is away does not
+// hold the session's end; the host's node stops the holder when it next takes its inbox. A stop that cannot be stored is returned,
+// and the process runs on. A follow that has settled stops nothing.
 func (p *followProcess) Stop() error {
 	if p.isSettled() {
 		return nil
 	}
-	err := p.host.Stop(context.Background(), p.session)
-	if errors.Is(err, holder.ErrGone) {
+	p.mu.Lock()
+	followID := p.followID
+	p.mu.Unlock()
+	if err := p.host.queueStop(context.Background(), followID, p.session); err != nil {
+		return err
+	}
+	return p.stopped()
+}
+
+// stopped settles the process with the stop as its end, once the stop is stored. Wait returns nil, and the reads end, as they do
+// when the host has the word of the child's end. The watch of the follow and its feed end as Detach ends them, so a Result that
+// settles the follow later settles nothing. A process that has ended already is left as it is.
+func (p *followProcess) stopped() error {
+	p.mu.Lock()
+	if p.ended {
+		p.mu.Unlock()
 		return nil
 	}
-	return err
+	p.ended = true
+	feed := p.feed
+	close(p.detached)
+	p.endOnce.Do(func() { close(p.end) })
+	p.err, p.exit, p.found = nil, holder.Exit{}, false
+	close(p.settled)
+	p.wakeLocked()
+	p.mu.Unlock()
+	if err := feed.Close(); err != nil {
+		return fmt.Errorf("fleethost: close the feed of session %s: %w", p.session, err)
+	}
+	return nil
 }
 
 // Wait returns once the follow has settled: nil for a child that exited with status 0, "exit status N" for one that exited with
