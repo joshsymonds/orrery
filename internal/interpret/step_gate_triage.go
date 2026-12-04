@@ -119,7 +119,7 @@ func (t *StepGateTriage) facts(
 		gate: failure.Gate, path: failure.Step, host: epic.Host, base: step.Revision, step: true,
 		detail: failure.Check.Detail, check: stepGateCheck(failure.Check, failure.Commit),
 	}
-	facts.open, facts.openErr = openItems(ctx, t.store, epic.ID)
+	facts.open, facts.openErr = ledgerOpenItems(ctx, t.store, epic.ID)
 	if facts.base == "" {
 		facts.diffErr = "the step has no base to measure the change from"
 		return facts, nil

@@ -86,7 +86,7 @@ func (r *Runner) triageFacts(
 	if facts.base == "" {
 		facts.base = epic.Base
 	}
-	facts.open, facts.openErr = openItems(ctx, r.store, epic.ID)
+	facts.open, facts.openErr = r.openItems(ctx, epic.ID)
 	for _, id := range act.IDs[2:] {
 		earlier, found := checkOf(flow.Checks, id)
 		if !found {
@@ -120,7 +120,12 @@ type ledgerStore interface {
 // openItems returns the open items of the failure ledger of the repository epic's failures are recorded under, which the
 // triage's prompt lists, or why they could not be read. A read that fails is stated in the prompt in their place, and the
 // triage goes on.
-func openItems(ctx context.Context, ledger ledgerStore, epic string) ([]store.FailureItem, string) {
+func (r *Runner) openItems(ctx context.Context, epic string) ([]store.FailureItem, string) {
+	return ledgerOpenItems(ctx, r.store, epic)
+}
+
+// ledgerOpenItems is openItems over any ledger reader, so a step gate's triage, which has no Runner, lists the same items.
+func ledgerOpenItems(ctx context.Context, ledger ledgerStore, epic string) ([]store.FailureItem, string) {
 	repository, err := ledger.LedgerRepository(ctx, epic)
 	if err != nil {
 		return nil, err.Error()
