@@ -770,6 +770,14 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow) error {
 	}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
 		if re.followed && followSettles(err) {
+			// The detach that ctx's end starts would close the settled follow's lines short, so it is taken off before they are
+			// read. Had it run already, the lines are not all readable, and the adoption fails as any other does.
+			if !stop() {
+				return errors.Join(
+					fmt.Errorf("session %s was detached before its settled follow was read: %w", row.ID, ctx.Err()),
+					sess.Detach(),
+				)
+			}
 			return m.endFollowed(ctx, row, sess, lines, process, err)
 		}
 		return errors.Join(registerErr(row.ID, process, err), sess.Detach())
@@ -786,9 +794,9 @@ func followSettles(err error) bool {
 // endFollowed settles the session of row, a remote session re-adopted over its follow, whose register failed once the follow
 // had settled (see followSettles). The register started no pump, so the lines the settled follow pushed past row's consumed
 // offset are read here and recorded as a pump records them, each once, before the row settles: the settle clears the holder's
-// directory, so a line not recorded would be lost. The exit line the session ends with is not a line of the holder's output, so
-// it is not recorded. Then the settlement is read from the follow's word (see registerErr). A read that ctx ends first settles
-// nothing, since its lines are not all read, and the holder is left for the caller.
+// directory, so a line not recorded would be lost. The lines of a settled follow are finite, so they are read to the end of
+// the stream, as drain reads a spool, with the record path not ended by ctx. The exit line the session ends with is not a line
+// of the holder's output, so it is not recorded. Then the settlement is read from the follow's word (see registerErr).
 func (m *Manager) endFollowed(
 	ctx context.Context,
 	row store.EngineRow,
@@ -802,22 +810,10 @@ func (m *Manager) endFollowed(
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
 	reply := m.replay(live, rec, lines)
-read:
-	for {
-		select {
-		case <-ctx.Done():
-			break read
-		case line, ok := <-sess.Lines():
-			if !ok {
-				break read
-			}
-			if !exitLine(line) {
-				reply = m.recordLine(recordCtx, live, rec, line, reply)
-			}
+	for line := range sess.Lines() {
+		if !exitLine(line) {
+			reply = m.recordLine(recordCtx, live, rec, line, reply)
 		}
-	}
-	if ctx.Err() != nil {
-		return errors.Join(fmt.Errorf("read the settled follow of session %s: %w", row.ID, ctx.Err()), sess.Detach())
 	}
 	return errors.Join(registerErr(row.ID, process, cause), sess.Detach())
 }

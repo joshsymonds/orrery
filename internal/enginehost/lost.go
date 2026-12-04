@@ -56,7 +56,10 @@ func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderEr
 	if err != nil || place.name == m.hostName {
 		return m.drainGone(ctx, row)
 	}
-	if lostErr := m.recordLost(ctx, row, lossOf(row, session.Exited{ExitErr: holderErr})); lostErr != nil {
+	// The record path runs to the end. The adoption's ctx may have ended while the settled follow's lines were read, and a
+	// canceled ctx would fail the write, leaving the row unrecorded with its holder cleared by the caller (see drain).
+	recordCtx := context.WithoutCancel(ctx)
+	if lostErr := m.recordLost(recordCtx, row, lossOf(row, session.Exited{ExitErr: holderErr})); lostErr != nil {
 		m.logger.WarnContext(ctx, "record session lost", "session", row.ID, "err", lostErr)
 		return false
 	}
