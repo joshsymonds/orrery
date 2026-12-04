@@ -74,11 +74,13 @@ func TestStepMonitorInputDefinesVerdictsAndCarriesWhyNudgesAndRecent(t *testing.
 	nudges := "12m0s ago: a periodic trip judged looping."
 	verdicts := "2 verdicts on this step: 2 long_command."
 	rounds := "round 1 failed: gate: gate exited 1"
-	got := stepMonitorInput(why, nudges, verdicts, rounds, "10:02 bash: go test ./...")
+	got := stepMonitorInput(stepMonitorParts{
+		why: why, nudges: nudges, verdicts: verdicts, rounds: rounds, recent: "10:02 bash: go test ./...",
+	})
 	for _, want := range []string{
 		watchVerdictProgressing + ": real progress since the last check. The step carries on.",
 		watchVerdictLongCommand + ": waiting on one long command still plausibly working",
-		"asked about again after 30 more minutes",
+		"asked about again after 5 more minutes",
 		watchVerdictLooping + ": repeating actions without progress",
 		watchVerdictWedged + ": stuck, no sign of recovery",
 		"A looping or wedged verdict nudges the step",

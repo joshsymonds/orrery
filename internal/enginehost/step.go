@@ -270,6 +270,7 @@ type Steps struct {
 	readoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
@@ -331,6 +332,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		readoptCheck: cfg.ReadoptCheck,
 		readoptGate:  cfg.ReadoptGate,
 		judgeBar:     cfg.JudgeBar,
+		escalation:   cfg.Escalation,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
 		host:         cfg.Host,
@@ -360,6 +362,17 @@ func (s *Steps) judgeBarOf(id, task string) func(ctx context.Context) ([]string,
 	}
 	return func(ctx context.Context) ([]string, error) {
 		return s.judgeBar(ctx, id, task)
+	}
+}
+
+// escalationOf returns the escalation of the step with id, epic and task label: the Steps' Escalation asked for that step,
+// or nil when the Steps has none. A step's monitor is given its rulings through it at each monitor call.
+func (s *Steps) escalationOf(id, epic, task string) func(ctx context.Context) (StepEscalation, error) {
+	if s.escalation == nil {
+		return nil
+	}
+	return func(ctx context.Context) (StepEscalation, error) {
+		return s.escalation(ctx, epic, task, id)
 	}
 }
 
@@ -431,6 +444,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		checks:   s.checks,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
 		judgeBar:   s.judgeBarOf(id, start.Task),
+		escalation: s.escalationOf(id, start.Epic, start.Task),
 		publish:    s.publish,
 		wake:       s.stored,
 		closing:    s.closing,

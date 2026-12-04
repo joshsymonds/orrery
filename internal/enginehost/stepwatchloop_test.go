@@ -400,7 +400,7 @@ func TestWatchLoopSilentProgressingKeepsStepRunning(t *testing.T) {
 	}
 }
 
-// A long_command verdict extends a stuck call on each of its trips: a second long_command trip, thirty minutes after the
+// A long_command verdict extends a stuck call on each of its trips: a second long_command trip, five minutes after the
 // first verdict, extends it again, and the step runs on with nothing sent.
 func TestWatchLoopLongCommandExtendsOnEachTrip(t *testing.T) {
 	t.Parallel()
@@ -413,12 +413,12 @@ func TestWatchLoopLongCommandExtendsOnEachTrip(t *testing.T) {
 	f.event(0, session.Started{})
 	f.event(0, session.ToolCallStarted{ToolUseID: watchToolID, Name: "Bash"})
 
-	f.tick(t, 30*time.Minute)
+	f.tick(t, 5*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
 	watchLoopWantVerdict(t, verdicts[0], watchTripToolStuck, watchVerdictLongCommand, "running the test suite",
 		false, "extend")
 
-	f.tick(t, 60*time.Minute)
+	f.tick(t, 10*time.Minute)
 	verdicts = f.waitVerdicts(t, 2)
 	watchLoopWantVerdict(t, verdicts[1], watchTripToolStuck, watchVerdictLongCommand, "still running the test suite",
 		false, "extend")
@@ -431,7 +431,8 @@ func TestWatchLoopLongCommandExtendsOnEachTrip(t *testing.T) {
 	}
 	watchLoopWantContains(t, haiku.recordedInputs()[1],
 		"<earlier_verdicts>\n1 verdicts on this step: 1 long_command.\n")
-	watchLoopWantContains(t, haiku.recordedInputs()[1], "a tool_stuck trip judged long_command.")
+	watchLoopWantContains(t, haiku.recordedInputs()[1],
+		"a tool_stuck trip judged long_command; it was doing \"running the test suite\".")
 }
 
 // An overtime trip whose monitor call fails wakes the step's epic with the step, the model time it has used and the
@@ -544,7 +545,7 @@ func TestWatchLoopNilCallerRetriesTheMonitor(t *testing.T) {
 	f.event(0, session.Started{})
 	f.event(0, session.ToolCallStarted{ToolUseID: watchToolID, Name: "Bash"})
 
-	f.tick(t, 30*time.Minute)
+	f.tick(t, 5*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
 	watchLoopWantVerdict(t, verdicts[0], watchTripToolStuck, "", "", true, "retry")
 	watchLoopWantContains(t, verdicts[0].Error, "no Haiku caller")
@@ -737,7 +738,7 @@ func TestWatchLoopNudgedTurnSilentAgainEndsWithTheVerdict(t *testing.T) {
 }
 
 // A landed nudge on a stuck tool call whose turn never ends restarts the call's clock at the nudge, so the call trips
-// again thirty minutes after it. A progressing verdict then extends the call and keeps the step running.
+// again five minutes after it. A progressing verdict then extends the call and keeps the step running.
 func TestWatchLoopNudgedToolCallTripsAgainFromTheNudge(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
@@ -749,12 +750,12 @@ func TestWatchLoopNudgedToolCallTripsAgainFromTheNudge(t *testing.T) {
 	f.event(0, session.Started{})
 	f.event(0, session.ToolCallStarted{ToolUseID: watchToolID, Name: "Bash"})
 
-	f.tick(t, 30*time.Minute)
+	f.tick(t, 5*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
 	watchLoopWantVerdict(t, verdicts[0], watchTripToolStuck, watchVerdictWedged, "stuck on the grep", false, "nudge")
 
-	f.event(31*time.Minute, session.Block{Kind: session.BlockText, Role: "assistant", Text: "still waiting"})
-	f.tick(t, 60*time.Minute)
+	f.event(6*time.Minute, session.Block{Kind: session.BlockText, Role: "assistant", Text: "still waiting"})
+	f.tick(t, 10*time.Minute)
 	verdicts = f.waitVerdicts(t, 2)
 	watchLoopWantVerdict(t, verdicts[1], watchTripToolStuck, watchVerdictProgressing, "the grep is producing output",
 		false, "extend")
@@ -806,11 +807,11 @@ func TestWatchLoopFailedInterruptKeepsToolClock(t *testing.T) {
 	f.event(0, session.Started{})
 	f.event(0, session.ToolCallStarted{ToolUseID: watchToolID, Name: "Bash"})
 
-	f.tick(t, 30*time.Minute)
+	f.tick(t, 5*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
 	watchLoopWantVerdict(t, verdicts[0], watchTripToolStuck, watchVerdictWedged, "stuck on the grep", false, "none")
 
-	f.tick(t, 30*time.Minute+5*time.Second)
+	f.tick(t, 5*time.Minute+5*time.Second)
 	verdicts = f.waitVerdicts(t, 2)
 	watchLoopWantVerdict(t, verdicts[1], watchTripToolStuck, watchVerdictWedged, "still stuck", false, "none")
 	if got := sessions.interruptedIDs(); len(got) != 2 {
@@ -829,7 +830,7 @@ func TestWatchLoopFailedInterruptRetryIsPaced(t *testing.T) {
 	f.event(0, session.Started{})
 	f.event(0, session.ToolCallStarted{ToolUseID: watchToolID, Name: "Bash"})
 
-	f.tick(t, 30*time.Minute)
+	f.tick(t, 5*time.Minute)
 	f.waitVerdicts(t, 1)
 	stepDeadlineWantArmed(t, f.run, f.timers, stepCheckRetry)
 }
