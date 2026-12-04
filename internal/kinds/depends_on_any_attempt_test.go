@@ -6,8 +6,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// anyAttemptPending is task 1 open, which task 2 waits for.
-var anyAttemptPending = store.EpicTask{Seq: 1, Turn: 1, Status: taskOpen}
+// anyAttemptPending returns task 1 open, which task 2 waits for.
+func anyAttemptPending() store.EpicTask {
+	return store.EpicTask{Seq: 1, Turn: 1, Status: taskOpen}
+}
 
 // anyAttemptTask returns task 2, open and naming task 1 in depends_on, built as build, with rungs as its tries.
 func anyAttemptTask(build store.TaskBuild, rungs ...store.TaskRung) store.EpicTask {
@@ -38,13 +40,13 @@ func TestDependsOnAnyAttemptSendBackWaits(t *testing.T) {
 		{
 			"send_back's try at attempt 1 waits while its dependency is pending",
 			rollingNode(2),
-			anyAttemptRows(task, anyAttemptPending, false),
+			anyAttemptRows(task, anyAttemptPending(), false),
 			Action{Kind: ActNone},
 		},
 		{
 			"send_back's try at attempt 1 runs once its dependency is integrated",
 			rollingNode(2),
-			anyAttemptRows(task, anyAttemptPending, true),
+			anyAttemptRows(task, anyAttemptPending(), true),
 			Action{Kind: ActRun},
 		},
 	}
@@ -66,13 +68,13 @@ func TestDependsOnAnyAttemptRetryTaskWaits(t *testing.T) {
 		{
 			"retry_task's try at attempt 2 waits while its dependency is pending",
 			rollingNode(2),
-			anyAttemptRows(task, anyAttemptPending, false),
+			anyAttemptRows(task, anyAttemptPending(), false),
 			Action{Kind: ActNone},
 		},
 		{
 			"retry_task's try at attempt 2 runs once its dependency is integrated",
 			rollingNode(2),
-			anyAttemptRows(task, anyAttemptPending, true),
+			anyAttemptRows(task, anyAttemptPending(), true),
 			Action{Kind: ActRun},
 		},
 	}
@@ -93,13 +95,13 @@ func TestDependsOnAnyAttemptChangeApproachWaits(t *testing.T) {
 		{
 			"change of approach's try at attempt 2 waits while its dependency is pending",
 			rollingNode(2),
-			anyAttemptRows(task, anyAttemptPending, false),
+			anyAttemptRows(task, anyAttemptPending(), false),
 			Action{Kind: ActNone},
 		},
 		{
 			"change of approach's try at attempt 2 runs once its dependency is integrated",
 			rollingNode(2),
-			anyAttemptRows(task, anyAttemptPending, true),
+			anyAttemptRows(task, anyAttemptPending(), true),
 			Action{Kind: ActRun},
 		},
 	}
@@ -154,7 +156,7 @@ func TestDependsOnAnyAttemptClimbedUnstartedRuns(t *testing.T) {
 		{
 			"fail_task climbed task at attempt 2 runs beside its pending dependency",
 			rollingNode(2),
-			anyAttemptRows(task, anyAttemptPending, false),
+			anyAttemptRows(task, anyAttemptPending(), false),
 			Action{Kind: ActRun},
 		},
 	}
@@ -172,13 +174,13 @@ func TestDependsOnAnyAttemptStartedTryRuns(t *testing.T) {
 		{
 			"send_back's try whose unit is running runs beside its pending dependency",
 			rollingNode(2),
-			anyAttemptRows(anyAttemptTask(running, rungs...), anyAttemptPending, false),
+			anyAttemptRows(anyAttemptTask(running, rungs...), anyAttemptPending(), false),
 			Action{Kind: ActRun},
 		},
 		{
 			"send_back's try whose implementer step has ended runs beside its pending dependency",
 			rollingNode(2),
-			anyAttemptRows(anyAttemptTask(ended, rungs...), anyAttemptPending, false),
+			anyAttemptRows(anyAttemptTask(ended, rungs...), anyAttemptPending(), false),
 			Action{Kind: ActRun},
 		},
 	}
