@@ -146,6 +146,9 @@ type Options struct {
 	// Panes serves each agent's Panes beyond the List that every agent answers, so a test can give a pane call its own
 	// handler. Nil serves the List alone.
 	Panes orreryv1connect.PanesHandler
+	// AfterSettle is each agent's fleetagent.Config.AfterSettle: it is called with each host-work Work once its Result is sent and
+	// its records are removed, before the Work's run ends. Nil calls nothing.
+	AfterSettle func(work *fleetv1.Work)
 }
 
 // Start starts one agent per name in agents, each with its own relay on 127.0.0.1:0, and returns the Fleet of them,
@@ -600,6 +603,8 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		UnitState: unitStateUnsupported,
 		Clock:     rig.clock,
 		HostWork:  countedHostWork{HostWork: agent, host: name, acks: f.acks},
+
+		AfterSettle: f.opts.AfterSettle,
 	}
 	go func() { rig.takeDone <- fleetagent.Take(loopCtx, cfg) }()
 	go func() { rig.reportDone <- fleetagent.Report(loopCtx, cfg) }()
@@ -967,6 +972,25 @@ func (f *Fleet) AwaitResults(tb testing.TB, name, id string, n int) {
 	tb.Helper()
 	f.refuserOf(tb, name)
 	f.acks.awaitResultsOf(name, id, n)
+}
+
+// ResultsOf returns how many Results the controller has stored for the Work id of the host named name. It counts without waiting,
+// so a test that needs the count after a Work the host handles later reads it once that Work is answered. It fails the test for a
+// name the fleet does not have.
+func (f *Fleet) ResultsOf(tb testing.TB, name, id string) int {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	return f.acks.resultsCountOf(name, id)
+}
+
+// AwaitHandledAgain waits until the host named name has handled the Work id, of kind, again after it had results Results stored for
+// it and carried out carried Works of kind: the host either answers the Work with a Result stored, or carries it out, and the wait
+// ends at whichever comes first. A test checks the carry-outs after it, so a host that carries the Work out again fails the test
+// at once. It fails the test for a name the fleet does not have.
+func (f *Fleet) AwaitHandledAgain(tb testing.TB, name, id, kind string, results, carried int) {
+	tb.Helper()
+	f.refuserOf(tb, name)
+	f.acks.awaitHandledAgain(name, id, kind, results, carried)
 }
 
 // AdvanceClock moves the fleet's clock on by d, and fires each Keeper timer it passes. No agent sends a heartbeat meanwhile,
@@ -1395,6 +1419,22 @@ func (a *acks) beatsOf(host string) int {
 // awaitBeats waits until the Keeper has stored n heartbeats of host.
 func (a *acks) awaitBeats(host string, n int) {
 	a.await(func() bool { return a.beats[host] >= n })
+}
+
+// resultsCountOf returns how many Results have been stored for the Work id of host.
+func (a *acks) resultsCountOf(host, id string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.resultsOf[hostWork{host: host, id: id}]
+}
+
+// awaitHandledAgain waits until host has stored more than results Results for the Work id, or has carried out more than carried
+// Works of kind.
+func (a *acks) awaitHandledAgain(host, id, kind string, results, carried int) {
+	a.await(func() bool {
+		return a.resultsOf[hostWork{host: host, id: id}] > results ||
+			a.carried[hostKind{host: host, kind: kind}] > carried
+	})
 }
 
 // awaitResult waits until the Keeper has stored the Result of the Work whose id is id.
