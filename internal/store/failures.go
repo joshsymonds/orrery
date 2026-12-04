@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -84,6 +85,10 @@ type FailureRecord struct {
 	// Repository is the repository the failure is recorded under when Epic is empty, as a read-only step with no epic
 	// records its upkeep under the repository its detached worktree is cut from. It is ignored when Epic is set.
 	Repository string
+	// Module is the Go module path of the repository the recorder ran in, read from the module line of go.mod at that
+	// repository's root, and empty when there is no readable go.mod. It keys the package of the failure: a package
+	// under it is keyed by its directory relative to the module root (see failurePackage).
+	Module string
 	// Source is where the failure was reported from; a source reports an item once.
 	Source string
 	// Commit is the commit the gate ran on.
@@ -232,8 +237,10 @@ func ledgerRepository(ctx context.Context, queries *sqlcgen.Queries, epic string
 // rec.Repository when rec names no epic, in one store write. The occurrence joins the item rec.Item names when that
 // item is of the repository and open. Otherwise it joins the item of the repository keyed by rec.Identity's package,
 // test, file, sign and kind, in any state: a closed item is reopened, and a set aside or fixing item gains the
-// occurrence and keeps its state. Otherwise the item is created open with rec.Identity. The item keeps rec.Identity's
-// description, stored on each occurrence and never compared. A repeat of rec.Source for the item writes nothing. It
+// occurrence and keeps its state. The package is keyed as failurePackage gives it under rec.Module, and an occurrence
+// whose key finds no item joins the item stored under the import path form of its package, if there is one. Otherwise
+// the item is created open with rec.Identity. The item keeps rec.Identity's description, stored on each occurrence and
+// never compared. A repeat of rec.Source for the item writes nothing. It
 // returns an error that matches ErrNoEpic when no epic has rec.Epic, and one that matches ErrFailureRecordUnnamed when
 // rec names neither an epic nor a repository.
 func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Time) error {
@@ -298,11 +305,12 @@ func failureItemToJoin(
 			return named, nil
 		}
 	}
+	pkg, importPath := failurePackage(rec.Identity.Package, rec.Module)
 	key := sqlcgen.GetFailureItemIDParams{
-		Repository: repository, Package: rec.Identity.Package, Test: rec.Identity.Test, File: rec.Identity.File,
+		Repository: repository, Package: pkg, Test: rec.Identity.Test, File: rec.Identity.File,
 		Sign: rec.Identity.Sign, Kind: rec.Identity.Kind,
 	}
-	id, err := queries.GetFailureItemID(ctx, key)
+	id, err := findFailureItemID(ctx, queries, key, importPath)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err = queries.InsertFailureItemOnce(ctx, sqlcgen.InsertFailureItemOnceParams{
 			Repository:  repository,
@@ -328,6 +336,53 @@ func failureItemToJoin(
 		return sqlcgen.FailureItem{}, fmt.Errorf("read failure item %d: %w", id, err)
 	}
 	return item, nil
+}
+
+// failurePackage returns the package an item keyed by pkg under module is stored under. An empty pkg names no package
+// and is kept empty. Otherwise pkg has a leading "./" and a trailing "/" trimmed, and the root is ".". When module is
+// set and pkg is module or under module + "/", the key is its directory relative to the module root, "." for the root;
+// any other package is kept as trimmed. It also returns the import path form of the same package, module + "/" +
+// directory, which an item recorded before packages were keyed by directory is stored under, or "" when module is empty
+// or pkg names none.
+func failurePackage(pkg, module string) (key, importPath string) {
+	if pkg == "" {
+		return "", ""
+	}
+	dir := strings.TrimSuffix(strings.TrimPrefix(pkg, "./"), "/")
+	if dir == "" {
+		dir = "."
+	}
+	if module == "" {
+		return dir, ""
+	}
+	switch {
+	case dir == module:
+		dir = "."
+	case strings.HasPrefix(dir, module+"/"):
+		dir = strings.TrimPrefix(dir, module+"/")
+	}
+	importPath = module
+	if dir != "." {
+		importPath = module + "/" + dir
+	}
+	return dir, importPath
+}
+
+// findFailureItemID returns the id of the item keyed by key. When no item has that key and importPath is set, it
+// returns the id of the item keyed by importPath in key's place, which an item recorded under the import path form of
+// the package is stored under. It returns an error that matches sql.ErrNoRows when neither item exists.
+func findFailureItemID(
+	ctx context.Context, queries *sqlcgen.Queries, key sqlcgen.GetFailureItemIDParams, importPath string,
+) (int64, error) {
+	id, err := queries.GetFailureItemID(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) && importPath != "" {
+		key.Package = importPath
+		id, err = queries.GetFailureItemID(ctx, key)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read the id of failure item of %s: %w", key.Test, err)
+	}
+	return id, nil
 }
 
 // OpenFailureItems returns the items of repository that are in state FailureOpen, most recently changed first, each
