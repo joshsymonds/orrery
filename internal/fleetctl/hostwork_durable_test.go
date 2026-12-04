@@ -2,7 +2,6 @@ package fleetctl_test
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -22,7 +21,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// hostWorkKinds returns each kind of host work, from launch on, which a CallHost or a Link queues in a host's inbox.
+// hostWorkKinds returns each kind of host work, from launch on, which a CallHost queues in a host's inbox.
 func hostWorkKinds() []fleetv1.WorkKind {
 	return []fleetv1.WorkKind{
 		fleetv1.WorkKind_WORK_KIND_LAUNCH,
@@ -220,14 +219,7 @@ func TestFleetWorkDurableKeeperStoresEveryHostKind(t *testing.T) {
 	works, takeDone := runTake(ctx, keeper)
 	for _, kind := range hostWorkKinds() {
 		work := emptyWorkOf(t, kind)
-		var answers <-chan callAnswer
-		link := kind == fleetv1.WorkKind_WORK_KIND_ATTACH || kind == fleetv1.WorkKind_WORK_KIND_GATE_ATTACH ||
-			kind == fleetv1.WorkKind_WORK_KIND_GONE
-		if link {
-			answers = startLink(t.Context(), keeper, work)
-		} else {
-			answers = startCallHost(t.Context(), keeper, work)
-		}
+		answers := startCallHost(t.Context(), keeper, work)
 		sent := receiveWork(t, works, answers)
 		id := sent.GetId()
 		if _, err := strconv.ParseInt(id, 10, 64); err != nil {
@@ -237,19 +229,14 @@ func TestFleetWorkDurableKeeperStoresEveryHostKind(t *testing.T) {
 			t.Fatalf("sent %v, want the %s Work under id %s", sent, kind, id)
 		}
 		requireStoredItem(t, rig.store, id, kind, true)
-		// A failed Result answers a link without a dial, and an ok one answers a call.
 		result := &fleetv1.Result{
 			Id:         id,
-			Ok:         !link,
+			Ok:         true,
 			Detail:     "stored",
 			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
 		}
 		reportFrom(t, keeper, reportOf(result))
-		answer := <-answers
-		if link && answer.err == nil {
-			t.Fatalf("Link answered %v, want the failed Result as its error", answer.result)
-		}
-		if !link && (answer.err != nil || !proto.Equal(answer.result, result)) {
+		if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, result) {
 			t.Fatalf("CallHost answered %v, %v, want the Result %v", answer.result, answer.err, result)
 		}
 		if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
@@ -315,16 +302,16 @@ func TestFleetWorkDurableKeeperRedeliversAfterTakeReplaced(t *testing.T) {
 	endTake(t, cancelSecond, secondDone)
 }
 
-// TestFleetWorkDurableKeeperNoTimeoutWithdrawal checks that a link waits with no timeout of its own: the clock is advanced past
+// TestFleetWorkDurableKeeperNoTimeoutWithdrawal checks that host work waits with no timeout of its own: the clock is advanced past
 // CallTimeout while the item is sent and unanswered, and the item stays unsettled, so the next Take sends it again. The Keeper
-// asks for no timer for host work at all, and the Link ends with the Result the host gives, not with a timeout.
+// asks for no timer for host work at all, and the CallHost ends with the Result the host gives, not with a timeout.
 func TestFleetWorkDurableKeeperNoTimeoutWithdrawal(t *testing.T) {
 	t.Parallel()
 	rig := newDurableRig(t)
 	keeper := rig.newKeeper()
 	firstCtx, cancelFirst := context.WithCancel(t.Context())
 	firstWorks, firstDone := runTake(firstCtx, keeper)
-	answers := startLink(t.Context(), keeper, gateAttachWork())
+	answers := startCallHost(t.Context(), keeper, gateAttachWork())
 	first := receiveWork(t, firstWorks, answers)
 
 	rig.clock.advance(fleetctl.CallTimeout + time.Hour)
@@ -345,10 +332,9 @@ func TestFleetWorkDurableKeeperNoTimeoutWithdrawal(t *testing.T) {
 		ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
 	}
 	reportFrom(t, keeper, reportOf(failed))
-	answer := <-answers
-	var unavailable *fleetctl.UnavailableError
-	if errors.As(answer.err, &unavailable) || answer.err == nil {
-		t.Fatalf("Link answered %v, want the failed Result as its error, not a timeout", answer.err)
+	if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, failed) {
+		t.Fatalf("CallHost answered %v, %v, want the failed Result %v, not a timeout",
+			answer.result, answer.err, failed)
 	}
 	if asked := rig.clock.timersAsked(); asked != 0 {
 		t.Fatalf("the Keeper asked for %d timers for host work, want none", asked)
