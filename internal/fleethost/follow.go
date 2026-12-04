@@ -32,6 +32,8 @@ type followProcess struct {
 	detached chan struct{}
 	// readMu serializes the reads of a feed, and the draining of a settled feed (see drain).
 	readMu sync.Mutex
+	// writeMu serializes the writes of a process, so each one waits for the Result of the write before it (see write).
+	writeMu sync.Mutex
 	// end closes once Detach has begun, which ends each write still waiting for its host (see call). endOnce guards its close.
 	end     chan struct{}
 	endOnce sync.Once
@@ -424,9 +426,12 @@ func (p *followProcess) Version() int {
 }
 
 // write writes data to the child's stdin as a write Work of the follow under writeID, and returns once the holder has written it,
-// or answered writeID as a duplicate. The node has no live follow of the session until its Work is taken, so a write that finds no
-// follow waits for one, and fails only once the follow has settled.
+// or answered writeID as a duplicate. Writes are made one at a time, in the order they are made, so each waits for the Result of
+// the one before it. A write answered NOT_FOUND found no live follow of the session, which the node has only once its follow Work
+// is taken, so it is made again under the follow that is current. A write fails once the follow has settled.
 func (p *followProcess) write(writeID string, data []byte) (int, error) {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
 	op := fmt.Sprintf("write to follow %q", p.session)
 	for {
 		// A settled follow has ended its holder's child, so the write fails as ErrGone even when the stdin is closed, since the

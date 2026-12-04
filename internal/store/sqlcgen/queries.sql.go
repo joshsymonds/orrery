@@ -13075,6 +13075,50 @@ func (q *Queries) ListHostStepWorkspaces(ctx context.Context, host string) ([]st
 	return items, nil
 }
 
+const listInboxOfKind = `-- name: ListInboxOfKind :many
+SELECT id, host, kind, work, queued, taken, settled, result, owner_epic, owner_seq, follow FROM host_inbox WHERE host = ? AND kind = ? ORDER BY id
+`
+
+type ListInboxOfKindParams struct {
+	Host string
+	Kind int64
+}
+
+func (q *Queries) ListInboxOfKind(ctx context.Context, arg ListInboxOfKindParams) ([]HostInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listInboxOfKind, arg.Host, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostInbox
+	for rows.Next() {
+		var i HostInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.Kind,
+			&i.Work,
+			&i.Queued,
+			&i.Taken,
+			&i.Settled,
+			&i.Result,
+			&i.OwnerEpic,
+			&i.OwnerSeq,
+			&i.Follow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKnownDirs = `-- name: ListKnownDirs :many
 SELECT known.dir FROM (
     SELECT sessions.dir AS dir, CAST(sessions.changed AS INTEGER) AS at FROM sessions

@@ -378,20 +378,6 @@ type hostReadier interface {
 	Ready() (bool, <-chan struct{})
 }
 
-// hostOpen reports whether host is reachable now and ready to take work, so that a host op sent to it is answered at once
-// (see sendUnwritten). A host that is not a hostReadier is open whenever it is reachable.
-func hostOpen(host holderhost.Host) bool {
-	if reachable, _ := host.Reach(); !reachable {
-		return false
-	}
-	readier, ok := host.(hostReadier)
-	if !ok {
-		return true
-	}
-	ready, _ := readier.Ready()
-	return ready
-}
-
 // awaitHostReady waits until host, which read reachable, is ready to take work, and reports true then. It reports false
 // when reach, the channel of the host's next change of reach, closes first, so the caller reads the host's reach again,
 // or when ctx ends.
@@ -711,6 +697,24 @@ func (m *Manager) drainGone(ctx context.Context, row store.EngineRow) bool {
 	return true
 }
 
+// drainEnded drains the session id that the pump of a session re-adopted over a remote follow has just ended, with exit, the
+// exit its follow settled with (see drainsOnExit). The pump has recorded every line the holder spooled, and it does not record
+// the exit as the child's own exit would, so the session's row is read as it stands now. A holder the host reports unattachable
+// is stopped first, as stopThenDrain stops one; any other is drained as a gone holder is (see drainGone). A row that cannot be
+// read is logged, since no drain runs.
+func (m *Manager) drainEnded(ctx context.Context, id string, exit session.Exited) {
+	row, err := m.engineRow(ctx, id)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read session before its drain", "session", id, "err", err)
+		return
+	}
+	if errors.Is(exit.ExitErr, holder.ErrUnattachable) {
+		m.stopThenDrain(ctx, row, exit.ExitErr)
+		return
+	}
+	m.drainGone(ctx, row)
+}
+
 // readopt re-adopts the session of row from its holder on the host row names. It reads the spec the session is
 // registered with, attaches the holder at row's replay-from, replays the stdout from there to row's consumed offset,
 // and registers the session live, primed from that replay (see prime). It owes the session the prompts the previous
@@ -757,7 +761,9 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow) error {
 	defer stop()
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	re := &readoption{row: row, lines: lines, written: written, draining: draining, probe: hostOpen(place.host)}
+	re := &readoption{
+		row: row, lines: lines, written: written, draining: draining, followed: place.name != m.hostName && !sp.step,
+	}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
 		return errors.Join(registerErr(row.ID, process, err), sess.Detach())
 	}

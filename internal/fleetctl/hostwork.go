@@ -19,8 +19,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Compile-time check that the Keeper is the fleethost.Keeper that a Host of a remote host works through.
-var _ fleethost.Keeper = (*Keeper)(nil)
+// Compile-time checks that the Keeper is the fleethost.Keeper that a Host of a remote host works through, and that it keeps the
+// writes of each follow (see fleethost.WrittenKeeper).
+var (
+	_ fleethost.Keeper        = (*Keeper)(nil)
+	_ fleethost.WrittenKeeper = (*Keeper)(nil)
+)
 
 // kindCancel is the kind of the inbox item that cancels a host-work item a Take has already sent.
 const kindCancel = fleetv1.WorkKind_WORK_KIND_CANCEL
@@ -56,6 +60,11 @@ func linkKind(kind string) bool {
 // canceled, and is never sent. An item a Take has sent gets a cancel Work that names it, which the host carries out, and the
 // item is not sent again: the cancel's Result settles the item too. CallHost then fails with an *UnavailableError that names
 // host and when it was last heard.
+//
+// A write Work is the exception. It is stored as an item of the follow its Write names, so that the controller knows which
+// session's writes the host has applied, and when ctx ends first it is not cancelled: the item stays unsettled for a Take to send
+// again, and the host answers a write it has applied as a duplicate, so the child reads the write once. CallHost then fails with
+// ctx's error.
 func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
 	kind, body, err := encodeWork(work)
 	if err != nil {
@@ -64,11 +73,50 @@ func (k *Keeper) CallHost(ctx context.Context, host string, work *fleetv1.Work) 
 	if !hostKind(kindName(kind)) {
 		return nil, fmt.Errorf("call host %s: %s is not host work", host, kindName(kind))
 	}
+	if kind == fleetv1.WorkKind_WORK_KIND_WRITE {
+		return k.callWrite(ctx, host, work.GetWrite().GetFollow(), kind, body)
+	}
 	id, waiting, err := k.queueHost(ctx, host, kind, body, false)
 	if err != nil {
 		return nil, err
 	}
 	return k.awaitResult(ctx, host, id, waiting)
+}
+
+// callWrite stores body, a write Work of the follow named follow, as an item of that follow, and waits for the Result the host gives
+// it. A write names no follow, which is an error, since the follow is what its session's writes are read by. A write whose ctx has
+// already ended is not stored, so no host carries it out for a caller that was refused. A ctx that ends later leaves the item
+// unsettled, and the write's waiter is forgotten, so the Result that settles the item later has no caller.
+func (k *Keeper) callWrite(
+	ctx context.Context,
+	host, follow string,
+	kind fleetv1.WorkKind,
+	body []byte,
+) (*fleetv1.Result, error) {
+	if follow == "" {
+		return nil, fmt.Errorf("call host %s: write names no follow", host)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("call host %s: write to follow %s: %w", host, follow, err)
+	}
+	id, waiting, err := k.queueFollowWork(ctx, host, follow, kind, body)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-waiting.done:
+		return waiting.result, nil
+	case <-ctx.Done():
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if waiting.result != nil {
+		return waiting.result, nil
+	}
+	if k.waiters[id] == waiting {
+		delete(k.waiters, id)
+	}
+	return nil, fmt.Errorf("write %d to follow %s on %s: %w", id, follow, host, ctx.Err())
 }
 
 // Link stores work in host's inbox for a host-work kind that needs a connection: attach, gate_attach or gone. It queues the item
@@ -104,6 +152,26 @@ func (k *Keeper) Link(ctx context.Context, host string, work *fleetv1.Work) (net
 		return nil, nil, errors.Join(unavailable, closeLink(k.endLink(id, waiting)))
 	}
 	return k.endLink(id, waiting), result, nil
+}
+
+// queueFollowWork stores body, a Work of kind that belongs to the follow named follow, in host's inbox, and registers the waiter
+// of the new item under k.mu, so that a Take which sends the item finds its waiter in place. It returns the new item's id.
+func (k *Keeper) queueFollowWork(
+	ctx context.Context,
+	host, follow string,
+	kind fleetv1.WorkKind,
+	body []byte,
+) (int64, *waiter, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	id, err := k.cfg.Store.QueueFollowWork(ctx, host, kind, follow, body, k.cfg.Now())
+	if err != nil {
+		return 0, nil, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
+	}
+	waiting := newWaiter(host)
+	k.waiters[id] = waiting
+	k.signalTakeLocked(host)
+	return id, waiting, nil
 }
 
 // queueHost stores work of kind in host's inbox, owned by the Owner that ctx carries, and registers waiting as the waiter of the

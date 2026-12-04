@@ -355,6 +355,20 @@ func (k *inboxCounter) Cursor(ctx context.Context, host, follow string, consumed
 	return nil
 }
 
+// Written returns the write ids that the controller holds as applied for the follow named follow, as fleethost.WrittenKeeper gives
+// them. It counts no round trip, since no host is called.
+func (k *inboxCounter) Written(ctx context.Context, host, follow string) ([]string, error) {
+	keeper, ok := k.Keeper.(fleethost.WrittenKeeper)
+	if !ok {
+		return nil, fmt.Errorf("fleettest: the keeper of host %s keeps no written writes", host)
+	}
+	written, err := keeper.Written(ctx, host, follow)
+	if err != nil {
+		return nil, fmt.Errorf("fleettest: written writes of follow %s on host %s: %w", follow, host, err)
+	}
+	return written, nil
+}
+
 // swap makes keeper the Keeper that answers each call, as RestartController does.
 func (k *inboxCounter) swap(keeper fleethost.Keeper) {
 	k.mu.Lock()
@@ -596,6 +610,14 @@ func (c countedHostWork) Follow(
 ) *fleetv1.Result {
 	c.acks.recordCarryOut(c.host, work)
 	return c.HostWork.Follow(ctx, work, push)
+}
+
+// SettleWrite tells the agent that the Result of a write has been reported, as node.Agent's SettleWrite does, so the holder of the
+// write's follow forgets the write's id. An agent that keeps no write ids is told nothing.
+func (c countedHostWork) SettleWrite(follow, write string) {
+	if settler, ok := c.HostWork.(interface{ SettleWrite(follow, write string) }); ok {
+		settler.SettleWrite(follow, write)
+	}
 }
 
 // StopAgent stops the agent named name. It ends the agent's Take and Report loops, and then closes its relay, so the
