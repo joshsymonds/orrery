@@ -82,11 +82,17 @@ func (a *Agent) beginSplice(id string) {
 
 // endSplice closes a splice on session id, and then keeps the session's holder attached again.
 func (a *Agent) endSplice(ctx context.Context, id string) {
+	a.releaseSplice(id)
+	a.keep(ctx, id)
+}
+
+// releaseSplice closes a splice on session id without keeping the session's holder attached, so that a splice that found the
+// holder unattachable does not attach it again.
+func (a *Agent) releaseSplice(id string) {
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.splices[id]--
 	if a.splices[id] == 0 {
 		delete(a.splices, id)
 	}
-	a.mu.Unlock()
-	a.keep(ctx, id)
 }
