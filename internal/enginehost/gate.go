@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -513,7 +512,7 @@ func readoptGrantedGateEnd(
 		return readoptEnded(ctx, pools, req, run, plan, grantID)
 	}
 	// A holder of another wire writes records this build cannot read, so it is judged before any record is read.
-	var versionErr *holder.VersionError
+	var versionErr *hostexec.VersionError
 	if errors.As(err, &versionErr) && releaseStepArgv(run.Argv) {
 		return readoptOlderWire(ctx, pools, req, run, plan, grantID)
 	}
