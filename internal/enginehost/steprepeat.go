@@ -117,13 +117,35 @@ func (r *stepRun) gateLines(check store.StepCheck) []string {
 	return append([]string{check.Name + ": " + failtext.NormalizeKeepingExits(detail)}, failures...)
 }
 
-// sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, then,
-// when its checkout check failed, what restoring the checkout means, and last what the next return must change for the
-// step to go on.
-func (r *stepRun) sendBackText(failures []string, moved bool) string {
+// gateSign returns the sign of a failed gate whose lines are lines (see gateLines): the SHA-256 of their quoted list, so
+// runs that fail with the same lines have one sign, and lines that differ in any byte have another.
+func gateSign(lines []string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%q", lines)))
+	return hex.EncodeToString(sum[:])
+}
+
+// triagedAt returns the earlier ruling a triage gave this run's failed gate at commit with sign, the first such, and
+// whether there is one (see triageGate).
+func (r *stepRun) triagedAt(commit, sign string) (triagedGate, bool) {
+	i := slices.IndexFunc(r.triaged, func(prior triagedGate) bool {
+		return prior.commit == commit && prior.sign == sign
+	})
+	if i < 0 {
+		return triagedGate{}, false
+	}
+	return r.triaged[i], true
+}
+
+// sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, then the
+// note a triage ruling on its failed gate gives, when there is one, then, when its checkout check failed, what restoring
+// the checkout means, and last what the next return must change for the step to go on.
+func (r *stepRun) sendBackText(failures []string, moved bool, note string) string {
 	var text strings.Builder
 	text.WriteString("Your return failed these checks. Return again with a result that passes them:\n- ")
 	text.WriteString(strings.Join(failures, "\n- "))
+	if note != "" {
+		text.WriteString("\n" + note)
+	}
 	switch {
 	case moved:
 		fmt.Fprintf(&text, "\nThis step is read-only, so its checkout must stay as the step started it. "+
