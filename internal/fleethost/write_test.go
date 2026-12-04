@@ -117,7 +117,9 @@ func requireStdin(t *testing.T, path string, ids ...string) {
 	}
 	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 	if len(lines) != len(ids) {
-		t.Fatalf("the child read %d stdin lines, want %d, one for each of %v; it read %q; the write ids read more than once: %v",
+		t.Fatalf(
+			"the child read %d stdin lines, want %d, one for each of %v; it read %q; "+
+				"the write ids read more than once: %v",
 			len(lines), len(ids), ids, lines, repeatedIDs(lines, ids))
 	}
 	for i, id := range ids {

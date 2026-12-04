@@ -199,21 +199,8 @@ func answerDelivered(
 	if prior.result != nil {
 		return sendRecorded(ctx, cfg, id, prior.result)
 	}
-	if isHostWork(work) && runs.live(id) {
-		cfg.Logger.InfoContext(ctx, "fleetagent: host work is already running", "id", id)
-		return nil
-	}
-	if w := work.GetWrite(); w != nil && runs.settledWrite(w.GetFollow(), id) {
-		// A copy of a write that was settled already: its records are gone, and the holder may have forgotten its id, so
-		// carrying it out again would apply the write a second time. The controller has the write's Result, so this answer
-		// settles nothing.
-		cfg.Logger.InfoContext(ctx, "fleetagent: write settled already, not carried out again", "id", id)
-		return sendResult(ctx, cfg, &fleetv1.Result{
-			Id:         id,
-			Build:      cfg.Build,
-			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
-			Detail:     fmt.Sprintf("write %s was settled already, so it is not carried out again", id),
-		})
+	if handled, joinErr := joinOrAnswerSettled(ctx, cfg, runs, work); handled || joinErr != nil {
+		return joinErr
 	}
 	switch {
 	case isCancel(work):
@@ -240,6 +227,30 @@ func answerDelivered(
 		delete(started, id)
 	}
 	return nil
+}
+
+// joinOrAnswerSettled handles a delivered Work that needs no run of its own. A host-work item whose run is live is joined to that
+// run, which settles it. A write at or below the highest settled write of its follow is answered failed and is not carried out
+// again (see hostRuns.settledWrite): its records are gone, and the holder may have forgotten its id, so carrying it out again would
+// apply the write a second time. The controller has the write's Result, so that answer settles nothing. It reports whether the
+// Work was handled here.
+func joinOrAnswerSettled(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) (bool, error) {
+	id := work.GetId()
+	if isHostWork(work) && runs.live(id) {
+		cfg.Logger.InfoContext(ctx, "fleetagent: host work is already running", "id", id)
+		return true, nil
+	}
+	write := work.GetWrite()
+	if write == nil || !runs.settledWrite(write.GetFollow(), id) {
+		return false, nil
+	}
+	cfg.Logger.InfoContext(ctx, "fleetagent: write settled already, not carried out again", "id", id)
+	return true, sendResult(ctx, cfg, &fleetv1.Result{
+		Id:         id,
+		Build:      cfg.Build,
+		ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
+		Detail:     fmt.Sprintf("write %s was settled already, so it is not carried out again", id),
+	})
 }
 
 // answerCancel answers the cancel Work, which names a host-work item. The cancel is recorded as started, and runs.cancel settles

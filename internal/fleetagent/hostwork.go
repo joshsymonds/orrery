@@ -92,14 +92,14 @@ func (r *hostRuns) live(id string) bool {
 // see a write that was queued after the settled one, and the agent answers it rather than carrying it out again. A follow with no
 // settled write has none, so nothing is answered that way.
 func (r *hostRuns) settledWrite(follow, id string) bool {
-	n, err := strconv.ParseInt(id, 10, 64)
+	writeNum, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	highest, ok := r.settled[follow]
-	return ok && n <= highest
+	return ok && writeNum <= highest
 }
 
 // noteSettled records what a run that has reported its Result settles: a write run raises the highest settled write of its
@@ -109,8 +109,8 @@ func (r *hostRuns) noteSettled(id string, run *hostRun) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if run.write {
-		if n, err := strconv.ParseInt(id, 10, 64); err == nil && n > r.settled[run.follow] {
-			r.settled[run.follow] = n
+		if writeNum, err := strconv.ParseInt(id, 10, 64); err == nil && writeNum > r.settled[run.follow] {
+			r.settled[run.follow] = writeNum
 		}
 	}
 	if run.followRun {
