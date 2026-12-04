@@ -425,6 +425,39 @@ func TestFailureLedgerRecordsUpkeepFindings_FailedWriteChangesNothing(t *testing
 	upkeepItems(t, f.store, 0)
 }
 
+// recordingUpkeep is an UpkeepRecorder that keeps each record it is asked to write, and writes none.
+type recordingUpkeep struct {
+	records []store.FailureRecord
+}
+
+func (r *recordingUpkeep) RecordFailure(_ context.Context, rec store.FailureRecord, _ time.Time) error {
+	r.records = append(r.records, rec)
+	return nil
+}
+
+// TestFailureLedgerRecordsUpkeepFindings_TaskLabelRecorded: a finding is recorded with the task label its step was
+// started under, so the ledger can tell which task reported it.
+func TestFailureLedgerRecordsUpkeepFindings_TaskLabelRecorded(t *testing.T) {
+	t.Parallel()
+	const task = "upkeep-task"
+	recorder := &recordingUpkeep{}
+	f := newUpkeepFixture(t, func(cfg *stepRunConfig) {
+		cfg.task = task
+		cfg.upkeep = recorder
+	})
+
+	upkeepDeliver(t, f, upkeepAppend(json.RawMessage(upkeepPlain), upkeepFlakyFindings()))
+
+	if len(recorder.records) != 1 {
+		t.Fatalf("recorded %d findings, want 1", len(recorder.records))
+	}
+	got := recorder.records[0]
+	if got.Task != task || got.Epic != upkeepEpic || got.Source != stepLoopID {
+		t.Errorf("record task %q epic %q source %q, want task %q epic %q source %q",
+			got.Task, got.Epic, got.Source, task, upkeepEpic, stepLoopID)
+	}
+}
+
 // TestFailureLedgerRecordsUpkeepFindings_ReadoptedStepRecorded: a step started under an epic is rebuilt by a restart,
 // and a return it makes after the restart carries a finding, which is recorded under the step's epic as a step started
 // in this controller's life records it.

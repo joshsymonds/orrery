@@ -210,9 +210,10 @@ func readUpkeep(raw json.RawMessage) ([]upkeepFinding, error) {
 // recordUpkeep takes the upkeep findings out of a step's return value and returns the value without them. That value
 // is what the return is validated, checked, judged and stored as, so a return with upkeep ends exactly as the same
 // return without it. When the step names an epic, or has a repository (see upkeepRepoOf), and a recorder is set, each
-// finding is recorded in the failure ledger under that epic, or else under that repository, reported from the step, at
-// the step's revision, with its evidence as the key lines and no item named, so it joins the open item of its identity
-// or makes one. Upkeep that cannot be read, and a write that fails, are logged and change nothing else.
+// finding is recorded in the failure ledger under that epic, or else under that repository, reported from the step
+// under its task, at the step's revision, with its evidence as the key lines and no item named, so it joins the open
+// item of its identity or makes one. Upkeep that cannot be read, and a write that fails, are logged and change nothing
+// else.
 func (r *stepRun) recordUpkeep(ctx context.Context, value json.RawMessage) json.RawMessage {
 	rest, raw, found := splitUpkeep(value)
 	if !found {
@@ -229,7 +230,7 @@ func (r *stepRun) recordUpkeep(ctx context.Context, value json.RawMessage) json.
 	at := r.now()
 	for _, finding := range findings {
 		rec := store.FailureRecord{
-			Epic: r.epic, Repository: r.repository, Source: r.id, Commit: r.start,
+			Epic: r.epic, Repository: r.repository, Task: r.task, Source: r.id, Commit: r.start,
 			Ruling: store.FailureRulingUpkeep, KeyLines: finding.Evidence,
 			Identity: store.FailureIdentity{
 				Package: finding.Package, Test: finding.Test, File: finding.File, Kind: finding.Kind,
