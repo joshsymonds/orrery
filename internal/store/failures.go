@@ -395,61 +395,89 @@ type KnownFailure struct {
 // directory is compared as the ledger keys packages, with a leading "./" and a trailing "/" trimmed, and a directory
 // that is empty once trimmed names no package. It returns an error that matches ErrNoEpic when no epic has q.Epic.
 func (s *Store) KnownFailures(ctx context.Context, q KnownFailureQuery) ([]KnownFailure, error) {
-	out := []KnownFailure{}
+	var out []KnownFailure
 	err := s.readFailureLedger(ctx, func(queries *sqlcgen.Queries) error {
-		repository, err := ledgerRepository(ctx, queries, q.Epic)
-		if err != nil {
-			return err
-		}
-		packages := knownPackages(q.Dirs)
-		chosen := make(map[int64]bool)
-		add := func(why string, rows []sqlcgen.FailureItem) error {
-			for _, row := range rows {
-				if chosen[row.ID] {
-					continue
-				}
-				chosen[row.ID] = true
-				item, err := failureItemWithOccurrences(ctx, queries, row)
-				if err != nil {
-					return err
-				}
-				out = append(out, KnownFailure{FailureItem: item, Why: why})
-			}
-			return nil
-		}
-		reported, err := queries.ListEpicReportedOpenFailureItems(ctx, sqlcgen.ListEpicReportedOpenFailureItemsParams{
-			Repository: repository, Epic: q.Epic,
-		})
-		if err != nil {
-			return fmt.Errorf("list open failure items reported by epic %s: %w", q.Epic, err)
-		}
-		if err = add(KnownFailureReported, reported); err != nil {
-			return err
-		}
-		if len(packages) > 0 {
-			inDirs, err := queries.ListOpenFailureItemsInPackages(ctx, sqlcgen.ListOpenFailureItemsInPackagesParams{
-				Repository: repository, Packages: packages,
-			})
-			if err != nil {
-				return fmt.Errorf("list open failure items in the directories of %s: %w", q.Epic, err)
-			}
-			if err = add(KnownFailureDirectory, inDirs); err != nil {
-				return err
-			}
-		}
-		if q.FirstTurn && len(packages) == 0 {
-			all, err := queries.ListOpenFailureItemsByOccurrences(ctx, repository)
-			if err != nil {
-				return fmt.Errorf("list open failure items of %s: %w", repository, err)
-			}
-			if err = add(KnownFailureRepository, all); err != nil {
-				return err
-			}
-		}
-		return nil
+		var err error
+		out, err = knownFailuresOf(ctx, queries, q)
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// knownGroup is the open items one reason chose, in the order the reads return them.
+type knownGroup struct {
+	why  string
+	rows []sqlcgen.FailureItem
+}
+
+// knownFailuresOf returns the known failures query chooses, as queries reads them: each item of the groups knownGroupsOf
+// gives once, under the first reason that chose it.
+func knownFailuresOf(ctx context.Context, queries *sqlcgen.Queries, query KnownFailureQuery) ([]KnownFailure, error) {
+	repository, err := ledgerRepository(ctx, queries, query.Epic)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := knownGroupsOf(ctx, queries, query, repository)
+	if err != nil {
+		return nil, err
+	}
+	return knownItemsOf(ctx, queries, groups)
+}
+
+// knownGroupsOf returns the groups of open items query chooses in repository, in the order their reasons are tried: the
+// items query.Epic reported, the items in query.Dirs, and on a first turn with no directory every open item.
+func knownGroupsOf(
+	ctx context.Context, queries *sqlcgen.Queries, query KnownFailureQuery, repository string,
+) ([]knownGroup, error) {
+	reported, err := queries.ListEpicReportedOpenFailureItems(ctx, sqlcgen.ListEpicReportedOpenFailureItemsParams{
+		Repository: repository, Epic: query.Epic,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list open failure items reported by epic %s: %w", query.Epic, err)
+	}
+	groups := []knownGroup{{why: KnownFailureReported, rows: reported}}
+	packages := knownPackages(query.Dirs)
+	if len(packages) > 0 {
+		var inDirs []sqlcgen.FailureItem
+		inDirs, err = queries.ListOpenFailureItemsInPackages(ctx, sqlcgen.ListOpenFailureItemsInPackagesParams{
+			Repository: repository, Packages: packages,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list open failure items in the directories of %s: %w", query.Epic, err)
+		}
+		groups = append(groups, knownGroup{why: KnownFailureDirectory, rows: inDirs})
+	}
+	if query.FirstTurn && len(packages) == 0 {
+		var all []sqlcgen.FailureItem
+		all, err = queries.ListOpenFailureItemsByOccurrences(ctx, repository)
+		if err != nil {
+			return nil, fmt.Errorf("list open failure items of %s: %w", repository, err)
+		}
+		groups = append(groups, knownGroup{why: KnownFailureRepository, rows: all})
+	}
+	return groups, nil
+}
+
+// knownItemsOf returns the items of groups as known failures, each once, under the reason of the first group that
+// holds it, with its occurrence count and newest occurrence read with queries.
+func knownItemsOf(ctx context.Context, queries *sqlcgen.Queries, groups []knownGroup) ([]KnownFailure, error) {
+	out := []KnownFailure{}
+	chosen := make(map[int64]bool)
+	for _, group := range groups {
+		for _, row := range group.rows {
+			if chosen[row.ID] {
+				continue
+			}
+			chosen[row.ID] = true
+			item, err := failureItemWithOccurrences(ctx, queries, row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, KnownFailure{FailureItem: item, Why: group.why})
+		}
 	}
 	return out, nil
 }
