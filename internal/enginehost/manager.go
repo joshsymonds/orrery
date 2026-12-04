@@ -267,6 +267,11 @@ type liveSession struct {
 	// every op an answer causes is queued after that state, and by deliver while it decides and writes a message, so the
 	// pump's turn ends and those decisions never interleave.
 	order sync.Mutex
+	// followed is set for a session re-adopted over a remote host's follow (see readoption.followed). holderEnd is set once
+	// the exit of such a session that ends it by draining was read, so the session is drained rather than recorded (see
+	// drainEnded).
+	followed  bool
+	holderEnd *session.Exited
 }
 
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
@@ -1846,15 +1851,14 @@ func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (
 
 // readoption is what register primes a re-adopted session with before its pump starts: the row the session's state is
 // taken from, the lines its replay read, the write ids its holder has applied to its stdin, and whether its holder is one
-// version older than the controller's, so the session is draining (see retireLocked).
+// version older than the controller's, so the session is draining (see retireLocked). followed is set when the holder is
+// one a remote host's follow carries, whose end the follow settles with (see drainEnded).
 type readoption struct {
 	row      store.EngineRow
 	lines    []session.Line
 	written  []string
 	draining bool
-	// probe is set when the host is open, reachable and ready to take work, so a prompt sent to the session's holder is
-	// answered at once (see sendUnwritten).
-	probe bool
+	followed bool
 }
 
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
@@ -1868,7 +1872,7 @@ func (m *Manager) register(
 	pumpCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	live := &liveSession{id: id, dir: dir, sess: sess, host: sp.host, rec: rec, done: make(chan struct{}),
 		cancel: cancel, step: sp.step, agent: sp.agent, schema: sp.schema != "", observer: sp.observer,
-		requests: map[string]struct{}{}, draining: re != nil && re.draining}
+		requests: map[string]struct{}{}, draining: re != nil && re.draining, followed: re != nil && re.followed}
 	reply := ""
 	if re != nil {
 		var err error
@@ -1917,7 +1921,7 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 	if err := m.markWorking(ctx, live, row); err != nil {
 		return "", err
 	}
-	if err := m.sendUnwritten(ctx, live, re.written, re.probe); err != nil {
+	if err := m.sendUnwritten(ctx, live, re.written); err != nil {
 		return "", err
 	}
 	return reply, nil
@@ -1966,27 +1970,14 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 }
 
 // sendUnwritten sends each prompt the store has for live's session, in order, whose write id is not in written, the write
-// ids its holder has applied. A follow carries no write ids, so every prompt is unwritten to it. When probe is set, the host
-// is open, and each of those is sent, since the holder answers a prompt it applied as a duplicate, and a send to a settled
-// follow of an ended holder fails, which tells the caller the holder ended (see readopt). When the host is not open, a send
-// would wait on it, so only the unanswered prompts are sent: those are the last of the unwritten, since a turn end answers
-// the prompts before it. Each send marks the turn running.
-func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, written []string, probe bool) error {
+// ids its holder has applied. A prompt the holder applied is never sent again, since the holder forgets a write once it is
+// settled, so it would apply it twice. Each send marks the turn running.
+func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, written []string) error {
 	prompts, err := m.store.HolderPrompts(ctx, live.id)
 	if err != nil {
 		return fmt.Errorf("read prompts of session %s: %w", live.id, err)
 	}
-	unsent := unwrittenPrompts(prompts, written)
-	if !probe {
-		unanswered, countErr := m.store.HolderPromptsUnanswered(ctx, live.id)
-		if countErr != nil {
-			return fmt.Errorf("count prompts of session %s no turn end answers: %w", live.id, countErr)
-		}
-		if unanswered < len(unsent) {
-			unsent = unsent[len(unsent)-unanswered:]
-		}
-	}
-	for _, prompt := range unsent {
+	for _, prompt := range unwrittenPrompts(prompts, written) {
 		m.setTurning(live, true)
 		if err = live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
@@ -2489,10 +2480,18 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 		delete(m.sessions, live.id)
 	}
 	m.disarmIdleLocked(live)
+	if live.holderEnd != nil {
+		// The drain of the session is a stop of it, which the engine's work waits on until the drain has settled its row.
+		m.beginStopLocked(live)
+	}
 	if !live.step || !live.retired {
 		m.wakeEvent()
 	}
 	m.mu.Unlock()
+	if live.holderEnd != nil {
+		m.drainEnded(ctx, live.id, *live.holderEnd)
+		m.endStop(live)
+	}
 	close(live.done)
 	live.cancel()
 	if !live.step {
@@ -2602,6 +2601,12 @@ func (m *Manager) lineOps(
 		if _, ended := event.(session.TurnEnded); ended {
 			// Marked before the turn's end is written, so the mark is in place once the store holds the end.
 			m.noteTurnEnded(live.id)
+		}
+		if exit, isExit := event.(session.Exited); isExit && live.followed && drainsOnExit(exit) {
+			// The exit is not recorded here, since it would record the session stopped. The session is drained once its lines are
+			// read (see drainEnded).
+			live.holderEnd = &exit
+			continue
 		}
 		lost, read := m.lostEvent(ctx, live, event)
 		if !read {
@@ -3040,6 +3045,13 @@ func noExitRecord(ev session.Exited) bool {
 // (holder.ErrUnattachable).
 func holderWord(ev session.Exited) bool {
 	return errors.Is(ev.ExitErr, holder.ErrGone) || errors.Is(ev.ExitErr, holder.ErrUnattachable)
+}
+
+// drainsOnExit reports whether the exit ev of a session re-adopted over a remote follow ends the session by draining it (see
+// drainEnded): the holder ended with its exit record, or the host reports the holder cannot be attached. A host's word that
+// the holder is gone is a loss instead (see lostEvent).
+func drainsOnExit(ev session.Exited) bool {
+	return !noExitRecord(ev) || errors.Is(ev.ExitErr, holder.ErrUnattachable)
 }
 
 // classifyLoss returns how the exit ev of a session whose row was row before the exit is recorded. A host that reports no

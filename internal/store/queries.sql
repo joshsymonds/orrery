@@ -2962,6 +2962,9 @@ INSERT INTO host_inbox (host, kind, work, queued, owner_epic, owner_seq) VALUES 
 -- name: ListUnsettledInbox :many
 SELECT * FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id;
 
+-- name: ListInboxOfKind :many
+SELECT * FROM host_inbox WHERE host = ? AND kind = ? ORDER BY id;
+
 -- name: MarkInboxTaken :exec
 UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ?;
 

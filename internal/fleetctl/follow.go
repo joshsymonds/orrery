@@ -298,3 +298,82 @@ func (k *Keeper) Cursor(ctx context.Context, host, follow string, consumed, repl
 	k.signalTakeLocked(host)
 	return nil
 }
+
+// Written returns the write ids that the holder of the session that the follow named follow on host belongs to has applied, as
+// the controller holds them: each write Work of a follow of that session that the host answered ok, a duplicate answer included.
+// The writes of every follow of the session count, since a follow that is queued again leaves its writes under its earlier id.
+// Each id is listed once, in the order its first write was queued. A write that is unsettled, or that the host did not answer
+// ok, is not listed, so the controller delivers it again.
+func (k *Keeper) Written(ctx context.Context, host, follow string) ([]string, error) {
+	id, ok := workID(follow)
+	if !ok {
+		return nil, fmt.Errorf("written on %s: follow %q is not an id", host, follow)
+	}
+	item, found, err := k.cfg.Store.WorkItem(ctx, host, id)
+	if err != nil {
+		return nil, fmt.Errorf("read follow %s of %s: %w", follow, host, err)
+	}
+	if !found {
+		return nil, fmt.Errorf("written on %s: no follow %s", host, follow)
+	}
+	held, err := workOf(item)
+	if err != nil {
+		return nil, err
+	}
+	sessionFollows, err := k.followIDsOf(ctx, host, held.GetFollow())
+	if err != nil {
+		return nil, err
+	}
+	return k.appliedWrites(ctx, host, sessionFollows)
+}
+
+// followIDsOf returns the ids, in decimal, of the follows of host whose holder is the holder that held names.
+func (k *Keeper) followIDsOf(ctx context.Context, host string, held *fleetv1.Follow) (map[string]bool, error) {
+	follows, err := k.cfg.Store.InboxItemsOfKind(ctx, host, fleetv1.WorkKind_WORK_KIND_FOLLOW)
+	if err != nil {
+		return nil, fmt.Errorf("list follows of %s: %w", host, err)
+	}
+	ids := make(map[string]bool)
+	for _, item := range follows {
+		fw, workErr := workOf(item)
+		if workErr != nil {
+			return nil, workErr
+		}
+		if sameHolder(fw.GetFollow(), held) {
+			ids[strconv.FormatInt(item.ID, 10)] = true
+		}
+	}
+	return ids, nil
+}
+
+// appliedWrites returns the write ids of the settled writes of the follows named in follows that host answered ok, a duplicate
+// included, each id once, in the order its first write was queued.
+func (k *Keeper) appliedWrites(ctx context.Context, host string, follows map[string]bool) ([]string, error) {
+	writes, err := k.cfg.Store.InboxItemsOfKind(ctx, host, fleetv1.WorkKind_WORK_KIND_WRITE)
+	if err != nil {
+		return nil, fmt.Errorf("list writes of %s: %w", host, err)
+	}
+	var ids []string
+	listed := make(map[string]bool)
+	for _, write := range writes {
+		if write.Settled.IsZero() || !follows[write.Follow] {
+			continue
+		}
+		result := &fleetv1.Result{}
+		if err = proto.Unmarshal(write.Result, result); err != nil {
+			return nil, fmt.Errorf("decode the result of write %d of %s: %w", write.ID, host, err)
+		}
+		if !result.GetOk() {
+			continue
+		}
+		ww, workErr := workOf(write)
+		if workErr != nil {
+			return nil, workErr
+		}
+		if writeID := ww.GetWrite().GetWriteId(); !listed[writeID] {
+			listed[writeID] = true
+			ids = append(ids, writeID)
+		}
+	}
+	return ids, nil
+}

@@ -223,6 +223,50 @@ func (s *Store) PutCursor(ctx context.Context, host, follow string, work []byte,
 	return nil
 }
 
+// QueueFollowWork adds work of kind, which belongs to the follow named follow, to the inbox of host, queued at now, and returns
+// the id the new item takes. The item carries no owner, and it starts untaken and unsettled, as QueueWork's item does.
+func (s *Store) QueueFollowWork(
+	ctx context.Context,
+	host string,
+	kind fleetv1.WorkKind,
+	follow string,
+	work []byte,
+	now time.Time,
+) (int64, error) {
+	var id int64
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var insertErr error
+		id, insertErr = queries.InsertFollowInboxItem(ctx, sqlcgen.InsertFollowInboxItemParams{
+			Host: host, Kind: int64(kind), Work: work, Queued: now.Unix(), Follow: follow,
+		})
+		if insertErr != nil {
+			return fmt.Errorf("insert follow inbox item: %w", insertErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("queue work of follow %s for %s: %w", follow, host, err)
+	}
+	return id, nil
+}
+
+// InboxItemsOfKind returns every item of kind in host's inbox, settled or not, in id order.
+func (s *Store) InboxItemsOfKind(ctx context.Context, host string, kind fleetv1.WorkKind) ([]InboxItem, error) {
+	rows, err := sqlcgen.New(s.read).ListInboxOfKind(ctx, sqlcgen.ListInboxOfKindParams{Host: host, Kind: int64(kind)})
+	if err != nil {
+		return nil, fmt.Errorf("list work of kind %s of %s: %w", kind, host, err)
+	}
+	items := make([]InboxItem, 0, len(rows))
+	for _, row := range rows {
+		item, convErr := inboxItemOf(row)
+		if convErr != nil {
+			return nil, fmt.Errorf("read work of kind %s of %s: %w", kind, host, convErr)
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
 // WorkItem returns the item of id in host's inbox, taken, settled or not, and whether host holds it.
 func (s *Store) WorkItem(ctx context.Context, host string, id int64) (InboxItem, bool, error) {
 	row, err := sqlcgen.New(s.read).GetInboxItem(ctx, sqlcgen.GetInboxItemParams{Host: host, ID: id})

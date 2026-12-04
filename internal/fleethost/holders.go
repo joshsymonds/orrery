@@ -42,9 +42,10 @@ func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Sessi
 }
 
 // Reattach takes over the holder of session id at replayFrom, speaking version: it queues the follow of the session at
-// replayFrom, or finds the unsettled one, and returns the process that reads its pushes. A follow carries no record of the
-// write ids the holder has applied, so the returned write ids are none. The host's word on a holder that is gone or cannot be
-// attached is the Wait of the process, which settles with it.
+// replayFrom, or finds the unsettled one, and returns the process that reads its pushes. The write ids it returns are the ones
+// the controller holds as applied by the holder, from the session's settled write Works (see WrittenKeeper), so the
+// session does not write them again. The host's word on a holder that is gone or cannot be attached is the Wait of the process,
+// which settles with it.
 //
 //nolint:ireturn // Process is the view of a session the Host contract returns, which a follow satisfies.
 func (h *Host) Reattach(
@@ -54,7 +55,28 @@ func (h *Host) Reattach(
 	if err != nil {
 		return nil, nil, err
 	}
-	return process, nil, nil
+	written, err := h.writtenOf(ctx, process)
+	if err != nil {
+		return nil, nil, errors.Join(err, process.Detach())
+	}
+	return process, written, nil
+}
+
+// writtenOf returns the write ids the holder of the session of process has applied, as the Keeper holds them (see
+// WrittenKeeper). A Keeper that is not a WrittenKeeper holds none, so none are returned. An error names the session and the host.
+func (h *Host) writtenOf(ctx context.Context, process *followProcess) ([]string, error) {
+	keeper, ok := h.cfg.Keeper.(WrittenKeeper)
+	if !ok {
+		return nil, nil
+	}
+	process.mu.Lock()
+	follow := process.followID
+	process.mu.Unlock()
+	written, err := keeper.Written(ctx, h.cfg.Name, follow)
+	if err != nil {
+		return nil, fmt.Errorf("fleethost: written writes of session %s on %s: %w", process.session, h.cfg.Name, err)
+	}
+	return written, nil
 }
 
 // Stop ends the holder of session id on the host, and leaves its directory in place.

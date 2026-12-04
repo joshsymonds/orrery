@@ -185,6 +185,9 @@ type tender struct {
 	// ack is the cursor's ack that has not reached the holder yet, and settled names the writes settled since the last ack.
 	ack     *cursorAck
 	settled []string
+	// last is the ack of the latest cursor. An ack that carries settled writes repeats it when no cursor's ack is pending, since a
+	// holder whose child writes no stdout takes no cursor.
+	last *cursorAck
 	// writes holds each write that waits for the holder's answer, by its id.
 	writes map[string]*pendingWrite
 	// done is set once run has returned, so no write waits on the holder any more.
@@ -266,6 +269,7 @@ func (t *tender) attached(conn *holder.Conn) error {
 	defer t.mu.Unlock()
 	t.conn = conn
 	t.changeLocked()
+	t.dueAckLocked()
 	return t.sendAckLocked()
 }
 
@@ -424,6 +428,7 @@ func (t *tender) cursor(consumed, replayFrom int64) error {
 	t.cursors++
 	t.resume = replayFrom
 	t.ack = &cursorAck{consumed: consumed, replayFrom: replayFrom}
+	t.last = t.ack
 	if t.held {
 		select {
 		case t.wake <- struct{}{}:
@@ -447,11 +452,28 @@ func (t *tender) sendAckLocked() error {
 	return nil
 }
 
-// settleWrite names the write id as settled in the tender's next ack, so the holder forgets its id.
+// settleWrite names the write id as settled, so the holder forgets its id in the ack that carries it. An attached tender sends
+// that ack now, since the holder may take no cursor for a while. A send that fails leaves the ack pending for the next attach.
 func (t *tender) settleWrite(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.settled = append(t.settled, id)
+	if t.conn == nil {
+		return
+	}
+	t.dueAckLocked()
+	if err := t.sendAckLocked(); err != nil {
+		t.a.cfg.Logger.Warn("node: ack the settled writes of a follow", "follow", t.id, "err", err)
+	}
+}
+
+// dueAckLocked makes the ack that carries the settled writes due when no cursor's ack is pending. It repeats the latest cursor's
+// ack, which the holder already has, so it is taken again as a no-op for the offsets. With no cursor taken yet, nothing is due.
+// The caller holds mu.
+func (t *tender) dueAckLocked() {
+	if t.ack == nil && len(t.settled) > 0 {
+		t.ack = t.last
+	}
 }
 
 // write writes data to the holder's stdin under id, and waits for the holder's answer, which it returns with its duplicate
