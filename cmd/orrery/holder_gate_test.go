@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -11,6 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -29,16 +31,30 @@ func startGateHolderCommand(t *testing.T, root, session, limit string, child ...
 	return hc
 }
 
-// gateExit returns the exit record the holder left in session's holder directory under root.
+// gateExit returns the exit record the holder left in session's holder directory under root, a holder/v1 Exit message.
 func gateExit(t *testing.T, root, session string) holder.Exit {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(sessionDirOf(t, root, session), holder.ExitName))
 	if err != nil {
 		t.Fatalf("read exit file: %v", err)
 	}
-	var exit holder.Exit
-	if err = json.Unmarshal(data, &exit); err != nil {
+	var msg holderv1.Exit
+	if err = proto.Unmarshal(data, &msg); err != nil {
 		t.Fatalf("decode exit file: %v", err)
+	}
+	exit := holder.Exit{
+		Reason:      msg.GetReason(),
+		Code:        int(msg.GetCode()),
+		Signal:      msg.GetSignal(),
+		StdoutEnd:   msg.GetStdoutEnd(),
+		Stdout:      msg.GetStdout(),
+		Stderr:      msg.GetStderr(),
+		KeyLines:    msg.GetKeyLines(),
+		MemoryKills: int(msg.GetMemoryKills()),
+		CostUnread:  msg.GetCostUnread(),
+	}
+	if cost := msg.GetCost(); cost != nil {
+		exit.Cost = &holder.GateCost{CPUUsec: cost.GetCpuUsec(), PeakBytes: cost.GetPeakBytes()}
 	}
 	return exit
 }

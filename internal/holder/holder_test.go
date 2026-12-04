@@ -25,8 +25,8 @@ const (
 	testSession = "s"
 	// fakePidName is the file the fake child writes its pid to in its working directory.
 	fakePidName = "fakeclaude.pid"
-	// unknownFrameType is a frame type no holder serves.
-	unknownFrameType = "bogus"
+	// unknownFrameType is a frame type no holder serves: a holder sends stopped and never receives it.
+	unknownFrameType = TypeStopped
 	// holderPoll is how often a test checks for something a holder does on its own.
 	holderPoll = 10 * time.Millisecond
 	// socketTestMode and dirTestMode are the modes the contract requires of the socket and its directory.
@@ -437,7 +437,7 @@ func TestHolderStopEndsChildGroupThenWritesExitAndAnswersStopped(t *testing.T) {
 	}
 	requireChildGroupGone(t, pid)
 	requireNoSocket(t, sock)
-	assertDirNames(t, cfg.Dir, ExitName, PidsName, LockName, segmentName(0))
+	assertDirNames(t, cfg.Dir, ExitName, PidsName, LockName, segmentName(0), WireName)
 }
 
 func TestHolderChildThatExitsAloneWritesItsStatusAndTailAndReturnsThem(t *testing.T) {
@@ -458,7 +458,7 @@ func TestHolderChildThatExitsAloneWritesItsStatusAndTailAndReturnsThem(t *testin
 		t.Errorf("Run's exit = %+v, want the record it wrote, %+v", run.exit, want)
 	}
 	requireNoSocket(t, socketOf(t, cfg.Dir))
-	assertDirNames(t, cfg.Dir, ExitName, PidsName, LockName, segmentName(0))
+	assertDirNames(t, cfg.Dir, ExitName, PidsName, LockName, segmentName(0), WireName)
 }
 
 func TestHolderSecondHolderIsLockedOutAndFirstKeepsServing(t *testing.T) {
@@ -604,7 +604,7 @@ func TestHolderChildThatCannotStartWritesExitAndReleasesEverything(t *testing.T)
 	}
 	requireNoSocket(t, socketOf(t, cfg.Dir))
 	awaitLockFree(t, cfg.Dir)
-	assertDirNames(t, cfg.Dir, ExitName, LockName, segmentName(0))
+	assertDirNames(t, cfg.Dir, ExitName, LockName, segmentName(0), WireName)
 }
 
 func TestHolderRefusesLeftoverSpoolSegmentsAndReleasesEverything(t *testing.T) {

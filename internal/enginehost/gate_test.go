@@ -2,7 +2,6 @@ package enginehost
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/waittest"
@@ -439,16 +441,31 @@ func gateShortStateDir(t *testing.T) string {
 	return root
 }
 
-// gateReadExit returns the exit record the gate's holder left in dir.
+// gateReadExit returns the exit record the gate's holder left in dir, a holder/v1 Exit message.
 func gateReadExit(t *testing.T, dir string) holder.Exit {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, holder.ExitName))
+	path := filepath.Join(dir, holder.ExitName)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read exit record: %v", err)
 	}
-	var exit holder.Exit
-	if err := json.Unmarshal(data, &exit); err != nil {
-		t.Fatalf("decode exit record %s: %v", data, err)
+	var msg holderv1.Exit
+	if err := proto.Unmarshal(data, &msg); err != nil {
+		t.Fatalf("decode exit record %s: %v", path, err)
+	}
+	exit := holder.Exit{
+		Reason:      msg.GetReason(),
+		Code:        int(msg.GetCode()),
+		Signal:      msg.GetSignal(),
+		StdoutEnd:   msg.GetStdoutEnd(),
+		Stdout:      msg.GetStdout(),
+		Stderr:      msg.GetStderr(),
+		KeyLines:    msg.GetKeyLines(),
+		MemoryKills: int(msg.GetMemoryKills()),
+		CostUnread:  msg.GetCostUnread(),
+	}
+	if cost := msg.GetCost(); cost != nil {
+		exit.Cost = &holder.GateCost{CPUUsec: cost.GetCpuUsec(), PeakBytes: cost.GetPeakBytes()}
 	}
 	return exit
 }

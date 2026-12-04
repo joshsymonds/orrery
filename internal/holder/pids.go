@@ -2,7 +2,6 @@ package holder
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
 // PidsName is the record a holder writes once its child has started.
@@ -24,12 +27,12 @@ var ErrPidsExist = errors.New("holder: pids file already exists")
 const startFieldIndex = 22 - 3
 
 // Pids records a holder and its child: each process id with its start time from /proc/PID/stat, as a decimal string.
-// A start is empty where /proc holds no stat for the process.
+// A start is empty where /proc holds no stat for the process. The record is a holder/v1 Pids message.
 type Pids struct {
-	Holder      int    `json:"holder"`
-	HolderStart string `json:"holderStart"`
-	Child       int    `json:"child"`
-	ChildStart  string `json:"childStart"`
+	Holder      int
+	HolderStart string
+	Child       int
+	ChildStart  string
 }
 
 // recordChild writes the pids record for this holder and child into dir. When the record cannot be written, it stops
@@ -60,12 +63,12 @@ func currentPids(childPid int) (Pids, error) {
 	return Pids{Holder: holderPid, HolderStart: holderStart, Child: childPid, ChildStart: childStart}, nil
 }
 
-// WritePids writes pids as JSON to path. The file is created with mode 0600. WritePids refuses with ErrPidsExist when
+// WritePids writes pids to path as a holder/v1 Pids message. The file is created with mode 0600. WritePids refuses with ErrPidsExist when
 // path exists and never replaces an existing file. It writes the record to a temporary file in path's directory and
 // hard-links that file to path, so a reader sees either no file or the whole record. The temporary file is removed on
 // every return.
 func WritePids(path string, pids Pids) (err error) {
-	data, err := json.Marshal(pids)
+	data, err := proto.Marshal(pidsMessage(pids))
 	if err != nil {
 		return fmt.Errorf("holder: encode pids: %w", err)
 	}
@@ -92,6 +95,26 @@ func WritePids(path string, pids Pids) (err error) {
 		return fmt.Errorf("holder: link pids %s: %w", path, err)
 	}
 	return nil
+}
+
+// pidsMessage returns the holder/v1 Pids that pids is.
+func pidsMessage(pids Pids) *holderv1.Pids {
+	return &holderv1.Pids{
+		Holder:      int64(pids.Holder),
+		HolderStart: pids.HolderStart,
+		Child:       int64(pids.Child),
+		ChildStart:  pids.ChildStart,
+	}
+}
+
+// pidsFromMessage returns the Pids that msg holds.
+func pidsFromMessage(msg *holderv1.Pids) Pids {
+	return Pids{
+		Holder:      int(msg.GetHolder()),
+		HolderStart: msg.GetHolderStart(),
+		Child:       int(msg.GetChild()),
+		ChildStart:  msg.GetChildStart(),
+	}
 }
 
 // procStartTime returns the start time of process pid, read from /proc/PID/stat. It returns "" with no error where

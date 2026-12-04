@@ -3,7 +3,6 @@ package holder
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +12,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
 // orphanPoll is how often StopOrphan checks whether the recorded child has stopped.
@@ -28,11 +31,11 @@ func ReadPids(dir string) (Pids, error) {
 	if err != nil {
 		return Pids{}, fmt.Errorf("holder: read pids: %w", err)
 	}
-	var pids Pids
-	if err = json.Unmarshal(data, &pids); err != nil {
+	var msg holderv1.Pids
+	if err = proto.Unmarshal(data, &msg); err != nil {
 		return Pids{}, fmt.Errorf("holder: decode pids %s: %w", path, err)
 	}
-	return pids, nil
+	return pidsFromMessage(&msg), nil
 }
 
 // Running reports whether pid is a live process, not a zombie, whose /proc start time equals start. A pid that /proc
@@ -60,8 +63,19 @@ func Running(pid int, start string) (bool, error) {
 // StopOrphan stops the child that a gone holder in dir recorded. It does nothing when dir holds an exit file, since the
 // child ended, or no pids record. Otherwise, while Running confirms the recorded child, it sends SIGKILL to the child's
 // process group and waits until the child stops. It fails when the record has an empty start, which cannot be checked,
-// and when ctx ends before the child stops.
+// and when ctx ends before the child stops. A dir that holds the directory of an ended holder of another wire is cleared
+// first, unread, as clearUnwiredEnded does.
 func StopOrphan(ctx context.Context, dir string) error {
+	cleared, err := clearUnwiredEnded(dir)
+	if err != nil || cleared {
+		return err
+	}
+	return stopRecordedChild(ctx, dir)
+}
+
+// stopRecordedChild is StopOrphan without its wire check. killUnattachable uses it, since the holder it kills is live
+// and its directory is not an ended one.
+func stopRecordedChild(ctx context.Context, dir string) error {
 	pids, found, err := orphanRecord(dir)
 	if err != nil || !found {
 		return err

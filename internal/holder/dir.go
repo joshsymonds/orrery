@@ -17,6 +17,9 @@ const (
 	SocketName = "holder.sock"
 	// ExitName is the record a holder writes when its child exits.
 	ExitName = "exit.json"
+	// WireName is the file a holder writes its wire version to, before it listens. A directory with no wire file, or
+	// with another version, is a holder of another wire, which no frame is sent to.
+	WireName = "wire"
 	// scopeNonceName is the file a scoped holder's launch writes its scope's nonce to, so a reattach can name that scope.
 	scopeNonceName = "scope.nonce"
 
