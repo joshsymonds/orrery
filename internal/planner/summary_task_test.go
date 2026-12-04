@@ -189,7 +189,8 @@ func TestSummaryTaskNoUntriggeredTaskRendersItsDeliverableOrEvidence(t *testing.
 }
 
 // TestSummaryTaskPromptTasksSectionSummarizesEachTask: the Tasks section of the prompt is the summary, a done task a
-// line, an open task its files and Requirement ids, with no deliverable, before the Unclaimed requirements section.
+// line, an open task its files and Requirement ids, with no deliverable, before the Plan shape section, which precedes
+// the Unclaimed requirements section.
 func TestSummaryTaskPromptTasksSectionSummarizesEachTask(t *testing.T) {
 	t.Parallel()
 	epic := syntheticEpic()
@@ -204,6 +205,9 @@ func TestSummaryTaskPromptTasksSectionSummarizesEachTask(t *testing.T) {
 		"  requirements: R1\n" +
 		"  contributes: R2\n" +
 		"- T2 [done] a done task\n" +
+		"\n## Plan shape\n" +
+		"Longest depends_on chain: 1 (T1)\n" +
+		"Building: 0; waiting: 0\n" +
 		"\n## Unclaimed requirements\n"
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("prompt lacks the summary Tasks section %q; prompt is:\n%s", want, prompt)

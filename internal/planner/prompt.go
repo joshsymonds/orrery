@@ -42,10 +42,10 @@ type Held struct {
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
-// tasks, the Requirements no live task claims, the evidence amendments, the triggers, the wait the turn was woken for
-// by a wait's trigger, the gap turns the turn was woken for when there are any, the park chain when the epic holds a
-// planner park, then one park chain headed with its task's number for each task that holds a park, the spent lines and
-// the failed turns that ran before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers
+// tasks, the plan shape of the tasks, the Requirements no live task claims, the evidence amendments, the triggers, the
+// wait the turn was woken for by a wait's trigger, the gap turns the turn was woken for when there are any, the park
+// chain when the epic holds a planner park, then one park chain headed with its task's number for each task that holds
+// a park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers
 // are the triggers turn claimed. follows are the store's follow counts per label, spent are the spent lines of failed
 // tasks (spentLines), held is what the epic holds (Held), and history is the history of the planner park the epic holds,
 // the zero ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item, a task's
@@ -77,6 +77,7 @@ func Prompt(
 		return "", fmt.Errorf("tasks section: %w", err)
 	}
 	WriteSection(&out, "Tasks", tasks)
+	WriteSection(&out, "Plan shape", planShapeLines(epic.Tasks))
 	WriteSection(&out, "Unclaimed requirements", unclaimedLines(requirementIDs(epic.Requirements), epic.Tasks))
 	amendments, err := amendmentLines(epic.Amendments)
 	if err != nil {
@@ -644,6 +645,120 @@ func summaryTaskLines(tasks []store.EpicTask, triggers []store.EpicTrigger) ([]s
 		}
 	}
 	return lines, nil
+}
+
+// heldWaiting is the Held of a build an orchestrator's decision holds until an integrate batch has taken each task it
+// waits for after_tasks, the value build.HeldWaiting names. The planner package does not import build.
+const heldWaiting = "waiting"
+
+// chainEnd is the longest depends_on chain that ends at a task: its length in tasks, and the seq of the task the chain
+// runs through just before it, 0 when the chain starts at the task.
+type chainEnd struct {
+	length, prev int64
+}
+
+// planShapeLines returns the lines of the Plan shape section of tasks, none when there are no tasks: the longest
+// depends_on chain among them, and how many open tasks are building against how many are waiting.
+func planShapeLines(tasks []store.EpicTask) []string {
+	if len(tasks) == 0 {
+		return nil
+	}
+	return []string{longestChainLine(tasks), buildingLine(tasks)}
+}
+
+// longestChainLine returns `Longest depends_on chain: <n> (T<a> -> ... -> T<z>)`, the longest chain of tasks that each
+// depends on the one before it among the tasks that are not failed, gaps or split, its path running from the task
+// the chain starts at to the task it ends at. Between chains of equal length the one ending at the lower seq wins.
+// It names no path when no task counts.
+func longestChainLine(tasks []store.EpicTask) string {
+	counted := make(map[int64]store.EpicTask, len(tasks))
+	seqs := make([]int64, 0, len(tasks))
+	for _, task := range tasks {
+		if task.Status == taskFailed || task.Status == taskGap || task.Status == store.TaskSplit {
+			continue
+		}
+		counted[task.Seq] = task
+		seqs = append(seqs, task.Seq)
+	}
+	slices.Sort(seqs)
+	ends := make(map[int64]chainEnd, len(seqs))
+	for _, seq := range seqs {
+		chainTo(seq, counted, ends, map[int64]bool{})
+	}
+	var last int64
+	var longest chainEnd
+	for _, seq := range seqs {
+		if end := ends[seq]; end.length > longest.length {
+			longest, last = end, seq
+		}
+	}
+	if last == 0 {
+		return "Longest depends_on chain: 0"
+	}
+	var path []string
+	for seq := last; seq != 0; seq = ends[seq].prev {
+		path = append([]string{fmt.Sprintf("T%d", seq)}, path...)
+	}
+	return fmt.Sprintf("Longest depends_on chain: %d (%s)", longest.length, strings.Join(path, " -> "))
+}
+
+// chainTo records in ends the longest depends_on chain that ends at the task seq among counted, and returns it. A
+// depends_on entry that names no counted task adds nothing to a chain. A cycle, which the planner's return refuses,
+// adds nothing past the task that closes it.
+func chainTo(seq int64, counted map[int64]store.EpicTask, ends map[int64]chainEnd, visiting map[int64]bool) chainEnd {
+	if end, ok := ends[seq]; ok {
+		return end
+	}
+	if visiting[seq] {
+		return chainEnd{}
+	}
+	visiting[seq] = true
+	var longest chainEnd
+	for _, dep := range counted[seq].DependsOn {
+		if _, ok := counted[dep]; !ok {
+			continue
+		}
+		if end := chainTo(dep, counted, ends, visiting); end.length > longest.length {
+			longest = chainEnd{length: end.length, prev: dep}
+		}
+	}
+	end := chainEnd{length: longest.length + 1, prev: longest.prev}
+	ends[seq] = end
+	return end
+}
+
+// buildingLine returns `Building: <n>; waiting: <m>`, where n counts the open tasks that are started and not held
+// waiting, and m the open tasks that are held waiting for after_tasks or hold a depends_on entry that is not yet
+// integrated. A task is integrated once it is done and an integrate batch has claimed it.
+func buildingLine(tasks []store.EpicTask) string {
+	integrated := make(map[int64]bool, len(tasks))
+	for _, task := range tasks {
+		if task.Status == taskDone && task.Batch != "" {
+			integrated[task.Seq] = true
+		}
+	}
+	building, waiting := 0, 0
+	for _, task := range tasks {
+		if task.Status != taskOpen {
+			continue
+		}
+		if task.Build.Held == heldWaiting || !allIntegrated(task.DependsOn, integrated) {
+			waiting++
+		} else if task.Build.Stage != "" {
+			building++
+		}
+	}
+	return fmt.Sprintf("Building: %d; waiting: %d", building, waiting)
+}
+
+// allIntegrated reports whether every seq of seqs is integrated.
+func allIntegrated(seqs []int64, integrated map[int64]bool) bool {
+	for _, seq := range seqs {
+		if !integrated[seq] {
+			return false
+		}
+	}
+	return true
 }
 
 // triggerTokens returns each token of the ids of triggers: each id split on ':' and '-'.
