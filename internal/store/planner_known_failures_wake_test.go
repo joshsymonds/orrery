@@ -72,12 +72,16 @@ func TestPlannerKnownFailuresWakeSecondTask(t *testing.T) {
 	wakeReport(t, s, "step-t2", "T2", ledgerIdentity("TestWake", "boom from T2"), 1_700_000_300)
 
 	item := ledgerItems(t, s, ledgerRepo, 1)[0]
-	want := [][]any{{
-		fmt.Sprintf("known:%d:T2", item.ID),
-		fmt.Sprintf("T2 reported open ledger item %d (example.com/synthetic/pkg TestWake) that T1 reported: boom from T1",
-			item.ID),
-		"pending",
-	}}
+	want := [][]any{
+		{
+			fmt.Sprintf("known:%d:T2", item.ID),
+			fmt.Sprintf(
+				"T2 reported open ledger item %d (example.com/synthetic/pkg TestWake) that T1 reported: boom from T1",
+				item.ID,
+			),
+			"pending",
+		},
+	}
 	if got := wakeTriggers(t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("known triggers after the second task's report = %v, want %v", got, want)
 	}

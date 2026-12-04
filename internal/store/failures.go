@@ -260,7 +260,8 @@ func (s *Store) RecordFailure(ctx context.Context, rec FailureRecord, at time.Ti
 		if joined == 0 {
 			return nil
 		}
-		if err = knownFailureTrigger(ctx, queries, rec, item, at); err != nil {
+		err = knownFailureTrigger(ctx, queries, rec, item, at)
+		if err != nil {
 			return err
 		}
 		state, words := item.State, item.Words
