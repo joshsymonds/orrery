@@ -35,9 +35,6 @@ type Host interface {
 	Clear(ctx context.Context, id string) error
 	// StopOrphan stops the child that the gone holder of session id recorded, as holder.StopOrphan does.
 	StopOrphan(ctx context.Context, id string) error
-	// OpenGone returns the child of session id as its gone holder left it, with its stdout from offset from, as
-	// holder.OpenGone does.
-	OpenGone(ctx context.Context, id string, from int64) (Gone, error)
 	// Sessions returns the ids that have a holder directory on the host.
 	Sessions(ctx context.Context) ([]string, error)
 	// Reach reports whether the host is reachable now, and returns a channel that closes at the next change in that.

@@ -1,12 +1,9 @@
 package fleethost
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -127,27 +124,6 @@ func (h *Host) StopOrphan(ctx context.Context, id string) error {
 	return act(ctx, h, fmt.Sprintf("stop orphan %q", id), work)
 }
 
-// OpenGone reads the child of session id as its gone holder left it, from offset from. The host's gone Work answers with the
-// exit record, and streams the spooled stdout over the link the Work names. The spool is read whole, so the returned Gone
-// holds it in memory.
-func (h *Host) OpenGone(parent context.Context, id string, from int64) (holderhost.Gone, error) {
-	op := fmt.Sprintf("gone %q", id)
-	conn, res, err := linked(parent, h, op, goneWork(id, from))
-	if err != nil {
-		return nil, err
-	}
-	defer closeConn(h, conn)
-	spool, err := readSpool(parent, h, conn)
-	if err != nil {
-		return nil, unreachable(parent, h, op, err)
-	}
-	gone := &goneSpool{host: h.cfg.Name, spool: bytes.NewReader(spool)}
-	if exit, found := answerExit(res.GetGone()); found {
-		gone.exit = &exit
-	}
-	return gone, nil
-}
-
 // Sessions returns the ids that have a holder directory on the host.
 func (h *Host) Sessions(ctx context.Context) ([]string, error) {
 	work := &fleetv1.Work{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
@@ -206,28 +182,6 @@ func call(ctx context.Context, host *Host, op string, work *fleetv1.Work) (*flee
 	return res, nil
 }
 
-// linked queues work in the host's inbox for a Keeper.Link, and returns the connection that the host dialed for it and the
-// Result the host gave it. An error that the Keeper gives, or a failed Result, is returned in place of the connection.
-func linked(parent context.Context, host *Host, op string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	conn, res, err := host.cfg.Keeper.Link(parent, host.cfg.Name, work)
-	switch {
-	case err != nil:
-		closeConn(host, conn)
-		return nil, nil, unreachable(parent, host, op, err)
-	case res == nil:
-		closeConn(host, conn)
-		return nil, nil, opErr(host, op, errors.New("the host gave no Result"))
-	}
-	if err = holderErr(host, op, res); err != nil {
-		closeConn(host, conn)
-		return nil, nil, err
-	}
-	if conn == nil {
-		return nil, nil, opErr(host, op, errors.New("the host dialed no connection"))
-	}
-	return conn, res, nil
-}
-
 // holderErr returns the error that a failed Result of a holder op carries, as node.Client's respErr returns the error of a
 // Response's code. Each holder result_code wraps the holder package's error for it. A Result with no code, or a failure that
 // its detail names, such as failed, interrupted or canceled, is an error that its detail names. A Result that succeeded has
@@ -271,28 +225,6 @@ func opErr(h *Host, op string, err error) error {
 	return fmt.Errorf("fleethost: %s on %s: %w", op, h.cfg.Name, err)
 }
 
-// closeConn closes conn when it is not nil. A connection that is already closed is not an error, and any other failure is
-// logged, since the exchange on conn is over.
-func closeConn(h *Host, conn net.Conn) {
-	if conn == nil {
-		return
-	}
-	if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		h.cfg.Logger.Debug("fleethost: close a connection", "host", h.cfg.Name, "err", err)
-	}
-}
-
-// readSpool reads conn, the stdout that a gone Work streams, to its end. It closes conn once parent ends, which ends the read.
-func readSpool(parent context.Context, h *Host, conn net.Conn) ([]byte, error) {
-	stop := context.AfterFunc(parent, func() { closeConn(h, conn) })
-	spool, err := io.ReadAll(conn)
-	stopped := stop()
-	if err == nil && !stopped {
-		err = fmt.Errorf("the context ended while the spool streamed: %w", parent.Err())
-	}
-	return spool, err
-}
-
 // answerExit returns the exit record that an exit answer carries, and whether the holder wrote one.
 func answerExit(answer *fleetv1.ExitAnswer) (holder.Exit, bool) {
 	if !answer.GetWritten() {
@@ -315,78 +247,4 @@ func launchWork(spec holderhost.Spec) *fleetv1.Work {
 			Step:   spec.Step,
 		},
 	}}}
-}
-
-// goneWork returns the gone Work that reads the gone holder of session id, with its stdout from offset from.
-func goneWork(id string, from int64) *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Gone{Gone: &fleetv1.Gone{Session: id, Offset: from}}}
-}
-
-// goneSpool is the holderhost.Gone of a session whose holder has ended on the host. Its stdout is the spool the host streamed
-// over the link, and its exit record is the one the host answered with, when it wrote one.
-type goneSpool struct {
-	host  string
-	spool *bytes.Reader
-	exit  *holder.Exit
-}
-
-var _ holderhost.Gone = (*goneSpool)(nil)
-
-// Stdin returns a stdin that takes no writes, since the child has ended.
-func (g *goneSpool) Stdin() io.WriteCloser {
-	return goneStdin{}
-}
-
-// Stdout returns the spool. Every Stdout of one goneSpool shares its read position.
-func (g *goneSpool) Stdout() io.ReadCloser {
-	return io.NopCloser(g.spool)
-}
-
-// Stderr returns the exit record's stderr tail, or "" when the holder wrote no exit record.
-func (g *goneSpool) Stderr() string {
-	if g.exit == nil {
-		return ""
-	}
-	return g.exit.Stderr
-}
-
-// Stop does nothing, since the child has already ended.
-func (g *goneSpool) Stop() error {
-	return nil
-}
-
-// Wait returns nil when the child exited with status 0, "exit status N" when it exited with status N, and "signal: NAME" when
-// a signal ended it, as holder.Gone.Wait reports them. Without an exit record it returns a *holder.NoExitRecordError that
-// names the host.
-func (g *goneSpool) Wait() error {
-	switch {
-	case g.exit == nil:
-		return &holder.NoExitRecordError{Host: g.host}
-	case g.exit.Signal != "":
-		return errors.New("signal: " + g.exit.Signal)
-	case g.exit.Code != 0:
-		return fmt.Errorf("exit status %d", g.exit.Code)
-	}
-	return nil
-}
-
-// Exit returns the exit record, and whether the holder wrote one.
-func (g *goneSpool) Exit() (holder.Exit, bool) {
-	if g.exit == nil {
-		return holder.Exit{}, false
-	}
-	return *g.exit, true
-}
-
-// goneStdin is the stdin of a goneSpool: it takes no writes, since no child reads them.
-type goneStdin struct{}
-
-// Write fails, since the session's holder has ended, so no child reads the write.
-func (goneStdin) Write([]byte) (int, error) {
-	return 0, fmt.Errorf("fleethost: session has ended: %w", holder.ErrGone)
-}
-
-// Close does nothing.
-func (goneStdin) Close() error {
-	return nil
 }

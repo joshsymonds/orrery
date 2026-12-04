@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -173,13 +172,9 @@ func (k *fakeKeeper) CallHost(ctx context.Context, _ string, work *fleetv1.Work)
 	return nil, fmt.Errorf("fake keeper: no host answers a work of kind %T", work.GetKind())
 }
 
-// Link carries out each link Work: a gone Work streams the spool of the gone holder over a pipe. It answers with the Result
-// that a host gives.
+// Link records each link Work, and fails it, since no host of the fake keeper links a work.
 func (k *fakeKeeper) Link(_ context.Context, _ string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
 	k.record(work)
-	if kind, ok := work.GetKind().(*fleetv1.Work_Gone); ok {
-		return k.gone(kind.Gone)
-	}
 	return nil, nil, fmt.Errorf("fake keeper: no host links a work of kind %T", work.GetKind())
 }
 
@@ -394,39 +389,12 @@ func (k *fakeKeeper) launch(ctx context.Context, launch *fleetv1.Launch) error {
 	return sess.Detach()
 }
 
-// gone opens the gone holder of the Work's session at its offset, and streams its stdout over a pipe that closes at the end of
-// the spool. The Result answers with the holder's exit record.
-func (k *fakeKeeper) gone(work *fleetv1.Gone) (net.Conn, *fleetv1.Result, error) {
-	gone, err := holder.OpenGone(k.dirOf(work.GetSession()), work.GetOffset())
-	if err != nil {
-		return nil, result(err), nil
-	}
-	client, server := net.Pipe()
-	go func() {
-		// A copy that fails means the reader closed the pipe early, which the reader's spool shows as short.
-		stdout := gone.Stdout()
-		_, _ = io.Copy(server, stdout)
-		_ = stdout.Close()
-		_ = server.Close()
-	}()
-	exit, found := gone.Exit()
-	return client, &fleetv1.Result{Ok: true, Answer: &fleetv1.Result_Gone{Gone: exitAnswer(exit, found)}}, nil
-}
-
 // result returns the Result of a Work that answers with no value: ok when err is nil, and otherwise failed with err's text.
 func result(err error) *fleetv1.Result {
 	if err != nil {
 		return &fleetv1.Result{Detail: err.Error(), ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED}
 	}
 	return &fleetv1.Result{Ok: true}
-}
-
-// exitAnswer returns the answer of an end or gone Work for a holder's exit record, and whether the holder wrote one.
-func exitAnswer(exit holder.Exit, found bool) *fleetv1.ExitAnswer {
-	if !found {
-		return &fleetv1.ExitAnswer{}
-	}
-	return &fleetv1.ExitAnswer{Written: true, Exit: protoExit(exit)}
 }
 
 // fixture is a host of the tests: a fleethost.Host named hostName, whose Keeper carries out its Works on a real Local.
@@ -612,46 +580,6 @@ func TestHoldersStopKillClearOrphan(t *testing.T) {
 	}
 	if err = process.Wait(); !errors.Is(err, holder.ErrGone) {
 		t.Fatalf("Wait of a cleared session = %v, want holder.ErrGone", err)
-	}
-}
-
-// TestHoldersOpenGone checks that OpenGone reads a gone holder's stdout from an offset, and its exit record, as the Local
-// reads them from the holder's directory.
-func TestHoldersOpenGone(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	first := startHolder(t, f, "gone")
-	if err := f.local.Stop(t.Context(), "gone"); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	for _, from := range []int64{0, first.End} {
-		got, err := f.host.OpenGone(t.Context(), "gone", from)
-		if err != nil {
-			t.Fatalf("OpenGone from %d: %v", from, err)
-		}
-		want, err := f.local.OpenGone(t.Context(), "gone", from)
-		if err != nil {
-			t.Fatalf("Local OpenGone from %d: %v", from, err)
-		}
-		gotStdout, err := io.ReadAll(got.Stdout())
-		if err != nil {
-			t.Fatalf("read the stdout from %d: %v", from, err)
-		}
-		wantStdout, err := io.ReadAll(want.Stdout())
-		if err != nil {
-			t.Fatalf("read the Local's stdout from %d: %v", from, err)
-		}
-		if string(gotStdout) != string(wantStdout) {
-			t.Fatalf("stdout from %d = %q, want %q", from, gotStdout, wantStdout)
-		}
-		gotExit, gotFound := got.Exit()
-		wantExit, wantFound := want.Exit()
-		if !wantFound {
-			t.Fatal("the stopped holder wrote no exit record")
-		}
-		if gotFound != wantFound || !reflect.DeepEqual(gotExit, wantExit) {
-			t.Fatalf("exit record = %+v, %t; want %+v, %t", gotExit, gotFound, wantExit, wantFound)
-		}
 	}
 }
 

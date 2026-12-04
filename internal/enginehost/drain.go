@@ -6,31 +6,36 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// drain records what the holder of row's session spooled on row's host while no orreryd attached to it, then settles
-// the row through reconcileRow. The holder has ended, so the host's StopOrphan first stops a child that still runs; a
-// failure is logged and the drain goes on. The stdout from row's replay-from to its consumed offset was recorded
-// already, so it is replayed with nothing stored. Each later line is recorded as the pump records it, so each is stored
-// once. The session is not registered live. Its exit is recorded only when the holder wrote an exit record whose reason
-// is exited, the child ending on its own. Any other exit, or none, records nothing for the session's end, since the
-// child was stopped, idled, or ended with no record of why. A row whose host names no host this controller runs
-// sessions on is not drained, and the error says so.
+// drain settles the row of a session whose holder on row's host has ended, then reconciles the row through reconcileRow. A
+// holder on this machine is read here: the host's StopOrphan first stops a child that still runs, a failure is logged and
+// the drain goes on, and the holder's spool is recorded. The stdout from row's replay-from to its consumed offset was
+// recorded already, so it is replayed with nothing stored. Each later line is recorded as the pump records it, so each is
+// stored once. The session is not registered live. Its exit is recorded only when the holder wrote an exit record whose
+// reason is exited, the child ending on its own. Any other exit, or none, records nothing for the session's end, since the
+// child was stopped, idled, or ended with no record of why. A holder on a remote host is not read: its follow pushed every
+// line the holder spooled before it settled, so the pump has recorded them, and the row is settled from that (see settleEnded).
+// A row whose host names no host this controller runs sessions on is not drained, and the error says so.
 func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	place, err := m.hostOf(row)
 	if err != nil {
 		return err
+	}
+	// The record path runs to the end of the spool. A canceled ctx would fail a write, and the holder would then be
+	// cleared with lines unrecorded. The spool is finite, so the drain still ends.
+	recordCtx := context.WithoutCancel(ctx)
+	if place.name != m.hostName {
+		return m.settleEnded(recordCtx, place.host, row.ID)
 	}
 	stopCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
 	if err = place.host.StopOrphan(stopCtx, row.ID); err != nil {
 		m.logger.WarnContext(ctx, "stop orphan of session", "session", row.ID, "err", err)
 	}
-	// The record path runs to the end of the spool. A canceled ctx would fail a write, and the holder would then be
-	// cleared with lines unrecorded. The spool is finite, so the drain still ends.
-	recordCtx := context.WithoutCancel(ctx)
-	gone, err := place.host.OpenGone(recordCtx, row.ID, row.ReplayFrom)
+	gone, err := m.local.OpenGone(recordCtx, row.ID, row.ReplayFrom)
 	if err != nil {
 		return fmt.Errorf("open holder of session %s: %w", row.ID, err)
 	}
@@ -49,15 +54,20 @@ func (m *Manager) drain(ctx context.Context, row store.EngineRow) error {
 	for line := range sess.Lines() {
 		reply = m.recordLine(recordCtx, live, rec, line, reply)
 	}
-	// The drain changed the row, so it settles the row as the drain left it, not as the caller read it. The lines'
-	// ops may still be queued, so a commit of the unfinished-text clear, which reconcileRow writes too, waits until the
-	// writer has stored them: it stores its queue in order.
-	if err = m.writer.Commit(recordCtx, row.ID, store.EngineTextClear{ID: row.ID}); err != nil {
-		return fmt.Errorf("store drained session %s: %w", row.ID, err)
+	return m.settleEnded(recordCtx, place.host, row.ID)
+}
+
+// settleEnded settles the row of session id on host once its holder has ended and every line of it is recorded. The drain
+// changed the row, so it settles the row as the drain left it, not as the caller read it. The lines' ops may still be queued,
+// so a commit of the unfinished-text clear, which reconcileRow writes too, waits until the writer has stored them: it stores
+// its queue in order. reconcileRow then settles the row and clears the holder directory on host.
+func (m *Manager) settleEnded(ctx context.Context, host holderhost.Host, id string) error {
+	if err := m.writer.Commit(ctx, id, store.EngineTextClear{ID: id}); err != nil {
+		return fmt.Errorf("store drained session %s: %w", id, err)
 	}
-	fresh, err := m.engineRow(recordCtx, row.ID)
+	fresh, err := m.engineRow(ctx, id)
 	if err != nil {
 		return err
 	}
-	return m.reconcileRow(recordCtx, place.host, fresh)
+	return m.reconcileRow(ctx, host, fresh)
 }
