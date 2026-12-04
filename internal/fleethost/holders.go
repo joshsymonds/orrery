@@ -271,7 +271,7 @@ func opErr(h *Host, op string, err error) error {
 func readSpool(parent context.Context, h *Host, process *followProcess) ([]byte, error) {
 	stop := context.AfterFunc(parent, func() {
 		if err := process.Detach(); err != nil {
-			h.cfg.Logger.Debug("fleethost: detach a gone read", "host", h.cfg.Name, "err", err)
+			h.cfg.Logger.DebugContext(parent, "fleethost: detach a gone read", "host", h.cfg.Name, "err", err)
 		}
 	})
 	spool, err := io.ReadAll(process)
