@@ -1545,7 +1545,8 @@ func (a *acks) resultsCountOf(host, id string) int {
 // Works of kind.
 func (a *acks) awaitHandledAgain(host, id, kind string, results, carried int) {
 	a.await(func() bool {
-		return a.resultsOf[hostWork{host: host, id: id}] > results || a.carried[hostKind{host: host, kind: kind}] > carried
+		return a.resultsOf[hostWork{host: host, id: id}] > results ||
+			a.carried[hostKind{host: host, kind: kind}] > carried
 	})
 }
 
