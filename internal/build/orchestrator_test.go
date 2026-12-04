@@ -281,13 +281,12 @@ func TestOrchestratorCheckRefusesStateTheEngineCannotCarryOut(t *testing.T) {
 		want []string
 	}{
 		{
-			"after_tasks naming this task, no task, a failed, an integrated task and one twice",
+			"after_tasks naming this task, no task, a failed and one twice; an integrated task is accepted",
 			map[string]any{"decision": "rerun", "after_tasks": []int64{3, 42, 6, 7, 4, 4}},
 			[]string{
 				"after_tasks[0]: T3 is this task",
 				"after_tasks[1]: T42 is not a task of this epic",
 				"after_tasks[2]: T6 is neither open nor accepted and waiting to be integrated",
-				"after_tasks[3]: T7 is neither open nor accepted and waiting to be integrated",
 				"after_tasks[5]: T4 is named twice",
 			},
 		},

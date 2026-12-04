@@ -524,7 +524,7 @@ func OrchestratorCheck(task store.EpicTask, peers []Peer) func(json.RawMessage) 
 		if len(refusals) > 0 {
 			return refusals
 		}
-		return stateRefusals(ret, task, peers, false)
+		return stateRefusals(ret, task, peers)
 	}
 }
 
@@ -715,16 +715,15 @@ func emptyFields(decision string, fields ...field) []string {
 // (after_tasks and depends_on both count, directly or through another task), or a task named twice; a file of
 // version.files that planner.FileRefusal refuses, that is already the task's, or that is named twice, a file another
 // task holds being granted at once; a file of version.remove that is not one of the task's; and a test change that is
-// none of the files the task has once the version removes and adds its files. Any other decision has none. With
-// integrated set, an after_tasks entry a batch has integrated since the step started is not refused, since the wait
-// for it is already over.
-func stateRefusals(ret orchestratorReturn, task store.EpicTask, peers []Peer, integrated bool) []string {
+// none of the files the task has once the version removes and adds its files. Any other decision has none. An
+// after_tasks entry that is integrated is not refused, since the wait for it is already over.
+func stateRefusals(ret orchestratorReturn, task store.EpicTask, peers []Peer) []string {
 	if !slices.Contains([]string{decisionRerun, decisionGrant, decisionReBrief}, ret.Decision) {
 		return nil
 	}
 	var refusals []string
 	for i, seq := range ret.AfterTasks {
-		if reason := afterRefusal(seq, task.Seq, peers, ret.AfterTasks[:i], integrated); reason != "" {
+		if reason := afterRefusal(seq, task.Seq, peers, ret.AfterTasks[:i]); reason != "" {
 			refusals = append(refusals, fmt.Sprintf("after_tasks[%d]: %s", i, reason))
 		}
 	}
@@ -752,9 +751,9 @@ func stateRefusals(ret orchestratorReturn, task store.EpicTask, peers []Peer, in
 	return refusals
 }
 
-// afterRefusal returns why task self may not wait for task seq, given the entries before it, or "" when it may. With
-// integrated set, an integrated task may be waited for.
-func afterRefusal(seq, self int64, peers []Peer, before []int64, integrated bool) string {
+// afterRefusal returns why task self may not wait for task seq, given the entries before it, or "" when it may. An
+// integrated task may be waited for: its change is already in the stored base.
+func afterRefusal(seq, self int64, peers []Peer, before []int64) string {
 	label := taskLabel(seq)
 	peer, ok := peerOf(peers, seq)
 	switch {
@@ -764,7 +763,7 @@ func afterRefusal(seq, self int64, peers []Peer, before []int64, integrated bool
 		return label + " is not a task of this epic"
 	case slices.Contains(before, seq):
 		return label + " is named twice"
-	case peer.State == Integrated && integrated:
+	case peer.State == Integrated:
 		return ""
 	case peer.State != Pending:
 		return label + " is neither open nor accepted and waiting to be integrated"
@@ -1171,7 +1170,7 @@ func keyOf(value any) string {
 // holds the build until the owner answers its question, with the decisions carried out cleared, since the answer is a
 // change.
 func carry(view View, ret orchestratorReturn, fallback Action) Action {
-	if refusals := stateRefusals(ret, view.Task, view.Peers, true); len(refusals) > 0 {
+	if refusals := stateRefusals(ret, view.Task, view.Peers); len(refusals) > 0 {
 		return orchestratorRerun(view, view.Step.End, refusals, refusals)
 	}
 	var key string
