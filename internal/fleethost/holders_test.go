@@ -731,7 +731,9 @@ func TestHoldersEndDroppedIsAskedAgain(t *testing.T) {
 			follows++
 		}
 	}
-	if follows != 2 {
-		t.Fatalf("the follow was queued %d times, want 2: the cancelled one, and the one queued again", follows)
+	// The kill may cut the follow queued again before it settles, which queues it once more, so the count is at least two.
+	if follows < 2 {
+		t.Fatalf("the follow was queued %d times, want at least 2: the cancelled one, and the one queued again",
+			follows)
 	}
 }
