@@ -39,8 +39,21 @@ func chainShapeCounts() store.EpicRow {
 	epic := syntheticEpic()
 	epic.Tasks = []store.EpicTask{
 		{Seq: 1, Turn: 1, Title: "task", Status: taskDone, Batch: "integrate-1"},
-		{Seq: 2, Turn: 1, Title: "task", Status: taskOpen, DependsOn: []int64{1}, Build: store.TaskBuild{Stage: "implement"}},
-		{Seq: 3, Turn: 1, Title: "task", Status: taskOpen, Build: store.TaskBuild{Stage: "red", Held: heldWaiting, After: "2"}},
+		{
+			Seq:       2,
+			Turn:      1,
+			Title:     "task",
+			Status:    taskOpen,
+			DependsOn: []int64{1},
+			Build:     store.TaskBuild{Stage: "implement"},
+		},
+		{
+			Seq:    3,
+			Turn:   1,
+			Title:  "task",
+			Status: taskOpen,
+			Build:  store.TaskBuild{Stage: "red", Held: heldWaiting, After: "2"},
+		},
 		chainShapeTask(4, taskOpen, 2),
 		chainShapeTask(5, taskOpen, 1),
 		{Seq: 6, Turn: 1, Title: "task", Status: taskDone},
