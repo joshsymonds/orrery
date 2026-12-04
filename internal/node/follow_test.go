@@ -190,8 +190,8 @@ func (e *echoFollow) awaitStdout(t *testing.T, want string) {
 // them ended, and carry every byte the child wrote. Ending the follow leaves the session running.
 func TestSessionOutputPushedTender(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "pushed")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "pushed")
 
 	want := firstLine + secondLine
 	pushes := &followPushes{}
@@ -223,8 +223,8 @@ func TestSessionOutputPushedTender(t *testing.T) {
 // next push starts at that offset, and the bytes from it on are the child's.
 func TestSessionOutputPushedTenderGap(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "gapped")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "gapped")
 
 	want := firstLine + secondLine
 	pushes := &followPushes{}
@@ -257,8 +257,8 @@ func TestSessionOutputPushedTenderGap(t *testing.T) {
 // then pushes from the cursor's replay_from, which here is the offset of the held push, so the same bytes come again.
 func TestSessionOutputPushedTenderHold(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "held")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "held")
 
 	pushes := &followPushes{}
 	held := make(chan struct{})
@@ -303,8 +303,8 @@ func TestSessionOutputPushedTenderHold(t *testing.T) {
 // line after the burst is pushed only after the test's cursor, which acks everything pushed so far, has been answered.
 func TestSessionOutputPushedTenderCursor(t *testing.T) {
 	local, stateDir := followLocal(t, cappedScript())
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "capped")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "capped")
 
 	markerOffset := int64(len(capReadyLine)) + capBurst
 	var mu sync.Mutex
@@ -370,8 +370,8 @@ func TestSessionOutputPushedTenderCursor(t *testing.T) {
 // duplicate, so the child echoes the line one time.
 func TestStdinWriteOnceTender(t *testing.T) {
 	local, stateDir := followLocal(t, echoScript)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "typed")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "typed")
 
 	echo := newEchoFollow()
 	done := runFollow(t, agent, followWork("typed", 0), &followPushes{reply: echo.reply})
@@ -396,8 +396,8 @@ func TestStdinWriteOnceTender(t *testing.T) {
 // holder forgets the id, so the same id written again is applied, and the child echoes it a second time.
 func TestStdinWriteSettledForgotten(t *testing.T) {
 	local, stateDir := followLocal(t, echoScript)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "settled")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "settled")
 
 	echo := newEchoFollow()
 	done := runFollow(t, agent, followWork("settled", 0), &followPushes{reply: echo.reply})
@@ -423,8 +423,8 @@ func TestStdinWriteSettledForgotten(t *testing.T) {
 // Result, and the Result settles ok with the exit record.
 func TestHolderEndMessageTender(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "ending")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "ending")
 
 	want := firstLine + secondLine
 	pushes := &followPushes{}
@@ -451,8 +451,8 @@ func TestHolderEndMessageTender(t *testing.T) {
 // from there, and settles ok with the exit record.
 func TestHolderEndMessageTenderEnded(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "spooled")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "spooled")
 
 	// A live follow that ends once the output is spooled, so the stop below comes after the child has written it.
 	want := firstLine + secondLine
@@ -508,7 +508,7 @@ func TestHolderEndMessageTenderGate(t *testing.T) {
 // TestHolderEndMessageTenderGone follows a session and a gate that the host does not have. Each settles GONE, and pushes nothing.
 func TestHolderEndMessageTenderGone(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, _ := newLinkAgent(t, local, stateDir)
+	agent, _ := newKeptAgent(t, local, stateDir)
 	pushes := &followPushes{}
 	wantCode(t, agent.Follow(t.Context(), followWork("never", 0), pushes.push), fleetv1.ResultCode_RESULT_CODE_GONE)
 	gate := filepath.Join(stateDir, holdersName, "never-gate")
@@ -522,8 +522,8 @@ func TestHolderEndMessageTenderGone(t *testing.T) {
 // UNATTACHABLE with the holder's version named, and pushes nothing.
 func TestHolderWireProtobufTenderOtherVersion(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, kept := newLinkAgent(t, local, stateDir)
-	launchLinkSession(t, agent, kept, "older")
+	agent, kept := newKeptAgent(t, local, stateDir)
+	launchKeptSession(t, agent, kept, "older")
 
 	wire := filepath.Join(v2HolderDir(stateDir, "older"), holder.WireName)
 	if err := os.WriteFile(wire, []byte("1"), 0o600); err != nil {
@@ -548,7 +548,7 @@ func TestHolderWireProtobufTenderOtherVersion(t *testing.T) {
 // TestFollowCursorAndWriteWithoutFollow answers a cursor for no live follow ok, and a write for none NOT_FOUND.
 func TestFollowCursorAndWriteWithoutFollow(t *testing.T) {
 	local, stateDir := nodeLocal(t)
-	agent, _ := newLinkAgent(t, local, stateDir)
+	agent, _ := newKeptAgent(t, local, stateDir)
 	if res := call(t, agent, cursorWork(0, 0)); !res.GetOk() {
 		t.Fatalf("cursor for no follow = %v, want ok", res)
 	}

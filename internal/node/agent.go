@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"path/filepath"
 	"sync"
 
@@ -26,8 +24,8 @@ type AgentConfig struct {
 	// Holders is this machine's holders, which the ops act on. In production it is a holderhost.Local over StateDir.
 	Holders holderhost.Host
 	// StateDir is the state directory that Holders keeps its sessions in, so each session's holder directory is
-	// StateDir/holders/<id>. The attach and gate-attach links, the keepers and the end op reach a holder's socket and
-	// lock there, so they fail when it is empty.
+	// StateDir/holders/<id>. The follows, the keepers and the end op reach a holder's socket and lock there, so they
+	// fail when it is empty.
 	StateDir string
 	// Scope is the absolute path of systemd-run that runs each holder in its own user scope, as holderhost.LocalConfig.Scope
 	// names it. Empty when the holders run plainly.
@@ -57,8 +55,8 @@ type AgentConfig struct {
 	Logger *slog.Logger
 }
 
-// Agent runs the host work of this machine's holders: Answer runs the work that needs no connection, Link the work that
-// splices one, and Follow the work that follows a holder's stdout.
+// Agent runs the host work of this machine's holders: Answer runs the work that needs no connection, and Follow the
+// work that follows a holder's stdout.
 type Agent struct {
 	cfg AgentConfig
 	// mu guards keepers, splices and tenders.
@@ -210,42 +208,6 @@ func (a *Agent) end(ctx context.Context, id string, result *fleetv1.Result) erro
 	return nil
 }
 
-// dialHolder dials the socket of the holder in dir. A dial that fails is classed by the holder's lock, as
-// holder.AttachError classes it.
-func (a *Agent) dialHolder(ctx context.Context, dir string) (net.Conn, error) {
-	sock, err := holder.SocketPath(dir)
-	if err != nil {
-		return nil, fmt.Errorf("node: socket of %s: %w", dir, err)
-	}
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", sock)
-	if err != nil {
-		return nil, fmt.Errorf("node: dial the holder of %s: %w", dir, holder.AttachError(dir, err))
-	}
-	return conn, nil
-}
-
-// pump copies bytes both ways between conn and holderConn until one side ends, and then closes both. The bytes that
-// reader yields go to holderConn, and a link passes its conn as reader.
-func (a *Agent) pump(ctx context.Context, conn net.Conn, reader io.Reader, holderConn net.Conn) {
-	ended := make(chan error, 2)
-	go func() {
-		_, err := io.Copy(holderConn, reader)
-		ended <- err
-	}()
-	go func() {
-		_, err := io.Copy(conn, holderConn)
-		ended <- err
-	}()
-	first := <-ended
-	a.closeConn(ctx, conn)
-	a.closeConn(ctx, holderConn)
-	second := <-ended
-	if err := errors.Join(first, second); err != nil {
-		a.cfg.Logger.DebugContext(ctx, "node: splice ended", "remote", conn.RemoteAddr().String(), "err", err)
-	}
-}
-
 // holderPath returns the holder directory of session id under the state directory. It fails when the agent names no state
 // directory, or when id is not a session id.
 func (a *Agent) holderPath(id string) (string, error) {
@@ -273,11 +235,4 @@ func (a *Agent) holderOf(id string) (string, error) {
 		return "", fmt.Errorf("node: inspect the holder of session %s: %w", id, statErr)
 	}
 	return dir, nil
-}
-
-// closeConn closes conn. A conn that is already closed is not an error.
-func (a *Agent) closeConn(ctx context.Context, conn net.Conn) {
-	if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		a.cfg.Logger.WarnContext(ctx, "node: close a connection", "remote", conn.RemoteAddr().String(), "err", err)
-	}
 }

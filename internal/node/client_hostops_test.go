@@ -7,12 +7,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
-// TestRemoteGateEndedBeforeAttachKeepsItsRecord launches a gate through Answer whose child ends before a gate_attach Link
-// reaches its holder, as a child that ends within the attach's round trip does. The agent launches the gate and leaves it
-// detached, so the child is held until the test releases it, after the launch and before the attach. The Link then fails
-// with not_found, and the failure must leave the gate's exit record in its directory: the engine reads a gate's outcome
-// from that record when its launch fails, so clearing the record would make a gate that ran look like a launch that never
-// did. The holder is waited for with holder.Ended, which waits on the holder's lock.
+// TestRemoteGateEndedBeforeAttachKeepsItsRecord launches a gate through Answer whose child ends before a follow of its
+// holder begins, as a child that ends within the follow's round trip does. The agent launches the gate and leaves it
+// detached, so the child is held until the test releases it, after the launch and before the follow. The follow settles
+// with the gate's exit record, and that record must stay in the gate's directory: the engine reads a gate's outcome
+// from the record when its launch fails, so clearing the record would make a gate that ran look like a launch that
+// never did. The holder is waited for with holder.Ended, which waits on the holder's lock.
 func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	rig := newAnswerRig(t, AgentConfig{})
 	g := newV2Gate(t)
@@ -28,17 +28,19 @@ func TestRemoteGateEndedBeforeAttachKeepsItsRecord(t *testing.T) {
 	if _, _, err := holder.Ended(t.Context(), dir); err != nil {
 		t.Fatalf("wait for the holder of %s to end: %v", session, err)
 	}
-	dial, _ := pipeLink(t)
-	res := rig.agent.Link(t.Context(), gateAttachWork(linkID, dir), dial)
-	if res.GetOk() || res.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_NOT_FOUND {
-		t.Fatalf("gate attach to the ended gate = %v, want a failed Result with result_code NOT_FOUND", res)
+	pushes := &followPushes{}
+	follow := rig.agent.Follow(t.Context(), gateFollowWork(dir), pushes.push)
+	exit := follow.GetFollow().GetExit()
+	if !follow.GetOk() || !follow.GetFollow().GetWritten() ||
+		exit.GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED || exit.GetCode() != 0 || exit.GetStdout() != "done\n" {
+		t.Fatalf("follow of the ended gate = %v, want ok with the gate's exit 0 and its output", follow)
 	}
 	exitWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_ExitRecord{
 		ExitRecord: &fleetv1.ExitRecord{HolderDir: dir},
 	}}
-	exit := rig.answer(t, exitWork).GetExitRecord()
-	if !exit.GetWritten() || exit.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED ||
-		exit.GetExit().GetCode() != 0 || exit.GetExit().GetStdout() != "done\n" {
-		t.Fatalf("exit record after the failed attach = %v: want the gate's exit 0 with its output", exit)
+	record := rig.answer(t, exitWork).GetExitRecord()
+	if !record.GetWritten() || record.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_EXITED ||
+		record.GetExit().GetCode() != 0 || record.GetExit().GetStdout() != "done\n" {
+		t.Fatalf("exit record after the follow = %v: want the gate's exit 0 with its output", record)
 	}
 }
