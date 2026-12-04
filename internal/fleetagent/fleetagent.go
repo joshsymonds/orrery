@@ -28,7 +28,8 @@ type Readings struct {
 // running orrery was built from, or empty when unknown. StateDir is the directory the agent keeps its state in.
 // RunUnit runs argv as the named unit, and UnitState returns the state the named unit is in. Clock supplies the timers
 // the agent waits on, and Logger receives what the agent logs. HostWork answers the host-work Works the controller queues
-// for the host: the kinds other than attach, gate_attach and gone, and those three, which it runs over a holder link.
+// for the host: the kinds other than attach, gate_attach, gone and follow, which Answer answers; those three, which Link
+// runs over a holder link; and follow, which Follow runs, with each push of the holder's stdout sent as an Output report.
 // LinkDial dials the holder link of the Work whose id it is given, and returns the connection the link carries.
 // Now is the host's clock, which stamps each health message the agent sends; nil is time.Now. HostStatus runs the host's
 // status command and returns the stats it printed; nil sends no stats, and the health message says why. Readings samples
