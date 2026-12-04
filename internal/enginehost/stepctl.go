@@ -181,7 +181,10 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		wake:       s.stored,
 		epic:       row.Epic,
 		repository: upkeepRepoOf(row.ReadOnly, row.Workspace),
+		task:       row.Task,
 		upkeep:     s.upkeep,
+		triageFlag: row.TriageGate,
+		triage:     newStepTriage(s.gateTriage),
 	}
 	folder := readoptPlace(&cfg, row, host)
 	cfg.hostState = s.readoptHostState(row, host)

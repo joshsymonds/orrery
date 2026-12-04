@@ -118,12 +118,15 @@ func (r *stepRun) gateLines(check store.StepCheck) []string {
 }
 
 // sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, then,
-// when its checkout check failed, what restoring the checkout means, and last what the next return must change for the
-// step to go on.
-func (r *stepRun) sendBackText(failures []string, moved bool) string {
+// when note is set, the note a triage gave the round's failed gate, then, when its checkout check failed, what restoring
+// the checkout means, and last what the next return must change for the step to go on.
+func (r *stepRun) sendBackText(failures []string, moved bool, note string) string {
 	var text strings.Builder
 	text.WriteString("Your return failed these checks. Return again with a result that passes them:\n- ")
 	text.WriteString(strings.Join(failures, "\n- "))
+	if note != "" {
+		text.WriteString("\n" + note)
+	}
 	switch {
 	case moved:
 		fmt.Fprintf(&text, "\nThis step is read-only, so its checkout must stay as the step started it. "+
@@ -154,4 +157,11 @@ func stepLoopRepeatReason(round, earlier int, moved, writing bool, tree string, 
 		what += fmt.Sprintf(" and HEAD still holds tree %s, so no commit changed a file", tree)
 	}
 	return fmt.Sprintf("round %d repeated round %d: %s; %s", round, earlier, what, strings.Join(failures, "; "))
+}
+
+// gateSign returns the sign of a failed gate, which names its failure by the lines the failure is compared by (see
+// stepRun.gateLines): the SHA-256 of those lines, joined by newlines.
+func gateSign(lines []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:])
 }
