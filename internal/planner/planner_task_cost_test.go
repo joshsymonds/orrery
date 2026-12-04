@@ -45,7 +45,7 @@ func taskCostTrigger(id string) []store.EpicTrigger {
 
 // TestPlannerTaskCostTwoImplementerStepsShowTheirSumAndFiles: a done task with two implementer steps shows, on the line
 // after its head, the sum of the two steps' wall times in whole minutes and its file count. The steps are summed from
-// the store's rows: a read-only step labelled with the task, an implementer step that has not ended and a step of
+// the store's rows: a read-only step labeled with the task, an implementer step that has not ended and a step of
 // another task count for nothing.
 func TestPlannerTaskCostTwoImplementerStepsShowTheirSumAndFiles(t *testing.T) {
 	t.Parallel()

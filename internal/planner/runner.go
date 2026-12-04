@@ -347,21 +347,12 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the park chain of epic %s: %w", epic, err)
 	}
-	taskChains, err := r.taskParkChains(ctx, epic, row.Tasks)
+	held, err := r.heldReads(ctx, epic, row.Tasks)
 	if err != nil {
 		return "", err
 	}
-	wait, waiting, err := r.store.StandingWait(ctx, epic)
-	if err != nil {
-		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
-	}
-	implementTimes, err := r.implementTimes(ctx, epic, row.Tasks)
-	if err != nil {
-		return "", err
-	}
-	held := Held{
-		Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps, TaskChains: taskChains, ImplementTimes: implementTimes,
-	}
+	held.At = r.now()
+	held.Gaps = gaps
 	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, held, history)
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
@@ -381,7 +372,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, waiting, givenGaps(triggers)), woken),
+		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {
@@ -1063,8 +1054,26 @@ func wokenTasks(tasks []store.EpicTask, triggers []store.EpicTrigger) []store.Ep
 	return woken
 }
 
+// heldReads returns the store-read fields of the Held a turn of epic is prompted with: the standing wait, the park
+// chain of each task, and the implementer time of each task. A read that fails is returned.
+func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.EpicTask) (Held, error) {
+	taskChains, err := r.taskParkChains(ctx, epic, tasks)
+	if err != nil {
+		return Held{}, err
+	}
+	wait, waiting, err := r.store.StandingWait(ctx, epic)
+	if err != nil {
+		return Held{}, fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
+	}
+	implementTimes, err := r.implementTimes(ctx, epic, tasks)
+	if err != nil {
+		return Held{}, err
+	}
+	return Held{Wait: wait, Waiting: waiting, TaskChains: taskChains, ImplementTimes: implementTimes}, nil
+}
+
 // implementTimes returns the wall time each of tasks spent in its implementer steps, by task number. An implementer
-// step is a writing step labelled with the task whose purpose starts `Implement T<n>:`, and its time runs from its
+// step is a writing step labeled with the task whose purpose starts `Implement T<n>:`, and its time runs from its
 // start to its end. A step that has not ended has no end to count to, so it adds nothing; a task with no implementer
 // step has no entry. A store read that fails is returned.
 func (r *Runner) implementTimes(
