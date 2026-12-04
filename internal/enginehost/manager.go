@@ -1852,6 +1852,9 @@ type readoption struct {
 	lines    []session.Line
 	written  []string
 	draining bool
+	// probe is set when the host is open, reachable and ready to take work, so a prompt sent to the session's holder is
+	// answered at once (see sendUnwritten).
+	probe bool
 }
 
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
@@ -1914,7 +1917,7 @@ func (m *Manager) prime(ctx context.Context, live *liveSession, rec *recorder, r
 	if err := m.markWorking(ctx, live, row); err != nil {
 		return "", err
 	}
-	if err := m.sendUnwritten(ctx, live, re.written); err != nil {
+	if err := m.sendUnwritten(ctx, live, re.written, re.probe); err != nil {
 		return "", err
 	}
 	return reply, nil
@@ -1963,13 +1966,27 @@ func (m *Manager) markWorking(ctx context.Context, live *liveSession, row store.
 }
 
 // sendUnwritten sends each prompt the store has for live's session, in order, whose write id is not in written, the write
-// ids its holder has applied. Each send marks the turn running.
-func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, written []string) error {
+// ids its holder has applied. A follow carries no write ids, so every prompt is unwritten to it. When probe is set, the host
+// is open, and each of those is sent, since the holder answers a prompt it applied as a duplicate, and a send to a settled
+// follow of an ended holder fails, which tells the caller the holder ended (see readopt). When the host is not open, a send
+// would wait on it, so only the unanswered prompts are sent: those are the last of the unwritten, since a turn end answers
+// the prompts before it. Each send marks the turn running.
+func (m *Manager) sendUnwritten(ctx context.Context, live *liveSession, written []string, probe bool) error {
 	prompts, err := m.store.HolderPrompts(ctx, live.id)
 	if err != nil {
 		return fmt.Errorf("read prompts of session %s: %w", live.id, err)
 	}
-	for _, prompt := range unwrittenPrompts(prompts, written) {
+	unsent := unwrittenPrompts(prompts, written)
+	if !probe {
+		unanswered, countErr := m.store.HolderPromptsUnanswered(ctx, live.id)
+		if countErr != nil {
+			return fmt.Errorf("count prompts of session %s no turn end answers: %w", live.id, countErr)
+		}
+		if unanswered < len(unsent) {
+			unsent = unsent[len(unsent)-unanswered:]
+		}
+	}
+	for _, prompt := range unsent {
 		m.setTurning(live, true)
 		if err = live.sess.Prompt(prompt.WriteID, prompt.Text); err != nil {
 			return fmt.Errorf("send prompt of session %s: %w", live.id, err)
@@ -2504,6 +2521,30 @@ func eventOps(rec *recorder, event session.Event, note noted, lost *lostExit) []
 	}
 }
 
+// lostEvent returns the lost exit that event, of the running session live, is recorded as: an exit with no exit record or with
+// the host's word on its holder (see noExitRecord), classified from the session's row as the exit found it. It returns nil for
+// any other event. It reports false when that row cannot be read, so the event is not recorded. An unattachable holder is
+// stopped here, before its loss is told, so no resume starts another holder beside it (see settleLoss).
+func (m *Manager) lostEvent(ctx context.Context, live *liveSession, event session.Event) (*lostExit, bool) {
+	exit, ok := event.(session.Exited)
+	if !ok || !noExitRecord(exit) {
+		return nil, true
+	}
+	row, err := m.engineRow(ctx, live.id)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read session before its exit", "session", live.id, "err", err)
+		return nil, false
+	}
+	lost := &lostExit{row: row, class: m.classifyLoss(row, exit), ended: endedOf(exit)}
+	if holderWord(exit) {
+		m.metrics.HolderLost(ctx)
+	}
+	if errors.Is(exit.ExitErr, holder.ErrUnattachable) {
+		lost.unstopped = !m.stopUnattached(ctx, row, exit.ExitErr)
+	}
+	return lost, true
+}
+
 // recordedEvent is an event of a line the pump has recorded, with what its owner notice and observer call need: the
 // reply as of that event, the interrupted, handed, followed, held, opened and idle results of noteEvent for it, and for
 // an exit with no exit record, the lostExit it was recorded as.
@@ -2562,15 +2603,9 @@ func (m *Manager) lineOps(
 			// Marked before the turn's end is written, so the mark is in place once the store holds the end.
 			m.noteTurnEnded(live.id)
 		}
-		var lost *lostExit
-		if exit, ok := event.(session.Exited); ok && noExitRecord(exit) {
-			// The row is read before the exit is written, so the loss is classified from the row as the exit found it.
-			row, err := m.engineRow(ctx, live.id)
-			if err != nil {
-				m.logger.WarnContext(ctx, "read session before its exit", "session", live.id, "err", err)
-				continue
-			}
-			lost = &lostExit{row: row, class: m.classifyLoss(row, exit), ended: endedOf(exit)}
+		lost, read := m.lostEvent(ctx, live, event)
+		if !read {
+			continue
 		}
 		if note.opened {
 			ops = append(ops, rec.turnOpened()...)
@@ -2993,16 +3028,32 @@ func (m *Manager) wakeIfNoneOpen(live *liveSession, hadOpen bool) {
 	}
 }
 
-// noExitRecord reports whether ev ended with no exit record (see holder.ErrNoExitRecord). Such an exit is a loss, not a
-// failure: the holder wrote no record of how its child ended.
+// noExitRecord reports whether ev ended with no exit record (see holder.ErrNoExitRecord), or with the host's word on its
+// holder (see holderWord). Such an exit is a loss, not a failure: the holder wrote no record of how its child ended, or
+// the host has no holder to ask.
 func noExitRecord(ev session.Exited) bool {
-	return errors.Is(ev.ExitErr, holder.ErrNoExitRecord)
+	return errors.Is(ev.ExitErr, holder.ErrNoExitRecord) || holderWord(ev)
 }
 
-// classifyLoss returns how the exit ev of a session whose row was row before the exit is recorded. The session is
-// interrupted when its host went away with the record, which the error reports as HostGone, or when the row's host
-// reads unreachable now. Otherwise the host answered and the holder left no record, so the session is lost.
+// holderWord reports whether ev ended with the host's word on its holder, which a remote session's follow settles with (see
+// fleethost.Host): the host reports no holder (holder.ErrGone), or reports that the holder cannot be attached
+// (holder.ErrUnattachable).
+func holderWord(ev session.Exited) bool {
+	return errors.Is(ev.ExitErr, holder.ErrGone) || errors.Is(ev.ExitErr, holder.ErrUnattachable)
+}
+
+// classifyLoss returns how the exit ev of a session whose row was row before the exit is recorded. A host that reports no
+// holder loses the session, with a reason that says so (see goneClass). A holder that cannot be attached is recorded as
+// unattachableClass. Otherwise the session is interrupted when its host went away with the record, which the error reports
+// as HostGone, or when the row's host reads unreachable now. Otherwise the host answered and the holder left no record, so
+// the session is lost.
 func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass {
+	switch {
+	case errors.Is(ev.ExitErr, holder.ErrGone):
+		return goneClass(row)
+	case errors.Is(ev.ExitErr, holder.ErrUnattachable):
+		return unattachableClass(row)
+	}
 	var noRecord *holder.NoExitRecordError
 	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord != nil && noRecord.HostGone
 	if hostGone || !m.rowReachable(row) {

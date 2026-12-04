@@ -24,6 +24,9 @@ type lostExit struct {
 	row   store.EngineRow
 	class lossClass
 	ended string
+	// unstopped is set when the host reported the holder could not be attached and the stop of the holder failed, so the
+	// holder may still run and nothing resumes the session beside it (see stopUnattached).
+	unstopped bool
 }
 
 // rowReachable reports whether the host row names reads reachable now. A host that names no host this controller runs
@@ -49,7 +52,7 @@ func (l lostExit) changes() store.EngineChanges {
 func (m *Manager) settleLoss(ctx context.Context, live *liveSession, lost lostExit) {
 	row, class := lost.row, lost.class
 	place, err := m.hostOf(row)
-	if err != nil || !m.resumableOf(ctx, row, class) {
+	if err != nil || lost.unstopped || !m.resumableOf(ctx, row, class) {
 		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
 		return
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/engine/transport"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -47,7 +48,8 @@ const resumedBody = "orreryd restarted during the turn; resumed it"
 // a write are settled in one store transaction, so a row that needs nothing, with no text and no turn running, is not
 // written. A write that fails stops no other row. A host that reads unreachable is passed over as one whose holders cannot
 // be listed is: its holders are not asked for, and none of its rows is settled, until its reach changes to reachable, when
-// each of its sessions is reconciled (see watchHost). It returns the first read or write error.
+// each of its sessions is reconciled (see watchHost). Its remote rows are adopted by their follows meanwhile, without waiting
+// on the host, so a host that is away ends no session (see adoptRows). It returns the first read or write error.
 func (m *Manager) Reconcile(ctx context.Context) error {
 	defer m.calls.enter()()
 	quietErr := m.readQuiet(ctx)
@@ -167,15 +169,16 @@ func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[st
 	var readErr error
 	for _, held := range m.holderHosts() {
 		// A host that reads unreachable is not asked for its holders, so this pass does not wait on it. Its reach is
-		// watched instead, and its sessions are reconciled once it reads reachable again (see watchHost).
+		// watched instead, and its sessions are reconciled once it reads reachable again (see watchHost). Its remote
+		// rows are adopted by their follows meanwhile, by that watch, which does not wait on the host (see adoptRows).
 		reachable, changed := held.host.Reach()
 		if !reachable {
 			m.logger.WarnContext(ctx, "host unreachable; its sessions are left as they are", "host", held.name)
 			unlisted[held.name] = true
-			m.watchHost(ctx, held, changed)
+			m.watchHostAdopting(ctx, held, changed)
 			continue
 		}
-		ids, err := sessionsOf(ctx, held)
+		listed, err := sessionsOf(ctx, held)
 		if err != nil {
 			m.logger.WarnContext(ctx, "read holders dir", "host", held.name, "err", err)
 			unlisted[held.name] = true
@@ -184,23 +187,64 @@ func (m *Manager) reconcileHolders(ctx context.Context) (map[string]bool, map[st
 			// once it is ready (see reconcileReachable), with no further change of its reach.
 			reread := make(chan struct{})
 			close(reread)
-			m.watchHost(ctx, held, reread)
+			m.watchHostAdopting(ctx, held, reread)
 			continue
 		}
-		for _, id := range ids {
-			if m.pumping(id) {
-				continue
-			}
-			drained, rowErr := m.reconcileHolder(ctx, held, id)
-			if drained {
-				settled[id] = true
-			}
-			if rowErr != nil && readErr == nil {
-				readErr = rowErr
+		readErr = errors.Join(readErr, m.reconcileListed(ctx, held, listed, settled))
+	}
+	return settled, unlisted, readErr
+}
+
+// reconcileListed reconciles each session that reconcileHolders visits on held, the ids held lists among them (see holderIDs),
+// and records each session whose drain settled its row in settled. It returns the first error reading a row, or the error
+// of reading the rows that name held.
+func (m *Manager) reconcileListed(
+	ctx context.Context, held placedHost, listed []string, settled map[string]bool,
+) error {
+	ids, err := m.holderIDs(ctx, held, listed)
+	if err != nil {
+		return err
+	}
+	isListed := make(map[string]bool, len(listed))
+	for _, id := range listed {
+		isListed[id] = true
+	}
+	var readErr error
+	for _, id := range ids {
+		if m.pumping(id) {
+			continue
+		}
+		drained, rowErr := m.reconcileHolder(ctx, held, id, isListed[id])
+		if drained {
+			settled[id] = true
+		}
+		if rowErr != nil && readErr == nil {
+			readErr = rowErr
+		}
+	}
+	return readErr
+}
+
+// holderIDs returns the ids reconcileHolders reconciles on held, in order: each id listed there and, for a remote host, each
+// session whose row runs there and is readoptable, since its follow is adopted whether or not a holder is listed (see
+// readopt). A failed read of the rows is returned.
+func (m *Manager) holderIDs(ctx context.Context, held placedHost, listed []string) ([]string, error) {
+	ids := make(map[string]bool, len(listed))
+	for _, id := range listed {
+		ids[id] = true
+	}
+	if held.name != m.hostName {
+		rows, err := m.store.EngineSessions(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read engine rows of host %s: %w", held.name, err)
+		}
+		for _, row := range rows {
+			if m.runsOn(row, held) && m.readoptable(row) {
+				ids[row.ID] = true
 			}
 		}
 	}
-	return settled, unlisted, readErr
+	return slices.Sorted(maps.Keys(ids)), nil
 }
 
 // sessionsOf returns the ids that have a holder directory on held. A remote host that is not ready to take work (a
@@ -250,6 +294,17 @@ func deferResumes(ctx context.Context) (context.Context, *resumeQueue) {
 // each watcher, and so each reconcile it runs. The watcher keeps ctx's values, not its cancellation, since it outlives the
 // call that starts it.
 func (m *Manager) watchHost(ctx context.Context, held placedHost, changed <-chan struct{}) {
+	m.startWatch(ctx, held, changed, false)
+}
+
+// watchHostAdopting is watchHost for a host that a Reconcile pass found unreachable or not ready to take work. Its watch first
+// adopts the remote rows of the host by their follows (see adoptRows), which the pass does not wait for.
+func (m *Manager) watchHostAdopting(ctx context.Context, held placedHost, changed <-chan struct{}) {
+	m.startWatch(ctx, held, changed, true)
+}
+
+// startWatch starts the watch of held's host (see watchHost), which adopts the host's remote rows first when adopt is set.
+func (m *Manager) startWatch(ctx context.Context, held placedHost, changed <-chan struct{}, adopt bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, watched := m.watching[held.name]; m.closed || watched {
@@ -258,14 +313,49 @@ func (m *Manager) watchHost(ctx context.Context, held placedHost, changed <-chan
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.watching[held.name] = cancel
 	m.watchers.Add(1)
-	go m.watchReach(ctx, held, changed)
+	go m.watchReach(ctx, held, changed, adopt)
+}
+
+// adoptRows adopts, by their follows, the sessions whose rows run on held and are readoptable, as readopt adopts a remote
+// session whether or not its host is reachable or ready: the follow is queued, and the adoption waits for no more of the
+// host than its replay of the stdout already consumed (see readopt). Each row is adopted under held's host lock, and its
+// resumes are queued until the lock is released (see reconcileSessionOnReach). A row whose session has a pump is left to it.
+// A failed read of the rows is logged.
+func (m *Manager) adoptRows(ctx context.Context, held placedHost) {
+	rows, err := m.store.EngineSessions(ctx)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read engine rows", "host", held.name, "err", err)
+		return
+	}
+	for _, row := range rows {
+		if !m.runsOn(row, held) || m.pumping(row.ID) || !m.readoptable(row) {
+			continue
+		}
+		if m.checkOpen() != nil {
+			return
+		}
+		passCtx, queue := deferResumes(ctx)
+		lock := m.hostLock(held.name)
+		lock.Lock()
+		_, rowErr := m.reconcileHolder(passCtx, held, row.ID, false)
+		lock.Unlock()
+		for _, queued := range queue.rows {
+			m.resumeOrNotify(ctx, queued)
+		}
+		if rowErr != nil {
+			m.logger.WarnContext(ctx, "adopt session", "session", row.ID, "err", rowErr)
+		}
+	}
 }
 
 // watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable and is ready to
 // take work (see awaitHostReady). Once that reconcile is done, it resumes each row pending on the host (see
-// resumeHostBacks). It ends when ctx ends.
-func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}) {
+// resumeHostBacks). When adopt is set, the watch first adopts the host's remote rows (see adoptRows). It ends when ctx ends.
+func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}, adopt bool) {
 	defer m.watchers.Done()
+	if adopt {
+		m.adoptRows(ctx, held)
+	}
 	for {
 		select {
 		case <-changed:
@@ -286,6 +376,20 @@ func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-cha
 // host that is not a hostReadier takes work whenever it is reachable.
 type hostReadier interface {
 	Ready() (bool, <-chan struct{})
+}
+
+// hostOpen reports whether host is reachable now and ready to take work, so that a host op sent to it is answered at once
+// (see sendUnwritten). A host that is not a hostReadier is open whenever it is reachable.
+func hostOpen(host holderhost.Host) bool {
+	if reachable, _ := host.Reach(); !reachable {
+		return false
+	}
+	readier, ok := host.(hostReadier)
+	if !ok {
+		return true
+	}
+	ready, _ := readier.Ready()
+	return ready
 }
 
 // awaitHostReady waits until host, which read reachable, is ready to take work, and reports true then. It reports false
@@ -427,15 +531,13 @@ func (m *Manager) settleOnReach(
 	if m.pumping(id) {
 		return
 	}
-	if holder {
-		drained, err := m.reconcileHolder(ctx, held, id)
-		if err != nil {
-			m.logger.WarnContext(ctx, "reconcile session", "session", id, "err", err)
-			return
-		}
-		if drained || m.pumping(id) {
-			return
-		}
+	drained, err := m.reconcileHolder(ctx, held, id, holder)
+	if err != nil {
+		m.logger.WarnContext(ctx, "reconcile session", "session", id, "err", err)
+		return
+	}
+	if drained || m.pumping(id) {
+		return
 	}
 	row, err := m.store.EngineSession(ctx, id)
 	switch {
@@ -455,9 +557,12 @@ func (m *Manager) settleOnReach(
 	queue.rows = append(queue.rows, row)
 }
 
-// reconcileHolder reconciles the holder of session id, found on held, as reconcileHolders describes. It reports whether
-// the holder was drained and its row settled, and the error of reading the row, unless the row is absent.
-func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id string) (bool, error) {
+// reconcileHolder reconciles the session id on held, as reconcileHolders describes. listed reports whether held lists a holder
+// for id. A readoptable row is adopted whether or not a holder is listed, so a remote session whose holder is absent is
+// adopted and its follow settles the answer (see readopt). It reports whether the holder was drained and its row settled,
+// and the error of reading the row, unless the row is absent. Only a listed holder that is not adopted is cleared, since a
+// holder that is not listed has no directory to clear.
+func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id string, listed bool) (bool, error) {
 	row, rowErr := m.store.EngineSession(ctx, id)
 	if rowErr == nil && !m.runsOn(row, held) {
 		m.logger.WarnContext(ctx, "holder is not on its session's host", "session", id, "host", held.name)
@@ -472,7 +577,9 @@ func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id strin
 			return true, nil
 		}
 	}
-	m.clearHolder(ctx, held.host, id)
+	if listed {
+		m.clearHolder(ctx, held.host, id)
+	}
 	if rowErr == nil || errors.Is(rowErr, store.ErrNoEngineSession) {
 		return false, nil
 	}
@@ -537,7 +644,7 @@ func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow) (reado
 	case row.Kind == store.KindStep && (errors.Is(err, holder.ErrGone) || errors.Is(err, holder.ErrUnattachable)):
 		return false, false
 	case errors.Is(err, holder.ErrGone):
-		return false, m.drainGone(ctx, row)
+		return false, m.drainOrLose(ctx, row)
 	case errors.Is(err, holder.ErrUnattachable):
 		return false, m.stopThenDrain(ctx, row, err)
 	default:
@@ -568,6 +675,30 @@ func (m *Manager) stopThenDrain(ctx context.Context, row store.EngineRow, attach
 		return false
 	}
 	return m.drainGone(ctx, row)
+}
+
+// stopUnattached stops the holder of row's session on the host of row, which the host reports cannot be attached, as
+// stopThenDrain stops one: the Kill when the holder gave no answer (holder.ErrNoAnswer), since a Stop would wait out the same
+// silence again, else the Stop, each bounded by clearTimeout. It reports whether the holder was stopped. A failure is logged,
+// and the holder is left as it is.
+func (m *Manager) stopUnattached(ctx context.Context, row store.EngineRow, attachErr error) bool {
+	place, err := m.hostOf(row)
+	if err != nil {
+		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
+		return false
+	}
+	stop := place.host.Stop
+	if errors.Is(attachErr, holder.ErrNoAnswer) {
+		stop = place.host.Kill
+	}
+	// The pump's context may have ended with the close of the manager, which does not end the stop of the holder.
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	if err = stop(stopCtx, row.ID); err != nil {
+		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
+		return false
+	}
+	return true
 }
 
 // drainGone drains the session of row from its ended holder on the host of row. A failure is logged. It reports whether
@@ -626,11 +757,27 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow) error {
 	defer stop()
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	re := &readoption{row: row, lines: lines, written: written, draining: draining}
+	re := &readoption{row: row, lines: lines, written: written, draining: draining, probe: hostOpen(place.host)}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
-		return errors.Join(fmt.Errorf("register session %s: %w", row.ID, err), sess.Detach())
+		return errors.Join(registerErr(row.ID, process, err), sess.Detach())
 	}
 	return nil
+}
+
+// registerErr is the error of a register of session id on process that failed with err. A write to a follow that has settled
+// fails as gone, or, when the settled stdout cannot give its ack, as the stdout's end. Either way the follow has settled, so
+// its settlement is read: a holder that cannot be attached is stopped rather than drained, as readoptHolder does with the
+// error, and any other settlement is an ended holder, which is drained (see drainOrLose).
+func registerErr(id string, process holderhost.Process, err error) error {
+	err = fmt.Errorf("register session %s: %w", id, err)
+	if !errors.Is(err, holder.ErrGone) && !errors.Is(err, transport.ErrStdoutEnded) {
+		return err
+	}
+	word := process.Wait()
+	if errors.Is(word, holder.ErrUnattachable) {
+		return fmt.Errorf("follow of session %s settled with its holder unattachable: %w", id, word)
+	}
+	return fmt.Errorf("register session %s: its holder ended: %w", id, holder.ErrGone)
 }
 
 // owedPrompts returns how many prompts the previous controller wrote to the holder of session id that no later stored turn
