@@ -45,7 +45,7 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 	if callErr != nil {
 		r.watch.failed(r.now())
 	} else {
-		action = r.watch.apply(r.now(), trip, verdict)
+		action = r.watch.apply(r.now(), trip, verdict, doing)
 	}
 	kind := action.Kind
 	if kind == watchActNudge {
@@ -88,15 +88,31 @@ func (r *stepRun) monitorDownWake(callErr error) (id, cause string) {
 		r.id, model.Round(time.Second), callErr)
 }
 
-// watchMonitor makes the monitor call for trip and returns the verdict and doing line it gives. A run with no Haiku
-// caller, a failed call and an unparsable reply each return an error and an empty verdict.
+// watchMonitor makes the monitor call for trip and returns the verdict and doing line it gives. The call shows the
+// monitor the watch evidence: the step's wall time, its commits and diff stat since its start, its earlier verdicts,
+// its long tool calls and the rulings escalation gives its task, each read as the call is made. A read-only step has no
+// worktree to read. A run with no Haiku caller, a failed call and an unparsable reply each return an error and an empty
+// verdict.
 func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, doing string, err error) {
 	if r.haiku == nil {
 		return "", "", errWatchLoopNoCaller
 	}
 	now := r.now()
-	input := stepMonitorInput(trip.Why, r.watch.nudgeLog(now), r.watch.verdictLog(now),
-		stepMonitorRounds(r.failures), r.watch.recent(now))
+	work := stepMonitorNoWorktree
+	if r.writing && r.dir != "" {
+		work = stepMonitorWork(ctx, r.host, r.dir, r.start)
+	}
+	input := stepMonitorInput(stepMonitorParts{
+		why:      trip.Why,
+		wall:     fmt.Sprintf("Wall time since the step started: %s.", max(now.Sub(r.started), 0).Round(time.Second)),
+		work:     work,
+		nudges:   r.watch.nudgeLog(now),
+		verdicts: r.watch.verdictLog(now),
+		tools:    r.watch.toolLog(now),
+		rulings:  stepMonitorRulings(ctx, r.escalation),
+		rounds:   stepMonitorRounds(r.failures),
+		recent:   r.watch.recent(now),
+	})
 	raw, err := r.haiku.Call(ctx, stepMonitorSchema, input)
 	if err != nil {
 		return "", "", fmt.Errorf("monitor call: %w", err)

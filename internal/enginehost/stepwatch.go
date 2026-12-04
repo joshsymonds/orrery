@@ -3,6 +3,7 @@ package enginehost
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,12 +19,14 @@ import (
 const (
 	watchPeriod      = 5 * time.Minute  // turn time between periodic checks
 	watchSilence     = 10 * time.Minute // model time without an event, or since the last verdict on a silent trip
-	watchToolStuck   = 30 * time.Minute // wall time a main-conversation tool call runs before it trips, and after each verdict
+	watchToolStuck   = 5 * time.Minute  // wall time a main-conversation tool call runs before it trips, and after each verdict
+	watchToolLong    = 2 * time.Minute  // wall time past which a main-conversation tool call is shown to the monitor
 	watchRetryFirst  = 30 * time.Second // wall time before the monitor is asked again after a failed call
 	watchRetryMost   = 10 * time.Minute // the longest wall time between two failed calls
 	watchRetryGrowth = 2                // each failure in a row waits this many times the last wait
 	watchRecentLen   = 40               // finished blocks and notices kept for the monitor
 	watchVerdictsLen = 40               // the newest earlier verdicts the monitor is shown one per line
+	watchToolsLen    = 40               // the newest long main-conversation tool calls the monitor is shown one per line
 	watchCutBytes    = 300              // bytes each kept line keeps of its text
 )
 
@@ -57,6 +60,15 @@ type watchEnd string
 // verdict ends a step only when it is looping or wedged, with that verdict as the end.
 const watchEndOvertime watchEnd = "overtime"
 
+// The ends a main-conversation tool call that ran past watchToolLong is shown with: it succeeded, failed, was interrupted
+// when its turn ended, or is still running.
+const (
+	watchToolSucceeded   = "succeeded"
+	watchToolFailed      = "failed"
+	watchToolInterrupted = "interrupted"
+	watchToolRunning     = "still running"
+)
+
 // The monitor verdicts the watch acts on. progressing and long_command carry the step on; looping and wedged nudge it,
 // or end it when a nudge has landed and no verdict since has carried it on.
 const (
@@ -82,10 +94,21 @@ type watchAction struct {
 }
 
 // watchCall is a main-conversation tool call that is open: when it started, and the clock reading its watchToolStuck
-// counts from, which is its start, the latest verdict on a trip about it, or the latest nudge.
+// counts from, which is its start, the latest verdict on a trip about it, or the latest nudge. name is the tool's name
+// and input its input, which is empty until the call's block has finished.
 type watchCall struct {
-	at   time.Time
-	from time.Time
+	at    time.Time
+	from  time.Time
+	name  string
+	input string
+}
+
+// watchToolRun is a main-conversation tool call that ran past watchToolLong, as the monitor is shown it: its label,
+// how long it ran and how it ended.
+type watchToolRun struct {
+	label    string
+	duration time.Duration
+	end      string
 }
 
 // watchLine is one finished block or notice as recent renders it: when it finished and its cut text.
@@ -102,11 +125,13 @@ type watchNudge struct {
 	doing   string
 }
 
-// watchVerdictEntry is one verdict the monitor gave on this step: when, on which trip, and the verdict.
+// watchVerdictEntry is one verdict the monitor gave on this step: when, on which trip, the verdict, and the doing line
+// it carried.
 type watchVerdictEntry struct {
 	at      time.Time
 	trip    string
 	verdict string
+	doing   string
 }
 
 // stepWatch decides when a step's backstops trip and what follows each monitor verdict. The clock is
@@ -125,6 +150,7 @@ type stepWatch struct {
 	calls     map[string]*watchCall
 	nudges    []watchNudge        // the nudges that landed, oldest first, which the monitor is shown
 	verdicts  []watchVerdictEntry // the verdicts the monitor gave, oldest first, which the monitor is shown
+	tools     []watchToolRun      // the main-conversation tool calls that ran past watchToolLong, oldest first
 	nudgeOpen bool                // a nudge has landed and no verdict since has carried the step on
 	nudging   bool                // a nudge has interrupted the running turn; no periodic check is due until the next turn begins
 	pending   bool                // a trip was returned and its apply has not come yet
@@ -167,30 +193,89 @@ func (w *stepWatch) event(at time.Time, ev session.Event) {
 	w.advance(at)
 	switch evt := ev.(type) {
 	case session.Started:
+		w.closeCalls(at, watchToolInterrupted)
 		w.turn++
 		w.running = true
 		w.nudging = false
 		w.check = 0
-		clear(w.calls)
 	case session.TurnEnded:
 		w.running = false
-		clear(w.calls)
+		w.closeCalls(at, watchToolInterrupted)
 	case session.Exited:
 		w.running = false
-		clear(w.calls)
+		w.closeCalls(at, watchToolInterrupted)
 	case session.ToolCallStarted:
 		if evt.ParentToolUseID == "" {
-			w.calls[evt.ToolUseID] = &watchCall{at: at, from: at}
+			w.calls[evt.ToolUseID] = &watchCall{at: at, from: at, name: evt.Name}
 		}
 	case session.Block:
-		if evt.Kind == session.BlockToolResult && evt.ParentToolUseID == "" {
-			delete(w.calls, evt.ToolUseID)
+		if evt.ParentToolUseID == "" && evt.Kind == session.BlockToolCall {
+			if call, open := w.calls[evt.ToolUseID]; open {
+				call.input = string(evt.Input)
+			}
+		}
+		if evt.ParentToolUseID == "" && evt.Kind == session.BlockToolResult {
+			end := watchToolSucceeded
+			if evt.IsError {
+				end = watchToolFailed
+			}
+			w.closeCall(at, evt.ToolUseID, end)
 		}
 	}
 	w.silence, w.silentAt = 0, watchSilence
 	if label, body, ok := watchRecord(ev); ok {
 		w.remember(at, label, body)
 	}
+}
+
+// closeCall ends the open call id at a clock reading, with how it ended. A call that is not open is left alone. The call
+// is kept for the monitor when it ran past watchToolLong (see keepTool).
+func (w *stepWatch) closeCall(at time.Time, id, end string) {
+	call, open := w.calls[id]
+	if !open {
+		return
+	}
+	delete(w.calls, id)
+	w.keepTool(at, call, end)
+}
+
+// closeCalls ends every open call at a clock reading, with how it ended, the earliest-started first. The watch clears
+// the open calls when a turn starts or ends, so each call a turn leaves open is interrupted.
+func (w *stepWatch) closeCalls(at time.Time, end string) {
+	for _, id := range w.openIDs() {
+		w.closeCall(at, id, end)
+	}
+}
+
+// openIDs returns the ids of the open calls, the earliest-started first.
+func (w *stepWatch) openIDs() []string {
+	ids := make([]string, 0, len(w.calls))
+	for id := range w.calls {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b string) int { return w.calls[a].at.Compare(w.calls[b].at) })
+	return ids
+}
+
+// keepTool keeps a call that ended at a clock reading with its end when it ran past watchToolLong. The newest
+// watchToolsLen are kept.
+func (w *stepWatch) keepTool(at time.Time, call *watchCall, end string) {
+	duration := at.Sub(call.at)
+	if duration <= watchToolLong {
+		return
+	}
+	w.tools = append(w.tools, watchToolRun{label: watchToolLabel(call), duration: duration, end: end})
+	if len(w.tools) > watchToolsLen {
+		w.tools = w.tools[len(w.tools)-watchToolsLen:]
+	}
+}
+
+// watchToolLabel names a tool call as the monitor is shown it: its tool and its input, cut to watchCutBytes.
+func watchToolLabel(call *watchCall) string {
+	if call.input == "" {
+		return "call " + call.name
+	}
+	return "call " + call.name + ": " + watchCut(call.input)
 }
 
 // watchRecord returns the label and body a finished block or notice shows in recent, and false for any
@@ -345,15 +430,17 @@ func (w *stepWatch) stuckCall(at time.Time) (string, bool) {
 // the step on, and otherwise calls for a nudge, which changes the watch only once it lands (see nudged). A progressing
 // or long_command verdict carries the step on: it closes the open nudge and restarts the clock of the backstop that
 // tripped, so the next overtime trip is one limit of model time on, the next silent trip ten minutes of silence on, and
-// a stuck call, whose action is extend, trips again thirty minutes on.
-func (w *stepWatch) apply(at time.Time, trip watchTrip, verdict string) watchAction {
+// a stuck call, whose action is extend, trips again watchToolStuck on. Each verdict is kept with its doing line.
+func (w *stepWatch) apply(at time.Time, trip watchTrip, verdict, doing string) watchAction {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.advance(at)
 	w.pending = false
 	w.check = 0
 	w.retryAt, w.retryWait = time.Time{}, 0
-	w.verdicts = append(w.verdicts, watchVerdictEntry{at: at, trip: string(trip.Kind), verdict: verdict})
+	w.verdicts = append(w.verdicts, watchVerdictEntry{
+		at: at, trip: string(trip.Kind), verdict: verdict, doing: doing,
+	})
 	if !w.running || trip.Turn != w.turn {
 		return watchAction{Kind: watchActNone}
 	}
@@ -441,7 +528,7 @@ func (w *stepWatch) nudgeLog(at time.Time) string {
 
 // verdictLog renders the verdicts the monitor gave on this step, so a monitor asked again sees what it judged before:
 // how many it gave of each kind, then the newest watchVerdictsLen, oldest first, one per line with its age at a clock
-// reading and the trip it judged. A step with none has one line that says so.
+// reading, the trip it judged and the doing line it gave. A step with none has one line that says so.
 func (w *stepWatch) verdictLog(at time.Time) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -463,8 +550,32 @@ func (w *stepWatch) verdictLog(at time.Time) string {
 	}
 	out.WriteString(".\n")
 	for _, entry := range w.verdicts[max(len(w.verdicts)-watchVerdictsLen, 0):] {
-		fmt.Fprintf(&out, "%s ago: a %s trip judged %s.\n", max(at.Sub(entry.at), 0).Round(time.Second), entry.trip,
-			entry.verdict)
+		fmt.Fprintf(&out, "%s ago: a %s trip judged %s; it was doing %q.\n",
+			max(at.Sub(entry.at), 0).Round(time.Second), entry.trip, entry.verdict, entry.doing)
+	}
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// toolLog renders the main-conversation tool calls that ran past watchToolLong at a clock reading: first those that ended,
+// oldest first, each with its duration and how it ended, then those still open past the limit, earliest-started first,
+// each with the time it has run so far. A step with none has one line that says so.
+func (w *stepWatch) toolLog(at time.Time) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out strings.Builder
+	for _, run := range w.tools {
+		fmt.Fprintf(&out, "%s ran %s: %s.\n", run.label, run.duration.Round(time.Second), run.end)
+	}
+	for _, id := range w.openIDs() {
+		call := w.calls[id]
+		running := at.Sub(call.at)
+		if running <= watchToolLong {
+			continue
+		}
+		fmt.Fprintf(&out, "%s has run %s: %s.\n", watchToolLabel(call), running.Round(time.Second), watchToolRunning)
+	}
+	if out.Len() == 0 {
+		return fmt.Sprintf("No main-conversation tool call has run past %s.", watchToolLong)
 	}
 	return strings.TrimSuffix(out.String(), "\n")
 }
@@ -520,7 +631,7 @@ func (w *stepWatch) seed(blocks []store.StepBlock, verdicts []store.StepVerdict)
 	for _, verdict := range verdicts {
 		if verdict.Kind == watchLoopKind && verdict.Verdict != "" {
 			w.verdicts = append(w.verdicts, watchVerdictEntry{
-				at: time.Unix(verdict.At, 0), trip: verdict.Trip, verdict: verdict.Verdict,
+				at: time.Unix(verdict.At, 0), trip: verdict.Trip, verdict: verdict.Verdict, doing: verdict.Detail,
 			})
 		}
 		if verdict.Kind != watchLoopKind || verdict.Action != string(watchActNudge) {
