@@ -790,7 +790,12 @@ func followSettles(err error) bool {
 // it is not recorded. Then the settlement is read from the follow's word (see registerErr). A read that ctx ends first settles
 // nothing, since its lines are not all read, and the holder is left for the caller.
 func (m *Manager) endFollowed(
-	ctx context.Context, row store.EngineRow, sess *session.Session, lines []session.Line, process holderhost.Process, cause error,
+	ctx context.Context,
+	row store.EngineRow,
+	sess *session.Session,
+	lines []session.Line,
+	process holderhost.Process,
+	cause error,
 ) error {
 	recordCtx := context.WithoutCancel(ctx)
 	live := &liveSession{id: row.ID, dir: row.Dir, sess: sess, requests: map[string]struct{}{}}
