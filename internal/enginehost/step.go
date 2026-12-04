@@ -108,6 +108,10 @@ const stepDefaultModelLimit = 60 * time.Minute
 // judge the step's work. The row stores it, so a re-adopted step is not judged either. It is Go-only, as ReturnCheck
 // is, so a step started through the Steps service is judged as before.
 //
+// TriageGate, set on a writing step, asks the Steps' GateTriage about each failed gate of the step's done returns before
+// the round is sent back (see stepRun.triageGate). The row stores it, so a re-adopted step is asked too. A step with no
+// GateTriage configured is asked nothing, whatever it sets. It is Go-only: the Steps proto does not carry it.
+//
 // Purpose is the step's purpose, stored with it. Empty asks Haiku for one from the step's prompt, when a Haiku caller is
 // configured; the answer is stored once it arrives, and the start does not wait for it (see askStepPurpose).
 //
@@ -140,7 +144,37 @@ type StepStart struct {
 	CommandGate *gates.Gate
 	ReturnCheck func(value json.RawMessage) []string
 	Unjudged    bool
+	TriageGate  bool
 	Carry       []string
+}
+
+// StepGateTriage rules on a failed gate of a writing step's done return before the round is sent back. TriageStepGate
+// returns the ruling on one failure. A triage that errors leaves the failure sent back as it would be with no triage (see
+// stepRun.triageGate).
+type StepGateTriage interface {
+	TriageStepGate(ctx context.Context, failure StepGateFailure) (StepGateVerdict, error)
+}
+
+// StepGateFailure is a failed gate of a writing step's done return: the step, its epic and task, the commit the gate ran
+// on, the gate's name, the failed check the gate stored, and Sign, the failure's sign, which is the gate's lines (see
+// stepRun.gateLines) hashed, so runs that fail alike have one sign.
+type StepGateFailure struct {
+	Step   string
+	Epic   string
+	Task   string
+	Commit string
+	Gate   string
+	Check  store.StepCheck
+	Sign   string
+}
+
+// StepGateVerdict is the triage's ruling on a StepGateFailure. Verdict is kinds.TriageEnvironment, kinds.TriageFlake or
+// kinds.TriageChange: environment or flake reruns the gate in the round and records an occurrence, and change sends the
+// round back with Reason. Item, when not zero, is the open failure item of the epic's repository that the occurrence joins.
+type StepGateVerdict struct {
+	Verdict string
+	Reason  string
+	Item    int64
 }
 
 // StepStore reads the step rows and listings Steps reports, the turn ends and finished blocks their sessions stored and
@@ -194,7 +228,10 @@ type StepStore interface {
 // Checks runs the test runs each agent gate step's returns ask for, as node checks of the step (see
 // stepRun.gateReturned). A nil Checks runs none, and such a return ends by its verdict.
 // Upkeep records the upkeep findings each started step's returns carry, under the step's epic or, for a read-only step
-// with no epic, under its repository (see stepRun.recordUpkeep). A nil Upkeep records none.
+// with no epic, under its repository (see stepRun.recordUpkeep). A nil Upkeep records none. It also records the
+// occurrences of the failed gates a triage rules environment or flake (see stepRun.triageGate).
+// GateTriage rules on each failed gate of a writing step started with TriageGate (see stepRun.triageGate). A nil
+// GateTriage asks none.
 type StepsConfig struct {
 	Sessions     stepSessions
 	Store        StepStore
@@ -215,6 +252,7 @@ type StepsConfig struct {
 	EpicWake     func(epic string)
 	Checks       *NodeChecks
 	Upkeep       UpkeepRecorder
+	GateTriage   StepGateTriage
 	// Host is the Steps' own host name, which a start runs on when no epic, host, default or arrived host names another.
 	Host  string
 	Hosts hostexec.Hosts
@@ -257,6 +295,7 @@ type Steps struct {
 	epicWake     func(epic string)
 	checks       stepTestRuns
 	upkeep       UpkeepRecorder
+	gateTriage   StepGateTriage
 	host         string
 	hosts        hostexec.Hosts
 	placement    HostPlacer
@@ -316,6 +355,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		judgeBar:     cfg.JudgeBar,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
+		gateTriage:   cfg.GateTriage,
 		host:         cfg.Host,
 		hosts:        cfg.Hosts,
 		placement:    cfg.Placement,
@@ -403,6 +443,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
+		TriageGate: start.TriageGate,
 	}
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
@@ -421,6 +462,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		repository: upkeepRepoOf(start.ReadOnly, start.Workspace),
 		task:       start.Task,
 		upkeep:     s.upkeep,
+		triageFlag: start.TriageGate,
+		triage:     s.gateTriage,
 	}
 	// The Steps' own host is the controller, whose name the manager stores under its own HostName, which need not equal
 	// the Steps' name. Such a step passes no host, so the manager runs it on the controller's Local.

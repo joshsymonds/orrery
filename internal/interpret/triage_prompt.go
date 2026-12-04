@@ -37,8 +37,13 @@ var (
 // measured from, the check, the runs of the same gate before it, the change's diff stat or why it could not be read,
 // the paths the change touches, the same gate's last run at the base, when one is recorded, and the open items of the
 // failure ledger of the epic's repository, or why they could not be read.
+//
+// A failed gate of a writing step (StepGateTriage) has step set: its path is the step's id, its check's detail says how
+// the gate ended, in place of a node run's exit, and it has no runs before it or at the base to state.
 type triageFacts struct {
 	nodeKind, gate, path, host, base string
+	step                             bool
+	detail                           string
 	check                            store.NodeCheck
 	earlier                          []triageEarlier
 	diffStat, diffErr                string
@@ -106,15 +111,26 @@ func (r *Runner) triageFacts(
 	return facts, nil
 }
 
+// ledgerStore reads the failure ledger of an epic's repository. *store.Store satisfies it.
+type ledgerStore interface {
+	LedgerRepository(ctx context.Context, epic string) (string, error)
+	OpenFailureItems(ctx context.Context, repository string) ([]store.FailureItem, error)
+}
+
 // openItems returns the open items of the failure ledger of the repository epic's failures are recorded under, which the
 // triage's prompt lists, or why they could not be read. A read that fails is stated in the prompt in their place, and the
 // triage goes on.
 func (r *Runner) openItems(ctx context.Context, epic string) ([]store.FailureItem, string) {
-	repository, err := r.store.LedgerRepository(ctx, epic)
+	return ledgerOpenItems(ctx, r.store, epic)
+}
+
+// ledgerOpenItems is openItems over any ledger reader, so a step gate's triage, which has no Runner, lists the same items.
+func ledgerOpenItems(ctx context.Context, ledger ledgerStore, epic string) ([]store.FailureItem, string) {
+	repository, err := ledger.LedgerRepository(ctx, epic)
 	if err != nil {
 		return nil, err.Error()
 	}
-	items, err := r.store.OpenFailureItems(ctx, repository)
+	items, err := ledger.OpenFailureItems(ctx, repository)
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -174,30 +190,51 @@ func capStat(stat string) string {
 // judge's.
 func triagePrompt(facts triageFacts) string {
 	var prompt strings.Builder
-	prompt.WriteString("A gate failed, and you decide why: because of the change under test, because of the machine " +
-		"it ran on, or by chance. orreryd gathered the facts below; the judgement is yours.\n\n" +
-		"A verdict of environment or flake runs the gate again. A verdict of change fails the gate as it would fail " +
-		"with no triage, and the planner decides what to do with the failure: for a Done gate that sends the work it " +
-		"checked back to be fixed. A wrong change costs a round of work, and a wrong environment or flake costs a " +
-		"rerun. The earlier runs of this gate at this commit, and what their triages found, are listed below: judge " +
-		"from them whether another rerun can pass, or would fail the same way again. When a rerun is futile, answer " +
-		"change and say why in your reason, since only the planner can change what the gate runs on.\n\n")
+	if facts.step {
+		prompt.WriteString(triageStepIntro)
+	} else {
+		prompt.WriteString(triageNodeIntro)
+	}
 	facts.writeGate(&prompt)
 	facts.writeWhere(&prompt)
 	facts.writeChange(&prompt)
 	facts.writeNamed(&prompt)
 	facts.writeBase(&prompt)
 	facts.writeItems(&prompt)
-	writeTails(&prompt, facts.check)
-	writeKeyLines(&prompt, facts.check)
+	facts.writeTails(&prompt)
+	facts.writeKeyLines(&prompt)
 	prompt.WriteString(triageGuide)
 	return prompt.String()
 }
+
+// triageNodeIntro opens the prompt of a node check's triage: what its verdicts do, and what the judge weighs.
+const triageNodeIntro = "A gate failed, and you decide why: because of the change under test, because of the machine " +
+	"it ran on, or by chance. orreryd gathered the facts below; the judgement is yours.\n\n" +
+	"A verdict of environment or flake runs the gate again. A verdict of change fails the gate as it would fail " +
+	"with no triage, and the planner decides what to do with the failure: for a Done gate that sends the work it " +
+	"checked back to be fixed. A wrong change costs a round of work, and a wrong environment or flake costs a " +
+	"rerun. The earlier runs of this gate at this commit, and what their triages found, are listed below: judge " +
+	"from them whether another rerun can pass, or would fail the same way again. When a rerun is futile, answer " +
+	"change and say why in your reason, since only the planner can change what the gate runs on.\n\n"
+
+// triageStepIntro opens the prompt of a failed step gate's triage: what its verdicts do to the step, and what the judge
+// weighs. A step's gate has no earlier runs at its commit listed below it, so the judge weighs the facts alone.
+const triageStepIntro = "A gate failed in a step that is writing a change, and you decide why: because of the change " +
+	"under test, because of the machine it ran on, or by chance. orreryd gathered the facts below; the judgement is " +
+	"yours.\n\n" +
+	"A verdict of environment or flake runs the gate again. A verdict of change sends the step back to fix its " +
+	"change, with your reason. A wrong change costs a round of the step's work, and a wrong environment or flake " +
+	"costs a rerun. When a rerun would fail the same way again, answer change and say why in your reason.\n\n"
 
 // writeGate writes the Gate section: what ran, at which commit, its argv and limit, how it ended, and the runs of the
 // same gate at the same commit before it, with what their triages found.
 func (f triageFacts) writeGate(prompt *strings.Builder) {
 	prompt.WriteString("## Gate\n")
+	if f.step {
+		fmt.Fprintf(prompt, "The %s ran at commit %s, in step %s.\n", f.what(), f.check.Revision, f.path)
+		fmt.Fprintf(prompt, "It ended: %s.\n\n", f.detail)
+		return
+	}
 	fmt.Fprintf(prompt, "The %s of %s run %s, at commit %s.\n", f.what(), f.nodeKind, f.path, f.check.Revision)
 	fmt.Fprintf(prompt, "It ran: %s\n", strings.Join(f.check.Argv, " "))
 	if f.check.Limit > 0 {
@@ -341,6 +378,9 @@ func (f triageFacts) touches(ref string) bool {
 // writeBase writes the At the base section: how the same command last ended at the base, with the last lines of its
 // output tails, or that no run of it there is recorded.
 func (f triageFacts) writeBase(prompt *strings.Builder) {
+	if f.step {
+		return
+	}
 	prompt.WriteString("## The same gate at the base\n")
 	if !f.hasBase {
 		fmt.Fprintf(prompt, "No run of the same command at the base %s is recorded.\n\n", f.base)
@@ -417,13 +457,20 @@ is not kept and the failure is named by its sign instead. A timed-out check whos
 test is that package with kind hang and no test.
 `
 
-// writeTails writes the Output tails section: the newest part of each stream of check that orreryd kept, as
-// kinds.TriageText reads it, which with the key lines is the text every quote is checked against.
-func writeTails(prompt *strings.Builder, check store.NodeCheck) {
-	fmt.Fprintf(prompt, "## Output tails\norreryd keeps the newest %d bytes of each stream, so a stream may start "+
-		"part way. Every quote you return is checked against these tails and the key lines below, with runs of white "+
-		"space read as one space.\n", store.NodeOutputMax)
-	for _, tail := range []struct{ name, text string }{{"stdout", check.Stdout}, {"stderr", check.Stderr}} {
+// writeTails writes the Output tails section: the newest part of each stream of the check that orreryd kept, as
+// kinds.TriageText reads it, which with the key lines is the text every quote is checked against. A failed step gate's
+// tails are kept at a size the node checks' are not, so their section does not state it.
+func (f triageFacts) writeTails(prompt *strings.Builder) {
+	prompt.WriteString("## Output tails\n")
+	if f.step {
+		prompt.WriteString("orreryd keeps the newest output of each stream, so a stream may start part way. ")
+	} else {
+		fmt.Fprintf(prompt, "orreryd keeps the newest %d bytes of each stream, so a stream may start part way. ",
+			store.NodeOutputMax)
+	}
+	prompt.WriteString("Every quote you return is checked against these tails and the key lines below, with runs of " +
+		"white space read as one space.\n")
+	for _, tail := range []struct{ name, text string }{{"stdout", f.check.Stdout}, {"stderr", f.check.Stderr}} {
 		text := strings.TrimRight(kinds.TriageText(tail.text), "\n")
 		if strings.TrimSpace(text) == "" {
 			fmt.Fprintf(prompt, "### %s\n(empty)\n", tail.name)
@@ -434,16 +481,23 @@ func writeTails(prompt *strings.Builder, check store.NodeCheck) {
 	prompt.WriteString("\n")
 }
 
-// writeKeyLines writes the Key lines section: the key lines of check's whole output that orreryd kept before its tails
-// were cut, as kinds.TriageText reads them, which every quote is checked against with the tails.
-func writeKeyLines(prompt *strings.Builder, check store.NodeCheck) {
-	fmt.Fprintf(prompt, "## Key lines\norreryd keeps these lines of the gate's whole output, both streams, in the "+
-		"order the gate wrote them, before the tails above are cut: the first %d lines of each stream, and the "+
-		"newest lines that name a failure, such as a failing test, package or lint finding, a panic, a timeout or a "+
-		"failed task, at most %d lines and %d bytes in all. A line longer than %d bytes keeps its start and its end "+
-		"around \" ... \". A line here may be gone from the tails.\n", keylines.HeadLines, keylines.MaxLines,
-		keylines.MaxBytes, keylines.LineMax)
-	text := strings.TrimRight(kinds.TriageText(strings.Join(check.KeyLines, "\n")), "\n")
+// writeKeyLines writes the Key lines section: the key lines of the check that orreryd kept, as kinds.TriageText reads them,
+// which every quote is checked against with the tails. A node check's are of its whole output, before its tails were cut.
+func (f triageFacts) writeKeyLines(prompt *strings.Builder) {
+	if f.step {
+		fmt.Fprintf(prompt, "## Key lines\norreryd keeps these lines of the gate's output tails, both streams, in the "+
+			"order the gate wrote them: the first %d lines of each stream, and the lines that name a failure, at most "+
+			"%d lines and %d bytes in all. A line longer than %d bytes keeps its start and its end around \" ... \".\n",
+			keylines.HeadLines, keylines.MaxLines, keylines.MaxBytes, keylines.LineMax)
+	} else {
+		fmt.Fprintf(prompt, "## Key lines\norreryd keeps these lines of the gate's whole output, both streams, in the "+
+			"order the gate wrote them, before the tails above are cut: the first %d lines of each stream, and the "+
+			"newest lines that name a failure, such as a failing test, package or lint finding, a panic, a timeout or a "+
+			"failed task, at most %d lines and %d bytes in all. A line longer than %d bytes keeps its start and its end "+
+			"around \" ... \". A line here may be gone from the tails.\n", keylines.HeadLines, keylines.MaxLines,
+			keylines.MaxBytes, keylines.LineMax)
+	}
+	text := strings.TrimRight(kinds.TriageText(strings.Join(f.check.KeyLines, "\n")), "\n")
 	if strings.TrimSpace(text) == "" {
 		prompt.WriteString("(none)\n\n")
 		return

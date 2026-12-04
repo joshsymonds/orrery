@@ -132,6 +132,7 @@ func (r *Runner) implementerStart(
 		Owned:       task.Files,
 		CommandGate: &gate,
 		Unjudged:    true,
+		TriageGate:  true,
 		DoneValue:   "done",
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),

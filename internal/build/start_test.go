@@ -192,6 +192,25 @@ func TestStartImplementerCarriesDerivedIDRoleAgentFilesAndGate(t *testing.T) {
 	}
 }
 
+// TestStepGateTriageWiredImplementerStartsTriageGate: an implementer step starts with its failed gate triaged, so the
+// Steps asks the triage about the gate before it sends the round back.
+func TestStepGateTriageWiredImplementerStartsTriageGate(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	task := startTask(setup.base)
+	id := StepID(setup.epic.ID, task.Seq, StageImplement, task.Build.Attempt, task.Build.Rerun, 0, 0)
+	steps := &startSteps{}
+	if _, err := startRunner(setup, steps, &startEvidence{}).startStep(
+		context.Background(), setup.epic, View{Task: task},
+		Action{Kind: ActStartStep, Unit: StageImplement, ID: id},
+	); err != nil {
+		t.Fatalf("startStep(implement) = %v, want nil", err)
+	}
+	if start := onlyStart(t, steps); !start.TriageGate {
+		t.Error("start TriageGate = false, want the implementer's failed gate triaged")
+	}
+}
+
 func TestStartImplementerWorktreeIsDetachedAtBaseUnderTaskDir(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t, readoptCommandGate("check"))

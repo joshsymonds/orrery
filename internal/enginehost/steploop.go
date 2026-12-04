@@ -19,6 +19,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -178,6 +179,10 @@ type stepRunConfig struct {
 	repository string
 	task       string
 	upkeep     UpkeepRecorder
+	// triageFlag is the flag the step was started with, and triage is the Steps' triage it asks about a failed gate of its
+	// done return, given the task above (see stepRun.triageGate); a nil triage asks none.
+	triageFlag bool
+	triage     StepGateTriage
 
 	host       hostexec.Host
 	writing    bool
@@ -218,6 +223,14 @@ type stepRestore struct {
 	Row   store.StepRow
 	Turn  store.StepTurnEnd
 	Found bool
+}
+
+// triagedGate is one ruling a triage gave a failed gate of a step: the commit the gate ran on, the sign of its failure (see
+// gateSign) and the verdict the triage gave.
+type triagedGate struct {
+	commit  string
+	sign    string
+	verdict string
 }
 
 // stepRun runs one step's loop. Each return is one round: it is checked and stored with its checks, and a failing
@@ -263,6 +276,9 @@ type stepRun struct {
 	// judgedCommit is the commit of the done return the judge sent back, which passed every check. It is kept in memory
 	// only, so a run re-adopted after a restart has none.
 	judgedCommit string
+	// triaged are the rulings the triage gave this run's failed gates, oldest first. It is kept in memory only, so a run
+	// re-adopted after a restart has none (see triageGate).
+	triaged []triagedGate
 	// round is the number of the step's latest stored round. A turn end that is no continuation is the next round, which
 	// judge checks, and it becomes round once its return is stored, so round is always the round the store holds.
 	round int
@@ -619,7 +635,7 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 		return r.continueOwner(ctx, row.LoopRound, checks, words)
 	}
 	if len(stepLoopFailures(checks)) > 0 {
-		return r.retry(ctx, row.LoopRound, checks)
+		return r.retry(ctx, row.LoopRound, checks, "")
 	}
 	var head struct {
 		Status string          `json:"status"`
@@ -892,7 +908,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		Status string          `json:"status"`
 		Commit json.RawMessage `json:"commit"`
 	}
-	var commit, gateDir string
+	var commit, gateDir, note string
 	var verdict verdictReturn
 	var lines *store.StepLines
 	if schemaErr == nil {
@@ -903,7 +919,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		if head.Status == r.doneValue && r.writing {
 			commit = r.stepLoopCommit(ctx, head.Commit)
 			var ok bool
-			if checks, gateDir, ok = r.writingChecks(ctx, round, commit, checks); !ok {
+			if checks, gateDir, note, ok = r.writingChecks(ctx, round, commit, checks); !ok {
 				return false
 			}
 			lines = r.countLinesOf(ctx, commit)
@@ -922,7 +938,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		return goOn
 	}
 	if len(stepLoopFailures(checks)) > 0 {
-		return r.retry(ctx, round, checks)
+		return r.retry(ctx, round, checks, note)
 	}
 	if r.agentGate != nil {
 		return r.gateReturned(ctx, round, value, head.Status, verdict)
@@ -1049,9 +1065,10 @@ func stepLoopReturnRecord(round int, failures []string) store.StepCheck {
 // they all pass and a gate is set. A gate that cannot run is an error:
 // errGateLost when its outcome is lost, and errGateDetach when it is left running under its holder. The gate's check
 // opens with the record of its run, stepGateRecord. The step row stores the gate's grant, holder and round before the
-// gate launches. runDoneGate re-adopts a gate the restored row stores as running in this round.
+// gate launches. runDoneGate re-adopts a gate the restored row stores as running in this round. It returns the note a
+// triage ruling carries into the round's send-back, empty when no triage ruled (see runGateRound).
 func (r *stepRun) doneChecks(ctx context.Context, round int, commit string,
-	checks []store.StepCheck) ([]store.StepCheck, string, error) {
+	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
 	passed := true
 	var ran []stepCheck
 	if r.unowned {
@@ -1065,30 +1082,118 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string,
 	}
 	if !passed || len(r.gate) == 0 {
 		r.setStage(store.StepStageChecks)
-		return checks, "", nil
+		return checks, "", "", nil
 	}
 	r.beginGate()
-	result, err := r.runDoneGate(ctx, round)
+	check, holder, note, err := r.runGateRound(ctx, round, commit)
 	r.endGate()
 	if err != nil {
+		return checks, holder, "", err
+	}
+	return append(checks, check), holder, note, nil
+}
+
+// runGateRound runs the gate of round, which ran on commit, and returns its check, the holder directory of the run that
+// ended the round, and the note a triage ruling carries into the send-back (see triageGate). A run the triage rules
+// environment or flake is recorded and run again in the same round, without a send-back, so the round keeps only the last
+// run's check. The holder of each run is cleared before the next, since every run is served under the same session name.
+// A run that cannot be read is an error, with the holder directory it left for the caller to clear.
+func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (store.StepCheck, string, string, error) {
+	for {
 		// A failed run returns the zero gateResult, so there is no holder to clear.
-		return checks, result.Holder, fmt.Errorf("run gate of step %s: %w", r.id, err)
-	}
-	// The gate has ended, so the return's checks are what runs next, and the stage moves back to checks.
-	r.setStage(store.StepStageChecks)
-	check := stepLoopGateCheck(round, result, r.gateLimit)
-	record, err := stepGateRecord(r.gateName, r.gateSource, r.gate, result.Members)
-	if err != nil {
-		return checks, result.Holder, fmt.Errorf("record gate of step %s: %w", r.id, err)
-	}
-	check.Detail = record + check.Detail
-	if !check.OK {
-		// The gate's holder directory is cleared once its result is read, so a failed gate's output is kept apart.
-		if check.Log, err = r.keepGateLog(ctx, round, result); err != nil {
-			check.Detail += "; gate output not kept: " + err.Error()
+		result, err := r.runDoneGate(ctx, round)
+		if err != nil {
+			return store.StepCheck{}, result.Holder, "", fmt.Errorf("run gate of step %s: %w", r.id, err)
 		}
+		// The gate has ended, so the return's checks are what runs next, and the stage moves back to checks.
+		r.setStage(store.StepStageChecks)
+		check := stepLoopGateCheck(round, result, r.gateLimit)
+		record, err := stepGateRecord(r.gateName, r.gateSource, r.gate, result.Members)
+		if err != nil {
+			return store.StepCheck{}, result.Holder, "", fmt.Errorf("record gate of step %s: %w", r.id, err)
+		}
+		check.Detail = record + check.Detail
+		rerun, note := r.triageGate(ctx, round, commit, check, result)
+		if rerun {
+			if err = gateClear(ctx, r.host, result.Holder); err != nil {
+				return store.StepCheck{}, result.Holder, "", fmt.Errorf(
+					"clear gate of step %s to run it again: %w",
+					r.id,
+					err,
+				)
+			}
+			continue
+		}
+		if !check.OK {
+			// The gate's holder directory is cleared once its result is read, so a failed gate's output is kept apart.
+			if check.Log, err = r.keepGateLog(ctx, round, result); err != nil {
+				check.Detail += "; gate output not kept: " + err.Error()
+			}
+		}
+		return check, result.Holder, note, nil
 	}
-	return append(checks, check), result.Holder, nil
+}
+
+// triageGate asks the triage about the failed gate check of round, which ran on commit and ended with result, and says
+// what the round does with the failure. rerun reports that the gate runs again in the round, and note is what the round's
+// send-back carries when the round is sent back. Only a writing step started with a triage is asked, and only of a failed
+// gate. A triage that errors is logged and the failure is sent back as it always is. An environment or flake ruling is
+// recorded in the failure ledger and reruns the gate, unless the failure repeats one the triage ruled at the same commit,
+// which is a change: the same failure at one commit is the change's, so the round is sent back and says so. Any other
+// ruling sends the round back with its reason. Every ruling is kept for the rest of the run, so a repeat can be told.
+func (r *stepRun) triageGate(ctx context.Context, round int, commit string, check store.StepCheck,
+	result gateResult) (rerun bool, note string) {
+	if check.OK || !r.triageFlag || r.triage == nil || !r.writing {
+		return false, ""
+	}
+	sign := gateSign(r.gateLines(check))
+	failure := StepGateFailure{
+		Step: r.id, Epic: r.epic, Task: r.task, Commit: commit, Gate: r.gateName, Check: check, Sign: sign,
+	}
+	verdict, err := r.triage.TriageStepGate(ctx, failure)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "triage gate of step", "step", r.id, "round", round, "err", err)
+		return false, ""
+	}
+	earlier, repeated := r.triagedAt(commit, sign)
+	r.triaged = append(r.triaged, triagedGate{commit: commit, sign: sign, verdict: verdict.Verdict})
+	switch {
+	case verdict.Verdict != kinds.TriageEnvironment && verdict.Verdict != kinds.TriageFlake:
+		return false, fmt.Sprintf("The triage ruled the gate's failure %s: %s", verdict.Verdict, verdict.Reason)
+	case repeated:
+		return false, fmt.Sprintf(
+			"The gate failed alike at commit %s before and was triaged %s, so this failure is the "+
+				"change's.",
+			commit,
+			earlier.verdict,
+		)
+	}
+	r.recordGateFailure(ctx, failure, verdict, result)
+	return true, ""
+}
+
+// recordGateFailure records the failed gate a triage ruled environment or flake as one occurrence in the failure ledger
+// of the step's epic, reported from the step at the commit its gate ran on, with the ruling as its ruling, the item the
+// triage named and the gate's key lines. The identity is the gate's name and sign, which keys the item when the triage
+// names none. A step with no epic records none, and so does a nil upkeep. A write that fails is logged, and the round goes
+// on as it would with no ledger.
+func (r *stepRun) recordGateFailure(ctx context.Context, failure StepGateFailure, verdict StepGateVerdict,
+	result gateResult) {
+	if r.upkeep == nil || r.epic == "" {
+		return
+	}
+	rec := store.FailureRecord{
+		Epic: r.epic, Source: r.id, Commit: failure.Commit, Ruling: verdict.Verdict,
+		KeyLines: strings.Join(result.KeyLines, "\n"), Item: verdict.Item,
+		Identity: store.FailureIdentity{
+			Sign:        r.gateName + " " + failure.Sign,
+			Kind:        store.FailureKindOther,
+			Description: r.gateLines(failure.Check)[0],
+		},
+	}
+	if err := r.upkeep.RecordFailure(ctx, rec, r.now()); err != nil {
+		r.logger.ErrorContext(ctx, "record gate failure of step", "step", r.id, "err", err)
+	}
 }
 
 // keepGateLog writes the output a failed gate of round kept, its stdout and then its stderr under their labels, each
@@ -1127,13 +1232,14 @@ func (r *stepRun) keepGateLog(ctx context.Context, round int, result gateResult)
 // ends it engine_restarted, errGateUngranted ends it failed naming the grant fault, since the gate's pool grant ended
 // before or while it ran, and any other error ends it failed. errGateDetach ends nothing: the gate runs on under its
 // holder, so the step is left open for re-adoption, with no end stored and no session stopped, and the holder's
-// directory is not cleared. It returns the checks, the gate's holder directory and whether the run goes on.
+// directory is not cleared. It returns the checks, the gate's holder directory, the note a triage ruling carries into the
+// round's send-back, and whether the run goes on.
 func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
-	checks []store.StepCheck) ([]store.StepCheck, string, bool) {
-	checks, gateDir, err := r.doneChecks(ctx, round, commit, checks)
+	checks []store.StepCheck) ([]store.StepCheck, string, string, bool) {
+	checks, gateDir, note, err := r.doneChecks(ctx, round, commit, checks)
 	switch {
 	case errors.Is(err, errGateDetach):
-		return checks, "", false
+		return checks, "", "", false
 	case err != nil:
 		stepEnd := store.StepEnd{ID: r.id, End: stepLoopEndFailed}
 		switch {
@@ -1144,9 +1250,9 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 		}
 		stepEnd.Reason = errors.Join(err, gateClear(ctx, r.host, gateDir)).Error()
 		r.finishEnd(ctx, stepEnd)
-		return checks, "", false
+		return checks, "", "", false
 	}
-	return checks, gateDir, true
+	return checks, gateDir, note, true
 }
 
 // runDoneGate runs the gate of round once, under the step's gate session (stepGateSession). A gate the restored row
@@ -1298,8 +1404,9 @@ func stepCheckTail(tail string) string {
 // store.StepFaultTree with the read error as its reason: the round has no key, so it is neither compared with another
 // round nor sent back. Otherwise the round is sent back with sendBackText, and its key is added to the rounds sent back
 // in the write of the prompt that sends it (continueStep), so a restart compares the next round with it. The turn stage
-// is stored before the Continue sends the prompt. It reports whether the run goes on.
-func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck) bool {
+// is stored before the Continue sends the prompt. note is the triage ruling the round's failed gate carries into the
+// send-back, empty when none did. It reports whether the run goes on.
+func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck, note string) bool {
 	failures := stepLoopFailures(checks)
 	_, moved := stepLoopCheckoutFailure(checks)
 	key, lines, tree := r.repeatKey(ctx, checks)
@@ -1316,7 +1423,7 @@ func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck
 		}
 		r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: key, Lines: lines})
 	}
-	prompt := StepPrompt{Text: r.sendBackText(failures, moved), Sender: store.PromptSenderEngine, Round: round}
+	prompt := StepPrompt{Text: r.sendBackText(failures, moved, note), Sender: store.PromptSenderEngine, Round: round}
 	return r.continueStep(ctx, prompt) == nil
 }
 
