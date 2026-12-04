@@ -121,12 +121,17 @@ func startRunner(setup startSetup, steps *startSteps, evidence *startEvidence) *
 	})
 }
 
-// startStore is the store a start test's Runner reads: its review steps ran no test runs. Any other read is the nil
-// Store's, which no start these tests make reads.
+// startStore is the store a start test's Runner reads: its review steps ran no test runs, and its implementer has no
+// known failure. Any other read is the nil Store's, which no start these tests make reads.
 type startStore struct{ Store }
 
 // StepNodeChecks returns no checks.
 func (startStore) StepNodeChecks(context.Context, string) ([]store.NodeCheck, error) { return nil, nil }
+
+// KnownFailures returns no known failure, so the implementer's prompt ends with the block that names none.
+func (startStore) KnownFailures(context.Context, store.KnownFailureQuery) ([]store.KnownFailure, error) {
+	return nil, nil
+}
 
 // onlyStart returns the one start steps recorded, and fails the test when it recorded any other count.
 func onlyStart(t *testing.T, steps *startSteps) enginehost.StepStart {
@@ -300,7 +305,7 @@ func TestStartImplementerRedStderrErrorLeavesStderrBlockOut(t *testing.T) {
 	evidence := &startEvidence{log: []byte("FAIL TestStartNamesRedLog"), stderrErr: errors.New("stderr log is gone")}
 	var logs bytes.Buffer
 	runner := New(Config{
-		Steps: steps, Evidence: evidence, Getenv: setup.getenv, StateDir: setup.stateDir,
+		Store: startStore{}, Steps: steps, Evidence: evidence, Getenv: setup.getenv, StateDir: setup.stateDir,
 		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	if _, err := runner.startStep(
@@ -700,5 +705,69 @@ func TestStartImplementerLaterAttemptKeepsTheEarlierWork(t *testing.T) {
 	}
 	if got := buildRun(t, worktree, "rev-parse", "HEAD"); got != earlier {
 		t.Errorf("worktree HEAD = %s, want the earlier attempt's commit %s", got, earlier)
+	}
+}
+
+// knownFailureStore is the store a start test's Runner reads for the known failures of a task: it answers each query
+// with failures, or with err when it is set, and records the queries it is asked.
+type knownFailureStore struct {
+	startStore
+	failures []store.KnownFailure
+	err      error
+	queries  []store.KnownFailureQuery
+}
+
+// KnownFailures records q, and returns the failures the store holds, or its error.
+func (f *knownFailureStore) KnownFailures(_ context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error) {
+	f.queries = append(f.queries, q)
+	return f.failures, f.err
+}
+
+// TestBriefKnownFailuresStartAppendsBlockAfterBrief checks the implementer's prompt: the brief is followed by the known
+// failures block of what the store returns, the query names the epic and the directory of the task's files, and a
+// failed read is stated in the block while the step still starts.
+func TestBriefKnownFailuresStartAppendsBlockAfterBrief(t *testing.T) {
+	t.Parallel()
+	listed := []store.KnownFailure{{
+		FailureItem: store.FailureItem{ID: 4, Identity: store.FailureIdentity{
+			Package: "internal/build", Test: "TestKnownElsewhere", Kind: store.FailureKindHang, Description: "hangs",
+		}},
+		Why: store.KnownFailureDirectory,
+	}}
+	readErr := errors.New("store is closed")
+	for _, tc := range []struct {
+		name     string
+		failures []store.KnownFailure
+		err      error
+	}{
+		{name: "listed failure", failures: listed},
+		{name: "failed read", err: readErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setup := newStartSetup(t, readoptCommandGate("check"))
+			task := startTask(setup.base)
+			id := StepID(setup.epic.ID, task.Seq, StageImplement, task.Build.Attempt, task.Build.Rerun, 0, 0)
+			steps := &startSteps{}
+			known := &knownFailureStore{failures: tc.failures, err: tc.err}
+			runner := New(Config{
+				Store: known, Steps: steps, Evidence: &startEvidence{}, Getenv: setup.getenv, StateDir: setup.stateDir,
+			})
+			if _, err := runner.startStep(context.Background(), setup.epic, View{Task: task},
+				Action{Kind: ActStartStep, Unit: StageImplement, ID: id}); err != nil {
+				t.Fatalf("startStep(implement) = %v, want nil", err)
+			}
+			start := onlyStart(t, steps)
+			block := knownFailuresBlock(tc.failures, tc.err)
+			if !strings.HasSuffix(start.Prompt, "\n"+block) {
+				t.Errorf("prompt does not end with the known failures block:\n%s\nwant it to end with:\n%s",
+					start.Prompt, block)
+			}
+			if len(known.queries) != 1 {
+				t.Fatalf("KnownFailures calls = %d, want 1", len(known.queries))
+			}
+			if q := known.queries[0]; q.Epic != setup.epic.ID || !slices.Equal(q.Dirs, []string{"internal/build"}) {
+				t.Errorf("KnownFailures query = %+v, want epic %s in the directory internal/build", q, setup.epic.ID)
+			}
+		})
 	}
 }
