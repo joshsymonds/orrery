@@ -36,9 +36,10 @@ const (
 
 // Check returns one refusal per bad task field of ret, in plan order, then one per broken rule of each question, in
 // question order, then one per broken rule of each action, in action order, then one per wait the return's outcome or
-// count breaks (checkWaits), then one per hand_over beside another action (checkHandOver), then one for an unresolvable
-// list that is not a JSON array of objects, or else one per broken rule of each unresolvable entry, in entry order, or
-// nil when the return passes. Each task refusal names the
+// count breaks (checkWaits), then one per wait condition that names a task the epic does not hold, or one that is
+// failed, a gap or split (checkWaitTasks), then one per hand_over beside another action (checkHandOver), then one for an
+// unresolvable list that is not a JSON array of objects, or else one per broken rule of each unresolvable entry, in entry
+// order, or nil when the return passes. Each task refusal names the
 // task by index and title, then the field, then the reason. Each question refusal names the question by index and
 // label, then the field and reason that store.QuestionRefusals gives. Each action refusal names the action by index and
 // kind, then the field and the reason. Each unresolvable refusal names the entry by index, then the field and the reason.
@@ -64,6 +65,7 @@ func Check(ret Return, requirements []string, tasks []store.EpicTask, gate, judg
 		refusals = append(refusals, checkSplitAction(i, action, known, gate, judge)...)
 	}
 	refusals = append(refusals, checkWaits(ret)...)
+	refusals = append(refusals, checkWaitTasks(ret, tasks)...)
 	refusals = append(refusals, checkHandOver(ret)...)
 	refusals = append(refusals, checkUnresolvable(ret)...)
 	if len(refusals) == 0 {
@@ -647,6 +649,46 @@ func checkWaits(ret Return) []string {
 		refusals = append(refusals, fmt.Sprintf("actions[%d] wait: %s", i, reasonSecondWait))
 	}
 	return refusals
+}
+
+// checkWaitTasks returns the refusals of the task conditions of ret's waits, each named by its wait action and condition,
+// then the task and the reason (waitTaskReason). tasks are the epic's tasks.
+func checkWaitTasks(ret Return, tasks []store.EpicTask) []string {
+	var refusals []string
+	for i, action := range ret.Actions {
+		if action.Kind != store.ActionWait {
+			continue
+		}
+		spec, _ := store.ReadWaitSpec(action.Args)
+		for j, condition := range spec.Until {
+			if condition.Task == 0 {
+				continue
+			}
+			if reason := waitTaskReason(tasks, condition.Task); reason != "" {
+				refusals = append(refusals, fmt.Sprintf("actions[%d] wait until[%d].task: T%d %s",
+					i, j, condition.Task, reason))
+			}
+		}
+	}
+	return refusals
+}
+
+// waitTaskReason returns the reason a wait condition that names task seq is refused: the epic holds no such task, or it
+// is failed, a gap or split. It returns "" when the task can be waited for. tasks are the epic's tasks.
+func waitTaskReason(tasks []store.EpicTask, seq int64) string {
+	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return task.Seq == seq })
+	if i < 0 {
+		return reasonNoEpicTask
+	}
+	switch tasks[i].Status {
+	case taskFailed:
+		return reasonFailedTask
+	case store.TaskGap:
+		return reasonGapTask
+	case store.TaskSplit:
+		return reasonSplitTask
+	}
+	return ""
 }
 
 // reasonHandOverAlone is the reason a refusal gives for a hand_over beside another action: hand_over hands the park to the

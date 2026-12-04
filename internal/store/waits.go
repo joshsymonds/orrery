@@ -24,7 +24,8 @@ const (
 const WaitDeadlineLabel = "wait-deadline"
 
 // WaitCondition is one condition a wait holds an epic for, written as a JSON object with the keys epic, repository, ref,
-// contains, path and text.
+// contains, path, text and task. A condition gives exactly one of epic, a ref condition, or task: task is the number of
+// a task of the waiting epic, which holds once that task is integrated.
 type WaitCondition struct {
 	Epic       string `json:"epic"`
 	Repository string `json:"repository"`
@@ -32,6 +33,7 @@ type WaitCondition struct {
 	Contains   string `json:"contains"`
 	Path       string `json:"path"`
 	Text       string `json:"text"`
+	Task       int64  `json:"task"`
 }
 
 // WaitSpec is a wait as a planner asks for it: the words it waits for, the conditions it holds the epic for, how often
@@ -146,14 +148,15 @@ func waitDuration(text string, def time.Duration) (time.Duration, bool) {
 	return d, true
 }
 
-// knownConditionShape reports whether condition has the keys of one of the shapes of a wait's until: {epic} with no other
-// key, or {repository, ref} with contains, path, or path and text. A shape's missing field does not change its shape:
-// {repository, ref} alone has the keys of the second shape, and it is refused for its missing contains or path.
+// knownConditionShape reports whether condition has the keys of one of the shapes of a wait's until: {epic} or {task} with
+// no other key, or {repository, ref} with contains, path, or path and text. A shape's missing field does not change its
+// shape: {repository, ref} alone has the keys of the second shape, and it is refused for its missing contains or path.
 func knownConditionShape(condition WaitCondition) bool {
 	switch {
+	case condition.Task != 0:
+		return condition.Epic == "" && !hasRefFields(condition)
 	case condition.Epic != "":
-		return condition.Repository == "" && condition.Ref == "" && condition.Contains == "" &&
-			condition.Path == "" && condition.Text == ""
+		return !hasRefFields(condition)
 	case condition.Contains != "":
 		return condition.Path == "" && condition.Text == ""
 	case condition.Path != "":
@@ -163,15 +166,23 @@ func knownConditionShape(condition WaitCondition) bool {
 	}
 }
 
+// hasRefFields reports whether condition names any of the fields of a ref condition: repository, ref, contains, path or
+// text.
+func hasRefFields(condition WaitCondition) bool {
+	return condition.Repository != "" || condition.Ref != "" || condition.Contains != "" || condition.Path != "" ||
+		condition.Text != ""
+}
+
 // conditionRefusals returns the refusal lines of condition, entry i of a wait's until. A condition of no known shape gets
-// one line. A condition of the second shape that lacks its repository, its ref or its contains or path gets one line for
-// each such field, and a repository that is not absolute gets one line.
+// one line. An epic or task condition of a known shape gets none. A condition of the second shape that lacks its
+// repository, its ref or its contains or path gets one line for each such field, and a repository that is not absolute
+// gets one line.
 func conditionRefusals(i int, condition WaitCondition) []string {
 	prefix := fmt.Sprintf("until[%d]", i)
 	if !knownConditionShape(condition) {
 		return []string{prefix + ": " + reasonNoShape}
 	}
-	if condition.Epic != "" {
+	if condition.Epic != "" || condition.Task != 0 {
 		return nil
 	}
 	var lines []string
@@ -434,11 +445,14 @@ func waitTell(words string, until []WaitCondition, next, deadline int64) string 
 		clockOf(next), clockOf(deadline))
 }
 
-// conditionText names one condition of a wait: the epic it holds the wait for, or the ref of its repository with what
-// its shape checks, contains or a path, and text in the path.
+// conditionText names one condition of a wait: the epic it holds the wait for, the task of the waiting epic it holds the
+// wait for, or the ref of its repository with what its shape checks, contains or a path, and text in the path.
 func conditionText(condition WaitCondition) string {
 	if condition.Epic != "" {
 		return "epic " + condition.Epic
+	}
+	if condition.Task != 0 {
+		return fmt.Sprintf("T%d integrated", condition.Task)
 	}
 	ref := fmt.Sprintf("ref %s of %s", condition.Ref, condition.Repository)
 	switch {
@@ -457,10 +471,11 @@ func clockOf(second int64) string {
 }
 
 // WakeWait records what condition, the index in until of the standing wait seq of epic, saw, in one write. sight is the
-// phase the condition's epic is in, for an epic condition, or the reading of a ref condition (see HeldReading). The wait
-// keeps sight as the one it last saw, and when wake is set, the write also adds the pending trigger wait:<seq>:<n> that
-// wakes the planner of epic, with n the wait's wakes plus one, and counts the wake. The wait stays standing until the
-// planner acts. The trigger's cause names the wait's words, the condition, what it saw and the time left to the deadline.
+// phase the condition's epic is in, for an epic condition, the reading of a ref condition (see HeldReading), or what a
+// task condition saw of its task, such as "integrated". The wait keeps sight as the one it last saw, and when wake is
+// set, the write also adds the pending trigger wait:<seq>:<n> that wakes the planner of epic, with n the wait's wakes
+// plus one, and counts the wake. The wait stays standing until the planner acts. The trigger's cause names the wait's
+// words, the condition, what it saw and the time left to the deadline.
 // The write writes nothing when the wait is no longer standing or is not seq, when its deadline question is open (its
 // conditions are no longer read), when sight is the one the wait already keeps for the condition, or when an epic
 // condition's epic is no longer in sight's phase. An epic condition's epic that no store holds is ErrNoEpic.
@@ -524,7 +539,8 @@ func sightIsCurrent(
 
 // wakeCause returns the cause of the trigger that wakes the planner for condition of wait, which saw sight at at: the
 // wait's words, the condition, what it saw and the time left to the wait's deadline. An epic condition names its epic and
-// the phase the epic is in. A ref condition names its repository and ref, and sight is what its read saw.
+// the phase the epic is in. A task condition names its task, and sight is what the task showed. A ref condition names its
+// repository and ref, and sight is what its read saw.
 func wakeCause(wait Wait, condition int, sight string, at time.Time) string {
 	left := max(wait.Deadline.Sub(at), 0)
 	cond := wait.Until[condition]
@@ -532,6 +548,12 @@ func wakeCause(wait Wait, condition int, sight string, at time.Time) string {
 		return fmt.Sprintf(
 			"Waiting for %q, and its condition {epic: %s} holds: the epic is %s. %s left to the deadline.",
 			wait.For, cond.Epic, sight, left.Round(time.Second),
+		)
+	}
+	if cond.Task != 0 {
+		return fmt.Sprintf(
+			"Waiting for %q, and its condition {task: %d} holds: T%d %s. %s left to the deadline.",
+			wait.For, cond.Task, cond.Task, sight, left.Round(time.Second),
 		)
 	}
 	return fmt.Sprintf(

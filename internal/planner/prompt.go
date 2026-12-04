@@ -942,10 +942,14 @@ func conditionReadings(wait store.Wait) []string {
 	return readings
 }
 
-// conditionText names a condition of a wait: the epic it holds for, or the ref of a repository and what the ref shows.
+// conditionText names a condition of a wait: the epic it holds for, the task of the epic it holds for, or the ref of a
+// repository and what the ref shows.
 func conditionText(condition store.WaitCondition) string {
 	if condition.Epic != "" {
 		return "epic " + condition.Epic
+	}
+	if condition.Task != 0 {
+		return fmt.Sprintf("T%d integrated", condition.Task)
 	}
 	ref := fmt.Sprintf("ref %s of %s", condition.Ref, condition.Repository)
 	switch {
