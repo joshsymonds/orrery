@@ -356,11 +356,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
 	}
-	known, knownErr := r.store.KnownFailures(ctx, knownFailureQuery(row))
-	if knownErr != nil {
-		r.logger.ErrorContext(ctx, "read known failures of planner turn",
-			"epic", epic, "turn", turn.Seq, "err", knownErr)
-	}
+	known, knownErr := r.knownFailures(ctx, row, turn.Seq)
 	held := Held{
 		Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps, TaskChains: taskChains,
 		Known: known, KnownErr: knownErr,
@@ -398,6 +394,17 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		return id, fmt.Errorf("start planner step: %w", err)
 	}
 	return id, nil
+}
+
+// knownFailures returns the known failures planner turn seq of row is shown, as the store chooses them. A failed read is
+// logged and returned, and the turn goes on with the failure stated in its Known failures section.
+func (r *Runner) knownFailures(ctx context.Context, row store.EpicRow, seq int64) ([]store.KnownFailure, error) {
+	known, err := r.store.KnownFailures(ctx, knownFailureQuery(row))
+	if err != nil {
+		err = fmt.Errorf("read known failures of epic %s: %w", row.ID, err)
+		r.logger.ErrorContext(ctx, "read known failures of planner turn", "turn", seq, "err", err)
+	}
+	return known, err
 }
 
 // knownFailureQuery returns the query of the known failures a planner turn of row is shown. Its directories are the
