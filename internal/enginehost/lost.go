@@ -103,7 +103,7 @@ func (m *Manager) lostResumable(row store.EngineRow) bool {
 }
 
 // settleLost settles the loss of lost.row, an engine row whose turn was working and that resumableOf accepts, whose holder
-// ended with no exit record on a host that answered. The first loss of a row, and a loss after a turn of its session has
+// ended with no exit record. The first loss of a row, and a loss after a turn of its session has
 // ended since the manager last resumed it, resumes the row at once, once live's pump has ended. Any other loss asks the
 // LossJudge (see judgeAfterPump). Without a judge the owner is told of the loss now, with how it ended.
 func (m *Manager) settleLost(ctx context.Context, live *liveSession, place placedHost, lost lostExit) {
@@ -112,7 +112,7 @@ func (m *Manager) settleLost(ctx context.Context, live *liveSession, place place
 	m.mu.Unlock()
 	if !resumed || turnEnded {
 		m.resumes.Add(1)
-		go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, place, lost.row, lost.class)
+		go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, lost.row, lost.class)
 		return
 	}
 	if m.lossJudge == nil {
@@ -123,12 +123,63 @@ func (m *Manager) settleLost(ctx context.Context, live *liveSession, place place
 	go m.judgeAfterPump(context.WithoutCancel(ctx), live.done, place, lost)
 }
 
+// resumeAfterPump resumes row, a loss of class, once the pump of its session has ended, which closes done. Until then the
+// session is still live, and a resume of it would reach the process that has ended. The wait ends too when the manager
+// closes, so the owner is still told of the loss (see resumeLost), and Close waits for the resume (see resumes).
+func (m *Manager) resumeAfterPump(ctx context.Context, done <-chan struct{}, row store.EngineRow, class lossClass) {
+	defer m.resumes.Done()
+	select {
+	case <-done:
+	case <-m.idleQuit:
+	}
+	m.resumeLost(ctx, row, class, false)
+}
+
+// resumeLost resumes row, an engine row whose turn was running when its session was lost. class is how the loss is
+// told: the state and reason a row is noticed with, or those of a lost row. A row that resumableOf refuses, since its
+// session is quiet or, when it is not lost, its last prompt is resumePrompt already, is left as it is, and the owner is
+// told of class unless told says the owner has been told already. Otherwise the resume sends resumePrompt, and the
+// owner is told the loss was resumed (see resumedBodyOf). A resume whose send fails leaves the row as the loss
+// recorded it, and the owner is told of class, unless the failed send recorded the session failed, which notifies that
+// failure itself.
+func (m *Manager) resumeLost(ctx context.Context, row store.EngineRow, class lossClass, told bool) {
+	if !m.resumableOf(ctx, row, class) {
+		if !told {
+			m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+		}
+		return
+	}
+	m.markResumed(row.ID)
+	err := m.sayPrompt(ctx, SayRequest{ID: row.ID, Text: resumePrompt})
+	if err == nil {
+		m.wakeCron(row.ID)
+		m.wakeEvent()
+		m.notify(ctx, row.ID, row.Dir, class.state, resumedBodyOf(class.reason))
+		return
+	}
+	m.logger.WarnContext(ctx, "resume session", "session", row.ID, "err", err)
+	after, readErr := m.engineRow(ctx, row.ID)
+	if readErr != nil {
+		m.logger.WarnContext(ctx, "read session after resume", "session", row.ID, "err", readErr)
+	}
+	if readErr == nil && after.State == stateFailed {
+		return
+	}
+	m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+}
+
+// resumedBodyOf is the body of the notice that tells the owner a loss, given by reason, was resumed in its place. It
+// ends as resumedBody does.
+func resumedBodyOf(reason string) string {
+	return reason + "; resumed it"
+}
+
 // errNoLossJudge is why a loss that needs a judgement has none when Config.LossJudge is nil.
 var errNoLossJudge = errors.New("no loss judge is configured")
 
 // judgeAfterPump asks the LossJudge what happens to lost.row once live's pump has ended, which closes done: until then the
 // session is still live. It carries out the verdict. A resume_now resumes the row as a first loss does (see
-// resumeHostBack). A resume_when_room tells the owner the verdict's reason and waits (see waitForRoom). A tell_owner tells
+// resumeLost). A resume_when_room tells the owner the verdict's reason and waits (see waitForRoom). A tell_owner tells
 // the owner the reason. A judge that fails, or names a choice the engine does not carry out, tells the owner so, with the
 // loss. When the manager closes first, the owner is told of the loss as it stands.
 func (m *Manager) judgeAfterPump(ctx context.Context, done <-chan struct{}, place placedHost, lost lostExit) {
@@ -147,7 +198,7 @@ func (m *Manager) judgeAfterPump(ctx context.Context, done <-chan struct{}, plac
 	}
 	switch verdict.Choice {
 	case LossResumeNow:
-		m.resumeHostBack(ctx, place, row, class, false)
+		m.resumeLost(ctx, row, class, false)
 	case LossResumeWhenRoom:
 		m.notify(ctx, row.ID, row.Dir, class.state, verdict.Reason)
 		m.waitForRoom(ctx, place, lost, verdict)
@@ -241,8 +292,8 @@ func (m *Manager) armRoom(ctx context.Context, wait *lossWait) {
 }
 
 // lossRoomTick is the timer of wait. It reads the load of wait's host and, when the load is at or under both of the
-// verdict's bounds, resumes the row as a loss that the owner has been told of (see resumeHostBack). Any other reading, or
-// a failed one, arms the next interval. It does nothing once the wait has ended or the manager has closed.
+// verdict's bounds, resumes the row as a loss that the owner has been told of (see resumeLost). Any other reading, or a
+// failed one, arms the next interval. It does nothing once the wait has ended or the manager has closed.
 func (m *Manager) lossRoomTick(ctx context.Context, wait *lossWait) {
 	select {
 	case <-m.idleQuit:
@@ -259,7 +310,7 @@ func (m *Manager) lossRoomTick(ctx context.Context, wait *lossWait) {
 	bounds := wait.verdict
 	if err == nil && load.LoadPercent <= bounds.MaxLoadPercent && load.MemoryPercent <= bounds.MaxMemoryPercent {
 		if m.takeLossWait(wait) {
-			m.resumeHostBack(ctx, wait.place, wait.lost.row, wait.lost.class, true)
+			m.resumeLost(ctx, wait.lost.row, wait.lost.class, true)
 		}
 		return
 	}

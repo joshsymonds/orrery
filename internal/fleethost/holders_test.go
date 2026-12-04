@@ -656,7 +656,7 @@ func TestHoldersOpenGone(t *testing.T) {
 }
 
 // TestHoldersEndWithoutExitRecord checks that a holder killed before it wrote an exit record ends its linked process with a
-// holder.NoExitRecordError that names the host, and that the host did not leave, since the end was answered.
+// holder.NoExitRecordError that names the host.
 func TestHoldersEndWithoutExitRecord(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -674,13 +674,8 @@ func TestHoldersEndWithoutExitRecord(t *testing.T) {
 	if !errors.As(err, &noExit) {
 		t.Fatalf("Wait = %v, want a holder.NoExitRecordError", err)
 	}
-	if noExit.Host != hostName || noExit.HostGone {
-		t.Fatalf(
-			"NoExitRecordError{Host: %q, HostGone: %t}, want host %s and HostGone false",
-			noExit.Host,
-			noExit.HostGone,
-			hostName,
-		)
+	if noExit.Host != hostName {
+		t.Fatalf("NoExitRecordError{Host: %q}, want host %s", noExit.Host, hostName)
 	}
 	if !errors.Is(err, holder.ErrNoExitRecord) {
 		t.Fatalf("Wait = %v, want it to match holder.ErrNoExitRecord", err)
@@ -691,8 +686,7 @@ func TestHoldersEndWithoutExitRecord(t *testing.T) {
 }
 
 // TestHoldersEndDroppedIsAskedAgain checks that a follow the host cancels is queued again, and that the holder's end is then
-// reported: a host whose follow is cancelled has not left while the holder ends, so the process ends with a
-// holder.NoExitRecordError that names the host and does not say the host left.
+// reported: the process ends with a holder.NoExitRecordError that names the host.
 func TestHoldersEndDroppedIsAskedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -714,13 +708,8 @@ func TestHoldersEndDroppedIsAskedAgain(t *testing.T) {
 	if !errors.As(err, &noExit) {
 		t.Fatalf("Wait = %v, want a holder.NoExitRecordError", err)
 	}
-	if noExit.Host != hostName || noExit.HostGone {
-		t.Fatalf(
-			"NoExitRecordError{Host: %q, HostGone: %t}, want host %s and HostGone false",
-			noExit.Host,
-			noExit.HostGone,
-			hostName,
-		)
+	if noExit.Host != hostName {
+		t.Fatalf("NoExitRecordError{Host: %q}, want host %s", noExit.Host, hostName)
 	}
 	if err = process.Detach(); err != nil {
 		t.Fatalf("Detach: %v", err)

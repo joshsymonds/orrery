@@ -153,6 +153,81 @@ func (c *fakeClock) armedCount(d time.Duration) int {
 	return n
 }
 
+// The names the lost-session tests give the controller, which runs no session, and the remote host whose reach the test
+// sets, and the Claude session their rows run on.
+const (
+	hostBackHome   = "home"
+	hostBackFar    = "far"
+	hostBackClaude = "session_1"
+)
+
+// hostBackHost is the remote host the lost-session tests run sessions on. It is a holderhost.Local, so a session runs
+// for real under its holder, and its reach is the test's to set: Flip sets it and closes the channel the last Reach
+// returned, as a change of the host's reach does.
+type hostBackHost struct {
+	*holderhost.Local
+	mu        sync.Mutex
+	reachable bool
+	changed   chan struct{}
+}
+
+// Reach reports the reach the test set, and the channel that closes at the next Flip.
+func (h *hostBackHost) Reach() (bool, <-chan struct{}) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.reachable, h.changed
+}
+
+// Flip sets the reach of the host to reachable, and closes the channel the last Reach returned.
+func (h *hostBackHost) Flip(reachable bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reachable = reachable
+	close(h.changed)
+	h.changed = make(chan struct{})
+}
+
+// hostBackSink records the notices the owner is sent, and signals each one as it arrives, so a test waits on the signal
+// rather than on a clock.
+type hostBackSink struct {
+	*fakeSink
+	signal chan struct{}
+}
+
+// Notify records notice, and signals it.
+func (s *hostBackSink) Notify(ctx context.Context, notice Notice) {
+	s.fakeSink.Notify(ctx, notice)
+	select {
+	case s.signal <- struct{}{}:
+	default:
+	}
+}
+
+// waitNotice waits until the owner has been sent a notice whose body is body, and returns the notices sent so far.
+func waitNotice(t *testing.T, sink *hostBackSink, body string) []Notice {
+	t.Helper()
+	for {
+		sink.mu.Lock()
+		notices := slices.Clone(sink.notices)
+		sink.mu.Unlock()
+		if slices.ContainsFunc(notices, func(n Notice) bool { return n.Body == body }) {
+			return notices
+		}
+		<-sink.signal
+	}
+}
+
+// noticesWithBody counts the notices whose body is body.
+func noticesWithBody(notices []Notice, body string) int {
+	n := 0
+	for _, notice := range notices {
+		if notice.Body == body {
+			n++
+		}
+	}
+	return n
+}
+
 // lostRig is a manager named hostBackHome whose remote host hostBackFar runs sessions for real, with the LossJudge,
 // HostLoad and AfterFunc the test gives it. Its writer applies to store, and the notices it sends go to sink.
 type lostRig struct {
@@ -558,9 +633,9 @@ func TestLostRecoversJudgeErrorTellsOwner(t *testing.T) {
 	}
 }
 
-// TestLostRecoversResumesOnUnreachableHost checks that the first loss of a session whose host reads unreachable by the end of
-// its pump is resumed: the resume is not refused for the host's reach, since its host work waits for the host. The owner is
-// told the loss was resumed, and no interruption is held pending on the host.
+// TestLostRecoversResumesOnUnreachableHost checks that the first loss of a session whose host reads unreachable by the end
+// of its pump is resumed: the resume is not refused for the host's reach, since its host work waits for the host. The
+// owner is told the loss was resumed.
 func TestLostRecoversResumesOnUnreachableHost(t *testing.T) {
 	t.Parallel()
 	rig := newLostRig(t)
@@ -580,9 +655,6 @@ func TestLostRecoversResumesOnUnreachableHost(t *testing.T) {
 	notices := waitNotice(t, rig.sink, resumedBodyOf(lostFarReason))
 	if n := noticesWithBody(notices, resumedBodyOf(lostFarReason)); n != 1 {
 		t.Fatalf("resumed notices = %d, want exactly 1 in %+v", n, notices)
-	}
-	if hostPendingHas(rig.manager) {
-		t.Fatalf("session %s is pending on its host after its resume went ahead, want it resumed", chosenID)
 	}
 }
 

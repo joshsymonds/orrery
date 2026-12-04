@@ -184,27 +184,19 @@ func onlyNotice(t *testing.T, sink *fakeSink, dir, state, body string) {
 	}
 }
 
-func TestNoExitRecordInterruptsHostGone(t *testing.T) {
+// TestAbsenceEndsNothingNoRecordIsLost has a remote session's holder end with no exit record, on a host that reads
+// unreachable and on one that reads reachable. Either way the holder's loss is recorded lost with the reason that names
+// the host, the owner is told once, and the session is never interrupted: the host's absence ends nothing.
+func TestAbsenceEndsNothingNoRecordIsLost(t *testing.T) {
 	t.Parallel()
-	const reason = "the host far went away during the turn"
-	cases := []struct {
+	const reason = "its holder ended with no exit record on far"
+	for _, tc := range []struct {
 		name      string
 		reachable bool
-		err       error
 	}{
-		{name: "host unreachable", reachable: false, err: &holder.NoExitRecordError{Host: noExitFar}},
-		{
-			name:      "error reports the host gone",
-			reachable: true,
-			err:       &holder.NoExitRecordError{Host: noExitFar, HostGone: true},
-		},
-		{
-			name:      "pointer error joined reports the host gone",
-			reachable: true,
-			err:       errors.Join(errors.New("stop"), &holder.NoExitRecordError{Host: noExitFar, HostGone: true}),
-		},
-	}
-	for _, tc := range cases {
+		{name: "host unreachable", reachable: false},
+		{name: "host reachable", reachable: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rig := newNoExitRig(t, tc.reachable)
@@ -213,12 +205,29 @@ func TestNoExitRecordInterruptsHostGone(t *testing.T) {
 			live := readoptLive(t, &fakeProcess{})
 			live.dir = dir
 
-			endWith(t, rig, live, tc.err, "")
+			endWith(t, rig, live, &holder.NoExitRecordError{Host: noExitFar}, "")
 
-			waitEnded(t, rig, "interrupted", reason)
-			onlyNotice(t, rig.sink, dir, "interrupted", reason)
+			waitEnded(t, rig, "lost", reason)
+			onlyNotice(t, rig.sink, dir, "lost", reason)
+			if appliedState(rig.applier, "interrupted") {
+				t.Fatalf("session %s was set interrupted, want it kept lost", chosenID)
+			}
 		})
 	}
+}
+
+// appliedState reports whether a batch the writer has applied sets a row to state.
+func appliedState(a *noExitApplier, state string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, result := range a.results {
+		for _, op := range result.ops {
+			if set, ok := op.(store.EngineSet); ok && derefString(set.Changes.State) == state {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func TestNoExitRecordInterruptsLostHostUp(t *testing.T) {

@@ -365,15 +365,11 @@ type Manager struct {
 	resumeMu sync.Mutex
 	// hostLocks holds the lock of each remote host, by name (see hostLock). The controller's own host has none here.
 	hostLocks map[string]*sync.Mutex
-	// watching holds the cancel of each remote host's watcher, by name (see watchHost). Close cancels each, so each watcher and
-	// the reconciles it runs end. It is guarded by mu.
+	// watching holds the cancel of each remote host's watcher, by name (see watchHostAdopting). Close cancels each, so
+	// each watcher and the reconciles it runs end. It is guarded by mu.
 	watching map[string]context.CancelFunc
 	// watchers counts the goroutines that watch hosts. Close waits for each to end once it has cancelled them.
 	watchers sync.WaitGroup
-	// hostPending holds, by session id, the engine rows whose turn their host's absence interrupted, as each row was
-	// before its loss. Each is resumed when its host reads reachable again (see holdHostBack and resumeHostBacks), and
-	// an owner's Say drops it (see Say). It is guarded by mu.
-	hostPending map[string]store.EngineRow
 	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump), and the loss
 	// judgements that do (see judgeAfterPump). Close waits for each.
 	resumes sync.WaitGroup
@@ -439,7 +435,6 @@ func NewManager(cfg Config) *Manager {
 		kept:          map[string]*liveSession{},
 		unlisted:      map[string]bool{},
 		quiet:         map[string]struct{}{},
-		hostPending:   map[string]store.EngineRow{},
 		lostResumed:   map[string]bool{},
 		lossWaits:     map[string]*lossWait{},
 		attempts:      map[attemptKey]*attempt{},
@@ -782,12 +777,10 @@ type SayRequest struct {
 // does nothing else, even after a restart. It returns ErrEmptyPrompt for empty text, an error wrapping ErrNoSession when no
 // engine row has the id, and the errors of resumeSession when a live session cannot be started.
 //
-// The owner's Say drops the session from the rows that resume once their host reads reachable again (see holdHostBack),
-// and ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is then refused, so
-// the owner's call is the one that acts on the row.
+// The owner's Say ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is
+// then refused, so the owner's call is the one that acts on the row.
 func (m *Manager) Say(ctx context.Context, req SayRequest) error {
 	defer m.calls.enter()()
-	m.dropHostPending(req.ID)
 	m.endLossWait(req.ID)
 	if err := m.sayPrompt(ctx, req); err != nil {
 		return err
@@ -2051,7 +2044,7 @@ func (m *Manager) Close() {
 		live.cancel()
 	}
 	m.pumps.Wait()
-	// Each host watcher ends at once, since Close cancelled it (see watchHost), and none starts after the close.
+	// Each host watcher ends at once, since Close cancelled it (see watchHostAdopting), and none starts after the close.
 	m.watchers.Wait()
 	// Each resume that waits for a pump ends with the pump, or with the close (see resumeAfterPump).
 	m.resumes.Wait()
@@ -2534,7 +2527,7 @@ func (m *Manager) lostEvent(ctx context.Context, live *liveSession, event sessio
 		m.logger.WarnContext(ctx, "read session before its exit", "session", live.id, "err", err)
 		return nil, false
 	}
-	lost := &lostExit{row: row, class: m.classifyLoss(row, exit), ended: endedOf(exit)}
+	lost := &lostExit{row: row, class: lossOf(row, exit), ended: endedOf(exit)}
 	if holderWord(exit) {
 		m.metrics.HolderLost(ctx)
 	}
@@ -3054,22 +3047,16 @@ func drainsOnExit(ev session.Exited) bool {
 	return !noExitRecord(ev) || errors.Is(ev.ExitErr, holder.ErrUnattachable)
 }
 
-// classifyLoss returns how the exit ev of a session whose row was row before the exit is recorded. A host that reports no
+// lossOf returns how the exit ev of a session whose row was row before the exit is recorded. A host that reports no
 // holder loses the session, with a reason that says so (see goneClass). A holder that cannot be attached is recorded as
-// unattachableClass. Otherwise the session is interrupted when its host went away with the record, which the error reports
-// as HostGone, or when the row's host reads unreachable now. Otherwise the host answered and the holder left no record, so
-// the session is lost.
-func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass {
+// unattachableClass. Otherwise the holder ended with no exit record, which is a loss of the holder as its host reports
+// it, whatever the host's reach: the session is lost.
+func lossOf(row store.EngineRow, ev session.Exited) lossClass {
 	switch {
 	case errors.Is(ev.ExitErr, holder.ErrGone):
 		return goneClass(row)
 	case errors.Is(ev.ExitErr, holder.ErrUnattachable):
 		return unattachableClass(row)
-	}
-	var noRecord *holder.NoExitRecordError
-	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord != nil && noRecord.HostGone
-	if hostGone || !m.rowReachable(row) {
-		return lossClass{state: stateInterrupted, reason: hostAbsenceReason(row.Host)}
 	}
 	return lossClass{state: stateLost, reason: fmt.Sprintf("its holder ended with no exit record on %s", row.Host)}
 }
