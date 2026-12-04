@@ -5,14 +5,12 @@
 package fleettest
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,12 +128,6 @@ type agentRig struct {
 	clock       *fakeClock
 	stopped     atomic.Bool
 	stop        sync.Once
-	// linkMu guards dials and links.
-	linkMu sync.Mutex
-	// dials counts the holder links the agent has been asked to dial, and links holds those it dialed that CutLinks has
-	// not cut.
-	dials int
-	links []net.Conn
 }
 
 // Options configure the agents of a fleet. Each agent's holders run its sessions with Shell, Claude and Environ, as
@@ -608,28 +600,11 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		UnitState: unitStateUnsupported,
 		Clock:     rig.clock,
 		HostWork:  countedHostWork{HostWork: agent, host: name, acks: f.acks},
-		LinkDial:  func(ctx context.Context, id string) (net.Conn, error) { return rig.openLink(ctx, relayAddr, id) },
 	}
 	go func() { rig.takeDone <- fleetagent.Take(loopCtx, cfg) }()
 	go func() { rig.reportDone <- fleetagent.Report(loopCtx, cfg) }()
 
 	f.agents[name] = rig
-}
-
-// openLink dials the holder link of the Work whose id is id through the relay at relayAddr, as dialLink does, and keeps
-// the connection for CutLinks. It counts each dial, which LinkDials reports.
-func (r *agentRig) openLink(ctx context.Context, relayAddr, id string) (net.Conn, error) {
-	r.linkMu.Lock()
-	r.dials++
-	r.linkMu.Unlock()
-	conn, err := dialLink(ctx, relayAddr, id)
-	if err != nil {
-		return nil, err
-	}
-	r.linkMu.Lock()
-	defer r.linkMu.Unlock()
-	r.links = append(r.links, conn)
-	return conn, nil
 }
 
 // countedHostWork is the HostWork of an agent that counts each Work the agent carries out for host. The counts are kept by
@@ -644,14 +619,6 @@ type countedHostWork struct {
 func (c countedHostWork) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
 	c.acks.recordCarryOut(c.host, work)
 	return c.HostWork.Answer(ctx, work)
-}
-
-// Link counts work as carried out, then runs it.
-func (c countedHostWork) Link(
-	ctx context.Context, work *fleetv1.Work, dial func(context.Context) (net.Conn, error),
-) *fleetv1.Result {
-	c.acks.recordCarryOut(c.host, work)
-	return c.HostWork.Link(ctx, work, dial)
 }
 
 // Follow counts work as carried out, then runs it.
@@ -765,32 +732,6 @@ func (f *Fleet) awaitReconnect(rig *agentRig, name string) {
 		select {
 		case <-changed:
 		case <-rig.clock.armed:
-		}
-	}
-}
-
-// LinkDials returns how many holder links the agent named name has been asked to dial. The agent dials one for each
-// attach, gate_attach and gone Work it is given.
-func (f *Fleet) LinkDials(tb testing.TB, name string) int {
-	tb.Helper()
-	rig := f.rig(tb, name)
-	rig.linkMu.Lock()
-	defer rig.linkMu.Unlock()
-	return rig.dials
-}
-
-// CutLinks closes each holder link that the agent named name dialed since the last cut, so each link through them
-// drops. A connection that the far end has already closed is not an error.
-func (f *Fleet) CutLinks(tb testing.TB, name string) {
-	tb.Helper()
-	rig := f.rig(tb, name)
-	rig.linkMu.Lock()
-	links := rig.links
-	rig.links = nil
-	rig.linkMu.Unlock()
-	for _, conn := range links {
-		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			tb.Errorf("cut a holder link of agent %s: %v", name, err)
 		}
 	}
 }
@@ -1154,60 +1095,6 @@ func (t secretTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("fleettest: round trip: %w", err)
 	}
 	return resp, nil
-}
-
-// dialLink dials the holder link of the Work whose id is id through the relay at relayAddr. It sends the upgrade of
-// protocol.LinkPath with the id, and returns the raw connection once the controller answers 101 Switching Protocols.
-// Any other answer fails the dial, and so does a ctx that ends before the answer.
-func dialLink(ctx context.Context, relayAddr, id string) (net.Conn, error) {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp", relayAddr)
-	if err != nil {
-		return nil, fmt.Errorf("fleettest: dial the relay: %w", err)
-	}
-	req, err := http.NewRequestWithContext(
-		ctx, http.MethodGet, "http://"+relayAddr+protocol.LinkPath+url.PathEscape(id), nil,
-	)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("fleettest: holder link request: %w", err), conn.Close())
-	}
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", protocol.LinkUpgrade)
-	req.Header.Set(protocol.HeaderSecret, fleetSecret)
-	// closed receives the error of the close that ctx's end starts, so the close is never dropped.
-	closed := make(chan error, 1)
-	stop := context.AfterFunc(ctx, func() { closed <- conn.Close() })
-	reader := bufio.NewReader(conn)
-	err = req.Write(conn)
-	var resp *http.Response
-	if err == nil {
-		resp, err = http.ReadResponse(reader, req)
-	}
-	if !stop() {
-		return nil, errors.Join(fmt.Errorf("fleettest: holder link %s: %w", id, ctx.Err()), <-closed)
-	}
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("fleettest: holder link %s: %w", id, err), conn.Close())
-	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		return nil, errors.Join(
-			fmt.Errorf("fleettest: holder link %s answered %s, not 101 Switching Protocols", id, resp.Status),
-			resp.Body.Close(), conn.Close(),
-		)
-	}
-	if closeErr := resp.Body.Close(); closeErr != nil {
-		return nil, errors.Join(
-			fmt.Errorf("fleettest: holder link %s: close the answer: %w", id, closeErr), conn.Close(),
-		)
-	}
-	// The controller speaks the holder wire only once the host has answered, so the reader holds no bytes of the link.
-	if buffered := reader.Buffered(); buffered > 0 {
-		return nil, errors.Join(
-			fmt.Errorf("fleettest: holder link %s carried %d bytes before the host answered", id, buffered),
-			conn.Close(),
-		)
-	}
-	return conn, nil
 }
 
 // runUnitUnsupported is the RunUnit of each agent. The fleet's agents run no install, so it fails any run.

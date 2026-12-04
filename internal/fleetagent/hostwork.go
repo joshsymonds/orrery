@@ -3,7 +3,6 @@ package fleetagent
 import (
 	"context"
 	"fmt"
-	"net"
 	"strconv"
 	"sync"
 
@@ -11,16 +10,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
-// HostWork is the host's side of the host-work kinds of Work. Answer runs every kind except attach, gate_attach, gone
-// and follow, and returns the Result the Work answers with. Link runs those three over the holder link: it returns a
-// failed Result without dialing when the link cannot start, and otherwise it dials with dial, runs the splice on its own
-// goroutine, and returns the ok Result, which for gone carries the exit record. Follow runs a follow, and its Result
-// settles the follow.
+// HostWork is the host's side of the host-work kinds of Work. Answer runs every kind except follow, and returns the Result
+// the Work answers with. Follow runs a follow, and its Result settles the follow.
 type HostWork interface {
-	// Answer runs work, a Work of a kind other than attach, gate_attach, gone and follow, and returns its Result.
+	// Answer runs work, a Work of a kind other than follow, and returns its Result.
 	Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result
-	// Link runs work, a Work of kind attach, gate_attach or gone, over the connection dial returns.
-	Link(ctx context.Context, work *fleetv1.Work, dial func(context.Context) (net.Conn, error)) *fleetv1.Result
 	// Follow runs work, a Work of kind follow, until the follow settles, and returns its Result. Each push of the holder's
 	// stdout goes to push, which returns the ReportResponse of the report that carried it.
 	Follow(
@@ -32,8 +26,8 @@ type HostWork interface {
 // Compile-time check that the node Agent is the HostWork of its host.
 var _ HostWork = (*node.Agent)(nil)
 
-// isHostWork reports whether work is one of the kinds that Config.HostWork answers: those from launch on, except attach,
-// gate_attach and gone, which Link runs, and the follow, write and cursor kinds.
+// isHostWork reports whether work is one of the kinds that Config.HostWork answers: those from launch on, including the
+// follow, write and cursor kinds.
 func isHostWork(work *fleetv1.Work) bool {
 	switch work.GetKind().(type) {
 	case *fleetv1.Work_Launch, *fleetv1.Work_Stop, *fleetv1.Work_Kill, *fleetv1.Work_Clear, *fleetv1.Work_StopOrphan,

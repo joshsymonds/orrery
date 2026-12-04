@@ -33,8 +33,8 @@ const doneDir = "fleet/done"
 type restartClass int
 
 const (
-	// restartRerun is a Work that is carried out again when it is delivered again: a read, a watch, a folder check, a link,
-	// a cancel, a follow, a write, a cursor, and the host-work kinds that change nothing.
+	// restartRerun is a Work that is carried out again when it is delivered again: a read, a watch, a folder check, a
+	// cancel, a follow, a write, a cursor, and the host-work kinds that change nothing.
 	restartRerun restartClass = iota
 	// restartInterrupt is a Work that changes the host and may already have done so. It is answered with an INTERRUPTED
 	// Result when the agent starts, and it is never carried out again, which includes each send.
@@ -95,9 +95,9 @@ func isCancel(work *fleetv1.Work) bool {
 }
 
 // hostLikeKind reports whether work is a kind whose id the controller may give as h followed by a decimal: a host-work
-// kind, a link kind, or a cancel, which names a host-work item. Every other kind's id is a decimal.
+// kind, or a cancel, which names a host-work item. Every other kind's id is a decimal.
 func hostLikeKind(work *fleetv1.Work) bool {
-	return isCancel(work) || isHostWork(work) || isLink(work)
+	return isCancel(work) || isHostWork(work)
 }
 
 // validRecordID reports whether id names a record file: a decimal id, optionally with the h that a host-work id carries. A
@@ -107,8 +107,8 @@ func validRecordID(id string) bool {
 	return err == nil
 }
 
-// recordable returns an error when work's id cannot name its records: an id that is not a decimal, or, for a host-work kind,
-// a cancel or a link, an h followed by a decimal. A Work whose id names no record is declined, and nothing is recorded for it.
+// recordable returns an error when work's id cannot name its records: an id that is not a decimal, or, for a host-work kind
+// or a cancel, an h followed by a decimal. A Work whose id names no record is declined, and nothing is recorded for it.
 func recordable(work *fleetv1.Work) error {
 	id := work.GetId()
 	if hostLikeKind(work) {
