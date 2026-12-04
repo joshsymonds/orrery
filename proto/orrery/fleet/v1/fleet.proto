@@ -103,10 +103,6 @@ message Work {
     // Launch asks the host to start the session of a launch under a holder, as holderhost.Host.Launch does.
     Launch launch = 13;
 
-    // Attach asks the host to splice a connection onto the holder socket of a session, as holderhost.Host.Reattach does.
-    // The host dials the connection over the link that the Work's id names.
-    Attach attach = 14;
-
     // Stop asks the host to end the holder of a session and leave its directory in place, as holderhost.Host.Stop does.
     Stop stop = 15;
 
@@ -120,16 +116,8 @@ message Work {
     // does.
     StopOrphan stop_orphan = 18;
 
-    // Gone asks the host for the gone holder of a session: its exit record in the Result, and its stdout from the
-    // Gone's offset to its end over the link that the Work's id names.
-    Gone gone = 19;
-
     // Sessions asks the host for the ids of the sessions that have a holder directory on it.
     Sessions sessions = 20;
-
-    // End waits until the holder of a session has ended, then answers with its exit record, which is absent when the
-    // holder wrote none, as after a kill.
-    End end = 21;
 
     // Git asks the host to run one git, as hostexec.Host.Git does.
     Git git = 22;
@@ -142,10 +130,6 @@ message Work {
 
     // GateLaunch asks the host to start a gate's child under a holder, as hostexec.Host.Launch does.
     GateLaunch gate_launch = 25;
-
-    // GateAttach asks the host to splice a connection onto the holder socket of a gate directory, as hostexec.Host.Reattach
-    // does. The host dials the connection over the link that the Work's id names.
-    GateAttach gate_attach = 26;
 
     // GateStop asks the host to end the holder of a gate directory and leave the directory in place, as hostexec.Host.Stop
     // does.
@@ -202,6 +186,22 @@ message Work {
   // Field 33 and the name host_state were the HostState field, which the host's Health replaces.
   reserved 33;
   reserved "host_state";
+
+  // Field 14 and the name attach were the Attach field, which the follow of a session replaces.
+  reserved 14;
+  reserved "attach";
+
+  // Field 19 and the name gone were the Gone field, which the follow of a session replaces.
+  reserved 19;
+  reserved "gone";
+
+  // Field 21 and the name end were the End field, which the follow of a session replaces.
+  reserved 21;
+  reserved "end";
+
+  // Field 26 and the name gate_attach were the GateAttach field, which the follow of a gate replaces.
+  reserved 26;
+  reserved "gate_attach";
 }
 
 // WorkKind names the kind of a Work, one value for each field of the Work's kind oneof. Each value is the number of the
@@ -246,8 +246,9 @@ enum WorkKind {
   // The kind of launch.
   WORK_KIND_LAUNCH = 13;
 
-  // The kind of attach.
-  WORK_KIND_ATTACH = 14;
+  // The value 14 and the name WORK_KIND_ATTACH were the kind of attach, which the follow of a session replaces.
+  reserved 14;
+  reserved "WORK_KIND_ATTACH";
 
   // The kind of stop.
   WORK_KIND_STOP = 15;
@@ -261,14 +262,16 @@ enum WorkKind {
   // The kind of stop_orphan.
   WORK_KIND_STOP_ORPHAN = 18;
 
-  // The kind of gone.
-  WORK_KIND_GONE = 19;
+  // The value 19 and the name WORK_KIND_GONE were the kind of gone, which the follow of a session replaces.
+  reserved 19;
+  reserved "WORK_KIND_GONE";
 
   // The kind of sessions.
   WORK_KIND_SESSIONS = 20;
 
-  // The kind of end.
-  WORK_KIND_END = 21;
+  // The value 21 and the name WORK_KIND_END were the kind of end, which the follow of a session replaces.
+  reserved 21;
+  reserved "WORK_KIND_END";
 
   // The kind of git.
   WORK_KIND_GIT = 22;
@@ -282,8 +285,9 @@ enum WorkKind {
   // The kind of gate_launch.
   WORK_KIND_GATE_LAUNCH = 25;
 
-  // The kind of gate_attach.
-  WORK_KIND_GATE_ATTACH = 26;
+  // The value 26 and the name WORK_KIND_GATE_ATTACH were the kind of gate_attach, which the follow of a gate replaces.
+  reserved 26;
+  reserved "WORK_KIND_GATE_ATTACH";
 
   // The kind of gate_stop.
   WORK_KIND_GATE_STOP = 27;
@@ -379,16 +383,6 @@ message LaunchSpec {
   bool step = 7;
 }
 
-// Attach names the session whose holder an attach Work splices a connection onto, and the stdout offset the attach
-// replays from.
-message Attach {
-  // The session whose holder the connection is spliced onto. Its holder is found by this id.
-  string session = 1;
-
-  // The stdout offset the attach replays from.
-  int64 offset = 2;
-}
-
 // Stop names the session whose holder a stop Work ends.
 message Stop {
   // The session whose holder ends. Its holder directory is left in place.
@@ -413,23 +407,8 @@ message StopOrphan {
   string session = 1;
 }
 
-// Gone names the session whose gone holder a gone Work reads, and the stdout offset its stdout streams from.
-message Gone {
-  // The session whose gone holder is read. Its holder is found by this id.
-  string session = 1;
-
-  // The stdout offset the spooled stdout streams from.
-  int64 offset = 2;
-}
-
 // Sessions asks for the ids of the sessions that have a holder directory on the host. It has no fields.
 message Sessions {}
-
-// End names the session whose holder an end Work waits on.
-message End {
-  // The session whose holder has ended when the Result comes.
-  string session = 1;
-}
 
 // Git names one git run a git Work makes on the host.
 message Git {
@@ -587,15 +566,6 @@ message GateSpec {
 
   // The number of newest output bytes the gate keeps in its exit record. Zero keeps the holder's default.
   int64 tail = 9;
-}
-
-// GateAttach names the gate directory whose holder a gate_attach Work splices a connection onto.
-message GateAttach {
-  // The holder directory of the gate.
-  string holder_dir = 1;
-
-  // The systemd-run path the holder was launched under, or empty when it was started plainly.
-  string scope = 2;
 }
 
 // GateStop names the gate directory whose holder a gate_stop Work ends, leaving the directory in place.
@@ -971,13 +941,6 @@ message Result {
     // ExitRecord answers an exit_record Work with the exit record of the gate directory's holder.
     ExitAnswer exit_record = 16;
 
-    // End answers an end Work with the exit record of the session's holder.
-    ExitAnswer end = 17;
-
-    // Gone answers a gone Work with the exit record of the session's gone holder. The stdout that follows comes over the
-    // link that the Work's id names.
-    ExitAnswer gone = 18;
-
     // Git answers a git Work with what git wrote and how it ended.
     GitAnswer git = 19;
 
@@ -1005,6 +968,14 @@ message Result {
 
   reserved 24;
   reserved "host_state";
+
+  // Field 17 and the name end were the End answer, which the follow of a session answers with.
+  reserved 17;
+  reserved "end";
+
+  // Field 18 and the name gone were the Gone answer, which the follow of a session answers with.
+  reserved 18;
+  reserved "gone";
 }
 
 // ResultCode names why a failed Result failed: a Connect code name, or a holder class the node protocol names.
@@ -1094,8 +1065,8 @@ message SessionsAnswer {
   repeated string sessions = 1;
 }
 
-// ExitAnswer is the answer of an exit_record, end, gone or follow Work: the exit record of a holder, and whether the holder
-// wrote one.
+// ExitAnswer is the answer of an exit_record or follow Work: the exit record of a holder, and whether the holder wrote
+// one.
 message ExitAnswer {
   // The exit record. It is set only when written is true.
   Exit exit = 1;

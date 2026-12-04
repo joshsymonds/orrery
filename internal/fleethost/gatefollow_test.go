@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/fleettest"
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -54,7 +53,7 @@ func requireGateEnded(t *testing.T, held hostexec.Held) {
 }
 
 // TestHolderEndMessageGateFollow checks that a gate's end comes through its follow: the held child's Wait returns once the
-// follow has carried the exit record, which holds the child's exit code and stdout tail, and no gate_attach Work is queued.
+// follow has carried the exit record, which holds the child's exit code and stdout tail.
 func TestHolderEndMessageGateFollow(t *testing.T) {
 	t.Parallel()
 	fleet := fleettest.Start(t, "b")
@@ -64,9 +63,6 @@ func TestHolderEndMessageGateFollow(t *testing.T) {
 	release(t, fifo)
 	requireGateEnded(t, held)
 	requireExit(t, fleet.Holders["b"].Exec(), dir)
-	if queued := fleet.Queued(t, "b", fleetv1.WorkKind_WORK_KIND_GATE_ATTACH); len(queued) != 0 {
-		t.Fatalf("the gate's end queued %d gate_attach Works: the end travels by the gate's follow", len(queued))
-	}
 }
 
 // TestHolderEndMessageGateEnded checks that a follow of a gate whose holder has already ended settles at once with the record the

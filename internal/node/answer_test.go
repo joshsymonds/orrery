@@ -152,8 +152,8 @@ func TestAnswerWorkFile(t *testing.T) {
 		fleetv1.ResultCode_RESULT_CODE_REFUSED)
 }
 
-// TestAnswerWorkSessions launches a session and lists it. Stop ends it, and end answers with the record that the stop left.
-// Clear removes the session, which sessions then no longer lists, and a stop of a session with no holder is answered gone.
+// TestAnswerWorkSessions launches a session and lists it. Stop ends it, and a follow of it settles with the record that the stop
+// left. Clear removes the session, which sessions then no longer lists, and a stop of a session with no holder is answered gone.
 func TestAnswerWorkSessions(t *testing.T) {
 	rig := newAnswerRig(t, AgentConfig{})
 	const session = "listed"
@@ -167,11 +167,10 @@ func TestAnswerWorkSessions(t *testing.T) {
 	}
 	stopWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Stop{Stop: &fleetv1.Stop{Session: session}}}
 	wantResult(t, rig.answer(t, stopWork), &fleetv1.Result{Id: answerID, Ok: true})
-	endWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: session}}}
-	ended := rig.answer(t, endWork)
-	if exit := ended.GetEnd(); !exit.GetWritten() ||
+	ended := rig.agent.Follow(t.Context(), followWork(session, 0), (&followPushes{}).push)
+	if exit := ended.GetFollow(); !exit.GetWritten() ||
 		exit.GetExit().GetExitReason() != fleetv1.ExitReason_EXIT_REASON_STOPPED {
-		t.Fatalf("end after stop = %v, want the stopped exit record", ended)
+		t.Fatalf("follow after stop = %v, want the stopped exit record", ended)
 	}
 	clearWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Clear{Clear: &fleetv1.Clear{Session: session}}}
 	wantResult(t, rig.answer(t, clearWork), &fleetv1.Result{Id: answerID, Ok: true})
@@ -182,17 +181,17 @@ func TestAnswerWorkSessions(t *testing.T) {
 	wantCode(t, rig.answer(t, unknown), fleetv1.ResultCode_RESULT_CODE_GONE)
 }
 
-// TestAnswerWorkEndNoExitRecord kills a session, which leaves no exit record, and then ends it. End answers ok with no exit
-// record, and its answer says the holder wrote none.
-func TestAnswerWorkEndNoExitRecord(t *testing.T) {
+// TestAnswerWorkFollowNoExitRecord kills a session, which leaves no exit record, and then follows it. The follow settles ok with
+// no exit record, and its answer says the holder wrote none.
+func TestAnswerWorkFollowNoExitRecord(t *testing.T) {
 	rig := newAnswerRig(t, AgentConfig{})
 	const session = "killed"
 	rig.launch(t, session)
 	killWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Kill{Kill: &fleetv1.Kill{Session: session}}}
 	wantResult(t, rig.answer(t, killWork), &fleetv1.Result{Id: answerID, Ok: true})
-	endWork := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: session}}}
-	wantResult(t, rig.answer(t, endWork), &fleetv1.Result{
-		Id: answerID, Ok: true, Answer: &fleetv1.Result_End{End: &fleetv1.ExitAnswer{}},
+	followed := rig.agent.Follow(t.Context(), followWork(session, 0), (&followPushes{}).push)
+	wantResult(t, followed, &fleetv1.Result{
+		Id: followID, Ok: true, Answer: &fleetv1.Result_Follow{Follow: &fleetv1.ExitAnswer{}},
 	})
 }
 
@@ -315,16 +314,15 @@ func TestAnswerWorkWakeDeclineAndState(t *testing.T) {
 	wantCode(t, rig.answer(t, declineWork), fleetv1.ResultCode_RESULT_CODE_QUESTION_NOT_OPEN)
 }
 
-// TestAnswerWorkUnservedKindUnimplemented answers an attach and a gone, which Link serves rather than Answer. Each is answered
-// failed with result_code unimplemented, and its detail names the kind.
+// TestAnswerWorkUnservedKindUnimplemented answers a follow, which Follow serves rather than Answer. It is answered failed with
+// result_code unimplemented, and its detail names the kind.
 func TestAnswerWorkUnservedKindUnimplemented(t *testing.T) {
 	rig := newAnswerRig(t, AgentConfig{})
 	for _, tc := range []struct {
 		kind string
 		work *fleetv1.Work
 	}{
-		{kind: "attach", work: &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{}}}},
-		{kind: "gone", work: &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Gone{Gone: &fleetv1.Gone{}}}},
+		{kind: "follow", work: followWork("s", 0)},
 	} {
 		got := rig.answer(t, tc.work)
 		if got.GetOk() || got.GetResultCode() != fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED {

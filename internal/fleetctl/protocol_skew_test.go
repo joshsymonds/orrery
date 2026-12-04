@@ -24,11 +24,6 @@ func protocolHeartbeat(protocol uint32) *fleetv1.ReportRequest {
 	}}
 }
 
-// attachWork returns the Work of an attach host-work kind, without an id. A CallHost of it waits without a bound.
-func attachWork() *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: "synthetic-session"}}}
-}
-
 // queueHeld queues work of kind in paneHost's inbox through the store, as a controller that has since restarted left it, so no
 // Keeper holds a caller for it. It returns the item's id in decimal.
 func queueHeld(t *testing.T, st *store.Store, kind fleetv1.WorkKind, work *fleetv1.Work) string {

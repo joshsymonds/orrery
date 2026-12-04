@@ -171,8 +171,8 @@ const (
 	fileOpEvalSymlinks = fleetv1.FileOperation_FILE_OPERATION_EVAL_SYMLINKS
 )
 
-// sessionWork returns the Work of answerID that the session op of its name carries out on session: stop, kill, clear,
-// stop_orphan or end, as the test names it.
+// sessionWork returns the Work of answerID that the session op of its name carries out on session: stop, kill, clear or
+// stop_orphan, as the test names it. Any other name is a Work with no kind, which Answer does not serve.
 func sessionWork(kind, session string) *fleetv1.Work {
 	switch kind {
 	case "stop":
@@ -187,7 +187,7 @@ func sessionWork(kind, session string) *fleetv1.Work {
 			Kind: &fleetv1.Work_StopOrphan{StopOrphan: &fleetv1.StopOrphan{Session: session}},
 		}
 	default:
-		return &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_End{End: &fleetv1.End{Session: session}}}
+		return &fleetv1.Work{Id: answerID}
 	}
 }
 
@@ -251,8 +251,8 @@ func TestNodeAgentPassesStepAndClaudeOptionsToHolders(t *testing.T) {
 }
 
 // TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors lists the session that a launch started. It answers a
-// Work that Answer does not serve, and an op on a session the agent does not know, with a failed Result, and a follow
-// of such a session settles with gone.
+// Work with no kind, which Answer does not serve, and an op on a session the agent does not know, with a failed Result, and a
+// follow of such a session settles with gone.
 func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	agent := newKeptAgent(t, local, stateDir)
@@ -262,35 +262,32 @@ func TestNodeAgentSessionsListsSessionAndAnswersUnknownsWithErrors(t *testing.T)
 	if !slices.Equal(listed.GetSessions().GetSessions(), []string{"listed"}) {
 		t.Fatalf("sessions = %v, want [listed]", listed.GetSessions().GetSessions())
 	}
-	unserved := &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Attach{Attach: &fleetv1.Attach{Session: "listed"}}}
+	unserved := &fleetv1.Work{Id: answerID}
 	wantCode(t, call(t, agent, unserved), fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED)
-	for _, kind := range []string{"stop", "kill", "clear", "stop-orphan", "end"} {
+	for _, kind := range []string{"stop", "kill", "clear", "stop-orphan"} {
 		wantCode(t, call(t, agent, sessionWork(kind, "unknown")), fleetv1.ResultCode_RESULT_CODE_GONE)
 	}
 	pushes := &followPushes{}
 	wantCode(t, agent.Follow(t.Context(), followWork("unknown", 0), pushes.push), fleetv1.ResultCode_RESULT_CODE_GONE)
 }
 
-// TestNodeAgentEndWaitsUntilStop has end wait on a session while the controller stops it, and then answers with the exit
-// record that the stop left.
+// TestNodeAgentEndWaitsUntilStop has a follow of a session run while the controller stops it, and the follow settles with
+// the exit record that the stop left.
 func TestNodeAgentEndWaitsUntilStop(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	agent := newKeptAgent(t, local, stateDir)
 	launchKeptSession(t, agent, "ended")
 
-	ended := make(chan *fleetv1.Result, 1)
-	go func() { ended <- call(t, agent, sessionWork("end", "ended")) }()
-	if res := call(t, agent, sessionWork("stop", "ended")); !res.GetOk() {
-		t.Fatalf("stop: %+v", res)
-	}
-	if end := <-ended; !end.GetOk() || !exitStopped(end.GetEnd()) {
-		t.Fatalf("end = %+v, want ok and the stopped exit record", end)
+	done := runFollow(t, agent, followWork("ended", 0), &followPushes{})
+	stopSession(t, agent, "ended")
+	if res := <-done; !res.GetOk() || !exitStopped(res.GetFollow()) {
+		t.Fatalf("follow = %+v, want ok and the stopped exit record", res)
 	}
 }
 
-// TestNodeAgentStopKillAndClearEndSession ends three sessions. Stop ends one, and end then answers with the record of that
-// stop. Kill ends another, and end answers once its lock is free. Clear removes the third holder's directory, so end finds
-// the session unknown and sessions no longer lists it.
+// TestNodeAgentStopKillAndClearEndSession ends three sessions. Stop ends one, and a follow of it then settles with the record
+// of that stop. Kill ends another, and a follow of it settles ok once its lock is free. Clear removes the third holder's
+// directory, so a follow of it settles GONE, and sessions no longer lists it.
 func TestNodeAgentStopKillAndClearEndSession(t *testing.T) {
 	local, stateDir := nodeLocal(t)
 	agent := newKeptAgent(t, local, stateDir)
@@ -301,22 +298,23 @@ func TestNodeAgentStopKillAndClearEndSession(t *testing.T) {
 	if res := call(t, agent, sessionWork("stop", "stopped")); !res.GetOk() {
 		t.Fatalf("stop: %+v", res)
 	}
-	stopped := call(t, agent, sessionWork("end", "stopped"))
-	if !exitStopped(stopped.GetEnd()) {
-		t.Fatalf("end after stop = %+v, want the stopped exit record", stopped)
+	stopped := agent.Follow(t.Context(), followWork("stopped", 0), (&followPushes{}).push)
+	if !stopped.GetOk() || !exitStopped(stopped.GetFollow()) {
+		t.Fatalf("follow after stop = %+v, want ok and the stopped exit record", stopped)
 	}
 
 	if res := call(t, agent, sessionWork("kill", "killed")); !res.GetOk() {
 		t.Fatalf("kill: %+v", res)
 	}
-	if res := call(t, agent, sessionWork("end", "killed")); !res.GetOk() {
-		t.Fatalf("end after kill = %+v, want ok", res)
+	if res := agent.Follow(t.Context(), followWork("killed", 0), (&followPushes{}).push); !res.GetOk() {
+		t.Fatalf("follow after kill = %+v, want ok", res)
 	}
 
 	if res := call(t, agent, sessionWork("clear", "cleared")); !res.GetOk() {
 		t.Fatalf("clear: %+v", res)
 	}
-	wantCode(t, call(t, agent, sessionWork("end", "cleared")), fleetv1.ResultCode_RESULT_CODE_GONE)
+	wantCode(t, agent.Follow(t.Context(), followWork("cleared", 0), (&followPushes{}).push),
+		fleetv1.ResultCode_RESULT_CODE_GONE)
 
 	listed := call(t, agent, &fleetv1.Work{Id: answerID, Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}})
 	if !slices.Equal(listed.GetSessions().GetSessions(), []string{"killed", "stopped"}) {

@@ -151,7 +151,7 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 		update := queueUpdate(t, rig.keeper, paneHost, "1111")
 		// The old Take opens while the host is still ready, and its first send is the update. The works channel is unbuffered,
 		// so that send waits until the test receives the update. The Take's pass for the rest of the inbox runs only after the send
-		// returns, so it sees the behind heartbeat, which the test reports while the send waits. An attach is stored before the
+		// returns, so it sees the behind heartbeat, which the test reports while the send waits. A follow is stored before the
 		// heartbeat, through the store, so it is held back by the behind host's Take as the held send is.
 		_, changed := rig.keeper.Ready(paneHost)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -159,7 +159,7 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 		works := make(chan *fleetv1.Work)
 		done := startOlderTake(ctx, rig.keeper, works)
 		<-changed
-		attach := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_ATTACH, attachWork())
+		heldFollow := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_FOLLOW, followWork("synthetic-session"))
 		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
 		held := queueHeldSend(t, rig.store, "held")
 
@@ -181,12 +181,12 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 				upd.GetTargetBuild(), upd.GetArgv(), testArgv())
 		}
 		reportFrom(t, rig.keeper, resultReport(update))
-		if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{attach, held}) {
-			t.Fatalf("unsettled = %v, want only the attach %s and the held send %s: the update is settled",
-				ids, attach, held)
+		if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{heldFollow, held}) {
+			t.Fatalf("unsettled = %v, want only the follow %s and the held send %s: the update is settled",
+				ids, heldFollow, held)
 		}
 
-		// A fence queued now is the next Work. The held send and the attach are not sent to a behind host, so the fence comes
+		// A fence queued now is the next Work. The held send and the follow are not sent to a behind host, so the fence comes
 		// first.
 		fence := queueUpdate(t, rig.keeper, paneHost, "2222")
 		got = nextWork(t, works, done)
@@ -206,21 +206,21 @@ func TestProtocolSkewUpdatesOlderAgent(t *testing.T) {
 		endTake(t, cancel, done)
 
 		// The old Take ends before the heartbeat that matches the protocol. Reporting that heartbeat while the old Take is open
-		// would wake it to send the held send and the attach, and the agent ends its stream on the attach's kind, which it does not read.
+		// would wake it to send the held send and the follow, and the agent ends its stream on the follow's kind, which it does not read.
 		reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
 		updatedCtx, updatedCancel := context.WithCancel(t.Context())
 		t.Cleanup(updatedCancel)
 		updatedWorks, updatedDone := runTake(updatedCtx, rig.keeper)
-		if first := <-updatedWorks; first.GetId() != attach {
+		if first := <-updatedWorks; first.GetId() != heldFollow {
 			t.Fatalf(
-				"Work after the match = %s, want the held attach %s before the held send %s",
+				"Work after the match = %s, want the held follow %s before the held send %s",
 				first.GetId(),
-				attach,
+				heldFollow,
 				held,
 			)
 		}
 		if second := <-updatedWorks; second.GetId() != held {
-			t.Fatalf("Work after the attach = %s, want the held send %s", second.GetId(), held)
+			t.Fatalf("Work after the follow = %s, want the held send %s", second.GetId(), held)
 		}
 		endTake(t, updatedCancel, updatedDone)
 	})
