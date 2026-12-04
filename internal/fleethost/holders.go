@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -127,25 +126,43 @@ func (h *Host) StopOrphan(ctx context.Context, id string) error {
 	return act(ctx, h, fmt.Sprintf("stop orphan %q", id), work)
 }
 
-// OpenGone reads the child of session id as its gone holder left it, from offset from. The host's gone Work answers with the
-// exit record, and streams the spooled stdout over the link the Work names. The spool is read whole, so the returned Gone
-// holds it in memory.
+// OpenGone reads the child of session id as its gone holder left it, from offset from. The host's follow of the session pushes
+// the spooled stdout from that offset, and settles with the exit record the holder left, so the spool comes over the follow and
+// no link. The spool is read whole, so the returned Gone holds it in memory. A follow the host answers UNATTACHABLE is queued
+// again: the holder keeps its lock a moment after its socket is gone, so the node cannot attach it yet, and the next follow finds
+// it ended. A follow the host answers GONE is an error.
 func (h *Host) OpenGone(parent context.Context, id string, from int64) (holderhost.Gone, error) {
 	op := fmt.Sprintf("gone %q", id)
-	conn, res, err := linked(parent, h, op, goneWork(id, from))
-	if err != nil {
-		return nil, err
+	for {
+		process, err := h.startFollow(parent, id, from, holder.WireVersion)
+		if err != nil {
+			return nil, err
+		}
+		spool, err := readSpool(parent, h, process)
+		if err != nil {
+			return nil, unreachable(parent, h, op, err)
+		}
+		process.mu.Lock()
+		exit, found, settled := process.exit, process.found, process.err
+		process.mu.Unlock()
+		if errors.Is(settled, holder.ErrUnattachable) {
+			if err = parent.Err(); err != nil {
+				return nil, opErr(h, op, err)
+			}
+			continue
+		}
+		// A follow that settles with no exit record carries only NoExitRecordError, which is no failure of the read. Any other
+		// settlement without a record is the host's word of an error, such as GONE, which the read cannot return a spool for.
+		var noRecord *holder.NoExitRecordError
+		if !found && settled != nil && !errors.As(settled, &noRecord) {
+			return nil, settled
+		}
+		gone := &goneSpool{host: h.cfg.Name, spool: bytes.NewReader(spool)}
+		if found {
+			gone.exit = &exit
+		}
+		return gone, nil
 	}
-	defer closeConn(h, conn)
-	spool, err := readSpool(parent, h, conn)
-	if err != nil {
-		return nil, unreachable(parent, h, op, err)
-	}
-	gone := &goneSpool{host: h.cfg.Name, spool: bytes.NewReader(spool)}
-	if exit, found := answerExit(res.GetGone()); found {
-		gone.exit = &exit
-	}
-	return gone, nil
 }
 
 // Sessions returns the ids that have a holder directory on the host.
@@ -206,28 +223,6 @@ func call(ctx context.Context, host *Host, op string, work *fleetv1.Work) (*flee
 	return res, nil
 }
 
-// linked queues work in the host's inbox for a Keeper.Link, and returns the connection that the host dialed for it and the
-// Result the host gave it. An error that the Keeper gives, or a failed Result, is returned in place of the connection.
-func linked(parent context.Context, host *Host, op string, work *fleetv1.Work) (net.Conn, *fleetv1.Result, error) {
-	conn, res, err := host.cfg.Keeper.Link(parent, host.cfg.Name, work)
-	switch {
-	case err != nil:
-		closeConn(host, conn)
-		return nil, nil, unreachable(parent, host, op, err)
-	case res == nil:
-		closeConn(host, conn)
-		return nil, nil, opErr(host, op, errors.New("the host gave no Result"))
-	}
-	if err = holderErr(host, op, res); err != nil {
-		closeConn(host, conn)
-		return nil, nil, err
-	}
-	if conn == nil {
-		return nil, nil, opErr(host, op, errors.New("the host dialed no connection"))
-	}
-	return conn, res, nil
-}
-
 // holderErr returns the error that a failed Result of a holder op carries, as node.Client's respErr returns the error of a
 // Response's code. Each holder result_code wraps the holder package's error for it. A Result with no code, or a failure that
 // its detail names, such as failed, interrupted or canceled, is an error that its detail names. A Result that succeeded has
@@ -271,21 +266,15 @@ func opErr(h *Host, op string, err error) error {
 	return fmt.Errorf("fleethost: %s on %s: %w", op, h.cfg.Name, err)
 }
 
-// closeConn closes conn when it is not nil. A connection that is already closed is not an error, and any other failure is
-// logged, since the exchange on conn is over.
-func closeConn(h *Host, conn net.Conn) {
-	if conn == nil {
-		return
-	}
-	if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		h.cfg.Logger.Debug("fleethost: close a connection", "host", h.cfg.Name, "err", err)
-	}
-}
-
-// readSpool reads conn, the stdout that a gone Work streams, to its end. It closes conn once parent ends, which ends the read.
-func readSpool(parent context.Context, h *Host, conn net.Conn) ([]byte, error) {
-	stop := context.AfterFunc(parent, func() { closeConn(h, conn) })
-	spool, err := io.ReadAll(conn)
+// readSpool reads process's stdout, the spool that a gone holder's follow pushes, to its end. It detaches process once parent
+// ends, which ends the read, and then the error names parent's end.
+func readSpool(parent context.Context, h *Host, process *followProcess) ([]byte, error) {
+	stop := context.AfterFunc(parent, func() {
+		if err := process.Detach(); err != nil {
+			h.cfg.Logger.Debug("fleethost: detach a gone read", "host", h.cfg.Name, "err", err)
+		}
+	})
+	spool, err := io.ReadAll(process)
 	stopped := stop()
 	if err == nil && !stopped {
 		err = fmt.Errorf("the context ended while the spool streamed: %w", parent.Err())
@@ -317,13 +306,8 @@ func launchWork(spec holderhost.Spec) *fleetv1.Work {
 	}}}
 }
 
-// goneWork returns the gone Work that reads the gone holder of session id, with its stdout from offset from.
-func goneWork(id string, from int64) *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Gone{Gone: &fleetv1.Gone{Session: id, Offset: from}}}
-}
-
-// goneSpool is the holderhost.Gone of a session whose holder has ended on the host. Its stdout is the spool the host streamed
-// over the link, and its exit record is the one the host answered with, when it wrote one.
+// goneSpool is the holderhost.Gone of a session whose holder has ended on the host. Its stdout is the spool the host's follow
+// pushed, and its exit record is the one that follow settled with, when the holder wrote one.
 type goneSpool struct {
 	host  string
 	spool *bytes.Reader
