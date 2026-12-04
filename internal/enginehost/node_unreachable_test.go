@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
@@ -471,8 +472,40 @@ func TestAbsenceEndsNothingOfflineSpan(t *testing.T) {
 	}
 }
 
+// spoolHoldsResult reports whether the holder spool in dir holds a complete line whose type is "result", the result line
+// of a turn. The holder appends the child's stdout to the stdout-* segments of dir as it reads it, whether or not the
+// node that started it is up. Segment names are zero-padded, so their name order is the order of the bytes, and a line
+// that a segment boundary splits is read whole. The last element of the split is the bytes after the last newline, which
+// may be a line still being written, so it is not checked.
+func spoolHoldsResult(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	var spool []byte
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), "stdout-") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return false
+		}
+		spool = append(spool, data...)
+	}
+	lines := strings.Split(string(spool), "\n")
+	for _, line := range lines[:len(lines)-1] {
+		if strings.Contains(line, `"type":"result"`) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestAbsenceEndsNothingStepReturn stops b's agent while a step on b is held in its turn, and releases the turn while
-// b is down. Once b is back, the step's return is handed to its observer once.
+// b is down. The step's return reaches b's holder spool during the absence, and the observer has none of it until b is
+// back. Once b is back the return is handed to the observer once, and a later follow of the step, after b's agent
+// stops and returns again, does not hand it over a second time.
 func TestAbsenceEndsNothingStepReturn(t *testing.T) {
 	t.Parallel()
 	rig := newUnreachableRig(t)
@@ -493,8 +526,29 @@ func TestAbsenceEndsNothingStepReturn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fakeclaude.release"), nil, 0o600); err != nil {
 		t.Fatalf("write fakeclaude.release: %v", err)
 	}
+	// The fake's result is in b's holder spool while b's agent is still stopped, and no return has been handed over.
+	spool := holderDir(t, rig.fleet.StateDirs["b"], stepA)
+	waitUntil(t, engineOf(m), "the step's result line in its holder spool on b", func() bool {
+		return spoolHoldsResult(spool)
+	})
+	if n := obs.returned(); n != 0 {
+		t.Fatalf("turn ends handed to the step's observer while b is down = %d, want 0", n)
+	}
+
 	rig.fleet.RestartAgent(t, "b")
 	waitReturns(t, engineOf(m), obs, 1)
+
+	// b's agent stops and returns again, so the step's follow is handed to it once more. Release then returns only once the
+	// step's pump has taken every byte that follow pushed and has handed over each turn end, so the count read after it is
+	// final: a return handed over twice would show here.
+	delivered := rig.fleet.FollowDeliveries(t, "b", stepA)
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", false)
+	rig.fleet.RestartAgent(t, "b")
+	rig.fleet.AwaitFollowDeliveries(t, "b", stepA, delivered+1)
+	if err := m.Release(t.Context(), stepA); err != nil {
+		t.Fatalf("Release of step %s: %v", stepA, err)
+	}
 	if n := obs.returned(); n != 1 {
 		t.Fatalf("turn ends handed to the step's observer = %d, want 1", n)
 	}
