@@ -154,11 +154,9 @@ func waitDuration(text string, def time.Duration) (time.Duration, bool) {
 func knownConditionShape(condition WaitCondition) bool {
 	switch {
 	case condition.Task != 0:
-		return condition.Epic == "" && condition.Repository == "" && condition.Ref == "" && condition.Contains == "" &&
-			condition.Path == "" && condition.Text == ""
+		return condition.Epic == "" && !hasRefFields(condition)
 	case condition.Epic != "":
-		return condition.Repository == "" && condition.Ref == "" && condition.Contains == "" &&
-			condition.Path == "" && condition.Text == ""
+		return !hasRefFields(condition)
 	case condition.Contains != "":
 		return condition.Path == "" && condition.Text == ""
 	case condition.Path != "":
@@ -166,6 +164,13 @@ func knownConditionShape(condition WaitCondition) bool {
 	default:
 		return condition.Text == "" && (condition.Repository != "" || condition.Ref != "")
 	}
+}
+
+// hasRefFields reports whether condition names any of the fields of a ref condition: repository, ref, contains, path or
+// text.
+func hasRefFields(condition WaitCondition) bool {
+	return condition.Repository != "" || condition.Ref != "" || condition.Contains != "" || condition.Path != "" ||
+		condition.Text != ""
 }
 
 // conditionRefusals returns the refusal lines of condition, entry i of a wait's until. A condition of no known shape gets
