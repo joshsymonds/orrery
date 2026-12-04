@@ -113,11 +113,11 @@ func checkSplit(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 		return RefusalError(fmt.Sprintf("the split of task %d of epic %s has fewer than two descendants",
 			action.Task, action.Epic))
 	}
+	if refusal := checkSplitFiles(action); refusal != nil {
+		return refusal
+	}
 	claims, err := claimsOf(ctx, queries, action.Epic, action.Task)
 	if err != nil {
-		return err
-	}
-	if err = checkSplitFiles(action); err != nil {
 		return err
 	}
 	return checkSplitClaims(action, claims)
