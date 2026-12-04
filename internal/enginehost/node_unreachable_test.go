@@ -4,9 +4,12 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleettest"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -306,4 +309,270 @@ func TestNodeUnreachableControllerStartedWhileDownReAdopts(t *testing.T) {
 	if n := countRows(t, rig.path, "engine_text"); n != 1 {
 		t.Fatalf("unfinished text rows after the re-adoption = %d, want the stalled block's 1", n)
 	}
+}
+
+// absenceSession is a session on b that the tests of b's absence keep: its id, the directory it runs in and the pid
+// of its fake claude.
+type absenceSession struct {
+	id  string
+	dir string
+	pid int
+}
+
+// absenceIDs returns the session ids of sessions, in order.
+func absenceIDs(sessions ...absenceSession) []string {
+	ids := make([]string, 0, len(sessions))
+	for _, s := range sessions {
+		ids = append(ids, s.id)
+	}
+	return ids
+}
+
+// startAbsenceSession starts a session on b in a new directory, waits until its first reply block is stored, and
+// returns it.
+func startAbsenceSession(t *testing.T, rig unreachableRig, m *Manager) absenceSession {
+	t.Helper()
+	dir := t.TempDir()
+	id := startReplied(t, rig, m, StartRequest{Dir: dir, Prompt: nodePrompt, Host: "b"})
+	return absenceSession{id: id, dir: dir, pid: fakePID(t, dir)}
+}
+
+// waitDone waits until each session in ids reads done, so that each has ended its turn and its row is settled before
+// a test takes b away.
+func waitDone(t *testing.T, rig unreachableRig, m *Manager, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		waitUntil(t, engineOf(m), "session "+id+" done", func() bool {
+			row, err := rig.s.EngineSession(t.Context(), id)
+			return err == nil && row.State == "done"
+		})
+	}
+}
+
+// requireKept checks that each session is still live on m, that its fake claude is the process it started, and that no
+// resume prompt was sent to it, so none was relaunched or resumed.
+func requireKept(t *testing.T, m *Manager, sessions ...absenceSession) {
+	t.Helper()
+	live := m.Live()
+	for _, s := range sessions {
+		if !slices.Contains(live, s.id) {
+			t.Fatalf("session %s is not live: live %v", s.id, live)
+		}
+		if pid := fakePID(t, s.dir); pid != s.pid {
+			t.Fatalf("fake claude of session %s runs as pid %d, want its first pid %d: relaunched", s.id, pid, s.pid)
+		}
+		requireProcessRunning(t, s.pid)
+		if n := stdinLinesWith(t, s.dir, resumePrompt); n != 0 {
+			t.Fatalf("session %s was resumed: %d resume prompts sent", s.id, n)
+		}
+	}
+}
+
+// requireReachOnB checks that each session reads its host b with reachability want, as the owner's Reach reads it.
+func requireReachOnB(t *testing.T, m *Manager, want bool, sessions ...absenceSession) {
+	t.Helper()
+	for _, s := range sessions {
+		got, err := m.Reach(t.Context(), s.id)
+		if err != nil {
+			t.Fatalf("Reach of session %s: %v", s.id, err)
+		}
+		if got.Host != "b" || got.Reachable != want {
+			t.Fatalf("Reach of session %s = %+v, want host b reachable %t", s.id, got, want)
+		}
+	}
+}
+
+// sayAgain sends the session s a Say, and waits until its next reply block is stored.
+func sayAgain(t *testing.T, rig unreachableRig, m *Manager, s absenceSession) {
+	t.Helper()
+	if err := m.Say(t.Context(), SayRequest{ID: s.id, Text: "again"}); err != nil {
+		t.Fatalf("Say to session %s on b: %v", s.id, err)
+	}
+	waitHistory(t, engineOf(m), rig.path, s.id, "the next reply block", func(h store.EngineHistory) bool {
+		return hasBlock(t, h, "fake reply 2")
+	})
+}
+
+// TestAbsenceEndsNothingNodeStops stops b's agent with two sessions live on b. Their holders keep running, so no row
+// of a session changes and no session is failed, interrupted, lost or relaunched, while b is down and once it is back.
+// After b returns, a Say to each session gets its next reply block, so its output goes on from where the controller
+// had it.
+func TestAbsenceEndsNothingNodeStops(t *testing.T) {
+	t.Parallel()
+	rig := newUnreachableRig(t)
+	m := rig.manager(t, nil)
+	sessions := []absenceSession{startAbsenceSession(t, rig, m), startAbsenceSession(t, rig, m)}
+	ids := absenceIDs(sessions...)
+	waitDone(t, rig, m, ids...)
+	before := engineRowsOf(t, rig.s, ids...)
+
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", false)
+	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+	requireKept(t, m, sessions...)
+
+	rig.fleet.RestartAgent(t, "b")
+	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+	requireKept(t, m, sessions...)
+	for _, s := range sessions {
+		sayAgain(t, rig, m, s)
+		requireBlocks(t, rig.path, s.id, "fake reply 1", "fake reply 2")
+	}
+}
+
+// TestAbsenceEndsNothingTakeDrops drops the Take stream of b between the first turn and the next of each of two
+// sessions on b. Each session stays as it was, and once the controller has handed each session's follow to b again,
+// a Say to it gets its next reply block.
+func TestAbsenceEndsNothingTakeDrops(t *testing.T) {
+	t.Parallel()
+	rig := newUnreachableRig(t)
+	m := rig.manager(t, nil)
+	sessions := []absenceSession{startAbsenceSession(t, rig, m), startAbsenceSession(t, rig, m)}
+	ids := absenceIDs(sessions...)
+	waitDone(t, rig, m, ids...)
+	before := engineRowsOf(t, rig.s, ids...)
+
+	rig.fleet.DropTake(t, "b")
+	for _, s := range sessions {
+		rig.fleet.AwaitFollowDeliveries(t, "b", s.id, 2)
+	}
+	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+	requireKept(t, m, sessions...)
+	for _, s := range sessions {
+		sayAgain(t, rig, m, s)
+		requireBlocks(t, rig.path, s.id, "fake reply 1", "fake reply 2")
+	}
+}
+
+// TestAbsenceEndsNothingOfflineSpan stops b's agent and moves the clock ten times past OfflineAfter, so b reads
+// unreachable and stays so. The rows and the processes of the sessions on b are as they were, and nothing is
+// relaunched. Once b is back, each session answers its next Say.
+func TestAbsenceEndsNothingOfflineSpan(t *testing.T) {
+	t.Parallel()
+	rig := newUnreachableRig(t)
+	m := rig.manager(t, nil)
+	sessions := []absenceSession{startAbsenceSession(t, rig, m), startAbsenceSession(t, rig, m)}
+	ids := absenceIDs(sessions...)
+	waitDone(t, rig, m, ids...)
+	before := engineRowsOf(t, rig.s, ids...)
+
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.AdvanceClock(10 * fleetctl.OfflineAfter)
+	rig.fleet.WaitReach(t, "b", false)
+	requireReachOnB(t, m, false, sessions...)
+	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+	requireKept(t, m, sessions...)
+
+	rig.fleet.RestartAgent(t, "b")
+	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+	requireKept(t, m, sessions...)
+	for _, s := range sessions {
+		sayAgain(t, rig, m, s)
+		requireBlocks(t, rig.path, s.id, "fake reply 1", "fake reply 2")
+	}
+}
+
+// spoolHoldsResult reports whether the holder spool in dir holds a complete line whose type is "result", the result line
+// of a turn. The holder appends the child's stdout to the stdout-* segments of dir as it reads it, whether or not the
+// node that started it is up. Segment names are zero-padded, so their name order is the order of the bytes, and a line
+// that a segment boundary splits is read whole. The last element of the split is the bytes after the last newline, which
+// may be a line still being written, so it is not checked.
+func spoolHoldsResult(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	var spool []byte
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), "stdout-") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return false
+		}
+		spool = append(spool, data...)
+	}
+	lines := strings.Split(string(spool), "\n")
+	for _, line := range lines[:len(lines)-1] {
+		if strings.Contains(line, `"type":"result"`) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestAbsenceEndsNothingStepReturn stops b's agent while a step on b is held in its turn, and releases the turn while
+// b is down. The step's return reaches b's holder spool during the absence, and the observer has none of it until b is
+// back. Once b is back the return is handed to the observer once, and a later follow of the step, after b's agent
+// stops and returns again, does not hand it over a second time.
+func TestAbsenceEndsNothingStepReturn(t *testing.T) {
+	t.Parallel()
+	rig := newUnreachableRig(t)
+	m := rig.manager(t, nil)
+	dir := t.TempDir()
+	obs := &stepObserver{}
+	// READDONE holds its turn until fakeclaude.release exists in the step's directory, then returns done.
+	if err := m.StartStep(t.Context(), StepSession{
+		ID: stepA, Dir: dir, Prompt: "READDONE", Agent: inlineAgentName, Agents: inlineAgentsJSON,
+		Schema: stepSchema, Host: "b", Observer: obs,
+	}); err != nil {
+		t.Fatalf("StartStep on b: %v", err)
+	}
+	rig.fleet.AwaitFollowDeliveries(t, "b", stepA, 1)
+
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", false)
+	if err := os.WriteFile(filepath.Join(dir, "fakeclaude.release"), nil, 0o600); err != nil {
+		t.Fatalf("write fakeclaude.release: %v", err)
+	}
+	// The fake's result is in b's holder spool while b's agent is still stopped, and no return has been handed over.
+	spool := holderDir(t, rig.fleet.StateDirs["b"], stepA)
+	waitUntil(t, engineOf(m), "the step's result line in its holder spool on b", func() bool {
+		return spoolHoldsResult(spool)
+	})
+	if n := obs.returned(); n != 0 {
+		t.Fatalf("turn ends handed to the step's observer while b is down = %d, want 0", n)
+	}
+
+	rig.fleet.RestartAgent(t, "b")
+	waitReturns(t, engineOf(m), obs, 1)
+
+	// b's agent stops and returns again, so the step's follow is handed to it once more. Release then returns only once the
+	// step's pump has taken every byte that follow pushed and has handed over each turn end, so the count read after it is
+	// final: a return handed over twice would show here.
+	delivered := rig.fleet.FollowDeliveries(t, "b", stepA)
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", false)
+	rig.fleet.RestartAgent(t, "b")
+	rig.fleet.AwaitFollowDeliveries(t, "b", stepA, delivered+1)
+	if err := m.Release(t.Context(), stepA); err != nil {
+		t.Fatalf("Release of step %s: %v", stepA, err)
+	}
+	if n := obs.returned(); n != 1 {
+		t.Fatalf("turn ends handed to the step's observer = %d, want 1", n)
+	}
+}
+
+// TestAbsenceEndsNothingShownOffline stops b's agent with two sessions live on b. While b is down, each session reads
+// unreachable on its host b, and once b is back each reads reachable again, with no row changed.
+func TestAbsenceEndsNothingShownOffline(t *testing.T) {
+	t.Parallel()
+	rig := newUnreachableRig(t)
+	m := rig.manager(t, nil)
+	sessions := []absenceSession{startAbsenceSession(t, rig, m), startAbsenceSession(t, rig, m)}
+	ids := absenceIDs(sessions...)
+	waitDone(t, rig, m, ids...)
+	before := engineRowsOf(t, rig.s, ids...)
+
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", false)
+	requireReachOnB(t, m, false, sessions...)
+	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+	requireKept(t, m, sessions...)
+
+	rig.fleet.RestartAgent(t, "b")
+	requireReachOnB(t, m, true, sessions...)
+	requireRows(t, before, engineRowsOf(t, rig.s, ids...))
+	requireKept(t, m, sessions...)
 }
