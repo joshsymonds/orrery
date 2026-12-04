@@ -57,16 +57,18 @@ type AgentConfig struct {
 	Logger *slog.Logger
 }
 
-// Agent runs the host work of this machine's holders: Answer runs the work that needs no connection, and Link the work that
-// splices one.
+// Agent runs the host work of this machine's holders: Answer runs the work that needs no connection, Link the work that
+// splices one, and Follow the work that follows a holder's stdout.
 type Agent struct {
 	cfg AgentConfig
-	// mu guards keepers and splices.
+	// mu guards keepers, splices and tenders.
 	mu sync.Mutex
 	// keepers holds the keeper running on each session that has one.
 	keepers map[string]*keeper
 	// splices counts the splices open on each session. No keeper attaches to a session while a splice is open on it.
 	splices map[string]int
+	// tenders holds the tender of each follow Work that is running, by the Work's id.
+	tenders map[string]*tender
 }
 
 // NewAgent returns the Agent that cfg describes. It fails when cfg has no Holders, since an agent with no holders has
@@ -81,7 +83,12 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 	if cfg.Local == nil {
 		cfg.Local = hostexec.NewLocal()
 	}
-	return &Agent{cfg: cfg, keepers: make(map[string]*keeper), splices: make(map[string]int)}, nil
+	return &Agent{
+		cfg:     cfg,
+		keepers: make(map[string]*keeper),
+		splices: make(map[string]int),
+		tenders: make(map[string]*tender),
+	}, nil
 }
 
 // wakePane types wake's text into pane wake's pane of the tmux server wake's server, through the agent's WakePane, and

@@ -437,6 +437,48 @@ func stopAfterExit(ctx context.Context, dir string, stopper scopeStopper) error 
 	return stopper.stop(ctx)
 }
 
+// AttachLive attaches to the live holder serving dir at replayFrom, for a controller that reads the holder's frames itself.
+// It returns the connection with the holder's attached frame, and the caller reads, writes and acks over it. ErrGone means no
+// holder holds the session in dir. A live holder that speaks another wire version wraps ErrUnattachable with its
+// VersionError, and nothing is sent to it. Any other failure to attach is what AttachError gives it.
+func AttachLive(ctx context.Context, dir string, replayFrom int64) (*Conn, Frame, error) {
+	live, err := Live(dir)
+	switch {
+	case err != nil:
+		return nil, Frame{}, err
+	case !live:
+		return nil, Frame{}, ErrGone
+	}
+	version, err := readWire(dir)
+	if err != nil {
+		return nil, Frame{}, unattachable(err)
+	}
+	if version != WireVersion {
+		versionErr := &VersionError{Session: filepath.Base(dir), Holder: version, Controller: WireVersion}
+		return nil, Frame{}, unattachable(versionErr)
+	}
+	sock, err := SocketPath(dir)
+	if err != nil {
+		return nil, Frame{}, err
+	}
+	conn, attached, err := attachBounded(ctx, sock, replayFrom, WireVersion, AttachTimeout)
+	if err != nil {
+		return nil, Frame{}, AttachError(dir, err)
+	}
+	return conn, attached, nil
+}
+
+// StopScope stops the user scope that the holder in dir runs in, once the holder has ended, as Keep does when its holder's
+// child ends. It waits, past ctx, for the holder's lock to be free, and then stops the scope named under scope, the systemd-run
+// path the holder was launched with. A holder that ran plainly has no scope to stop.
+func StopScope(ctx context.Context, dir, scope string) error {
+	stopper, err := readScopeStopper(dir, scope)
+	if err != nil {
+		return err
+	}
+	return stopAfterExit(ctx, dir, stopper)
+}
+
 // spoolEnd returns the stdout offset just past the last byte the spool in dir holds.
 func spoolEnd(dir string) (int64, error) {
 	segs, err := goneSegments(dir)

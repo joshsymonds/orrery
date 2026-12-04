@@ -27,9 +27,9 @@ func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result 
 }
 
 // carryOut runs the work of work's kind, which Answer serves, and sets the answer it gives on result. The holder, gate and
-// session kinds run here, and the host's own kinds in carryOutHost. Git, command and end run on ctx alone, since a Work has
-// no connection whose end would end them: the run ends when its ctx ends, which on a host is when the controller withdraws
-// the item or the Take stream that delivered it ends.
+// session kinds, and the write and cursor kinds of a follow, run here, and the host's own kinds in carryOutHost. Git, command
+// and end run on ctx alone, since a Work has no connection whose end would end them: the run ends when its ctx ends, which on
+// a host is when the controller withdraws the item or the Take stream that delivered it ends.
 func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv1.Result) error {
 	switch kind := work.GetKind().(type) {
 	case *fleetv1.Work_Launch:
@@ -56,6 +56,10 @@ func (a *Agent) carryOut(ctx context.Context, work *fleetv1.Work, result *fleetv
 		return a.exitRecord(kind.ExitRecord.GetHolderDir(), result)
 	case *fleetv1.Work_KillLeftovers:
 		return a.killLeftovers(kind.KillLeftovers.GetHolderDir())
+	case *fleetv1.Work_Write:
+		return a.write(ctx, kind.Write, result)
+	case *fleetv1.Work_Cursor:
+		return a.cursor(kind.Cursor)
 	default:
 		return a.carryOutHost(ctx, work, result)
 	}
