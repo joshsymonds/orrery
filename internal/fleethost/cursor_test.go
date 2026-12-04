@@ -105,7 +105,11 @@ func TestSessionOutputPushedReattachBelowConsumed(t *testing.T) {
 	t.Parallel()
 	const total = reattachLines * 8
 	if total <= holder.DefaultCapBytes {
-		t.Fatalf("the child writes %d bytes, which is not more than the holder's cap of %d", total, holder.DefaultCapBytes)
+		t.Fatalf(
+			"the child writes %d bytes, which is not more than the holder's cap of %d",
+			total,
+			holder.DefaultCapBytes,
+		)
 	}
 	fleet := reattachFleet(t)
 	const id = "reattach"
@@ -155,7 +159,10 @@ func TestSessionOutputPushedReattachBelowConsumed(t *testing.T) {
 	// The reattached process joins the live follow rather than queueing another. Its cursor's ack is not refused, so the follow
 	// does not fail and is not queued again.
 	if got := fleet.FollowDeliveries(t, "b", id); got != 1 {
-		t.Fatalf("the follow of the session was queued %d times, want once: the reattached process's follow failed and was "+
-			"queued again", got)
+		t.Fatalf(
+			"the follow of the session was queued %d times, want once: the reattached process's follow failed and was "+
+				"queued again",
+			got,
+		)
 	}
 }
