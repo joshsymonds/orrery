@@ -47,42 +47,48 @@ func unattachableClass(row store.EngineRow) lossClass {
 	return lossClass{state: state, reason: fmt.Sprintf("its holder on %s could not be attached", row.Host)}
 }
 
-// drainOrLose drains the session of row from its holder, which the adoption found ended on its host (see drainGone). A
-// holder the host no longer lists has no spool to drain. On a remote host, where the drain failed and the holder is not
-// listed, the session is recorded lost, as goneClass says, since its host reported no holder for it, and the owner is told.
-// A drain that fails while the holder is listed is logged as before. It reports whether the row was settled.
-func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow) bool {
-	err := m.drain(ctx, row)
-	if err == nil {
-		return true
+// drainOrLose settles the session of row, whose holder the adoption found ended on its host, with holderErr, the word the
+// adoption carries (see readoptHolder). A holder on this machine is drained as drainGone drains it. On a remote host the
+// host's word decides, and nothing is read over a holder link: a holder the host reports gone, or with no exit record, is
+// recorded lost, as lossOf says. It reports whether the row was settled.
+func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderErr error) bool {
+	place, err := m.hostOf(row)
+	if err != nil || place.name == m.hostName {
+		return m.drainGone(ctx, row)
 	}
-	place, hostErr := m.hostOf(row)
-	if hostErr != nil || place.name == m.hostName || !m.holderAbsent(ctx, place, row.ID) {
-		m.logger.WarnContext(ctx, "drain session", "session", row.ID, "err", err)
+	// The record path runs to the end. The adoption's ctx may have ended while the settled follow's lines were read, and a
+	// canceled ctx would fail the write, leaving the row unrecorded with its holder cleared by the caller (see drain).
+	recordCtx := context.WithoutCancel(ctx)
+	if lostErr := m.recordLost(recordCtx, row, lossOf(row, session.Exited{ExitErr: holderErr})); lostErr != nil {
+		m.logger.WarnContext(ctx, "record session lost", "session", row.ID, "err", lostErr)
 		return false
 	}
-	class := goneClass(row)
-	state, reason, question := class.state, class.reason, ""
-	changes := store.EngineChanges{State: &state, Question: &question, Reason: &reason}
-	if commitErr := m.writer.Commit(ctx, row.ID, store.EngineTextClear{ID: row.ID},
-		store.EngineSet{ID: row.ID, Changes: changes}); commitErr != nil {
-		m.logger.WarnContext(ctx, "record session lost", "session", row.ID, "err", commitErr)
-		return false
-	}
-	m.notify(ctx, row.ID, row.Dir, state, reason)
 	return true
 }
 
-// holderAbsent reports whether place's host lists no holder directory for session id. A listing that fails is not taken as
-// absence, so the holder is not thereby taken for lost.
-func (m *Manager) holderAbsent(ctx context.Context, place placedHost, id string) bool {
+// recordLost records the session of row lost as class says, with its unfinished text cleared, and tells the owner. It returns
+// the error of the write.
+func (m *Manager) recordLost(ctx context.Context, row store.EngineRow, class lossClass) error {
+	state, reason, question := class.state, class.reason, ""
+	changes := store.EngineChanges{State: &state, Question: &question, Reason: &reason}
+	if err := m.writer.Commit(ctx, row.ID, store.EngineTextClear{ID: row.ID},
+		store.EngineSet{ID: row.ID, Changes: changes}); err != nil {
+		return fmt.Errorf("record session %s lost: %w", row.ID, err)
+	}
+	m.notify(ctx, row.ID, row.Dir, state, reason)
+	return nil
+}
+
+// holderAbsent reports whether place's host lists no holder directory for session id. A listing that fails is an error and
+// not an absence: the host's word is not known, so the holder is neither taken for lost nor settled as ended.
+func (m *Manager) holderAbsent(ctx context.Context, place placedHost, id string) (bool, error) {
 	listCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
 	ids, err := place.host.Sessions(listCtx)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("list the holders of %s: %w", place.name, err)
 	}
-	return !slices.Contains(ids, id)
+	return !slices.Contains(ids, id), nil
 }
 
 // resumableOf reports whether row, an engine row whose turn was running, is resumed when its loss is told as class. A

@@ -1,11 +1,9 @@
 package fleethost
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -126,45 +124,6 @@ func (h *Host) StopOrphan(ctx context.Context, id string) error {
 	return act(ctx, h, fmt.Sprintf("stop orphan %q", id), work)
 }
 
-// OpenGone reads the child of session id as its gone holder left it, from offset from. The host's follow of the session pushes
-// the spooled stdout from that offset, and settles with the exit record the holder left, so the spool comes over the follow and
-// no link. The spool is read whole, so the returned Gone holds it in memory. A follow the host answers UNATTACHABLE is queued
-// again: the holder keeps its lock a moment after its socket is gone, so the node cannot attach it yet, and the next follow finds
-// it ended. A follow the host answers GONE is an error.
-func (h *Host) OpenGone(parent context.Context, id string, from int64) (holderhost.Gone, error) {
-	op := fmt.Sprintf("gone %q", id)
-	for {
-		process, err := h.startFollow(parent, id, from, holder.WireVersion)
-		if err != nil {
-			return nil, err
-		}
-		spool, err := readSpool(parent, h, process)
-		if err != nil {
-			return nil, unreachable(parent, h, op, err)
-		}
-		process.mu.Lock()
-		exit, found, settled := process.exit, process.found, process.err
-		process.mu.Unlock()
-		if errors.Is(settled, holder.ErrUnattachable) {
-			if err = parent.Err(); err != nil {
-				return nil, opErr(h, op, err)
-			}
-			continue
-		}
-		// A follow that settles with no exit record carries only NoExitRecordError, which is no failure of the read. Any other
-		// settlement without a record is the host's word of an error, such as GONE, which the read cannot return a spool for.
-		var noRecord *holder.NoExitRecordError
-		if !found && settled != nil && !errors.As(settled, &noRecord) {
-			return nil, settled
-		}
-		gone := &goneSpool{host: h.cfg.Name, spool: bytes.NewReader(spool)}
-		if found {
-			gone.exit = &exit
-		}
-		return gone, nil
-	}
-}
-
 // Sessions returns the ids that have a holder directory on the host.
 func (h *Host) Sessions(ctx context.Context) ([]string, error) {
 	work := &fleetv1.Work{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}}
@@ -266,22 +225,6 @@ func opErr(h *Host, op string, err error) error {
 	return fmt.Errorf("fleethost: %s on %s: %w", op, h.cfg.Name, err)
 }
 
-// readSpool reads process's stdout, the spool that a gone holder's follow pushes, to its end. It detaches process once parent
-// ends, which ends the read, and then the error names parent's end.
-func readSpool(parent context.Context, h *Host, process *followProcess) ([]byte, error) {
-	stop := context.AfterFunc(parent, func() {
-		if err := process.Detach(); err != nil {
-			h.cfg.Logger.DebugContext(parent, "fleethost: detach a gone read", "host", h.cfg.Name, "err", err)
-		}
-	})
-	spool, err := io.ReadAll(process)
-	stopped := stop()
-	if err == nil && !stopped {
-		err = fmt.Errorf("the context ended while the spool streamed: %w", parent.Err())
-	}
-	return spool, err
-}
-
 // answerExit returns the exit record that an exit answer carries, and whether the holder wrote one.
 func answerExit(answer *fleetv1.ExitAnswer) (holder.Exit, bool) {
 	if !answer.GetWritten() {
@@ -304,73 +247,4 @@ func launchWork(spec holderhost.Spec) *fleetv1.Work {
 			Step:   spec.Step,
 		},
 	}}}
-}
-
-// goneSpool is the holderhost.Gone of a session whose holder has ended on the host. Its stdout is the spool the host's follow
-// pushed, and its exit record is the one that follow settled with, when the holder wrote one.
-type goneSpool struct {
-	host  string
-	spool *bytes.Reader
-	exit  *holder.Exit
-}
-
-var _ holderhost.Gone = (*goneSpool)(nil)
-
-// Stdin returns a stdin that takes no writes, since the child has ended.
-func (g *goneSpool) Stdin() io.WriteCloser {
-	return goneStdin{}
-}
-
-// Stdout returns the spool. Every Stdout of one goneSpool shares its read position.
-func (g *goneSpool) Stdout() io.ReadCloser {
-	return io.NopCloser(g.spool)
-}
-
-// Stderr returns the exit record's stderr tail, or "" when the holder wrote no exit record.
-func (g *goneSpool) Stderr() string {
-	if g.exit == nil {
-		return ""
-	}
-	return g.exit.Stderr
-}
-
-// Stop does nothing, since the child has already ended.
-func (g *goneSpool) Stop() error {
-	return nil
-}
-
-// Wait returns nil when the child exited with status 0, "exit status N" when it exited with status N, and "signal: NAME" when
-// a signal ended it, as holder.Gone.Wait reports them. Without an exit record it returns a *holder.NoExitRecordError that
-// names the host.
-func (g *goneSpool) Wait() error {
-	switch {
-	case g.exit == nil:
-		return &holder.NoExitRecordError{Host: g.host}
-	case g.exit.Signal != "":
-		return errors.New("signal: " + g.exit.Signal)
-	case g.exit.Code != 0:
-		return fmt.Errorf("exit status %d", g.exit.Code)
-	}
-	return nil
-}
-
-// Exit returns the exit record, and whether the holder wrote one.
-func (g *goneSpool) Exit() (holder.Exit, bool) {
-	if g.exit == nil {
-		return holder.Exit{}, false
-	}
-	return *g.exit, true
-}
-
-// goneStdin is the stdin of a goneSpool: it takes no writes, since no child reads them.
-type goneStdin struct{}
-
-// Write fails, since the session's holder has ended, so no child reads the write.
-func (goneStdin) Write([]byte) (int, error) {
-	return 0, fmt.Errorf("fleethost: session has ended: %w", holder.ErrGone)
-}
-
-// Close does nothing.
-func (goneStdin) Close() error {
-	return nil
 }

@@ -598,17 +598,18 @@ func (m *Manager) readoptable(row store.EngineRow) bool {
 }
 
 // readoptHolder re-adopts the session of row from its holder on the host row names, bounded by clearTimeout. When the
-// holder has ended, it drains the session instead. A live holder that cannot be attached is stopped, then drained. A
-// step's holder that has ended or cannot be attached is left for the caller to clear, neither drained nor stopped; one
-// that gave no answer (holder.ErrNoAnswer) is killed first, so the clear does not ask it to stop and wait out the same
-// silence again. A failure is logged, and the holder is left for the caller to clear. A holder that has ended or cannot
-// be attached counts one holder loss. It reports whether the session was re-adopted, and whether it was drained and its
-// row settled.
+// holder has ended, it settles the session instead: a holder on a remote host that its host reports gone, or that wrote no
+// exit record, is lost (see drainOrLose), and any other ended holder is drained from the lines its follow pushed (see
+// registerErr). A live holder that cannot be attached is stopped, then drained. A step's holder that has ended or cannot
+// be attached is left for the caller to clear, neither drained nor stopped; one that gave no answer (holder.ErrNoAnswer)
+// is killed first, so the clear does not ask it to stop and wait out the same silence again. A failure is logged, and the
+// holder is left for the caller to clear. A holder that has ended or cannot be attached counts one holder loss. It reports
+// whether the session was re-adopted, and whether it was drained and its row settled.
 func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow) (readopted, drained bool) {
 	readoptCtx, cancel := context.WithTimeout(ctx, clearTimeout)
 	defer cancel()
 	err := m.readopt(readoptCtx, row)
-	if errors.Is(err, holder.ErrGone) || errors.Is(err, holder.ErrUnattachable) {
+	if holderEnded(err) {
 		m.metrics.HolderLost(ctx)
 	}
 	switch {
@@ -617,16 +618,29 @@ func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow) (reado
 	case row.Kind == store.KindStep && errors.Is(err, holder.ErrNoAnswer):
 		m.killUnanswered(ctx, row)
 		return false, false
-	case row.Kind == store.KindStep && (errors.Is(err, holder.ErrGone) || errors.Is(err, holder.ErrUnattachable)):
+	case row.Kind == store.KindStep && holderEnded(err):
 		return false, false
-	case errors.Is(err, holder.ErrGone):
-		return false, m.drainOrLose(ctx, row)
+	case errors.Is(err, holder.ErrGone), errors.Is(err, holder.ErrNoExitRecord):
+		return false, m.drainOrLose(ctx, row, err)
+	case errors.Is(err, errHolderEnded):
+		return false, m.drainGone(ctx, row)
 	case errors.Is(err, holder.ErrUnattachable):
 		return false, m.stopThenDrain(ctx, row, err)
 	default:
 		m.logger.WarnContext(ctx, "re-adopt session", "session", row.ID, "err", err)
 		return false, false
 	}
+}
+
+// errHolderEnded is the settlement of a follow whose holder ended with an exit record, or whose stdout ended, and which the
+// host did not report gone. Its session is drained: the holder is on the host, and its lines are recorded (see registerErr).
+var errHolderEnded = errors.New("holder ended")
+
+// holderEnded reports whether err is the end of a holder, or its loss, that readopt returns: the host reports it gone, or
+// unattachable, or with no exit record, or the holder ended with an exit record.
+func holderEnded(err error) bool {
+	return errors.Is(err, holder.ErrGone) || errors.Is(err, holder.ErrUnattachable) ||
+		errors.Is(err, holder.ErrNoExitRecord) || errors.Is(err, errHolderEnded)
 }
 
 // stopThenDrain stops the live holder of row on its host, which could not be attached, bounded by clearTimeout of its
@@ -755,25 +769,84 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow) error {
 		row: row, lines: lines, written: written, draining: draining, followed: place.name != m.hostName && !sp.step,
 	}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
+		if re.followed && followSettles(err) {
+			// The detach that ctx's end starts would close the settled follow's lines short, so it is taken off before they are
+			// read. Had it run already, the lines are not all readable, and the adoption fails as any other does.
+			if !stop() {
+				return errors.Join(
+					fmt.Errorf("session %s was detached before its settled follow was read: %w", row.ID, ctx.Err()),
+					sess.Detach(),
+				)
+			}
+			return m.endFollowed(ctx, row, sess, lines, process, err)
+		}
 		return errors.Join(registerErr(row.ID, process, err), sess.Detach())
 	}
 	return nil
 }
 
+// followSettles reports whether a register or a write that failed with err failed because its follow had settled: a write to
+// a settled follow fails as gone, and a settled stdout ends as the transport's stdout end.
+func followSettles(err error) bool {
+	return errors.Is(err, holder.ErrGone) || errors.Is(err, transport.ErrStdoutEnded)
+}
+
+// endFollowed settles the session of row, a remote session re-adopted over its follow, whose register failed once the follow
+// had settled (see followSettles). The register started no pump, so the lines the settled follow pushed past row's consumed
+// offset are read here and recorded as a pump records them, each once, before the row settles: the settle clears the holder's
+// directory, so a line not recorded would be lost. The lines of a settled follow are finite, so they are read to the end of
+// the stream, as drain reads a spool, with the record path not ended by ctx. The exit line the session ends with is not a line
+// of the holder's output, so it is not recorded. Then the settlement is read from the follow's word (see registerErr).
+func (m *Manager) endFollowed(
+	ctx context.Context,
+	row store.EngineRow,
+	sess *session.Session,
+	lines []session.Line,
+	process holderhost.Process,
+	cause error,
+) error {
+	recordCtx := context.WithoutCancel(ctx)
+	live := &liveSession{id: row.ID, dir: row.Dir, sess: sess, requests: map[string]struct{}{}}
+	rec := newRecorder(row.ID)
+	rec.claudeSession = row.ClaudeSession
+	reply := m.replay(live, rec, lines)
+	for line := range sess.Lines() {
+		if !exitLine(line) {
+			reply = m.recordLine(recordCtx, live, rec, line, reply)
+		}
+	}
+	return errors.Join(registerErr(row.ID, process, cause), sess.Detach())
+}
+
+// exitLine reports whether line is the exit a session's stream ends with, whose only event is the process's exit.
+func exitLine(line session.Line) bool {
+	for _, event := range line.Events {
+		if _, exited := event.(session.Exited); exited {
+			return true
+		}
+	}
+	return false
+}
+
 // registerErr is the error of a register of session id on process that failed with err. A write to a follow that has settled
-// fails as gone, or, when the settled stdout cannot give its ack, as the stdout's end. Either way the follow has settled, so
-// its settlement is read: a holder that cannot be attached is stopped rather than drained, as readoptHolder does with the
-// error, and any other settlement is an ended holder, which is drained (see drainOrLose).
+// fails as gone, or, when the settled stdout cannot give its ack, as the stdout's end (see followSettles). Then the follow's
+// settlement is the host's word, which process.Wait reports: a holder the host cannot attach is stopped and drained (see
+// readoptHolder), a holder the host reports gone or with no exit record is lost (see drainOrLose), and any other settlement is
+// an ended holder, which is drained (see errHolderEnded). Any other error is returned as it is.
 func registerErr(id string, process holderhost.Process, err error) error {
-	err = fmt.Errorf("register session %s: %w", id, err)
-	if !errors.Is(err, holder.ErrGone) && !errors.Is(err, transport.ErrStdoutEnded) {
-		return err
+	if !followSettles(err) {
+		return fmt.Errorf("register session %s: %w", id, err)
 	}
 	word := process.Wait()
-	if errors.Is(word, holder.ErrUnattachable) {
+	switch {
+	case errors.Is(word, holder.ErrUnattachable):
 		return fmt.Errorf("follow of session %s settled with its holder unattachable: %w", id, word)
+	case errors.Is(word, holder.ErrGone):
+		return fmt.Errorf("follow of session %s settled with its holder gone: %w", id, word)
+	case errors.Is(word, holder.ErrNoExitRecord):
+		return fmt.Errorf("follow of session %s settled with no exit record: %w", id, word)
 	}
-	return fmt.Errorf("register session %s: its holder ended: %w", id, holder.ErrGone)
+	return fmt.Errorf("register session %s: its holder ended: %w", id, errHolderEnded)
 }
 
 // owedPrompts returns how many prompts the previous controller wrote to the holder of session id that no later stored turn

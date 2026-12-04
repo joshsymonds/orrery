@@ -81,10 +81,11 @@ func (a *Agent) linkGone(
 	ctx context.Context, id string, spec *fleetv1.Gone, dial func(context.Context) (net.Conn, error),
 ) *fleetv1.Result {
 	session := spec.GetSession()
-	if _, err := a.holderOf(session); err != nil {
+	dir, err := a.holderOf(session)
+	if err != nil {
 		return linkFailure(id, err)
 	}
-	gone, err := a.cfg.Holders.OpenGone(ctx, session, spec.GetOffset())
+	gone, err := holder.OpenGone(dir, spec.GetOffset())
 	if err != nil {
 		return linkFailure(id, err)
 	}
