@@ -196,8 +196,15 @@ func TestStepGateTriageWiredNamedOpenItemIsReturned(t *testing.T) {
 	ctx := context.Background()
 	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", "")
 	if err := rig.s.RecordFailure(ctx, store.FailureRecord{
-		Epic: stepGateEpic, Source: "earlier-gate", Commit: rig.base, Ruling: kinds.TriageFlake,
-		Identity: store.FailureIdentity{Sign: "check exit 1", Kind: store.FailureKindOther, Description: "the gate broke"},
+		Epic:   stepGateEpic,
+		Source: "earlier-gate",
+		Commit: rig.base,
+		Ruling: kinds.TriageFlake,
+		Identity: store.FailureIdentity{
+			Sign:        "check exit 1",
+			Kind:        store.FailureKindOther,
+			Description: "the gate broke",
+		},
 	}, runClock()); err != nil {
 		t.Fatalf("RecordFailure: %v", err)
 	}
@@ -205,8 +212,11 @@ func TestStepGateTriageWiredNamedOpenItemIsReturned(t *testing.T) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("OpenFailureItems = %+v, %v; want one open item", items, err)
 	}
-	rig.steps.result = fmt.Sprintf(`{"status":"done","verdict":"flake","evidence":"gate_test.go:12: the gate broke here",`+
-		`"citation":"","reason":"racy","item":%d}`, items[0].ID)
+	rig.steps.result = fmt.Sprintf(
+		`{"status":"done","verdict":"flake","evidence":"gate_test.go:12: the gate broke here",`+
+			`"citation":"","reason":"racy","item":%d}`,
+		items[0].ID,
+	)
 	got, err := rig.triage.TriageStepGate(ctx, rig.failure())
 	if err != nil {
 		t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
