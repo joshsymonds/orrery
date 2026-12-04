@@ -2,9 +2,16 @@ package enginehost
 
 import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// releaseStepArgv reports whether argv is the argv that carries out a release step (releasestep.Argv): the orrery
+// binary of the host the step runs on, then `release-step`. A gate with that argv is a release step's check.
+func releaseStepArgv(argv []string) bool {
+	return len(argv) >= 2 && argv[0] == hostexec.Orrery && argv[1] == releasestep.Command
+}
 
 // storeReleaseStep returns the stored form of a contract's release step: its text, target and undo, and its kind with
 // the kind's parameters.
