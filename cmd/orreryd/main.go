@@ -1950,6 +1950,7 @@ func (h *sessionHost) newSteps(
 		ReadoptCheck: readoptCheck(st, planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), hosts, getenv),
 		ReadoptGate:  readoptGate(st),
 		JudgeBar:     enginehost.GathererJudgeBar(st),
+		Escalation:   build.WatchEscalation(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep: st,
 		Host:   hostName, Hosts: hosts, Placement: placement,

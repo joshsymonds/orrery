@@ -165,6 +165,19 @@ type StepStore interface {
 	EpicHost(ctx context.Context, epic string) (string, error)
 }
 
+// EndEscalated is the end a step stopped by an escalate verdict is stored with. Its reason holds the watch evidence the
+// monitor saw.
+const EndEscalated = "escalated"
+
+// StepEscalation is what the watch of a started step offers its monitor and tells it, as StepsConfig.Escalation gives
+// it. Offered is whether the step's monitor may give the escalate verdict, which only a task's implementer step is
+// offered. Rulings are the orchestrator's decision and reason on each earlier escalation of the task's current try, one
+// line each, oldest first.
+type StepEscalation struct {
+	Offered bool
+	Rulings []string
+}
+
 // StepsConfig configures Steps. Sessions starts and stops the step sessions, Store reads the step rows and Writer
 // stores the ops of the step loops. Pools queues each named gate's run for its needs; a nil Pools fails a gate that
 // runs. Environ is the environment gates run in, and the one a named gate is resolved under.
@@ -185,6 +198,9 @@ type StepStore interface {
 // engine holds that show the step's work is not done, which the judge's reason then names (see stepRun.judgeReturn). It
 // is asked for every judged return, of a started step and of a re-adopted one alike, so it reads what it needs from the
 // store. No lines leave the verdict to the judge, and a nil JudgeBar bars nothing.
+// Escalation returns, for a step by its id, its epic, task label and id, the escalation the step's watch offers its
+// monitor and the rulings it tells it (see StepEscalation). It is asked for every started step and every re-adopted one
+// alike, so it reads what it needs from the store. A nil Escalation offers nothing and gives no rulings.
 // Stored, when set, is called once after each end or hold a subscription is handed, once the row is stored, so a caller
 // can wake to deliver it. A nil Stored does nothing.
 // EpicWake, when set, is called with the epic of each stored end or hold whose step has an epic, after Stored, so a caller
@@ -211,6 +227,7 @@ type StepsConfig struct {
 	ReadoptCheck func(ctx context.Context, row store.StepRow) (func(value json.RawMessage) []string, error)
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	JudgeBar     func(ctx context.Context, step, task string) ([]string, error)
+	Escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
 	Stored       func()
 	EpicWake     func(epic string)
 	Checks       *NodeChecks
