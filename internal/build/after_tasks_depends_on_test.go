@@ -63,7 +63,7 @@ func TestAfterTasksRefusesCycleThroughDependsOn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			peers := append([]Peer{{Task: task, State: Pending}}, tc.peers...)
-			got := stateRefusals(afterRerun(t, 4), task, peers, false)
+			got := stateRefusals(afterRerun(t, 4), task, peers)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("stateRefusals = %q, want %q", got, tc.want)
 			}
