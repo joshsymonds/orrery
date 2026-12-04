@@ -146,7 +146,7 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 			}
 		case <-tick:
 			tick = nil
-			if err := checkUnits(ctx, cfg, run, started); err != nil {
+			if err := checkUnits(ctx, cfg, run, runs, started); err != nil {
 				return err
 			}
 		case <-recv.finished:
@@ -155,7 +155,7 @@ func serveWorks(ctx context.Context, cfg Config, run *runner, runs *hostRuns, re
 			}
 			return nil
 		}
-		if err := startNext(ctx, cfg, run, started, waiting); err != nil {
+		if err := startNext(ctx, cfg, run, runs, started, waiting); err != nil {
 			return err
 		}
 		if tick == nil && (len(started) > 0 || len(waiting) > 0) {
@@ -197,7 +197,7 @@ func answerDelivered(
 		return err
 	}
 	if prior.result != nil {
-		return sendRecorded(ctx, cfg, id, prior.result)
+		return sendRecorded(ctx, cfg, runs, id, prior.result)
 	}
 	if handled, joinErr := joinOrAnswerSettled(ctx, cfg, runs, work); handled || joinErr != nil {
 		return joinErr
@@ -208,16 +208,16 @@ func answerDelivered(
 	case isHostWork(work):
 		return runs.start(ctx, cfg, work)
 	case isLink(work):
-		return startLink(ctx, cfg, work)
+		return startLink(ctx, cfg, runs, work)
 	}
 	if _, ok := work.GetKind().(*fleetv1.Work_WatchConversation); ok {
-		return run.watch(ctx, cfg, work)
+		return run.watch(ctx, cfg, runs, work)
 	}
 	if !prior.started && waitsForInstall(cfg, work) {
 		waiting[id] = work
 		return nil
 	}
-	unanswered, err := takeWork(ctx, cfg, run, work, prior.started)
+	unanswered, err := takeWork(ctx, cfg, run, runs, work, prior.started)
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func answerCancel(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1
 	if err := runs.cancel(ctx, cfg, work.GetCancel().GetWork()); err != nil {
 		return err
 	}
-	_, err := settle(ctx, cfg, work.GetId(), okResult(work.GetId(), cfg.Build))
+	_, err := settle(ctx, cfg, runs, work.GetId(), okResult(work.GetId(), cfg.Build))
 	return err
 }
 
@@ -270,7 +270,9 @@ func answerCancel(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1
 // activating. The units are read only here, when an install is about to start, and while one is running nothing
 // starts. One install starts at a time, so the next waits for a later call, which comes on the next unitWatch tick or
 // delivery. An install that starts is recorded in started, and is checked on its unit until it has ended.
-func startNext(ctx context.Context, cfg Config, run *runner, started, waiting map[string]*fleetv1.Work) error {
+func startNext(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, started, waiting map[string]*fleetv1.Work,
+) error {
 	if len(waiting) == 0 {
 		return nil
 	}
@@ -288,7 +290,7 @@ func startNext(ctx context.Context, cfg Config, run *runner, started, waiting ma
 	work := waiting[id]
 	delete(waiting, id)
 	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", id)
-	unanswered, err := settleWork(ctx, cfg, run, work, false)
+	unanswered, err := settleWork(ctx, cfg, run, runs, work, false)
 	if err != nil {
 		return err
 	}
@@ -316,9 +318,9 @@ func lowestID(waiting map[string]*fleetv1.Work) (string, error) {
 // checkUnits checks the unit of each started Work, whose install has started. A Work whose unit has stopped running is
 // answered and stored as settleWork answers one, and is removed from started. A Work whose unit still runs stays
 // started. A unit that cannot be read is returned as an error, which ends the stream.
-func checkUnits(ctx context.Context, cfg Config, run *runner, started map[string]*fleetv1.Work) error {
+func checkUnits(ctx context.Context, cfg Config, run *runner, runs *hostRuns, started map[string]*fleetv1.Work) error {
 	for id, work := range started {
-		unanswered, err := answerWork(ctx, cfg, run, work, true)
+		unanswered, err := answerWork(ctx, cfg, run, runs, work, true)
 		if err != nil {
 			return err
 		}
@@ -332,24 +334,30 @@ func checkUnits(ctx context.Context, cfg Config, run *runner, started map[string
 // takeWork carries out one Work that a Take stream delivered, which is not answered from its records. It returns whether the
 // Work is still unanswered, which is so when its install has started and yields no Result yet. A Work that cannot be answered
 // is returned as an error, which ends the stream, so the controller sends the Work again on the next one.
-func takeWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started bool) (bool, error) {
+func takeWork(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
+) (bool, error) {
 	cfg.Logger.InfoContext(ctx, "fleetagent: carrying out work", "id", work.GetId())
-	return settleWork(ctx, cfg, run, work, started)
+	return settleWork(ctx, cfg, run, runs, work, started)
 }
 
 // settleWork records work as started, then carries it out and settles the Result it yields. started is whether the
 // Work's done file marks an install that has started. It returns whether the Work is still unanswered.
-func settleWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started bool) (bool, error) {
+func settleWork(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
+) (bool, error) {
 	if err := writeStarted(cfg.StateDir, work); err != nil {
 		return false, err
 	}
-	return answerWork(ctx, cfg, run, work, started)
+	return answerWork(ctx, cfg, run, runs, work, started)
 }
 
 // answerWork carries out work, whose started file is already written, and settles the Result it yields. started is whether
 // the Work's done file marks an install that has started. It returns whether the Work is still unanswered: which is so when
 // it yields no Result yet, or when ctx has ended before it did.
-func answerWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work, started bool) (bool, error) {
+func answerWork(
+	ctx context.Context, cfg Config, run *runner, runs *hostRuns, work *fleetv1.Work, started bool,
+) (bool, error) {
 	id := work.GetId()
 	path, err := donePath(cfg.StateDir, id)
 	if err != nil {
@@ -362,7 +370,7 @@ func answerWork(ctx context.Context, cfg Config, run *runner, work *fleetv1.Work
 	if !answered {
 		return true, nil
 	}
-	sent, err := settle(ctx, cfg, id, result)
+	sent, err := settle(ctx, cfg, runs, id, result)
 	return !sent, err
 }
 

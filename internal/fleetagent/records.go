@@ -374,26 +374,29 @@ func resendRecord(ctx context.Context, cfg Config, runs *hostRuns, id string) er
 	if prior.result == nil {
 		return nil
 	}
-	return sendRecorded(ctx, cfg, id, prior.result)
+	return sendRecorded(ctx, cfg, runs, id, prior.result)
 }
 
 // sendRecorded sends result, which the done file of the Work id holds, through Report. Once Report returns without
 // error, the controller has stored result: the follow of a write Work is told the write is settled, and the Work's
-// started and done files are removed.
-func sendRecorded(ctx context.Context, cfg Config, id string, result *fleetv1.Result) error {
+// started and done files are removed. Every path that settles a write comes through here, so runs has the write's
+// follow mark raised before its holder forgets the write (see settleRecordedWrite).
+func sendRecorded(ctx context.Context, cfg Config, runs *hostRuns, id string, result *fleetv1.Result) error {
 	if err := sendResult(ctx, cfg, result); err != nil {
 		return err
 	}
-	if err := settleRecordedWrite(cfg, id); err != nil {
+	if err := settleRecordedWrite(cfg, runs, id); err != nil {
 		return err
 	}
 	return removeRecords(cfg.StateDir, id)
 }
 
 // settleRecordedWrite tells the follow of the write that the started file of the Work id holds that the write's Result
-// has been reported. The started file is still there, since it is removed only after the Result is sent. A Work that is
-// not a write, or whose started file is gone, has no write to settle.
-func settleRecordedWrite(cfg Config, id string) error {
+// has been reported. The started file is still there, since it is removed only after the Result is sent. The follow's
+// settled mark is raised first, so that a copy of the write delivered later is answered and not carried out again, and
+// only then does the holder forget the write's id. A Work that is not a write, or whose started file is gone, has no write
+// to settle.
+func settleRecordedWrite(cfg Config, runs *hostRuns, id string) error {
 	path, err := startedPath(cfg.StateDir, id)
 	if err != nil {
 		return err
@@ -403,6 +406,7 @@ func settleRecordedWrite(cfg Config, id string) error {
 		return err
 	}
 	if ok && work.GetWrite() != nil {
+		runs.raiseSettled(work.GetWrite().GetFollow(), id)
 		settleWrite(cfg, work)
 	}
 	return nil
@@ -410,8 +414,9 @@ func settleRecordedWrite(cfg Config, id string) error {
 
 // settle answers the Work id with result. While ctx is live, it stores result as the Work's done file, then sends it, and
 // removes the Work's records once the controller has stored it. It returns false, and stores and sends nothing, when ctx has
-// ended: the Work is then unanswered, and its started file stays. An id that names no record is sent with none.
-func settle(ctx context.Context, cfg Config, id string, result *fleetv1.Result) (bool, error) {
+// ended: the Work is then unanswered, and its started file stays. An id that names no record is sent with none. runs keeps
+// the settled marks of the follows (see sendRecorded).
+func settle(ctx context.Context, cfg Config, runs *hostRuns, id string, result *fleetv1.Result) (bool, error) {
 	select {
 	case <-ctx.Done():
 		return false, nil
@@ -427,5 +432,5 @@ func settle(ctx context.Context, cfg Config, id string, result *fleetv1.Result) 
 	if storeErr := storeResult(path, result); storeErr != nil {
 		return false, storeErr
 	}
-	return true, sendRecorded(ctx, cfg, id, result)
+	return true, sendRecorded(ctx, cfg, runs, id, result)
 }
