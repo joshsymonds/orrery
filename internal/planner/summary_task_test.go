@@ -27,8 +27,8 @@ func requireSummaryLines(t *testing.T, got, want []string) {
 	}
 }
 
-// TestSummaryTaskDoneTaskIsOneLine: a done task no trigger names is one line of its number, title and status, and the
-// same task named by a trigger renders in full, as taskLines renders it.
+// TestSummaryTaskDoneTaskIsOneLine: a done task no trigger names is its head line of number, title and status, then its
+// implementer cost line, and the same task named by a trigger renders in full, as taskLines renders it.
 func TestSummaryTaskDoneTaskIsOneLine(t *testing.T) {
 	t.Parallel()
 	done := store.EpicTask{
@@ -37,17 +37,17 @@ func TestSummaryTaskDoneTaskIsOneLine(t *testing.T) {
 		Gate: "check", Evidence: summaryTestItem("the finished task holds"),
 		Rungs: []store.TaskRung{{Rung: 1, Kind: store.RungAttempt}},
 	}
-	got, err := summaryTaskLines([]store.EpicTask{done}, nil)
+	got, err := summaryTaskLines([]store.EpicTask{done}, nil, nil)
 	if err != nil {
 		t.Fatalf("summaryTaskLines: %v", err)
 	}
-	requireSummaryLines(t, got, []string{"- T1 [done] finished task"})
+	requireSummaryLines(t, got, []string{"- T1 [done] finished task", "  implementer 0 min, 1 files"})
 
-	named, err := summaryTaskLines([]store.EpicTask{done}, summaryTestTrigger("T1-failed"))
+	named, err := summaryTaskLines([]store.EpicTask{done}, summaryTestTrigger("T1-failed"), nil)
 	if err != nil {
 		t.Fatalf("summaryTaskLines named: %v", err)
 	}
-	full, err := taskLines([]store.EpicTask{done})
+	full, err := taskLines([]store.EpicTask{done}, nil)
 	if err != nil {
 		t.Fatalf("taskLines: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestSummaryTaskOpenTaskKeepsFilesAndIdsButNoDeliverableOrEvidence(t *testin
 		TestChanges: []string{"one_test.go"}, Gate: "check", Evidence: summaryTestItem("the first task holds"),
 		Build: store.TaskBuild{Guard: "one_test.go: TestOld: test present at the base removed"},
 	}
-	got, err := summaryTaskLines([]store.EpicTask{open}, nil)
+	got, err := summaryTaskLines([]store.EpicTask{open}, nil, nil)
 	if err != nil {
 		t.Fatalf("summaryTaskLines: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestSummaryTaskFailedAndGapTaskShowsOnlyTheFirstLineOfItsFailure(t *testing
 			}},
 			Build: store.TaskBuild{Failure: failure}, NeedsFiles: []string{"internal/b/z.go"},
 		}
-		got, err := summaryTaskLines([]store.EpicTask{task}, nil)
+		got, err := summaryTaskLines([]store.EpicTask{task}, nil, nil)
 		if err != nil {
 			t.Fatalf("summaryTaskLines of a %s task: %v", status, err)
 		}
@@ -134,19 +134,19 @@ func TestSummaryTaskTriggerNamingATaskRendersItInFull(t *testing.T) {
 		"- T2 [failed] second task", "  files: internal/a/two.go", "  requirements: R2", "  contributes: R3",
 		"  failure: checks_failed: gate: lint failed", "  files the next task may need: None.",
 	}
-	secondFull, err := taskLines(tasks[1:])
+	secondFull, err := taskLines(tasks[1:], nil)
 	if err != nil {
 		t.Fatalf("taskLines: %v", err)
 	}
 	for _, id := range []string{"T2-failed", "T2-approach", "T2-gap", "T2-gap-2", "gap:task:T2"} {
-		got, err := summaryTaskLines(tasks, summaryTestTrigger(id))
+		got, err := summaryTaskLines(tasks, summaryTestTrigger(id), nil)
 		if err != nil {
 			t.Fatalf("summaryTaskLines named by %s: %v", id, err)
 		}
 		requireSummaryLines(t, got, slices.Concat(firstSummary, secondFull))
 	}
 	for _, id := range []string{"T20-failed", "T02-failed", "T2x-failed", "created"} {
-		got, err := summaryTaskLines(tasks, summaryTestTrigger(id))
+		got, err := summaryTaskLines(tasks, summaryTestTrigger(id), nil)
 		if err != nil {
 			t.Fatalf("summaryTaskLines named by %s: %v", id, err)
 		}
@@ -170,7 +170,7 @@ func TestSummaryTaskNoUntriggeredTaskRendersItsDeliverableOrEvidence(t *testing.
 			Build:       store.TaskBuild{Guard: "x_test.go: TestOld: test present at the base removed"},
 		})
 	}
-	got, err := summaryTaskLines(tasks, nil)
+	got, err := summaryTaskLines(tasks, nil, nil)
 	if err != nil {
 		t.Fatalf("summaryTaskLines: %v", err)
 	}
@@ -204,6 +204,7 @@ func TestSummaryTaskPromptTasksSectionSummarizesEachTask(t *testing.T) {
 		"  requirements: R1\n" +
 		"  contributes: R2\n" +
 		"- T2 [done] a done task\n" +
+		"  implementer 0 min, 1 files\n" +
 		"\n## Unclaimed requirements\n"
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("prompt lacks the summary Tasks section %q; prompt is:\n%s", want, prompt)
