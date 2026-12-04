@@ -24,8 +24,8 @@ type AgentConfig struct {
 	// Holders is this machine's holders, which the ops act on. In production it is a holderhost.Local over StateDir.
 	Holders holderhost.Host
 	// StateDir is the state directory that Holders keeps its sessions in, so each session's holder directory is
-	// StateDir/holders/<id>. The follows, the keepers and the end op reach a holder's socket and lock there, so they
-	// fail when it is empty.
+	// StateDir/holders/<id>. The follows and the end op reach a holder's socket and lock there, so they fail when it is
+	// empty.
 	StateDir string
 	// Scope is the absolute path of systemd-run that runs each holder in its own user scope, as holderhost.LocalConfig.Scope
 	// names it. Empty when the holders run plainly.
@@ -59,12 +59,8 @@ type AgentConfig struct {
 // work that follows a holder's stdout.
 type Agent struct {
 	cfg AgentConfig
-	// mu guards keepers, splices and tenders.
+	// mu guards tenders.
 	mu sync.Mutex
-	// keepers holds the keeper running on each session that has one.
-	keepers map[string]*keeper
-	// splices counts the splices open on each session. No keeper attaches to a session while a splice is open on it.
-	splices map[string]int
 	// tenders holds the tender of each follow Work that is running, by the Work's id.
 	tenders map[string]*tender
 }
@@ -83,8 +79,6 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 	}
 	return &Agent{
 		cfg:     cfg,
-		keepers: make(map[string]*keeper),
-		splices: make(map[string]int),
 		tenders: make(map[string]*tender),
 	}, nil
 }
@@ -127,7 +121,7 @@ func (a *Agent) sessions(ctx context.Context, result *fleetv1.Result) error {
 }
 
 // launch starts the session that launch names under a holder on this machine, and then detaches the launch's own
-// process and keeps the holder attached. The launch's step flag and its claude agent, agents and schema options pass to
+// process. The launch's step flag and its claude agent, agents and schema options pass to
 // the holder unchanged, so a step or a session that names those options runs on this machine too. A launch that names
 // no spec is refused. A session whose holder is live fails with HOLDER_LIVE, and so does a holder launch that reports
 // the session's lock held, since the launch does not start a second holder over a live one.
@@ -167,7 +161,6 @@ func (a *Agent) launch(ctx context.Context, launch *fleetv1.Launch) error {
 	if err = sess.Detach(); err != nil {
 		a.cfg.Logger.WarnContext(ctx, "node: detach a launched session", "session", session, "err", err)
 	}
-	a.keep(ctx, session)
 	return nil
 }
 

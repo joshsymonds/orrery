@@ -19,7 +19,9 @@ type pushFunc = func(context.Context, *fleetv1.Output) (*fleetv1.ReportResponse,
 
 // Follow runs the follow work until it settles, and returns its Result, as fleetagent.HostWork describes it. The follow
 // resolves the holder that work names: the session's holder, or the holder directory of a gate. Its tender attaches the
-// holder at the follow's replay_from and holds the splice mark of the session, so the tender is the holder's only attacher.
+// holder at the follow's replay_from. A follow of a holder that a live tender already follows takes the holder over:
+// that older tender is cancelled and settles CANCELED, and this follow attaches once the older tender has detached, so
+// the tender is the holder's only attacher.
 // Each out frame of the holder's stdout is pushed with the follow's id, its offset and its bytes. A push answered with need
 // re-attaches at that offset, and a push answered with hold pushes nothing more until a cursor for the follow arrives, and
 // then pushes from that cursor's replay_from. A later cursor whose consumed and replay_from are equal, below what the follow has
@@ -41,16 +43,19 @@ func (a *Agent) Follow(
 	if err != nil {
 		return failedResult(id, err)
 	}
-	a.beginSplice(follower.key)
-	a.addTender(follower)
-	exit, err := follower.run(ctx)
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	follower.cancel = cancel
+	if err = a.addTender(ctx, follower); err != nil {
+		return failedResult(id, err)
+	}
+	exit, err := follower.run(runCtx)
 	a.dropTender(follower)
-	if errors.Is(err, holder.ErrUnattachable) {
-		a.releaseSplice(follower.key)
-	} else {
-		// The follow's ctx ends with the Take that delivered it, and the keeper that takes over the holder outlives it, so the
-		// holder stays attached while no follow runs.
-		a.endSplice(context.WithoutCancel(ctx), follower.key)
+	if err != nil && errors.Is(context.Cause(runCtx), errSuperseded) {
+		return failedResult(id, codedError{
+			code: fleetv1.ResultCode_RESULT_CODE_CANCELED,
+			err:  fmt.Errorf("node: follow %s was superseded by a later follow of holder %s", id, follower.key),
+		})
 	}
 	if err != nil {
 		return failedResult(id, err)
@@ -108,6 +113,7 @@ func (a *Agent) newTender(id string, spec *fleetv1.Follow, push pushFunc) (*tend
 		changed: make(chan struct{}),
 		wake:    make(chan struct{}, 1),
 		writes:  make(map[string]*pendingWrite),
+		dropped: make(chan struct{}),
 	}
 	if follower.gate {
 		dir := spec.GetHolderDir()
@@ -131,20 +137,56 @@ func (a *Agent) newTender(id string, spec *fleetv1.Follow, push pushFunc) (*tend
 	return follower, nil
 }
 
-// addTender records follower as the live tender of its follow Work.
-func (a *Agent) addTender(follower *tender) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.tenders[follower.id] = follower
+// errSuperseded is the cause of the run of a tender that a later follow of its holder takes over.
+var errSuperseded = errors.New("node: follow superseded by a later follow of the same holder")
+
+// addTender records follower as the live tender of its follow Work. A live tender that already follows the same holder
+// is taken over: it is cancelled with errSuperseded, and addTender waits until it has been dropped, which is once it
+// has detached from the holder, so the holder has one attacher at a time. The wait ends when ctx does, and then
+// follower is not recorded.
+func (a *Agent) addTender(ctx context.Context, follower *tender) error {
+	for {
+		// A follow whose ctx has ended takes nothing over, even when the older tender has just dropped, since select
+		// may pick either case.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("node: follow %s ended before it attached holder %s: %w", follower.id, follower.key, err)
+		}
+		a.mu.Lock()
+		other := a.tenderOfDirLocked(follower.dir)
+		if other == nil {
+			a.tenders[follower.id] = follower
+			a.mu.Unlock()
+			return nil
+		}
+		other.cancel(errSuperseded)
+		a.mu.Unlock()
+		select {
+		case <-other.dropped:
+		case <-ctx.Done():
+		}
+	}
 }
 
-// dropTender forgets follower, if it is still the live tender of its follow Work.
+// tenderOfDirLocked returns a live tender that follows the holder directory dir, or nil when none does. The caller
+// holds mu.
+func (a *Agent) tenderOfDirLocked(dir string) *tender {
+	for _, other := range a.tenders {
+		if other.dir == dir {
+			return other
+		}
+	}
+	return nil
+}
+
+// dropTender forgets follower, if it is still the live tender of its follow Work, and then tells the follow that takes
+// over its holder, if any, that it has detached.
 func (a *Agent) dropTender(follower *tender) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.tenders[follower.id] == follower {
 		delete(a.tenders, follower.id)
 	}
+	close(follower.dropped)
 }
 
 // tenderOf returns the live tender of the follow Work id, or nil when no follow of that id runs.
@@ -160,10 +202,14 @@ type tender struct {
 	a *Agent
 	// id is the follow Work's id, which the pushes and the writes name.
 	id string
-	// key is the splice mark the tender holds: the session, or the base name of the gate directory.
+	// key names the holder the tender follows in its messages: the session, or the base name of the gate directory.
 	key string
 	// dir is the holder directory the tender follows.
 	dir string
+	// cancel ends the tender's run. A later follow of the holder calls it with errSuperseded to take the holder over.
+	cancel context.CancelCauseFunc
+	// dropped closes once the tender has been dropped from its agent, which is once it has detached from the holder.
+	dropped chan struct{}
 	// gate reports whether the holder is a gate's, whose follow pushes no output.
 	gate bool
 	// from is the replay_from the follow starts at.
@@ -253,6 +299,13 @@ func (t *tender) ended() bool {
 	return err == nil && !live
 }
 
+// exiting reports whether the tender's holder has written its exit record, which it does once its child has ended and
+// before it closes its socket. A holder with an exit record is ending, or has ended, and no holder starts over one.
+func (t *tender) exiting() bool {
+	_, err := lstatUnder(t.dir, holder.ExitName)
+	return err == nil
+}
+
 // follow streams the holder from offset from. The holder is attached while it is live, and its spool is read once it has
 // ended.
 func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
@@ -262,6 +315,13 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 		return t.spooled(ctx, from)
 	case err != nil && errors.Is(err, holder.ErrUnattachable) && t.ended():
 		// The holder ended between its lock's check and its attach, so it is gone and its spool is read as an ended holder's is.
+		return t.spooled(ctx, from)
+	case err != nil && errors.Is(err, holder.ErrUnattachable) && t.exiting():
+		// The holder's child ended, and the holder is closing its socket before it releases its lock, so the attach
+		// failed on the way out. The holder ends once its lock is free, and its spool is read as an ended holder's is.
+		if _, _, endErr := holder.Ended(ctx, t.dir); endErr != nil && !errors.Is(endErr, holder.ErrGone) {
+			return streamEnd{}, fmt.Errorf("node: await the end of follow %s's holder: %w", t.id, endErr)
+		}
 		return t.spooled(ctx, from)
 	case err != nil:
 		return streamEnd{}, fmt.Errorf("node: attach follow %s: %w", t.id, err)
@@ -617,8 +677,8 @@ func (t *tender) endedErr(write string) error {
 	return fmt.Errorf("node: follow %s ended before write %s was answered", t.id, write)
 }
 
-// stopScope stops the holder's scope once its child has ended, as the keeper does. A scope that does not stop is logged, since
-// the child's exit record is already read.
+// stopScope stops the holder's scope once its child has ended, as a launched Process does. A scope that does not stop
+// is logged, since the child's exit record is already read.
 func (t *tender) stopScope(ctx context.Context) {
 	if err := holder.StopScope(context.WithoutCancel(ctx), t.dir, t.a.cfg.Scope); err != nil {
 		t.a.cfg.Logger.WarnContext(ctx, "node: stop a follow's holder scope", "follow", t.id, "err", err)
