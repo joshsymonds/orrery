@@ -530,27 +530,6 @@ CREATE TABLE epic_task_refused (
     created INTEGER NOT NULL,
     PRIMARY KEY (epic, task, path)
 );
-CREATE TABLE epic_task_versions (
-    epic TEXT NOT NULL,
-    task INTEGER NOT NULL,
-    version INTEGER NOT NULL,
-    source TEXT NOT NULL
-        CHECK (source IN ('orchestrator', 'grant', 'rescue', 'approach', 'carry', 'send_back')),
-    decision TEXT NOT NULL DEFAULT '',
-    step TEXT NOT NULL DEFAULT '',
-    reason TEXT NOT NULL,
-    deliverable TEXT,
-    files TEXT,
-    test_changes TEXT,
-    gate TEXT,
-    evidence TEXT,
-    state TEXT NOT NULL DEFAULT 'applied' CHECK (state IN ('checking', 'applied', 'refused')),
-    red_run TEXT NOT NULL DEFAULT '',
-    refusal TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
-    settled INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (epic, task, version)
-);
 CREATE TABLE notice_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pane TEXT NOT NULL DEFAULT '',
@@ -1451,6 +1430,27 @@ CREATE TABLE contract_states (
     accepted_open TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (contract, seq)
 );
+CREATE TABLE epic_task_versions (
+    epic TEXT NOT NULL,
+    task INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    source TEXT NOT NULL
+        CHECK (source IN ('planner', 'orchestrator', 'grant', 'rescue', 'approach', 'carry', 'send_back')),
+    decision TEXT NOT NULL DEFAULT '',
+    step TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL,
+    deliverable TEXT,
+    files TEXT,
+    test_changes TEXT,
+    gate TEXT,
+    evidence TEXT,
+    state TEXT NOT NULL DEFAULT 'applied' CHECK (state IN ('checking', 'applied', 'refused')),
+    red_run TEXT NOT NULL DEFAULT '',
+    refusal TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    settled INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (epic, task, version)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1541,6 +1541,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (177,18
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (178,190,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (179,191,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (180,192,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
