@@ -52,8 +52,8 @@ const ladderRoleSplitArgsSentence = `split {"task": <number>, "tasks": [<descend
 	`title, deliverable, files, test_changes, claims, contributes, gate and evidence.`
 
 // ladderRoleSplitEndsSentence is the sentence role.md gives the planner about what a split leaves of its task.
-const ladderRoleSplitEndsSentence = "Between them the descendants take each of the task's files and claims once, " +
-	"and the task ends split and never runs again."
+const ladderRoleSplitEndsSentence = "Between them the descendants take each of the task's claims once, each keeps the " +
+	"task's depends_on, and they may name files the task did not own; the task ends split and never runs again."
 
 // ladderRoleSplitOnceSentence is the sentence role.md gives the planner about a descendant's split.
 const ladderRoleSplitOnceSentence = "A descendant cannot be split again."

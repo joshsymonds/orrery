@@ -489,9 +489,9 @@ func TestTaskSplitDescendantsOwnTheParentsFilesAndClaims(t *testing.T) {
 }
 
 // TestTaskSplitDescendantIsJudgedByItsFiles checks that a descendant of a split whose approach wakes the planner may split
-// like any task: its split is judged on its files and claims, not on its place in a split. T2 owns one file, which no split
-// can give two descendants, so the engine refuses this split for its files, which leaves T2 open, and it wakes the planner
-// with a trigger that names that refusal and no descendant rule.
+// like any task: its split is judged on its files and claims, not on its place in a split. T2's split names runner.go for
+// both of its descendants, which no split may do, so the engine refuses this split for its files, which leaves T2 open,
+// and it wakes the planner with a trigger that names that refusal and no descendant rule.
 func TestTaskSplitDescendantIsJudgedByItsFiles(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -500,8 +500,10 @@ func TestTaskSplitDescendantIsJudgedByItsFiles(t *testing.T) {
 	w.climb(2, 3)
 	w.climb(2, 4)
 	turn := w.claimTurn()
+	parts := taskSplitParts()
+	parts[1].Files = []string{"internal/interpret/runner.go"}
 	w.completeTurn(turn, store.EpicActionInput{
-		Kind: store.ActionSplit, Task: 2, Split: taskSplitParts(), Reason: "T2 is too wide too",
+		Kind: store.ActionSplit, Task: 2, Split: parts, Reason: "T2 is too wide too",
 	})
 	actions, err := w.s.PendingActions(ctx)
 	if err != nil {
@@ -525,7 +527,8 @@ func TestTaskSplitDescendantIsJudgedByItsFiles(t *testing.T) {
 		t.Fatalf("TurnTriggers: %v", err)
 	}
 	refusal := slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
-		return strings.Contains(trigger.Cause, "refused") && strings.Contains(trigger.Cause, "not exactly its files") &&
+		return strings.Contains(trigger.Cause, "refused") &&
+			strings.Contains(trigger.Cause, "is in descendants 1 and 2 of the split of task 2") &&
 			!strings.Contains(trigger.Cause, "descendant of a split")
 	})
 	if !refusal {

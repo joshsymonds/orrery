@@ -753,8 +753,8 @@ func checkApproachFiles(i int, action EngineAction) []string {
 
 // checkSplitAction returns the refusals of a split action at position i, named as checkAction names its lines: fewer
 // than minSplitTasks descendants, then the refusals of each descendant in order, from checkDescendant. An action of
-// another kind, and one whose args did not read, which checkAction refuses, get none. Whether the split's files and
-// claims match the task it splits is the store's to refuse.
+// another kind, and one whose args did not read, which checkAction refuses, get none. Whether the split's claims match
+// the task it splits is the store's to refuse.
 func checkSplitAction(
 	i int, action EngineAction, known map[string]bool, gate, judge func(name string) error,
 ) []string {
