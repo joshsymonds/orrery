@@ -145,10 +145,10 @@ func fileWork(operation fleetv1.FileOperation) *fleetv1.Work {
 }
 
 // harmlessWorks returns one Work of each kind that is carried out again when it is delivered again, with ids from 11 on, in
-// order. The folder check resolves under root. The holder link kinds are not among them: the host no longer serves them.
+// order. The folder check resolves under root.
 func harmlessWorks(root string) []*fleetv1.Work {
 	works := []*fleetv1.Work{
-		{Kind: &fleetv1.Work_End{End: &fleetv1.End{}}},
+		{Kind: &fleetv1.Work_Cursor{Cursor: &fleetv1.Cursor{}}},
 		{Kind: &fleetv1.Work_Sessions{Sessions: &fleetv1.Sessions{}}},
 		{Kind: &fleetv1.Work_ProcessAlive{ProcessAlive: &fleetv1.ProcessAlive{}}},
 		{Kind: &fleetv1.Work_HolderAlive{HolderAlive: &fleetv1.HolderAlive{}}},

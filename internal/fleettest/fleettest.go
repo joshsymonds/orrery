@@ -849,15 +849,6 @@ func (f *Fleet) FollowDeliveries(tb testing.TB, name, session string) int {
 	return f.acks.followsOf(name, session)
 }
 
-// AwaitEndDeliveries waits until the controller has handed at least n end Works of the session id to the Take streams of the
-// host named name, so the end watch of that session is on the stream n times. It fails the test for a name the fleet does not
-// have.
-func (f *Fleet) AwaitEndDeliveries(tb testing.TB, name, session string, n int) {
-	tb.Helper()
-	f.refuserOf(tb, name)
-	f.acks.awaitEnds(name, session, n)
-}
-
 // AwaitFollowDeliveries waits until the controller has handed at least n follow Works of the session id to the Take streams of
 // the host named name, so the follow of that session is on the stream n times. It fails the test for a name the fleet does not
 // have.
@@ -1184,10 +1175,9 @@ type acks struct {
 	refusedKinds map[hostKind]int
 	handed       map[hostWork]string
 	// delivered counts the Works handed to each host's Take, and carried counts the Works each host carries out, by host and
-	// kind. ends counts the end Works handed to each host's Take, and follows the follow Works, by host and session.
+	// kind. follows counts the follow Works handed to each host's Take, by host and session.
 	delivered map[hostKind]int
 	carried   map[hostKind]int
-	ends      map[hostSession]int
 	follows   map[hostSession]int
 	// last holds the last Work handed to each host's Take, by host and kind, and resultsOf counts the Results stored, by host and id.
 	last      map[hostKind]*fleetv1.Work
@@ -1228,7 +1218,6 @@ func newAcks() *acks {
 		handed:       make(map[hostWork]string),
 		delivered:    make(map[hostKind]int),
 		carried:      make(map[hostKind]int),
-		ends:         make(map[hostSession]int),
 		follows:      make(map[hostSession]int),
 		last:         make(map[hostKind]*fleetv1.Work),
 		resultsOf:    make(map[hostWork]int),
@@ -1293,9 +1282,6 @@ func (a *acks) recordDelivery(host string, work *fleetv1.Work) {
 	a.delivered[hostKind{host: host, kind: node.KindName(work)}]++
 	a.last[hostKind{host: host, kind: node.KindName(work)}] = work
 	a.handed[hostWork{host: host, id: work.GetId()}] = node.KindName(work)
-	if end := work.GetEnd(); end != nil {
-		a.ends[hostSession{host: host, session: end.GetSession()}]++
-	}
 	if follow := work.GetFollow(); follow != nil {
 		a.follows[hostSession{host: host, session: follow.GetSession()}]++
 	}
@@ -1312,11 +1298,6 @@ func (a *acks) deliveriesOf(host, kind string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.delivered[hostKind{host: host, kind: kind}]
-}
-
-// awaitEnds waits until the controller has handed at least n end Works of session to the Take streams of host.
-func (a *acks) awaitEnds(host, session string, n int) {
-	a.await(func() bool { return a.ends[hostSession{host: host, session: session}] >= n })
 }
 
 // followsOf returns how many follow Works of session the controller has handed to the Take streams of host.

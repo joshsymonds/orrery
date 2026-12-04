@@ -182,25 +182,6 @@ func (a *Agent) holderOp(ctx context.Context, id string, op func(context.Context
 	return op(ctx, id)
 }
 
-// end waits until session id's holder has ended, and answers with the exit record it wrote, when it wrote one. The wait
-// ends when ctx does, since a caller of Answer has no connection whose end would end it early.
-func (a *Agent) end(ctx context.Context, id string, result *fleetv1.Result) error {
-	dir, err := a.holderOf(id)
-	if err != nil {
-		return err
-	}
-	exit, found, err := holder.Ended(ctx, dir)
-	if err != nil {
-		return fmt.Errorf("node: wait for the holder of session %s to end: %w", id, err)
-	}
-	var record *holder.Exit
-	if found {
-		record = &exit
-	}
-	result.Answer = &fleetv1.Result_End{End: exitAnswer(record)}
-	return nil
-}
-
 // holderPath returns the holder directory of session id under the state directory. It fails when the agent names no state
 // directory, or when id is not a session id.
 func (a *Agent) holderPath(id string) (string, error) {

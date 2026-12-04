@@ -12,9 +12,8 @@ import (
 
 // TestHolderEndMessageEndedReadsNoSpool re-adopts a session on b over its follow, then ends the holder while the follow is
 // attached. The follow pushes every line the holder spooled before it settles with the holder's end, so the session is settled
-// from the lines its pump recorded: its row is done, its reply block is stored once, the session is not live, and no gone Work
-// is queued for it, since the controller reads no spool over the holder link. The drain's clear of the holder directory is the
-// signal that the settle has run.
+// from the lines its pump recorded: its row is done, its reply block is stored once, and the session is not live. The drain's
+// clear of the holder directory is the signal that the settle has run.
 func TestHolderEndMessageEndedReadsNoSpool(t *testing.T) {
 	t.Parallel()
 	rig := newReattachRig(t)
@@ -54,10 +53,6 @@ func TestHolderEndMessageEndedReadsNoSpool(t *testing.T) {
 	requireBlocks(t, rig.path, id, "fake reply 1")
 	if slices.Contains(second.Live(), id) {
 		t.Fatalf("session %s is live after its holder ended: live %v", id, second.Live())
-	}
-	if gone := rig.fleet.Queued(t, "b", fleetv1.WorkKind_WORK_KIND_GONE); len(gone) != 0 {
-		t.Fatalf("%d gone Works are queued for the ended session on b, want none: "+
-			"the controller reads no spool over a holder link", len(gone))
 	}
 	if stop := rig.fleet.Queued(t, "b", fleetv1.WorkKind_WORK_KIND_STOP_ORPHAN); len(stop) != 0 {
 		t.Fatalf("%d stop_orphan Works are queued for the ended session on b, want none", len(stop))

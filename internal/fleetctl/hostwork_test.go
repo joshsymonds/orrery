@@ -75,11 +75,6 @@ func fileWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{}}}
 }
 
-// gateAttachWork returns the Work of a gate_attach host-work kind, without an id. A CallHost of it waits without a bound.
-func gateAttachWork() *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_GateAttach{GateAttach: &fleetv1.GateAttach{HolderDir: "/holder"}}}
-}
-
 // TestHostWorkRunEndsCancelSent checks that a host-work item its host's open Take already sent is canceled on the host too: when
 // its caller stops waiting for it, a cancel Work that names it is sent on that Take, and the caller gets no Result. A file item
 // starts no timer either.
