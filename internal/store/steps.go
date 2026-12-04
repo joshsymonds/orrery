@@ -779,7 +779,8 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		LoopStage:       row.LoopStage,
 		LoopStageFrom:   stageFrom,
 		Caller:          row.Caller,
-		Host:            row.Host, TriageGate: row.TriageGate != 0,
+		Host:            row.Host,
+		TriageGate:      row.TriageGate != 0,
 		Lines: StepLines{
 			Counted: row.LinesCounted != 0, Files: row.LinesFiles, Added: row.LinesAdded, Removed: row.LinesRemoved,
 		},
