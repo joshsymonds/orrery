@@ -297,6 +297,7 @@ type Store interface {
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, result store.TaskFindingResult,
 	) error
 	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
+	KnownFailures(ctx context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error)
 }
 
 // Steps starts the steps of a task's units and reads their rows.
