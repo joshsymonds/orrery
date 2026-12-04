@@ -153,21 +153,22 @@ func stopSession(t *testing.T, agent *Agent, session string) {
 	}
 }
 
-// echoFollow is the push of an echo test. Each push extends stdout, and then signals pushed, so the test waits on the pushes.
+// echoFollow is the push of an echo test. Each push extends the stdout that the follow has pushed so far, which only the
+// follow's goroutine touches, and sends that stdout on pushed, so the test reads a copy and never the shared text.
 type echoFollow struct {
 	stdout string
-	pushed chan struct{}
+	pushed chan string
 }
 
 // newEchoFollow returns an echoFollow with no stdout yet.
 func newEchoFollow() *echoFollow {
-	return &echoFollow{pushed: make(chan struct{}, 256)}
+	return &echoFollow{pushed: make(chan string, 256)}
 }
 
-// reply extends stdout with the bytes of out, and signals the push.
+// reply extends stdout with the bytes of out, and sends the stdout so far on pushed.
 func (e *echoFollow) reply(_ int, out *fleetv1.Output) *fleetv1.ReportResponse {
 	e.stdout += string(out.GetData())
-	e.pushed <- struct{}{}
+	e.pushed <- e.stdout
 	return &fleetv1.ReportResponse{}
 }
 
@@ -175,12 +176,12 @@ func (e *echoFollow) reply(_ int, out *fleetv1.Output) *fleetv1.ReportResponse {
 func (e *echoFollow) awaitStdout(t *testing.T, want string) {
 	t.Helper()
 	for {
-		<-e.pushed
-		if e.stdout == want {
+		got := <-e.pushed
+		if got == want {
 			return
 		}
-		if len(want) < len(e.stdout) {
-			t.Fatalf("stdout %q, want %q", e.stdout, want)
+		if len(want) < len(got) {
+			t.Fatalf("stdout %q, want %q", got, want)
 		}
 	}
 }
