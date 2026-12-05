@@ -3,12 +3,15 @@ package panehost_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/autoseen"
+	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/panehost"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
@@ -24,15 +27,28 @@ type seenCall struct {
 
 // noticeHost is a host over one test pane, with the Seen calls it makes and the events it publishes.
 type noticeHost struct {
-	dir    string // the session registry directory
-	cwd    string // the working directory of the test session
-	seen   <-chan seenCall
-	events <-chan node.PaneEvent
+	dir        string // the session registry directory
+	cwd        string // the working directory of the test session
+	transcript string // the transcript of the test session
+	seen       <-chan seenCall
+	events     <-chan node.PaneEvent
 }
 
 // startNoticeHost runs a host over pane on server, with viewer as its auto-seen check, and watches its events. Its Seen
 // sends each call to the channel that the returned host holds. Its claude is the fake one, as startSummaryHost's is.
 func startNoticeHost(t *testing.T, server tmuxctl.Server, pane string, viewer autoseen.Viewer) noticeHost {
+	t.Helper()
+	return startNoticeHostWith(t, server, pane, viewer, installClaude(t))
+}
+
+// startNoticeHostWith is startNoticeHost with claude as the claude the host runs.
+func startNoticeHostWith(
+	t *testing.T,
+	server tmuxctl.Server,
+	pane string,
+	viewer autoseen.Viewer,
+	claude string,
+) noticeHost {
 	t.Helper()
 	home := summaryHome(t)
 	cwd := t.TempDir()
@@ -47,7 +63,7 @@ func startNoticeHost(t *testing.T, server tmuxctl.Server, pane string, viewer au
 		DefaultServer: server,
 		Ticks:         make(chan time.Time),
 		Now:           fixedNow,
-		Claude:        installClaude(t, summaryReply),
+		Claude:        claude,
 		Viewer:        viewer,
 		Seen:          func(seenPane string, at int64) { seen <- seenCall{pane: seenPane, seen: at} },
 	})
@@ -55,7 +71,8 @@ func startNoticeHost(t *testing.T, server tmuxctl.Server, pane string, viewer au
 	if first := <-events; !first.Full {
 		t.Fatalf("first event = %+v, want a full listing", first)
 	}
-	return noticeHost{dir: dir, cwd: cwd, seen: seen, events: events}
+	transcript := paneregistry.TranscriptPath(home, cwd, sessionID)
+	return noticeHost{dir: dir, cwd: cwd, transcript: transcript, seen: seen, events: events}
 }
 
 // finish moves the test session to done: busy, which makes the pane working, then idle, which makes it done. It returns
@@ -191,4 +208,124 @@ func TestPaneNoticesEveryHostNodeDoneView(t *testing.T) {
 			t.Errorf("%s on the host's pane = %q, want it unset when the check fails", protocol.OptionSeen, got)
 		}
 	})
+}
+
+// holdRuns makes the fake claude hold each of its runs for as long as the file it returns exists, so the test decides
+// when the runs finish. The file is beside claude, where the fake reads it.
+func holdRuns(t *testing.T, claude string) string {
+	t.Helper()
+	hold := filepath.Join(filepath.Dir(claude), "hold")
+	exectest.WriteFile(t, hold, nil, 0o600)
+	return hold
+}
+
+// nextEvent returns the next event of events, and fails the test if events has ended.
+func nextEvent(t *testing.T, events <-chan node.PaneEvent) node.PaneEvent {
+	t.Helper()
+	event, ok := <-events
+	if !ok {
+		t.Fatal("events ended")
+	}
+	return event
+}
+
+// TestPaneNoticesEveryHostNodeDoneAwaitsSummary checks that a pane's done transition waits for the Stop summary of its
+// turn, on every host: while the summary runs, the done is not published, and once the run has written the summary the
+// done carries it. A state-changing update of the pane releases a held done ahead of its own event.
+func TestPaneNoticesEveryHostNodeDoneAwaitsSummary(t *testing.T) {
+	t.Run("summary written", func(t *testing.T) {
+		server, pane := startServer(t)
+		claude := installClaude(t)
+		hold := holdRuns(t, claude)
+		var calls atomic.Int32
+		host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+		awaitTransition(host.events, protocol.StateWorking)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusIdle)
+		if event := nextEvent(t, host.events); event.Transition != nil || event.Pane == nil {
+			t.Fatalf(
+				"event after idle = %+v, want the pane's snapshot with no transition while its summary runs",
+				event,
+			)
+		}
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
+		}
+		done := waitEvent(host.events, transitionTo(protocol.StateDone))
+		if done.Transition == nil {
+			t.Fatal("no done transition after the summary run finished")
+		}
+		if !summarized(done) {
+			t.Fatalf("done event = %+v, want the summary and label the run wrote", done)
+		}
+	})
+	t.Run("update flushes", func(t *testing.T) {
+		server, pane := startServer(t)
+		claude := installClaude(t)
+		hold := holdRuns(t, claude)
+		var calls atomic.Int32
+		host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+		awaitTransition(host.events, protocol.StateWorking)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusIdle)
+		if event := nextEvent(t, host.events); event.Transition != nil {
+			t.Fatalf("event after idle = %+v, want no transition while the done is held", event)
+		}
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+		if first := nextEvent(t, host.events); first.Transition == nil || first.Transition.To != protocol.StateDone {
+			t.Fatalf("first event after the update = %+v, want the held done ahead of it", first)
+		}
+		if second := nextEvent(
+			t,
+			host.events,
+		); second.Transition == nil ||
+			second.Transition.To != protocol.StateWorking {
+			t.Fatalf("second event = %+v, want the update's working transition", second)
+		}
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// TestPaneNoticesEveryHostStopFailurePublishesAtOnce checks that a done from a StopFailure is published at once, and is not
+// held for its Stop summary: its notice names the API error and reads no summary. The summary run is held, so only a hold
+// would keep the done back.
+func TestPaneNoticesEveryHostStopFailurePublishesAtOnce(t *testing.T) {
+	server, pane := startServer(t)
+	claude := installClaude(t)
+	hold := holdRuns(t, claude)
+	var calls atomic.Int32
+	host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
+	t.Cleanup(func() { _ = os.Remove(hold) })
+	writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+	awaitTransition(host.events, protocol.StateWorking)
+	appendAPIError(t, host.transcript)
+	if after := nextEvent(t, host.events); after.Pane == nil || after.Transition != nil {
+		t.Fatalf("event after the error line = %+v, want the pane snapshot", after)
+	}
+	writeSession(t, host.dir, host.cwd, paneregistry.StatusIdle)
+	if first := nextEvent(t, host.events); first.Transition == nil || first.Transition.To != protocol.StateDone {
+		t.Fatalf("first event after idle = %+v, want the StopFailure's done transition at once", first)
+	} else if !first.Transition.Failed || first.Transition.APIError != "rate_limit" {
+		t.Errorf("done transition failed = %v, API error %q, want the StopFailure's rate_limit",
+			first.Transition.Failed, first.Transition.APIError)
+	}
+}
+
+// appendAPIError appends to the transcript at path an assistant line that is an API error, so the pane's turn ends in one.
+func appendAPIError(t *testing.T, path string) {
+	t.Helper()
+	line := `{"type":"assistant","isApiErrorMessage":true,"error":"rate_limit",` +
+		`"message":{"role":"assistant","content":[{"type":"text","text":"API Error"}]}}` + "\n"
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open transcript: %v", err)
+	}
+	if _, err := file.WriteString(line); err != nil {
+		t.Fatalf("append API error: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close transcript: %v", err)
+	}
 }

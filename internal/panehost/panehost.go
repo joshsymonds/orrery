@@ -80,6 +80,8 @@ type Host struct {
 	// summarizers holds the summarizer of each tmux server that a summary ran on, keyed by its column. It is guarded by
 	// mu, but waitSummaries reads it once Run has made its last apply.
 	summarizers map[string]*serverSummarizer
+	// held holds each done transition that waits for its Stop summary, keyed by its pane. It is guarded by mu.
+	held map[heldKey]*heldDone
 	// watchers holds each watcher that Watch has joined and not yet left.
 	watchers map[*watcher]struct{}
 }
@@ -109,17 +111,19 @@ func New(cfg Config) (*Host, error) {
 		tmux:        tmux,
 		servers:     map[string]tmuxctl.Server{cfg.DefaultServer.Column(): cfg.DefaultServer},
 		summarizers: map[string]*serverSummarizer{},
+		held:        map[heldKey]*heldDone{},
 		watchers:    map[*watcher]struct{}{},
 	}, nil
 }
 
 // Run runs the host until ctx ends. It runs the registry's pane watch, applies each update to tmux, publishes its event
 // and runs its observers, and sends a fresh full listing to every watcher on each tick. It returns nil when ctx's end
-// is what ends it, and otherwise the error that ended the registry watch. Run is called once. It returns only once
-// every summary run has finished, and the runs end with it.
+// is what ends it, and otherwise the error that ended the registry watch. Run is called once. As it ends, it publishes
+// each held done and returns only once every summary run has finished, and the runs end with it.
 func (h *Host) Run(ctx context.Context) error {
 	runCtx, cancelRuns := context.WithCancel(ctx)
 	defer h.waitSummaries()
+	defer h.publishAllHeld(context.WithoutCancel(ctx))
 	defer cancelRuns()
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
@@ -185,25 +189,34 @@ func (h *Host) watchConfig(updates chan<- daemon.PaneUpdate) panewatch.Config {
 
 // applyAndPublish applies update to tmux, and queues its event for every watcher: the pane's snapshot, and its
 // transition when the update changed the state. A done transition runs its auto-seen check first, so the transition
-// carries the reading. Then, when it changed the state, it runs the observers of that change. It holds mu throughout,
-// so the events fall in order with the listings. The apply runs to its end even when ctx is done, as the daemon's
-// applyUpdates does, so a shutdown leaves no pane half-written.
+// carries the reading, and then it is held until its Stop summary settles, unless it is a StopFailure, whose notice
+// names its API error and publishes at once. Any other change runs the observers of that
+// change after its event. While a done of the pane is held, an update that changes nothing publishes nothing: the held
+// done publishes the pane's snapshot when its summary settles. An update that changes the state releases the held done
+// ahead of its own event. It holds mu throughout, so the events fall in order with the listings. The apply runs to its
+// end even when ctx is done, as the daemon's applyUpdates does, so a shutdown leaves no pane half-written.
 func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	applyCtx := context.WithoutCancel(ctx)
-	server := daemon.ServerOf(update.Tmux)
+	server := h.serverOf(update.Tmux)
 	h.servers[server.Column()] = server
 	applied, err := h.applier.Apply(applyCtx, update)
 	if err != nil {
 		h.logger.ErrorContext(applyCtx, "apply pane update", "pane", update.PaneID, "error", err)
 		return
 	}
+	session, window, err := paneLocation(applyCtx, server, update.PaneID)
+	if err != nil {
+		h.logger.ErrorContext(applyCtx, "read pane location", "pane", update.PaneID, "error", err)
+	}
 	pane := node.PaneSnapshot{
-		Server: server.Column(),
-		Pane:   update.PaneID,
-		ID:     h.ensureID(applyCtx, server, update.PaneID, applied.ID),
-		Fields: applied.Fields,
+		Server:  server.Column(),
+		Pane:    update.PaneID,
+		ID:      h.ensureID(applyCtx, server, update.PaneID, applied.ID),
+		Session: session,
+		Window:  window,
+		Fields:  applied.Fields,
 	}
 	event := node.PaneEvent{Pane: &pane}
 	if applied.Changed {
@@ -217,10 +230,54 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 			}
 		}
 	}
+	key := heldKey{server: server.Column(), pane: update.PaneID}
+	if held, ok := h.held[key]; ok {
+		if !applied.Changed {
+			return
+		}
+		h.releaseHeld(key, held)
+	}
+	if applied.Changed && applied.Transition.To == protocol.StateDone {
+		if applied.Transition.Failed {
+			// A StopFailure's notice names its API error, not the summary, so it is not held. Its Stop summary still runs.
+			h.summarize(ctx, server, applied.Transition)
+			h.publish(event)
+			return
+		}
+		h.holdDone(ctx, server, applied.Transition, event)
+		return
+	}
 	h.publish(event)
 	if applied.Changed {
 		h.observe(ctx, server, applied.Transition)
 	}
+}
+
+// serverOf returns the tmux server an update's pane is on, as orreryd resolves it: the server the host is configured with,
+// or else the server that the update's $TMUX names. A configured server is the one the host's listing covers, so the
+// update's snapshot and the listing name a pane's server alike.
+func (h *Host) serverOf(tmuxEnv string) tmuxctl.Server {
+	if h.cfg.DefaultServer != (tmuxctl.Server{}) {
+		return h.cfg.DefaultServer
+	}
+	return daemon.ServerOf(tmuxEnv)
+}
+
+// paneLocation returns the tmux session name and window index of pane on server, read in one tmux invocation.
+func paneLocation(ctx context.Context, server tmuxctl.Server, pane string) (string, int, error) {
+	client, err := tmuxctl.New(server)
+	if err != nil {
+		return "", 0, fmt.Errorf("resolve tmux server: %w", err)
+	}
+	values, err := client.PaneValues(ctx, pane, "session_name", "window_index")
+	if err != nil {
+		return "", 0, fmt.Errorf("read pane %s location: %w", pane, err)
+	}
+	window, err := strconv.Atoi(values[1])
+	if err != nil {
+		return "", 0, fmt.Errorf("window index %q: %w", values[1], err)
+	}
+	return values[0], window, nil
 }
 
 // autoSeen runs the auto-seen check of transition, a done transition, on the tmux server its pane runs on. It reads

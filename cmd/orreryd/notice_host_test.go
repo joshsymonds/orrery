@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -190,8 +189,8 @@ func TestNoticeHostTwoPanes(t *testing.T) {
 	}
 }
 
-// TestNoticeHostPaneOnlyReports checks that a hook-socket seen or read report naming %3 alone touches only the
-// controller's %3. Its seen report ends the controller's notice and leaves the notice of %3 on host a, which then
+// TestNoticeHostPaneOnlyReports checks that a seen or read report of the controller's node naming %3 alone touches only
+// the controller's %3. Its seen report ends the controller's notice and leaves the notice of %3 on host a, which then
 // escalates with host a, and its read time is kept for the controller's %3 alone.
 func TestNoticeHostPaneOnlyReports(t *testing.T) {
 	t.Parallel()
@@ -210,7 +209,7 @@ func TestNoticeHostPaneOnlyReports(t *testing.T) {
 		t.Fatalf("escalations waiting = %d, want 2: the controller's and a's notices", got)
 	}
 
-	hookSeen(ctx, hub.router, noticeHostController)(daemon.SeenReport{PaneID: noticeHostPane, Seen: noticeHostStart})
+	hub.router.Seen(ctx, controller, noticeHostStart)
 	hub.router.Wait()
 	if got := sinks.activeTimers(route.Escalation); got != 1 {
 		t.Fatalf("escalations waiting after the seen report = %d, want 1: a's notice alone", got)
@@ -221,7 +220,7 @@ func TestNoticeHostPaneOnlyReports(t *testing.T) {
 	wantPushes(t, sender, waitingPush(noticeHostA))
 
 	now := sinks.Now()
-	hookRead(hub.reads, noticeHostController)(daemon.ReadReport{PaneID: noticeHostPane, Read: now.Unix()})
+	fleetReports{reads: hub.reads}.Read(ctx, controller, now.Unix())
 	if !hub.reads.recent(controller, now) {
 		t.Errorf("read time of the controller's %s is not kept", noticeHostPane)
 	}

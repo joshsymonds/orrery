@@ -68,10 +68,10 @@ func newStoreFixture(t *testing.T) *storeFixture {
 // reading its notices. extra is passed as more flags.
 func (f *storeFixture) startOrreryd(t *testing.T, extra ...string) *orreryProcess {
 	t.Helper()
-	args := append([]string{
+	args := append(sessionFlags(t), append([]string{
 		"-L", f.server, "--socket", f.socket, "--host", f.host,
 		"--claude", f.fakeClaude, "--summary-model", exampleContextName + "=" + exampleModel,
-	}, extra...)
+	}, extra...)...)
 	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+f.stateHome, "HOME="+f.home), args...)
 	daemon.waitForListener(t, f.socket)
 	f.notices = startNoticeReader(t, scrubbedEnv(), f.socket)

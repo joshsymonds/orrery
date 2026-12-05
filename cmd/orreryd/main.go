@@ -1,8 +1,8 @@
-// Command orreryd is the orrery daemon. It listens on a unix socket for seen, read and input reports, applies each
-// session registry update to the pane it names, starts summaries, and routes waiting and done notifications to the
-// desk stream and Web Push. With --sessions it also serves the engine session socket: the enginehost Manager, Steps,
-// Writer, pools and evidence, and the planner and build runners. With --metrics-listen it serves /metrics and POST
-// /alerts on that address.
+// Command orreryd is the orrery daemon. It routes each host's waiting and done pane notifications to the desk stream and
+// Web Push, from the pane reports each host's node sends its Keeper. With --sessions it also serves the engine session
+// socket: the enginehost Manager, Steps, Writer, pools and evidence, and the planner and build runners. The controller's
+// own machine reaches it through its node, which binds the daemon socket and the notices socket. With --metrics-listen
+// it serves /metrics and POST /alerts on that address.
 package main
 
 import (
@@ -21,7 +21,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +31,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/alerts"
-	"github.com/joshsymonds/orrery/internal/autoseen"
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
@@ -58,8 +56,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/paneregistry"
-	"github.com/joshsymonds/orrery/internal/panewatch"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -70,7 +66,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/stage"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/summary"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
@@ -101,8 +96,6 @@ const (
 	noticeLogName = "notices.jsonl"
 	// readWindow is how long after a read report its pane still counts as read, so a waiting notice for it is held.
 	readWindow = 30 * time.Second
-	// silentNotWanted is why a notice goes nowhere when push.Wanted does not want its state.
-	silentNotWanted = "state not wanted"
 	// storeOpenRetry is how long openStore waits before it tries a busy store open again.
 	storeOpenRetry = 2 * time.Second
 	// waitingBody and doneBody stand in for an empty question or summary.
@@ -207,6 +200,9 @@ type options struct {
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
+	// tidyTicks is a test seam: the tidy runs its store prune and its notice retry at each value it delivers, in place of
+	// every tidyInterval. Production leaves it nil.
+	tidyTicks <-chan time.Time
 	// gateSliceWeight is a test seam: the function that sets the gate slice's CPUWeight as serve starts. Production
 	// leaves it nil, which is holderhost.SetGateSliceWeight.
 	gateSliceWeight func(ctx context.Context) error
@@ -682,62 +678,34 @@ func resolveDir(dir string) string {
 	return resolved
 }
 
-// listenSockets listens on the notices (desk) socket beside the daemon socket first, then on the daemon socket. A client
-// that sees the daemon socket listening therefore also finds the notices socket listening. When the second listen fails
-// it closes the first.
-func listenSockets(socket string) (net.Listener, net.Listener, error) {
-	deskLn, err := daemon.Listen(deskstream.SocketPath(socket))
-	if err != nil {
-		return nil, nil, fmt.Errorf("desk socket: %w", err)
-	}
-	ln, err := daemon.Listen(socket)
-	if err != nil {
-		return nil, nil, errors.Join(fmt.Errorf("daemon socket: %w", err), deskLn.Close())
-	}
-	return ln, deskLn, nil
-}
-
-// startDesk returns a hub for host that serves the desk stream on deskLn in the background. A failure to serve is
-// logged. The caller closes the hub.
-func startDesk(ctx context.Context, host string, deskLn net.Listener, logger *slog.Logger) *deskstream.Hub {
-	desk := deskstream.NewHub(host, logger)
-	go func() {
-		if err := desk.Serve(deskLn); err != nil {
-			logger.ErrorContext(ctx, "serve desk stream", "error", err)
-		}
-	}()
-	return desk
-}
-
-// serveRelay returns the relay serve observes panes through: its done and closure judges run opts' claude and
-// models, under home, and it mirrors through mirror.
-func serveRelay(opts options, home string, logger *slog.Logger, mirror *daemon.Mirror) *relay {
+// serveRelay returns the relay serve routes every host's pane notices through: its done and closure judges run opts'
+// claude and models, under home.
+func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 	return &relay{
-		claude:      opts.claude,
-		models:      opts.models,
-		orrery:      opts.orrery,
-		home:        home,
-		logger:      logger,
-		judge:       newDoneJudge(opts.claude, opts.models),
-		closures:    newClosureJudge(opts.claude, opts.models),
-		reads:       newReadTimes(),
-		mirror:      mirror,
-		webhook:     opts.webhook,
-		summarizers: make(map[tmuxctl.Server]*summary.Summarizer),
-		views:       newDoneViews(),
-		now:         opts.relayNow,
+		orrery:   opts.orrery,
+		home:     home,
+		logger:   logger,
+		judge:    newDoneJudge(opts.claude, opts.models),
+		closures: newClosureJudge(opts.claude, opts.models),
+		reads:    newReadTimes(),
+		webhook:  opts.webhook,
+		views:    newDoneViews(),
+		now:      opts.relayNow,
 	}
 }
 
-// serve listens on the daemon and desk sockets and serves frames while it opens the store, so no frame waits for the
-// store. The first tidy runs once the store is open and the sessions have started. A failed sessions start stops
-// serving and returns its error. Once the store is open, serve returns only after the store is closed. serve sends
-// systemd READY=1 once the sessions have started, or once the store has opened when there are no sessions. With
-// --metrics-listen, the ready time is recorded just before READY=1. With a flight recorder, a start to READY over its
-// threshold writes a start trace once READY=1 is sent. Once the store is open, serve renames each row that names the
-// machine's host name as the controller's one name, and names each row that reads no host as that name, before the
-// sessions start; a rename, naming, notices or sessions start that fails stops serving and returns its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's
-// reports in it, which the Fleet service answers from.
+// serve serves the session socket and the notices of every host while it opens the store, so no call waits for the store.
+// It binds sessions.sock and no hook or notices socket: the controller's machine reaches orreryd through its node, and
+// the desks reach the desk hub through the node's notices socket, through Fleet.WatchDesk. Once the store is open, the
+// tidy runs the store's retention prune and the notices' retry on its own timer, and it stops before the store closes.
+// A failed sessions start stops serving and returns its error. Once the store is open, serve returns only after the
+// store is closed. serve sends systemd READY=1 once the sessions have started, or once the store has opened when there
+// are no sessions. With --metrics-listen, the ready time is recorded just before READY=1. With a flight recorder, a
+// start to READY over its threshold writes a start trace once READY=1 is sent. Once the store is open, serve renames
+// each row that names the machine's host name as the controller's one name, and names each row that reads no host as
+// that name, before the sessions start; a rename, naming, notices or sessions start that fails stops serving and returns
+// its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's reports in it, which
+// the Fleet service answers from, and the controller's own name as one of its hosts.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
 	host, err := controllerHost(opts, getenv)
 	if err != nil {
@@ -760,21 +728,14 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	defer stop()
 	// The watch logs the shutdown's start and writes the goroutine stacks of one that runs long, until serve returns.
 	defer watchShutdown(ctx, logger, stacksDir(getenv), shutdownStacksAfter)()
-	ln, deskLn, err := listenSockets(opts.socket)
-	if err != nil {
-		return err
-	}
-	desk := startDesk(ctx, host, deskLn, logger)
-	// The hub closes last, after the sessions and notices that post to it have stopped.
+	// The desk hub holds the desk streams that Fleet.WatchDesk streams. The hub closes last, after the sessions and
+	// notices that post to it have stopped.
+	desk := deskstream.NewHub(host, logger)
 	defer shutdownPhase(logger, "desk", desk.Close)
 	// shutdownServe closes pages first, so its Watch streams end before the session socket stops.
 	pages := inapp.NewHub()
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
 	viewing := newViewTracker(time.Now)
-	viewing.orrery = host
-
-	// The mirror waits for the store that the open below attaches to it.
-	mirror := daemon.NewPendingMirror(host, time.Now, logger)
 	home := getenv("HOME")
 	hub := newRelay(routeConfig(serveRouteInputs{
 		Host:       host,
@@ -786,44 +747,19 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Subscribed: hasSubscription(store),
 		Log:        noticeLog,
 		Logger:     logger,
-	}, viewing), serveRelay(opts, home, logger, mirror))
+	}, viewing), serveRelay(opts, home, logger))
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
 	// settle a drive's Work go to the hub's owned relay, which the flow sets (see ownedRelay).
 	opts.fleet, opts.owned, opts.hostFiles = &enginehost.Fleet{
-		Router: router, Reports: fleetReports{reads: hub.reads, viewing: viewing}, Desk: desk,
-	}, &hub.owned, &hub.hostFiles
-	// callerWake holds the caller-event wake once startSessions has returned the host, so the pane observer does nothing
-	// until then.
-	var callerWake atomic.Pointer[func()]
-	// The first tidy waits for tidyStart, which closes once the store is open and the sessions have started.
-	tidyStart := make(chan struct{})
-	watch := startPaneWatch(ctx, logger, home, router)
-	serveDone := serveInBackground(ctx, ln, daemon.Config{
-		Server:        opts.server,
-		DefaultServer: opts.defaultServer,
-		Home:          home,
-		Sessions:      opts.sessions,
-		Observers: []daemon.Observer{
-			func(transition daemon.Transition) { hub.observe(ctx, transition) },
-			autoseen.New(time.Now, logger, func(pane string, seen int64) {
-				router.Seen(ctx, notice.Key{Pane: pane, Host: host}, seen)
-			}, hub.viewer),
-			callerWakeOnDone(&callerWake),
+		Router: router,
+		Reports: fleetReports{
+			reads: hub.reads, viewing: viewing, desk: desk, orrery: host,
 		},
-		Seen:      hookSeen(ctx, router, host),
-		Input:     desk.Input,
-		Viewing:   func(report daemon.ViewReport) { viewing.note(report.Input, report.View) },
-		Read:      hookRead(hub.reads, host),
-		Logger:    logger,
-		Mirror:    mirror,
-		TidyStart: tidyStart,
-		Updates:   watch.updates,
-		// Each tidy pass retries the notice row writes the store refused, so they are stored once it takes writes.
-		AfterTidy: notices.Retry,
-	})
-
+		Desk: desk,
+	}, &hub.owned, &hub.hostFiles
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
+	tidied := startTidy(ctx, st, notices, opts.tidyTicks, logger)
 	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
 	pageNotices, pageErr := controllerPageNotices(pages, router, host, time.Now, getenv)
 	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
@@ -838,7 +774,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if st != nil {
 		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
 	}
-	attachStore(ctx, st, mirror, notices, router)
+	attachStore(ctx, st, notices, router)
 	hub.attachVerdicts(st)
 	// The gate slice takes its weight before the sessions and the gates they run start.
 	setGateSliceWeight(ctx, opts, logger)
@@ -846,17 +782,16 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if startErr == nil && opts.sessions {
 		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
 	}
-	publishCallerWake(&callerWake, sessions)
+	publishCallerWake(&hub.callerWake, sessions)
 	if startErr != nil {
 		stop()
 	} else {
-		close(tidyStart)
 		notifyReady(ctx, logger, opts)
 	}
-	serveErr := serveError(awaitServe(ctx, logger, serveDone, watch))
+	<-ctx.Done()
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
-	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices)
-	return errors.Join(startErr, serveErr, sessionErr)
+	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices, tidied)
+	return errors.Join(startErr, sessionErr)
 }
 
 // setGateSliceWeight sets the gate slice's CPUWeight as the controller starts, through the gateSliceWeight seam of opts
@@ -889,27 +824,43 @@ func openPushes(opts options, getenv func(string) string) (string, *push.Store, 
 	return storePath, store, pushes, nil
 }
 
-// awaitServe returns the error daemon.Serve returns on serveDone. Once ctx has ended, the wait for Serve's shutdown is
-// logged as the hook socket phase. The pane watch is stopped on return, before serve closes the router its unreadable
-// entries notify.
-func awaitServe(ctx context.Context, logger *slog.Logger, serveDone <-chan error, watch *paneWatch) error {
-	defer watch.stop(logger)
-	select {
-	case err := <-serveDone:
-		return err
-	case <-ctx.Done():
-	}
-	var err error
-	shutdownPhase(logger, "hook socket", func() { err = <-serveDone })
-	return err
-}
+// tidyInterval is how often the tidy runs the store's retention prune and retries the notice rows the store refused,
+// once the store is open.
+const tidyInterval = 10 * time.Second
 
-// serveError wraps err, the error that awaitServe returned, as serve's error. It returns nil when err is nil.
-func serveError(err error) error {
-	if err == nil {
-		return nil
+// startTidy retries the notice rows the store refused, once at its start, and then on each tick of ticks runs the store's
+// retention prune and retries them again, until ctx ends. Nil ticks is a ticker every tidyInterval. A failed prune is
+// logged, and the tidy goes on. The returned channel closes once the tidy has returned, which is at once when st is nil:
+// with no store there is nothing to prune or retry.
+func startTidy(
+	ctx context.Context, st *store.Store, notices *notice.Notices, ticks <-chan time.Time, logger *slog.Logger,
+) <-chan struct{} {
+	done := make(chan struct{})
+	if st == nil {
+		close(done)
+		return done
 	}
-	return fmt.Errorf("serve: %w", err)
+	go func() {
+		defer close(done)
+		if ticks == nil {
+			ticker := time.NewTicker(tidyInterval)
+			defer ticker.Stop()
+			ticks = ticker.C
+		}
+		notices.Retry(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticks:
+			}
+			if err := st.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				logger.ErrorContext(ctx, "prune store", "error", err)
+			}
+			notices.Retry(ctx)
+		}
+	}()
+	return done
 }
 
 // stacksDir returns the flight traces directory beside the store, which a slow shutdown writes its goroutine stacks
@@ -997,70 +948,10 @@ func (opts options) stopMetricsListener() {
 	}
 }
 
-// serveInBackground runs daemon.Serve on ln with cfg until ctx is done. The returned channel receives Serve's error
-// once it has returned.
-func serveInBackground(ctx context.Context, ln net.Listener, cfg daemon.Config) <-chan error {
-	done := make(chan error, 1)
-	go func() { done <- daemon.Serve(ctx, ln, cfg) }()
-	return done
-}
-
-// paneWatch is the pane watch of one serve: the channel its pane updates go to, which Serve takes them from, and the
-// means to stop the watch and wait for it to return.
-type paneWatch struct {
-	updates chan daemon.PaneUpdate
-	cancel  context.CancelFunc
-	done    chan struct{} // closed once the watch has returned, or at once when it never started
-}
-
-// startPaneWatch makes the session registry under home, the directory Claude Code writes its entries to, and runs the
-// pane watch of it in a goroutine. Run sends each pane update on the watch's updates, and each registry entry or
-// transcript it cannot read goes to router as a notice. A directory that cannot be made is logged, and no watch runs.
-// An error Run returns is logged too, except the context's error, which is how every run ends. Without a home there is
-// no registry, so no directory is made and no watch runs.
-func startPaneWatch(ctx context.Context, logger *slog.Logger, home string, router *route.Router) *paneWatch {
-	watchCtx, cancel := context.WithCancel(ctx)
-	watch := &paneWatch{updates: make(chan daemon.PaneUpdate), cancel: cancel, done: make(chan struct{})}
-	if home == "" {
-		close(watch.done)
-		return watch
-	}
-	dir := filepath.Join(home, ".claude", "sessions")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		logger.ErrorContext(ctx, "create session registry", "dir", dir, "error", err)
-		close(watch.done)
-		return watch
-	}
-	go func() {
-		defer close(watch.done)
-		err := panewatch.Run(watchCtx, panewatch.Config{
-			Dir:     dir,
-			Home:    home,
-			Proc:    paneregistry.SystemProc(),
-			Updates: watch.updates,
-			Unreadable: func(path string, err error) {
-				router.Notify(watchCtx, registryNotice(path, err))
-			},
-			Logger: logger,
-		})
-		if err != nil && !errors.Is(err, context.Canceled) {
-			logger.ErrorContext(ctx, "watch panes", "error", err)
-		}
-	}()
-	return watch
-}
-
-// stop ends the pane watch and waits until it has returned, so that no unreadable entry notifies the router once serve
-// closes it. The wait is logged as the pane watch phase.
-func (w *paneWatch) stop(logger *slog.Logger) {
-	w.cancel()
-	shutdownPhase(logger, "pane watch", func() { <-w.done })
-}
-
-// shutdownServe runs once Serve has returned. It closes pages first, so the Watch streams open on it end before the
-// session socket stops serving. It waits for the summaries and then for the mirror's deferred syncs and tidies, stops
-// the sessions, then waits for the router and the notices, since the sessions can post to them, clears the store hooks,
-// and closes the store. It returns the sessions' stop error.
+// shutdownServe runs once serve's context has ended. It closes pages first, so the Watch streams open on it end before
+// the session socket stops serving. It waits for the pane closure checks and for the tidy, which must end before the
+// store closes, stops the sessions, then waits for the router and the notices, since the sessions can post to them,
+// clears the store hooks, and closes the store. It returns the sessions' stop error.
 func shutdownServe(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -1070,14 +961,11 @@ func shutdownServe(
 	sessions *sessionHost,
 	router *route.Router,
 	notices *notice.Notices,
+	tidied <-chan struct{},
 ) error {
 	shutdownPhase(logger, "pages", pages.Close)
-	shutdownPhase(logger, "pane summaries", hub.wait)
-	// Serve and the summaries have returned, so nothing defers more mirror work, and what was deferred lands before
-	// the store closes.
-	if hub.mirror != nil {
-		shutdownPhase(logger, "mirror", hub.mirror.Wait)
-	}
+	shutdownPhase(logger, "pane closures", hub.wait)
+	shutdownPhase(logger, "tidy", func() { <-tidied })
 	var sessionErr error
 	if sessions != nil {
 		sessionErr = sessions.stop()
@@ -1174,9 +1062,10 @@ type sessionHost struct {
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
 	relayDone chan error
-	// relayDraining is set once shutdown starts. From then on the relay serves only what a host needs to finish the work
-	// the shutdown's phases send it, and answers every other call unavailable (see drainingRelay).
-	relayDraining atomic.Bool
+	// draining is set once shutdown starts. From then on the relay and the session socket serve only the Fleet service,
+	// which is what a host needs to finish the work the shutdown's phases send it, and answer every other call
+	// unavailable (see drainingRelay and drainingSessions).
+	draining atomic.Bool
 	// callerEvents is the caller-event delivery. Its Wake asks for a round. stopCallerEvents cancels its Run, which closes
 	// callerEventsDone when it returns.
 	callerEvents     *enginehost.CallerEvents
@@ -1421,6 +1310,9 @@ func (h *sessionHost) startSessionSocket(
 		h.shutdown()
 		return errors.Join(err, ln.Close())
 	}
+	// Once shutdown drains, the session socket serves the Fleet service alone (see drainingSessions), so the desks' streams
+	// stay open through the sessions' shutdown and the notices it posts reach them.
+	cfg.Options = append(slices.Clone(cfg.Options), connect.WithInterceptors(drainingSessions{draining: &h.draining}))
 	var serveCtx context.Context
 	serveCtx, h.stopServe = context.WithCancel(ctx)
 	go func() {
@@ -1473,7 +1365,7 @@ func (h *sessionHost) startRelay(
 		Address: opts.relayListen,
 		Hosts:   file.Hosts,
 		WhoIs:   whoIs,
-		Handler: drainingRelay(enginehost.NewRelayHandler(cfg), &h.relayDraining),
+		Handler: drainingRelay(enginehost.NewRelayHandler(cfg), &h.draining),
 		Secret:  secret,
 		Logger:  logger,
 	}
@@ -1751,22 +1643,23 @@ func (h *sessionHost) stopBroker() {
 	h.broker.Close()
 }
 
-// stop stops the broker, sets the relay draining, stops serving the session socket, shuts the sessions down, and then
-// stops the relay when one listens. Serve's shutdown closes the connections of the Acquire calls still blocked, and an
-// Acquire whose context ends would end its grant, so the broker closes first. The relay's calls reach the same services
-// as the session socket, so it drains before the socket stops: from then on it refuses every call but the hosts' own,
-// and no host starts new work. Those calls stay served through the shutdown, since the steps, captures, gates and
-// sessions that end in it do their last work on their hosts, removing a worktree or stopping a holder, and a host
-// reaches orreryd only through the relay. It returns the errors the relay and the session service ended with, if any.
+// stop stops the broker, sets draining, shuts the sessions down, then stops the session socket and the relay when one
+// listens. Serve's shutdown closes the connections of the Acquire calls still blocked, and an Acquire whose context ends
+// would end its grant, so the broker closes first. The relay's calls reach the same services as the session socket, and
+// both drain before the sessions shut down: from then on they refuse every call but the Fleet service's, so no host
+// starts new work, and a desk's stream stays open to receive the notices the shutdown posts. The Fleet calls stay served
+// through the shutdown, since the steps, captures, gates and sessions that end in it do their last work on their hosts,
+// removing a worktree or stopping a holder, and a host reaches orreryd only through the relay. It returns the errors the
+// relay and the session service ended with, if any.
 func (h *sessionHost) stop() error {
 	h.phase("broker", h.stopBroker)
-	h.relayDraining.Store(true)
+	h.draining.Store(true)
+	h.shutdown()
 	var serveErr error
 	h.phase("session socket", func() {
 		h.stopServe()
 		serveErr = <-h.serveDone
 	})
-	h.shutdown()
 	var relayErr error
 	if h.stopRelay != nil {
 		h.phase("relay", func() {
@@ -1795,6 +1688,49 @@ func drainingRelay(next http.Handler, draining *atomic.Bool) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// drainingSessions is the interceptor the session socket serves with. Once draining is set it refuses every call but the
+// Fleet service's, as drainingRelay refuses them on the relay, with the Unavailable code a Connect client reads as
+// unavailable. The socket cannot be wrapped as drainingRelay wraps the relay, since the engine service serves its own
+// handler, so the refusal is made per call.
+type drainingSessions struct {
+	draining *atomic.Bool
+}
+
+// refuses reports whether a call of procedure is refused: draining is set and the call is not the Fleet service's.
+func (d drainingSessions) refuses(procedure string) bool {
+	return d.draining.Load() && !strings.HasPrefix(procedure, "/"+fleetv1connect.FleetName+"/")
+}
+
+// drainingError is the error a refused call returns.
+func drainingError() error {
+	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New("orreryd is shutting down")))
+}
+
+// WrapUnary refuses a unary call the draining socket does not admit.
+func (d drainingSessions) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if d.refuses(req.Spec().Procedure) {
+			return nil, drainingError()
+		}
+		return next(ctx, req)
+	}
+}
+
+// WrapStreamingClient returns next: the socket serves handlers only, so no client call passes through it.
+func (d drainingSessions) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+// WrapStreamingHandler refuses a streaming call the draining socket does not admit.
+func (d drainingSessions) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
+		if d.refuses(conn.Spec().Procedure) {
+			return drainingError()
+		}
+		return next(ctx, conn)
+	}
 }
 
 // sessionState returns the state directory getenv names and the environment of every child a holder runs: sessions,
@@ -2457,21 +2393,7 @@ func (h *sessionHost) startCallerEvents(ctx context.Context) {
 	}()
 }
 
-// callerWakeOnDone returns the daemon observer that calls the caller-event wake held in wake when a transition is to
-// done: a pane caller's applied state becoming done may let the event its pane held go. It does nothing while wake
-// holds no function. The wake does not block, so the observer returns at once.
-func callerWakeOnDone(wake *atomic.Pointer[func()]) daemon.Observer {
-	return func(transition daemon.Transition) {
-		if transition.To != protocol.StateDone {
-			return
-		}
-		if fn := wake.Load(); fn != nil {
-			(*fn)()
-		}
-	}
-}
-
-// publishCallerWake stores the caller-event wake of host in holder, which callerWakeOnDone calls. A nil host, or one
+// publishCallerWake stores the caller-event wake of host in holder, which wakeCallerOnDone calls. A nil host, or one
 // that runs no caller-event delivery, stores nothing.
 func publishCallerWake(holder *atomic.Pointer[func()], host *sessionHost) {
 	if host == nil || host.callerEvents == nil {
@@ -2962,19 +2884,12 @@ func openStore(
 	}
 }
 
-// attachStore attaches st to the mirror and to notices, which keep each key's last push in it. When the store opened,
-// it also attaches st to the router, which stores the notices already pending and restores the ones a previous
-// orreryd left. The router comes second, so a push it resends at its Attach has its time stored. With no store,
-// notices gets an untyped nil, so it keeps no rows. serve calls it before the sessions start, so a reconciled
-// session's notice is newer than any it restores.
-func attachStore(
-	ctx context.Context,
-	st *store.Store,
-	mirror *daemon.Mirror,
-	notices *notice.Notices,
-	router *route.Router,
-) {
-	mirror.Attach(st)
+// attachStore attaches st to notices, which keep each key's last push in it. When the store opened, it also attaches st
+// to the router, which stores the notices already pending and restores the ones a previous orreryd left. The router
+// comes second, so a push it resends at its Attach has its time stored. With no store, notices gets an untyped nil, so
+// it keeps no rows. serve calls it before the sessions start, so a reconciled session's notice is newer than any it
+// restores.
+func attachStore(ctx context.Context, st *store.Store, notices *notice.Notices, router *route.Router) {
 	if st == nil {
 		notices.Attach(ctx, nil)
 		return
@@ -3027,28 +2942,26 @@ func hasSubscription(store *push.Store) func() (bool, error) {
 	}
 }
 
-// relay turns each state change into summary requests and notifications. Its observe method runs under the
-// daemon's lock, so it starts work and returns without waiting on HTTP. On SessionEnd it waits on tmux for the
-// summarizer to forget the pane, so no run started before SessionEnd writes after the pane's next session begins.
+// relay routes every host's pane notices. Each host's node reports its panes to the Keeper, which hands each transition
+// to observeRemote, the one path a pane's notice takes, whichever host the pane is on. The controller's own panes are
+// those of its node, under the controller's one name, so they take the same path as any other host's.
 type relay struct {
-	claude      string
-	models      map[string]string
-	home        string
-	logger      *slog.Logger
-	router      *route.Router    // routes the waiting and done notices to the desk and the phone
-	judge       *donejudge.Judge // decides whether a plain done needs the user before it routes
-	reads       *readTimes       // each pane's newest read report
-	mirror      *daemon.Mirror   // syncs the pane each summary is written to; nil skips the sync
-	webhook     *alerts.Webhook  // the POST /alerts intake that routes to router; nil without --metrics-listen
-	summarizers map[tmuxctl.Server]*summary.Summarizer
-	views       *doneViews       // each done's viewing check, handed from observe to the autoseen observer
-	now         func() time.Time // the clock the viewing checks read; nil reads time.Now
+	home    string
+	logger  *slog.Logger
+	router  *route.Router    // routes the waiting and done notices to the desk and the phone
+	judge   *donejudge.Judge // decides whether a plain done needs the user before it routes
+	reads   *readTimes       // each pane's newest read report
+	webhook *alerts.Webhook  // the POST /alerts intake that routes to router; nil without --metrics-listen
+	views   *doneViews       // each done's viewing check, which the notice's first watching check takes
+	now     func() time.Time // the clock the viewing checks read; nil reads time.Now
 
-	orrery   string                       // the controller's one name, the host of each pane notice's key
+	orrery   string                       // the controller's one name, the host of the controller's own panes
 	closures *closurejudge.Judge          // decides whether a done pane's conversation is closed
-	paneKeys paneKeyReader                // reads a pane's id and change time for its closure check; nil reads tmux
 	verdicts atomic.Pointer[verdictStore] // stores the closure verdicts, once the store opens
 	closing  sync.WaitGroup               // the closure checks, which wait returns after
+	// callerWake holds the caller-event wake once startSessions has returned the host, so a done pane does nothing until
+	// then (see publishCallerWake and wakeCallerOnDone).
+	callerWake atomic.Pointer[func()]
 	// hostFiles resolves each remote host's name to its file ops, which a remote pane's transcript, context stamp and
 	// closure check read through (see remoteFiles).
 	hostFiles remoteFiles
@@ -3067,9 +2980,6 @@ func (r *relay) clock() time.Time {
 	}
 	return r.now()
 }
-
-// viewTimeout bounds the viewing check of one done transition, which runs on the daemon's observer path.
-const viewTimeout = 2 * time.Second
 
 // doneView is the one viewing check a done transition makes: whether a client of the pane's tmux server shows the pane
 // with recent input, or the error of the check. The notice's first watching check and the autoseen observer both take
@@ -3125,35 +3035,6 @@ func (v *doneViews) forget(key notice.Key) {
 	delete(v.views, key)
 }
 
-// viewer is the autoseen observer's Viewer: the done view the relay's observer kept for pane, or a fresh check when it
-// kept none.
-func (r *relay) viewer(ctx context.Context, client *tmuxctl.Client, pane string, now time.Time) (bool, error) {
-	if view, ok := r.views.take(notice.Key{Pane: pane, Host: r.orrery}); ok {
-		return view.viewing, view.err
-	}
-	viewing, err := autoseen.Viewing(ctx, client, pane, now)
-	if err != nil {
-		return false, fmt.Errorf("pane viewing: %w", err)
-	}
-	return viewing, nil
-}
-
-// viewDone checks whether a client of the transition's tmux server shows its pane with recent input, under
-// viewTimeout.
-func (r *relay) viewDone(ctx context.Context, transition daemon.Transition) doneView {
-	client, err := tmuxClient(transition.Server)
-	if err != nil {
-		return doneView{err: err}
-	}
-	ctx, cancel := context.WithTimeout(ctx, viewTimeout)
-	defer cancel()
-	viewing, err := autoseen.Viewing(ctx, client, transition.PaneID, r.clock())
-	if err != nil {
-		return doneView{err: fmt.Errorf("pane viewing: %w", err)}
-	}
-	return doneView{viewing: viewing}
-}
-
 // readTimes keeps each pane's newest read time, keyed by the pane's notice key, so a read of one host's pane never reads
 // as another's. Read reports arrive on connection goroutines and watching checks run on the router's, so it is safe for
 // concurrent use.
@@ -3191,139 +3072,11 @@ func (rt *readTimes) forget(key notice.Key) {
 	delete(rt.times, key)
 }
 
-// hookSeen returns the Seen callback of the hook socket. A hook frame names a pane alone, and each hook runs on this
-// controller's own tmux, so the report is keyed with orrery, the controller's host, and never with another host's pane.
-func hookSeen(ctx context.Context, router *route.Router, orrery string) func(daemon.SeenReport) {
-	return func(report daemon.SeenReport) {
-		router.Seen(ctx, notice.Key{Pane: report.PaneID, Host: orrery}, report.Seen)
-	}
-}
-
-// hookRead returns the Read callback of the hook socket, which keys each read time with orrery, as hookSeen does.
-func hookRead(reads *readTimes, orrery string) func(daemon.ReadReport) {
-	return func(report daemon.ReadReport) {
-		reads.note(notice.Key{Pane: report.PaneID, Host: orrery}, report.Read)
-	}
-}
-
-// observe requests a summary for a pane that starts working or finishes, hands the notice for a pane that waits for
-// input or finishes to the router, and otherwise tells the router the pane changed. A session's end also forgets the
-// pane's summary and read time. A transition to done starts the pane's closure check.
-func (r *relay) observe(ctx context.Context, transition daemon.Transition) {
-	if transition.To == "" {
-		r.forget(ctx, transition)
-		r.reads.forget(notice.Key{Pane: transition.PaneID, Host: r.orrery})
-	}
-	r.checkClosure(ctx, transition)
-	var summarized <-chan struct{}
-	if transition.To == protocol.StateWorking || transition.To == protocol.StateDone {
-		summarized = r.summarize(ctx, transition)
-	}
-	var view *doneView
-	if transition.To == protocol.StateDone {
-		checked := r.viewDone(ctx, transition)
-		r.views.put(notice.Key{Pane: transition.PaneID, Host: r.orrery}, checked)
-		view = &checked
-	}
-	if transition.To == protocol.StateWaiting || transition.To == protocol.StateDone {
-		r.notify(ctx, transition, summarized, view)
-		return
-	}
-	r.router.Changed(notice.Key{Pane: transition.PaneID, Host: r.orrery})
-}
-
-// forget ends the pane's session on the summarizer for its tmux server. The summarizer drops the pane's waiting
-// request and unsets its summary and label, and a run already in flight writes nothing once it finishes.
-func (r *relay) forget(ctx context.Context, transition daemon.Transition) {
-	summarizer, err := r.summarizerFor(transition.Server)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "create summarizer", "pane", transition.PaneID, "error", err)
-		return
-	}
-	summarizer.Forget(transition.PaneID)
-}
-
-// summarize requests the summary for the transition's pane. A working request is a periodic refresh; a done
-// request is the Stop run and carries the last assistant message. It returns the channel that closes once the request
-// has settled (see summary.Summarizer.Request), or nil when no request was made.
-func (r *relay) summarize(ctx context.Context, transition daemon.Transition) <-chan struct{} {
-	summarizer, err := r.summarizerFor(transition.Server)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "create summarizer", "error", err)
-		return nil
-	}
-	req := summary.Request{
-		PaneID:         transition.PaneID,
-		BaseURL:        transition.BaseURL,
-		Dir:            r.paneDir(ctx, transition),
-		TranscriptPath: transition.Transcript,
-	}
-	if transition.To == protocol.StateDone {
-		req.Stop = true
-		req.LastAssistantMessage = transition.LastMessage
-	}
-	return summarizer.Request(ctx, req)
-}
-
-// summarizerFor returns the summarizer for the tmux server, creating it on first use.
-func (r *relay) summarizerFor(server tmuxctl.Server) (*summary.Summarizer, error) {
-	if s, ok := r.summarizers[server]; ok {
-		return s, nil
-	}
-	client, err := tmuxctl.New(server)
-	if err != nil {
-		return nil, fmt.Errorf("tmux server: %w", err)
-	}
-	var onWrite func(ctx context.Context, pane string)
-	if r.mirror != nil {
-		onWrite = func(ctx context.Context, pane string) { r.mirror.SyncPane(ctx, server, pane) }
-	}
-	summarizer, err := summary.New(summary.Config{
-		Claude: r.claude, Models: r.models, Home: r.home, Tmux: client, Logger: r.logger, OnWrite: onWrite,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("summarizer: %w", err)
-	}
-	r.summarizers[server] = summarizer
-	return summarizer, nil
-}
-
 // paneText is the text a notification carries, as stored on its pane, and the pane's session and window index.
 type paneText struct {
 	summary, label, question string
 	session                  string
 	window                   int
-}
-
-// readPaneText returns the summary, label and question options of pane, and its session name and window index, in one
-// tmux invocation.
-func readPaneText(ctx context.Context, client *tmuxctl.Client, pane string) (paneText, error) {
-	values, err := client.PaneValues(ctx, pane,
-		protocol.OptionSummary, protocol.OptionLabel, protocol.OptionQuestion, "session_name", "window_index")
-	if err != nil {
-		return paneText{}, fmt.Errorf("read pane %s: %w", pane, err)
-	}
-	window, err := strconv.Atoi(values[4])
-	if err != nil {
-		return paneText{}, fmt.Errorf("window index %q: %w", values[4], err)
-	}
-	return paneText{summary: values[0], label: values[1], question: values[2], session: values[3], window: window}, nil
-}
-
-// notify hands the transition's notice to the router, with view as its first watching check when it is not nil. A
-// notice whose state push.Wanted does not want is silent. Any other done is judged before it routes. A hook whose facts
-// do not decode still routes, and the daemon logs its decode error. A notice that routes keeps its transition as its
-// source, so a restart can resume it; a silent one never pends, so it needs none.
-func (r *relay) notify(ctx context.Context, transition daemon.Transition, summarized <-chan struct{}, view *doneView) {
-	incoming := r.paneNotice(transition, summarized, view)
-	if incoming.Silent == "" {
-		if data, err := encodePaneSource(transition); err != nil {
-			r.logger.ErrorContext(ctx, "encode pane notice", "pane", transition.PaneID, "error", err)
-		} else {
-			incoming.Source = route.Source{Kind: paneSourceKind, Data: data}
-		}
-	}
-	r.router.Notify(ctx, incoming)
 }
 
 // newDoneJudge returns the judge of done notices, which asks claude for each verdict under the per-context models.
@@ -3382,18 +3135,10 @@ func newRelay(cfg route.Config, hub *relay) *relay {
 	return hub
 }
 
-// judgeDone returns the Judge of a done transition: the verdict on the Stop hook's last assistant message. The call
-// runs against the URL and env of the context stamp in effect for the transition's cwd under the relay's home, or else
-// against the transition's base URL, as the summarizer does, with the pane's directory named in that URL. A stamp that
-// cannot be read fails the judge without a call.
-func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (route.Verdict, error) {
-	return r.judgeOn(transition, stamp.OSFiles{}, func(ctx context.Context) string {
-		return r.paneDir(ctx, transition)
-	})
-}
-
-// judgeOn returns the Judge of a done transition as judgeDone does, reading the context stamp through files, the file
-// system of the transition's pane, and naming the directory dir returns.
+// judgeOn returns the Judge of a done transition: the verdict on the Stop hook's last assistant message. The call runs
+// against the URL and env of the context stamp in effect for the transition's cwd under the relay's home, read through
+// files, the file system of the transition's pane, or else against the transition's base URL, as the summarizer does,
+// with the directory dir returns named in that URL. A stamp that cannot be read fails the judge without a call.
 func (r *relay) judgeOn(
 	transition daemon.Transition, files stamp.Files, dir func(context.Context) string,
 ) func(context.Context) (route.Verdict, error) {
@@ -3407,88 +3152,17 @@ func (r *relay) judgeOn(
 	}
 }
 
-// paneDir returns the directory of transition's pane: the cwd its update carried, or else the cwd the pane stores, which
-// an update with no cwd leaves in place. It returns "" when neither is known, and logs a read that fails.
-func (r *relay) paneDir(ctx context.Context, transition daemon.Transition) string {
-	if transition.Cwd != "" {
-		return transition.Cwd
+// wakeCallerOnDone calls the caller-event wake that publishCallerWake holds, if any. A pane caller's applied state
+// becoming done may let the event its pane held go, so a done of any host calls it. It does nothing while no wake is
+// held, and the wake does not block.
+func (r *relay) wakeCallerOnDone() {
+	if fn := r.callerWake.Load(); fn != nil {
+		(*fn)()
 	}
-	client, err := tmuxClient(transition.Server)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
-		return ""
-	}
-	dir, _, err := client.PaneOption(ctx, transition.PaneID, protocol.OptionCwd)
-	if err != nil {
-		r.logger.ErrorContext(ctx, "read pane directory", "pane", transition.PaneID, "error", err)
-		return ""
-	}
-	return dir
 }
 
-// watching reports whether the transition's pane is watched: a read report named it within readWindow, or a client of
-// its tmux server shows it with recent input.
-func (r *relay) watching(ctx context.Context, transition daemon.Transition) (bool, error) {
-	now := r.clock()
-	if r.reads.recent(notice.Key{Pane: transition.PaneID, Host: r.orrery}, now) {
-		return true, nil
-	}
-	client, err := tmuxClient(transition.Server)
-	if err != nil {
-		return false, err
-	}
-	viewing, err := autoseen.Viewing(ctx, client, transition.PaneID, now)
-	if err != nil {
-		return false, fmt.Errorf("pane viewing: %w", err)
-	}
-	return viewing, nil
-}
-
-// deskNotice builds the desk notice for the transition. Its body is the question when the pane waits and the summary
-// when it is done, and its title names the project, session and window.
-func (r *relay) deskNotice(ctx context.Context, transition daemon.Transition) (deskstream.Notice, error) {
-	client, err := tmuxClient(transition.Server)
-	if err != nil {
-		return deskstream.Notice{}, err
-	}
-	text, err := readPaneText(ctx, client, transition.PaneID)
-	if err != nil {
-		return deskstream.Notice{}, fmt.Errorf("read notification text: %w", err)
-	}
-	body, fallback := text.question, waitingBody
-	if transition.To == protocol.StateDone {
-		body, fallback = text.summary, doneBody
-	}
-	if body == "" {
-		body = fallback
-	}
-	return deskstream.Notice{
-		State: string(transition.To),
-		Title: deskstream.PaneTitle(filepath.Base(transition.Cwd), text.session, text.window),
-		Body:  body,
-	}, nil
-}
-
-// pushNotification reads the pane's stored text from its tmux server and returns the Web Push notification for the
-// transition. Notices sets the host, pane, session and time.
-func (r *relay) pushNotification(ctx context.Context, transition daemon.Transition) (push.Notification, error) {
-	client, err := tmuxClient(transition.Server)
-	if err != nil {
-		return push.Notification{}, err
-	}
-	text, err := readPaneText(ctx, client, transition.PaneID)
-	if err != nil {
-		return push.Notification{}, fmt.Errorf("read notification text: %w", err)
-	}
-	return paneNotification(transition, text), nil
-}
-
-// wait returns once every summary run and closure check has finished. It runs after Serve returns, so no observer can
-// start more work.
+// wait returns once every closure check has finished, so each verdict is stored before serve closes the store.
 func (r *relay) wait() {
-	for _, summarizer := range r.summarizers {
-		summarizer.Wait()
-	}
 	r.closing.Wait()
 }
 

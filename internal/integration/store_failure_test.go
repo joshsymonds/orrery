@@ -3,8 +3,11 @@ package integration_test
 import (
 	"bytes"
 	"database/sql"
+	"math"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,11 +26,18 @@ const storeOpenLog = `msg="store open"`
 // mirrorDroppedLog is the message orreryd logs when a store write is dropped.
 const mirrorDroppedLog = "mirror sync dropped"
 
-// mirrorBusyLog is the reason orreryd logs when it defers a mirror sync or tidy whose store write failed busy.
-const mirrorBusyLog = `reason="store busy"`
-
 // corruptStoreBytes is not a SQLite database. A store file holding it must stay byte-identical.
 const corruptStoreBytes = "this is not a sqlite database, it is plain text kept for the test\n"
+
+// assertPaneReads requests a permission and fails unless the pane reads waiting. It then finishes the turn and fails
+// unless the pane reads done. The hooks reach orreryd and set the pane's options through the node, with no notice.
+func (f *storeFixture) assertPaneReads(t *testing.T, daemon *orreryProcess) {
+	t.Helper()
+	f.session.requestPermission(t)
+	waitForOption(t, daemon, f.client, f.pane, protocol.OptionState, string(protocol.StateWaiting))
+	f.session.finishTurn(t, exampleLastMessage)
+	waitForOption(t, daemon, f.client, f.pane, protocol.OptionState, string(protocol.StateDone))
+}
 
 // assertHooksStillReach requests a permission and fails unless the pane reads waiting and its waiting notice arrives. It
 // then finishes the turn and fails unless the pane reads done.
@@ -46,16 +56,27 @@ func (f *storeFixture) assertHooksStillReach(t *testing.T, daemon *orreryProcess
 	waitForOption(t, daemon, f.client, f.pane, protocol.OptionState, string(protocol.StateDone))
 }
 
-// lockedDrop returns the first line of stderr that logs a mirror sync dropped because the store was locked, or "" when
-// none does. A sync whose tmux read the shutdown ends is dropped for another reason, which this does not count: the
-// next start's tidy repairs that pane, and the locked store is what the write-locked tests are about.
-func lockedDrop(stderr string) string {
-	for line := range strings.SplitSeq(stderr, "\n") {
-		if strings.Contains(line, mirrorDroppedLog) && strings.Contains(line, "database is locked") {
-			return line
-		}
+// paneRowDone reports whether the store at path holds one session row, for pane, that reads done. The file is read
+// through a read-only handle that is closed at once, as pendingRowStored reads it, so orreryd keeps the file it writes.
+// The caller awaits the store open line first, so the file exists and its schema is migrated.
+func paneRowDone(t *testing.T, path, pane string) bool {
+	t.Helper()
+	query := url.Values{}
+	query.Set("mode", "ro")
+	query.Set("_busy_timeout", strconv.Itoa(math.MaxInt32))
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String()
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		t.Fatalf("open store read-only: %v", err)
 	}
-	return ""
+	rows, readErr := sqlcgen.New(db).ListSessions(t.Context())
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatalf("close store read-only: %v", closeErr)
+	}
+	if readErr != nil {
+		t.Fatalf("list sessions: %v", readErr)
+	}
+	return len(rows) == 1 && rows[0].Pane == pane && rows[0].State == string(protocol.StateDone)
 }
 
 // prepareStore creates a migrated store at path and closes it.
@@ -123,7 +144,7 @@ func TestOrrerydServesHooksWithCorruptStore(t *testing.T) {
 	}
 	daemon := f.startOrreryd(t)
 
-	f.assertHooksStillReach(t, daemon)
+	f.assertPaneReads(t, daemon)
 
 	out := daemon.stop(t)
 	wantExit(t, out, 0)
@@ -162,7 +183,7 @@ func TestOrrerydServesHooksWithTooNewStore(t *testing.T) {
 	}
 	daemon := f.startOrreryd(t)
 
-	f.assertHooksStillReach(t, daemon)
+	f.assertPaneReads(t, daemon)
 
 	out := daemon.stop(t)
 	wantExit(t, out, 0)
@@ -188,20 +209,15 @@ func TestOrrerydServesHooksWithWriteLockedStore(t *testing.T) {
 	daemon.waitForStoreOpen(t)
 	release := holdWriteLock(t, f.dbPath)
 
+	// The waiting notice still arrives: the transition reaches orreryd whether or not its row is stored.
 	f.assertHooksStillReach(t, daemon)
 
-	// The lock is released once a sync it refused has been logged as deferred, and orreryd stops after that, so its stop
-	// reruns the deferred sync, and writes the notice rows, to an unlocked store.
-	waitUntil(t, func() bool { return strings.Contains(daemon.stderr.String(), mirrorBusyLog) })
+	// The next heartbeat of the node rewrites the pane's row once the lock is freed, so orreryd stops after the row reads
+	// done, and the store it stops on holds that row.
 	release()
+	waitUntil(t, func() bool { return paneRowDone(t, f.dbPath, f.pane) })
 	out := daemon.stop(t)
 	wantExit(t, out, 0)
-	if !strings.Contains(out.stderr, mirrorBusyLog) {
-		t.Fatalf("stderr %q, want the locked write logged as deferred", out.stderr)
-	}
-	if line := lockedDrop(out.stderr); line != "" {
-		t.Fatalf("stderr logs a locked write dropped: %q, want it deferred", line)
-	}
 	if strings.Contains(out.stderr, storeUnavailableLog) {
 		t.Fatalf("stderr %q: the migrated store should open", out.stderr)
 	}

@@ -10,21 +10,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/summary"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
 // verdictStore writes a closure verdict. *store.Store satisfies it.
 type verdictStore interface {
 	SetClosureVerdict(ctx context.Context, verdict store.ClosureVerdict, at time.Time) error
 }
-
-// paneKeyReader reads a pane's store id and change time, its @orrery_id and @orrery_changed options, from the tmux
-// server of a transition.
-type paneKeyReader func(ctx context.Context, server tmuxctl.Server, pane string) (id, changed string, err error)
 
 // closureSite is what a closure check reads of a pane. key returns the pane's store id and change time. files is the
 // file system the context stamp and the transcript are read through, and recent renders the transcript's recent text
@@ -51,17 +44,6 @@ func (r *relay) attachVerdicts(st *store.Store) {
 	r.verdicts.Store(&writer)
 }
 
-// checkClosure starts the closure check of a transition to done in its own goroutine, and returns a channel that
-// closes when the check ends. Any other transition starts nothing and returns nil.
-func (r *relay) checkClosure(ctx context.Context, transition daemon.Transition) <-chan struct{} {
-	if transition.To != protocol.StateDone {
-		return nil
-	}
-	return r.startClosure(ctx, func(ctx context.Context) {
-		r.judgeClosure(ctx, transition, r.localSite(transition))
-	})
-}
-
 // startClosure runs check in its own goroutine, which relay.wait waits for, and returns a channel that closes when
 // check ends.
 func (r *relay) startClosure(ctx context.Context, check func(ctx context.Context)) <-chan struct{} {
@@ -71,20 +53,6 @@ func (r *relay) startClosure(ctx context.Context, check func(ctx context.Context
 		check(ctx)
 	})
 	return done
-}
-
-// localSite is the closureSite of the controller's own pane of transition: its key is read through closureKey, and its
-// transcript and context stamp are read from this machine.
-func (r *relay) localSite(transition daemon.Transition) closureSite {
-	return closureSite{
-		key: func(ctx context.Context) (string, string, error) {
-			return r.closureKey(ctx, transition)
-		},
-		files: stamp.OSFiles{},
-		recent: func(_ context.Context, transcript, lastMessage string) (string, error) {
-			return closureRecentText(transcript, lastMessage)
-		},
-	}
 }
 
 // judgeClosure asks the closure judge whether the conversation of a done transition is closed, and stores the verdict
@@ -132,40 +100,9 @@ func (r *relay) judgeClosure(ctx context.Context, transition daemon.Transition, 
 	}
 }
 
-// closureKey returns the pane's store id and change time through paneKeys when it is set, and through tmux otherwise.
-func (r *relay) closureKey(ctx context.Context, transition daemon.Transition) (string, string, error) {
-	if r.paneKeys != nil {
-		return r.paneKeys(ctx, transition.Server, transition.PaneID)
-	}
-	return readPaneKey(ctx, transition.Server, transition.PaneID)
-}
-
-// readPaneKey reads pane's @orrery_id and @orrery_changed options on its tmux server, in one tmux invocation.
-func readPaneKey(ctx context.Context, server tmuxctl.Server, pane string) (string, string, error) {
-	client, err := tmuxClient(server)
-	if err != nil {
-		return "", "", err
-	}
-	values, err := client.PaneValues(ctx, pane, protocol.OptionID, protocol.OptionChanged)
-	if err != nil {
-		return "", "", fmt.Errorf("read pane %s key: %w", pane, err)
-	}
-	return values[0], values[1], nil
-}
-
-// closureRecentText returns the recent text of transcript, through lastMessage, its turn's last assistant message, as
-// the summarizer reads it from this machine.
-func closureRecentText(transcript, lastMessage string) (string, error) {
-	excerpt, err := summary.ReadExcerpt(transcript, lastMessage)
-	if err != nil {
-		return "", fmt.Errorf("read transcript excerpt: %w", err)
-	}
-	return excerpt.Text, nil
-}
-
 // accountOf returns the base URL and env a call for transition runs under, resolved as the done judge resolves its
-// account: the context stamp in effect for the transition's cwd under the relay's home, read through files, or else the
-// transition's base URL, with that URL as the env. A stamp that cannot be read is an error, and no call is made.
+// account: the context stamp in effect for the transition's cwd under the relay's home, read through files, or else
+// the transition's base URL, with that URL as the env. A stamp that cannot be read is an error, and no call is made.
 func (r *relay) accountOf(
 	ctx context.Context, files stamp.Files, transition daemon.Transition,
 ) (string, map[string]string, error) {

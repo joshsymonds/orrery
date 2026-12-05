@@ -45,12 +45,15 @@ type Fields struct {
 }
 
 // Pane is one tmux pane's snapshot. Host is the orrery name of the host the pane runs on, and ID is the row id (the
-// pane's @orrery_id) and Pane is the tmux pane id.
+// pane's @orrery_id) and Pane is the tmux pane id. Session and Window locate the pane in tmux; the store keeps neither,
+// and a host reports them with the pane.
 type Pane struct {
-	Host   string
-	ID     string
-	Pane   string
-	Fields Fields
+	Host    string
+	ID      string
+	Pane    string
+	Session string
+	Window  int
+	Fields  Fields
 }
 
 type addedPayload struct {
@@ -147,6 +150,17 @@ func (s *Store) SyncServer(ctx context.Context, host, server string, panes []Pan
 				return appendErr
 			}
 		}
+		return pruneRetention(ctx, queries, now, live)
+	})
+}
+
+// Prune runs the retention prune of SyncServer without a pane sync: it prunes events older than EventRetention, except
+// the newest, and the inbox items settled before the same cutoff, and removes each engine session with no event at or
+// after the cutoff and no live id, with its unfinished text. orreryd calls it on its own timer, since no tmux tidy runs
+// the prune any more.
+func (s *Store) Prune(ctx context.Context, now time.Time) error {
+	live := s.engineLiveIDs()
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		return pruneRetention(ctx, queries, now, live)
 	})
 }
