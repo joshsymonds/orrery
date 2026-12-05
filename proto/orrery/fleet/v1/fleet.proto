@@ -698,11 +698,26 @@ message OpenPane {
   string session = 2;
 }
 
+// OpenKind is the kind of a picker action.
+enum OpenKind {
+  OPEN_KIND_UNSPECIFIED = 0;
+  // Jump switches to an existing pane.
+  OPEN_KIND_JUMP = 1;
+  // Pane opens a new pane in a directory, with an optional prompt.
+  OPEN_KIND_PANE = 2;
+  // Resume resumes a Claude session.
+  OPEN_KIND_RESUME = 3;
+  // Continue continues the most recent Claude session in a directory.
+  OPEN_KIND_CONTINUE = 4;
+  // Fresh starts a new Claude session in a directory.
+  OPEN_KIND_FRESH = 5;
+}
+
 // OpenAction is one picker action. Kind is jump, pane, resume, continue or fresh, and each kind takes the fields it names:
 // jump takes pane, pane, continue and fresh take dir, pane takes dir and prompt, and resume takes dir and session.
 message OpenAction {
-  // The kind of action: jump, pane, resume, continue or fresh.
-  string kind = 1;
+  // The kind of action.
+  OpenKind kind = 1;
 
   // The tmux pane id a jump switches to.
   string pane = 2;

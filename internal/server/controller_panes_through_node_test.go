@@ -107,7 +107,7 @@ func (p pickerPanes) Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.
 	answer := &fleetv1.OpenAnswer{Session: req.GetSession(), Acted: true}
 	if action := req.GetAction(); action != nil {
 		target, err := open.ExecuteAction(ctx, p.cfg, open.Action{
-			Kind:    open.ActionKind(action.GetKind()),
+			Kind:    node.ActionKindOf(action.GetKind()),
 			Pane:    action.GetPane(),
 			Dir:     action.GetDir(),
 			Prompt:  action.GetPrompt(),
@@ -133,11 +133,16 @@ func (p pickerPanes) Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.
 // controller's name, so each call and Work the controller's panes take comes through the controller's inbox.
 func startControllerNode(t *testing.T, rig *paneWorkRig, panes node.HostPanes) {
 	t.Helper()
+	agent, err := node.NewAgent(node.AgentConfig{Holders: holderhost.NewLocal(holderhost.LocalConfig{}), Panes: panes})
+	if err != nil {
+		t.Fatalf("node agent of %s: %v", routingController, err)
+	}
 	cfg := fleetagent.Config{
 		Host: routingController,
 		Fleet: fleetv1connect.NewFleetClient(
 			&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingController}}, rig.url,
 		),
+		HostWork: agent,
 		Panes:    panes,
 		Folders:  func() ([]string, []string) { return nil, nil },
 		StateDir: t.TempDir(),

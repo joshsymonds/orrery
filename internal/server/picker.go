@@ -14,6 +14,7 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -212,7 +213,7 @@ func runPickerAction(
 // openActionOf returns the OpenAction message that carries action in an open_pane Work.
 func openActionOf(action open.Action) *fleetv1.OpenAction {
 	return &fleetv1.OpenAction{
-		Kind:    string(action.Kind),
+		Kind:    node.OpenKindOf(action.Kind),
 		Pane:    action.Pane,
 		Dir:     action.Dir,
 		Prompt:  action.Prompt,

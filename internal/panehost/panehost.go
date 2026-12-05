@@ -200,7 +200,7 @@ func (h *Host) Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.OpenAn
 	if action := req.GetAction(); action != nil {
 		cfg := open.Config{Tmux: h.tmux, Claude: h.cfg.Claude, Home: h.cfg.Home}
 		target, err := open.ExecuteAction(ctx, cfg, open.Action{
-			Kind:    open.ActionKind(action.GetKind()),
+			Kind:    node.ActionKindOf(action.GetKind()),
 			Pane:    action.GetPane(),
 			Dir:     action.GetDir(),
 			Prompt:  action.GetPrompt(),

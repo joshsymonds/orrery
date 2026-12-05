@@ -7,6 +7,7 @@ import (
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -99,4 +100,42 @@ type PaneOpener interface {
 	// has run, even when err is not nil; the answer is never nil. A host whose tmux has no server running wraps ErrNoServer,
 	// and opens nothing.
 	Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.OpenAnswer, error)
+}
+
+// OpenKindOf returns the OpenKind that carries the picker action kind in an open_pane Work. A kind no OpenKind names is
+// OpenKind unspecified.
+func OpenKindOf(kind open.ActionKind) fleetv1.OpenKind {
+	switch kind {
+	case open.ActionJump:
+		return fleetv1.OpenKind_OPEN_KIND_JUMP
+	case open.ActionPane:
+		return fleetv1.OpenKind_OPEN_KIND_PANE
+	case open.ActionResume:
+		return fleetv1.OpenKind_OPEN_KIND_RESUME
+	case open.ActionContinue:
+		return fleetv1.OpenKind_OPEN_KIND_CONTINUE
+	case open.ActionFresh:
+		return fleetv1.OpenKind_OPEN_KIND_FRESH
+	default:
+		return fleetv1.OpenKind_OPEN_KIND_UNSPECIFIED
+	}
+}
+
+// ActionKindOf returns the picker action kind that kind names. OpenKind unspecified, and any kind no action names,
+// is the empty kind, which open.ExecuteAction refuses.
+func ActionKindOf(kind fleetv1.OpenKind) open.ActionKind {
+	switch kind {
+	case fleetv1.OpenKind_OPEN_KIND_JUMP:
+		return open.ActionJump
+	case fleetv1.OpenKind_OPEN_KIND_PANE:
+		return open.ActionPane
+	case fleetv1.OpenKind_OPEN_KIND_RESUME:
+		return open.ActionResume
+	case fleetv1.OpenKind_OPEN_KIND_CONTINUE:
+		return open.ActionContinue
+	case fleetv1.OpenKind_OPEN_KIND_FRESH:
+		return open.ActionFresh
+	default:
+		return ""
+	}
 }
