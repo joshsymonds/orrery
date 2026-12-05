@@ -185,8 +185,11 @@ func TestShutdownEndsWatchBeforeSessionsStop(t *testing.T) {
 	}
 	receiveWiringNotice(t, stream)
 
+	tidied := make(chan struct{})
+	close(tidied)
 	err = shutdownServe(
 		t.Context(), logger, pages, st, &relay{}, host, router, notice.New(noticesWiringHost, nil, time.Now, logger),
+		tidied,
 	)
 	if err != nil {
 		t.Fatalf("shutdownServe: %v", err)

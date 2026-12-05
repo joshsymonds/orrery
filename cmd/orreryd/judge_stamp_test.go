@@ -12,7 +12,9 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/donejudge"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/route"
 )
 
 // Synthetic values only; no test reaches the real claude binary or a real attain folder.
@@ -78,6 +80,18 @@ func judgeStampTransition(cwd, frameURL string) daemon.Transition {
 	return transition
 }
 
+// judgeStampHost is the host whose done transitions these tests judge: the controller's own machine, which reads its
+// files through the Local host.
+const judgeStampHost = "synthetic-controller"
+
+// judgeDoneOf returns the done judge of transition as the relay runs it for a done of judgeStampHost: the judge reads
+// the context stamp through that host's files, the Local host, and asks in transition's cwd.
+func judgeDoneOf(r *relay, transition daemon.Transition) func(context.Context) (route.Verdict, error) {
+	transition.Host = judgeStampHost
+	r.hostFiles.set(hostexec.Map{judgeStampHost: hostexec.NewLocal()})
+	return r.remoteJudge(transition)
+}
+
 // judgeStampNamed returns base with dir named in its path the way an orrery call names its conversation's directory:
 // the /dir/<escaped dir> segment leads the path, before the /ctx/<name> the base URL carries.
 func judgeStampNamed(base, dir string) string {
@@ -95,7 +109,7 @@ func TestJudgeDoneResolvesFromStampedFolder(t *testing.T) {
 	caller := &judgeStampCaller{}
 	r := &relay{home: home, judge: donejudge.New(caller, judgeStampModels())}
 
-	if _, err := r.judgeDone(judgeStampTransition(cwd, judgeStampFrame))(t.Context()); err != nil {
+	if _, err := judgeDoneOf(r, judgeStampTransition(cwd, judgeStampFrame))(t.Context()); err != nil {
 		t.Fatalf("judgeDone: %v", err)
 	}
 
@@ -127,7 +141,7 @@ func TestJudgeDoneWithoutStampUsesFrameURL(t *testing.T) {
 	caller := &judgeStampCaller{}
 	r := &relay{home: home, judge: donejudge.New(caller, judgeStampModels())}
 
-	if _, err := r.judgeDone(judgeStampTransition(cwd, judgeStampFrame))(t.Context()); err != nil {
+	if _, err := judgeDoneOf(r, judgeStampTransition(cwd, judgeStampFrame))(t.Context()); err != nil {
 		t.Fatalf("judgeDone: %v", err)
 	}
 
@@ -158,7 +172,7 @@ func TestJudgeDoneWithoutStampOrFrameURLRunsWithNoEnv(t *testing.T) {
 	caller := &judgeStampCaller{}
 	r := &relay{home: home, judge: donejudge.New(caller, judgeStampModels())}
 
-	if _, err := r.judgeDone(judgeStampTransition(cwd, ""))(t.Context()); err != nil {
+	if _, err := judgeDoneOf(r, judgeStampTransition(cwd, ""))(t.Context()); err != nil {
 		t.Fatalf("judgeDone: %v", err)
 	}
 
@@ -182,7 +196,7 @@ func TestJudgeDoneUnparseableStampMakesNoCall(t *testing.T) {
 	caller := &judgeStampCaller{}
 	r := &relay{home: home, judge: donejudge.New(caller, judgeStampModels())}
 
-	_, err := r.judgeDone(judgeStampTransition(judgeStampCwd(t, stamped), judgeStampFrame))(t.Context())
+	_, err := judgeDoneOf(r, judgeStampTransition(judgeStampCwd(t, stamped), judgeStampFrame))(t.Context())
 	if err == nil {
 		t.Fatal("judgeDone: want an error for an unparseable stamp, got nil")
 	}
@@ -226,7 +240,7 @@ func TestJudgeDoneDanglingCommondirMakesNoCall(t *testing.T) {
 	caller := &judgeStampCaller{}
 	r := &relay{home: home, judge: donejudge.New(caller, judgeStampModels())}
 
-	_, err := r.judgeDone(judgeStampTransition(cwd, judgeStampFrame))(t.Context())
+	_, err := judgeDoneOf(r, judgeStampTransition(cwd, judgeStampFrame))(t.Context())
 	if err == nil {
 		t.Fatal("judgeDone: want an error for a dangling commondir, got nil")
 	}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
@@ -29,11 +30,12 @@ import (
 // them as that host's pane notices, and each queued send whose landing fails through hub.observeUndelivered, which
 // routes it as a notice of its own. A Result that settles a Work its drive did not survive to take goes to hub.owned,
 // which the flow's SettleOwned takes once startFlow sets it. The Keeper stamps each heard time with now, the
-// controller's clock, and logs to logger. It answers each remote host that
-// the hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous
-// controller's callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That
-// cancel is not cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file
-// that does not load, or a failure to cancel that work, is an error.
+// controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as one of its hosts, since
+// the controller's node reports its panes and calls through sessions.sock under that name, and each remote host that the
+// hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
+// callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not
+// cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file that does not
+// load, or a failure to cancel that work, is an error.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
@@ -42,9 +44,10 @@ func newHostKeeper(
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(file.Hosts))
-	for _, host := range file.Hosts {
-		names = append(names, host.Name)
+	names := make([]string, 0, len(file.Hosts)+1)
+	names = append(names, hub.orrery)
+	for _, remote := range file.Hosts {
+		names = append(names, remote.Name)
 	}
 	keeper := fleetctl.New(fleetctl.Config{
 		Store: st,
@@ -118,11 +121,14 @@ func (f *remoteFiles) host(name string) (hostexec.Host, error) {
 }
 
 // fleetReports is the sink of the Fleet service's ReportRead and ReportInput RPCs. A read a host reports keeps its read
-// time under the host's pane key, as the hook socket keeps a read of this controller's pane, and an input a host reports
-// notes the viewing tracker with that host.
+// time under the host's pane key, and an input a host reports notes the viewing tracker with that host. An input the
+// controller's own node reports is also the desk's input, which the router reads as the desk being in use, as the desk
+// hub reads the input of the controller's hooks.
 type fleetReports struct {
 	reads   *readTimes
 	viewing *viewTracker
+	desk    *deskstream.Hub
+	orrery  string // the controller's one name, whose node's inputs are the desk's
 }
 
 // Read keeps the read time of key, the pane of a host and the time it was read.
@@ -130,9 +136,13 @@ func (s fleetReports) Read(_ context.Context, key notice.Key, read int64) {
 	s.reads.note(key, read)
 }
 
-// Input notes the viewing report of host: the view key it names, and the unix seconds of the input.
+// Input notes the viewing report of host: the view key it names, and the unix seconds of the input. The controller's own
+// node's input is the desk's input too.
 func (s fleetReports) Input(_ context.Context, host string, input int64, view protocol.ViewKey) {
 	s.viewing.noteFrom(host, input, view)
+	if host == s.orrery {
+		s.desk.Input(input)
+	}
 }
 
 // ownedRelay hands the Results that settle a Work owned by a drive to the flow's SettleOwned, which startFlow sets. The

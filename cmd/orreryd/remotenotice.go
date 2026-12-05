@@ -24,12 +24,14 @@ type remotePanes interface {
 	PaneSnapshot(ctx context.Context, host, pane string) (node.PaneSnapshot, bool, error)
 }
 
-// observeRemote routes one event of host's pane watch. The event's pane is a pane of host, not of this controller, and
-// the event carries its Pane and its Transition, as fleetctl.Keeper passes it. The pane's notice is keyed by host and
-// pane. An end forgets the pane's read time and done view under that key, and marks the pane changed. A transition to
-// waiting routes the pane's notice. A transition to done checks the pane's closure, keeps its done view for the notice's
-// first watching check, and routes the notice. Any other transition marks the pane changed. Nothing here reads this
-// controller's tmux or file system: each read goes through the host's file ops or the snapshots the host sent.
+// observeRemote routes one event of host's pane watch: the one path every host's pane notices take, the controller's own
+// node's included. The event's pane is a pane of host, and the event carries its Pane and its Transition, as
+// fleetctl.Keeper passes it. The pane's notice is keyed by host and pane. An end forgets the pane's read time and done
+// view under that key, and marks the pane changed. A transition to waiting routes the pane's notice. A transition to done
+// checks the pane's closure, keeps its done view for the notice's first watching check, routes the notice, and wakes the
+// caller-event delivery, since a pane caller's event may now go. Any other transition marks the pane changed. Nothing
+// here reads a tmux or a file system of this controller: each read goes through the host's file ops or the snapshots the
+// host sent. The summary, the seen mark and the done view of a pane are its node's, which reports them with the event.
 func (r *relay) observeRemote(ctx context.Context, host string, event node.PaneEvent) {
 	transition := remoteTransition(host, event)
 	key := notice.Key{Pane: transition.PaneID, Host: host}
@@ -44,6 +46,7 @@ func (r *relay) observeRemote(ctx context.Context, host string, event node.PaneE
 		r.views.put(key, remoteView(event.Transition))
 		r.checkRemoteClosure(ctx, transition, *event.Pane)
 		r.router.Notify(ctx, r.remoteNotice(ctx, transition, *event.Pane))
+		r.wakeCallerOnDone()
 	default:
 		r.router.Changed(key)
 	}

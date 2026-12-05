@@ -1,18 +1,15 @@
 package main
 
 import (
-	"bufio"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log/slog"
-	"net"
 	"path/filepath"
 	"reflect"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
@@ -65,30 +62,17 @@ func hostOfRow(t *testing.T, path, query string, args ...any) string {
 	return host
 }
 
-// deskHelloHost dials the desk stream beside socket and returns the host its hello line names.
+// deskHelloHost opens a desk's WatchDesk stream beside socket and returns the host its hello line names.
 func deskHelloHost(t *testing.T, socket string) string {
 	t.Helper()
-	conn, err := net.Dial("unix", deskstream.SocketPath(socket))
-	if err != nil {
-		t.Fatalf("dial the desk stream: %v", err)
+	desk := deskWatch(t, socket)
+	if !desk.Receive() {
+		t.Fatalf("no desk hello line: %v", desk.Err())
 	}
-	defer func() {
-		if err := conn.Close(); err != nil {
-			t.Errorf("close the desk stream: %v", err)
-		}
-	}()
-	line, err := bufio.NewReader(conn).ReadBytes('\n')
-	if err != nil {
-		t.Fatalf("read the desk hello: %v", err)
+	if got := desk.Msg().GetLineKind(); got != fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO {
+		t.Fatalf("first desk line kind = %v, want hello", got)
 	}
-	var hello deskstream.Line
-	if err := json.Unmarshal(line, &hello); err != nil {
-		t.Fatalf("decode the desk hello %q: %v", line, err)
-	}
-	if hello.Kind != deskstream.KindHello {
-		t.Fatalf("first desk line kind = %q, want %q", hello.Kind, deskstream.KindHello)
-	}
-	return hello.Host
+	return desk.Msg().GetHost()
 }
 
 // TestControllerOneNameEverywhere runs orreryd with a hosts file whose top-level name differs from the machine's host

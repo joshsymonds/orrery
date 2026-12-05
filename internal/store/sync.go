@@ -151,6 +151,17 @@ func (s *Store) SyncServer(ctx context.Context, host, server string, panes []Pan
 	})
 }
 
+// Prune runs the retention prune of SyncServer without a pane sync: it prunes events older than EventRetention, except
+// the newest, and the inbox items settled before the same cutoff, and removes each engine session with no event at or
+// after the cutoff and no live id, with its unfinished text. orreryd calls it on its own timer, since no tmux tidy runs
+// the prune any more.
+func (s *Store) Prune(ctx context.Context, now time.Time) error {
+	live := s.engineLiveIDs()
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return pruneRetention(ctx, queries, now, live)
+	})
+}
+
 // pruneRetention prunes events older than EventRetention and the inbox items settled before the same cutoff, then
 // removes each engine session with no event at or after the same cutoff and no id in live, with its unfinished text and
 // failure markers. An inbox item that no Result has settled is never pruned.

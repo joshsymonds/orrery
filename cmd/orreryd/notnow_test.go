@@ -85,6 +85,7 @@ func startNotNowHost(
 	t.Helper()
 	opts := evidenceWiringOptions(t)
 	opts.server = server
+	opts.orrery = paneHost
 	opts.attentionTicks = make(chan time.Time)
 	host, err := startSessions(t.Context(), opts, paneHost, st, router, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
@@ -165,8 +166,8 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	t.Cleanup(hub.router.Close)
 
 	// With web input the notice goes to the desk, where it stays pending until it is seen.
-	transition := paneTransition(server, pane, protocol.StateWaiting, filepath.Join(home, paneProject), paneWaitingHook)
-	hub.notify(ctx, transition, nil, nil)
+	transition := controllerTransition(pane, protocol.StateWaiting, filepath.Join(home, paneProject), paneWaitingHook)
+	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	posts := []deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)}
 	sinks.check(t,
@@ -181,7 +182,7 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 		t.Fatalf("not now: %v", err)
 	}
 	wantMarks := []store.PutOffMark{{
-		Kind: store.PutOffPane, Session: pane, Question: store.PaneQuestionKey(req.QuestionHash, req.Changed),
+		Kind: store.PutOffPane, Host: paneHost, Session: pane, Question: store.PaneQuestionKey(req.QuestionHash, req.Changed),
 	}}
 	if got := putOffMarks(t, path); !slices.Equal(got, wantMarks) {
 		t.Errorf("marks after not now = %+v, want %+v", got, wantMarks)
@@ -192,7 +193,7 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 			expectedLine(notNowClock, pane, protocol.StateWaiting, route.None, reasonSeen),
 		},
 		posts, nil)
-	if got, want := phone.seenKeys(), []notice.Key{{Pane: pane}}; !slices.Equal(got, want) {
+	if got, want := phone.seenKeys(), []notice.Key{{Pane: pane, Host: paneHost}}; !slices.Equal(got, want) {
 		t.Errorf("phone seen keys = %+v, want %+v", got, want)
 	}
 
