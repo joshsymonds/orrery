@@ -32,7 +32,9 @@ type PaneSnapshot struct {
 
 // PaneTransition is a change of one pane's state, with the facts of the update that caused it. From and To are the
 // states either side of the change. Cwd, BaseURL, Transcript and LastMessage are the facts that update carried, and
-// Failed and APIError say whether the turn ended in an API error and what it was.
+// Failed and APIError say whether the turn ended in an API error and what it was. Viewed says whether a client of the
+// pane's tmux server showed the pane with recent input when it went done, and ViewError says why that check failed,
+// empty when it did not.
 type PaneTransition struct {
 	From        protocol.State `json:"from"`
 	To          protocol.State `json:"to"`
@@ -42,6 +44,8 @@ type PaneTransition struct {
 	LastMessage string         `json:"lastMessage"`
 	Failed      bool           `json:"failed"`
 	APIError    string         `json:"apiError"`
+	Viewed      bool           `json:"viewed"`
+	ViewError   string         `json:"viewError"`
 }
 
 // PaneEvent is one event of a host's pane watch. Full is set on a full listing, which Listing holds: every pane of
