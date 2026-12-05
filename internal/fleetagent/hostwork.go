@@ -67,7 +67,11 @@ type hostRuns struct {
 
 // newHostRuns returns the hostRuns of a node process that has carried out no host work.
 func newHostRuns() *hostRuns {
-	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]*fleetv1.Result{}, settled: map[string]map[string]bool{}}
+	return &hostRuns{
+		runs:    map[string]*hostRun{},
+		given:   map[string]*fleetv1.Result{},
+		settled: map[string]map[string]bool{},
+	}
 }
 
 // live reports whether the item id has a live run.
