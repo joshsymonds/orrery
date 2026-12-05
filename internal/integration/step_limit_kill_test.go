@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -71,7 +72,7 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	if _, err := r.steps().ResumeStep(t.Context(), connect.NewRequest(&v1.ResumeStepRequest{Id: id})); err != nil {
 		t.Fatalf("resume step %s: %v\n%s", id, err, r.resumeEvidence(id))
 	}
-	waitUntil(t, func() bool { return gateRunCount(t, r.gateRuns) > 0 })
+	r.awaitResumedGate(t, id)
 	if n := gateRunCount(t, r.gateRuns); n != 1 {
 		t.Fatalf("gate runs of step %s = %d, want 1", id, n)
 	}
@@ -85,6 +86,23 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 		t.Fatalf("fake claude starts = %q, want two, the second with --resume session_1", starts)
 	}
 	wantExit(t, restarted.stop(t), 0)
+}
+
+// awaitResumedGate waits until the resumed step runs its gate. It fails at once when the step ends first, since a step that
+// has ended runs no gate, and the failure names the step's end and reason with the resume's evidence. Otherwise it waits as
+// waitUntil does.
+func (r *stepReadoptRig) awaitResumedGate(t *testing.T, id string) {
+	t.Helper()
+	ticker := time.NewTicker(pollEvery)
+	defer ticker.Stop()
+	for gateRunCount(t, r.gateRuns) == 0 {
+		if step := r.step(t, id); step.GetEnd() != "" {
+			t.Fatalf("step %s ended %q with reason %q before its gate ran, want it to run the gate once\n%s",
+				id, step.GetEnd(), step.GetReason(), r.resumeEvidence(id))
+		}
+		stopIfFailed(t)
+		<-ticker.C
+	}
 }
 
 // startLimitKillStep starts the rig's writing step with the LIMIT prompt and returns its id.
