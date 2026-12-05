@@ -263,15 +263,16 @@ func TestNoHostDialNodeUnitPassesNoListen(t *testing.T) {
 		t.Error("the fleet options lack enable, declared with lib.mkEnableOption")
 	}
 	for name, typ := range map[string]string{
-		"controller":  "lib.types.str",
-		"host":        "lib.types.str",
-		"addresses":   "lib.types.attrsOf lib.types.str",
-		"relayPort":   "lib.types.port",
-		"agentPort":   "lib.types.port",
-		"roots":       "lib.types.listOf lib.types.str",
-		"holderScope": "lib.types.str",
-		"secretFile":  "lib.types.str",
-		"environment": "lib.types.listOf lib.types.str",
+		"controller":    "lib.types.str",
+		"host":          "lib.types.str",
+		"sessionSocket": "lib.types.nullOr lib.types.str",
+		"addresses":     "lib.types.nullOr (lib.types.attrsOf lib.types.str)",
+		"relayPort":     "lib.types.nullOr lib.types.port",
+		"agentPort":     "lib.types.nullOr lib.types.port",
+		"roots":         "lib.types.listOf lib.types.str",
+		"holderScope":   "lib.types.str",
+		"secretFile":    "lib.types.nullOr lib.types.str",
+		"environment":   "lib.types.listOf lib.types.str",
 	} {
 		declared := regexp.MustCompile(`\b` + name + ` = lib\.mkOption \{\s*type = ` + regexp.QuoteMeta(typ) + `;`)
 		if !declared.MatchString(fleet) {
