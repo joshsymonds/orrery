@@ -76,15 +76,15 @@ func TestPaneSendsByHostNamesUnhostedRows(t *testing.T) {
 	if err := s.RecordPaneSend(ctx, controllerMachineHost, "%1", machineText, "web", time.Unix(200, 0)); err != nil {
 		t.Fatalf("RecordPaneSend: %v", err)
 	}
-	unhosted := []PaneSend{{Text: "before the host column", Client: "web", At: 100}}
-	machine := []PaneSend{{Text: "under the machine's name", Client: "web", At: 200}}
+	unhosted := PaneSend{Text: "before the host column", Client: "web", At: 100}
+	machine := PaneSend{Text: "under the machine's name", Client: "web", At: 200}
 
-	assertPaneSends(t, path, "", "%1", 0, 1000, unhosted)
+	assertPaneSends(t, path, "", "%1", 0, 1000, []PaneSend{unhosted})
 
 	if err := s.NameUnhostedPaneRows(ctx, controllerOneName); err != nil {
 		t.Fatalf("NameUnhostedPaneRows: %v", err)
 	}
-	assertPaneSends(t, path, controllerOneName, "%1", 0, 1000, unhosted)
+	assertPaneSends(t, path, controllerOneName, "%1", 0, 1000, []PaneSend{unhosted})
 	assertPaneSends(t, path, "", "%1", 0, 1000, []PaneSend{})
 
 	renamed, err := s.RenameControllerHost(ctx, controllerMachineHost, controllerOneName)
@@ -94,6 +94,6 @@ func TestPaneSendsByHostNamesUnhostedRows(t *testing.T) {
 	if renamed != 1 {
 		t.Fatalf("RenameControllerHost renamed %d rows, want the one pane send", renamed)
 	}
-	assertPaneSends(t, path, controllerOneName, "%1", 0, 1000, append(unhosted, machine...))
+	assertPaneSends(t, path, controllerOneName, "%1", 0, 1000, []PaneSend{unhosted, machine})
 	assertPaneSends(t, path, controllerMachineHost, "%1", 0, 1000, []PaneSend{})
 }

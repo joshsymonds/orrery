@@ -119,7 +119,8 @@ func TestPromptClientPaneSendsRefuseEmptyPaneTextOrClient(t *testing.T) {
 		{"empty text", "orrery-1", "", "web"},
 		{"empty client", "orrery-1", "hello", ""},
 	} {
-		if err := s.RecordPaneSend(ctx, paneSendHost, tc.pane, tc.text, tc.client, at); !errors.Is(err, ErrEmptyPaneSend) {
+		err := s.RecordPaneSend(ctx, paneSendHost, tc.pane, tc.text, tc.client, at)
+		if !errors.Is(err, ErrEmptyPaneSend) {
 			t.Errorf("RecordPaneSend with %s: got %v, want ErrEmptyPaneSend", tc.name, err)
 		}
 	}
