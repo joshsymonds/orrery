@@ -55,7 +55,7 @@ func unattachableClass(row store.EngineRow) lossClass {
 func (m *Manager) drainOrLose(ctx context.Context, row store.EngineRow, holderErr error) bool {
 	place, err := m.hostOf(row)
 	if err != nil || readsSpools(place.host) {
-		return m.drainGone(ctx, row, nil)
+		return m.drainGone(ctx, row)
 	}
 	// The record path runs to the end. The adoption's ctx may have ended while the settled follow's lines were read, and a
 	// canceled ctx would fail the write, leaving the row unrecorded with its holder cleared by the caller (see drain).
