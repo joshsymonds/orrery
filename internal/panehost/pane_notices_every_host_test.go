@@ -3,12 +3,15 @@ package panehost_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/autoseen"
+	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/panehost"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
@@ -34,6 +37,12 @@ type noticeHost struct {
 // sends each call to the channel that the returned host holds. Its claude is the fake one, as startSummaryHost's is.
 func startNoticeHost(t *testing.T, server tmuxctl.Server, pane string, viewer autoseen.Viewer) noticeHost {
 	t.Helper()
+	return startNoticeHostWith(t, server, pane, viewer, installClaude(t, summaryReply))
+}
+
+// startNoticeHostWith is startNoticeHost with claude as the claude the host runs.
+func startNoticeHostWith(t *testing.T, server tmuxctl.Server, pane string, viewer autoseen.Viewer, claude string) noticeHost {
+	t.Helper()
 	home := summaryHome(t)
 	cwd := t.TempDir()
 	writeTranscript(t, home, cwd)
@@ -47,7 +56,7 @@ func startNoticeHost(t *testing.T, server tmuxctl.Server, pane string, viewer au
 		DefaultServer: server,
 		Ticks:         make(chan time.Time),
 		Now:           fixedNow,
-		Claude:        installClaude(t, summaryReply),
+		Claude:        claude,
 		Viewer:        viewer,
 		Seen:          func(seenPane string, at int64) { seen <- seenCall{pane: seenPane, seen: at} },
 	})
@@ -189,6 +198,77 @@ func TestPaneNoticesEveryHostNodeDoneView(t *testing.T) {
 		}
 		if got, ok := paneOption(t, server, pane, protocol.OptionSeen); ok {
 			t.Errorf("%s on the host's pane = %q, want it unset when the check fails", protocol.OptionSeen, got)
+		}
+	})
+}
+
+// holdRuns makes the fake claude hold each of its runs for as long as the file it returns exists, so the test decides
+// when the runs finish. The file is beside claude, where the fake reads it.
+func holdRuns(t *testing.T, claude string) string {
+	t.Helper()
+	hold := filepath.Join(filepath.Dir(claude), "hold")
+	exectest.WriteFile(t, hold, nil, 0o600)
+	return hold
+}
+
+// nextEvent returns the next event of events, and fails the test if events has ended.
+func nextEvent(t *testing.T, events <-chan node.PaneEvent) node.PaneEvent {
+	t.Helper()
+	event, ok := <-events
+	if !ok {
+		t.Fatal("events ended")
+	}
+	return event
+}
+
+// TestPaneNoticesEveryHostNodeDoneAwaitsSummary checks that a pane's done transition waits for the Stop summary of its
+// turn, on every host: while the summary runs, the done is not published, and once the run has written the summary the
+// done carries it. A state-changing update of the pane releases a held done ahead of its own event.
+func TestPaneNoticesEveryHostNodeDoneAwaitsSummary(t *testing.T) {
+	t.Run("summary written", func(t *testing.T) {
+		server, pane := startServer(t)
+		claude := installClaude(t, summaryReply)
+		hold := holdRuns(t, claude)
+		var calls atomic.Int32
+		host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+		awaitTransition(host.events, protocol.StateWorking)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusIdle)
+		if event := nextEvent(t, host.events); event.Transition != nil || event.Pane == nil {
+			t.Fatalf("event after idle = %+v, want the pane's snapshot with no transition while its summary runs", event)
+		}
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
+		}
+		done := waitEvent(host.events, transitionTo(protocol.StateDone))
+		if done.Transition == nil {
+			t.Fatal("no done transition after the summary run finished")
+		}
+		if !summarized(done) {
+			t.Fatalf("done event = %+v, want the summary and label the run wrote", done)
+		}
+	})
+	t.Run("update flushes", func(t *testing.T) {
+		server, pane := startServer(t)
+		claude := installClaude(t, summaryReply)
+		hold := holdRuns(t, claude)
+		var calls atomic.Int32
+		host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+		awaitTransition(host.events, protocol.StateWorking)
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusIdle)
+		if event := nextEvent(t, host.events); event.Transition != nil {
+			t.Fatalf("event after idle = %+v, want no transition while the done is held", event)
+		}
+		writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+		if first := nextEvent(t, host.events); first.Transition == nil || first.Transition.To != protocol.StateDone {
+			t.Fatalf("first event after the update = %+v, want the held done ahead of it", first)
+		}
+		if second := nextEvent(t, host.events); second.Transition == nil || second.Transition.To != protocol.StateWorking {
+			t.Fatalf("second event = %+v, want the update's working transition", second)
+		}
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
 		}
 	})
 }
