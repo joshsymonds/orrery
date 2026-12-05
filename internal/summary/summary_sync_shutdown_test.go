@@ -15,7 +15,7 @@ func TestSummarizerSummarySyncShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	// OnWrite cancels the run, then reads the summary under its own context, as a sync of the pane would.
+	// OnWrite cancels the run, then reads the summary under its own context, as a reader of the pane would.
 	var r rig
 	var hookSummary string
 	var hookErr, readErr error

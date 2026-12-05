@@ -2,6 +2,7 @@ package daemon_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/daemon"
@@ -82,5 +83,47 @@ func TestFrameSyncObserversReceiveEachTransitionOnce(t *testing.T) {
 				t.Fatalf("transitions = %v, want %v", got, step.want)
 			}
 		})
+	}
+}
+
+// burstPanes is how many panes take an update in the burst test.
+const burstPanes = 8
+
+func TestFrameSyncBurstReachesObserversAndTmux(t *testing.T) {
+	srv := startServer(t)
+	panes := []string{srv.pane}
+	for len(panes) < burstPanes {
+		out, err := srv.client.Run(t.Context(), "new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "s1", testCommand)
+		if err != nil {
+			t.Fatalf("new-window: %v", err)
+		}
+		panes = append(panes, strings.TrimSpace(out))
+	}
+
+	transitions := make(chan daemon.Transition, burstPanes)
+	updates := make(chan daemon.PaneUpdate)
+	serve(t, daemon.Config{
+		Server:    srv.server,
+		Updates:   updates,
+		Observers: []daemon.Observer{func(transition daemon.Transition) { transitions <- transition }},
+	})
+
+	for _, pane := range panes {
+		update := registryPaneUpdate(t, srv, paneregistry.StatusWaiting, paneregistry.WaitingPermission,
+			registryPrompt, registryBash)
+		update.PaneID = pane
+		applyUpdate(updates, update)
+	}
+	if got := drain(transitions); len(got) != burstPanes {
+		t.Fatalf("observed %d transitions for %d updates, want one for each", len(got), burstPanes)
+	}
+	for _, pane := range panes {
+		got, _, err := srv.client.PaneOption(t.Context(), pane, protocol.OptionState)
+		if err != nil {
+			t.Fatalf("read %s state: %v", pane, err)
+		}
+		if got != string(protocol.StateWaiting) {
+			t.Fatalf("pane %s state = %q, want %q", pane, got, protocol.StateWaiting)
+		}
 	}
 }
