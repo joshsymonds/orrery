@@ -30,6 +30,10 @@ service Fleet {
   // with it.
   rpc ReportInput(ReportInputRequest) returns (ReportInputResponse);
 
+  // PaneSends answers the sends the controller recorded to the tmux pane of the caller's host, in the range of unix
+  // seconds from to to, oldest first. The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+  rpc PaneSends(PaneSendsRequest) returns (PaneSendsResponse);
+
   // WatchDesk streams the desk's notice lines: first a hello line naming the host, then a notice line for each notice
   // posted while the stream is open. The stream ends when the agent stops.
   rpc WatchDesk(WatchDeskRequest) returns (stream WatchDeskResponse);
@@ -1369,6 +1373,36 @@ message ReportInputRequest {
 
 // ReportInputResponse is the reply to a ReportInput. It has no fields.
 message ReportInputResponse {}
+
+// PaneSendsRequest names the tmux pane whose sends are read, and the range of unix seconds they are read in.
+message PaneSendsRequest {
+  // The tmux pane id, % followed by digits.
+  string pane = 1;
+
+  // The first second of the range, in unix seconds.
+  int64 from = 2;
+
+  // The last second of the range, in unix seconds.
+  int64 to = 3;
+}
+
+// PaneSendsResponse is the reply to a PaneSends: the sends to the pane in the range, oldest first.
+message PaneSendsResponse {
+  // The sends to the pane in the range, oldest first.
+  repeated PaneSend sends = 1;
+}
+
+// PaneSend is one text sent to a pane: the text, the client that sent it, and the time it was sent in unix seconds.
+message PaneSend {
+  // The text that was sent.
+  string text = 1;
+
+  // The client that sent it.
+  string client = 2;
+
+  // When it was sent, in unix seconds.
+  int64 at = 3;
+}
 
 // WatchDeskRequest opens the desk stream. It has no fields.
 message WatchDeskRequest {}

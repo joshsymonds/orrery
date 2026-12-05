@@ -45,6 +45,8 @@ const (
 	FleetReportReadProcedure = "/orrery.fleet.v1.Fleet/ReportRead"
 	// FleetReportInputProcedure is the fully-qualified name of the Fleet's ReportInput RPC.
 	FleetReportInputProcedure = "/orrery.fleet.v1.Fleet/ReportInput"
+	// FleetPaneSendsProcedure is the fully-qualified name of the Fleet's PaneSends RPC.
+	FleetPaneSendsProcedure = "/orrery.fleet.v1.Fleet/PaneSends"
 	// FleetWatchDeskProcedure is the fully-qualified name of the Fleet's WatchDesk RPC.
 	FleetWatchDeskProcedure = "/orrery.fleet.v1.Fleet/WatchDesk"
 	// HostsListProcedure is the fully-qualified name of the Hosts's List RPC.
@@ -76,6 +78,9 @@ type FleetClient interface {
 	// ReportInput records that the caller's host had input at unix seconds input, and the key of what the web view views
 	// with it.
 	ReportInput(context.Context, *connect.Request[v1.ReportInputRequest]) (*connect.Response[v1.ReportInputResponse], error)
+	// PaneSends answers the sends the controller recorded to the tmux pane of the caller's host, in the range of unix
+	// seconds from to to, oldest first. The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+	PaneSends(context.Context, *connect.Request[v1.PaneSendsRequest]) (*connect.Response[v1.PaneSendsResponse], error)
 	// WatchDesk streams the desk's notice lines: first a hello line naming the host, then a notice line for each notice
 	// posted while the stream is open. The stream ends when the agent stops.
 	WatchDesk(context.Context, *connect.Request[v1.WatchDeskRequest]) (*connect.ServerStreamForClient[v1.WatchDeskResponse], error)
@@ -122,6 +127,12 @@ func NewFleetClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(fleetMethods.ByName("ReportInput")),
 			connect.WithClientOptions(opts...),
 		),
+		paneSends: connect.NewClient[v1.PaneSendsRequest, v1.PaneSendsResponse](
+			httpClient,
+			baseURL+FleetPaneSendsProcedure,
+			connect.WithSchema(fleetMethods.ByName("PaneSends")),
+			connect.WithClientOptions(opts...),
+		),
 		watchDesk: connect.NewClient[v1.WatchDeskRequest, v1.WatchDeskResponse](
 			httpClient,
 			baseURL+FleetWatchDeskProcedure,
@@ -138,6 +149,7 @@ type fleetClient struct {
 	reportSeen  *connect.Client[v1.ReportSeenRequest, v1.ReportSeenResponse]
 	reportRead  *connect.Client[v1.ReportReadRequest, v1.ReportReadResponse]
 	reportInput *connect.Client[v1.ReportInputRequest, v1.ReportInputResponse]
+	paneSends   *connect.Client[v1.PaneSendsRequest, v1.PaneSendsResponse]
 	watchDesk   *connect.Client[v1.WatchDeskRequest, v1.WatchDeskResponse]
 }
 
@@ -166,6 +178,11 @@ func (c *fleetClient) ReportInput(ctx context.Context, req *connect.Request[v1.R
 	return c.reportInput.CallUnary(ctx, req)
 }
 
+// PaneSends calls orrery.fleet.v1.Fleet.PaneSends.
+func (c *fleetClient) PaneSends(ctx context.Context, req *connect.Request[v1.PaneSendsRequest]) (*connect.Response[v1.PaneSendsResponse], error) {
+	return c.paneSends.CallUnary(ctx, req)
+}
+
 // WatchDesk calls orrery.fleet.v1.Fleet.WatchDesk.
 func (c *fleetClient) WatchDesk(ctx context.Context, req *connect.Request[v1.WatchDeskRequest]) (*connect.ServerStreamForClient[v1.WatchDeskResponse], error) {
 	return c.watchDesk.CallServerStream(ctx, req)
@@ -188,6 +205,9 @@ type FleetHandler interface {
 	// ReportInput records that the caller's host had input at unix seconds input, and the key of what the web view views
 	// with it.
 	ReportInput(context.Context, *connect.Request[v1.ReportInputRequest]) (*connect.Response[v1.ReportInputResponse], error)
+	// PaneSends answers the sends the controller recorded to the tmux pane of the caller's host, in the range of unix
+	// seconds from to to, oldest first. The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
+	PaneSends(context.Context, *connect.Request[v1.PaneSendsRequest]) (*connect.Response[v1.PaneSendsResponse], error)
 	// WatchDesk streams the desk's notice lines: first a hello line naming the host, then a notice line for each notice
 	// posted while the stream is open. The stream ends when the agent stops.
 	WatchDesk(context.Context, *connect.Request[v1.WatchDeskRequest], *connect.ServerStream[v1.WatchDeskResponse]) error
@@ -230,6 +250,12 @@ func NewFleetHandler(svc FleetHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(fleetMethods.ByName("ReportInput")),
 		connect.WithHandlerOptions(opts...),
 	)
+	fleetPaneSendsHandler := connect.NewUnaryHandler(
+		FleetPaneSendsProcedure,
+		svc.PaneSends,
+		connect.WithSchema(fleetMethods.ByName("PaneSends")),
+		connect.WithHandlerOptions(opts...),
+	)
 	fleetWatchDeskHandler := connect.NewServerStreamHandler(
 		FleetWatchDeskProcedure,
 		svc.WatchDesk,
@@ -248,6 +274,8 @@ func NewFleetHandler(svc FleetHandler, opts ...connect.HandlerOption) (string, h
 			fleetReportReadHandler.ServeHTTP(w, r)
 		case FleetReportInputProcedure:
 			fleetReportInputHandler.ServeHTTP(w, r)
+		case FleetPaneSendsProcedure:
+			fleetPaneSendsHandler.ServeHTTP(w, r)
 		case FleetWatchDeskProcedure:
 			fleetWatchDeskHandler.ServeHTTP(w, r)
 		default:
@@ -277,6 +305,10 @@ func (UnimplementedFleetHandler) ReportRead(context.Context, *connect.Request[v1
 
 func (UnimplementedFleetHandler) ReportInput(context.Context, *connect.Request[v1.ReportInputRequest]) (*connect.Response[v1.ReportInputResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Fleet.ReportInput is not implemented"))
+}
+
+func (UnimplementedFleetHandler) PaneSends(context.Context, *connect.Request[v1.PaneSendsRequest]) (*connect.Response[v1.PaneSendsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.fleet.v1.Fleet.PaneSends is not implemented"))
 }
 
 func (UnimplementedFleetHandler) WatchDesk(context.Context, *connect.Request[v1.WatchDeskRequest], *connect.ServerStream[v1.WatchDeskResponse]) error {

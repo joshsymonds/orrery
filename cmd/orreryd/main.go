@@ -350,6 +350,13 @@ func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *s
 	return store.NewReader(storePath)
 }
 
+// paneSendsReader returns the reader of the store at storePath that the Fleet service's PaneSends reads each host's
+// sends from. It opens the store only when a read is made. It is a function, not an inline literal, because serve names
+// its store local store, which shadows the package.
+func paneSendsReader(storePath string) *store.Reader {
+	return store.NewReader(storePath)
+}
+
 // startFlight starts the flight recorder over the traces directory beside the store, so a phase that takes longer than
 // threshold writes a trace there. A recorder that cannot start is logged and nil is returned, so orreryd serves on.
 func startFlight(
@@ -757,7 +764,8 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Reports: fleetReports{
 			reads: hub.reads, viewing: viewing, desk: desk, orrery: host,
 		},
-		Desk: desk,
+		Sends: paneSendsReader(storePath),
+		Desk:  desk,
 	}, &hub.owned, &hub.hostFiles
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
 	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
