@@ -262,7 +262,7 @@ func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
 	stateHome := filepath.Join(dir, "state")
 	endpoint := newPushEndpoint(t)
 	registerPush(t, stateHome, endpoint)
-	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint)
+	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, sessionFlags(t)...)
 	project := filepath.Join(dir, exampleProjectName)
 	if err := os.Mkdir(project, 0o700); err != nil {
 		t.Fatalf("make project: %v", err)
@@ -395,7 +395,7 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 			stateHome := filepath.Join(dir, "state")
 			endpoint := newPushEndpoint(t)
 			registerPush(t, stateHome, endpoint)
-			daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint)
+			daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, sessionFlags(t)...)
 			writeJudgeReply(t, dir, tc.reply)
 			// Each run reads the fake afresh, so the summary runs from here on wait for summaryReleaseFile.
 			writeFile(t, filepath.Join(dir, "fake-claude.sh"), gatedFakeClaudeScript, 0o700)
@@ -454,7 +454,7 @@ func TestOrrerydRouteWorkAfterDoneIsChanged(t *testing.T) {
 	registerPush(t, stateHome, endpoint)
 	// The work has to start inside the done's judge delay, so this daemon's delay outlasts the test. The later
 	// --judge-delay overrides the one startPushDaemon passes.
-	daemon, _ := startPushDaemon(t, name, dir, stateHome, endpoint, "--judge-delay", time.Hour.String())
+	daemon, _ := startPushDaemon(t, name, dir, stateHome, endpoint, append(sessionFlags(t), "--judge-delay", time.Hour.String())...)
 	session := startClaudeSession(t, client, dir, pane, dir)
 	since := time.Now().Unix()
 
