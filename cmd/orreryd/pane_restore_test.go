@@ -483,10 +483,11 @@ func reopenPaneStore(t *testing.T, s *store.Store, path string) *store.Store {
 // judge's caller, and viewed as the clock its viewing checks read (nil reads time.Now). The controller's node's snapshots
 // are panes, which each stored notice is checked against when it is restored, and the controller's files are the local
 // ones. Its router arms its waits and its store-call bounds on sinks' clock, and is attached to s; the caller decides
-// whether it is closed.
+// whether it is closed. before, when not nil, is called with the new relay before its router is attached to s, so a
+// test can set state the restore reads, such as a pane read the process already knows.
 func startProcess(
 	t *testing.T, sinks *paneSinks, s *store.Store, home string, caller *paneJudgeCaller, viewed func() time.Time,
-	panes remotePanes,
+	panes remotePanes, before func(*relay),
 ) *relay {
 	t.Helper()
 	hub := newRelay(route.Config{
@@ -510,6 +511,9 @@ func startProcess(
 		panes:  panes,
 	})
 	hub.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})
+	if before != nil {
+		before(hub)
+	}
 	hub.router.Attach(t.Context(), s)
 	return hub
 }
@@ -553,7 +557,7 @@ func resumeDeciding(t *testing.T) {
 	restartAt := paneClock + decidingRestartSecs
 	sinks := newPaneSinks(restartAt, false)
 	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
-		controllerPanes(protocol.StateWaiting))
+		controllerPanes(protocol.StateWaiting), nil)
 	t.Cleanup(hub.router.Close)
 	hub.router.Wait()
 
@@ -579,9 +583,10 @@ func resumeHeld(t *testing.T) {
 	panes := controllerPanes(protocol.StateWaiting)
 	key := notice.Key{Pane: paneTestPane, Host: paneHost}
 
+	noteRead := func(r *relay) { r.reads.note(key, paneClock) }
+
 	first := newPaneSinks(paneClock, false)
-	hub := startProcess(t, first, s, home, caller, viewed, panes)
-	hub.reads.note(key, paneClock)
+	hub := startProcess(t, first, s, home, caller, viewed, panes, noteRead)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	first.check(
@@ -596,8 +601,7 @@ func resumeHeld(t *testing.T) {
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + heldRestartSecs
 	second := newPaneSinks(restartAt, false)
-	hub2 := startProcess(t, second, s, home, caller, viewed, panes)
-	hub2.reads.note(key, paneClock)
+	hub2 := startProcess(t, second, s, home, caller, viewed, panes, noteRead)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 
@@ -621,7 +625,7 @@ func resumeDelayed(t *testing.T) {
 	panes := controllerPanes(protocol.StateDone)
 
 	first := newPaneSinks(paneClock, false)
-	hub := startProcess(t, first, s, home, caller, nil, panes)
+	hub := startProcess(t, first, s, home, caller, nil, panes, nil)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	first.check(t, nil, nil, nil)
@@ -631,7 +635,7 @@ func resumeDelayed(t *testing.T) {
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + delayedRestartSecs
 	second := newPaneSinks(restartAt, false)
-	hub2 := startProcess(t, second, s, home, caller, nil, panes)
+	hub2 := startProcess(t, second, s, home, caller, nil, panes, nil)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 
@@ -673,7 +677,7 @@ func resumeDesk(t *testing.T) {
 	panes := controllerPanes(protocol.StateWaiting)
 
 	first := newPaneSinks(paneClock, true)
-	hub := startProcess(t, first, s, home, &paneJudgeCaller{}, nil, panes)
+	hub := startProcess(t, first, s, home, &paneJudgeCaller{}, nil, panes, nil)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	first.check(t, []route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
@@ -684,7 +688,7 @@ func resumeDesk(t *testing.T) {
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + deskRestartSecs
 	second := newPaneSinks(restartAt, true)
-	hub2 := startProcess(t, second, s, home, &paneJudgeCaller{}, nil, panes)
+	hub2 := startProcess(t, second, s, home, &paneJudgeCaller{}, nil, panes, nil)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 	second.check(t, nil, nil, nil)
