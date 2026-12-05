@@ -1481,14 +1481,20 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 		toolUseLine(t, "toolu_sentinel", "example-sentinel-tool", map[string]any{"command": "example"}))
 	sentinel.setStatus(t, paneregistry.StatusWaiting, paneregistry.WaitingPermission)
 	waitForOption(t, daemon, client, sentinelPane, protocol.OptionState, string(protocol.StateWaiting))
+	// The pane's state is written before its transition reaches orreryd, so the sentinel's question is awaited on the
+	// stream rather than stopping orreryd at the state. It is the first notice after the done: a summarizer's leaked
+	// notice, read first, would come before it and fail this check.
+	sentinelQuestion := nextNotice(t, notices)
+	if sentinelQuestion.state != string(protocol.StateWaiting) || sentinelQuestion.title != exampleTitle ||
+		!strings.Contains(sentinelQuestion.body, "example-sentinel-tool") {
+		t.Fatalf("notice after the done %+v, want the sentinel question, state waiting, title %q", sentinelQuestion, exampleTitle)
+	}
 
 	// orreryd writes every queued notice to its open streams before it exits, so once the stream has ended the reader
-	// holds every notice the run produced, whatever the order of their bodies.
+	// holds every notice the run produced.
 	wantExit(t, daemon.stop(t), 0)
-	got := notices.finish(t)
-	if len(got) != 1 || got[0].state != string(protocol.StateWaiting) || got[0].title != exampleTitle ||
-		!strings.Contains(got[0].body, "example-sentinel-tool") {
-		t.Fatalf("notices after the summarizer and sentinel sessions %+v, want exactly the sentinel question", got)
+	if got := notices.finish(t); len(got) != 0 {
+		t.Fatalf("notices after the sentinel question %+v, want none", got)
 	}
 }
 
