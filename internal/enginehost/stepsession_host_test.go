@@ -347,7 +347,8 @@ func TestStepSessionOnHostReconcileWaitsForStartStep(t *testing.T) {
 	<-launched
 	if lock := f.m.hostLock("b"); lock.TryLock() {
 		lock.Unlock()
-		t.Fatalf("host b's lock is free during the launch of step %s, so a reconcile pass could read its holder early", stepA)
+		t.Fatalf("host b's lock is free while step %s launches, "+
+			"so a reconcile pass could read its holder early", stepA)
 	}
 	pass := make(chan struct{})
 	go func() {
