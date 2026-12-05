@@ -554,3 +554,40 @@ func TestFollowCursorAndWriteWithoutFollow(t *testing.T) {
 	}
 	wantCode(t, call(t, agent, writeWork("w1", "one\n")), fleetv1.ResultCode_RESULT_CODE_NOT_FOUND)
 }
+
+// takeLaterLock makes the lock file of the holder in dir one that the test holds, as the lock of a later holder of the
+// session would be: the file is replaced by a new one that holds the session's lock until the test ends.
+func takeLaterLock(t *testing.T, dir string) {
+	t.Helper()
+	next := filepath.Join(dir, "later.lock")
+	lock, err := holder.Lock(next)
+	if err != nil {
+		t.Fatalf("take a later holder's lock: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := lock.Close(); err != nil {
+			t.Errorf("release the later holder's lock: %v", err)
+		}
+	})
+	if err = os.Rename(next, filepath.Join(dir, holder.LockName)); err != nil {
+		t.Fatalf("replace the holder's lock with the later one: %v", err)
+	}
+}
+
+// TestHolderEndFollowSettlesUnderLaterLock follows a gate whose holder's directory is taken over by a later holder: the
+// holder's lock file is replaced by one a later holder holds, so the holder stops its child and ends. The follow settles
+// with the holder's exit record while that later lock is held, rather than waiting on it to be released.
+func TestHolderEndFollowSettlesUnderLaterLock(t *testing.T) {
+	agent, dirs := startV2Agent(t)
+	g := newV2Gate(t)
+	const session = "taken-over"
+	v2Launch(t, agent, v2GateSpec(dirs.root, dirs.state, g, session, v2HeldScript))
+	g.awaitStarted(t)
+
+	dir := v2HolderDir(dirs.state, session)
+	takeLaterLock(t, dir)
+	res := <-runFollow(t, agent, gateFollowWork(dir), &followPushes{})
+	if !res.GetOk() || !res.GetFollow().GetWritten() {
+		t.Fatalf("follow under a later holder's lock = %v, want ok with the holder's exit record", res)
+	}
+}

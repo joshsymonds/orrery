@@ -274,8 +274,9 @@ type streamEnd struct {
 	from int64
 }
 
-// run follows the holder until its child ends, or the follow fails. When the child has ended, run stops the holder's scope and
-// returns the child's exit record, which is nil when the holder wrote none.
+// run follows the holder until its child ends, or the follow fails. When the child has ended, run returns the child's exit
+// record, which is nil when the holder wrote none, and stops the holder's scope in the background: the stop waits for the
+// holder's lock, and a later holder of the session may hold that lock before the stop is due, so the follow does not wait on it.
 func (t *tender) run(ctx context.Context) (*holder.Exit, error) {
 	defer t.finish()
 	from := t.from
@@ -285,7 +286,7 @@ func (t *tender) run(ctx context.Context) (*holder.Exit, error) {
 			return nil, err
 		}
 		if end.done {
-			t.stopScope(ctx)
+			go t.stopScope(ctx)
 			return end.exit, nil
 		}
 		from = end.from
