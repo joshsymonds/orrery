@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -15,7 +16,7 @@ func TestStepTurnThatEndsWhileItsOwnSendIsUnderWayIsHandedToTheObserver(t *testi
 	t.Parallel()
 	m, path, _ := newHandOffManager(t, &fakeSink{})
 	obs := &stepObserver{}
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)

@@ -403,14 +403,16 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 	}
 }
 
-// TestStartRefusedBeforeStoringFreesItsKey refuses a keyed Start whose directory is missing, before it stores anything.
+// TestStartRefusedBeforeStoringFreesItsKey refuses a keyed Start whose directory is not absolute, before it stores
+// anything.
 // Once the directory exists, the retry with the same id starts the session and gets its first reply.
 func TestStartRefusedBeforeStoringFreesItsKey(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
 	dir := filepath.Join(t.TempDir(), "later")
-	if _, err := m.Start(t.Context(), StartRequest{ID: chosenID, Dir: dir, Prompt: "hi"}); !errors.Is(err, ErrBadDir) {
-		t.Fatalf("Start into a missing directory: got %v, want ErrBadDir", err)
+	_, err := m.Start(t.Context(), StartRequest{ID: chosenID, Dir: "later", Prompt: "hi"})
+	if !errors.Is(err, ErrBadDir) {
+		t.Fatalf("Start into a relative directory: got %v, want ErrBadDir", err)
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatalf("create directory: %v", err)

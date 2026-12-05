@@ -14,7 +14,7 @@ import (
 
 // declinePanes returns the panes the decline tests read: %4 waiting on h-ask, and %2 not waiting, on h-idle.
 func declinePanes() *fakePanes {
-	return &fakePanes{panes: map[string]PaneQuestion{
+	return &fakePanes{host: testHostName, panes: map[string]PaneQuestion{
 		"%4": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100},
 		"%2": {Waiting: false, Hash: "h-idle", Changed: 1_700_000_050},
 	}}
@@ -30,7 +30,8 @@ func TestDeclinePaneEscapesAndEndsNotice(t *testing.T) {
 	if err := m.DeclinePane(t.Context(), "", "%4", "h-ask"); err != nil {
 		t.Fatalf("DeclinePane: %v", err)
 	}
-	if got, want := panes.declineCalls(), []paneDecline{{pane: "%4", questionHash: "h-ask"}}; !slices.Equal(got, want) {
+	want := []paneDecline{{host: testHostName, pane: "%4", questionHash: "h-ask"}}
+	if got := panes.declineCalls(); !slices.Equal(got, want) {
 		t.Fatalf("pane declines = %+v, want %+v", got, want)
 	}
 	if got := panes.seenCalls(); len(got) != 1 || got[0].pane != "%4" || !got[0].seen.Equal(fixedClock()) {

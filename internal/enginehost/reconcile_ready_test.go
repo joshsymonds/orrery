@@ -13,11 +13,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// readyFar is the remote host the readiness tests run a session on. It is a holderhost.Local, so the session runs for real
-// under its holder. Its reach and its readiness are the test's to set separately: SetReach follows the host's heartbeats,
-// and SetReady the host's open Take. Its Sessions waits until the host is ready, as host work waits for its host.
+// readyFar is the remote host the readiness tests run a session on. Its session runs for real under its holder, which a
+// holderhost.Local runs. It embeds only the holderhost.Host interface, so it has no OpenGone and the Manager follows it as
+// a remote host, not as a host that keeps its spools here (see spoolHost). Its reach and its readiness are the test's to set
+// separately: SetReach follows the host's heartbeats, and SetReady the host's open Take. Its Sessions waits until the host
+// is ready, as host work waits for its host.
 type readyFar struct {
-	*holderhost.Local
+	holderhost.Host
 	mu           sync.Mutex
 	reachable    bool
 	reachChanged chan struct{}
@@ -28,7 +30,7 @@ type readyFar struct {
 // newReadyFar returns a host that holds its holders under stateDir, reachable and ready.
 func newReadyFar(sh, claude string, environ []string, stateDir string) *readyFar {
 	return &readyFar{
-		Local: holderhost.NewLocal(holderhost.LocalConfig{
+		Host: holderhost.NewLocal(holderhost.LocalConfig{
 			Shell: sh, Claude: claude, Environ: environ, StateDir: stateDir, CronHook: true,
 		}),
 		reachable:    true,
@@ -84,7 +86,7 @@ func (h *readyFar) Sessions(ctx context.Context) ([]string, error) {
 			return nil, ctx.Err()
 		}
 	}
-	return h.Local.Sessions(ctx)
+	return h.Host.Sessions(ctx)
 }
 
 // readyRig is a controller over the store s, whose remote host far holds a session, id, left running under its holder with

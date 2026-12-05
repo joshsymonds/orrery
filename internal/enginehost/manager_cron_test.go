@@ -273,7 +273,10 @@ func TestCronDeliverManagerWakes(t *testing.T) {
 		t.Fatalf("remove session directory: %v", err)
 	}
 	err = m.DeliverCron(t.Context(), DeliverRequest{ID: id, Text: "the cron text", PromptID: "c1"})
-	if !errors.Is(err, ErrBadDir) {
-		t.Fatalf("DeliverCron to a session whose directory is gone error = %v, want ErrBadDir", err)
+	if err == nil {
+		t.Fatalf("DeliverCron to a session whose directory is gone error = nil, want the resume's spawn failure")
+	}
+	if state := historyOf(t, path, id).State; state != "failed" {
+		t.Fatalf("state after DeliverCron to a session whose directory is gone = %q, want failed", state)
 	}
 }

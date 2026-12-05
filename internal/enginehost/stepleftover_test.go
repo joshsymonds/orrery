@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -154,7 +155,7 @@ func TestStepTurnWithOnlyAShellTaskListedIsHanded(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newHandOffManager(t, &fakeSink{})
 	obs := newSignalObserver()
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "BACKGROUND", Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)
@@ -202,7 +203,7 @@ func TestStepMidTurnUnderALeftoverWatchIsNotHanded(t *testing.T) {
 	rig := newStepsRig(t, nil)
 	task := newLeftoverTask(t)
 	obs := newSignalObserver()
-	if err := rig.manager.StartStep(t.Context(), StepSession{
+	if err := rig.manager.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: task.prompt("LEFTOVERHOLD"), Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)

@@ -227,15 +227,15 @@ func (m *Manager) reconcileListed(
 	return readErr
 }
 
-// holderIDs returns the ids reconcileHolders reconciles on held, in order: each id listed there and, for a remote host, each
-// session whose row runs there and is readoptable, since its follow is adopted whether or not a holder is listed (see
-// readopt). A failed read of the rows is returned.
+// holderIDs returns the ids reconcileHolders reconciles on held, in order: each id listed there and, on a host that does not
+// keep its holders' spools here (see spoolHost), each session whose row runs there and is readoptable, since its follow is
+// adopted whether or not a holder is listed (see readopt). A failed read of the rows is returned.
 func (m *Manager) holderIDs(ctx context.Context, held placedHost, listed []string) ([]string, error) {
 	ids := make(map[string]bool, len(listed))
 	for _, id := range listed {
 		ids[id] = true
 	}
-	if held.name != m.hostName {
+	if !readsSpools(held.host) {
 		rows, err := m.store.EngineSessions(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("read engine rows of host %s: %w", held.name, err)
@@ -562,14 +562,12 @@ func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id strin
 	return false, fmt.Errorf("read engine row %s: %w", id, rowErr)
 }
 
-// holderHosts returns the hosts whose holders Reconcile goes through: this controller's own host first, then each other
-// host of Config.Hosts in the order their names sort.
+// holderHosts returns the hosts whose holders Reconcile goes through: each host of Config.Hosts, the controller's own among
+// them, in the order their names sort.
 func (m *Manager) holderHosts() []placedHost {
-	hosts := []placedHost{{name: m.hostName, host: m.local}}
+	hosts := make([]placedHost, 0, len(m.hosts))
 	for _, name := range slices.Sorted(maps.Keys(m.hosts)) {
-		if name != m.hostName {
-			hosts = append(hosts, placedHost{name: name, host: m.hosts[name]})
-		}
+		hosts = append(hosts, placedHost{name: name, host: m.hosts[name]})
 	}
 	return hosts
 }
@@ -766,7 +764,7 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow) error {
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
 	re := &readoption{
-		row: row, lines: lines, written: written, draining: draining, followed: place.name != m.hostName && !sp.step,
+		row: row, lines: lines, written: written, draining: draining, followed: !sp.step && !readsSpools(place.host),
 	}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
 		if re.followed && followSettles(err) {

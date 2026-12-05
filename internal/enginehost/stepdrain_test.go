@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -177,7 +178,7 @@ func TestReadoptIdleOneVersionOlderStepStaysHeldForContinue(t *testing.T) {
 	requireStepsHeld(t, restarted, 1)
 
 	prompt := StepPrompt{Text: "again", Sender: store.PromptSenderOwner}
-	if err := restarted.Continue(t.Context(), stepA, prompt); err != nil {
+	if err := restarted.continueWithFiles(t.Context(), stepA, prompt, hostexec.NewLocal()); err != nil {
 		t.Fatalf("Continue of the kept step: %v", err)
 	}
 	waitHistory(
@@ -205,7 +206,7 @@ func TestContinueRespawnsDrainedStepWithResume(t *testing.T) {
 	restarted, _ := drainHeldStep(t, rig, dir, &stepObserver{})
 
 	prompt := StepPrompt{Text: "again", Sender: store.PromptSenderOwner}
-	if err := restarted.Continue(t.Context(), stepA, prompt); err != nil {
+	if err := restarted.continueWithFiles(t.Context(), stepA, prompt, hostexec.NewLocal()); err != nil {
 		t.Fatalf("Continue of the drained step: %v", err)
 	}
 	waitHistory(
@@ -364,7 +365,9 @@ func TestContinueWaitsForDrainedStepsPumpBeforeRespawn(t *testing.T) {
 
 	said := make(chan error, 1)
 	go func() {
-		said <- restarted.Continue(t.Context(), stepA, StepPrompt{Text: "again", Sender: store.PromptSenderOwner})
+		said <- restarted.continueWithFiles(
+			t.Context(), stepA, StepPrompt{Text: "again", Sender: store.PromptSenderOwner}, hostexec.NewLocal(),
+		)
 	}()
 	waitUntil(t, engineOf(rig.manager, restarted), "the Continue to wait for the drained step's pump", func() bool {
 		// Only a Continue that finds no live session holds resumeMu, so holding it means the Continue is in respawnStep,
