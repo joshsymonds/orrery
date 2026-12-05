@@ -1,6 +1,7 @@
 package fleetctl_test
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -226,4 +227,58 @@ func TestHostReportsHeartbeatSyncsListing(t *testing.T) {
 	if len(rows) != 1 || rows[0].ID != "synthetic-a" {
 		t.Errorf("stored rows after the next heartbeat = %+v, want only synthetic-a", rows)
 	}
+}
+
+// TestHostReportsPaneReportBeforeHeartbeatKeepsTakeReady checks that a host which has sent a pane report and no heartbeat is
+// ready: its Take is ready, and a Call queued for it is sent on that Take at once, with no heartbeat. The pane report comes
+// before the Take, and after it. The test waits only on signals: the hook that OnReady sets, the Take's send, and the Call's
+// answer.
+func TestHostReportsPaneReportBeforeHeartbeatKeepsTakeReady(t *testing.T) {
+	t.Parallel()
+	pane := paneReportRequest(hostPane("", "%1", "synthetic-a", "working"), nil)
+	// callOnTake queues a sessions Call for paneHost, sends it on the open Take, and checks the host is ready when it is sent.
+	callOnTake := func(t *testing.T, rig *paneRig, works <-chan *fleetv1.Work) {
+		t.Helper()
+		answers := startCallHost(t.Context(), rig.keeper, sessionsWork())
+		sent := <-works
+		if sent.GetSessions() == nil {
+			t.Fatalf("sent %v, want the sessions Call", sent)
+		}
+		if ready, _ := rig.keeper.Ready(paneHost); !ready {
+			t.Fatalf("host %s is not ready after its Take sent a Call", paneHost)
+		}
+		reportFrom(t, rig.keeper, reportOf(&fleetv1.Result{Id: sent.GetId(), Ok: true}))
+		if answer := <-answers; answer.err != nil {
+			t.Fatalf("CallHost: %v", answer.err)
+		}
+	}
+
+	t.Run("pane_report_then_take", func(t *testing.T) {
+		t.Parallel()
+		rig := newPaneRig(t)
+		readies := make(chan string, 8)
+		rig.keeper.OnReady(func(host string) { readies <- host })
+		reportFrom(t, rig.keeper, pane)
+		ctx, cancel := context.WithCancel(t.Context())
+		works, done := runTake(ctx, rig.keeper)
+		<-readies
+		callOnTake(t, rig, works)
+		endTake(t, cancel, done)
+	})
+
+	t.Run("take_then_pane_report", func(t *testing.T) {
+		t.Parallel()
+		rig := newPaneRig(t)
+		readies := make(chan string, 8)
+		rig.keeper.OnReady(func(host string) { readies <- host })
+		ctx, cancel := context.WithCancel(t.Context())
+		works, done := runTake(ctx, rig.keeper)
+		<-readies
+		reportFrom(t, rig.keeper, pane)
+		if ready, _ := rig.keeper.Ready(paneHost); !ready {
+			t.Fatalf("host %s is not ready after a pane report with no heartbeat", paneHost)
+		}
+		callOnTake(t, rig, works)
+		endTake(t, cancel, done)
+	})
 }
