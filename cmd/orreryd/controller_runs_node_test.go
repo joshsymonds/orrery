@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -14,6 +18,7 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -45,6 +50,7 @@ func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options,
 	if err != nil {
 		t.Fatalf("state directory: %v", err)
 	}
+	reportHealth(t, keeper, name)
 	holders := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell:    opts.sessionShell,
 		Claude:   opts.claude,
@@ -91,6 +97,43 @@ func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options,
 		replies.Wait()
 	})
 	awaitTakeOpen(t, keeper, name, nil)
+}
+
+// reportHealth stores the health of host through keeper, with the readings this machine's load and state sample as the node
+// of cmd/orrery reports them, so the controller reads host's load and state as it reads any host's. Readings that cannot
+// be sampled are reported unread, with the reason, as the node does.
+func reportHealth(t *testing.T, keeper *fleetctl.Keeper, host string) {
+	t.Helper()
+	fsys, cpus := os.DirFS("/"), runtime.NumCPU()
+	health := &fleetv1.Health{
+		Time:     timestamppb.New(routingNow()),
+		Protocol: fleetctl.ProtocolVersion,
+	}
+	load, loadErr := hostload.Read(fsys, cpus)
+	state, stateErr := hostload.ReadState(fsys, hostload.GateSliceDir(os.Getuid()), cpus)
+	switch {
+	case loadErr != nil:
+		health.ReadingsUnread = loadErr.Error()
+	case stateErr != nil:
+		health.ReadingsUnread = stateErr.Error()
+	default:
+		health.Readings = &fleetv1.HostReadings{
+			LoadPercent:       load.LoadPercent,
+			MemoryPercent:     load.MemoryPercent,
+			PressureSomeAvg10: state.PressureSomeAvg10,
+			PressureRead:      state.PressureRead,
+			MemTotal:          state.MemTotal,
+			MemAvailable:      state.MemAvailable,
+			Cpus:              int64(state.CPUs),
+			GateSliceCpuUsec:  state.GateSliceCPUUsec,
+			GateSliceMemory:   state.GateSliceMemory,
+			Scopes:            maps.Clone(state.Scopes),
+		}
+	}
+	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Health{Health: health}}
+	if _, err := keeper.Report(t.Context(), host, req); err != nil {
+		t.Fatalf("report the health of %s: %v", host, err)
+	}
 }
 
 // answerWork returns the Result of work on the node agent: a follow runs through agent.Follow, with each push of the
