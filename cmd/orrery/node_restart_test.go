@@ -73,6 +73,7 @@ func nodeRestartStart(t *testing.T) (string, nodeAgentRun, holderhost.Process, *
 		}
 	})
 	first := startNodeAgentOn(t, startNodeAgentController(t), tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	first.awaitNodeHeard(t)
 	sess, err := first.host.Launch(t.Context(), holderhost.Spec{Session: nodeRestartSession, Dir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("launch: %v", err)
@@ -80,6 +81,7 @@ func nodeRestartStart(t *testing.T) (string, nodeAgentRun, holderhost.Process, *
 	if err = sess.Detach(); err != nil {
 		t.Fatalf("detach the launched session: %v", err)
 	}
+	first.awaitNodeHeard(t)
 	process, _, err := first.host.Reattach(t.Context(), nodeRestartSession, 0, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
@@ -123,6 +125,7 @@ func TestNodeRestartKeepsADetachedSession(t *testing.T) {
 	nodeRestartRequireLive(t, stateDir)
 
 	second := startNodeAgentOn(t, first.ctl, tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	second.awaitNodeHeard(t)
 	process, _, err := second.host.Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("reattach through the restarted agent: %v", err)
@@ -154,6 +157,7 @@ func TestNodeRestartResumesAnAttachedSession(t *testing.T) {
 	}
 
 	second := startNodeAgentOn(t, first.ctl, tmuxctl.Server{}, stateDir, nodeRestartClaude(t))
+	second.awaitNodeHeard(t)
 	process, _, err := second.host.Reattach(t.Context(), nodeRestartSession, stdout.offset, holder.WireVersion)
 	if err != nil {
 		t.Fatalf("reattach through the restarted agent: %v", err)
