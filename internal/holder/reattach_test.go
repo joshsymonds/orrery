@@ -367,7 +367,8 @@ func TestReattachWithNoSocketAndNoExitRecordIsUnattachableWhileItsLockIsHeld(t *
 			t.Errorf("release the holder's lock: %v", closeErr)
 		}
 	}()
-	if _, _, reErr := Reattach(t.Context(), dir, 0, WireVersion); !errors.Is(reErr, ErrUnattachable) || errors.Is(reErr, ErrGone) {
+	_, _, reErr := Reattach(t.Context(), dir, 0, WireVersion)
+	if !errors.Is(reErr, ErrUnattachable) || errors.Is(reErr, ErrGone) {
 		t.Fatalf("Reattach of a live holder with no socket and no exit record = %v, want ErrUnattachable", reErr)
 	}
 }
