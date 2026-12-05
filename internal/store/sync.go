@@ -45,12 +45,15 @@ type Fields struct {
 }
 
 // Pane is one tmux pane's snapshot. Host is the orrery name of the host the pane runs on, and ID is the row id (the
-// pane's @orrery_id) and Pane is the tmux pane id.
+// pane's @orrery_id) and Pane is the tmux pane id. Session and Window locate the pane in tmux; the store keeps neither,
+// and a host reports them with the pane.
 type Pane struct {
-	Host   string
-	ID     string
-	Pane   string
-	Fields Fields
+	Host    string
+	ID      string
+	Pane    string
+	Session string
+	Window  int
+	Fields  Fields
 }
 
 type addedPayload struct {

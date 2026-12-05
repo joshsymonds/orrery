@@ -23,8 +23,9 @@ cat > /dev/null
 exec sleep 1000
 `
 
-// TestOrrerydKilledTakesItsSummaryRun SIGKILLs an orreryd while its summary run is held, and requires the run gone
-// once orreryd is reaped: a killed orreryd runs no cleanup, so only the run's parent-death signal can end it.
+// TestOrrerydKilledTakesItsSummaryRun SIGKILLs the controller's node while its summary run is held, and requires the run
+// gone once the node is reaped: a killed node runs no cleanup, so only the run's parent-death signal can end it. The
+// node runs the pane summaries, as every host's node does, so its summary run is the one held.
 func TestOrrerydKilledTakesItsSummaryRun(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
@@ -35,13 +36,14 @@ func TestOrrerydKilledTakesItsSummaryRun(t *testing.T) {
 	run := waitForPID(t, daemon, filepath.Join(dir, "held.pid"))
 	t.Cleanup(func() { _ = syscall.Kill(run, syscall.SIGKILL) })
 
-	daemon.asked.Store(true)
-	if err := daemon.cmd.Process.Signal(syscall.SIGKILL); err != nil {
-		t.Fatalf("SIGKILL orreryd: %v", err)
+	hostNode := daemon.node
+	hostNode.asked.Store(true)
+	if err := hostNode.cmd.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatalf("SIGKILL node: %v", err)
 	}
-	<-daemon.done
+	<-hostNode.done
 	if !exectest.KilledOrGone(t, run) {
-		t.Fatalf("summary run %d outlived its SIGKILLed orreryd", run)
+		t.Fatalf("summary run %d outlived its SIGKILLed node", run)
 	}
 }
 

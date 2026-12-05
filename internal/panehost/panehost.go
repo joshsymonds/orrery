@@ -199,11 +199,17 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 		h.logger.ErrorContext(applyCtx, "apply pane update", "pane", update.PaneID, "error", err)
 		return
 	}
+	session, window, err := paneLocation(applyCtx, server, update.PaneID)
+	if err != nil {
+		h.logger.ErrorContext(applyCtx, "read pane location", "pane", update.PaneID, "error", err)
+	}
 	pane := node.PaneSnapshot{
-		Server: server.Column(),
-		Pane:   update.PaneID,
-		ID:     h.ensureID(applyCtx, server, update.PaneID, applied.ID),
-		Fields: applied.Fields,
+		Server:  server.Column(),
+		Pane:    update.PaneID,
+		ID:      h.ensureID(applyCtx, server, update.PaneID, applied.ID),
+		Session: session,
+		Window:  window,
+		Fields:  applied.Fields,
 	}
 	event := node.PaneEvent{Pane: &pane}
 	if applied.Changed {
@@ -221,6 +227,23 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 	if applied.Changed {
 		h.observe(ctx, server, applied.Transition)
 	}
+}
+
+// paneLocation returns the tmux session name and window index of pane on server, read in one tmux invocation.
+func paneLocation(ctx context.Context, server tmuxctl.Server, pane string) (string, int, error) {
+	client, err := tmuxctl.New(server)
+	if err != nil {
+		return "", 0, fmt.Errorf("resolve tmux server: %w", err)
+	}
+	values, err := client.PaneValues(ctx, pane, "session_name", "window_index")
+	if err != nil {
+		return "", 0, fmt.Errorf("read pane %s location: %w", pane, err)
+	}
+	window, err := strconv.Atoi(values[1])
+	if err != nil {
+		return "", 0, fmt.Errorf("window index %q: %w", values[1], err)
+	}
+	return values[0], window, nil
 }
 
 // autoSeen runs the auto-seen check of transition, a done transition, on the tmux server its pane runs on. It reads

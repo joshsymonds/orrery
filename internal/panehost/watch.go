@@ -122,10 +122,12 @@ func (h *Host) listServer(ctx context.Context, server tmuxctl.Server) []node.Pan
 	panes := make([]node.PaneSnapshot, 0, len(rows))
 	for _, row := range rows {
 		panes = append(panes, node.PaneSnapshot{
-			Server: server.Column(),
-			Pane:   row.Pane,
-			ID:     h.ensureID(ctx, server, row.Pane, row.ID),
-			Fields: row.Fields,
+			Server:  server.Column(),
+			Pane:    row.Pane,
+			ID:      h.ensureID(ctx, server, row.Pane, row.ID),
+			Session: row.Session,
+			Window:  row.Window,
+			Fields:  row.Fields,
 		})
 	}
 	return panes

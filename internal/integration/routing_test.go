@@ -262,7 +262,7 @@ func TestOrrerydRouteAtDeskReachesStreamOnly(t *testing.T) {
 	stateHome := filepath.Join(dir, "state")
 	endpoint := newPushEndpoint(t)
 	registerPush(t, stateHome, endpoint)
-	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, sessionFlags(t)...)
+	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint)
 	project := filepath.Join(dir, exampleProjectName)
 	if err := os.Mkdir(project, 0o700); err != nil {
 		t.Fatalf("make project: %v", err)
@@ -395,7 +395,7 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 			stateHome := filepath.Join(dir, "state")
 			endpoint := newPushEndpoint(t)
 			registerPush(t, stateHome, endpoint)
-			daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, sessionFlags(t)...)
+			daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint)
 			writeJudgeReply(t, dir, tc.reply)
 			// Each run reads the fake afresh, so the summary runs from here on wait for summaryReleaseFile.
 			writeFile(t, filepath.Join(dir, "fake-claude.sh"), gatedFakeClaudeScript, 0o700)
@@ -436,7 +436,7 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 			if len(judges) != 1 {
 				t.Fatalf("judge runs %v, want exactly one", judges)
 			}
-			assertSummaryRun(t, judges[0])
+			assertSummaryRun(t, judges[0], exampleModel)
 			assertNoticeLog(t, noticeLogPath(stateHome), since, pane, tc.want)
 		})
 	}
@@ -454,7 +454,7 @@ func TestOrrerydRouteWorkAfterDoneIsChanged(t *testing.T) {
 	registerPush(t, stateHome, endpoint)
 	// The work has to start inside the done's judge delay, so this daemon's delay outlasts the test. The later
 	// --judge-delay overrides the one startPushDaemon passes.
-	daemon, _ := startPushDaemon(t, name, dir, stateHome, endpoint, append(sessionFlags(t), "--judge-delay", time.Hour.String())...)
+	daemon, _ := startPushDaemon(t, name, dir, stateHome, endpoint, "--judge-delay", time.Hour.String())
 	session := startClaudeSession(t, client, dir, pane, dir)
 	since := time.Now().Unix()
 
@@ -488,7 +488,7 @@ func TestOrrerydJudgesDoneWithSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("find sh: %v", err)
 	}
-	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, "--sessions", "--session-shell", shell)
+	daemon, socket := startPushDaemon(t, name, dir, stateHome, endpoint, "--session-shell", shell)
 	// sessions.sock listens only after the store open, which has no bound, so the listen's wait limit starts at the
 	// store-open line.
 	daemon.waitForStoreOpen(t)
@@ -510,7 +510,7 @@ func TestOrrerydJudgesDoneWithSessions(t *testing.T) {
 	if len(judges) != 1 {
 		t.Fatalf("judge runs %v, want exactly one", judges)
 	}
-	assertSummaryRun(t, judges[0])
+	assertSummaryRun(t, judges[0], exampleModel)
 	assertNoticeLog(t, noticeLogPath(stateHome), since, pane,
 		loggedNotice{"done", route.DeskPhone, "unneeded: example finished work"})
 }

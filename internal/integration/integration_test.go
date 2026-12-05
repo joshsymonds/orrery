@@ -1398,13 +1398,13 @@ func hasPair(args []string, flag, value string) bool {
 	return false
 }
 
-// assertSummaryRun fails unless the fake claude run got --model exampleModel, the session's base URL, and the
-// summarizer sentinel.
-func assertSummaryRun(t *testing.T, run string) {
+// assertSummaryRun fails unless the fake claude run got --model model, the session's base URL, and the summarizer
+// sentinel.
+func assertSummaryRun(t *testing.T, run, model string) {
 	t.Helper()
 	args := readLines(t, filepath.Join(run, "args"))
-	if !hasPair(args, "--model", exampleModel) {
-		t.Fatalf("claude argv %q, want --model %s", args, exampleModel)
+	if !hasPair(args, "--model", model) {
+		t.Fatalf("claude argv %q, want --model %s", args, model)
 	}
 	env := readLines(t, filepath.Join(run, "env"))
 	for _, want := range []string{
@@ -1446,7 +1446,8 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 	if len(runs) != 1 {
 		t.Fatalf("finished claude runs %v, want exactly one", runs)
 	}
-	assertSummaryRun(t, runs[0])
+	// The node runs the pane's summaries with no --summary-model mapping, as every host's node does, so the default model.
+	assertSummaryRun(t, runs[0], protocol.DefaultSummaryModel)
 
 	session.appendTranscript(t, toolUseLine(t, "toolu_example", "example-tool", map[string]any{"command": "example"}))
 	session.setStatus(t, paneregistry.StatusWaiting, paneregistry.WaitingPermission)
@@ -3485,8 +3486,9 @@ func registerPush(t *testing.T, stateHome string, endpoints ...*pushEndpoint) {
 }
 
 // startPushDaemon starts orreryd for server with the fake claude script, the push store under stateHome, and
-// SSL_CERT_FILE trusting the certificate of ep's server. extra is passed as more flags. It waits for the listener and
-// returns the daemon and socket.
+// SSL_CERT_FILE trusting the certificate of ep's server, with the session service on (sessionFlags), since the pushes
+// it tests are sent for the panes the controller's node reports. extra is passed as more flags. It waits for the
+// listener and returns the daemon and socket.
 func startPushDaemon(
 	t *testing.T,
 	server, dir, stateHome string,
@@ -3503,7 +3505,7 @@ func startPushDaemon(
 	args := slices.Concat([]string{
 		"-L", server, "--socket", socket, "--judge-delay", judgeDelay, "--claude", fakeClaude,
 		"--summary-model", exampleContextName + "=" + exampleModel, "--push-host", "127.0.0.1",
-	}, extra)
+	}, sessionFlags(t), extra)
 	// HOME is dir, so the daemon's session registry is the test's own and not the developer's, whose live sessions would
 	// otherwise bind this server's panes.
 	daemon := startBinary(t, "orreryd",

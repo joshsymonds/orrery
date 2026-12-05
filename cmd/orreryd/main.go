@@ -1064,9 +1064,10 @@ type sessionHost struct {
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
 	relayDone chan error
-	// relayDraining is set once shutdown starts. From then on the relay serves only what a host needs to finish the work
-	// the shutdown's phases send it, and answers every other call unavailable (see drainingRelay).
-	relayDraining atomic.Bool
+	// draining is set once shutdown starts. From then on the relay and the session socket serve only the Fleet service,
+	// which is what a host needs to finish the work the shutdown's phases send it, and answer every other call
+	// unavailable (see drainingRelay and drainingSessions).
+	draining atomic.Bool
 	// callerEvents is the caller-event delivery. Its Wake asks for a round. stopCallerEvents cancels its Run, which closes
 	// callerEventsDone when it returns.
 	callerEvents     *enginehost.CallerEvents
@@ -1311,6 +1312,9 @@ func (h *sessionHost) startSessionSocket(
 		h.shutdown()
 		return errors.Join(err, ln.Close())
 	}
+	// Once shutdown drains, the session socket serves the Fleet service alone (see drainingSessions), so the desks' streams
+	// stay open through the sessions' shutdown and the notices it posts reach them.
+	cfg.Options = append(slices.Clone(cfg.Options), connect.WithInterceptors(drainingSessions{draining: &h.draining}))
 	var serveCtx context.Context
 	serveCtx, h.stopServe = context.WithCancel(ctx)
 	go func() {
@@ -1363,7 +1367,7 @@ func (h *sessionHost) startRelay(
 		Address: opts.relayListen,
 		Hosts:   file.Hosts,
 		WhoIs:   whoIs,
-		Handler: drainingRelay(enginehost.NewRelayHandler(cfg), &h.relayDraining),
+		Handler: drainingRelay(enginehost.NewRelayHandler(cfg), &h.draining),
 		Secret:  secret,
 		Logger:  logger,
 	}
@@ -1641,22 +1645,23 @@ func (h *sessionHost) stopBroker() {
 	h.broker.Close()
 }
 
-// stop stops the broker, sets the relay draining, stops serving the session socket, shuts the sessions down, and then
-// stops the relay when one listens. Serve's shutdown closes the connections of the Acquire calls still blocked, and an
-// Acquire whose context ends would end its grant, so the broker closes first. The relay's calls reach the same services
-// as the session socket, so it drains before the socket stops: from then on it refuses every call but the hosts' own,
-// and no host starts new work. Those calls stay served through the shutdown, since the steps, captures, gates and
-// sessions that end in it do their last work on their hosts, removing a worktree or stopping a holder, and a host
-// reaches orreryd only through the relay. It returns the errors the relay and the session service ended with, if any.
+// stop stops the broker, sets draining, shuts the sessions down, then stops the session socket and the relay when one
+// listens. Serve's shutdown closes the connections of the Acquire calls still blocked, and an Acquire whose context ends
+// would end its grant, so the broker closes first. The relay's calls reach the same services as the session socket, and
+// both drain before the sessions shut down: from then on they refuse every call but the Fleet service's, so no host
+// starts new work, and a desk's stream stays open to receive the notices the shutdown posts. The Fleet calls stay served
+// through the shutdown, since the steps, captures, gates and sessions that end in it do their last work on their hosts,
+// removing a worktree or stopping a holder, and a host reaches orreryd only through the relay. It returns the errors the
+// relay and the session service ended with, if any.
 func (h *sessionHost) stop() error {
 	h.phase("broker", h.stopBroker)
-	h.relayDraining.Store(true)
+	h.draining.Store(true)
+	h.shutdown()
 	var serveErr error
 	h.phase("session socket", func() {
 		h.stopServe()
 		serveErr = <-h.serveDone
 	})
-	h.shutdown()
 	var relayErr error
 	if h.stopRelay != nil {
 		h.phase("relay", func() {
@@ -1685,6 +1690,49 @@ func drainingRelay(next http.Handler, draining *atomic.Bool) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// drainingSessions is the interceptor the session socket serves with. Once draining is set it refuses every call but the
+// Fleet service's, as drainingRelay refuses them on the relay, with the Unavailable code a Connect client reads as
+// unavailable. The socket cannot be wrapped as drainingRelay wraps the relay, since the engine service serves its own
+// handler, so the refusal is made per call.
+type drainingSessions struct {
+	draining *atomic.Bool
+}
+
+// refuses reports whether a call of procedure is refused: draining is set and the call is not the Fleet service's.
+func (d drainingSessions) refuses(procedure string) bool {
+	return d.draining.Load() && !strings.HasPrefix(procedure, "/"+fleetv1connect.FleetName+"/")
+}
+
+// drainingError is the error a refused call returns.
+func drainingError() error {
+	return connect.NewError(connect.CodeUnavailable, errors.New("orreryd is shutting down"))
+}
+
+// WrapUnary refuses a unary call the draining socket does not admit.
+func (d drainingSessions) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if d.refuses(req.Spec().Procedure) {
+			return nil, drainingError()
+		}
+		return next(ctx, req)
+	}
+}
+
+// WrapStreamingClient returns next: the socket serves handlers only, so no client call passes through it.
+func (d drainingSessions) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+// WrapStreamingHandler refuses a streaming call the draining socket does not admit.
+func (d drainingSessions) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
+		if d.refuses(conn.Spec().Procedure) {
+			return drainingError()
+		}
+		return next(ctx, conn)
+	}
 }
 
 // sessionState returns the state directory getenv names and the environment of every child a holder runs: sessions,
