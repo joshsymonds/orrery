@@ -94,7 +94,12 @@ func (r reattachRig) followedStepManager(t *testing.T, environ []string) *Manage
 // followedSteps returns a Steps over rig's store that runs its steps through sessions, with the test's clock and deadline
 // timers, and whose host b reads this machine's files.
 func (r reattachRig) followedSteps(
-	t *testing.T, sessions stepSessions, worktrees string, environ []string, clock *watchLoopClock, timers *stepDeadlineTimers,
+	t *testing.T,
+	sessions stepSessions,
+	worktrees string,
+	environ []string,
+	clock *watchLoopClock,
+	timers *stepDeadlineTimers,
 ) *Steps {
 	t.Helper()
 	steps := NewSteps(StepsConfig{

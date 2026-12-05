@@ -545,18 +545,15 @@ func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id strin
 		return false, nil
 	}
 	if rowErr == nil && m.readoptable(row) {
-		released, stepErr := m.releasedStep(ctx, row)
-		if stepErr != nil {
-			return false, stepErr
+		readopted, settled, err := m.readoptUnreleased(ctx, row)
+		if err != nil {
+			return false, err
 		}
-		if !released {
-			readopted, settled := m.readoptHolder(ctx, row)
-			if readopted {
-				return false, nil
-			}
-			if settled {
-				return true, nil
-			}
+		if readopted {
+			return false, nil
+		}
+		if settled {
+			return true, nil
 		}
 	}
 	if listed {
@@ -566,6 +563,17 @@ func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id strin
 		return false, nil
 	}
 	return false, fmt.Errorf("read engine row %s: %w", id, rowErr)
+}
+
+// readoptUnreleased re-adopts the holder of row as readoptHolder does, unless row is a limited step, whose holder was released
+// and is not re-adopted (see releasedStep). It reports what readoptHolder reports, and an error only when the step cannot be read.
+func (m *Manager) readoptUnreleased(ctx context.Context, row store.EngineRow) (readopted, settled bool, err error) {
+	released, err := m.releasedStep(ctx, row)
+	if err != nil || released {
+		return false, false, err
+	}
+	readopted, settled = m.readoptHolder(ctx, row)
+	return readopted, settled, nil
 }
 
 // releasedStep reports whether row is a step stored limited. Its process was released at its usage limit, so a holder the
@@ -810,7 +818,7 @@ func (m *Manager) recordEnded(ctx context.Context, row store.EngineRow, end *fol
 	}
 	rec := newRecorder(row.ID)
 	rec.claudeSession = row.ClaudeSession
-	if err := m.writer.Commit(recordCtx, row.ID, rec.exitedOps(exitChanges(end.exit))...); err != nil {
+	if err = m.writer.Commit(recordCtx, row.ID, rec.exitedOps(exitChanges(end.exit))...); err != nil {
 		return fmt.Errorf("record exit of session %s: %w", row.ID, err)
 	}
 	return nil
