@@ -21,17 +21,14 @@ type serverSummarizer struct {
 }
 
 // observe runs the observers of one state change of transition, on the tmux server the pane runs on. A session's end
-// forgets the pane on its summarizer, a working or done transition requests the pane's summary, and a done transition
-// runs the auto-seen check. The caller holds mu.
+// forgets the pane on its summarizer, and a working or done transition requests the pane's summary. The caller holds
+// mu.
 func (h *Host) observe(ctx context.Context, server tmuxctl.Server, transition daemon.Transition) {
 	if transition.To == "" {
 		h.forget(context.WithoutCancel(ctx), server, transition.PaneID)
 	}
 	if transition.To == protocol.StateWorking || transition.To == protocol.StateDone {
 		h.summarize(ctx, server, transition)
-	}
-	if transition.To == protocol.StateDone {
-		h.seen(transition)
 	}
 }
 

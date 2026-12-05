@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,12 +20,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
 	"github.com/joshsymonds/orrery/internal/panewatch"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	serverapi "github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
 // listingInterval is how often Run sends a full listing to every watcher when Config.Ticks is nil.
 const listingInterval = 10 * time.Second
+
+// viewTimeout bounds the tmux calls of one done transition's auto-seen check. Observers must return quickly.
+const viewTimeout = 2 * time.Second
 
 // Config configures a Host.
 type Config struct {
@@ -50,6 +55,9 @@ type Config struct {
 	// Viewer reports whether a client of a pane's tmux server shows the pane, for the auto-seen check of a done pane. Nil
 	// takes autoseen.Viewing.
 	Viewer autoseen.Viewer
+	// Seen, when non-nil, is called with a pane and the seen time once a done pane's auto-seen check marks the pane
+	// seen. The host calls it while it holds its lock, so it must not wait on the host. Nil reports nothing.
+	Seen func(pane string, seen int64)
 	// Now is the clock that stamps each state change. Nil takes time.Now.
 	Now func() time.Time
 	// Logger receives what the host does beyond its events. Nil discards it.
@@ -72,8 +80,6 @@ type Host struct {
 	// summarizers holds the summarizer of each tmux server that a summary ran on, keyed by its column. It is guarded by
 	// mu, but waitSummaries reads it once Run has made its last apply.
 	summarizers map[string]*serverSummarizer
-	// seen is the auto-seen check of each done transition, which runs on the tmux server the pane runs on.
-	seen daemon.Observer
 	// watchers holds each watcher that Watch has joined and not yet left.
 	watchers map[*watcher]struct{}
 }
@@ -89,13 +95,13 @@ func New(cfg Config) (*Host, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.Viewer == nil {
+		cfg.Viewer = autoseen.Viewing
+	}
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	// The auto-seen check reports no seen mark: the controller's remote path routes no seen mark for a remote pane, and
-	// the next full listing carries the mark the check wrote.
-	seen := autoseen.New(cfg.Now, logger, func(string, int64) {}, cfg.Viewer)
 	return &Host{
 		cfg:         cfg,
 		logger:      logger,
@@ -103,7 +109,6 @@ func New(cfg Config) (*Host, error) {
 		tmux:        tmux,
 		servers:     map[string]tmuxctl.Server{cfg.DefaultServer.Column(): cfg.DefaultServer},
 		summarizers: map[string]*serverSummarizer{},
-		seen:        seen,
 		watchers:    map[*watcher]struct{}{},
 	}, nil
 }
@@ -179,9 +184,10 @@ func (h *Host) watchConfig(updates chan<- daemon.PaneUpdate) panewatch.Config {
 }
 
 // applyAndPublish applies update to tmux, and queues its event for every watcher: the pane's snapshot, and its
-// transition when the update changed the state. Then, when it changed the state, it runs the observers of that
-// change. It holds mu throughout, so the events fall in order with the listings. The apply runs to its end even when
-// ctx is done, as the daemon's applyUpdates does, so a shutdown leaves no pane half-written.
+// transition when the update changed the state. A done transition runs its auto-seen check first, so the transition
+// carries the reading. Then, when it changed the state, it runs the observers of that change. It holds mu throughout,
+// so the events fall in order with the listings. The apply runs to its end even when ctx is done, as the daemon's
+// applyUpdates does, so a shutdown leaves no pane half-written.
 func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -202,11 +208,49 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 	event := node.PaneEvent{Pane: &pane}
 	if applied.Changed {
 		event.Transition = transitionOf(applied.Transition)
+		if applied.Transition.To == protocol.StateDone {
+			viewed, viewErr := h.autoSeen(applyCtx, server, applied.Transition)
+			event.Transition.Viewed = viewed
+			if viewErr != nil {
+				h.logger.ErrorContext(applyCtx, "auto-seen check", "pane", update.PaneID, "error", viewErr)
+				event.Transition.ViewError = viewErr.Error()
+			}
+		}
 	}
 	h.publish(event)
 	if applied.Changed {
 		h.observe(ctx, server, applied.Transition)
 	}
+}
+
+// autoSeen runs the auto-seen check of transition, a done transition, on the tmux server its pane runs on. It reads
+// whether a client of that server shows the pane with recent input, as the viewer reports it. When one does, it writes
+// the pane's seen mark as the time now, and then calls Seen with the pane and that time. It returns the reading, and
+// the error that ended the check, if any. The caller holds mu.
+func (h *Host) autoSeen(ctx context.Context, server tmuxctl.Server, transition daemon.Transition) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, viewTimeout)
+	defer cancel()
+	client, err := tmuxctl.New(server)
+	if err != nil {
+		return false, fmt.Errorf("resolve tmux server: %w", err)
+	}
+	now := h.cfg.Now()
+	viewed, err := h.cfg.Viewer(ctx, client, transition.PaneID, now)
+	if err != nil {
+		return false, fmt.Errorf("pane clients: %w", err)
+	}
+	if !viewed {
+		return false, nil
+	}
+	seen := now.Unix()
+	mark := strconv.FormatInt(seen, 10)
+	if err = client.SetPaneOption(ctx, transition.PaneID, protocol.OptionSeen, mark); err != nil {
+		return true, fmt.Errorf("set seen: %w", err)
+	}
+	if h.cfg.Seen != nil {
+		h.cfg.Seen(transition.PaneID, seen)
+	}
+	return true, nil
 }
 
 // ensureID returns id, the @orrery_id of pane on server, or else a minted id set on the pane. A minted id that cannot
