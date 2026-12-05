@@ -46,17 +46,24 @@ func controllerNodeFleet(
 // start the claude and the shell opts names, and keep their sessions under the state directory getenv names.
 func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options, getenv func(string) string) {
 	t.Helper()
+	runAgentOn(t, keeper, name, newNodeAgent(t, opts.sessionShell, opts.claude, opts.holderScope, getenv))
+}
+
+// newNodeAgent returns the node agent of a test node. Its holders start the claude and the shell named, under the holder
+// scope named, and keep their sessions under the state directory getenv names. The node admits every folder, since the
+// tests' repositories lie in their own directories.
+func newNodeAgent(t *testing.T, shell, claude, scope string, getenv func(string) string) *node.Agent {
+	t.Helper()
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		t.Fatalf("state directory: %v", err)
 	}
-	reportHealth(t, keeper, name)
 	holders := holderhost.NewLocal(holderhost.LocalConfig{
-		Shell:    opts.sessionShell,
-		Claude:   opts.claude,
+		Shell:    shell,
+		Claude:   claude,
 		Environ:  os.Environ(),
 		StateDir: stateDir,
-		Scope:    opts.holderScope,
+		Scope:    scope,
 		CronHook: true,
 	})
 	agent, err := node.NewAgent(node.AgentConfig{
@@ -65,10 +72,21 @@ func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options,
 		Roots:    []string{string(filepath.Separator)},
 	})
 	if err != nil {
-		t.Fatalf("new node of %s: %v", name, err)
+		t.Fatalf("new node agent: %v", err)
 	}
+	return agent
+}
 
-	ctx, cancel := context.WithCancel(t.Context())
+// runAgentOn runs agent as the node of name on keeper, a Keeper that hears name. It reports the node's health, and takes the
+// Works of name once its Take is open: the agent answers each Work and reports its Result. The returned stop ends the Take
+// and waits for the Results in flight, so a test can stop the node before the store under the Keeper closes. stop is also
+// the test's cleanup, so a node the test never stops still ends before the test does.
+func runAgentOn(t *testing.T, keeper *fleetctl.Keeper, name string, agent *node.Agent) (stop func()) {
+	t.Helper()
+	reportHealth(t, keeper, name)
+	// The Take runs until stop, not until t.Context ends: t.Context ends before the cleanups run, and the steps and sessions
+	// that a test's cleanups stop still need the node to answer them.
+	ctx, cancel := context.WithCancel(context.Background())
 	var replies sync.WaitGroup
 	take := make(chan error, 1)
 	go func() {
@@ -89,14 +107,16 @@ func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options,
 			return nil
 		})
 	}()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
 		if err := <-take; err != nil {
 			t.Errorf("node Take of %s returned %v, want nil", name, err)
 		}
 		replies.Wait()
 	})
+	t.Cleanup(stop)
 	awaitTakeOpen(t, keeper, name, nil)
+	return stop
 }
 
 // reportHealth stores the health of host through keeper, with the readings this machine's load and state sample as the node
