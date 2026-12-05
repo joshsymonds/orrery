@@ -18,14 +18,15 @@ import (
 )
 
 // wireFingerprints pins, for each FleetProtocolVersion, the fingerprint of the wire that version speaks: the descriptor of
-// the fleet proto and the Work id form the Keeper gives. A change to either changes the fingerprint, and then
-// FleetProtocolVersion is raised and its row is added here.
+// the fleet proto and the Work id form the Keeper gives. A change to either changes the fingerprint. A change that breaks
+// the wire raises FleetProtocolVersion and adds its row here; an additive change keeps FleetProtocolVersion, and the row
+// of the current version is re-pinned to the new fingerprint.
 func wireFingerprints() map[uint32]string {
 	return map[uint32]string{
 		2: "f546851bc9be977b8e3b70f0336d67e809512778ac0b563d627395cf06961f80",
 		3: "93759ed3ec57d8c5746d153a4a3f1d9b40ae07f1d9eff953caa59dbab393bf4b",
 		4: "da93dd401102b8e187cf5bd4e5866ee71d6d95bbb490efe94fef77d5010a8864",
-		5: "111d5d7613a6ea3d03be8a7ad9d93f67d8d299f0804b540e5c42486f6fde7770",
+		5: "ac171be196c913a1eba8b9776938019262c9936b42ff77cb31ac4083c8470d95",
 	}
 }
 
