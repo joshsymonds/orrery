@@ -42,8 +42,7 @@ func parseGonePane(line string) (gonePane, bool) {
 // endGoneSessions ends the session of each pane of server that holds an @orrery_state while Claude Code no longer runs
 // in its foreground (see protocol.ClaudeGone). A Claude that an OOM kill or any SIGKILL ends leaves its session
 // registry entry as it last wrote it, so the registry never unbinds its pane and the pane would read working, or
-// waiting or done, for good. One list-panes reads every pane. A list that fails ends nothing: the mirror's tidy of the
-// same server logs an unreachable server.
+// waiting or done, for good. One list-panes reads every pane. A list that fails ends nothing.
 func (h *frameHandler) endGoneSessions(ctx context.Context, server tmuxctl.Server) {
 	client, err := tmuxctl.New(server)
 	if err != nil {
@@ -64,34 +63,22 @@ func (h *frameHandler) endGoneSessions(ctx context.Context, server tmuxctl.Serve
 
 // endGone ends the session of pane as the registry's unbinding of it would have, through the update path: under the
 // mutex, the pane is read again, so a Claude that started in it since the list keeps its session, and an update that
-// comes after this end applies after it. The end unsets the pane's session options as an unbound update does, the
-// observers see the session end, and the mirror then stores the pane. The session registry still lists a Claude that
-// was killed, with the status it last wrote, and no change to its entry follows its death, so the registry never
-// unbinds such a pane itself. The end writes no context option, which a real update's working directory decides.
+// comes after this end applies after it. The end unsets the pane's session options as an unbound update does, and the
+// observers see the session end. The session registry still lists a Claude that was killed, with the status it last
+// wrote, and no change to its entry follows its death, so the registry never unbinds such a pane itself. The end
+// writes no context option, which a real update's working directory decides.
 func (h *frameHandler) endGone(ctx context.Context, client *tmuxctl.Client, server tmuxctl.Server, pane string) {
-	out, read, ok, ended := h.endGoneLocked(ctx, client, server, pane)
-	if ended {
-		h.syncApplied(ctx, server, pane, out, read, ok)
-	}
-}
-
-// endGoneLocked reads pane again and, when its Claude is still gone, applies the unbinding of the pane under the mutex.
-// ended reports whether the unbinding was applied, and out, read and ok are its result, as applyPaneHeld gives them.
-func (h *frameHandler) endGoneLocked(
-	ctx context.Context, client *tmuxctl.Client, server tmuxctl.Server, pane string,
-) (out string, read, ok, ended bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now, err := client.Run(ctx, "display-message", "-p", "-t", pane, goneFormat)
 	if err != nil {
-		return "", false, false, false
+		return
 	}
 	current, parsed := parseGonePane(strings.TrimSuffix(now, "\n"))
 	if !parsed || !current.gone() {
-		return "", false, false, false
+		return
 	}
 	h.logger.InfoContext(ctx, "end gone claude session", "server", server.Column(), "pane", pane,
 		"state", current.state, "command", current.current, "recorded", current.recorded)
-	out, read, ok = h.applyPaneHeld(ctx, client, server, PaneUpdate{PaneID: pane, Unbound: true}, nil)
-	return out, read, ok, true
+	h.applyPaneHeld(ctx, client, server, PaneUpdate{PaneID: pane, Unbound: true}, nil)
 }
