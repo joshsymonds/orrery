@@ -525,22 +525,56 @@ func nodePanes(
 }
 
 // serveAgent runs host's panes, forwards sessions to the relay as fwd describes, serves the local sockets, and runs the
-// host's reports and holds its Take stream as reports describes, until ctx ends. A failure of any of them ends the others
-// too, and the error of each is returned. Forward closes sessions, and the local sockets close once ctx ends.
+// host's reports and holds its Take stream as reports describes, until ctx ends. The panes start once the reports have
+// joined the panes' watch. A failure of any of them ends the others too, and the error of each is returned. Forward
+// closes sessions, and the local sockets close once ctx ends.
 func serveAgent(
 	ctx context.Context, host *panehost.Host, local localSockets, fwd hostrelay.ForwardConfig,
 	reports fleetagent.Config,
 ) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The panes publish a transition only to the watches that have joined, so the reporter joins before the panes run: a
+	// pane update applied before the join would reach no controller. The reporter's watch sends its listing once it has
+	// joined, and the panes start at that listing. A node with no Fleet client has no watch to join.
+	var joined chan struct{}
+	if reports.Fleet != nil {
+		joined = make(chan struct{})
+		reports.Panes = joinSignal{HostPanes: reports.Panes, joined: sync.OnceFunc(func() { close(joined) })}
+	}
+	reportErr := goServe(cancel, func() error { return reportHost(ctx, reports) })
+	takeErr := goServe(cancel, func() error { return takeHost(ctx, reports) })
+	if joined != nil {
+		select {
+		case <-joined:
+		case <-ctx.Done():
+		}
+	}
 	panesErr := goServe(cancel, func() error { return host.Run(ctx) })
 	forwardErr := goServe(cancel, func() error { return forwardSessions(ctx, local.sessions, fwd) })
 	daemonErr := goServe(cancel, func() error { return local.serveDaemon(ctx) })
 	noticesErr := goServe(cancel, func() error { return local.serveDeskStream(ctx) })
-	reportErr := goServe(cancel, func() error { return reportHost(ctx, reports) })
-	takeErr := goServe(cancel, func() error { return takeHost(ctx, reports) })
 	<-ctx.Done()
 	return errors.Join(<-panesErr, <-forwardErr, <-daemonErr, <-noticesErr, <-reportErr, <-takeErr)
+}
+
+// joinSignal is the panes a reporter reads, with its watch calling joined when the watch's first event goes out. A watch
+// sends its full listing first, and it has joined the panes by then, so that event marks the join.
+type joinSignal struct {
+	node.HostPanes
+	joined func()
+}
+
+// Watch is the panes' Watch, which calls joined before each event it sends.
+func (p joinSignal) Watch(ctx context.Context, send func(node.PaneEvent) error) error {
+	err := p.HostPanes.Watch(ctx, func(event node.PaneEvent) error {
+		p.joined()
+		return send(event)
+	})
+	if err != nil {
+		return fmt.Errorf("node: watch the panes: %w", err)
+	}
+	return nil
 }
 
 // reportHost runs the host's reports until ctx ends, and fails when the host's pane watch ends with an error. A node that
