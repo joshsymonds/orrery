@@ -24,6 +24,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/autoseen"
 	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -482,7 +483,8 @@ func newNodeAgent(
 // HOME, which is made if it is missing, and over the default tmux server cfg names. Its panes are named by nodeName.
 // Its summaries run claude. Its auto-seen check views a done pane with cfg's viewer, and each seen mark it writes is
 // reported to the controller through local's fleet when local has one, as local's daemon socket reports its own. Its
-// clock is the seams' now, which is time.Now unless a test sets one. Its watch runs once serveAgent runs it.
+// echo marking reads each pane's sends through local's fleet when local has one. Its clock is the seams' now, which is
+// time.Now unless a test sets one. Its watch runs once serveAgent runs it.
 func nodePanes(
 	ctx context.Context, cfg nodeConfig, claude string, logger *slog.Logger, getenv func(string) string,
 	local localSockets,
@@ -524,6 +526,7 @@ func nodePanes(
 		Claude:        claude,
 		Viewer:        cfg.seams.viewer,
 		Seen:          seen,
+		Sends:         nodeSends(local.fleet),
 		ReportSeen:    reportSeen,
 		ReportRead:    reportRead,
 		Now:           cfg.seams.now,
@@ -533,6 +536,36 @@ func nodePanes(
 		return nil, fmt.Errorf("node: panes: %w", err)
 	}
 	return host, nil
+}
+
+// nodeSends returns the sends reader of a node's panes. It reads the sends to a pane in a range of unix seconds through
+// fleet's PaneSends, which the controller answers with the sends of this host. A refusal as unavailable or unimplemented
+// is an error matching store.ErrUnavailable, which a controller of an older build gives, and so does a store that
+// cannot be read, so the echo marking of the read marks nothing. Any other error is returned as it is. A nil fleet has
+// no sends to read, so it returns nil.
+func nodeSends(
+	fleet fleetv1connect.FleetClient,
+) func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
+	if fleet == nil {
+		return nil
+	}
+	return func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
+		resp, err := fleet.PaneSends(ctx, connect.NewRequest(&fleetv1.PaneSendsRequest{
+			Pane: pane, From: from, To: to,
+		}))
+		if err != nil {
+			switch connect.CodeOf(err) {
+			case connect.CodeUnavailable, connect.CodeUnimplemented:
+				return nil, fmt.Errorf("%w: %w", store.ErrUnavailable, err)
+			}
+			return nil, err
+		}
+		sends := make([]conversation.Send, 0, len(resp.Msg.GetSends()))
+		for _, send := range resp.Msg.GetSends() {
+			sends = append(sends, conversation.Send{Text: send.GetText(), Client: send.GetClient(), At: send.GetAt()})
+		}
+		return sends, nil
+	}
 }
 
 // serveAgent runs host's panes, forwards sessions to the relay as fwd describes, serves the local sockets, and runs the

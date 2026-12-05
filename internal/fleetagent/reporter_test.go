@@ -120,6 +120,13 @@ func (f *fakeFleet) ReportInput(context.Context, *connect.Request[fleetv1.Report
 	return nil, errors.New("fleetagent test: ReportInput is not served")
 }
 
+// PaneSends is not served by the reporter's fleet, so it fails.
+func (f *fakeFleet) PaneSends(context.Context, *connect.Request[fleetv1.PaneSendsRequest]) (
+	*connect.Response[fleetv1.PaneSendsResponse], error,
+) {
+	return nil, errors.New("fleetagent test: PaneSends is not served")
+}
+
 // WatchDesk is not served by the reporter's fleet, so it fails.
 func (f *fakeFleet) WatchDesk(context.Context, *connect.Request[fleetv1.WatchDeskRequest]) (
 	*connect.ServerStreamForClient[fleetv1.WatchDeskResponse], error,

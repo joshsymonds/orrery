@@ -100,6 +100,13 @@ func (s *takeServer) ReportInput(context.Context, *connect.Request[fleetv1.Repor
 	return nil, errors.New("fleetagent test: ReportInput is not served")
 }
 
+// PaneSends is not served by the take test's controller, so it fails.
+func (s *takeServer) PaneSends(context.Context, *connect.Request[fleetv1.PaneSendsRequest]) (
+	*connect.Response[fleetv1.PaneSendsResponse], error,
+) {
+	return nil, errors.New("fleetagent test: PaneSends is not served")
+}
+
 // WatchDesk is not served by the take test's controller, so it fails.
 func (s *takeServer) WatchDesk(
 	context.Context,
