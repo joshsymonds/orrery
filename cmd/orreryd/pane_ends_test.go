@@ -76,7 +76,7 @@ func restartDeciding(t *testing.T, home string, panes remotePanes) (*store.Store
 	s = reopenPaneStore(t, s, path)
 
 	sinks := newPaneSinks(paneClock+decidingRestartSecs, false)
-	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil, panes)
+	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil, panes, nil)
 	t.Cleanup(hub.router.Close)
 	hub.router.Wait()
 	return s, sinks
