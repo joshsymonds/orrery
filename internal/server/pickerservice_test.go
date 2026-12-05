@@ -238,7 +238,7 @@ func TestPickerRunErrorParity(t *testing.T) {
 				if _, err := tmux.Run(t.Context(), "kill-pane", "-t", pane); err != nil {
 					t.Fatalf("kill-pane %s: %v", pane, err)
 				}
-				return handler, rows[0].GetToken(), `server: picker run: intent: pane "%0" does not exist`
+				return handler, rows[0].GetToken(), `node: open a picker pane: panehost: picker action: intent: pane "%0" does not exist`
 			},
 			code: connect.CodeUnavailable,
 		},
