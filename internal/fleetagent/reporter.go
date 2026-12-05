@@ -275,7 +275,11 @@ func (r *reporter) hostPanes(ctx context.Context, listed []*orreryv1.Pane) []*fl
 	for _, pane := range listed {
 		id := pane.GetOrreryId()
 		answered[id] = true
-		snap := r.snapshots[id]
+		snap, known := r.snapshots[id]
+		if known {
+			// The listing's cwd is the pane's current path. The store keeps the session's directory, which the snapshot holds.
+			pane.Cwd = snap.Fields.Dir
+		}
 		panes = append(panes, &fleetv1.HostPane{
 			Pane:       pane,
 			Server:     snap.Server,
@@ -326,6 +330,7 @@ func (r *reporter) paneOf(snap node.PaneSnapshot) (*orreryv1.Pane, error) {
 		Host:                r.cfg.Host,
 		Session:             snap.Session,
 		Window:              window,
+		Cwd:                 snap.Fields.Dir,
 		State:               snap.Fields.State,
 		Changed:             changed,
 		Seen:                seen,

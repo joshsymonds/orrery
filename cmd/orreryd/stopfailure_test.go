@@ -5,11 +5,12 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/donejudge"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
 )
 
-// Synthetic values only. The panes run on a private tmux server, and the hooks are written here.
+// Synthetic values only. The panes are the controller's node's, and the hooks are written here.
 const (
 	stopFailureError   = "rate_limit"
 	stopFailureBody    = "API error: " + stopFailureError
@@ -45,57 +46,49 @@ func checkDoneText(t *testing.T, incoming route.Notice, judged bool, text string
 	}
 }
 
+// stopRelay returns the controller's relay for the done notices these tests build: it judges a done, and its snapshots
+// are panes, which hold the controller's pane in state done.
+func stopRelay() *relay {
+	return &relay{
+		logger: slog.New(slog.DiscardHandler),
+		judge:  donejudge.New(&paneJudgeCaller{}, nil),
+		reads:  newReadTimes(),
+		views:  newDoneViews(),
+		panes:  controllerPanes(protocol.StateDone),
+	}
+}
+
+// stopNotice returns the notice of the controller's pane's transition to done under hook, as observeRemote routes it.
+func stopNotice(t *testing.T, hook string) route.Notice {
+	t.Helper()
+	transition := controllerTransition(paneTestPane, protocol.StateDone, paneCwd(t, t.TempDir()), hook)
+	return stopRelay().remoteNotice(t.Context(), transition, controllerSnapshot(paneTestPane, protocol.StateDone))
+}
+
 // TestStopFailureNoticeIsNotJudged checks that a done from a StopFailure hook is not judged and names the API error the
 // hook's error field carries, in its desk body and push summary.
 func TestStopFailureNoticeIsNotJudged(t *testing.T) {
-	cwd := paneCwd(t, t.TempDir())
-	server, client, pane := startPane(t, cwd)
-	setPaneText(t, client, pane)
-	setPaneState(t, client, pane, protocol.StateDone)
-	r := &relay{logger: slog.New(slog.DiscardHandler)}
-
-	transition := paneTransition(server, pane, protocol.StateDone, cwd, stopFailureHook)
-	checkDoneText(t, r.paneNotice(transition, nil, nil), false, stopFailureBody)
+	checkDoneText(t, stopNotice(t, stopFailureHook), false, stopFailureBody)
 }
 
 // TestStopFailureWithoutErrorNamesUnknown checks that a StopFailure whose error field is absent or empty names the API
 // error as unknown.
 func TestStopFailureWithoutErrorNamesUnknown(t *testing.T) {
-	cwd := paneCwd(t, t.TempDir())
-	server, client, pane := startPane(t, cwd)
-	setPaneText(t, client, pane)
-	setPaneState(t, client, pane, protocol.StateDone)
-	r := &relay{logger: slog.New(slog.DiscardHandler)}
-
 	for _, hook := range []string{stopFailureNoError, stopFailureEmpty} {
-		transition := paneTransition(server, pane, protocol.StateDone, cwd, hook)
-		checkDoneText(t, r.paneNotice(transition, nil, nil), false, stopFailureUnknown)
+		checkDoneText(t, stopNotice(t, hook), false, stopFailureUnknown)
 	}
 }
 
 // TestStopDoneIsStillJudged checks that a done from a Stop hook keeps its judge and its summary text.
 func TestStopDoneIsStillJudged(t *testing.T) {
-	cwd := paneCwd(t, t.TempDir())
-	server, client, pane := startPane(t, cwd)
-	setPaneText(t, client, pane)
-	setPaneState(t, client, pane, protocol.StateDone)
-	r := &relay{logger: slog.New(slog.DiscardHandler)}
-
-	transition := paneTransition(server, pane, protocol.StateDone, cwd, stopHook)
-	checkDoneText(t, r.paneNotice(transition, nil, nil), true, paneSummary)
+	checkDoneText(t, stopNotice(t, stopHook), true, paneSummary)
 }
 
 // TestRestoredStopFailureNoticeIsNotJudged checks that the notice rebuildPane restores from a stored StopFailure done is
-// the notice notify built: unjudged, naming the API error.
+// the notice observeRemote routed: unjudged, naming the API error.
 func TestRestoredStopFailureNoticeIsNotJudged(t *testing.T) {
-	cwd := paneCwd(t, t.TempDir())
-	server, client, pane := startPane(t, cwd)
-	setPaneText(t, client, pane)
-	setPaneState(t, client, pane, protocol.StateDone)
-	r := &relay{logger: slog.New(slog.DiscardHandler)}
-
-	transition := paneTransition(server, pane, protocol.StateDone, cwd, stopFailureHook)
-	restored, err := r.rebuildPane(t.Context(), sourceOf(t, transition), paneClock)
+	transition := controllerTransition(paneTestPane, protocol.StateDone, paneCwd(t, t.TempDir()), stopFailureHook)
+	restored, err := stopRelay().rebuildPane(t.Context(), sourceOf(t, transition), paneClock)
 	if err != nil {
 		t.Fatalf("rebuild pane: %v", err)
 	}

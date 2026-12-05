@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,12 +50,15 @@ const mirrorFormat = "#{" + protocol.OptionID + "}" + mirrorSeparator +
 	"#{" + protocol.OptionConversationSummary + "}" + mirrorSeparator +
 	"#{" + protocol.OptionCwd + "}"
 
-// tidyFieldCount is the number of fields tidyFormat prints: the pane id, then mirrorFormat's fields.
-const tidyFieldCount = mirrorFieldCount + 1
+// tidyFieldCount is the number of fields tidyFormat prints: the pane id, its session and window, then mirrorFormat's
+// fields.
+const tidyFieldCount = mirrorFieldCount + 3
 
-// tidyFormat is the list-panes format for a tidy. It prints each pane's id, then mirrorFormat's fields, separated by
-// mirrorSeparator.
-const tidyFormat = "#{pane_id}" + mirrorSeparator + mirrorFormat
+// tidyFormat is the list-panes format for a tidy. It prints each pane's id, its session name and window index, then
+// mirrorFormat's fields, separated by mirrorSeparator.
+const tidyFormat = "#{pane_id}" + mirrorSeparator +
+	"#{session_name}" + mirrorSeparator +
+	"#{window_index}" + mirrorSeparator + mirrorFormat
 
 // Mirror syncs tmux panes into the store. Each sync holds one lock across its tmux read, its id mint and
 // its store write, so concurrent syncs never mint two ids for one pane or write a stale snapshot over a
@@ -598,7 +602,17 @@ func parseTidyPanes(out string) ([]store.Pane, error) {
 		if len(values) != tidyFieldCount {
 			return nil, fmt.Errorf("read panes: got %d fields, want %d", len(values), tidyFieldCount)
 		}
-		panes = append(panes, store.Pane{ID: values[1], Pane: values[0], Fields: fieldsOf(values[2:])})
+		window, err := strconv.Atoi(values[2])
+		if err != nil {
+			return nil, fmt.Errorf("read panes: window index %q: %w", values[2], err)
+		}
+		panes = append(panes, store.Pane{
+			Pane:    values[0],
+			Session: values[1],
+			Window:  window,
+			ID:      values[3],
+			Fields:  fieldsOf(values[4:]),
+		})
 	}
 	return panes, nil
 }

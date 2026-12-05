@@ -107,21 +107,20 @@ func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbe
 	return k.syncListing(ctx, host, hb.GetPanes(), now)
 }
 
-// paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row,
-// and its transition, when it has one, goes to Config.Transitions once the row is stored. A pane with no orrery id is
-// refused, since its row would have no key.
+// paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row.
+// Its transition, when it has one, goes to Config.Transitions whether or not the row was stored, since a node does not
+// retry a failed report and the transition would otherwise be lost; the next heartbeat rewrites the row. A store error
+// is returned after that. A pane with no orrery id is refused, since its row would have no key.
 func (k *Keeper) paneReport(ctx context.Context, host string, report *fleetv1.PaneReport) error {
 	snapshot := snapshotOf(report.GetPane())
 	if snapshot.ID == "" {
 		return fmt.Errorf("report of %s: pane %s has no orrery id", host, snapshot.Pane)
 	}
-	if err := k.storePane(ctx, host, report.GetPane(), snapshot, k.cfg.Now()); err != nil {
-		return err
-	}
+	storeErr := k.storePane(ctx, host, report.GetPane(), snapshot, k.cfg.Now())
 	if transition := report.GetTransition(); transition != nil && k.cfg.Transitions != nil {
 		k.cfg.Transitions(host, node.PaneEvent{Pane: &snapshot, Transition: transitionOf(transition)})
 	}
-	return nil
+	return storeErr
 }
 
 // storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. The listing
@@ -265,7 +264,8 @@ func (k *Keeper) syncServer(ctx context.Context, host, server string, panes []st
 }
 
 // snapshotOf returns the node.PaneSnapshot of one HostPane: its tmux server and pane id, its orrery id, its session and
-// window, and the options the store mirrors. A stamp of zero is the empty string, as an unset option is.
+// window, and the options the store mirrors, its working directory among them. A stamp of zero is the empty string, as an
+// unset option is.
 func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
 	pane := entry.GetPane()
 	return node.PaneSnapshot{
@@ -275,6 +275,7 @@ func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
 		Session: pane.GetSession(),
 		Window:  int(pane.GetWindow()),
 		Fields: store.Fields{
+			Dir:                 pane.GetCwd(),
 			State:               pane.GetState(),
 			Changed:             stampOf(pane.GetChanged()),
 			Seen:                stampOf(pane.GetSeen()),

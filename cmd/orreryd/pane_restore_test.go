@@ -17,6 +17,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/donejudge"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -255,7 +257,7 @@ func paneCwd(t *testing.T, home string) string {
 func startPane(t *testing.T, cwd string) (tmuxctl.Server, *tmuxctl.Client, string) {
 	t.Helper()
 	// Without a UTF-8 locale tmux may print a control character of readPaneText's format as "_", so the desk notice
-	// would fail to build. Run the server under one, as newWiringFixture does.
+	// would fail to build. Run the server under one.
 	t.Setenv("LC_ALL", "C.UTF-8")
 	server, client := startServer(t, "pane")
 	if _, err := client.Run(t.Context(), "-f", noConfig, "new-session", "-d", "-s", paneSession,
@@ -305,6 +307,62 @@ func paneTransition(server tmuxctl.Server, pane string, state protocol.State, cw
 	return transition
 }
 
+// controllerTransition is a transition of the controller's pane pane to state, whose frame ran in cwd and carried hook.
+// The controller's node reports the pane, so the transition names the controller's host, paneHost, and no server: it is
+// the transition observeRemote routes.
+func controllerTransition(pane string, state protocol.State, cwd, hook string) daemon.Transition {
+	transition := daemon.Transition{
+		PaneID: pane,
+		Host:   paneHost,
+		From:   protocol.StateWorking,
+		To:     state,
+		Cwd:    cwd,
+	}
+	setHookFacts(&transition, hook)
+	return transition
+}
+
+// controllerSnapshot is the snapshot the controller's node holds of pane in state: its session is paneSession, its window
+// is 0, and its texts are the ones the pane tests expect (paneSummary, paneLabel and paneQuestion).
+func controllerSnapshot(pane string, state protocol.State) node.PaneSnapshot {
+	return node.PaneSnapshot{
+		Server:  "-L synthetic-server",
+		Pane:    pane,
+		ID:      closurePaneID,
+		Session: paneSession,
+		Window:  0,
+		Fields: store.Fields{
+			State:    string(state),
+			Summary:  paneSummary,
+			Label:    paneLabel,
+			Question: paneQuestion,
+		},
+	}
+}
+
+// controllerEvent is the event of transition as the controller's node reports it to the Keeper: the pane's snapshot and
+// the transition's facts. observeRemote routes it as the controller's own pane, under paneHost.
+func controllerEvent(transition daemon.Transition) node.PaneEvent {
+	return node.PaneEvent{
+		Pane: ptr(controllerSnapshot(transition.PaneID, transition.To)),
+		Transition: &node.PaneTransition{
+			From:        transition.From,
+			To:          transition.To,
+			Cwd:         transition.Cwd,
+			BaseURL:     transition.BaseURL,
+			Transcript:  transition.Transcript,
+			LastMessage: transition.LastMessage,
+			Failed:      transition.Failed,
+			APIError:    transition.APIError,
+		},
+	}
+}
+
+// ptr returns a pointer to v.
+func ptr[T any](v T) *T {
+	return &v
+}
+
 // setHookFacts sets transition's hook facts from hook, as the daemon sets them for a hook frame. The hooks the tests
 // pass decode, so an error is a broken fixture and panics.
 func setHookFacts(transition *daemon.Transition, hook string) {
@@ -331,11 +389,12 @@ func sourceOf(t *testing.T, transition daemon.Transition) []byte {
 	return data
 }
 
-// paneRow is the row a pane notice in pane and state keeps, recorded at paneClock, in phase, due at due (unix ms).
-func paneRow(pane string, state protocol.State, phase string, due int64, source []byte) store.NoticeRow {
+// paneRow is the row a notice in paneTestPane and state keeps, recorded at paneClock, in phase, due at due (unix ms).
+func paneRow(state protocol.State, phase string, due int64, source []byte) store.NoticeRow {
 	return store.NoticeRow{
 		ID:         paneRowID,
-		Pane:       pane,
+		Host:       paneHost,
+		Pane:       paneTestPane,
 		State:      string(state),
 		Time:       paneClock,
 		Phase:      phase,
@@ -421,10 +480,13 @@ func reopenPaneStore(t *testing.T, s *store.Store, path string) *store.Store {
 }
 
 // startProcess starts one orreryd process's relay over sinks and s, with home as its judge's home and caller as its
-// judge's caller, and viewed as the clock its viewing checks read (nil reads time.Now). Its router arms its waits and
-// its store-call bounds on sinks' clock, and is attached to s; the caller decides whether it is closed.
+// judge's caller, and viewed as the clock its viewing checks read (nil reads time.Now). The controller's node's snapshots
+// are panes, which each stored notice is checked against when it is restored, and the controller's files are the local
+// ones. Its router arms its waits and its store-call bounds on sinks' clock, and is attached to s; the caller decides
+// whether it is closed.
 func startProcess(
 	t *testing.T, sinks *paneSinks, s *store.Store, home string, caller *paneJudgeCaller, viewed func() time.Time,
+	panes remotePanes,
 ) *relay {
 	t.Helper()
 	hub := newRelay(route.Config{
@@ -438,12 +500,16 @@ func startProcess(
 		Log:        sinks,
 		Logger:     slog.New(slog.DiscardHandler),
 	}, &relay{
+		orrery: paneHost,
 		home:   home,
 		logger: slog.New(slog.DiscardHandler),
 		judge:  donejudge.New(caller, nil),
 		reads:  newReadTimes(),
+		views:  newDoneViews(),
 		now:    viewed,
+		panes:  panes,
 	})
+	hub.hostFiles.set(hostexec.Map{paneHost: hostexec.NewLocal()})
 	hub.router.Attach(t.Context(), s)
 	return hub
 }
@@ -460,19 +526,25 @@ func checkRows(t *testing.T, s *store.Store, want ...store.NoticeRow) {
 	}
 }
 
+// paneTestPane is the id of the controller's pane the resume tests restore. The controller's node holds its snapshot, so
+// no tmux pane backs it.
+const paneTestPane = "%4"
+
+// controllerPanes is the remotePanes that holds the controller's pane in state, as the controller's node's snapshot does.
+func controllerPanes(state protocol.State) remotePanes {
+	return everyHostPanes{snapshot: controllerSnapshot(paneTestPane, state)}
+}
+
 // resumeDeciding restarts orreryd while a waiting notice is deciding. The row a crash mid-decision leaves is the row
-// Notify writes, so the test writes that row directly. The restart then decides the notice anew.
+// the controller's node's transition writes, so the test writes that row directly. The restart then decides the notice
+// anew.
 func resumeDeciding(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
-	cwd := paneCwd(t, home)
-	server, client, pane := startPane(t, cwd)
-	setPaneText(t, client, pane)
-	setPaneState(t, client, pane, protocol.StateWaiting)
-	transition := paneTransition(server, pane, protocol.StateWaiting, cwd, paneWaitingHook)
+	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
-	if err := s.PutNotice(ctx, paneRow(pane, protocol.StateWaiting, phaseDeciding,
+	if err := s.PutNotice(ctx, paneRow(protocol.StateWaiting, phaseDeciding,
 		dueAt(paneClock, 0), sourceOf(t, transition))); err != nil {
 		t.Fatalf("put deciding row: %v", err)
 	}
@@ -480,55 +552,57 @@ func resumeDeciding(t *testing.T) {
 
 	restartAt := paneClock + decidingRestartSecs
 	sinks := newPaneSinks(restartAt, false)
-	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil)
+	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
+		controllerPanes(protocol.StateWaiting))
 	t.Cleanup(hub.router.Close)
 	hub.router.Wait()
 
 	sinks.check(t,
-		[]route.Line{expectedLine(restartAt, pane, protocol.StateWaiting, route.DeskPhone, reasonAway)},
+		[]route.Line{expectedLine(restartAt, paneTestPane, protocol.StateWaiting, route.DeskPhone, reasonAway)},
 		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)},
 		[]push.Notification{expectedPush(protocol.StateWaiting)})
 	sinks.publish()
 	checkRows(t, s)
 }
 
-// resumeHeld restarts orreryd while a waiting notice is held because a client watches its pane. The client keeps its
-// input across the restart, so the restarted router checks the watch at once and writes no second watching line. Both
-// processes' viewing checks read the clock at the second tmux recorded the client's input, so the input stays recent
-// however long the test takes.
+// resumeHeld restarts orreryd while a waiting notice is held because a client watches its pane. The controller's node
+// reports a read of the pane while the client keeps its input, so the restarted router checks the watch at once and
+// writes no second watching line. Both processes' viewing checks read the clock at paneClock, so the read stays recent.
 func resumeHeld(t *testing.T) {
 	ctx := t.Context()
-	fx := newWiringFixture(t)
-	fx.typeIntoClient(t)
-	typed := newestActivity(t, fx.client)
-	viewed := func() time.Time { return time.Unix(typed, 0) }
-	setPaneText(t, fx.client, fx.pane)
-	setPaneState(t, fx.client, fx.pane, protocol.StateWaiting)
 	home := t.TempDir()
-	cwd := paneCwd(t, home)
-	transition := paneTransition(fx.inner, fx.pane, protocol.StateWaiting, cwd, paneWaitingHook)
+	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
 	caller := &paneJudgeCaller{}
+	viewed := func() time.Time { return time.Unix(paneClock, 0) }
+	panes := controllerPanes(protocol.StateWaiting)
+	key := notice.Key{Pane: paneTestPane, Host: paneHost}
 
 	first := newPaneSinks(paneClock, false)
-	hub := startProcess(t, first, s, home, caller, viewed)
-	hub.notify(ctx, transition, nil, nil)
+	hub := startProcess(t, first, s, home, caller, viewed, panes)
+	hub.reads.note(key, paneClock)
+	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
-	first.check(t, []route.Line{expectedLine(paneClock, fx.pane, protocol.StateWaiting, route.None, reasonWatching)},
-		nil, nil)
-	checkRows(t, s, logged(paneRow(fx.pane, protocol.StateWaiting, phaseHeld,
+	first.check(
+		t,
+		[]route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.None, reasonWatching)},
+		nil,
+		nil,
+	)
+	checkRows(t, s, logged(paneRow(protocol.StateWaiting, phaseHeld,
 		dueAt(paneClock, route.WatchRecheck), sourceOf(t, transition))))
 
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + heldRestartSecs
 	second := newPaneSinks(restartAt, false)
-	hub2 := startProcess(t, second, s, home, caller, viewed)
+	hub2 := startProcess(t, second, s, home, caller, viewed, panes)
+	hub2.reads.note(key, paneClock)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 
 	second.check(t, nil, nil, nil)
-	checkRows(t, s, logged(paneRow(fx.pane, protocol.StateWaiting, phaseHeld,
+	checkRows(t, s, logged(paneRow(protocol.StateWaiting, phaseHeld,
 		dueAt(restartAt, route.WatchRecheck), sourceOf(t, transition))))
 	if n := second.activeTimers(route.WatchRecheck); n != 1 {
 		t.Errorf("watch rechecks armed = %d, want 1", n)
@@ -540,27 +614,24 @@ func resumeHeld(t *testing.T) {
 func resumeDelayed(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
-	cwd := paneCwd(t, home)
-	server, client, pane := startPane(t, cwd)
-	setPaneText(t, client, pane)
-	setPaneState(t, client, pane, protocol.StateDone)
-	transition := paneTransition(server, pane, protocol.StateDone, cwd, paneDoneHook)
+	transition := controllerTransition(paneTestPane, protocol.StateDone, paneCwd(t, home), paneDoneHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
 	caller := &paneJudgeCaller{}
+	panes := controllerPanes(protocol.StateDone)
 
 	first := newPaneSinks(paneClock, false)
-	hub := startProcess(t, first, s, home, caller, nil)
-	hub.notify(ctx, transition, nil, nil)
+	hub := startProcess(t, first, s, home, caller, nil, panes)
+	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	first.check(t, nil, nil, nil)
-	checkRows(t, s, delayServed(paneRow(pane, protocol.StateDone, phaseDelayed,
+	checkRows(t, s, delayServed(paneRow(protocol.StateDone, phaseDelayed,
 		dueAt(paneClock, route.JudgeDelay), sourceOf(t, transition))))
 
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + delayedRestartSecs
 	second := newPaneSinks(restartAt, false)
-	hub2 := startProcess(t, second, s, home, caller, nil)
+	hub2 := startProcess(t, second, s, home, caller, nil, panes)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 
@@ -578,10 +649,14 @@ func resumeDelayed(t *testing.T) {
 		t.Errorf("judge inputs = %q, want one that opens with the stored message %q", caller.inputs, paneMessage)
 	}
 	dueSecs := paneClock + int64(route.JudgeDelay/time.Second)
-	second.check(t,
-		[]route.Line{expectedLine(dueSecs, pane, protocol.StateDone, route.DeskPhone, reasonAway+"; needed: "+paneWhy)},
+	second.check(
+		t,
+		[]route.Line{
+			expectedLine(dueSecs, paneTestPane, protocol.StateDone, route.DeskPhone, reasonAway+"; needed: "+paneWhy),
+		},
 		[]deskstream.Notice{expectedPost(protocol.StateDone, paneSummary)},
-		[]push.Notification{expectedPush(protocol.StateDone)})
+		[]push.Notification{expectedPush(protocol.StateDone)},
+	)
 	second.publish()
 	checkRows(t, s)
 }
@@ -592,27 +667,24 @@ func resumeDelayed(t *testing.T) {
 func resumeDesk(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
-	cwd := paneCwd(t, home)
-	server, client, pane := startPane(t, cwd)
-	setPaneText(t, client, pane)
-	setPaneState(t, client, pane, protocol.StateWaiting)
-	transition := paneTransition(server, pane, protocol.StateWaiting, cwd, paneWaitingHook)
+	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
+	panes := controllerPanes(protocol.StateWaiting)
 
 	first := newPaneSinks(paneClock, true)
-	hub := startProcess(t, first, s, home, &paneJudgeCaller{}, nil)
-	hub.notify(ctx, transition, nil, nil)
+	hub := startProcess(t, first, s, home, &paneJudgeCaller{}, nil, panes)
+	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
-	first.check(t, []route.Line{expectedLine(paneClock, pane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
+	first.check(t, []route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
 		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)}, nil)
-	checkRows(t, s, paneRow(pane, protocol.StateWaiting, phaseDesk,
+	checkRows(t, s, paneRow(protocol.StateWaiting, phaseDesk,
 		dueAt(paneClock, route.Escalation), sourceOf(t, transition)))
 
 	s = reopenPaneStore(t, s, path)
 	restartAt := paneClock + deskRestartSecs
 	second := newPaneSinks(restartAt, true)
-	hub2 := startProcess(t, second, s, home, &paneJudgeCaller{}, nil)
+	hub2 := startProcess(t, second, s, home, &paneJudgeCaller{}, nil, panes)
 	t.Cleanup(hub2.router.Close)
 	hub2.router.Wait()
 	second.check(t, nil, nil, nil)
@@ -621,7 +693,7 @@ func resumeDesk(t *testing.T) {
 	hub2.router.Wait()
 	escalatedSecs := paneClock + int64(route.Escalation/time.Second)
 	second.check(t,
-		[]route.Line{expectedLine(escalatedSecs, pane, protocol.StateWaiting, route.Phone, reasonEscalated)},
+		[]route.Line{expectedLine(escalatedSecs, paneTestPane, protocol.StateWaiting, route.Phone, reasonEscalated)},
 		nil,
 		[]push.Notification{expectedPush(protocol.StateWaiting)})
 	second.publish()
