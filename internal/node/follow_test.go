@@ -393,7 +393,8 @@ func TestStdinWriteOnceTender(t *testing.T) {
 }
 
 // TestStdinWriteSettledForgotten settles a write once its Result is reported, and acks the holder with a cursor after that. The
-// holder forgets the id, so the same id written again is applied, and the child echoes it a second time.
+// holder forgets the id, but the node does not write the same id again: a write under it is answered as a duplicate, and the child
+// echoes nothing for it.
 func TestStdinWriteSettledForgotten(t *testing.T) {
 	local, stateDir := followLocal(t, echoScript)
 	agent := newKeptAgent(t, local, stateDir)
@@ -409,10 +410,13 @@ func TestStdinWriteSettledForgotten(t *testing.T) {
 	if res := call(t, agent, cursorWork(0, 0)); !res.GetOk() {
 		t.Fatalf("cursor: %v", res)
 	}
-	if res := call(t, agent, writeWork("w1", "one\n")); !res.GetOk() || res.GetWrite().GetDuplicate() {
-		t.Fatalf("write after the settle = %v, want ok and not a duplicate", res)
+	if res := call(t, agent, writeWork("w1", "one\n")); !res.GetOk() || !res.GetWrite().GetDuplicate() {
+		t.Fatalf("write after the settle = %v, want ok and a duplicate", res)
 	}
-	echo.awaitStdout(t, "ready\none\none\n")
+	if res := call(t, agent, writeWork("w2", "two\n")); !res.GetOk() || res.GetWrite().GetDuplicate() {
+		t.Fatalf("write of two = %v, want ok and not a duplicate", res)
+	}
+	echo.awaitStdout(t, "ready\none\ntwo\n")
 	stopSession(t, agent, "settled")
 	if res := <-done; !res.GetOk() || !exitStopped(res.GetFollow()) {
 		t.Fatalf("follow = %v, want ok with the exit record of a stopped child", res)

@@ -3,7 +3,6 @@ package fleetagent
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"sync"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -54,21 +53,21 @@ type hostRun struct {
 // hostRuns holds the host-work items of the node process, which every Take stream of the process shares. runs holds the
 // items that are live, by the id of their Work: a run that is carried out, and one whose Result is being reported. given
 // holds, by id, the Result that has been reported for each item whose run has ended, so a copy of the item delivered again is
-// answered with that Result and never carried out again (see givenResult). settled holds, by follow, the highest id of a write
-// whose Result has been reported for that follow, so a write delivered again at or below it is not carried out again (see
-// settledWrite). A run returns on its own goroutine, so mu guards the maps and the fields of each hostRun. wg counts the runs,
-// so that Take returns only once each has settled its item.
+// answered with that Result and never carried out again (see givenResult). settled holds, by follow, the write ids of the writes
+// whose Result has been reported for that follow, so a copy of such a write, under any item, is answered as a duplicate and not
+// carried out again (see settledWrite). A run returns on its own goroutine, so mu guards the maps and the fields of each hostRun.
+// wg counts the runs, so that Take returns only once each has settled its item.
 type hostRuns struct {
 	mu      sync.Mutex
 	runs    map[string]*hostRun
 	given   map[string]*fleetv1.Result
-	settled map[string]int64
+	settled map[string]map[string]bool
 	wg      sync.WaitGroup
 }
 
 // newHostRuns returns the hostRuns of a node process that has carried out no host work.
 func newHostRuns() *hostRuns {
-	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]*fleetv1.Result{}, settled: map[string]int64{}}
+	return &hostRuns{runs: map[string]*hostRun{}, given: map[string]*fleetv1.Result{}, settled: map[string]map[string]bool{}}
 }
 
 // live reports whether the item id has a live run.
@@ -86,36 +85,26 @@ func (r *hostRuns) givenResult(id string) *fleetv1.Result {
 	return r.given[id]
 }
 
-// settledWrite reports whether the write Work id, of the follow named follow, is at or below the highest write of that follow
-// whose Result has been reported. The host makes the writes of one follow one at a time, each after the Result of the one before
-// it, and the controller stores each Work in id order. So a copy of a write at or below that id is delivered before the agent can
-// see a write that was queued after the settled one, and the agent answers it rather than carrying it out again. A follow with no
-// settled write has none, so nothing is answered that way.
-func (r *hostRuns) settledWrite(follow, id string) bool {
-	writeNum, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		return false
-	}
+// settledWrite reports whether the write id of the follow named follow has had its Result reported. A write id is the controller's
+// id of a write, and it is the same on every Work that carries the write, so a copy of a settled write under a later item is
+// answered and not carried out again. Its holder may have forgotten the id by then (see settleRecordedWrite), so carrying the copy
+// out would apply the write a second time. A follow with no settled write has none, so nothing is answered that way.
+func (r *hostRuns) settledWrite(follow, writeID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	highest, ok := r.settled[follow]
-	return ok && writeNum <= highest
+	return r.settled[follow][writeID]
 }
 
-// raiseSettled raises the settled mark of follow to the write id, the Work id of a write whose Result the controller has stored,
-// so that a copy of that write at or below id is answered and not carried out again. A mark only rises: a write below it leaves it
-// as it is. settleRecordedWrite calls it once the Result is sent, before it tells the follow's holder to forget the write, so a
-// write is never forgotten by the holder without its mark.
-func (r *hostRuns) raiseSettled(follow, id string) {
-	writeNum, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		return
-	}
+// raiseSettled records that the write writeID of the follow named follow has had its Result stored, so that a copy of it is
+// answered and not carried out again (see settledWrite). settleRecordedWrite calls it once the Result is sent, before it tells the
+// follow's holder to forget the write, so a write is never forgotten by the holder without its mark.
+func (r *hostRuns) raiseSettled(follow, writeID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if highest, ok := r.settled[follow]; !ok || writeNum > highest {
-		r.settled[follow] = writeNum
+	if r.settled[follow] == nil {
+		r.settled[follow] = map[string]bool{}
 	}
+	r.settled[follow][writeID] = true
 }
 
 // forgetFollow drops the settled mark of the follow that the follow run of the item id ran. A follow that has ended has no tender
