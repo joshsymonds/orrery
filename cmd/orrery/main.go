@@ -202,6 +202,10 @@ subcommands:
         [--holder-scope PATH]
                                                 run the host of the controller NAME, which takes its work through the
                                                 relay at HOST:PORT with the fleet secret in PATH, until SIGINT or SIGTERM
+  node --controller NAME --session-socket PATH [--root DIR]... [--holder-scope PATH]
+                                                run the host of the controller NAME on the controller's own machine,
+                                                which takes its work through the controller's sessions.sock at PATH,
+                                                an absolute path, until SIGINT or SIGTERM
   release-step KIND -candidate SHA [FLAGS] [-- RUN...]
                                                 orreryd's: carry out the release step KIND (push-main, tag or
                                                 command) at SHA in this worktree; exits 0 only when its
