@@ -25,6 +25,9 @@ import (
 // engineFakeClaude is the scripted claude the engine host tests run in place of the real one.
 const engineFakeClaude = "../enginehost/testdata/fakeclaude.sh"
 
+// noSuchSession is the text of the error a daemon gives a session command for a session it does not hold.
+const noSuchSession = "no such session"
+
 // engineHistoryLimit is the most stored events one history read returns. The sessions these tests run store far fewer.
 const engineHistoryLimit = 1000
 
@@ -197,11 +200,28 @@ func (f *engineFixture) waitForBlock(t *testing.T, id, text string) {
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return hasBlock(h, text) })
 }
 
+// untilHeld runs the session command args until the daemon holds the session they name. A restarted orreryd re-adopts a
+// session once its controller's node is heard, and until then it answers no such session. Such a command changes
+// nothing, so it is run again. Any other outcome is returned as it is.
+func (f *engineFixture) untilHeld(t *testing.T, args ...string) outcome {
+	t.Helper()
+	ticker := time.NewTicker(pollEvery)
+	defer ticker.Stop()
+	for {
+		out := f.orrery(t, args...)
+		if out.code == 0 || !strings.Contains(out.stderr, noSuchSession) {
+			return out
+		}
+		stopIfFailed(t)
+		<-ticker.C
+	}
+}
+
 // stopSession runs `orrery session stop` for id in dir, waits for the store to record it stopped, and waits for the fake
 // claude it started in dir to exit.
 func (f *engineFixture) stopSession(t *testing.T, id, dir string) {
 	t.Helper()
-	wantExit(t, f.orrery(t, "session", "stop", id), 0)
+	wantExit(t, f.untilHeld(t, "session", "stop", id), 0)
 	f.waitForHistory(t, id, func(h store.EngineHistory) bool { return h.State == "stopped" })
 	waitGone(t, fakeClaudePID(t, dir))
 }
@@ -463,7 +483,9 @@ func replayConversation(t *testing.T, lines string) []turn {
 	return conversation
 }
 
-// TestEngineSessionShutdown proves that stopping orreryd stops every live session: its fake claude exits.
+// TestEngineSessionShutdown proves that stopping orreryd leaves a live session running under the controller's node: the
+// controller's sessions are a host's sessions, which the stop detaches. A restarted orreryd re-adopts the session, and
+// the session is then stopped, so its fake claude exits.
 func TestEngineSessionShutdown(t *testing.T) {
 	t.Parallel()
 	f := newEngineFixture(t)
@@ -475,5 +497,9 @@ func TestEngineSessionShutdown(t *testing.T) {
 	pid := fakeClaudePID(t, dir)
 
 	wantExit(t, daemon.stop(t), 0)
-	waitGone(t, pid)
+	requireProcessRunning(t, pid)
+
+	restarted := f.startOrreryd(t, true)
+	f.stopSession(t, id, dir)
+	wantExit(t, restarted.stop(t), 0)
 }

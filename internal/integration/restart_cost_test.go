@@ -118,17 +118,11 @@ func startRestartDaemon(t *testing.T, f *engineFixture) *orreryProcess {
 	return daemon
 }
 
-// requireRestartSettled fails the test unless the first working row the restart settled reads interrupted.
+// requireRestartSettled waits until the first working row the restart settles reads interrupted. The restart settles a
+// row once its controller's node is heard, so the row reads working until then.
 func requireRestartSettled(t *testing.T, f *engineFixture) {
 	t.Helper()
-	working := restartRowID(0)
-	history, err := f.reader.EngineHistory(t.Context(), working, 0, 1)
-	if err != nil {
-		t.Fatalf("read working row %s: %v", working, err)
-	}
-	if history.State != "interrupted" {
-		t.Fatalf("working row %s state %q after restart, want interrupted", working, history.State)
-	}
+	f.waitForHistory(t, restartRowID(0), func(h store.EngineHistory) bool { return h.State == "interrupted" })
 }
 
 // TestRestartServesSessionsOverALargeStore proves that an orreryd with --sessions restarting on a store of
