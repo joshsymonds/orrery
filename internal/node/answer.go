@@ -21,7 +21,9 @@ import (
 func (a *Agent) Answer(ctx context.Context, work *fleetv1.Work) *fleetv1.Result {
 	result := &fleetv1.Result{Id: work.GetId(), Ok: true}
 	if err := a.carryOut(ctx, work, result); err != nil {
-		return failedResult(work.GetId(), err)
+		failed := failedResult(work.GetId(), err)
+		failed.Answer = result.GetAnswer()
+		return failed
 	}
 	return result
 }
@@ -96,17 +98,18 @@ func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fl
 }
 
 // openPane carries out the picker action open names on this machine's own tmux, through the agent's PaneOpener, and
-// answers with the session and pane the action reached. An agent whose panes cannot open a pane fails the op.
+// answers with the session and pane the action reached. A failed open still answers, with whether the action ran, so
+// that serve retries the pane lookup alone. An agent whose panes cannot open a pane fails the op.
 func (a *Agent) openPane(ctx context.Context, open *fleetv1.OpenPane, result *fleetv1.Result) error {
 	opener, ok := a.cfg.Panes.(PaneOpener)
 	if !ok {
 		return errors.New("agent opens no panes")
 	}
-	answer, err := opener.Open(ctx, open.GetAction())
+	answer, err := opener.Open(ctx, open)
+	result.Answer = &fleetv1.Result_OpenPane{OpenPane: answer}
 	if err != nil {
 		return fmt.Errorf("node: open a picker pane: %w", err)
 	}
-	result.Answer = &fleetv1.Result_OpenPane{OpenPane: answer}
 	return nil
 }
 

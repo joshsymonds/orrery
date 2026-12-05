@@ -1,17 +1,19 @@
 package server
 
 import (
-	"io"
+	"context"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
 // HostPanesConfig configures HostPanesHandler: the tmux client of this machine, the orrery name that each listed pane
-// names as its host, the clock, and the timer that its streams run on.
+// names as its host, the clock, the timer that its streams run on, the sends that mark each echo, and the reporters of
+// each seen mark and read.
 type HostPanesConfig struct {
 	// Tmux runs tmux against this machine's own servers.
 	Tmux *tmuxctl.Client
@@ -21,13 +23,21 @@ type HostPanesConfig struct {
 	Now func() time.Time
 	// NewTimer arms the keepalive timers of the handler's streams, as Config.NewTimer does. Nil takes time.NewTimer.
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
+	// Sends reads the sends to pane between the unix seconds from and to, oldest first, for the echo marking of each
+	// conversation. Nil marks no echo.
+	Sends func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
+	// Seen receives the pane and the seen time it holds after each MarkSeen succeeds, or is nil to report nothing.
+	Seen cli.SeenReporter
+	// Read receives the pane and the read time after each Screen, Conversation or WatchConversation read, dated by Now,
+	// or is nil to report nothing.
+	Read ReadReporter
 }
 
 // HostPanesHandler returns the path and handler that serve orrery.v1.Panes over one machine's own tmux and transcripts.
 // Every call acts on this machine's panes. The controller has already routed each call here by its host, so the host
-// a call names is not checked. The handler has no login guard, no store reader, and no seen, read or pane-send
-// reporter, which is what an agent serves behind node.v1's admission. Its streams have no change feed, so they step on
-// their transcript's watch and on their keepalive.
+// a call names is not checked. The handler has no login guard and no store reader, and reports each seen mark and read
+// to the reporters it is given, which is what an agent serves behind node.v1's admission. Its streams have no change
+// feed, so they step on their transcript's watch and on their keepalive.
 func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 	now := cfg.Now
 	if now == nil {
@@ -36,7 +46,7 @@ func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 	local := newPanesServer(
 		cfg.Host, cfg.Tmux, nil, conversation.NewNewest(), conversation.NewGoals(), conversation.NewQueues(),
 		&paneLocks{locks: make(map[string]*sync.Mutex)}, &paneLocks{locks: make(map[string]*sync.Mutex)},
-		nil, nil, nil, io.Discard, now, newChangeHub(nil, cfg.NewTimer), cfg.NewTimer,
+		cfg.Seen, cfg.Read, cfg.Sends, now, newChangeHub(nil, cfg.NewTimer), cfg.NewTimer,
 		defaultConversationKeepalive, defaultEventSendTimeout, nil,
 	)
 	return newPanesHandler(local)

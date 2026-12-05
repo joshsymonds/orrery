@@ -3171,11 +3171,14 @@ func (x *Cursor) GetReplayFrom() int64 {
 	return 0
 }
 
-// OpenPane names the picker action an open_pane Work carries out on the host's own tmux.
+// OpenPane names the picker action an open_pane Work carries out on the host's own tmux. When action is unset and session
+// is set, the host runs no action: it looks up the active pane of session, the retry of an action that already ran.
 type OpenPane struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The action, as the picker's token holds it on the controller.
-	Action        *OpenAction `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Action *OpenAction `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	// The session whose active pane is looked up when no action is given.
+	Session       string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3215,6 +3218,13 @@ func (x *OpenPane) GetAction() *OpenAction {
 		return x.Action
 	}
 	return nil
+}
+
+func (x *OpenPane) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
 }
 
 // OpenAction is one picker action. Kind is jump, pane, resume, continue or fresh, and each kind takes the fields it names:
@@ -3301,13 +3311,16 @@ func (x *OpenAction) GetSession() string {
 }
 
 // OpenAnswer answers an open_pane Work with the session and pane the action reached. Pane is the pane that the action opened
-// or jumped to, or the session's active pane when the action named none.
+// or jumped to, or the session's active pane when the action named none. Acted is set once the action has run, even when
+// the pane lookup then failed, so that a retry looks the pane up alone.
 type OpenAnswer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The session the action reached.
 	Session string `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
 	// The tmux pane id the action reached.
-	Pane          string `protobuf:"bytes,2,opt,name=pane,proto3" json:"pane,omitempty"`
+	Pane string `protobuf:"bytes,2,opt,name=pane,proto3" json:"pane,omitempty"`
+	// Whether the action ran.
+	Acted         bool `protobuf:"varint,3,opt,name=acted,proto3" json:"acted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3354,6 +3367,13 @@ func (x *OpenAnswer) GetPane() string {
 		return x.Pane
 	}
 	return ""
+}
+
+func (x *OpenAnswer) GetActed() bool {
+	if x != nil {
+		return x.Acted
+	}
+	return false
 }
 
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
@@ -6681,20 +6701,22 @@ const file_orrery_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x06follow\x18\x01 \x01(\tR\x06follow\x12\x1a\n" +
 	"\bconsumed\x18\x02 \x01(\x03R\bconsumed\x12\x1f\n" +
 	"\vreplay_from\x18\x03 \x01(\x03R\n" +
-	"replayFrom\"?\n" +
+	"replayFrom\"Y\n" +
 	"\bOpenPane\x123\n" +
-	"\x06action\x18\x01 \x01(\v2\x1b.orrery.fleet.v1.OpenActionR\x06action\"x\n" +
+	"\x06action\x18\x01 \x01(\v2\x1b.orrery.fleet.v1.OpenActionR\x06action\x12\x18\n" +
+	"\asession\x18\x02 \x01(\tR\asession\"x\n" +
 	"\n" +
 	"OpenAction\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04pane\x18\x02 \x01(\tR\x04pane\x12\x10\n" +
 	"\x03dir\x18\x03 \x01(\tR\x03dir\x12\x16\n" +
 	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x12\x18\n" +
-	"\asession\x18\x05 \x01(\tR\asession\":\n" +
+	"\asession\x18\x05 \x01(\tR\asession\"P\n" +
 	"\n" +
 	"OpenAnswer\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
-	"\x04pane\x18\x02 \x01(\tR\x04pane\"\xdc\x02\n" +
+	"\x04pane\x18\x02 \x01(\tR\x04pane\x12\x14\n" +
+	"\x05acted\x18\x03 \x01(\bR\x05acted\"\xdc\x02\n" +
 	"\rReportRequest\x12:\n" +
 	"\theartbeat\x18\x01 \x01(\v2\x1a.orrery.fleet.v1.HeartbeatH\x00R\theartbeat\x121\n" +
 	"\x04pane\x18\x02 \x01(\v2\x1b.orrery.fleet.v1.PaneReportH\x00R\x04pane\x121\n" +

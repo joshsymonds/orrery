@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/autoseen"
+	"github.com/joshsymonds/orrery/internal/cli"
+	"github.com/joshsymonds/orrery/internal/conversation"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/node"
@@ -61,6 +63,15 @@ type Config struct {
 	// Seen, when non-nil, is called with a pane and the seen time once a done pane's auto-seen check marks the pane
 	// seen. The host calls it while it holds its lock, so it must not wait on the host. Nil reports nothing.
 	Seen func(pane string, seen int64)
+	// Sends reads the sends to a pane for the echo marking of its conversations, as serverapi.HostPanesConfig.Sends
+	// does. Nil marks no echo.
+	Sends func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
+	// ReportSeen receives the pane and the seen time of each MarkSeen, as serverapi.HostPanesConfig.Seen does. Nil reports
+	// nothing.
+	ReportSeen cli.SeenReporter
+	// ReportRead receives the pane and the read time of each read, as serverapi.HostPanesConfig.Read does. Nil reports
+	// nothing.
+	ReportRead serverapi.ReadReporter
 	// Now is the clock that stamps each state change. Nil takes time.Now.
 	Now func() time.Time
 	// Logger receives what the host does beyond its events. Nil discards it.
@@ -164,41 +175,53 @@ func (h *Host) Run(ctx context.Context) error {
 // Handler serves orrery.v1.Panes over the panes of DefaultServer, with Host set to Name.
 func (h *Host) Handler() http.Handler {
 	_, handler := serverapi.HostPanesHandler(serverapi.HostPanesConfig{
-		Tmux: h.tmux,
-		Host: h.cfg.Name,
-		Now:  h.cfg.Now,
+		Tmux:  h.tmux,
+		Host:  h.cfg.Name,
+		Now:   h.cfg.Now,
+		Sends: h.cfg.Sends,
+		Seen:  h.cfg.ReportSeen,
+		Read:  h.cfg.ReportRead,
 	})
 	return handler
 }
 
-// Open carries out the picker action action names on DefaultServer, through open.ExecuteAction, and answers with the
-// session and pane it reached. A pane the action named is its pane; otherwise it is the active pane of the session the
-// action reached. A DefaultServer with no server running wraps node.ErrNoServer, and opens nothing.
-func (h *Host) Open(ctx context.Context, action *fleetv1.OpenAction) (*fleetv1.OpenAnswer, error) {
+// Open carries out the picker action req names on DefaultServer, through open.ExecuteAction, and answers with the session
+// and pane it reached, and with Acted set once the action ran. A pane the action named is its pane; otherwise it is the
+// active pane of the session the action reached. When req names no action, Open runs nothing and looks up the active
+// pane of req's session alone. A DefaultServer with no server running wraps node.ErrNoServer, and opens nothing.
+func (h *Host) Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.OpenAnswer, error) {
 	if _, err := h.tmux.ListPanes(ctx); err != nil {
 		if noServer(err) {
-			return nil, fmt.Errorf("%w: %w", node.ErrNoServer, err)
+			return &fleetv1.OpenAnswer{}, fmt.Errorf("%w: %w", node.ErrNoServer, err)
 		}
-		return nil, fmt.Errorf("panehost: list panes: %w", err)
+		return &fleetv1.OpenAnswer{}, fmt.Errorf("panehost: list panes: %w", err)
 	}
-	cfg := open.Config{Tmux: h.tmux, Claude: h.cfg.Claude, Home: h.cfg.Home}
-	target, err := open.ExecuteAction(ctx, cfg, open.Action{
-		Kind:    open.ActionKind(action.GetKind()),
-		Pane:    action.GetPane(),
-		Dir:     action.GetDir(),
-		Prompt:  action.GetPrompt(),
-		Session: action.GetSession(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("panehost: picker action: %w", err)
-	}
-	pane := target.Pane
-	if pane == "" {
-		if pane, err = h.activePane(ctx, target.Session); err != nil {
-			return nil, err
+	answer := &fleetv1.OpenAnswer{Session: req.GetSession(), Acted: true}
+	if action := req.GetAction(); action != nil {
+		cfg := open.Config{Tmux: h.tmux, Claude: h.cfg.Claude, Home: h.cfg.Home}
+		target, err := open.ExecuteAction(ctx, cfg, open.Action{
+			Kind:    open.ActionKind(action.GetKind()),
+			Pane:    action.GetPane(),
+			Dir:     action.GetDir(),
+			Prompt:  action.GetPrompt(),
+			Session: action.GetSession(),
+		})
+		if err != nil {
+			return &fleetv1.OpenAnswer{}, fmt.Errorf("panehost: picker action: %w", err)
 		}
+		answer.Session, answer.Pane = target.Session, target.Pane
 	}
-	return &fleetv1.OpenAnswer{Session: target.Session, Pane: pane}, nil
+	if answer.Pane == "" {
+		if answer.Session == "" {
+			return &fleetv1.OpenAnswer{}, errors.New("panehost: picker open names no action and no session")
+		}
+		pane, err := h.activePane(ctx, answer.Session)
+		if err != nil {
+			return answer, err
+		}
+		answer.Pane = pane
+	}
+	return answer, nil
 }
 
 // activePane returns the active pane of session on DefaultServer. A session with no active pane is an error.

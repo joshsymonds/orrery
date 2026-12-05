@@ -94,7 +94,9 @@ type HostPanes interface {
 // PaneOpener is a HostPanes that can also carry out a picker action on the host's own tmux: the open_pane op of an agent
 // answers with it. An agent whose HostPanes is not a PaneOpener fails each open_pane op.
 type PaneOpener interface {
-	// Open carries out the picker action open names on this host's own tmux, and answers with the session and pane it
-	// reached. A host whose tmux has no server running wraps ErrNoServer, and opens nothing.
-	Open(ctx context.Context, open *fleetv1.OpenAction) (*fleetv1.OpenAnswer, error)
+	// Open carries out the picker action req names on this host's own tmux, or, when req names no action, only looks up
+	// the pane of the session it names. It answers with the session and pane reached, and with Acted set once the action
+	// has run, even when err is not nil; the answer is never nil. A host whose tmux has no server running wraps ErrNoServer,
+	// and opens nothing.
+	Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.OpenAnswer, error)
 }

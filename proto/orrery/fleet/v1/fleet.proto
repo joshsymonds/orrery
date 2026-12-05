@@ -688,10 +688,14 @@ message Cursor {
   int64 replay_from = 3;
 }
 
-// OpenPane names the picker action an open_pane Work carries out on the host's own tmux.
+// OpenPane names the picker action an open_pane Work carries out on the host's own tmux. When action is unset and session
+// is set, the host runs no action: it looks up the active pane of session, the retry of an action that already ran.
 message OpenPane {
   // The action, as the picker's token holds it on the controller.
   OpenAction action = 1;
+
+  // The session whose active pane is looked up when no action is given.
+  string session = 2;
 }
 
 // OpenAction is one picker action. Kind is jump, pane, resume, continue or fresh, and each kind takes the fields it names:
@@ -714,13 +718,17 @@ message OpenAction {
 }
 
 // OpenAnswer answers an open_pane Work with the session and pane the action reached. Pane is the pane that the action opened
-// or jumped to, or the session's active pane when the action named none.
+// or jumped to, or the session's active pane when the action named none. Acted is set once the action has run, even when
+// the pane lookup then failed, so that a retry looks the pane up alone.
 message OpenAnswer {
   // The session the action reached.
   string session = 1;
 
   // The tmux pane id the action reached.
   string pane = 2;
+
+  // Whether the action ran.
+  bool acted = 3;
 }
 
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the

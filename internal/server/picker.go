@@ -41,11 +41,14 @@ type pickerAnswer struct {
 	Rows []pickerRow `json:"rows"`
 }
 
-// pickerEntry is what a token stands for: the action its ask used, valid until expires. pane is the pane the action
-// reached on the controller's host, and is "" until the action has run and answered with one.
+// pickerEntry is what a token stands for: the action its ask used, valid until expires. acted is set once the action has
+// run, and session is the session it reached, whose pane a retry looks up. pane is the pane the run answered with, and is
+// "" until a run succeeds.
 type pickerEntry struct {
 	action  open.Action
 	expires time.Time
+	acted   bool
+	session string
 	pane    string
 }
 
@@ -63,6 +66,18 @@ func (s *pickerTokens) lookup(token string) (pickerEntry, bool) {
 	defer s.mu.Unlock()
 	entry, ok := s.entries[token]
 	return entry, ok
+}
+
+// recordAction keeps session as what token's action reached, when token still has an entry, so a retry of the run
+// looks up the pane of session without running the action again.
+func (s *pickerTokens) recordAction(token, session string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry, ok := s.entries[token]; ok {
+		entry.acted = true
+		entry.session = session
+		s.entries[token] = entry
+	}
 }
 
 // recordRun keeps pane as the answer of token's run, when token still has an entry.
@@ -148,7 +163,7 @@ func runPicker(
 	if entry.pane != "" {
 		return entry.pane, nil
 	}
-	pane, status, err := runPickerAction(ctx, fleet, host, entry.action)
+	pane, status, err := runPickerAction(ctx, tokens, fleet, host, token, entry)
 	if err != nil {
 		return "", routeError{status: status, message: err.Error()}
 	}
@@ -156,19 +171,29 @@ func runPicker(
 	return pane, nil
 }
 
-// runPickerAction carries out action on host as an open_pane Work in host's inbox, and returns the pane the action
-// reached. A host whose tmux has no server running answers 409, as failed_precondition, and any other refusal or failure
-// answers 502. The status is meaningful only with the error.
+// runPickerAction asks host, the controller, to carry out token's action through its inbox, as an open_pane Work, and
+// returns the pane the action reached. An action that has already run is not sent again: its session's pane alone is
+// looked up. Whether the action ran is kept on token, even when the lookup then failed. A host whose tmux has no server
+// running answers 409, as failed_precondition, and any other refusal or failure answers 502. The status is meaningful
+// only with the error.
 func runPickerAction(
 	ctx context.Context,
+	tokens *pickerTokens,
 	fleet fleetv1connect.HostsClient,
-	host string,
-	action open.Action,
+	host, token string,
+	entry pickerEntry,
 ) (string, int, error) {
-	work := &fleetv1.Work{Kind: &fleetv1.Work_OpenPane{OpenPane: &fleetv1.OpenPane{Action: openActionOf(action)}}}
-	result, err := runOnHost(ctx, fleet, host, work)
+	req := &fleetv1.OpenPane{Action: openActionOf(entry.action)}
+	if entry.acted {
+		req = &fleetv1.OpenPane{Session: entry.session}
+	}
+	result, err := runOnHost(ctx, fleet, host, &fleetv1.Work{Kind: &fleetv1.Work_OpenPane{OpenPane: req}})
 	if err != nil {
 		return "", http.StatusBadGateway, fmt.Errorf("server: picker run: %w", err)
+	}
+	answer := result.GetOpenPane()
+	if answer.GetActed() {
+		tokens.recordAction(token, answer.GetSession())
 	}
 	if !result.GetOk() {
 		status := http.StatusBadGateway
@@ -177,7 +202,7 @@ func runPickerAction(
 		}
 		return "", status, errors.New(result.GetDetail())
 	}
-	pane := result.GetOpenPane().GetPane()
+	pane := answer.GetPane()
 	if pane == "" {
 		return "", http.StatusBadGateway, fmt.Errorf("server: picker run: host %s named no pane", host)
 	}

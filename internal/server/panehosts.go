@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -21,11 +24,16 @@ import (
 // service, fleet: a unary call is one Call of the host's inbox, a send is one Send, and a WatchConversation is one
 // Hosts.Watch whose deltas are relayed to the client. The controller's own panes are a host's too, under its one name,
 // so no call is served here. A call that names no host is invalid_argument, and one that names a host no one lists is
-// not_found. List names no host: it lists each host's panes from the report that the host last stored.
+// not_found. List names no host: it lists each host's panes from the report that the host last stored. SendText records
+// each send through paneSends before it forwards the text.
 type panesRouter struct {
 	// reader holds the stored reports that List lists the hosts' panes from, and the put offs of the panes.
 	reader *store.Reader
 	now    func() time.Time
+	// paneSends is the PaneSends client each SendText records its send through, or nil, which records nothing. A failed
+	// record is written to paneSendErrs as one line, and never stops the send.
+	paneSends    enginev1connect.PaneSendsClient
+	paneSendErrs io.Writer
 	// listed holds the orrery name of each host that List lists, the controller's first, then each hosts.toml host in
 	// file order.
 	listed []string
@@ -40,10 +48,12 @@ type panesRouter struct {
 
 // newPanesRouter returns the path and handler that serve orrery.v1.Panes by host, as panesRouter describes, for the
 // controller named hostName and the hosts.toml hosts named by hosts. reader and now serve List, and fleet carries each
-// call. A relayed send is bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under
-// withResponseWriter, so a stream reaches its connection.
+// call. SendText records each send through paneSends, and writes a failed record to paneSendErrs. A relayed send is
+// bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under withResponseWriter, so a
+// stream reaches its connection.
 func newPanesRouter(
 	reader *store.Reader, now func() time.Time, hostName string, hosts []string, fleet fleetv1connect.HostsClient,
+	paneSends enginev1connect.PaneSendsClient, paneSendErrs io.Writer,
 	sendTimeout time.Duration, shutdown <-chan struct{}, opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	names := make(map[string]bool, len(hosts)+1)
@@ -53,7 +63,8 @@ func newPanesRouter(
 	}
 	listed := append([]string{hostName}, hosts...)
 	router := panesRouter{
-		reader: reader, now: now, listed: listed, names: names, fleet: fleet, sendTimeout: sendTimeout, shutdown: shutdown,
+		reader: reader, now: now, listed: listed, names: names, fleet: fleet,
+		paneSends: paneSends, paneSendErrs: paneSendErrs, sendTimeout: sendTimeout, shutdown: shutdown,
 	}
 	path, handler := orreryv1connect.NewPanesHandler(router, opts...)
 	return path, withResponseWriter(handler)
@@ -258,8 +269,8 @@ func (r panesRouter) Conversation(
 	return answerOf(result, (*fleetv1.Result).GetConversation)
 }
 
-// SendText answers Panes.SendText, as the router serves the host the request names. A send to a host is one Send of the
-// host's inbox, and records no send on this controller.
+// SendText answers Panes.SendText, as the router serves the host the request names. The send is recorded before the text
+// is forwarded, and a send to a host is one Send of the host's inbox.
 func (r panesRouter) SendText(
 	ctx context.Context,
 	req *connect.Request[v1.SendTextRequest],
@@ -267,11 +278,27 @@ func (r panesRouter) SendText(
 	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
+	r.recordSend(ctx, req.Msg.GetPane(), req.Msg.GetText(), req.Header().Get(HeaderClient))
 	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: req.Msg}})
 	if err != nil {
 		return nil, err
 	}
 	return queuedAnswer(send, (*fleetv1.Result).GetSendText, &v1.SendTextResponse{Queued: true})
+}
+
+// recordSend records the text client sent pane through the PaneSends client, before the text is typed, so the echo's
+// transcript time is never before the send's. With no client it records nothing. A failed record is written to
+// paneSendErrs as one line, and never stops the send.
+func (r panesRouter) recordSend(ctx context.Context, pane, text, client string) {
+	if r.paneSends == nil {
+		return
+	}
+	_, err := r.paneSends.Record(ctx, connect.NewRequest(&enginev1.PaneSendsRecordRequest{
+		Pane: pane, Text: text, Client: client,
+	}))
+	if err != nil {
+		fmt.Fprintf(r.paneSendErrs, "orrery serve: record pane send: %v\n", err)
+	}
 }
 
 // SendKeys answers Panes.SendKeys, as the router serves the host the request names. A send to a host is one Send of the
