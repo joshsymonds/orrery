@@ -138,7 +138,7 @@ func newReadyRig(t *testing.T) readyRig {
 // manager returns a controller manager over the rig's store whose other host is far. Its Close runs at the end of the test.
 func (r readyRig) manager(t *testing.T) *Manager {
 	t.Helper()
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    r.sh,
 		Claude:   r.claude,
 		Environ:  r.environ,

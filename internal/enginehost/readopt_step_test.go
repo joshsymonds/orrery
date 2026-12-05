@@ -30,7 +30,7 @@ func newStepCrashRig(t *testing.T, trigger func([]store.EngineOp) bool) crashRig
 	}
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:       sh,
 		Claude:      fakeClaudePath(t),
 		Environ:     []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},

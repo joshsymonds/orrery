@@ -134,7 +134,7 @@ func newNoticeManager(t *testing.T, claude string, sink NoticeSink) (*Manager, s
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   claude,
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
@@ -454,7 +454,7 @@ func TestSeenFailedWriteReportsNothing(t *testing.T) {
 	addSessions(t, s, id)
 	writer := NewWriter(WriterConfig{Applier: droppingApplier{}})
 	startRun(t, writer)
-	m := NewManager(Config{Writer: writer, Now: fixedClock, Notifier: sink, Store: s})
+	m := newHostedManager(t, Config{Writer: writer, Now: fixedClock, Notifier: sink, Store: s})
 
 	if err := m.Seen(t.Context(), id); err == nil {
 		t.Fatal("Seen with a failed write returned nil, want an error")

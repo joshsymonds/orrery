@@ -33,7 +33,7 @@ func newWakeRig(t *testing.T) wakeRig {
 	applier := &noExitApplier{store: s, signal: make(chan struct{}, 1)}
 	writer := NewWriter(WriterConfig{Applier: applier})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   fakeClaudePath(t),
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

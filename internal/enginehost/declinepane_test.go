@@ -25,7 +25,7 @@ func declinePanes() *fakePanes {
 func TestDeclinePaneEscapesAndEndsNotice(t *testing.T) {
 	t.Parallel()
 	panes := declinePanes()
-	m := NewManager(Config{Now: fixedClock, Panes: panes})
+	m := newHostedManager(t, Config{Now: fixedClock, Panes: panes})
 
 	if err := m.DeclinePane(t.Context(), "", "%4", "h-ask"); err != nil {
 		t.Fatalf("DeclinePane: %v", err)
@@ -46,7 +46,7 @@ func TestDeclinePaneOnAnotherHostEscapesThere(t *testing.T) {
 	t.Parallel()
 	panes := declinePanes()
 	panes.host = "vermissian"
-	m := NewManager(Config{Now: fixedClock, Panes: panes, HostName: "ultraviolet"})
+	m := newHostedManager(t, Config{Now: fixedClock, Panes: panes, HostName: "ultraviolet"})
 
 	if err := m.DeclinePane(t.Context(), "vermissian", "%4", "h-ask"); err != nil {
 		t.Fatalf("DeclinePane: %v", err)
@@ -96,7 +96,7 @@ func TestDeclinePaneRefusesQuestionNotOpen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			panes := declinePanes()
-			m := NewManager(Config{Now: fixedClock, Panes: panes})
+			m := newHostedManager(t, Config{Now: fixedClock, Panes: panes})
 
 			wantRefused(t, "DeclinePane", m.DeclinePane(t.Context(), "", tc.pane, tc.questionHash), tc.want, tc.text)
 			if got := panes.declineCalls(); len(got) != 0 {
@@ -112,7 +112,7 @@ func TestDeclinePaneRefusesQuestionNotOpen(t *testing.T) {
 // TestDeclinePaneWithoutPanesIsUnavailable declines on a manager that has no Panes. The call is refused as unavailable.
 func TestDeclinePaneWithoutPanesIsUnavailable(t *testing.T) {
 	t.Parallel()
-	m := NewManager(Config{Now: fixedClock})
+	m := newHostedManager(t, Config{Now: fixedClock})
 
 	if err := m.DeclinePane(t.Context(), "", "%4", "h-ask"); !errors.Is(err, ErrPutOffUnavailable) {
 		t.Fatalf("DeclinePane without panes = %v, want ErrPutOffUnavailable", err)
@@ -125,7 +125,7 @@ func TestDeclinePanePassesPaneRefusal(t *testing.T) {
 	t.Parallel()
 	panes := declinePanes()
 	panes.declineErr = fmt.Errorf("synthetic pane in copy mode: %w", ErrPaneInMode)
-	m := NewManager(Config{Now: fixedClock, Panes: panes})
+	m := newHostedManager(t, Config{Now: fixedClock, Panes: panes})
 
 	err := m.DeclinePane(t.Context(), "", "%4", "h-ask")
 	if !errors.Is(err, ErrPaneInMode) {

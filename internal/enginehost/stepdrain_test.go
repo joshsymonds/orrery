@@ -28,7 +28,7 @@ func restartStepDrain(t *testing.T, rig crashRig, version int) (*Manager, *fakeS
 	home := t.TempDir()
 	writeStepAgents(t, home)
 	sink := &fakeSink{}
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:         sh,
 		Claude:        fakeClaudePath(t),
 		Environ:       []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
