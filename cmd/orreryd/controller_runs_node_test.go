@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -15,13 +19,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetagent"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // controllerNodeFleet returns the fleet that a startSessions takes to reach the controller's node, a test node for the
@@ -51,8 +59,18 @@ func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options,
 
 // newNodeAgent returns the node agent of a test node. Its holders start the claude and the shell named, under the holder
 // scope named, and keep their sessions under the state directory getenv names. The node admits every folder, since the
-// tests' repositories lie in their own directories.
+// tests' repositories lie in their own directories. Its agent answers no pane call.
 func newNodeAgent(t *testing.T, shell, claude, scope string, getenv func(string) string) *node.Agent {
+	t.Helper()
+	return newNodeAgentWakes(t, shell, claude, scope, getenv, nil)
+}
+
+// newNodeAgentWakes is newNodeAgent with the agent's pane wake: wake types into a pane of the node's machine, and a nil wake
+// answers no pane call.
+func newNodeAgentWakes(
+	t *testing.T, shell, claude, scope string, getenv func(string) string,
+	wake func(ctx context.Context, server, pane, text string) (bool, error),
+) *node.Agent {
 	t.Helper()
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
@@ -70,6 +88,7 @@ func newNodeAgent(t *testing.T, shell, claude, scope string, getenv func(string)
 		Holders:  holders,
 		StateDir: stateDir,
 		Roots:    []string{string(filepath.Separator)},
+		WakePane: wake,
 	})
 	if err != nil {
 		t.Fatalf("new node agent: %v", err)
@@ -211,4 +230,229 @@ func startSocketNode(t *testing.T, socket, name string, opts options, getenv fun
 			t.Errorf("node Take of %s returned %v, want nil", name, err)
 		}
 	})
+}
+
+// controllerNodeName is the controller's name in the tests of its node, which runs on the controller's machine.
+const controllerNodeName = "controller-desk"
+
+// controllerNodeHost returns the fleethost.Host of name over keeper, the Keeper a test's controller and its node share.
+func controllerNodeHost(keeper *fleetctl.Keeper, name string) *fleethost.Host {
+	return fleethost.New(fleethost.Config{Name: name, Keeper: keeper, Clock: idleClock{}, Logger: slog.New(slog.DiscardHandler)})
+}
+
+// TestControllerRunsNodeAdmittedByName runs orreryd's sessions, and a node that dials its sessions socket directly, with no
+// relay, under the controller's name. The session the controller starts is taken by that node through the socket: its inbox
+// item is taken and settled.
+func TestControllerRunsNodeAdmittedByName(t *testing.T) {
+	getenv, root := hostMigrationEnv(t, "")
+	path, err := store.Path(getenv)
+	if err != nil {
+		t.Fatalf("store path: %v", err)
+	}
+	socket := filepath.Join(root, "orreryd.sock")
+	opts, err := parseFlags(hostMigrationSessionArgs(t, socket), getenv)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+	stop := startHostMigrationServe(t, getenv, opts)
+	startSocketNode(t, socket, hostMigrationName, opts, getenv)
+	startHostMigrationSession(t, socket)
+	if err := stop(); err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+
+	st, err := store.Open(t.Context(), path, storetest.NoSync())
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	}()
+	items, err := st.InboxItemsOfKind(t.Context(), hostMigrationName, fleetv1.WorkKind_WORK_KIND_LAUNCH)
+	if err != nil {
+		t.Fatalf("read launches of %s: %v", hostMigrationName, err)
+	}
+	if len(items) == 0 {
+		t.Fatalf("no launch queued for the controller's host %s", hostMigrationName)
+	}
+	for _, item := range items {
+		if item.Taken.IsZero() || item.Settled.IsZero() || item.Result == nil {
+			t.Errorf("launch %d of %s was not taken and settled by the node that dialed the socket", item.ID, hostMigrationName)
+		}
+	}
+}
+
+// TestControllerRunsNodeWorkThroughInbox places a session, a gate, a git run, a file read, a command run and a pane call on the
+// controller's host. Each queues a Work in the host's inbox, and its node settles the Work with a Result, which the test reads
+// from the store. The pane call reaches the node's pane wake.
+func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
+	getenv, _ := hostMigrationEnv(t, "")
+	st := remoteGrantStore(t)
+	shell, claude := eventWakeShell(t), eventWakeClaude(t)
+	stateDir, err := stateDirOf(getenv)
+	if err != nil {
+		t.Fatalf("state directory: %v", err)
+	}
+	var mu sync.Mutex
+	var woken []string
+	wake := func(_ context.Context, server, pane, text string) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		woken = append(woken, server+" "+pane+" "+text)
+		return true, nil
+	}
+	keeper := newTestKeeper(st, []string{controllerNodeName}, routingNow, idleClock{}.After)
+	reportHeartbeat(t, keeper, controllerNodeName)
+	runAgentOn(t, keeper, controllerNodeName, newNodeAgentWakes(t, shell, claude, "", getenv, wake))
+	host := controllerNodeHost(keeper, controllerNodeName)
+	ctx := t.Context()
+	dir := t.TempDir()
+
+	const session = "controller-session"
+	if _, err := host.Launch(ctx, holderhost.Spec{Session: session, Dir: dir}); err != nil {
+		t.Fatalf("launch session on %s: %v", controllerNodeName, err)
+	}
+	t.Cleanup(func() {
+		if err := host.Stop(context.Background(), session); err != nil {
+			t.Errorf("stop session on %s: %v", controllerNodeName, err)
+		}
+	})
+	const gateSession = "controller-gate"
+	if _, err := host.Exec().Launch(ctx, hostexec.Launch{
+		StateDir: stateDir, Session: gateSession, Path: shell, Args: []string{"-c", "sleep 60"}, Dir: dir,
+		Limit: time.Minute,
+	}); err != nil {
+		t.Fatalf("launch gate on %s: %v", controllerNodeName, err)
+	}
+	holders, err := holder.HoldersDir(getenv)
+	if err != nil {
+		t.Fatalf("holders directory: %v", err)
+	}
+	gateDir, err := holder.SessionDir(holders, gateSession)
+	if err != nil {
+		t.Fatalf("gate directory: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := host.Exec().Stop(context.Background(), gateDir); err != nil {
+			t.Errorf("stop gate on %s: %v", controllerNodeName, err)
+		}
+	})
+	git, err := host.Exec().Git(ctx, hostexec.GitCall{Dir: dir, Args: []string{"--version"}})
+	if err != nil || !strings.HasPrefix(string(git), "git version") {
+		t.Fatalf("git on %s = %q, %v; want git's version", controllerNodeName, git, err)
+	}
+	file := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(file, []byte("controller file\n"), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	data, err := host.Exec().ReadFile(ctx, file)
+	if err != nil || string(data) != "controller file\n" {
+		t.Fatalf("read file on %s = %q, %v; want the file's text", controllerNodeName, data, err)
+	}
+	out, err := host.Exec().Command(ctx, hostexec.CommandCall{Argv: []string{shell, "-c", "echo controller"}, Dir: dir})
+	if err != nil || string(out) != "controller\n" {
+		t.Fatalf("command on %s = %q, %v; want its output", controllerNodeName, out, err)
+	}
+	woke, err := host.WakePane(ctx, "controller-server", "%3", "wake")
+	if err != nil || !woke {
+		t.Fatalf("wake pane on %s = %v, %v; want it woken", controllerNodeName, woke, err)
+	}
+	mu.Lock()
+	gotWoken := slices.Clone(woken)
+	mu.Unlock()
+	if want := []string{"controller-server %3 wake"}; !slices.Equal(gotWoken, want) {
+		t.Fatalf("pane wakes on the node = %q, want %q", gotWoken, want)
+	}
+
+	kinds := []fleetv1.WorkKind{
+		fleetv1.WorkKind_WORK_KIND_LAUNCH, fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH, fleetv1.WorkKind_WORK_KIND_GIT,
+		fleetv1.WorkKind_WORK_KIND_FILE, fleetv1.WorkKind_WORK_KIND_COMMAND, fleetv1.WorkKind_WORK_KIND_WAKE_PANE,
+	}
+	for _, kind := range kinds {
+		items, err := st.InboxItemsOfKind(ctx, controllerNodeName, kind)
+		if err != nil {
+			t.Fatalf("read %s work of %s: %v", kind, controllerNodeName, err)
+		}
+		if len(items) == 0 {
+			t.Errorf("no %s work queued in the inbox of %s", kind, controllerNodeName)
+		}
+		for _, item := range items {
+			if item.Taken.IsZero() || item.Settled.IsZero() || item.Result == nil {
+				t.Errorf("%s work %d of %s was not taken and settled by its node", kind, item.ID, controllerNodeName)
+			}
+		}
+	}
+}
+
+// TestControllerRunsNodeNoLocalRouting checks that the controller's routing and the session manager's hosts hold no local host:
+// the controller's name routes to its fleet host's Exec, and the manager runs its sessions on its fleet host, as every host does.
+func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
+	getenv, root := hostMigrationEnv(t, "")
+	keeper := newTestKeeper(remoteGrantStore(t), []string{controllerNodeName}, routingNow, idleClock{}.After)
+	opts, err := parseFlags([]string{"--host", controllerNodeName, "--socket", filepath.Join(root, "orreryd.sock")}, getenv)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+	opts.fleet = &enginehost.Fleet{Keeper: keeper, Work: keeper}
+	routed, remotes := routedHosts(t.Context(), opts, controllerNodeName, getenv, slog.New(slog.DiscardHandler))
+	if _, ok := routed[controllerNodeName].(*fleethost.Exec); !ok {
+		t.Errorf("routing of %s is %T, want its fleet host's Exec", controllerNodeName, routed[controllerNodeName])
+	}
+	for name, host := range routed {
+		if _, local := host.(*hostexec.Local); local {
+			t.Errorf("routing of %s holds a hostexec.Local", name)
+		}
+	}
+	managed := holderHosts(remotes)
+	if _, ok := managed[controllerNodeName].(*fleethost.Host); !ok {
+		t.Errorf("the manager's host %s is %T, want its fleet host", controllerNodeName, managed[controllerNodeName])
+	}
+	for name, host := range managed {
+		if _, local := host.(*holderhost.Local); local {
+			t.Errorf("the manager's hosts hold a holderhost.Local for %s", name)
+		}
+	}
+}
+
+// TestControllerRunsNodeStoppedKeepsSessions starts a session on the controller's host, then stops the controller's node. The
+// session's holder keeps running on the machine while the node is gone. Once a node for the controller's name is heard again,
+// the session's holder answers through it, so the session resumes through the node.
+func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
+	getenv, _ := hostMigrationEnv(t, "")
+	st := remoteGrantStore(t)
+	shell, claude := eventWakeShell(t), eventWakeClaude(t)
+	keeper := newTestKeeper(st, []string{controllerNodeName}, routingNow, idleClock{}.After)
+	reportHeartbeat(t, keeper, controllerNodeName)
+	stopNode := runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, shell, claude, "", getenv))
+	host := controllerNodeHost(keeper, controllerNodeName)
+	ctx := t.Context()
+
+	const session = "controller-kept"
+	if _, err := host.Launch(ctx, holderhost.Spec{Session: session, Dir: t.TempDir()}); err != nil {
+		t.Fatalf("launch session on %s: %v", controllerNodeName, err)
+	}
+	holders, err := holder.HoldersDir(getenv)
+	if err != nil {
+		t.Fatalf("holders directory: %v", err)
+	}
+	dir, err := holder.SessionDir(holders, session)
+	if err != nil {
+		t.Fatalf("session directory: %v", err)
+	}
+
+	stopNode()
+	if alive, err := holder.Live(dir); err != nil || !alive {
+		t.Fatalf("holder of %s with its node stopped = %v, %v; want it running", session, alive, err)
+	}
+
+	runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, shell, claude, "", getenv))
+	alive, err := host.HolderAlive(ctx, dir)
+	if err != nil || !alive {
+		t.Fatalf("holder of %s once its node is heard again = %v, %v; want it answered alive through the node", session, alive, err)
+	}
+	if err := host.Stop(ctx, session); err != nil {
+		t.Fatalf("stop session on %s: %v", controllerNodeName, err)
+	}
 }
