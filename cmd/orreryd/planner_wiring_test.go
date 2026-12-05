@@ -62,6 +62,7 @@ func TestSessionsHostParksEpicWithoutRoleFile(t *testing.T) {
 	opts := options{
 		socket: filepath.Join(t.TempDir(), "orreryd.sock"),
 	}
+	opts.fleet = controllerNodeFleet(t, st, plannerWiringHost, opts, getenv)
 	host, err := startSessions(
 		ctx, opts, plannerWiringHost, st, &recordingRouter{}, nil, slog.New(slog.DiscardHandler), getenv,
 	)

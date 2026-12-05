@@ -125,15 +125,20 @@ func (k *Keeper) paneReport(ctx context.Context, host string, report *fleetv1.Pa
 
 // storePane stores pane, of host, in the host's stored heartbeat, heard now, and then as the pane's row. The listing
 // replaces the entry whose orrery id is snapshot's, or gains the pane when no entry has that id. A host that has never
-// reported starts a heartbeat whose listing is the pane alone.
+// reported starts a heartbeat whose listing is the pane alone. Such a listing carries no protocol that a heartbeat of the
+// host reported, so it holds the protocol at ProtocolVersion: a pane report never makes a host behind, and the host's first
+// heartbeat sets its real protocol.
 func (k *Keeper) storePane(
 	ctx context.Context, host string, pane *fleetv1.HostPane, snapshot node.PaneSnapshot, now time.Time,
 ) error {
 	k.reports.Lock()
 	defer k.reports.Unlock()
-	hb, _, err := k.storedHeartbeat(ctx, host)
+	hb, heard, err := k.storedHeartbeat(ctx, host)
 	if err != nil {
 		return err
+	}
+	if heard.IsZero() {
+		hb.Protocol = ProtocolVersion
 	}
 	hb.Panes = replacePane(hb.Panes, snapshot.ID, pane)
 	data, err := proto.Marshal(hb)

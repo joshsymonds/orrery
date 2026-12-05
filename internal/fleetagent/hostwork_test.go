@@ -233,3 +233,70 @@ func TestHostWorkRunEnds(t *testing.T) {
 		}
 	})
 }
+
+// appliedWrites is the HostWork of the write-copy test. Its Answer of a write records the write's id on applied, which is how the
+// test counts the applications of a write, and answers the write ok. Follow and SettleWrite are not used here, so the embedded nil
+// HostWork supplies them.
+type appliedWrites struct {
+	fleetagent.HostWork
+	applied chan string
+}
+
+// Answer records the write id of work as applied, and answers work ok.
+func (h appliedWrites) Answer(_ context.Context, work *fleetv1.Work) *fleetv1.Result {
+	h.applied <- work.GetWrite().GetWriteId()
+	return &fleetv1.Result{Id: work.GetId(), Ok: true}
+}
+
+// TestWriteCopyUnderLaterItemAppliedOnce delivers a write, and once its Result has been stored and reported, delivers a copy of it:
+// a second write item with a higher id and the same write id, as a controller that restarts resends a prompt whose write is still
+// in flight. The copy is answered ok as a duplicate, and the write is applied once.
+func TestWriteCopyUnderLaterItemAppliedOnce(t *testing.T) {
+	t.Parallel()
+	write := func(id string) *fleetv1.Work {
+		return &fleetv1.Work{Id: id, Kind: &fleetv1.Work_Write{Write: &fleetv1.Write{
+			Follow: "f1", WriteId: "w1", Data: []byte("a\n"),
+		}}}
+	}
+	server := &takeServer{streams: make(chan takeStream, 2), reports: make(chan *fleetv1.ReportRequest, 16)}
+	server.streams <- takeStream{works: []*fleetv1.Work{write("h1")}}
+	server.streams <- takeStream{works: []*fleetv1.Work{write("h2")}, hold: true}
+	host := appliedWrites{applied: make(chan string, 4)}
+	// settled signals once the first write's Result is stored and sent, and its follow is told the write is settled.
+	settled := make(chan struct{}, 2)
+	clock := newFakeClock()
+	cfg := fleetagent.Config{
+		Host:        testHost,
+		Fleet:       newTakeClient(t, server),
+		Build:       testBuild,
+		StateDir:    t.TempDir(),
+		Clock:       clock,
+		HostWork:    host,
+		AfterSettle: func(*fleetv1.Work) { settled <- struct{}{} },
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+
+	if got := (<-server.reports).GetResult(); !proto.Equal(got, hostWorkResult("h1")) {
+		t.Fatalf("first report = %v, want the ok Result of write h1", got)
+	}
+	<-settled
+	(<-clock.waits).ch <- time.Time{}
+	got := (<-server.reports).GetResult()
+	want := &fleetv1.Result{
+		Id: "h2", Ok: true, Build: testBuild,
+		Answer: &fleetv1.Result_Write{Write: &fleetv1.WriteAnswer{Duplicate: true}},
+	}
+	if !proto.Equal(got, want) {
+		t.Errorf("copy report = %v, want the ok duplicate Result %v of write h2", got, want)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if n := len(host.applied); n != 1 {
+		t.Errorf("write w1 was applied %d times, want once", n)
+	}
+}

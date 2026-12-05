@@ -327,11 +327,13 @@ func runsUntilStopped(name string, args []string) bool {
 // the node it started, or nil when one already served it. A node outlives an orreryd restart, as the controller's node
 // does in production, so a restarted orreryd finds the node its first start launched. The node runs as the controller's
 // machine runs it: orrery node --controller testHost
-// --session-socket sessions.sock, with the tmux server and daemon socket of args and the environment of the orreryd,
+// --session-socket sessions.sock --root <the test's directory> (see nodeRoots), with the tmux server and daemon socket of
+// args and the environment of the orreryd,
 // except NOTIFY_SOCKET, which would make the node notify the test's systemd. orreryd binds no hook socket and no notices
 // socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach orreryd through
 // it. With --sessions the node starts once sessions.sock listens: the node dials it, and orreryd writes the Gradle
-// environment before it listens. SHELL is set to /bin/sh, which the node requires to be absolute. The node's summaries
+// environment before it listens. SHELL is the daemon's --session-shell, or /bin/sh when args name none, since the node
+// requires SHELL to be absolute and starts its sessions with it. The node's summaries
 // and holders run claude from its PATH, as the controller's machine does, so when args name a --claude, the node's PATH
 // leads with a claude that runs that binary.
 func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, args []string) *orreryProcess {
@@ -350,7 +352,17 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 	}
 	nodeArgs = append(nodeArgs, "--socket", socket, "node", "--controller", testHost,
 		"--session-socket", protocol.SessionSocketPath(socket))
-	nodeEnv := append(withoutEnv(env, "NOTIFY_SOCKET"), "SHELL=/bin/sh")
+	nodeArgs = append(nodeArgs, nodeRoots(env)...)
+	// The node runs the holders of the controller's sessions, so it runs them under the scope the daemon was given, as
+	// the controller's node does with the daemon's --holder-scope.
+	if scope := flagValue(args, "--holder-scope"); scope != "" {
+		nodeArgs = append(nodeArgs, "--holder-scope", scope)
+	}
+	sessionShell := "/bin/sh"
+	if shell := flagValue(args, "--session-shell"); shell != "" {
+		sessionShell = shell
+	}
+	nodeEnv := append(withoutEnv(env, "NOTIFY_SOCKET"), "SHELL="+sessionShell)
 	if claude := flagValue(args, "--claude"); claude != "" {
 		shimDir := t.TempDir()
 		exectest.WriteFile(t, filepath.Join(shimDir, "claude"), []byte("#!/bin/sh\nexec '"+claude+"' \"$@\"\n"), 0o700)
@@ -360,6 +372,19 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 	node := launchProcess(t, "orrery", nodeEnv, false, nodeArgs...)
 	node.waitForListener(t, socket)
 	return node
+}
+
+// nodeRoots returns the --root flags that give the node the directory the test's repositories and worktrees lie in: the
+// parent of the environment's HOME, which the fixtures make a directory of the test's own (engineFixture's HOME is a
+// directory directly under the fixture root that holds the repositories). A production controller's node is given the
+// roots of its repositories (nix/home-manager.nix node.roots), and the node admits git, files and gates only under its
+// roots, so a test's controller work is refused without one. Nothing is given when HOME is unset or relative.
+func nodeRoots(env []string) []string {
+	home := envLookup(env)("HOME")
+	if !filepath.IsAbs(home) {
+		return nil
+	}
+	return []string{"--root", filepath.Dir(home)}
 }
 
 // nodeServes reports whether a node already serves the daemon socket. Only the controller's node binds that socket, so a

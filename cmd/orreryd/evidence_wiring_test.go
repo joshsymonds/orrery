@@ -43,6 +43,7 @@ func TestSessionsEngineAnswersListEvidenceWithStore(t *testing.T) {
 	getenv, path := evidenceWiringEnv(t)
 	st := openPaneStore(t, path)
 	opts := evidenceWiringOptions(t)
+	opts.fleet = controllerNodeFleet(t, st, evidenceWiringHost, opts, getenv)
 	host, err := startSessions(
 		ctx, opts, evidenceWiringHost, st, &recordingRouter{}, nil,
 		slog.New(slog.DiscardHandler), getenv,
@@ -78,6 +79,7 @@ func TestSessionsHostTakesUpJudgingEvidenceRun(t *testing.T) {
 	opts := evidenceWiringOptions(t)
 	written, epicWrites := newEpicWritesSeam()
 	opts.epicWrites = epicWrites
+	opts.fleet = controllerNodeFleet(t, st, evidenceWiringHost, opts, getenv)
 	host, err := startSessions(
 		ctx, opts, evidenceWiringHost, st, &recordingRouter{}, nil,
 		slog.New(slog.DiscardHandler), getenv,

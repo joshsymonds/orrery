@@ -149,6 +149,7 @@ func TestCronFireThroughOrrerydWiring(t *testing.T) {
 			return nil
 		},
 	}
+	opts.fleet = controllerNodeFleet(t, st, cronWiringHost, opts, getenv)
 	host, err := startSessions(ctx, opts, cronWiringHost, st, nil, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)

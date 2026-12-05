@@ -33,14 +33,59 @@ type launchRecordingHost struct {
 	holderhost.Host
 	mu       sync.Mutex
 	sessions []string
+	// hold, when set, runs once a Launch has started its holder, before the launch returns to the manager.
+	hold func(id string)
+	// acted lists the holder operations the host was asked for, as "op id", in order.
+	acted []string
 }
 
-// Launch records the session spec names, then launches it on the Local.
+// Launch records the session spec names, then launches it on the Local, then runs hold if it is set.
 func (h *launchRecordingHost) Launch(ctx context.Context, spec holderhost.Spec) (*session.Session, error) {
 	h.mu.Lock()
 	h.sessions = append(h.sessions, spec.Session)
 	h.mu.Unlock()
-	return h.Host.Launch(ctx, spec)
+	sess, err := h.Host.Launch(ctx, spec)
+	if err == nil && h.hold != nil {
+		h.hold(spec.Session)
+	}
+	return sess, err
+}
+
+// Reattach, Stop, Kill and Clear record the holder operation asked of the host, then carry it out.
+func (h *launchRecordingHost) Reattach(
+	ctx context.Context, id string, replayFrom int64, version int,
+) (holderhost.Process, []string, error) {
+	h.act("reattach", id)
+	return h.Host.Reattach(ctx, id, replayFrom, version)
+}
+
+func (h *launchRecordingHost) Stop(ctx context.Context, id string) error {
+	h.act("stop", id)
+	return h.Host.Stop(ctx, id)
+}
+
+func (h *launchRecordingHost) Kill(ctx context.Context, id string) error {
+	h.act("kill", id)
+	return h.Host.Kill(ctx, id)
+}
+
+func (h *launchRecordingHost) Clear(ctx context.Context, id string) error {
+	h.act("clear", id)
+	return h.Host.Clear(ctx, id)
+}
+
+// act records that the operation op was asked for session id.
+func (h *launchRecordingHost) act(op, id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.acted = append(h.acted, op+" "+id)
+}
+
+// actions returns the holder operations asked of the host, in order.
+func (h *launchRecordingHost) actions() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.acted)
 }
 
 // launched returns the session ids Launch was called with, in order.
@@ -273,5 +318,60 @@ func TestStepSessionOnHostHeader(t *testing.T) {
 	named := []string{fake.starts[0].Host, fake.starts[1].Host}
 	if want := []string{"", "a"}; !slices.Equal(named, want) {
 		t.Errorf("StartStep named hosts = %q, want %q", named, want)
+	}
+}
+
+// TestStepSessionOnHostReconcileWaitsForStartStep covers a reconcile pass of a step's host that runs while the step's
+// launch is held open. The holder is listed by the host, but its process is not registered yet. The host's lock is held
+// through that window, so the pass waits for StartStep to register the process. The pass then neither re-adopts, stops
+// nor clears the holder, and the step runs as started.
+func TestStepSessionOnHostReconcileWaitsForStartStep(t *testing.T) {
+	t.Parallel()
+	f := newStepHostRig(t)
+	launched := make(chan struct{})
+	release := make(chan struct{})
+	releaseHold := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseHold)
+	f.b.hold = func(string) {
+		close(launched)
+		<-release
+	}
+	dir := t.TempDir()
+	started := make(chan error, 1)
+	go func() {
+		step := testStep(stepA, dir)
+		step.Host = "b"
+		step.Prompt = "STALL"
+		started <- f.m.StartStep(t.Context(), step)
+	}()
+	<-launched
+	if lock := f.m.hostLock("b"); lock.TryLock() {
+		lock.Unlock()
+		t.Fatalf("host b's lock is free while step %s launches, "+
+			"so a reconcile pass could read its holder early", stepA)
+	}
+	pass := make(chan struct{})
+	go func() {
+		defer close(pass)
+		f.m.reconcileReachable(t.Context(), placedHost{name: "b", host: f.b})
+	}()
+	releaseHold()
+	if err := <-started; err != nil {
+		t.Fatalf("StartStep of step %s on b: %v", stepA, err)
+	}
+	<-pass
+	if acted := f.b.actions(); len(acted) != 0 {
+		t.Errorf("host b was asked %v for step %s, want no holder operation", acted, stepA)
+	}
+	checkHolderOn(t, stepA, f.stateB, f.stateA)
+	if !f.m.stepRunning(stepA) {
+		t.Errorf("step %s is not running after StartStep, want it running as started", stepA)
+	}
+	row, err := f.st.EngineSession(t.Context(), stepA)
+	if err != nil {
+		t.Fatalf("read row of step %s: %v", stepA, err)
+	}
+	if row.State != string(protocol.StateWorking) {
+		t.Errorf("state of step %s = %q, want %q", stepA, row.State, protocol.StateWorking)
 	}
 }

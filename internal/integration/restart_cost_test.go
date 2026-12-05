@@ -24,6 +24,11 @@ const (
 // restartIDFormat is the printf format of the i-th seeded row's id, in Go and in SQLite alike.
 const restartIDFormat = "restart-%05d"
 
+// restartEventAt is the time of the one event each seeded row holds. It is after every cutoff the store's retention prune
+// computes, so the prune keeps each row, as it keeps any session that has an event within the retention: a seeded row with
+// no event is stale, and the prune removes it at once.
+const restartEventAt = 4_102_444_800
+
 // restartRowID is the id of the i-th row seedRestartRows adds.
 func restartRowID(i int) string {
 	return fmt.Sprintf(restartIDFormat, i)
@@ -32,9 +37,10 @@ func restartRowID(i int) string {
 // seedRestartRows adds count engine rows to the store at path, the i-th with id restartRowID(i). Every
 // restartTurnEvery-th row is a turn that was running: working every restartWorkingEvery-th row, waiting with a question
 // the rest. The other rows cycle through done, stopped, failed and interrupted by i modulo 4, the failed and
-// interrupted ones with their reason. Every restartTextEvery-th row, from row 1, holds one unfinished text block.
-// SQLite makes the rows itself, in two statements of one transaction: a statement per row, as ApplyEngine runs, costs
-// seconds for this many rows, more than the restart under test.
+// interrupted ones with their reason. Every row holds one event at restartEventAt, so the retention prune keeps it, and
+// every restartTextEvery-th row, from row 1, holds one unfinished text block. SQLite makes the rows itself, in
+// statements of one transaction: a statement per row, as ApplyEngine runs, costs seconds for this many rows, more than
+// the restart under test.
 func seedRestartRows(t *testing.T, path string, count int) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", path)
@@ -69,6 +75,13 @@ func seedRestartRows(t *testing.T, path string, count int) {
 			END
 		FROM n`, count, restartIDFormat, store.KindEngine, restartWorkingEvery, restartTurnEvery); err != nil {
 		t.Fatalf("seed sessions: %v", err)
+	}
+	if _, err = tx.Exec(`
+		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1)
+		INSERT INTO events (session_id, kind, at, payload)
+		SELECT printf(?2, i), ?3, ?4, '' FROM n`,
+		count, restartIDFormat, store.EventSessionAdded, restartEventAt); err != nil {
+		t.Fatalf("seed session events: %v", err)
 	}
 	if _, err = tx.Exec(`
 		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1)
@@ -118,17 +131,11 @@ func startRestartDaemon(t *testing.T, f *engineFixture) *orreryProcess {
 	return daemon
 }
 
-// requireRestartSettled fails the test unless the first working row the restart settled reads interrupted.
+// requireRestartSettled waits until the first working row the restart settles reads interrupted. The restart settles a
+// row once its controller's node is heard, so the row reads working until then.
 func requireRestartSettled(t *testing.T, f *engineFixture) {
 	t.Helper()
-	working := restartRowID(0)
-	history, err := f.reader.EngineHistory(t.Context(), working, 0, 1)
-	if err != nil {
-		t.Fatalf("read working row %s: %v", working, err)
-	}
-	if history.State != "interrupted" {
-		t.Fatalf("working row %s state %q after restart, want interrupted", working, history.State)
-	}
+	f.waitForHistory(t, restartRowID(0), func(h store.EngineHistory) bool { return h.State == "interrupted" })
 }
 
 // TestRestartServesSessionsOverALargeStore proves that an orreryd with --sessions restarting on a store of

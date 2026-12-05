@@ -86,7 +86,13 @@ func TestOrrerydStopEndsWithJudgesAndSummaryInFlight(t *testing.T) {
 	}
 	pane := strings.TrimSpace(out)
 	// The session's home is the rig's HOME, which the daemon reads its session registry under.
-	session := startClaudeSession(t, client, filepath.Join(r.f.root, "home"), pane, t.TempDir())
+	// The pane's directory lies under the rig's root, which the controller's node admits, as a pane's repository does on the
+	// controller: a directory outside it is refused when the pane's context is stamped, so its done judge never runs.
+	paneDir := filepath.Join(r.f.root, "pane")
+	if err = os.MkdirAll(paneDir, 0o700); err != nil {
+		t.Fatalf("make the pane's directory: %v", err)
+	}
+	session := startClaudeSession(t, client, filepath.Join(r.f.root, "home"), pane, paneDir)
 	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
 	waittest.Until(t, daemon.done, "the pane's summary run", func() bool { return heldRun(t, pids, summaryMark) })

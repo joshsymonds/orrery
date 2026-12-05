@@ -113,6 +113,7 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	stop := startHostMigrationServe(t, getenv, opts)
+	startSocketNode(t, socket, name, opts, getenv)
 	if got := deskHelloHost(t, socket); got != name {
 		t.Errorf("desk hello host = %q, want %q", got, name)
 	}
@@ -138,6 +139,7 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 	})
 	sessions := evidenceWiringOptions(t)
 	sessions.orrery = name
+	sessions.fleet = controllerNodeFleet(t, st, name, sessions, getenv)
 	host, err := startSessions(t.Context(), sessions, name, st, &recordingRouter{}, nil,
 		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {

@@ -226,25 +226,25 @@ func answerDelivered(
 	return nil
 }
 
-// joinOrAnswerSettled handles a delivered Work that needs no run of its own. A write at or below the highest settled write of its
-// follow is answered failed and is not carried out again (see hostRuns.settledWrite): its records are gone, and the holder may have
-// forgotten its id, so carrying it out again would apply the write a second time. The controller has the write's Result, so that
-// answer settles nothing. This is checked before the live run, since a run that has reported its write's Result stays live until
-// it ends, a moment after its records are removed; a copy delivered in that moment would join a run that answers nothing. A
-// host-work item whose run is live is otherwise joined to that run, which settles it. A host-work item whose run has ended with
-// its Result is answered with that Result and is not carried out again: a Take may deliver an item it claimed before the Result
-// was stored (see Keeper.Take), and carrying out a follow again would start a second tender on its holder, which cuts the
-// tender that runs. It reports whether the Work was handled here.
+// joinOrAnswerSettled handles a delivered Work that needs no run of its own. A write whose write id has had its Result reported for
+// its follow is answered ok as a duplicate and is not carried out again (see hostRuns.settledWrite): its holder may have forgotten
+// the id, so carrying it out again would apply the write a second time, whichever item carries it. A copy that the controller
+// resends after a restart is then stored as settled, since the write it copies is applied. This is checked before the live run,
+// since a run that has reported its write's Result stays live until it ends, a moment after its records are removed; a copy
+// delivered in that moment would join a run that answers nothing. A host-work item whose run is live is otherwise joined to that
+// run, which settles it. A host-work item whose run has ended with its Result is answered with that Result and is not carried out
+// again: a Take may deliver an item it claimed before the Result was stored (see Keeper.Take), and carrying out a follow again
+// would start a second tender on its holder, which cuts the tender that runs. It reports whether the Work was handled here.
 func joinOrAnswerSettled(ctx context.Context, cfg Config, runs *hostRuns, work *fleetv1.Work) (bool, error) {
 	id := work.GetId()
 	write := work.GetWrite()
-	if write != nil && runs.settledWrite(write.GetFollow(), id) {
-		cfg.Logger.InfoContext(ctx, "fleetagent: write settled already, not carried out again", "id", id)
+	if write != nil && runs.settledWrite(write.GetFollow(), write.GetWriteId()) {
+		cfg.Logger.InfoContext(ctx, "fleetagent: write applied already, not carried out again", "id", id)
 		return true, sendResult(ctx, cfg, &fleetv1.Result{
-			Id:         id,
-			Build:      cfg.Build,
-			ResultCode: fleetv1.ResultCode_RESULT_CODE_FAILED,
-			Detail:     fmt.Sprintf("write %s was settled already, so it is not carried out again", id),
+			Id:     id,
+			Ok:     true,
+			Build:  cfg.Build,
+			Answer: &fleetv1.Result_Write{Write: &fleetv1.WriteAnswer{Duplicate: true}},
 		})
 	}
 	if !isHostWork(work) {
