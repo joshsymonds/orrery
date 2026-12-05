@@ -681,10 +681,71 @@ func seenOption(t *testing.T, tmux *tmuxctl.Client, pane string) int64 {
 // HostPanesHandler, which answers each pane call with no report, as a node does. The handler has no login guard.
 func hostPanesClient(t *testing.T, tmux *tmuxctl.Client, host string) orreryv1connect.PanesClient {
 	t.Helper()
-	path, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: host, NewTimer: neverTimer})
+	return hostPanesClientWith(t, server.HostPanesConfig{Tmux: tmux, Host: host, NewTimer: neverTimer})
+}
+
+// hostPanesClientWith returns the Panes client of the node cfg configures, served through HostPanesHandler.
+func hostPanesClientWith(t *testing.T, cfg server.HostPanesConfig) orreryv1connect.PanesClient {
+	t.Helper()
+	return panesClient(t, hostPanesMux(cfg))
+}
+
+// hostPanesMux returns the mux that serves the HostPanesHandler of cfg at its path.
+func hostPanesMux(cfg server.HostPanesConfig) http.Handler {
+	path, handler := server.HostPanesHandler(cfg)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
-	return panesClient(t, mux)
+	return mux
+}
+
+// seenCall is one seen report a node's handler made: the pane and the seen time it reports.
+type seenCall struct {
+	pane string
+	seen int64
+}
+
+// readCall is one read report a node's handler made: the pane and the read time it reports.
+type readCall struct {
+	pane string
+	at   int64
+}
+
+// hostReports records the seen and read reports of a node's handler under test. A handler reports from the goroutine of
+// its call or stream, so the reports are guarded by mu. seenErr, when set, is what the seen reporter returns.
+type hostReports struct {
+	mu      sync.Mutex
+	seen    []seenCall
+	reads   []readCall
+	seenErr error
+}
+
+// reportSeen records a seen report of pane at seen, and returns seenErr. It is the Seen reporter of the handler.
+func (r *hostReports) reportSeen(pane string, seen int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seen = append(r.seen, seenCall{pane: pane, seen: seen})
+	return r.seenErr
+}
+
+// reportRead records a read report of pane at at. It is the Read reporter of the handler.
+func (r *hostReports) reportRead(pane string, at int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reads = append(r.reads, readCall{pane: pane, at: at})
+}
+
+// seenCalls returns the seen reports recorded so far.
+func (r *hostReports) seenCalls() []seenCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.seen)
+}
+
+// readCalls returns the read reports recorded so far.
+func (r *hostReports) readCalls() []readCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.reads)
 }
 
 // synthOrigin is the synthetic opening prompt of the conversation fixtures.
@@ -1256,12 +1317,18 @@ func TestServePaneSeenUnsetZeroReportsNothing(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	client := hostPanesClient(t, tmux, "synthetic-host")
+	reports := &hostReports{}
+	client := hostPanesClientWith(t, server.HostPanesConfig{
+		Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer, Seen: reports.reportSeen,
+	})
 
 	zero := int64(0)
 	if _, err := client.MarkSeen(t.Context(),
 		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: pane, ReadUpTo: &zero})); err != nil {
 		t.Fatalf("Panes.MarkSeen: %v", err)
+	}
+	if calls := reports.seenCalls(); len(calls) != 0 {
+		t.Fatalf("reports = %+v, want none for a pane that holds no seen time", calls)
 	}
 	if _, ok, err := tmux.PaneOption(t.Context(), pane, protocol.OptionSeen); err != nil || ok {
 		t.Fatalf("%s set = %t (err %v) after read_up_to 0, want unset", protocol.OptionSeen, ok, err)
@@ -1273,7 +1340,10 @@ func TestServePaneSeenRejectedRequestReportsNothing(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	client := hostPanesClient(t, tmux, "synthetic-host")
+	reports := &hostReports{}
+	client := hostPanesClientWith(t, server.HostPanesConfig{
+		Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer, Seen: reports.reportSeen,
+	})
 
 	negative := int64(-1)
 	_, err := client.MarkSeen(
@@ -1285,6 +1355,9 @@ func TestServePaneSeenRejectedRequestReportsNothing(t *testing.T) {
 	assertCode(t, err, connect.CodeInvalidArgument)
 	_, err = client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: "%999999"}))
 	assertCode(t, err, connect.CodeNotFound)
+	if calls := reports.seenCalls(); len(calls) != 0 {
+		t.Fatalf("reports = %+v after rejected requests, want none", calls)
+	}
 }
 
 // conversationGoal returns the goal Panes.Conversation answers for pane through client.

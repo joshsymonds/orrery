@@ -4,18 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleetagent"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/server"
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // pickerHosts is the Hosts client of a controller whose picker runs its actions on the controller's own node. The
@@ -114,4 +124,233 @@ func (p pickerPanes) Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.
 		answer.Pane = strings.TrimSpace(out)
 	}
 	return answer, nil
+}
+
+// startControllerNode runs the host loop of the controller's own node on rig until the test ends: fleetagent.Take for
+// routingController, with its panes served by panes. It is the host loop that startHost runs for routingHost, under the
+// controller's name, so each call and Work the controller's panes take comes through the controller's inbox.
+func startControllerNode(t *testing.T, rig *paneWorkRig, panes node.HostPanes) {
+	t.Helper()
+	cfg := fleetagent.Config{
+		Host: routingController,
+		Fleet: fleetv1connect.NewFleetClient(
+			&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingController}}, rig.url,
+		),
+		Panes:    panes,
+		Folders:  func() ([]string, []string) { return nil, nil },
+		StateDir: t.TempDir(),
+		Clock:    quietClock{},
+		Logger:   slog.New(slog.DiscardHandler),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- fleetagent.Take(ctx, cfg) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("take of %s: %v", routingController, err)
+		}
+	})
+}
+
+// awaitControllerNode waits until the open Take of routingController takes the rig's calls: until a call of the
+// controller is no longer refused as unavailable.
+func awaitControllerNode(t *testing.T, rig *paneWorkRig) {
+	t.Helper()
+	probe := &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: &orreryv1.ScreenRequest{Pane: routingPane}}}
+	waittest.Until(t, nil, "host "+routingController+" takes its work", func() bool {
+		_, err := rig.fleet.Call(t.Context(), connect.NewRequest(&fleetv1.HostsCallRequest{
+			Host: routingController, Work: probe,
+		}))
+		return connect.CodeOf(err) != connect.CodeUnavailable
+	})
+}
+
+// controllerServe returns the guarded handler of a controller named routingController that admits allowedLogin, serves
+// its panes from the reports stored at path, routes its calls to the hosts named by hosts through fleet, and runs over
+// tmux. It takes the picker configuration picker, when non-nil.
+func controllerServe(
+	t *testing.T, tmux *tmuxctl.Client, path string, fleet fleetv1connect.HostsClient, hosts []string,
+	picker func() (open.Config, error),
+) http.Handler {
+	t.Helper()
+	handler, err := server.New(server.Config{
+		Logins:   []string{allowedLogin},
+		Tmux:     tmux,
+		Push:     newPushStore(t),
+		HostName: routingController,
+		Hosts:    hosts,
+		Fleet:    fleet,
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
+		Picker:   picker,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return handler
+}
+
+// heartbeatWithPanes returns a heartbeat that reports panes, and no folders.
+func heartbeatWithPanes(panes ...*orreryv1.Pane) *fleetv1.Heartbeat {
+	heartbeat := &fleetv1.Heartbeat{}
+	for _, pane := range panes {
+		heartbeat.Panes = append(heartbeat.Panes, &fleetv1.HostPane{Pane: pane})
+	}
+	return heartbeat
+}
+
+// TestControllerPanesThroughNodeList lists the panes of a controller and of another host from the reports each stored,
+// and no tmux that serve runs: a pane live on the controller's tmux that its node has not reported is not listed.
+func TestControllerPanesThroughNodeList(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	startSession(t, tmux, "unreported", longCommand)
+	path := seedReports(t,
+		storedReport{
+			host: routingController, heard: time.Unix(reportUnix, 0),
+			heartbeat: heartbeatWithPanes(&orreryv1.Pane{Id: "%3", Session: "controller-session"}),
+		},
+		storedReport{
+			host: routingHost, heard: time.Unix(reportUnix, 0),
+			heartbeat: heartbeatWithPanes(&orreryv1.Pane{Id: "%4", Session: "host-session"}),
+		},
+	)
+	handler := controllerServe(t, tmux, path, nil, []string{routingHost}, nil)
+
+	got := map[string]string{}
+	for _, pane := range listPanes(t, handler) {
+		got[pane.GetId()] = pane.GetHost()
+	}
+	want := map[string]string{"%3": routingController, "%4": routingHost}
+	if !maps.Equal(got, want) {
+		t.Fatalf("Panes.List hosts by pane = %v, want %v: each host's panes from its stored report, and none from tmux",
+			got, want)
+	}
+}
+
+// hostsRecorder is the Hosts service of a controller's fleet in the call tests. It answers each Call with a screen, each
+// Send as queued, and each Watch with one delta that it then holds open, and it records the host each call names.
+type hostsRecorder struct {
+	fleetv1connect.UnimplementedHostsHandler
+	mu    sync.Mutex
+	hosts []string
+}
+
+// note records a call that names host.
+func (h *hostsRecorder) note(host string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.hosts = append(h.hosts, host)
+}
+
+// namedHosts returns the host of each call recorded so far, in arrival order.
+func (h *hostsRecorder) namedHosts() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.hosts...)
+}
+
+// Call records the host of req and answers with a screen.
+func (h *hostsRecorder) Call(
+	_ context.Context,
+	req *connect.Request[fleetv1.HostsCallRequest],
+) (*connect.Response[fleetv1.HostsCallResponse], error) {
+	h.note(req.Msg.GetHost())
+	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: &fleetv1.Result{
+		Ok:     true,
+		Answer: &fleetv1.Result_Screen{Screen: &orreryv1.ScreenResponse{Screen: []byte("synthetic screen")}},
+	}}), nil
+}
+
+// Send records the host of req and answers queued, with no Result.
+func (h *hostsRecorder) Send(
+	_ context.Context,
+	req *connect.Request[fleetv1.HostsSendRequest],
+) (*connect.Response[fleetv1.HostsSendResponse], error) {
+	h.note(req.Msg.GetHost())
+	return connect.NewResponse(&fleetv1.HostsSendResponse{}), nil
+}
+
+// Watch records the host of req, sends one delta, and holds the stream open until its context ends.
+func (h *hostsRecorder) Watch(
+	ctx context.Context,
+	req *connect.Request[fleetv1.HostsWatchRequest],
+	stream *connect.ServerStream[fleetv1.HostsWatchResponse],
+) error {
+	h.note(req.Msg.GetHost())
+	if err := stream.Send(&fleetv1.HostsWatchResponse{Delta: &orreryv1.WatchConversationResponse{}}); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return nil
+}
+
+// TestControllerPanesThroughNodeCalls makes each kind of call on a controller pane with Host set to the controller, and
+// requires that each one reach the Hosts client under the controller's name.
+func TestControllerPanesThroughNodeCalls(t *testing.T) {
+	t.Parallel()
+	recorder := &hostsRecorder{}
+	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(recorder)
+	mux := http.NewServeMux()
+	mux.Handle(hostsPath, hostsHandler)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	fleet := fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
+	tmux := newTmuxServer(t)
+	startSession(t, tmux, "controller", longCommand)
+	path := seedReports(t)
+	client := panesClient(t, controllerServe(t, tmux, path, fleet, []string{routingHost}, nil))
+
+	if _, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{
+		Pane: routingPane, Host: routingController,
+	})); err != nil {
+		t.Fatalf("Panes.Screen of the controller's pane: %v", err)
+	}
+	if _, err := client.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
+		Pane: routingPane, Text: routedText, Host: routingController,
+	})); err != nil {
+		t.Fatalf("Panes.SendText of the controller's pane: %v", err)
+	}
+	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{
+		Pane: routingPane, Host: routingController,
+	})); err != nil {
+		t.Fatalf("Panes.MarkSeen of the controller's pane: %v", err)
+	}
+	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{
+		Pane: routingPane, Host: routingController,
+	})
+	stream.next(t)
+
+	want := []string{routingController, routingController, routingController, routingController}
+	if got := recorder.namedHosts(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("the Hosts client saw calls naming %v, want %v", got, want)
+	}
+}
+
+// TestControllerPanesThroughNodePickerOpen runs a picker row on the controller, and requires that its open reaches the
+// controller's inbox as an open_pane Work, carried out by the controller's own node.
+func TestControllerPanesThroughNodePickerOpen(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	root := t.TempDir()
+	paneDir := t.TempDir()
+	startPickerDirSession(t, tmux, paneDir)
+	claude, runs := installPickerClaude(t, "pane d1\ntask: no\n", false)
+	cfg := pickerConfig(tmux, claude, root)
+	picker := func() (open.Config, error) { return cfg, nil }
+	rig := newPaneWorkRig(t)
+	startControllerNode(t, rig, pickerPanes{tmux: tmux, cfg: cfg})
+	awaitControllerNode(t, rig)
+	handler := controllerServe(t, tmux, seedReports(t), rig.fleet, []string{routingHost}, picker)
+
+	rows := askRows(t, handler, "example text")
+	if len(rows) == 0 || rows[0].GetKind() != "pane" || rows[0].GetDir() != paneDir {
+		t.Fatalf("rows = %d, want a pane row for %s first", len(rows), paneDir)
+	}
+	pane := runPane(t, handler, rows[0].GetToken())
+	awaitClaudeRuns(t, tmux, runs, 2, pane)
+	if got := rig.inboxKinds(t, routingController)["open_pane"]; got != 1 {
+		t.Fatalf("the controller's inbox holds %d open_pane items, want 1", got)
+	}
 }

@@ -23,6 +23,9 @@ type HostPanesConfig struct {
 	Now func() time.Time
 	// NewTimer arms the keepalive timers of the handler's streams, as Config.NewTimer does. Nil takes time.NewTimer.
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
+	// ConversationKeepalive is the time without a message after which a WatchConversation stream sends a keepalive, as
+	// Config.ConversationKeepalive is. Zero takes the default.
+	ConversationKeepalive time.Duration
 	// Sends reads the sends to pane between the unix seconds from and to, oldest first, for the echo marking of each
 	// conversation. Nil marks no echo.
 	Sends func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
@@ -43,11 +46,15 @@ func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 	if now == nil {
 		now = time.Now
 	}
+	keepalive := cfg.ConversationKeepalive
+	if keepalive == 0 {
+		keepalive = defaultConversationKeepalive
+	}
 	local := newPanesServer(
 		cfg.Host, cfg.Tmux, nil, conversation.NewNewest(), conversation.NewGoals(), conversation.NewQueues(),
 		&paneLocks{locks: make(map[string]*sync.Mutex)}, &paneLocks{locks: make(map[string]*sync.Mutex)},
 		cfg.Seen, cfg.Read, cfg.Sends, now, newChangeHub(nil, cfg.NewTimer), cfg.NewTimer,
-		defaultConversationKeepalive, defaultEventSendTimeout, nil,
+		keepalive, defaultEventSendTimeout, nil,
 	)
 	return newPanesHandler(local)
 }

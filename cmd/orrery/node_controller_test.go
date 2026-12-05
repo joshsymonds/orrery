@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -299,6 +300,23 @@ func TestControllerRunsNodeFormAdmitted(t *testing.T) {
 	}
 }
 
+// writeReadFrame writes one read report of pane, read at the unix seconds read, to the daemon socket at path, as the
+// phone's read report does. It fails the test when the socket cannot take the frame.
+func writeReadFrame(t *testing.T, path, pane string, read int64) {
+	t.Helper()
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatalf("report read: dial the daemon socket: %v", err)
+	}
+	writeErr := protocol.WriteFrame(conn, protocol.HookFrame{TmuxPane: pane, Read: read})
+	if closeErr := conn.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		t.Fatalf("report read: %v", writeErr)
+	}
+}
+
 // TestControllerRunsNodeFormForwardsReports writes a read report and an input report to the daemon socket of a
 // controller-form node. The controller's Fleet service records each on its report sink, which is the fake Fleet's
 // ReportRead and ReportInput: the read with its pane, read time and host, and the input with its time and view key.
@@ -306,9 +324,7 @@ func TestControllerRunsNodeFormForwardsReports(t *testing.T) {
 	t.Parallel()
 	keeper, sink := newControllerFakes()
 	node := startControllerNode(t, keeper, sink)
-	if err := hook.ReportRead(node.daemonSocket, "%7", controllerReadAt); err != nil {
-		t.Fatalf("report read: %v", err)
-	}
+	writeReadFrame(t, node.daemonSocket, "%7", controllerReadAt)
 	select {
 	case got := <-sink.reads:
 		if got.pane != "%7" || got.host != nodeAgentController || got.read != controllerReadAt {

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -676,16 +677,18 @@ func TestPanesMarkSeenReportsStoredTime(t *testing.T) {
 	// since setting now would hold the stored time above every reported time.
 	nowPane, _ := startInputPane(t, tmux, "now", synthScreen)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	var calls []seenCall
-	handler := newSeenHandler(t, tmux, seenRecorder(&calls, nil))
-	client := panesClient(t, handler)
+	reports := &hostReports{}
+	client := hostPanesClientWith(t, server.HostPanesConfig{
+		Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer, Seen: reports.reportSeen,
+	})
 
 	if _, err := client.MarkSeen(t.Context(),
 		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: nowPane})); err != nil {
 		t.Fatalf("Panes.MarkSeen absent read_up_to: %v", err)
 	}
-	if want := seenOption(t, tmux, nowPane); len(calls) != 1 || calls[0] != (seenCall{pane: nowPane, seen: want}) {
-		t.Fatalf("absent read_up_to: reports = %+v, want one for %s at stored time %d", calls, nowPane, want)
+	if want := seenOption(t, tmux, nowPane); !slices.Equal(reports.seenCalls(), []seenCall{{pane: nowPane, seen: want}}) {
+		t.Fatalf("absent read_up_to: reports = %+v, want one for %s at stored time %d",
+			reports.seenCalls(), nowPane, want)
 	}
 
 	steps := []struct {
@@ -697,15 +700,16 @@ func TestPanesMarkSeenReportsStoredTime(t *testing.T) {
 		{"earlier time reports the stored time", earlier, reported},
 		{"later time reports itself", later, later},
 	}
-	for _, step := range steps {
-		calls = nil
+	for i, step := range steps {
 		readUpTo := step.readUpTo
 		if _, err := client.MarkSeen(t.Context(),
 			connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: pane, ReadUpTo: &readUpTo})); err != nil {
 			t.Fatalf("%s: Panes.MarkSeen: %v", step.name, err)
 		}
-		if len(calls) != 1 || calls[0] != (seenCall{pane: pane, seen: step.want}) {
-			t.Fatalf("%s: reports = %+v, want one for %s at %d", step.name, calls, pane, step.want)
+		// Each call adds one report, after the absent read_up_to call's.
+		calls := reports.seenCalls()
+		if len(calls) != i+2 || calls[i+1] != (seenCall{pane: pane, seen: step.want}) {
+			t.Fatalf("%s: reports = %+v, want one more for %s at %d", step.name, calls, pane, step.want)
 		}
 	}
 }
@@ -716,9 +720,10 @@ func TestPanesMarkSeenReporterErrorAnswersInternal(t *testing.T) {
 	reported := int64(1700000100)
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	var calls []seenCall
-	handler := newSeenHandler(t, tmux, seenRecorder(&calls, errors.New("daemon unreachable")))
-	client := panesClient(t, handler)
+	reports := &hostReports{seenErr: errors.New("daemon unreachable")}
+	client := hostPanesClientWith(t, server.HostPanesConfig{
+		Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer, Seen: reports.reportSeen,
+	})
 
 	_, err := client.MarkSeen(t.Context(),
 		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: pane, ReadUpTo: &reported}))
@@ -732,7 +737,7 @@ func TestPanesMarkSeenReporterErrorAnswersInternal(t *testing.T) {
 	if connectErr.Message() != "internal server error" {
 		t.Fatalf("Panes.MarkSeen message = %q, want %q", connectErr.Message(), "internal server error")
 	}
-	if len(calls) != 1 {
+	if calls := reports.seenCalls(); len(calls) != 1 {
 		t.Fatalf("reports = %d, want 1", len(calls))
 	}
 	if got := seenOption(t, tmux, pane); got != reported {
