@@ -1553,12 +1553,11 @@ func (h *sessionHost) reconcile(
 // go to h.wardenWake, which holds them until startWarden sets the warden they reach.
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
-		Host:        hostName,
-		Hosts:       h.grantHosts,
-		Store:       st,
-		Environ:     os.Environ(),
-		Logger:      logger,
-		HolderAlive: holderLives,
+		Host:    hostName,
+		Hosts:   h.grantHosts,
+		Store:   st,
+		Environ: os.Environ(),
+		Logger:  logger,
 		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
 			remote, ok := h.fleetHosts[host]
 			if !ok {
@@ -1596,23 +1595,6 @@ func grantHosts(remotes map[string]*fleethost.Host) map[string]grants.HostProces
 		hosts[name] = host
 	}
 	return hosts
-}
-
-// holderLives reports whether the holder that serves the holder directory dir is running. A gate's grant names the
-// orreryd that started it as its client, which ends with a SIGKILL, so the gate's holder is what keeps the grant a
-// restarted broker restores until the gate exits. A holder holds its session lock for its whole life, from before it
-// starts its child: its pids record is written only after the child starts, so a holder whose child has already run
-// may have none yet. The test is a non-blocking flock on the lock file, which the holder's flock refuses. The file is
-// opened, never created, so a directory with no lock file has no live holder, and a free lock means the holder has
-// ended: the kernel frees a flock when its process dies.
-func holderLives(dir string) bool {
-	lock, err := os.OpenFile(filepath.Join(dir, holder.LockName), os.O_RDONLY, 0)
-	if err != nil {
-		return false
-	}
-	defer lock.Close()
-	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
-	return errors.Is(err, syscall.EWOULDBLOCK)
 }
 
 // stopBroker closes the broker, which waits for its member commands to end. Each Acquire the broker is blocking returns
