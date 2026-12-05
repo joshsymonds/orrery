@@ -332,7 +332,8 @@ func runsUntilStopped(name string, args []string) bool {
 // except NOTIFY_SOCKET, which would make the node notify the test's systemd. orreryd binds no hook socket and no notices
 // socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach orreryd through
 // it. With --sessions the node starts once sessions.sock listens: the node dials it, and orreryd writes the Gradle
-// environment before it listens. SHELL is set to /bin/sh, which the node requires to be absolute. The node's summaries
+// environment before it listens. SHELL is the daemon's --session-shell, or /bin/sh when args name none, since the node
+// requires SHELL to be absolute and starts its sessions with it. The node's summaries
 // and holders run claude from its PATH, as the controller's machine does, so when args name a --claude, the node's PATH
 // leads with a claude that runs that binary.
 func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, args []string) *orreryProcess {
@@ -352,7 +353,16 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 	nodeArgs = append(nodeArgs, "--socket", socket, "node", "--controller", testHost,
 		"--session-socket", protocol.SessionSocketPath(socket))
 	nodeArgs = append(nodeArgs, nodeRoots(env)...)
-	nodeEnv := append(withoutEnv(env, "NOTIFY_SOCKET"), "SHELL=/bin/sh")
+	// The node runs the holders of the controller's sessions, so it runs them under the scope the daemon was given, as
+	// the controller's node does with the daemon's --holder-scope.
+	if scope := flagValue(args, "--holder-scope"); scope != "" {
+		nodeArgs = append(nodeArgs, "--holder-scope", scope)
+	}
+	sessionShell := "/bin/sh"
+	if shell := flagValue(args, "--session-shell"); shell != "" {
+		sessionShell = shell
+	}
+	nodeEnv := append(withoutEnv(env, "NOTIFY_SOCKET"), "SHELL="+sessionShell)
 	if claude := flagValue(args, "--claude"); claude != "" {
 		shimDir := t.TempDir()
 		exectest.WriteFile(t, filepath.Join(shimDir, "claude"), []byte("#!/bin/sh\nexec '"+claude+"' \"$@\"\n"), 0o700)
