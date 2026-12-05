@@ -28,10 +28,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/cli"
-	"github.com/joshsymonds/orrery/internal/exectest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/push"
@@ -308,12 +306,11 @@ func TestServeAuth(t *testing.T) {
 func TestServeHasNoRESTRoutes(t *testing.T) {
 	t.Parallel()
 
-	// The host runner and picker are configured, so every route would answer before its removal.
+	// The picker is configured, so every route would answer before its removal.
 	handler, err := server.New(server.Config{
-		Logins:     []string{allowedLogin},
-		Tmux:       newTmuxClient(t),
-		Push:       newPushStore(t),
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "", 0), time.Now, time.Minute),
+		Logins: []string{allowedLogin},
+		Tmux:   newTmuxClient(t),
+		Push:   newPushStore(t),
 		Picker: func() (open.Config, error) {
 			return open.Config{}, errors.New("synthetic picker")
 		},
@@ -703,30 +700,6 @@ func newSeenHandler(t *testing.T, tmux *tmuxctl.Client, report cli.SeenReporter)
 		Tmux:       tmux,
 		Push:       newPushStore(t),
 		ReportSeen: report,
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return handler
-}
-
-// writeHostStatusScript writes an executable shell script under t.TempDir() that prints output and exits with status.
-func writeHostStatusScript(t *testing.T, output string, status int) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "host-status")
-	body := fmt.Sprintf("#!/bin/sh\ncat <<'EOF'\n%s\nEOF\nexit %d\n", output, status)
-	exectest.WriteFile(t, path, []byte(body), 0o700)
-	return path
-}
-
-// newHostHandler builds the guarded handler that admits only allowedLogin and runs host status through runner.
-func newHostHandler(t *testing.T, runner *hoststatus.Runner) http.Handler {
-	t.Helper()
-	handler, err := server.New(server.Config{
-		Logins:     []string{allowedLogin},
-		Tmux:       newTmuxClient(t),
-		Push:       newPushStore(t),
-		HostStatus: runner,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

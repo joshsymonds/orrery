@@ -100,9 +100,3 @@ func parsePropose(reply string, hosts []HostChoice) []Proposal {
 	}
 	return proposals
 }
-
-// KnownFolders returns the directories that the intent lookup knows, in the order Intent sends them to the model, as
-// intentDirs lists them.
-func KnownFolders(ctx context.Context, cfg Config) ([]string, error) {
-	return intentDirs(ctx, cfg)
-}

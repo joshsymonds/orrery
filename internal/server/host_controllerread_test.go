@@ -1,57 +1,35 @@
 package server_test
 
 import (
+	"path/filepath"
 	"testing"
-	"testing/fstest"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const (
-	// controllerReadCPUs is the CPU count the controller's proc files are read over, so the loadavg below is 37.5 percent.
-	controllerReadCPUs = 4
-	// controllerReadLoadavg and controllerReadMeminfo are the controller's proc files of the working read. Their load is
-	// 37.5 percent over controllerReadCPUs, and their memory in use is 75 percent.
-	controllerReadLoadavg = "1.50 1.00 0.50 2/300 99\n"
-	controllerReadMeminfo = "MemTotal:       1000 kB\nMemAvailable:   250 kB\n"
-	controllerReadLoad    = 37.5
-	controllerReadMemory  = 75
+	// controllerReadLoad and controllerReadMemory are the load and memory percents of the controller's health in the
+	// working read, which its node sampled from a loadavg of 37.5 percent and a memory in use of 75 percent.
+	controllerReadLoad   = 37.5
+	controllerReadMemory = 75
 )
 
-// controllerProc returns the proc filesystem hostload.Read reads for the controller. An empty loadavg or meminfo leaves
-// that file out, so the read of it fails.
-func controllerProc(loadavg, meminfo string) fstest.MapFS {
-	fsys := fstest.MapFS{}
-	if loadavg != "" {
-		fsys["proc/loadavg"] = &fstest.MapFile{Data: []byte(loadavg)}
-	}
-	if meminfo != "" {
-		fsys["proc/meminfo"] = &fstest.MapFile{Data: []byte(meminfo)}
-	}
-	return fsys
-}
-
-// controllerReadEntries answers Host.Status over a controller whose own load is read from fsys by hostload.Read, with
-// one remote host whose health, heard at reportUnix, carries statusBLoad and statusBMemory. It returns the entries of
-// the answer.
-func controllerReadEntries(t *testing.T, fsys fstest.MapFS) []*orreryv1.HostEntry {
+// controllerReadEntries answers Host.Status over a controller whose stored health is health, with one remote host
+// whose health, heard at reportUnix, carries statusBLoad and statusBMemory. It returns the entries of the answer.
+func controllerReadEntries(t *testing.T, health *fleetv1.Health) []*orreryv1.HostEntry {
 	t.Helper()
 	file := hosts.File{Name: routingController, Hosts: []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}}}
-	path := seedReports(t, storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0),
-		heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory})
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	saveHealthMessage(t, s, routingController, time.Unix(reportUnix, 0), health)
+	saveHealth(t, s, statusHostB, time.Unix(reportUnix, 0), statusBLoad, statusBMemory)
 	handler := statusHandler(t, server.Config{
-		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad: func() (node.Load, error) {
-			return hostload.Read(fsys, controllerReadCPUs)
-		},
+		HostName: routingController,
 		Hosts:    statusHostNames(file),
 		Sessions: store.NewReader(path),
 		Now:      reportNow,
@@ -59,30 +37,31 @@ func controllerReadEntries(t *testing.T, fsys fstest.MapFS) []*orreryv1.HostEntr
 	return statusEntries(t, handler)
 }
 
-// TestHostStatusControllerReadLoadFails answers Host.Status over a controller whose loadavg cannot be read. The
-// controller reads unreachable with both percents 0, and the remote host beside it reads as its stored report says.
+// TestHostStatusControllerReadLoadFails answers Host.Status over a controller whose node could not read its loadavg, so
+// its health sent no readings. The controller reads reachable, as its health was heard, with both percents 0, and the
+// remote host beside it reads as its stored health says.
 func TestHostStatusControllerReadLoadFails(t *testing.T) {
 	t.Parallel()
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController},
+		{Name: routingController, Heard: reportUnix, Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
-	}, controllerReadEntries(t, controllerProc("", controllerReadMeminfo)))
+	}, controllerReadEntries(t, &fleetv1.Health{ReadingsUnread: "loadavg unreadable"}))
 }
 
-// TestHostStatusControllerReadMemoryFails answers Host.Status over a controller whose meminfo cannot be read, while its
-// loadavg reads. The controller still reads unreachable with both percents 0, since one failed read fails the entry,
-// and the remote host beside it reads as its stored report says.
+// TestHostStatusControllerReadMemoryFails answers Host.Status over a controller whose node could not read its meminfo,
+// so its health sent no readings. The controller reads reachable with both percents 0, since one failed read leaves
+// the readings absent, and the remote host beside it reads as its stored health says.
 func TestHostStatusControllerReadMemoryFails(t *testing.T) {
 	t.Parallel()
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController},
+		{Name: routingController, Heard: reportUnix, Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
-	}, controllerReadEntries(t, controllerProc(controllerReadLoadavg, "")))
+	}, controllerReadEntries(t, &fleetv1.Health{ReadingsUnread: "meminfo unreadable"}))
 }
 
-// TestHostStatusControllerReadWorks answers Host.Status over a controller whose loadavg and meminfo both read. The
+// TestHostStatusControllerReadWorks answers Host.Status over a controller whose health sent its readings. The
 // controller reads reachable with its load and memory percents, and the remote host beside it reads as its stored
-// report says.
+// health says.
 func TestHostStatusControllerReadWorks(t *testing.T) {
 	t.Parallel()
 	requireHostEntries(t, []*orreryv1.HostEntry{
@@ -90,8 +69,11 @@ func TestHostStatusControllerReadWorks(t *testing.T) {
 			Name:          routingController,
 			LoadPercent:   controllerReadLoad,
 			MemoryPercent: controllerReadMemory,
+			Heard:         reportUnix,
 			Reachable:     true,
 		},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
-	}, controllerReadEntries(t, controllerProc(controllerReadLoadavg, controllerReadMeminfo)))
+	}, controllerReadEntries(t, &fleetv1.Health{Readings: &fleetv1.HostReadings{
+		LoadPercent: controllerReadLoad, MemoryPercent: controllerReadMemory,
+	}}))
 }

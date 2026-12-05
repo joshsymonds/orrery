@@ -9,7 +9,6 @@ import (
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -39,19 +38,19 @@ func TestHealthInboxHostsViewReadsNewestHealth(t *testing.T) {
 	file := loadHostsFile(t, routingController, []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}})
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
+	saveHealth(t, s, routingController, time.Unix(reportUnix, 0), statusLocalLoad, statusLocalMemory)
 	saveHealth(t, s, statusHostB, time.Unix(reportUnix-30, 0), healthOlderLoad, healthOlderMemory)
 	saveHealth(t, s, statusHostB, time.Unix(reportUnix, 0), statusBLoad, statusBMemory)
 	handler := statusHandler(t, server.Config{
-		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(),
-		Hosts:      statusHostNames(file),
-		Sessions:   store.NewReader(path),
-		Now:        reportNow,
+		HostName: routingController,
+		Hosts:    statusHostNames(file),
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
+			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
 	}, statusEntries(t, handler))
 }
@@ -63,18 +62,18 @@ func TestHealthInboxHostsViewHostWithoutHealth(t *testing.T) {
 	file := loadHostsFile(t, routingController, []hosts.Host{{Name: statusHostB, Address: refusedAddress(t)}})
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
+	saveHealth(t, s, routingController, time.Unix(reportUnix, 0), statusLocalLoad, statusLocalMemory)
 	saveReport(t, s, storedReport{host: statusHostB, heard: time.Unix(reportUnix, 0), heartbeat: statusHeartbeat()})
 	handler := statusHandler(t, server.Config{
-		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(),
-		Hosts:      statusHostNames(file),
-		Sessions:   store.NewReader(path),
-		Now:        reportNow,
+		HostName: routingController,
+		Hosts:    statusHostNames(file),
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
+			Reachable: true},
 		{Name: statusHostB, StatsUnread: "no health received"},
 	}, statusEntries(t, handler))
 }
@@ -101,12 +100,11 @@ func TestHealthInboxPickerReadsNewestHealth(t *testing.T) {
 	saveHealth(t, s, proposeUnreachable, time.Unix(reportUnix, 0), statusCLoad, statusCMemory)
 	saveHealth(t, s, proposeUnreachable, time.Unix(reportStaleUnix, 0), statusCLoad, statusCMemory)
 	handler := statusHandler(t, server.Config{
-		HostName:  routingController,
-		LocalLoad: statusLocal(),
-		Hosts:     []string{routingHost, proposeUnreachable},
-		Sessions:  store.NewReader(path),
-		Picker:    readsPicker(t, root, claude),
-		Now:       reportNow,
+		HostName: routingController,
+		Hosts:    []string{routingHost, proposeUnreachable},
+		Sessions: store.NewReader(path),
+		Picker:   readsPicker(t, root, claude),
+		Now:      reportNow,
 	})
 
 	got, err := propose(t, handler, "example text")

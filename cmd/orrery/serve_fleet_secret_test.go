@@ -14,7 +14,6 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -116,15 +115,6 @@ func fleetSecretFileWith(t *testing.T, data string) string {
 	return path
 }
 
-// fleetSecretStatus writes the host status command that serve runs for Host.Status: one that prints an empty list of
-// stats, so serve reads no host's stats of its own.
-func fleetSecretStatus(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "host-status")
-	exectest.WriteFile(t, path, []byte("#!/bin/sh\necho '[]'\n"), 0o755)
-	return path
-}
-
 // TestFleetSecretServe runs serve through runServe, with a hosts file that lists the fake agent. It shows that serve
 // with a host listed and a usable --fleet-secret starts, and that a Panes.WatchConversation of the listed host fails
 // with no request reaching the agent: serve dials no agent, and the watch runs through orreryd. It also shows that serve
@@ -138,8 +128,7 @@ func TestFleetSecretServe(t *testing.T) {
 		defer cancel()
 		done, addr := serveStart(ctx, t, opts, getenv,
 			"--allow-login", serveTestLogin,
-			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText),
-			"--host-status-cmd", fleetSecretStatus(t))
+			"--fleet-secret", fleetSecretFileWith(t, fleetSecretText))
 
 		// Panes.WatchConversation of the listed host is one Hosts.Watch through orreryd's session socket. No orreryd runs
 		// in this test, so the watch fails at once, and serve never dials the agent. The stream's call or its stream.Err
