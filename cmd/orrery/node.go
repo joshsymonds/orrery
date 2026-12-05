@@ -554,11 +554,10 @@ func nodeSends(
 			Pane: pane, From: from, To: to,
 		}))
 		if err != nil {
-			switch connect.CodeOf(err) {
-			case connect.CodeUnavailable, connect.CodeUnimplemented:
+			if code := connect.CodeOf(err); code == connect.CodeUnavailable || code == connect.CodeUnimplemented {
 				return nil, fmt.Errorf("%w: %w", store.ErrUnavailable, err)
 			}
-			return nil, err
+			return nil, fmt.Errorf("fleet pane sends: %w", err)
 		}
 		sends := make([]conversation.Send, 0, len(resp.Msg.GetSends()))
 		for _, send := range resp.Msg.GetSends() {

@@ -353,7 +353,7 @@ func inboxStoreReader(ctx context.Context, getenv func(string) string, logger *s
 // paneSendsReader returns the reader of the store at storePath that the Fleet service's PaneSends reads each host's
 // sends from. It opens the store only when a read is made. It is a function, not an inline literal, because serve names
 // its store local store, which shadows the package.
-func paneSendsReader(storePath string) enginehost.PaneSendReader {
+func paneSendsReader(storePath string) *store.Reader {
 	return store.NewReader(storePath)
 }
 
