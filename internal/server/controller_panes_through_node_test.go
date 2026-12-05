@@ -286,17 +286,23 @@ func (h *hostsRecorder) Watch(
 	return nil
 }
 
+// hostsFleet serves service as a Hosts service on a test server, and returns the Hosts client of that server.
+func hostsFleet(t *testing.T, service fleetv1connect.HostsHandler) fleetv1connect.HostsClient {
+	t.Helper()
+	path, handler := fleetv1connect.NewHostsHandler(service)
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
+}
+
 // TestControllerPanesThroughNodeCalls makes each kind of call on a controller pane with Host set to the controller, and
 // requires that each one reach the Hosts client under the controller's name.
 func TestControllerPanesThroughNodeCalls(t *testing.T) {
 	t.Parallel()
 	recorder := &hostsRecorder{}
-	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(recorder)
-	mux := http.NewServeMux()
-	mux.Handle(hostsPath, hostsHandler)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	fleet := fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
+	fleet := hostsFleet(t, recorder)
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, "controller", longCommand)
 	path := seedReports(t)

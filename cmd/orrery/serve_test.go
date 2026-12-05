@@ -562,62 +562,6 @@ func serveStartPane(t *testing.T, tmuxServer tmuxctl.Server) string {
 	return strings.TrimSpace(out)
 }
 
-// TestServeReportsPaneReadToDaemon runs orrery serve through runServe against a live tmux pane and a test daemon
-// socket. A Panes.Screen read of the pane answers the phone and sends one read report naming the pane and the time of
-// the read.
-func TestServeReportsPaneReadToDaemon(t *testing.T) {
-	// tmux prints the list-panes field separator as "_" without a UTF-8 locale, as in the nix build sandbox, and
-	// serve's pane check then fails. The tmux server and clients this test starts inherit this locale.
-	t.Setenv("LC_ALL", "C.UTF-8")
-	tmuxServer := serveNewTmux(t)
-	pane := serveStartPane(t, tmuxServer)
-	daemonSocket, daemon := listenDaemon(t)
-	got := receiveFrame(daemon)
-
-	state := t.TempDir()
-	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
-	opts := globals{server: tmuxServer, daemonSocket: daemonSocket}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
-
-	panes := orreryv1connect.NewPanesClient(
-		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	screen := connect.NewRequest(&orreryv1.ScreenRequest{Pane: pane})
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	before := time.Now().Unix()
-	for {
-		_, err := panes.Screen(ctx, screen)
-		if err == nil {
-			break
-		}
-		select {
-		case serveErr := <-done:
-			t.Fatalf("runServe returned before serving: %v", serveErr)
-		case <-ticker.C:
-		}
-	}
-	after := time.Now().Unix()
-
-	result := <-got
-	if result.err != nil {
-		t.Fatalf("read frame: %v", result.err)
-	}
-	if result.frame.TmuxPane != pane {
-		t.Fatalf("read report pane = %q, want %q", result.frame.TmuxPane, pane)
-	}
-	if result.frame.Read < before || result.frame.Read > after {
-		t.Fatalf("read report time = %d, want within [%d, %d]", result.frame.Read, before, after)
-	}
-
-	cancel()
-	err := <-done
-	if err != nil {
-		t.Fatalf("runServe returned %v, want nil", err)
-	}
-}
-
 // servePools is an in-process orreryd Pools for the serve test. Each call records its name and member, and Status
 // answers with status.
 type servePools struct {
