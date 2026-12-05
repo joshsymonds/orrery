@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,12 +49,16 @@ type closureCall struct {
 type closureCaller struct {
 	reply json.RawMessage
 	err   error
+	// mu guards calls, which the closure checks of concurrent transitions append to.
+	mu    sync.Mutex
 	calls []closureCall
 }
 
 func (c *closureCaller) CallVia(
 	_ context.Context, baseURL, _ string, env map[string]string, _, input string,
 ) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.calls = append(c.calls, closureCall{baseURL: baseURL, env: env, input: input})
 	return c.reply, c.err
 }
@@ -66,10 +71,14 @@ type closureWrite struct {
 
 // closureWriter is a verdict writer that records each write.
 type closureWriter struct {
+	// mu guards writes, which the closure checks of concurrent transitions append to.
+	mu     sync.Mutex
 	writes []closureWrite
 }
 
 func (w *closureWriter) SetClosureVerdict(_ context.Context, verdict store.ClosureVerdict, at time.Time) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.writes = append(w.writes, closureWrite{verdict: verdict, at: at})
 	return nil
 }
