@@ -273,6 +273,9 @@ type liveSession struct {
 	// drainEnded).
 	followed  bool
 	holderEnd *session.Exited
+	// process is the re-adopted process of a followed session, whose exit record its holder's end is drained by (see
+	// followedEnd). It is nil for a session that is not followed.
+	process holderhost.Process
 }
 
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
@@ -1845,13 +1848,15 @@ func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (
 // readoption is what register primes a re-adopted session with before its pump starts: the row the session's state is
 // taken from, the lines its replay read, the write ids its holder has applied to its stdin, and whether its holder is one
 // version older than the controller's, so the session is draining (see retireLocked). followed is set when the holder is
-// one a remote host's follow carries, whose end the follow settles with (see drainEnded).
+// one a remote host's follow carries, whose end the follow settles with (see drainEnded). process is the re-adopted process,
+// whose exit record the end of a followed session is drained by.
 type readoption struct {
 	row      store.EngineRow
 	lines    []session.Line
 	written  []string
 	draining bool
 	followed bool
+	process  holderhost.Process
 }
 
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
@@ -1868,6 +1873,7 @@ func (m *Manager) register(
 		requests: map[string]struct{}{}, draining: re != nil && re.draining, followed: re != nil && re.followed}
 	reply := ""
 	if re != nil {
+		live.process = re.process
 		var err error
 		if reply, err = m.prime(ctx, live, rec, re); err != nil {
 			cancel()
@@ -2465,7 +2471,7 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 	}
 	m.mu.Unlock()
 	if live.holderEnd != nil {
-		m.drainEnded(ctx, live.id, *live.holderEnd)
+		m.drainEnded(ctx, live.id, followedEndOf(*live.holderEnd, live.process))
 		m.endStop(live)
 	}
 	close(live.done)

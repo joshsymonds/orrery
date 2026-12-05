@@ -621,7 +621,7 @@ func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow) (reado
 	case errors.Is(err, holder.ErrGone), errors.Is(err, holder.ErrNoExitRecord):
 		return false, m.drainOrLose(ctx, row, err)
 	case errors.Is(err, errHolderEnded):
-		return false, m.drainGone(ctx, row)
+		return false, m.drainGone(ctx, row, settledEnd(err))
 	case errors.Is(err, holder.ErrUnattachable):
 		return false, m.stopThenDrain(ctx, row, err)
 	default:
@@ -662,7 +662,7 @@ func (m *Manager) stopThenDrain(ctx context.Context, row store.EngineRow, attach
 		m.logger.WarnContext(ctx, "stop unattachable holder", "session", row.ID, "err", err)
 		return false
 	}
-	return m.drainGone(ctx, row)
+	return m.drainGone(ctx, row, nil)
 }
 
 // stopUnattached stops the holder of row's session on the host of row, which the host reports cannot be attached, as
@@ -689,9 +689,59 @@ func (m *Manager) stopUnattached(ctx context.Context, row store.EngineRow, attac
 	return true
 }
 
-// drainGone drains the session of row from its ended holder on the host of row. A failure is logged. It reports whether
-// the row was settled by the drain.
-func (m *Manager) drainGone(ctx context.Context, row store.EngineRow) bool {
+// followedEnd is the end of a session whose holder a remote follow carries: exit is the exit the follow settled the session
+// with, and record is the holder's exit record as its process reports it, found when the holder wrote one.
+type followedEnd struct {
+	exit   session.Exited
+	record holder.Exit
+	found  bool
+}
+
+// followedEndOf returns the end of a followed session whose exit is exit, with the exit record process reports for it.
+func followedEndOf(exit session.Exited, process holderhost.Process) *followedEnd {
+	record, found := process.Exit()
+	return &followedEnd{exit: exit, record: record, found: found}
+}
+
+// recordsExit reports whether the end records the child's own exit: the holder's exit record says the child ended on its own,
+// the reason drain applies to a spool (see drain). A stopped or limited child, or one with no record, records nothing.
+func (e *followedEnd) recordsExit() bool {
+	return e != nil && e.found && e.record.Reason == holder.ReasonExited
+}
+
+// endedError is the settlement of a follow whose holder ended with an exit record, or whose stdout ended (see registerErr). It is
+// errHolderEnded, and carries the end the follow settled with, so the drain of the session records the child's exit.
+type endedError struct {
+	id  string
+	end *followedEnd
+}
+
+func (e *endedError) Error() string {
+	return fmt.Sprintf("register session %s: its holder ended: %v", e.id, errHolderEnded)
+}
+
+// Is reports whether target is errHolderEnded, so errors.Is finds it through an endedError.
+func (e *endedError) Is(target error) bool {
+	return target == errHolderEnded
+}
+
+// settledEnd returns the end of the followed session that err settled with, or nil when err is not an endedError.
+func settledEnd(err error) *followedEnd {
+	var ended *endedError
+	if errors.As(err, &ended) {
+		return ended.end
+	}
+	return nil
+}
+
+// drainGone drains the session of row from its ended holder on the host of row. end is the end of a followed holder, nil for any
+// other holder: a followed holder whose child ended on its own has that exit recorded before the drain (see recordEnded). A failure
+// is logged. It reports whether the row was settled by the drain.
+func (m *Manager) drainGone(ctx context.Context, row store.EngineRow, end *followedEnd) bool {
+	if err := m.recordEnded(ctx, row, end); err != nil {
+		m.logger.WarnContext(ctx, "record exit of session", "session", row.ID, "err", err)
+		return false
+	}
 	if err := m.drain(ctx, row); err != nil {
 		m.logger.WarnContext(ctx, "drain session", "session", row.ID, "err", err)
 		return false
@@ -699,22 +749,53 @@ func (m *Manager) drainGone(ctx context.Context, row store.EngineRow) bool {
 	return true
 }
 
-// drainEnded drains the session id that the pump of a session re-adopted over a remote follow has just ended, with exit, the
-// exit its follow settled with (see drainsOnExit). The pump has recorded every line the holder spooled, and it does not record
-// the exit as the child's own exit would, so the session's row is read as it stands now. A holder the host reports unattachable
-// is stopped first, as stopThenDrain stops one; any other is drained as a gone holder is (see drainGone). A row that cannot be
-// read is logged, since no drain runs.
-func (m *Manager) drainEnded(ctx context.Context, id string, exit session.Exited) {
+// recordEnded records, as a spool's drain does (see drain), the exit of the child of a followed holder that ended on its own, so
+// the row settles failed with the child's reason or stopped, not as a holder that ended with nothing to say. It writes nothing for
+// an end that does not record an exit (see followedEnd.recordsExit), for a host that reads its spools here, or for a holder its host
+// no longer lists, which drain loses instead.
+func (m *Manager) recordEnded(ctx context.Context, row store.EngineRow, end *followedEnd) error {
+	if !end.recordsExit() {
+		return nil
+	}
+	place, err := m.hostOf(row)
+	if err != nil {
+		return err
+	}
+	if readsSpools(place.host) {
+		return nil
+	}
+	recordCtx := context.WithoutCancel(ctx)
+	absent, err := m.holderAbsent(recordCtx, place, row.ID)
+	if err != nil {
+		return err
+	}
+	if absent {
+		return nil
+	}
+	rec := newRecorder(row.ID)
+	rec.claudeSession = row.ClaudeSession
+	if err := m.writer.Commit(recordCtx, row.ID, rec.exitedOps(exitChanges(end.exit))...); err != nil {
+		return fmt.Errorf("record exit of session %s: %w", row.ID, err)
+	}
+	return nil
+}
+
+// drainEnded drains the session id that the pump of a session re-adopted over a remote follow has just ended, with end, the end its
+// follow settled with (see drainsOnExit). The pump has recorded every line the holder spooled, and it does not record the exit as the
+// child's own exit would, so the session's row is read as it stands now. A holder the host reports unattachable is stopped first, as
+// stopThenDrain stops one; any other is drained as a gone holder is (see drainGone). A row that cannot be read is logged, since no drain
+// runs.
+func (m *Manager) drainEnded(ctx context.Context, id string, end *followedEnd) {
 	row, err := m.engineRow(ctx, id)
 	if err != nil {
 		m.logger.WarnContext(ctx, "read session before its drain", "session", id, "err", err)
 		return
 	}
-	if errors.Is(exit.ExitErr, holder.ErrUnattachable) {
-		m.stopThenDrain(ctx, row, exit.ExitErr)
+	if errors.Is(end.exit.ExitErr, holder.ErrUnattachable) {
+		m.stopThenDrain(ctx, row, end.exit.ExitErr)
 		return
 	}
-	m.drainGone(ctx, row)
+	m.drainGone(ctx, row, end)
 }
 
 // readopt re-adopts the session of row from its holder on the host row names. It reads the spec the session is
@@ -765,6 +846,7 @@ func (m *Manager) readopt(ctx context.Context, row store.EngineRow) error {
 	rec.claudeSession = row.ClaudeSession
 	re := &readoption{
 		row: row, lines: lines, written: written, draining: draining, followed: !sp.step && !readsSpools(place.host),
+		process: process,
 	}
 	if _, err = m.register(ctx, sess, row.ID, row.Dir, sp, rec, re); err != nil {
 		if re.followed && followSettles(err) {
@@ -844,7 +926,8 @@ func registerErr(id string, process holderhost.Process, err error) error {
 	case errors.Is(word, holder.ErrNoExitRecord):
 		return fmt.Errorf("follow of session %s settled with no exit record: %w", id, word)
 	}
-	return fmt.Errorf("register session %s: its holder ended: %w", id, errHolderEnded)
+	exit := session.Exited{ExitErr: word, Stderr: process.Stderr()}
+	return &endedError{id: id, end: followedEndOf(exit, process)}
 }
 
 // owedPrompts returns how many prompts the previous controller wrote to the holder of session id that no later stored turn
