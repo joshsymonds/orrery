@@ -3096,3 +3096,58 @@ ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id
 -- name: ListOpenFailureItemsByOccurrences :many
 SELECT * FROM failure_items WHERE repository = sqlc.arg(repository) AND state = 'open'
 ORDER BY (SELECT COUNT(*) FROM failure_occurrences WHERE item = failure_items.id) DESC, changed DESC, id DESC;
+
+-- name: RenameEpicHosts :execrows
+UPDATE epics SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameStepHosts :execrows
+UPDATE steps SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameDesignHosts :execrows
+UPDATE designs SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameSessionHosts :execrows
+UPDATE sessions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameEpicHostCalls :execrows
+UPDATE epic_host_calls SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameGrantHosts :execrows
+UPDATE grants SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicateHolds :exec
+DELETE FROM holds WHERE holds.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM holds AS named WHERE named.host = sqlc.arg(to_host) AND named.member = holds.member);
+
+-- name: RenameHolds :execrows
+UPDATE holds SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicateGrantMembers :exec
+DELETE FROM grant_members WHERE grant_members.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM grant_members AS named WHERE named.host = sqlc.arg(to_host) AND named.member = grant_members.member);
+
+-- name: RenameGrantMembers :execrows
+UPDATE grant_members SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenamePendingNotices :execrows
+UPDATE pending_notices SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: RenameNoticeHistory :execrows
+UPDATE notice_history SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicatePushes :exec
+DELETE FROM pushed_notices WHERE pushed_notices.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM pushed_notices AS named WHERE named.host = sqlc.arg(to_host)
+        AND named.pane = pushed_notices.pane AND named.session = pushed_notices.session);
+
+-- name: RenamePushedNotices :execrows
+UPDATE pushed_notices SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: DeleteRenamedDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE put_off_questions.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.host = sqlc.arg(to_host)
+        AND named.kind = put_off_questions.kind AND named.session_id = put_off_questions.session_id
+        AND named.question = put_off_questions.question);
+
+-- name: RenamePutOffs :execrows
+UPDATE put_off_questions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);

@@ -1292,6 +1292,69 @@ func (q *Queries) DeletePutOffQuestion(ctx context.Context, arg DeletePutOffQues
 	return err
 }
 
+const deleteRenamedDuplicateGrantMembers = `-- name: DeleteRenamedDuplicateGrantMembers :exec
+DELETE FROM grant_members WHERE grant_members.host = ?1
+    AND EXISTS (SELECT 1 FROM grant_members AS named WHERE named.host = ?2 AND named.member = grant_members.member)
+`
+
+type DeleteRenamedDuplicateGrantMembersParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicateGrantMembers(ctx context.Context, arg DeleteRenamedDuplicateGrantMembersParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicateGrantMembers, arg.FromHost, arg.ToHost)
+	return err
+}
+
+const deleteRenamedDuplicateHolds = `-- name: DeleteRenamedDuplicateHolds :exec
+DELETE FROM holds WHERE holds.host = ?1
+    AND EXISTS (SELECT 1 FROM holds AS named WHERE named.host = ?2 AND named.member = holds.member)
+`
+
+type DeleteRenamedDuplicateHoldsParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicateHolds(ctx context.Context, arg DeleteRenamedDuplicateHoldsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicateHolds, arg.FromHost, arg.ToHost)
+	return err
+}
+
+const deleteRenamedDuplicatePushes = `-- name: DeleteRenamedDuplicatePushes :exec
+DELETE FROM pushed_notices WHERE pushed_notices.host = ?1
+    AND EXISTS (SELECT 1 FROM pushed_notices AS named WHERE named.host = ?2
+        AND named.pane = pushed_notices.pane AND named.session = pushed_notices.session)
+`
+
+type DeleteRenamedDuplicatePushesParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicatePushes(ctx context.Context, arg DeleteRenamedDuplicatePushesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicatePushes, arg.FromHost, arg.ToHost)
+	return err
+}
+
+const deleteRenamedDuplicatePutOffs = `-- name: DeleteRenamedDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE put_off_questions.host = ?1
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.host = ?2
+        AND named.kind = put_off_questions.kind AND named.session_id = put_off_questions.session_id
+        AND named.question = put_off_questions.question)
+`
+
+type DeleteRenamedDuplicatePutOffsParams struct {
+	FromHost string
+	ToHost   string
+}
+
+func (q *Queries) DeleteRenamedDuplicatePutOffs(ctx context.Context, arg DeleteRenamedDuplicatePutOffsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRenamedDuplicatePutOffs, arg.FromHost, arg.ToHost)
+	return err
+}
+
 const deleteRouteBindings = `-- name: DeleteRouteBindings :exec
 DELETE FROM route_bindings
 `
@@ -17779,6 +17842,108 @@ func (q *Queries) RenameAccountGroup(ctx context.Context, arg RenameAccountGroup
 	return err
 }
 
+const renameDesignHosts = `-- name: RenameDesignHosts :execrows
+UPDATE designs SET host = ?1 WHERE host = ?2
+`
+
+type RenameDesignHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameDesignHosts(ctx context.Context, arg RenameDesignHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameDesignHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameEpicHostCalls = `-- name: RenameEpicHostCalls :execrows
+UPDATE epic_host_calls SET host = ?1 WHERE host = ?2
+`
+
+type RenameEpicHostCallsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameEpicHostCalls(ctx context.Context, arg RenameEpicHostCallsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameEpicHostCalls, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameEpicHosts = `-- name: RenameEpicHosts :execrows
+UPDATE epics SET host = ?1 WHERE host = ?2
+`
+
+type RenameEpicHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameEpicHosts(ctx context.Context, arg RenameEpicHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameEpicHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameGrantHosts = `-- name: RenameGrantHosts :execrows
+UPDATE grants SET host = ?1 WHERE host = ?2
+`
+
+type RenameGrantHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameGrantHosts(ctx context.Context, arg RenameGrantHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameGrantHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameGrantMembers = `-- name: RenameGrantMembers :execrows
+UPDATE grant_members SET host = ?1 WHERE host = ?2
+`
+
+type RenameGrantMembersParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameGrantMembers(ctx context.Context, arg RenameGrantMembersParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameGrantMembers, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameHolds = `-- name: RenameHolds :execrows
+UPDATE holds SET host = ?1 WHERE host = ?2
+`
+
+type RenameHoldsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameHolds(ctx context.Context, arg RenameHoldsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameHolds, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const renameLLMAccount = `-- name: RenameLLMAccount :execrows
 UPDATE llm_accounts SET name = ? WHERE id = ?
 `
@@ -17796,6 +17961,74 @@ func (q *Queries) RenameLLMAccount(ctx context.Context, arg RenameLLMAccountPara
 	return result.RowsAffected()
 }
 
+const renameNoticeHistory = `-- name: RenameNoticeHistory :execrows
+UPDATE notice_history SET host = ?1 WHERE host = ?2
+`
+
+type RenameNoticeHistoryParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameNoticeHistory(ctx context.Context, arg RenameNoticeHistoryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameNoticeHistory, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePendingNotices = `-- name: RenamePendingNotices :execrows
+UPDATE pending_notices SET host = ?1 WHERE host = ?2
+`
+
+type RenamePendingNoticesParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePendingNotices(ctx context.Context, arg RenamePendingNoticesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePendingNotices, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePushedNotices = `-- name: RenamePushedNotices :execrows
+UPDATE pushed_notices SET host = ?1 WHERE host = ?2
+`
+
+type RenamePushedNoticesParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePushedNotices(ctx context.Context, arg RenamePushedNoticesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePushedNotices, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePutOffs = `-- name: RenamePutOffs :execrows
+UPDATE put_off_questions SET host = ?1 WHERE host = ?2
+`
+
+type RenamePutOffsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePutOffs(ctx context.Context, arg RenamePutOffsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePutOffs, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const renameSession = `-- name: RenameSession :execrows
 UPDATE sessions SET title = ? WHERE id = ? AND kind = 'engine'
 `
@@ -17807,6 +18040,40 @@ type RenameSessionParams struct {
 
 func (q *Queries) RenameSession(ctx context.Context, arg RenameSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, renameSession, arg.Title, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameSessionHosts = `-- name: RenameSessionHosts :execrows
+UPDATE sessions SET host = ?1 WHERE host = ?2
+`
+
+type RenameSessionHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameSessionHosts(ctx context.Context, arg RenameSessionHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameSessionHosts, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameStepHosts = `-- name: RenameStepHosts :execrows
+UPDATE steps SET host = ?1 WHERE host = ?2
+`
+
+type RenameStepHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameStepHosts(ctx context.Context, arg RenameStepHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameStepHosts, arg.ToHost, arg.FromHost)
 	if err != nil {
 		return 0, err
 	}

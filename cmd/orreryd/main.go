@@ -225,9 +225,9 @@ type options struct {
 	// host is a test seam: the host name the desk stream, the notices and the grants broker use in place of
 	// os.Hostname. Production leaves it "".
 	host string
-	// orrery is the controller's orrery name: the top-level name of hosts.toml when it is set, else host. serve sets it,
-	// and startSessions gives it to the manager as the name of the controller's own host. A test that calls
-	// startSessions directly leaves it "", which names no host.
+	// orrery is the controller's one name, which controllerHost gives: the top-level name of hosts.toml when it is set,
+	// else the machine's host name. serve sets it, and the components the pane and relay wiring build take it from here.
+	// A test that calls startSessions directly leaves it "", which names no host.
 	orrery string
 	// fleet is the Fleet service's router and desk. serve sets it to the notice router and desk hub it builds, and
 	// startSessionSocket serves it on the relay and the session socket. A test that calls startSessions directly
@@ -418,41 +418,58 @@ func hostName(seam string) (string, error) {
 	return host, nil
 }
 
-// controllerHost returns the controller's host name, which hostName gives, and its orrery name. The orrery name is the
-// top-level name of the hosts file that getenv locates when the file sets one, and the host name otherwise. A host name
-// that is empty, a hosts file that does not load, a hosts file whose default names neither the host, the orrery name
-// nor a listed host, and a hosts file that lists a host with no usable fleet secret in the --fleet-secret file of opts
-// are errors. With neither XDG_CONFIG_HOME nor HOME set there is no hosts file to locate, so the controller is named by
-// its host name, as it is without a hosts file.
-func controllerHost(opts options, getenv func(string) string) (string, string, error) {
+// controllerHost returns the controller's one name: the top-level name of the hosts file that getenv locates when the file
+// sets one, and the machine's host name, which hostName gives, otherwise. Every place orreryd names the controller's host
+// uses this name. A host name that is empty, a hosts file that does not load, a hosts file whose default names neither
+// the one name nor a listed host, and a hosts file that lists a host with no usable fleet secret in the --fleet-secret
+// file of opts are errors. With neither XDG_CONFIG_HOME nor HOME set there is no hosts file to locate, so the controller
+// is named by its host name, as it is without a hosts file.
+func controllerHost(opts options, getenv func(string) string) (string, error) {
 	host, err := hostName(opts.host)
 	if err != nil {
-		return "", "", fmt.Errorf("host name: %w", err)
+		return "", fmt.Errorf("host name: %w", err)
 	}
 	if host == "" {
-		return "", "", errors.New("host name is empty")
+		return "", errors.New("host name is empty")
 	}
 	var file hosts.File
 	if _, pathErr := hosts.Path(getenv); pathErr == nil {
 		loaded, err := hosts.Load(getenv)
 		if err != nil {
-			return "", "", fmt.Errorf("load hosts: %w", err)
+			return "", fmt.Errorf("load hosts: %w", err)
 		}
 		file = loaded
 	}
-	orrery := host
+	name := host
 	if file.Name != "" {
-		orrery = file.Name
+		name = file.Name
 	}
-	if file.Default != "" && file.Default != host && file.Default != orrery && !listsHost(file, file.Default) {
-		return "", "", fmt.Errorf(
-			"hosts file default %q names neither the controller's host %q, its orrery name %q, nor a listed host",
-			file.Default, host, orrery)
+	if file.Default != "" && file.Default != name && !listsHost(file, file.Default) {
+		return "", fmt.Errorf(
+			"hosts file default %q names neither the controller's name %q nor a listed host", file.Default, name)
 	}
 	if _, err := fleetSecretOf(file, opts.fleetSecret); err != nil {
-		return "", "", err
+		return "", err
 	}
-	return host, orrery, nil
+	return name, nil
+}
+
+// nameControllerRows renames the rows of st that name the machine's host name, which hostName gives for seam, as the
+// controller's one name, name, in one write, before anything reads them. Rows stored before the controller had one name
+// name the machine. Equal names write nothing. A nil st has no rows to rename. The write runs on a context that ctx's
+// cancellation does not reach, for the reason nameUnhosted gives.
+func nameControllerRows(ctx context.Context, st *store.Store, seam, name string) error {
+	if st == nil {
+		return nil
+	}
+	machine, err := hostName(seam)
+	if err != nil {
+		return fmt.Errorf("host name: %w", err)
+	}
+	if _, err := st.RenameControllerHost(context.WithoutCancel(ctx), machine, name); err != nil {
+		return fmt.Errorf("rename the controller's rows from its host name: %w", err)
+	}
+	return nil
 }
 
 // nameUnhosted names the rows of st that have no host as name, once the store is open: the session rows, and the
@@ -714,16 +731,16 @@ func serveRelay(opts options, home string, logger *slog.Logger, mirror *daemon.M
 // serving and returns its error. Once the store is open, serve returns only after the store is closed. serve sends
 // systemd READY=1 once the sessions have started, or once the store has opened when there are no sessions. With
 // --metrics-listen, the ready time is recorded just before READY=1. With a flight recorder, a start to READY over its
-// threshold writes a start trace once READY=1 is sent. Once the store is open, serve names each row that reads no host
-// as the controller's orrery name, before the sessions start; a naming, notices or sessions start that fails stops
-// serving and returns its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's
+// threshold writes a start trace once READY=1 is sent. Once the store is open, serve renames each row that names the
+// machine's host name as the controller's one name, and names each row that reads no host as that name, before the
+// sessions start; a rename, naming, notices or sessions start that fails stops serving and returns its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's
 // reports in it, which the Fleet service answers from.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
-	host, orrery, err := controllerHost(opts, getenv)
+	host, err := controllerHost(opts, getenv)
 	if err != nil {
 		return err
 	}
-	opts.orrery = orrery
+	opts.orrery = host
 	storePath, store, pushes, err := openPushes(opts, getenv)
 	if err != nil {
 		return err
@@ -751,10 +768,10 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	pages := inapp.NewHub()
 	// The viewing tracker holds the notices of the key the web view views, and is fed by each input report.
 	viewing := newViewTracker(time.Now)
-	viewing.orrery = opts.orrery
+	viewing.orrery = host
 
 	// The mirror waits for the store that the open below attaches to it.
-	mirror := daemon.NewPendingMirror(opts.orrery, time.Now, logger)
+	mirror := daemon.NewPendingMirror(host, time.Now, logger)
 	home := getenv("HOME")
 	hub := newRelay(routeConfig(serveRouteInputs{
 		Host:       host,
@@ -785,14 +802,14 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Observers: []daemon.Observer{
 			func(transition daemon.Transition) { hub.observe(ctx, transition) },
 			autoseen.New(time.Now, logger, func(pane string, seen int64) {
-				router.Seen(ctx, notice.Key{Pane: pane, Host: opts.orrery}, seen)
+				router.Seen(ctx, notice.Key{Pane: pane, Host: host}, seen)
 			}, hub.viewer),
 			callerWakeOnDone(&callerWake),
 		},
-		Seen:      hookSeen(ctx, router, opts.orrery),
+		Seen:      hookSeen(ctx, router, host),
 		Input:     desk.Input,
 		Viewing:   func(report daemon.ViewReport) { viewing.note(report.Input, report.View) },
-		Read:      hookRead(hub.reads, opts.orrery),
+		Read:      hookRead(hub.reads, host),
 		Logger:    logger,
 		Mirror:    mirror,
 		TidyStart: tidyStart,
@@ -803,10 +820,12 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
 	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
-	pageNotices, pageErr := controllerPageNotices(pages, router, opts.orrery, time.Now, getenv)
-	// A row from before the host column has no host until this names it, so every row reads the host it runs on
-	// before the manager reconciles it.
-	startErr := errors.Join(nameUnhosted(ctx, st, opts.orrery), nameUnhostedDesigns(ctx, st, host), pageErr)
+	pageNotices, pageErr := controllerPageNotices(pages, router, host, time.Now, getenv)
+	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
+	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
+	startErr := errors.Join(
+		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host),
+		pageErr)
 	attachStore(ctx, st, mirror, notices, router)
 	hub.attachVerdicts(st)
 	// The Fleet service is served only once the sessions start, below, so the Keeper set here is in place before any
@@ -1325,7 +1344,7 @@ func startSessions(
 		}
 	}
 	cfg := host.serveConfig(
-		commands, stepCommands, evidence, notices, crons, hostName, opts.orrery, hosts, placement,
+		commands, stepCommands, evidence, notices, crons, hostName, hosts, placement,
 		serveOpts(opts, st, logger))
 	cfg.Roots = rootListers(remotes)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
@@ -1488,8 +1507,8 @@ func adoptSessionState(
 }
 
 // serveConfig returns what the session socket serves: the services the host holds, and the given commands, evidence,
-// notices and crons, with handlerOpts on each handler, hostName as the host each epic is stamped with, and callerHost
-// as the orrery name of the host whose panes the socket's calls come from.
+// notices and crons, with handlerOpts on each handler, and hostName as the controller's host, which each epic is stamped
+// with and whose panes the socket's calls come from.
 func (h *sessionHost) serveConfig(
 	commands enginehost.Commands,
 	steps enginehost.StepCommands,
@@ -1497,7 +1516,6 @@ func (h *sessionHost) serveConfig(
 	notices enginehost.NoticeSource,
 	crons enginehost.CronCommands,
 	hostName string,
-	callerHost string,
 	hosts hostexec.Hosts,
 	placement enginehost.HostPlacer,
 	handlerOpts []connect.HandlerOption,
@@ -1519,7 +1537,7 @@ func (h *sessionHost) serveConfig(
 		Failures:   h.failures,
 		PaneSends:  h.paneSends,
 		Host:       hostName,
-		CallerHost: callerHost,
+		CallerHost: hostName,
 		Hosts:      hosts,
 		Placement:  placement,
 		Options:    handlerOpts,
@@ -3019,7 +3037,7 @@ type relay struct {
 	views       *doneViews       // each done's viewing check, handed from observe to the autoseen observer
 	now         func() time.Time // the clock the viewing checks read; nil reads time.Now
 
-	orrery   string                       // the controller's orrery name, the host of each pane notice's key
+	orrery   string                       // the controller's one name, the host of each pane notice's key
 	closures *closurejudge.Judge          // decides whether a done pane's conversation is closed
 	paneKeys paneKeyReader                // reads a pane's id and change time for its closure check; nil reads tmux
 	verdicts atomic.Pointer[verdictStore] // stores the closure verdicts, once the store opens

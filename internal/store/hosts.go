@@ -59,3 +59,96 @@ func (s *Store) NameUnhostedPaneRows(ctx context.Context, name string) error {
 		return nil
 	})
 }
+
+// RenameControllerHost renames the host of each row that names the machine's host name from to the controller's one name
+// to, in one write, and returns how many rows it renamed. It covers each table whose host column can name the controller.
+// A row whose key the to name already holds is dropped rather than renamed, so the row under to keeps the key. Rows of
+// other hosts stay as they are. Equal names write nothing and return 0. An empty name is refused with an error and writes
+// nothing.
+func (s *Store) RenameControllerHost(ctx context.Context, from, to string) (int64, error) {
+	if from == "" || to == "" {
+		return 0, errors.New("rename controller host: host name is empty")
+	}
+	if from == to {
+		return 0, nil
+	}
+	// A table whose key includes the host drops the rows under from whose key the to name already holds, before it renames
+	// the rest, so each such step first drops and then renames, and the drop returns no count.
+	tables := []controllerHostTable{
+		{"epics", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameEpicHosts(ctx, sqlcgen.RenameEpicHostsParams{FromHost: from, ToHost: to})
+		}},
+		{"steps", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameStepHosts(ctx, sqlcgen.RenameStepHostsParams{FromHost: from, ToHost: to})
+		}},
+		{"designs", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameDesignHosts(ctx, sqlcgen.RenameDesignHostsParams{FromHost: from, ToHost: to})
+		}},
+		{"sessions", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameSessionHosts(ctx, sqlcgen.RenameSessionHostsParams{FromHost: from, ToHost: to})
+		}},
+		{"epic host calls", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameEpicHostCalls(ctx, sqlcgen.RenameEpicHostCallsParams{FromHost: from, ToHost: to})
+		}},
+		{"grants", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameGrantHosts(ctx, sqlcgen.RenameGrantHostsParams{FromHost: from, ToHost: to})
+		}},
+		{"holds", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			if err := q.DeleteRenamedDuplicateHolds(ctx, sqlcgen.DeleteRenamedDuplicateHoldsParams{
+				FromHost: from, ToHost: to}); err != nil {
+				return 0, fmt.Errorf("drop the holds the one name holds: %w", err)
+			}
+			return q.RenameHolds(ctx, sqlcgen.RenameHoldsParams{FromHost: from, ToHost: to})
+		}},
+		{"grant members", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			if err := q.DeleteRenamedDuplicateGrantMembers(ctx, sqlcgen.DeleteRenamedDuplicateGrantMembersParams{
+				FromHost: from, ToHost: to}); err != nil {
+				return 0, fmt.Errorf("drop the grant members the one name holds: %w", err)
+			}
+			return q.RenameGrantMembers(ctx, sqlcgen.RenameGrantMembersParams{FromHost: from, ToHost: to})
+		}},
+		{"pending notices", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenamePendingNotices(ctx, sqlcgen.RenamePendingNoticesParams{FromHost: from, ToHost: to})
+		}},
+		{"notice history", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenameNoticeHistory(ctx, sqlcgen.RenameNoticeHistoryParams{FromHost: from, ToHost: to})
+		}},
+		{"pushed notices", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			if err := q.DeleteRenamedDuplicatePushes(ctx, sqlcgen.DeleteRenamedDuplicatePushesParams{
+				FromHost: from, ToHost: to}); err != nil {
+				return 0, fmt.Errorf("drop the pushed notices the one name holds: %w", err)
+			}
+			return q.RenamePushedNotices(ctx, sqlcgen.RenamePushedNoticesParams{FromHost: from, ToHost: to})
+		}},
+		{"put-off marks", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			if err := q.DeleteRenamedDuplicatePutOffs(ctx, sqlcgen.DeleteRenamedDuplicatePutOffsParams{
+				FromHost: from, ToHost: to}); err != nil {
+				return 0, fmt.Errorf("drop the put-off marks the one name holds: %w", err)
+			}
+			return q.RenamePutOffs(ctx, sqlcgen.RenamePutOffsParams{FromHost: from, ToHost: to})
+		}},
+	}
+	var renamed int64
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		renamed = 0
+		for _, table := range tables {
+			n, err := table.rename(ctx, queries, from, to)
+			if err != nil {
+				return fmt.Errorf("rename controller host in %s: %w", table.name, err)
+			}
+			renamed += n
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return renamed, nil
+}
+
+// controllerHostTable is one table's step of RenameControllerHost: rename sets the host of the rows named from to to, and
+// returns how many rows it set.
+type controllerHostTable struct {
+	name   string
+	rename func(ctx context.Context, queries *sqlcgen.Queries, from, to string) (int64, error)
+}

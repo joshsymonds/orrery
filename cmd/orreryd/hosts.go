@@ -203,9 +203,8 @@ func listsHost(file hosts.File, name string) bool {
 }
 
 // hostPlacement returns the enginehost.Placement that places work by the hosts file that getenv locates: the controller
-// is hostName, its alias is the file's top-level name when set, the default is the file's default, and the remote hosts
-// are the given hosts, by their names. A hosts file that does not load is an error, which controllerHost has already
-// refused.
+// is hostName, the controller's one name, the default is the file's default, and the remote hosts are the given hosts, by
+// their names. A hosts file that does not load is an error, which controllerHost has already refused.
 func hostPlacement(
 	hostName string, getenv func(string) string, remotes map[string]*fleethost.Host,
 ) (*enginehost.Placement, error) {
@@ -213,16 +212,12 @@ func hostPlacement(
 	if err != nil {
 		return nil, err
 	}
-	var aliases []string
-	if file.Name != "" {
-		aliases = []string{file.Name}
-	}
 	reachers := make(map[string]enginehost.Reacher, len(remotes))
 	for name, host := range remotes {
 		reachers[name] = host
 	}
 	return enginehost.NewPlacement(enginehost.PlacementConfig{
-		Controller: hostName, Aliases: aliases, Default: file.Default, Hosts: reachers,
+		Controller: hostName, Default: file.Default, Hosts: reachers,
 	}), nil
 }
 
@@ -248,16 +243,16 @@ func paneWaiters(remotes map[string]*fleethost.Host) map[string]enginehost.PaneW
 
 // controllerPageNotices returns the PageNotices serve answers the Notices service with: it watches pages, reports each
 // seen notice to router at now's time, and lists and marks read router's notice history. A pane key that names no host
-// is the controller's own pane, named orrery, while the hosts file that getenv locates lists no other host, and is
+// is the controller's own pane, named name, while the hosts file that getenv locates lists no other host, and is
 // dropped once it lists one. A hosts file that does not load is an error.
 func controllerPageNotices(
-	pages *inapp.Hub, router *route.Router, orrery string, now func() time.Time, getenv func(string) string,
+	pages *inapp.Hub, router *route.Router, name string, now func() time.Time, getenv func(string) string,
 ) (*enginehost.PageNotices, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
 		return nil, err
 	}
 	return enginehost.NewPageNotices(
-		pages, router, router, now, enginehost.WithControllerPanes(orrery, len(file.Hosts) > 0),
+		pages, router, router, now, enginehost.WithControllerPanes(name, len(file.Hosts) > 0),
 	), nil
 }
