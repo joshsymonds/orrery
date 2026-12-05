@@ -160,7 +160,7 @@ func newPutOffManager(
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   claude,
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
@@ -267,7 +267,7 @@ func TestNotNowPaneStoresAndBringBackClears(t *testing.T) {
 	t.Parallel()
 	s, path := openStore(t)
 	panes := &fakePanes{panes: map[string]PaneQuestion{"%7": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}}}
-	m := NewManager(Config{Now: fixedClock, PutOffs: s, Panes: panes})
+	m := newHostedManager(t, Config{Now: fixedClock, PutOffs: s, Panes: panes})
 	req := PutOffRequest{Kind: store.PutOffPane, ID: "%7", QuestionHash: "h-ask", Changed: 1_700_000_100}
 
 	if err := m.NotNow(t.Context(), req); err != nil {
@@ -299,7 +299,7 @@ func TestNotNowPaneOnAnotherHostIsMarkedAndSeenThere(t *testing.T) {
 		host:  "vermissian",
 		panes: map[string]PaneQuestion{"%7": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}},
 	}
-	m := NewManager(Config{Now: fixedClock, PutOffs: s, Panes: panes, HostName: "ultraviolet"})
+	m := newHostedManager(t, Config{Now: fixedClock, PutOffs: s, Panes: panes, HostName: "ultraviolet"})
 	req := PutOffRequest{
 		Kind: store.PutOffPane, Host: "vermissian", ID: "%7", QuestionHash: "h-ask", Changed: 1_700_000_100,
 	}
@@ -511,7 +511,7 @@ func TestNotNowServiceRefusalCodes(t *testing.T) {
 		wantCode(t, tc.name+": BringBack", err, tc.code, tc.text)
 	}
 
-	unstored := NewManager(Config{Now: fixedClock})
+	unstored := newHostedManager(t, Config{Now: fixedClock})
 	unstoredSocket, _ := startServer(t, unstored)
 	unstoredClient := newClient(t, unstoredSocket)
 	_, err = unstoredClient.NotNow(ctx, connect.NewRequest(&v1.NotNowRequest{

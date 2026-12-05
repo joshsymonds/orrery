@@ -267,7 +267,7 @@ func newLostRig(t *testing.T) lostRig {
 		applier: applier, store: s, path: path, far: far, sink: sink,
 		judge: newFakeLossJudge(), loads: &fakeHostLoad{}, clock: newFakeClock(),
 	}
-	rig.manager = NewManager(Config{
+	rig.manager = newHostedManager(t, Config{
 		Shell:     sh,
 		Claude:    claude,
 		Environ:   environ,

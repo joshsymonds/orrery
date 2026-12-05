@@ -100,7 +100,7 @@ func newParentRig(t *testing.T) parentRig {
 	}
 	clock := &handClock{now: fixedClock()}
 	scope := fakeSystemdRunPath(t)
-	manager := NewManager(Config{
+	manager := newHostedManager(t, Config{
 		Shell: sh, Claude: fakeClaudePath(t), Environ: environ, Writer: writer, Now: clock.Now,
 		Notifier: &fakeSink{}, Store: s, HolderScope: scope, StateDir: root,
 	})

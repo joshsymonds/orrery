@@ -47,7 +47,7 @@ func stampTestManager(t *testing.T, environ []string) (*Manager, string) {
 	s, path := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:   sh,
 		Claude:  fakeClaudePath(t),
 		Environ: environ,

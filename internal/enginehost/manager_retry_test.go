@@ -59,7 +59,7 @@ func gatedManager(t *testing.T, match func(store.EngineOp) bool) (*Manager, *mat
 	gate := &matchGate{inner: s, match: match, entered: make(chan struct{}), release: make(chan struct{})}
 	writer := NewWriter(WriterConfig{Applier: gate})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:   sh,
 		Claude:  fakeClaudePath(t),
 		Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
@@ -329,7 +329,7 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 		Now:     fixedClock,
 		Store:   s,
 	}
-	m := NewManager(config)
+	m := newHostedManager(t, config)
 	dir := t.TempDir()
 	id, err := m.Start(t.Context(), StartRequest{Dir: dir, Prompt: "hi"})
 	if err != nil {
@@ -365,7 +365,7 @@ func TestRetryOfSayFailedBeforeRestartReturnsItsReason(t *testing.T) {
 		t.Fatalf("row after the failed Say: state %q reason %q, want %q with a reason", row.State, reason, stateFailed)
 	}
 
-	restarted := NewManager(config)
+	restarted := newHostedManager(t, config)
 	t.Cleanup(restarted.Close)
 	if err := restarted.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)

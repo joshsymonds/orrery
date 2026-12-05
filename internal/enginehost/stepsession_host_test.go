@@ -94,7 +94,7 @@ func newStepHostRig(t *testing.T) stepHostRig {
 	b := &launchRecordingHost{Host: holderhost.NewLocal(holderhost.LocalConfig{
 		Shell: sh, Claude: claude, Environ: environ, StateDir: stateB, CronHook: true,
 	})}
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell: sh, Claude: claude, Environ: environ, StateDir: stateA, HostName: "a",
 		Hosts: map[string]holderhost.Host{"b": b}, Writer: writer, Now: fixedClock, AfterFunc: stepHostNoTimer,
 		Notifier: &fakeSink{}, Store: st,

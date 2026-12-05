@@ -60,7 +60,7 @@ func newRefusalFixture(t *testing.T) *refusalFixture {
 	startRun(t, writer)
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	manager := NewManager(Config{
+	manager := newHostedManager(t, Config{
 		Shell: sh, Claude: fakeClaudePath(t), Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
 		Writer: writer, Now: fixedClock, Notifier: &fakeSink{}, Store: s,
 	})

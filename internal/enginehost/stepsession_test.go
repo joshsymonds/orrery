@@ -56,7 +56,7 @@ func newStepManager(t *testing.T, claude string, sink NoticeSink) (*Manager, str
 	startRun(t, writer)
 	home := t.TempDir()
 	writeStepAgents(t, home)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   claude,
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
