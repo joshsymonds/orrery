@@ -327,7 +327,8 @@ func runsUntilStopped(name string, args []string) bool {
 // the node it started, or nil when one already served it. A node outlives an orreryd restart, as the controller's node
 // does in production, so a restarted orreryd finds the node its first start launched. The node runs as the controller's
 // machine runs it: orrery node --controller testHost
-// --session-socket sessions.sock, with the tmux server and daemon socket of args and the environment of the orreryd,
+// --session-socket sessions.sock --root <the test's directory> (see nodeRoots), with the tmux server and daemon socket of
+// args and the environment of the orreryd,
 // except NOTIFY_SOCKET, which would make the node notify the test's systemd. orreryd binds no hook socket and no notices
 // socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach orreryd through
 // it. With --sessions the node starts once sessions.sock listens: the node dials it, and orreryd writes the Gradle
@@ -350,6 +351,7 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 	}
 	nodeArgs = append(nodeArgs, "--socket", socket, "node", "--controller", testHost,
 		"--session-socket", protocol.SessionSocketPath(socket))
+	nodeArgs = append(nodeArgs, nodeRoots(env)...)
 	nodeEnv := append(withoutEnv(env, "NOTIFY_SOCKET"), "SHELL=/bin/sh")
 	if claude := flagValue(args, "--claude"); claude != "" {
 		shimDir := t.TempDir()
@@ -360,6 +362,19 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 	node := launchProcess(t, "orrery", nodeEnv, false, nodeArgs...)
 	node.waitForListener(t, socket)
 	return node
+}
+
+// nodeRoots returns the --root flags that give the node the directory the test's repositories and worktrees lie in: the
+// parent of the environment's HOME, which the fixtures make a directory of the test's own (engineFixture's HOME is a
+// directory directly under the fixture root that holds the repositories). A production controller's node is given the
+// roots of its repositories (nix/home-manager.nix node.roots), and the node admits git, files and gates only under its
+// roots, so a test's controller work is refused without one. Nothing is given when HOME is unset or relative.
+func nodeRoots(env []string) []string {
+	home := envLookup(env)("HOME")
+	if !filepath.IsAbs(home) {
+		return nil
+	}
+	return []string{"--root", filepath.Dir(home)}
 }
 
 // nodeServes reports whether a node already serves the daemon socket. Only the controller's node binds that socket, so a
