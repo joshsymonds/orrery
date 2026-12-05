@@ -446,7 +446,7 @@ func (m *Manager) reconcileSessionOnReach(
 	lock := m.hostLock(held.name)
 	lock.Lock()
 	m.settleOnReach(passCtx, queue, held, id, holder, text)
-	lost := m.releaseUnlisted(id)
+	lost := m.releaseUnlisted(ctx, id)
 	lock.Unlock()
 	for _, row := range queue.rows {
 		m.resumeOrNotify(ctx, row)
@@ -477,13 +477,24 @@ func (m *Manager) holdUnlisted(rows []store.EngineRow, unlisted map[string]bool)
 }
 
 // releaseUnlisted drops the hold that holdUnlisted put on the step id, once the pass for its host has settled it. It
-// reports whether the step was held and has no pump now, so its holder did not come back and the step is lost.
-func (m *Manager) releaseUnlisted(id string) bool {
+// reports whether the step was held, has no pump now, and is not limited, so its holder did not come back and the step is
+// lost. A limited step is not lost for that: its holder was the process released at its usage limit, and the resume that
+// follows starts the next process (see releasedStep). A step whose limit cannot be read is not lost either, and the read
+// error is logged.
+func (m *Manager) releaseUnlisted(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	held := m.unlisted[id]
 	delete(m.unlisted, id)
 	m.mu.Unlock()
-	return held && !m.pumping(id)
+	if !held || m.pumping(id) {
+		return false
+	}
+	step, err := m.store.Step(ctx, id)
+	if err != nil {
+		m.logger.WarnContext(ctx, "read step of an unlisted holder", "session", id, "err", err)
+		return false
+	}
+	return !step.LoopLimited
 }
 
 // exitLost tells the observer of the step id that its process ended on its own, with stepHolderLost, so the step's loop

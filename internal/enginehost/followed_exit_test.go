@@ -194,3 +194,122 @@ func TestFollowedHolderReleasedExitAfterResumeKeepsStep(t *testing.T) {
 		t.Fatalf("End = %q reason %q, want %q", row.End, row.Reason, stepLoopEndDone)
 	}
 }
+
+// TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep proves that a step on a followed host, limited and held unlisted
+// while its host is down, is not ended when the host reads reachable again and its released holder is gone, before the step
+// is resumed. The restarted controller's reconcile holds the step while b is down. The released holder's directory is then
+// gone, and b comes back: the pass settles the held step without declaring it lost. The resume after it runs the next turn,
+// and the step ends done.
+func TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep(t *testing.T) {
+	t.Parallel()
+	rig := newReattachRig(t)
+	repo := stepGitTestRepo(t)
+	epic := "synthetic-repo-0a1b2c3/epic-released-reconciled"
+	created := time.Unix(turnStarted, 0)
+	if err := rig.s.CreateEpic(t.Context(), store.EpicRow{
+		ID: epic, Repository: repo, Host: "b", Created: created, Changed: created,
+	}); err != nil {
+		t.Fatalf("CreateEpic: %v", err)
+	}
+	worktrees, home := t.TempDir(), t.TempDir()
+	writeStepAgents(t, home)
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	clock := &watchLoopClock{at: watchEpoch()}
+	timers := &stepDeadlineTimers{}
+
+	first := rig.followedStepManager(t, environ)
+	firstSteps := rig.followedSteps(t, first, worktrees, environ, clock, timers)
+	start := stepStartReadOnly(repo, "")
+	start.Prompt = "LIMIT"
+	start.Epic = epic
+	id, err := firstSteps.Start(t.Context(), start)
+	if err != nil {
+		t.Fatalf("Start of a limited step on b: %v", err)
+	}
+	dir := filepath.Join(worktrees, id)
+	pid := fakePID(t, dir)
+	waitUntil(t, engineOf(first, firstSteps), "step limited", func() bool {
+		return stepRowOf(t, firstSteps, id).LoopLimited
+	})
+	requireGone(t, pid)
+	exitPath := filepath.Join(holderDir(t, rig.fleet.StateDirs["b"], id), holder.ExitName)
+	waitUntil(t, engineOf(first, firstSteps), "released holder's exit written on b", func() bool {
+		_, err := os.Stat(exitPath)
+		return err == nil
+	})
+	first.Close()
+
+	// b is down while the restarted controller reconciles, so the step is held for b rather than settled.
+	rig.fleet.StopAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", false)
+	second := rig.followedStepManager(t, environ)
+	secondSteps := rig.followedSteps(t, second, worktrees, environ, clock, timers)
+	if err := secondSteps.Readopt(t.Context(), second); err != nil {
+		t.Fatalf("Readopt while b is down: %v", err)
+	}
+	if err := secondSteps.Reconcile(t.Context()); err != nil {
+		t.Fatalf("Reconcile of the steps while b is down: %v", err)
+	}
+	if row := stepRowOf(t, secondSteps, id); row.End != "" {
+		t.Fatalf("End = %q reason %q while b is down, want the step open", row.End, row.Reason)
+	}
+	// The released holder is gone when b reads reachable again, so b's pass finds no holder for the limited step.
+	if err := os.RemoveAll(holderDir(t, rig.fleet.StateDirs["b"], id)); err != nil {
+		t.Fatalf("remove the released holder's directory: %v", err)
+	}
+	rig.fleet.RestartAgent(t, "b")
+	rig.fleet.WaitReach(t, "b", true)
+	waitUntil(t, engineOf(second, secondSteps), "b's pass settles the held step", func() bool {
+		return !second.StepLive(id)
+	})
+	if row := stepRowOf(t, secondSteps, id); row.End != "" {
+		t.Fatalf("End = %q reason %q after b's pass, want the limited step open", row.End, row.Reason)
+	}
+	writeResumeNext(t, dir)
+	if err := secondSteps.Resume(t.Context(), id); err != nil {
+		t.Fatalf("Resume after b's pass: %v", err)
+	}
+	requireResumedStart(t, dir)
+	releaseResumedTurn(t, dir)
+	var row store.StepRow
+	waitUntil(t, engineOf(second, secondSteps), "resumed step done", func() bool {
+		row = stepRowOf(t, secondSteps, id)
+		return row.End != ""
+	})
+	if row.End != stepLoopEndDone {
+		t.Fatalf("End = %q reason %q, want %q", row.End, row.Reason, stepLoopEndDone)
+	}
+}
+
+// TestUnlistedStepLostOnlyWhenNotLimited pins the rule releaseUnlisted applies to a step held for a host the pass could not
+// list: when its holder does not come back, the step is lost only if it is not limited. A limited step's holder was the process
+// its usage limit released, and its resume starts the next one, so the hold is dropped and the step is not lost.
+func TestUnlistedStepLostOnlyWhenNotLimited(t *testing.T) {
+	t.Parallel()
+	st, _ := openStore(t)
+	limited, running := "synthetic-limited-step", "synthetic-running-step"
+	addDueStep(t, st, limited, time.Unix(duePassStamp+3600, 0))
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+		store.StepAdd{
+			ID: running, Agent: "implementer", Prompt: "synthetic prompt", Schema: "{}", Workspace: duePassRepo,
+			ReadOnly: true, DoneValue: "done",
+		},
+	}, time.Unix(duePassStamp, 0)); err != nil {
+		t.Fatalf("add running step %s: %v", running, err)
+	}
+	m := newHostedManager(t, Config{Store: st, StateDir: holderRoot(t)})
+	m.mu.Lock()
+	m.unlisted[limited] = true
+	m.unlisted[running] = true
+	m.mu.Unlock()
+
+	if m.releaseUnlisted(t.Context(), limited) {
+		t.Fatalf("a limited step whose holder did not come back is lost, want it kept for its resume")
+	}
+	if m.StepLive(limited) {
+		t.Fatalf("the hold on the limited step is still on after its host's pass")
+	}
+	if !m.releaseUnlisted(t.Context(), running) {
+		t.Fatalf("a running step whose holder did not come back is not lost, want it lost")
+	}
+}

@@ -1370,13 +1370,26 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	m.mu.Lock()
 	observer := m.stepObservers[id]
 	m.mu.Unlock()
-	live, err := m.spawnLive(ctx, id, row.Dir, spawnSpec{claudeSession: row.ClaudeSession, agent: step.Agent,
-		agents: step.Agents, schema: offered, step: true, observer: observer, host: place.host})
+	live, err := m.spawnStepUnderHost(ctx, place.name, id, row.Dir, spawnSpec{claudeSession: row.ClaudeSession,
+		agent: step.Agent, agents: step.Agents, schema: offered, step: true, observer: observer, host: place.host})
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
 	m.markSending(live)
 	return live, nil
+}
+
+// spawnStepUnderHost starts the respawned process of step id on host, and registers it, under host's lock (see hostLock).
+// A reconcile pass of the host holds that lock while it settles the host's holders (see reconcileSessionOnReach), so the
+// pass never clears the step's holder between the launch and the registration of the process that replaces it. The
+// caller holds resumeMu, which is the host's lock for a host that keeps its spools here, so that lock is not taken twice.
+func (m *Manager) spawnStepUnderHost(ctx context.Context, host, id, dir string, sp spawnSpec) (*liveSession, error) {
+	lock := m.hostLock(host)
+	if lock != &m.resumeMu {
+		lock.Lock()
+		defer lock.Unlock()
+	}
+	return m.spawnLive(ctx, id, dir, sp)
 }
 
 // stepLaunch returns the engine row and the steps row of the step id that a respawn starts from. It returns an error
