@@ -312,7 +312,8 @@ func startPassRig(t *testing.T) *passRig {
 	st := openPaneStore(t, path)
 	clock := newRestartClock(make(chan struct{}, 1))
 	keeper := fleetctl.New(fleetctl.Config{
-		Store: st, Hosts: remoteNames, Now: routingNow, After: clock.After, Logger: slog.New(slog.DiscardHandler),
+		Store: st, Hosts: append([]string{passWiringController}, remoteNames...), Now: routingNow, After: clock.After,
+		Logger: slog.New(slog.DiscardHandler),
 	})
 	rig := &passRig{
 		st: st, storePath: path, keeper: keeper, logs: &logBuffer{}, remotes: map[string]string{},
@@ -338,6 +339,8 @@ func startPassRig(t *testing.T) *passRig {
 		fleet:     &enginehost.Fleet{Router: &recordingRouter{}, Keeper: keeper, Work: keeper},
 		hostWrap:  rig.recorder.wrap,
 	}
+	reportHeartbeat(t, keeper, passWiringController)
+	runNodeOn(t, keeper, passWiringController, opts, getenv)
 	logger := slog.New(slog.NewTextHandler(rig.logs, nil))
 	host, err := startSessions(t.Context(), opts, passWiringController, st, &recordingRouter{}, nil, logger, getenv)
 	if err != nil {

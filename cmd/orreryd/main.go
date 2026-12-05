@@ -32,7 +32,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/alerts"
 	"github.com/joshsymonds/orrery/internal/build"
-	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/designnotice"
@@ -45,9 +44,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
-	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/hostload"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/hosts"
@@ -203,9 +200,6 @@ type options struct {
 	// tidyTicks is a test seam: the tidy runs its store prune and its notice retry at each value it delivers, in place of
 	// every tidyInterval. Production leaves it nil.
 	tidyTicks <-chan time.Time
-	// gateSliceWeight is a test seam: the function that sets the gate slice's CPUWeight as serve starts. Production
-	// leaves it nil, which is holderhost.SetGateSliceWeight.
-	gateSliceWeight func(ctx context.Context) error
 	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
 	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
 	dueNow func() time.Time
@@ -243,8 +237,8 @@ type options struct {
 	// callerEventTimer is a test seam: the timer the caller-event delivery arms for its retry in place of time.NewTimer.
 	// Production leaves it nil.
 	callerEventTimer func(time.Duration) (<-chan time.Time, func() bool)
-	// callerWakePane is a test seam: the function the caller-event delivery calls in place of cli.WakePane to send text
-	// to a pane caller on this machine. Production leaves it nil.
+	// callerWakePane is a test seam: the function the caller-event delivery calls in place of the controller's node's pane
+	// wake to send text to a pane caller on the controller's machine. Production leaves it nil.
 	callerWakePane func(ctx context.Context, server, pane, text string) (bool, error)
 	// paneAgents are the agents of the hosts file, by host name, through which the caller-event delivery wakes a pane
 	// caller on a remote host (see newCallerEvents). startSessions loads them from the hosts file; a test that calls
@@ -784,8 +778,6 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	attachStore(ctx, st, notices, router)
 	hub.attachVerdicts(st)
-	// The gate slice takes its weight before the sessions and the gates they run start.
-	setGateSliceWeight(ctx, opts, logger)
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
 		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
@@ -803,18 +795,6 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
 	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices, tidied)
 	return errors.Join(startErr, sessionErr)
-}
-
-// setGateSliceWeight sets the gate slice's CPUWeight as the controller starts, through the gateSliceWeight seam of opts
-// when a test sets one. A failure is logged and serving goes on.
-func setGateSliceWeight(ctx context.Context, opts options, logger *slog.Logger) {
-	set := opts.gateSliceWeight
-	if set == nil {
-		set = holderhost.SetGateSliceWeight
-	}
-	if err := set(ctx); err != nil {
-		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
-	}
 }
 
 // openPushes opens the push store at its default path, for opts' push hosts, and the publisher that sends through it.
@@ -1171,10 +1151,15 @@ func startSessions(
 ) (*sessionHost, error) {
 	host := newSessionHost(logger)
 	host.epicWrites = opts.epicWrites
-	var commands enginehost.Commands
-	var stepCommands enginehost.StepCommands
-	var evidence enginehost.EvidenceCommands
-	var crons enginehost.CronCommands
+	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
+	// questions name the controller by it, the key its host has under hostName.
+	opts.orrery = hostName
+	var (
+		commands     enginehost.Commands
+		stepCommands enginehost.StepCommands
+		evidence     enginehost.EvidenceCommands
+		crons        enginehost.CronCommands
+	)
 	// The controller's host is the one this machine runs as hostName, and every epic and contract the controller serves
 	// resolves its host through hosts. Each hosts.toml host's name resolves to its Exec, which its remote host serves, so
 	// work whose host is that name runs on that machine.
@@ -1206,8 +1191,8 @@ func startSessions(
 			Logger:      logger,
 			Metrics:     opts.metrics,
 			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router, remotes),
-			EventWake: host.callerEvents.Wake, Hosts: controllerHosts(opts, remotes, stateDir, childEnviron),
-			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(opts.orrery, remotes),
+			EventWake: host.callerEvents.Wake, Hosts: holderHosts(remotes),
+			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(remotes),
 		})
 		host.startBroker(ctx, hostName, st, logger)
 		// host.pools is nil when the broker's restore failed, which leaves the gates no pools to run under. The node
@@ -1232,7 +1217,7 @@ func startSessions(
 		host.startCallerEvents(ctx)
 		host.startCron(ctx)
 		host.startEvidence(ctx, st, stateDir, opts, childEnviron, host.passHosts, logger)
-		host.startWarden(ctx, st, host.steps, router, hostLoadOf(opts.orrery, remotes), getenv, logger)
+		host.startWarden(ctx, st, host.steps, router, hostLoadOf(remotes), getenv, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
 		host.startFlow(
@@ -1259,14 +1244,11 @@ func startSessions(
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
-// hostLoadOf returns the HostLoad of the manager whose controller is named own. The controller's own host reads its
-// load from its proc filesystem (hostload.Local), and each remote host reads its load from its newest health, through its
-// fleethost.Host's Load. A host that is neither is an error.
-func hostLoadOf(own string, remotes map[string]*fleethost.Host) func(context.Context, string) (node.Load, error) {
+// hostLoadOf returns the HostLoad of the manager: each host reads its load from its newest health, through its
+// fleethost.Host's Load, the controller's host included, since its node runs on the controller's machine. A host that
+// remotes does not name is an error.
+func hostLoadOf(remotes map[string]*fleethost.Host) func(context.Context, string) (node.Load, error) {
 	return func(ctx context.Context, host string) (node.Load, error) {
-		if host == own {
-			return hostload.Local()
-		}
 		remote, ok := remotes[host]
 		if !ok {
 			return node.Load{}, fmt.Errorf("load of host %q: no such host", host)
@@ -1581,16 +1563,12 @@ func (h *sessionHost) reconcile(
 // go to h.wardenWake, which holds them until startWarden sets the warden they reach.
 func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *store.Store, logger *slog.Logger) {
 	h.broker = grants.NewBroker(grants.Config{
-		Host:        hostName,
-		Hosts:       h.grantHosts,
-		Store:       st,
-		Environ:     os.Environ(),
-		Logger:      logger,
-		HolderAlive: holderLives,
+		Host:    hostName,
+		Hosts:   h.grantHosts,
+		Store:   st,
+		Environ: os.Environ(),
+		Logger:  logger,
 		Sample: func(ctx context.Context, host string) (grants.HostState, error) {
-			if host == hostName {
-				return hostload.LocalState()
-			}
 			remote, ok := h.fleetHosts[host]
 			if !ok {
 				return grants.HostState{}, fmt.Errorf("no agent for host %q", host)
@@ -1627,23 +1605,6 @@ func grantHosts(remotes map[string]*fleethost.Host) map[string]grants.HostProces
 		hosts[name] = host
 	}
 	return hosts
-}
-
-// holderLives reports whether the holder that serves the holder directory dir is running. A gate's grant names the
-// orreryd that started it as its client, which ends with a SIGKILL, so the gate's holder is what keeps the grant a
-// restarted broker restores until the gate exits. A holder holds its session lock for its whole life, from before it
-// starts its child: its pids record is written only after the child starts, so a holder whose child has already run
-// may have none yet. The test is a non-blocking flock on the lock file, which the holder's flock refuses. The file is
-// opened, never created, so a directory with no lock file has no live holder, and a free lock means the holder has
-// ended: the kernel frees a flock when its process dies.
-func holderLives(dir string) bool {
-	lock, err := os.OpenFile(filepath.Join(dir, holder.LockName), os.O_RDONLY, 0)
-	if err != nil {
-		return false
-	}
-	defer lock.Close()
-	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
-	return errors.Is(err, syscall.EWOULDBLOCK)
 }
 
 // stopBroker closes the broker, which waits for its member commands to end. Each Acquire the broker is blocking returns
@@ -2327,16 +2288,16 @@ func (h *sessionHost) storedWake() {
 // newCallerEvents builds the caller-event delivery over st as h.callerEvents. Its wake is the trigger of every caller
 // event: the manager's EventWake, the steps' Stored, the store's OnCallerEvent, and the pane observer. The passes send
 // through one CallerSender: a headless caller gets its event as a prompt through the manager, a pane caller gets it
-// through the pane of its host (see enginehost.HostPaneWake): this machine's pane through cli.WakePane, a remote host's
-// through its agent in opts.paneAgents. A step caller gets the end of its step as a prompt while that step is open (see
+// through the pane of its host (see enginehost.HostPaneWake): the controller's own pane through its node's agent in
+// opts.paneAgents, as a remote host's is. A step caller gets the end of its step as a prompt while that step is open (see
 // Steps.DeliverChildEnd), or is only marked when the step has ended. Neither depends on a router, since a caller event
 // goes to its caller alone. The sender's Deliver and DeliverStep read h.manager and h.steps when they send, which is after
 // startSessions has set them. When opts.callerEventPassed is not nil, it is called after each pass returns, and
-// opts.callerEventTimer and opts.callerWakePane replace the retry timer and cli.WakePane.
+// opts.callerEventTimer and opts.callerWakePane replace the retry timer and the controller's node's pane wake.
 func (h *sessionHost) newCallerEvents(st *store.Store, opts options, logger *slog.Logger) {
 	local := opts.callerWakePane
 	if local == nil {
-		local = cli.WakePane
+		local = controllerWakePane(opts)
 	}
 	sender := enginehost.NewCallerSender(enginehost.CallerSenderConfig{
 		Deliver: func(ctx context.Context, req enginehost.DeliverRequest) error {
@@ -3177,22 +3138,4 @@ func (r *relay) wakeCallerOnDone() {
 // wait returns once every closure check has finished, so each verdict is stored before serve closes the store.
 func (r *relay) wait() {
 	r.closing.Wait()
-}
-
-// controllerHosts returns the hosts the Manager runs sessions on, by orrery name: each remote host, and the controller's
-// own host under opts.orrery, a holderhost.Local over stateDir that holds its sessions' holders as the Manager's own
-// Local did. The work cutover replaces that Local.
-func controllerHosts(
-	opts options, remotes map[string]*fleethost.Host, stateDir string, environ []string,
-) map[string]holderhost.Host {
-	hosts := holderHosts(remotes)
-	hosts[opts.orrery] = holderhost.NewLocal(holderhost.LocalConfig{
-		Shell:    opts.sessionShell,
-		Claude:   opts.claude,
-		Environ:  environ,
-		StateDir: stateDir,
-		Scope:    opts.holderScope,
-		CronHook: true,
-	})
-	return hosts
 }

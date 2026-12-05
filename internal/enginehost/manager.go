@@ -273,6 +273,9 @@ type liveSession struct {
 	// drainEnded).
 	followed  bool
 	holderEnd *session.Exited
+	// process is the re-adopted process of a followed session, whose exit record its holder's end is drained by (see
+	// followedEnd). It is nil for a session that is not followed.
+	process holderhost.Process
 }
 
 // Manager starts, stops and tracks headless sessions. Each running session has a pump goroutine that records its
@@ -1367,13 +1370,26 @@ func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Fil
 	m.mu.Lock()
 	observer := m.stepObservers[id]
 	m.mu.Unlock()
-	live, err := m.spawnLive(ctx, id, row.Dir, spawnSpec{claudeSession: row.ClaudeSession, agent: step.Agent,
-		agents: step.Agents, schema: offered, step: true, observer: observer, host: place.host})
+	live, err := m.spawnStepUnderHost(ctx, place.name, id, row.Dir, spawnSpec{claudeSession: row.ClaudeSession,
+		agent: step.Agent, agents: step.Agents, schema: offered, step: true, observer: observer, host: place.host})
 	if err != nil {
 		return nil, errors.Join(err, m.writeFailed(ctx, id, err))
 	}
 	m.markSending(live)
 	return live, nil
+}
+
+// spawnStepUnderHost starts the respawned process of step id on host, and registers it, under host's lock (see hostLock).
+// A reconcile pass of the host holds that lock while it settles the host's holders (see reconcileSessionOnReach), so the
+// pass never clears the step's holder between the launch and the registration of the process that replaces it. The
+// caller holds resumeMu, which is the host's lock for a host that keeps its spools here, so that lock is not taken twice.
+func (m *Manager) spawnStepUnderHost(ctx context.Context, host, id, dir string, sp spawnSpec) (*liveSession, error) {
+	lock := m.hostLock(host)
+	if lock != &m.resumeMu {
+		lock.Lock()
+		defer lock.Unlock()
+	}
+	return m.spawnLive(ctx, id, dir, sp)
 }
 
 // stepLaunch returns the engine row and the steps row of the step id that a respawn starts from. It returns an error
@@ -1845,13 +1861,26 @@ func (m *Manager) spawnLive(ctx context.Context, id, dir string, sp spawnSpec) (
 // readoption is what register primes a re-adopted session with before its pump starts: the row the session's state is
 // taken from, the lines its replay read, the write ids its holder has applied to its stdin, and whether its holder is one
 // version older than the controller's, so the session is draining (see retireLocked). followed is set when the holder is
-// one a remote host's follow carries, whose end the follow settles with (see drainEnded).
+// one a remote host's follow carries, whose end the follow settles with (see drainEnded). process is the re-adopted process,
+// whose exit record the end of a followed session is drained by.
 type readoption struct {
 	row      store.EngineRow
 	lines    []session.Line
 	written  []string
 	draining bool
 	followed bool
+	process  holderhost.Process
+}
+
+// errStepRunning is the refusal of a re-adopted holder of a step whose live process is already registered. The live process
+// is the step's current one, so the holder is not registered over it, and the caller leaves the holder as it is.
+var errStepRunning = errors.New("step already runs a live process")
+
+// stepRunning reports whether a live session of the step id is registered. It takes m.mu.
+func (m *Manager) stepRunning(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id] != nil
 }
 
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
@@ -1866,8 +1895,15 @@ func (m *Manager) register(
 	live := &liveSession{id: id, dir: dir, sess: sess, host: sp.host, rec: rec, done: make(chan struct{}),
 		cancel: cancel, step: sp.step, agent: sp.agent, schema: sp.schema != "", observer: sp.observer,
 		requests: map[string]struct{}{}, draining: re != nil && re.draining, followed: re != nil && re.followed}
+	// A re-adopted holder of a step that already runs a live process is not registered over it: the live process is the
+	// step's current one, and the holder is the one it replaced (see errStepRunning).
+	if re != nil && sp.step && m.stepRunning(id) {
+		cancel()
+		return nil, errStepRunning
+	}
 	reply := ""
 	if re != nil {
+		live.process = re.process
 		var err error
 		if reply, err = m.prime(ctx, live, rec, re); err != nil {
 			cancel()
@@ -1876,6 +1912,12 @@ func (m *Manager) register(
 	}
 	m.mu.Lock()
 	closed := m.closed
+	if !closed && re != nil && sp.step && m.sessions[id] != nil {
+		// A live process of the step was registered while the holder was primed.
+		m.mu.Unlock()
+		cancel()
+		return nil, errStepRunning
+	}
 	if !closed {
 		m.sessions[id] = live
 		m.pumps.Add(1)
@@ -2465,7 +2507,7 @@ func (m *Manager) pump(ctx context.Context, live *liveSession, rec *recorder, re
 	}
 	m.mu.Unlock()
 	if live.holderEnd != nil {
-		m.drainEnded(ctx, live.id, *live.holderEnd)
+		m.drainEnded(ctx, live.id, followedEndOf(*live.holderEnd, live.process))
 		m.endStop(live)
 	}
 	close(live.done)
