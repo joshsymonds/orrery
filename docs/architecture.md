@@ -9,7 +9,7 @@ Wire formats, option values, file modes and exit codes live in [the shared contr
 orrery is built as two binaries from this tree:
 
 - `orrery` ([`cmd/orrery`](../cmd/orrery/main.go)) is the client. Claude Code runs its `hook` subcommand for each hook event. People run its other subcommands, among them `tree`, `list`, `open`, `send`, `seen`, `session`, `run`, `gate`, `epic`, `serve`, `events`, `notices` and `desk`.
-- `orreryd` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the daemon. It applies hook frames to tmux, mirrors pane state into a SQLite store, and routes notices to the desk and the phone. With `--sessions` it also runs headless Claude Code sessions, steps, epics, pools and evidence runs.
+- `orreryd` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the daemon. It applies hook frames to tmux, keeps a SQLite store, and routes notices to the desk and the phone. With `--sessions` it also runs headless Claude Code sessions, steps, epics, pools and evidence runs.
 
 ## Components
 
@@ -21,7 +21,6 @@ flowchart LR
   end
   hook["orrery hook cron"]
   daemon["orreryd hook socket"]
-  mirror["store mirror"]
   store[("SQLite store orrery.db")]
   sess["orreryd sessions.sock services"]
   holder["orrery holder per session"]
@@ -39,8 +38,6 @@ flowchart LR
   pane -- "hook JSON on stdin" --> hook
   hook -- "one frame on the hook socket" --> daemon
   daemon -- "state writes" --> opts
-  daemon -- "each applied pane" --> mirror
-  mirror -- "one transaction per sync" --> store
   daemon -- "pane notices" --> router
   router -- "desk notices" --> desk
   router -- "phone notices" --> pushes
@@ -80,11 +77,11 @@ Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmux
 
 ## orreryd and the store
 
-The [`orreryd` serve path](../cmd/orreryd/main.go) opens the push store and the notice log, then binds the daemon socket and the desk socket. It serves hook frames while the store opens, so no frame waits for the store. A pane sync that cannot get the store in time is deferred and drained later. Once the store is open and migrated, `orreryd` attaches it to the mirror, the notices and the router. With `--sessions` it then starts the session services on `sessions.sock`, which listens only after the store is open. Shutdown runs the same steps in reverse, and the desk closes last, after the notices that post to it.
+The [`orreryd` serve path](../cmd/orreryd/main.go) opens the push store and the notice log, then binds the daemon socket and the desk socket. It serves hook frames while the store opens, so no frame waits for the store. Once the store is open and migrated, `orreryd` attaches it to the notices and the router. With `--sessions` it then starts the session services on `sessions.sock`, which listens only after the store is open. Shutdown runs the same steps in reverse, and the desk closes last, after the notices that post to it.
 
 The store is one SQLite file, `orrery.db`, opened in WAL mode with a 5-second busy timeout, the wait Litestream recommends for a database it replicates, since its checkpoints take the write lock ([`store.Open`](../internal/store/store.go), [`store.BusyTimeout`](../internal/store/store.go)). Its schema is the embedded goose migrations in `internal/store/migrations`, numbered `00001` through `00043`. [`store.ErrTooNew`](../internal/store/store.go) refuses a database that records a newer migration than the binary embeds, so an older binary never migrates a newer schema. The store has three kinds of reader and writer:
 
-- The pane mirror. [`daemon.Mirror`](../internal/daemon/mirror.go) syncs each applied pane after its tmux writes, in one transaction, and mints the pane's `@orrery_id` when it has none. A tidy pass every ten seconds lists each tmux server it can read, syncs every pane it finds, and deletes the rows of panes that are gone. The tidy also prunes events older than 14 days, always keeping the newest.
+- The fleet's host reports. Each host's pane rows come from its reports: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one server's panes in one transaction and deletes the rows of panes that are gone. `orreryd`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
 - Readers. `orrery serve` reads the file read-only through one pool of connections, [`store.NewPooledReader`](../internal/store/reader.go), which it closes when it stops. Serve's reader holds connections to the store, so serve is stopped before the store file is replaced (a restore), orreryd closes last, and both are started after the store file is replaced. The CLI reads it read-only through [`store.NewReader`](../internal/store/reader.go), which opens a connection on each call and holds none between calls, to find known directories for `orrery open`.
 
@@ -330,12 +327,12 @@ Each row gives a decision, its reason, and the code that carries it. A reason is
 
 | Decision | Reason | Code |
 |---|---|---|
-| Pane state lives in tmux options, and the store mirrors them. | tmux owns the panes, so the options outlive the daemon. Every reader reads the same values, and a daemon restart rebuilds the mirror from tmux. | [`state.ApplyPane`](../internal/state/pane.go), [`daemon.Mirror`](../internal/daemon/mirror.go) |
+| Pane state lives in tmux options, and the store holds a copy. | tmux owns the panes, so the options outlive the daemon. Every reader reads the same values, and a daemon restart leaves them as they were. | [`state.ApplyPane`](../internal/state/pane.go), [`store.Store.SyncServer`](../internal/store/sync.go) |
 | The hook gives its frame 20 ms and drops it on a slow daemon. | A hook runs inside Claude Code, and a daemon that is slow or absent must not hold up the session. | [`hook.deliver`](../internal/hook/hook.go) |
 | The summarizer's own events and headless sessions' hook events are not sent. | The summarizer's `claude` and each orrery-started session carry an environment marker that the hook checks, so neither is applied as a pane's turn. A headless session reports its state through its own stream. | [`cmd/orrery.runHook`](../cmd/orrery/main.go) |
 | The store is an ordered change log with a cursor. | A client that drops a stream resumes from its last `seq`, and a server that restarts loses no event the store holds. | [`eventsServer.watch`](../internal/server/events.go), [`store.Reader`](../internal/store/reader.go) |
 | `serve` reads the store and never writes it. | Only the daemon writes, so the rules and the locks for sessions, epics and pools sit in one process. | [`store.NewReader`](../internal/store/reader.go), [`controlServer.Say`](../internal/server/control.go) |
-| One goroutine stores the engine's ops. | Sessions never hold the store's or the pane mirror's locks. | [`enginehost.Writer`](../internal/enginehost/writer.go) |
+| One goroutine stores the engine's ops. | Sessions never hold the store's locks. | [`enginehost.Writer`](../internal/enginehost/writer.go) |
 | Claude runs in stream-json mode with permission requests sent to the host. | A question becomes an event that clients watch, and the host answers it through the session socket. | [`session.Command`](../internal/engine/session/command.go) |
 | Each child runs under its own holder process. | The child's output is spooled to disk, and the next orreryd attaches at its replay offset. With `--holder-scope` the holder outlives a shutdown, and keeps its child however long orreryd stays down, until the holder's directory under the state directory is removed or replaced. | [`holder.Launch`](../internal/holder/launch.go), [`holder.Reattach`](../internal/holder/reattach.go), [`holder.Run`](../internal/holder/holder.go) |
 | An idle session stops after ten minutes, and its row keeps its state. | The stop ends the session's process and records nothing, so the next `Say` resumes the session from its Claude id. | [`enginehost.Manager`](../internal/enginehost/manager.go) |
