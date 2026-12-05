@@ -1859,6 +1859,17 @@ type readoption struct {
 	process  holderhost.Process
 }
 
+// errStepRunning is the refusal of a re-adopted holder of a step whose live process is already registered. The live process
+// is the step's current one, so the holder is not registered over it, and the caller leaves the holder as it is.
+var errStepRunning = errors.New("step already runs a live process")
+
+// stepRunning reports whether a live session of the step id is registered. It takes m.mu.
+func (m *Manager) stepRunning(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id] != nil
+}
+
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
 // live session takes the step and observer of sp. A re-adopted session, re non-nil, is primed from its replay before its
 // pump starts, and its pump starts from the reply prime returns. A draining session with no turn running is retired at
@@ -1871,6 +1882,12 @@ func (m *Manager) register(
 	live := &liveSession{id: id, dir: dir, sess: sess, host: sp.host, rec: rec, done: make(chan struct{}),
 		cancel: cancel, step: sp.step, agent: sp.agent, schema: sp.schema != "", observer: sp.observer,
 		requests: map[string]struct{}{}, draining: re != nil && re.draining, followed: re != nil && re.followed}
+	// A re-adopted holder of a step that already runs a live process is not registered over it: the live process is the
+	// step's current one, and the holder is the one it replaced (see errStepRunning).
+	if re != nil && sp.step && m.stepRunning(id) {
+		cancel()
+		return nil, errStepRunning
+	}
 	reply := ""
 	if re != nil {
 		live.process = re.process
@@ -1882,6 +1899,12 @@ func (m *Manager) register(
 	}
 	m.mu.Lock()
 	closed := m.closed
+	if !closed && re != nil && sp.step && m.sessions[id] != nil {
+		// A live process of the step was registered while the holder was primed.
+		m.mu.Unlock()
+		cancel()
+		return nil, errStepRunning
+	}
 	if !closed {
 		m.sessions[id] = live
 		m.pumps.Add(1)

@@ -545,12 +545,18 @@ func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id strin
 		return false, nil
 	}
 	if rowErr == nil && m.readoptable(row) {
-		readopted, settled := m.readoptHolder(ctx, row)
-		if readopted {
-			return false, nil
+		released, stepErr := m.releasedStep(ctx, row)
+		if stepErr != nil {
+			return false, stepErr
 		}
-		if settled {
-			return true, nil
+		if !released {
+			readopted, settled := m.readoptHolder(ctx, row)
+			if readopted {
+				return false, nil
+			}
+			if settled {
+				return true, nil
+			}
 		}
 	}
 	if listed {
@@ -560,6 +566,21 @@ func (m *Manager) reconcileHolder(ctx context.Context, held placedHost, id strin
 		return false, nil
 	}
 	return false, fmt.Errorf("read engine row %s: %w", id, rowErr)
+}
+
+// releasedStep reports whether row is a step stored limited. Its process was released at its usage limit, so a holder the
+// host lists for it is that released process, and the step's next process is the one a resume starts. Such a holder is
+// not re-adopted: its exit would reach the step once a resume has run, and it would end the step. The row's step is read
+// from the store, so a resume that has cleared the limit is seen by the pass that follows it.
+func (m *Manager) releasedStep(ctx context.Context, row store.EngineRow) (bool, error) {
+	if row.Kind != store.KindStep {
+		return false, nil
+	}
+	step, err := m.store.Step(ctx, row.ID)
+	if err != nil {
+		return false, fmt.Errorf("read step %s: %w", row.ID, err)
+	}
+	return step.LoopLimited, nil
 }
 
 // holderHosts returns the hosts whose holders Reconcile goes through: each host of Config.Hosts, the controller's own among
@@ -612,6 +633,9 @@ func (m *Manager) readoptHolder(ctx context.Context, row store.EngineRow) (reado
 	}
 	switch {
 	case err == nil:
+		return true, false
+	case errors.Is(err, errStepRunning):
+		// The step's live process owns the holder, so the holder is left as it is, not cleared.
 		return true, false
 	case row.Kind == store.KindStep && errors.Is(err, holder.ErrNoAnswer):
 		m.killUnanswered(ctx, row)
