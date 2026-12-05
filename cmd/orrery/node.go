@@ -22,6 +22,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/agents"
+	"github.com/joshsymonds/orrery/internal/autoseen"
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/deskstream"
@@ -94,8 +95,12 @@ type nodeSeams struct {
 	runUnit func(ctx context.Context, unit string, argv []string) error
 	// unitState reads the state of a transient unit. Nil takes fleetagent.SystemdUnitState at the holder scope.
 	unitState func(ctx context.Context, unit string) (string, error)
-	// now is the host's clock, which stamps each health message. Nil takes time.Now.
+	// now is the host's clock, which stamps each health message, each pane's state change and each seen mark. Nil takes
+	// time.Now.
 	now func() time.Time
+	// viewer is the check that a done pane's tmux clients show it, which marks the pane seen. Nil takes
+	// autoseen.Viewing.
+	viewer autoseen.Viewer
 	// rootFS is the root of the host's filesystem, which the readings of each health message are read from. Nil takes
 	// os.DirFS("/").
 	rootFS fs.FS
@@ -195,9 +200,9 @@ func (cfg nodeConfig) controllerForm() bool {
 }
 
 // serveNode runs the node as cfg describes. The remote form reads the fleet secret first, so a secret file that is
-// refused starts nothing; the controller form reads no secret and runs no forwarder. It builds the agent, binds the
-// local sockets when cfg serves them, and runs until SIGINT or SIGTERM. Its reports and Take run with the agent as
-// their HostWork, and its panes run alongside them, and a failure of any of them ends all.
+// refused starts nothing; the controller form reads no secret and runs no forwarder. It binds the local sockets when
+// cfg serves them, builds the agent over them, and runs until SIGINT or SIGTERM. Its reports and Take run with the
+// agent as their HostWork, and its panes run alongside them, and a failure of any of them ends all.
 func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv func(string) string) error {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	var fwd hostrelay.ForwardConfig
@@ -223,15 +228,15 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	if err != nil {
 		return err
 	}
-	agent, host, err := newNodeAgent(ctx, cfg, stateDir, logger, getenv)
-	if err != nil {
-		return err
-	}
 	var local localSockets
 	if cfg.serveSessions {
 		if local, err = listenLocal(cfg, logger, getenv); err != nil {
 			return err
 		}
+	}
+	agent, host, err := newNodeAgent(ctx, cfg, stateDir, logger, getenv, local)
+	if err != nil {
+		return errors.Join(err, local.close())
 	}
 	reports, err := nodeReports(cfg, host, local.fleet, stateDir, logger)
 	if err != nil {
@@ -417,11 +422,12 @@ func nodeStateDirOf(cfg nodeConfig, getenv func(string) string) (string, error) 
 	return nodeStateDir(getenv)
 }
 
-// newNodeAgent returns the agent that cfg describes, and the panes of this machine that it serves. Its holders are a
-// holderhost.Local over stateDir, with the environment, shell and scope that orreryd's local holders run with, so a
-// restart finds the holders a previous run left.
+// newNodeAgent returns the agent that cfg describes, and the panes of this machine that it serves, which report their
+// seen marks through local. Its holders are a holderhost.Local over stateDir, with the environment, shell and scope
+// that orreryd's local holders run with, so a restart finds the holders a previous run left.
 func newNodeAgent(
 	ctx context.Context, cfg nodeConfig, stateDir string, logger *slog.Logger, getenv func(string) string,
+	local localSockets,
 ) (*node.Agent, *panehost.Host, error) {
 	claude := cfg.seams.claude
 	if claude == "" {
@@ -445,7 +451,7 @@ func newNodeAgent(
 		Scope:    cfg.holderScope,
 		CronHook: true,
 	})
-	panes, err := nodePanes(cfg, claude, logger, getenv)
+	panes, err := nodePanes(ctx, cfg, claude, logger, getenv, local)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -474,8 +480,13 @@ func newNodeAgent(
 
 // nodePanes returns the panes of this machine that the agent serves: a panehost.Host over the session registry under
 // HOME, which is made if it is missing, and over the default tmux server cfg names. Its panes are named by nodeName.
-// Its summaries run claude. Its watch runs once serveAgent runs it.
-func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(string) string) (*panehost.Host, error) {
+// Its summaries run claude. Its auto-seen check views a done pane with cfg's viewer, and each seen mark it writes is
+// reported to the controller through local's fleet when local has one, as local's daemon socket reports its own. Its
+// clock is the seams' now, which is time.Now unless a test sets one. Its watch runs once serveAgent runs it.
+func nodePanes(
+	ctx context.Context, cfg nodeConfig, claude string, logger *slog.Logger, getenv func(string) string,
+	local localSockets,
+) (*panehost.Host, error) {
 	home := getenv("HOME")
 	if home == "" {
 		return nil, errors.New("node: HOME is not set, so there is no session registry")
@@ -488,6 +499,13 @@ func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(s
 	if err != nil {
 		return nil, err
 	}
+	var seen func(pane string, at int64)
+	if local.fleet != nil {
+		seen = func(pane string, at int64) {
+			// The host calls seen while it holds its lock, so the report goes out on a goroutine of its own.
+			go local.reportSeen(ctx, daemon.SeenReport{PaneID: pane, Seen: at})
+		}
+	}
 	host, err := panehost.New(panehost.Config{
 		Name:          name,
 		Dir:           dir,
@@ -495,6 +513,9 @@ func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(s
 		Proc:          paneregistry.SystemProc(),
 		DefaultServer: cfg.server,
 		Claude:        claude,
+		Viewer:        cfg.seams.viewer,
+		Seen:          seen,
+		Now:           cfg.seams.now,
 		Logger:        logger,
 	})
 	if err != nil {
