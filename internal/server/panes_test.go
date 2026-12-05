@@ -1,17 +1,14 @@
 package server_test
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +21,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
+
+// hostPanesList returns the panes that the node of tmux lists, through HostPanesHandler.
+func hostPanesList(t *testing.T, tmux *tmuxctl.Client) []*orreryv1.Pane {
+	t.Helper()
+	return listPanes(t, hostPanesMux(server.HostPanesConfig{Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer}))
+}
 
 // Fixture values of the pane that sets every option Panes.List reads. Each differs from the others, so a swapped
 // field fails the test.
@@ -83,7 +86,7 @@ func TestPanesListParity(t *testing.T) {
 		}
 	}
 
-	panes := listPanes(t, newHandler(t, tmux))
+	panes := hostPanesList(t, tmux)
 	if len(panes) != 2 {
 		t.Fatalf("Panes.List has %d panes, want 2", len(panes))
 	}
@@ -106,7 +109,7 @@ func TestPanesListParity(t *testing.T) {
 }
 
 // TestPanesListErrorParity lists the panes of a tmux that fails with a permission error. Panes.List answers internal
-// with the contract's fixed message, and serve logs the failure behind it.
+// with the contract's fixed message.
 func TestPanesListErrorParity(t *testing.T) {
 	t.Parallel()
 
@@ -129,14 +132,7 @@ func TestPanesListErrorParity(t *testing.T) {
 		t.Fatalf("New(Socket): %v", err)
 	}
 
-	var logged lockedBuffer
-	handler, err := server.New(server.Config{
-		Logins: []string{allowedLogin}, Tmux: tmux, Push: newPushStore(t),
-		Logger: slog.New(slog.NewTextHandler(&logged, nil)),
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	handler := hostPanesMux(server.HostPanesConfig{Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer})
 	_, err = panesClient(t, handler).List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
@@ -148,30 +144,6 @@ func TestPanesListErrorParity(t *testing.T) {
 	if connectErr.Message() != "internal server error" {
 		t.Fatalf("Panes.List message = %q, want %q", connectErr.Message(), "internal server error")
 	}
-	// The caller sees only the fixed message; serve's log names the procedure and the tmux failure behind it.
-	if log := logged.String(); !strings.Contains(log, "Panes/List") || !strings.Contains(log, "server: list panes") {
-		t.Errorf("serve logged %q, want the procedure and the listing's tmux failure", log)
-	}
-}
-
-// lockedBuffer is a bytes.Buffer that serve's handler goroutines may write while a test reads it.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-// Write appends p under the lock.
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-// String returns what was written, under the lock.
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 // screenParityCommand prints historyCount numbered lines, then the synthetic color marker in red, then keeps the
@@ -187,7 +159,7 @@ func TestPanesScreenParity(t *testing.T) {
 	startSession(t, tmux, panesFixtureSession, screenParityCommand)
 	pane := paneID(t, tmux, panesFixtureSession)
 	waitForScreen(t, tmux, pane, synthColor)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	cases := []struct {
 		name     string
@@ -223,7 +195,7 @@ func TestPanesScreenErrorParity(t *testing.T) {
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, panesFixtureSession, longCommand)
 	pane := paneID(t, tmux, panesFixtureSession)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	cases := []struct {
 		name    string
@@ -276,7 +248,7 @@ func TestPanesScreenInternalErrorParity(t *testing.T) {
 		t.Fatalf("New(Socket): %v", err)
 	}
 
-	_, err = panesClient(t, newHandler(t, tmux)).Screen(t.Context(),
+	_, err = hostPanesClient(t, tmux, "synthetic-host").Screen(t.Context(),
 		connect.NewRequest(&orreryv1.ScreenRequest{Pane: "%1"}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
@@ -373,7 +345,7 @@ func TestPanesConversationParity(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane := conversationPane(t, tmux, liveOptions(writeParityConversation(t)))
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	cases := []struct {
 		name string
@@ -418,7 +390,7 @@ func TestPanesConversationErrorParity(t *testing.T) {
 			}
 		}
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	cases := []struct {
 		name    string
@@ -459,7 +431,7 @@ func TestPanesSendTextParity(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, file := startInputPane(t, tmux, "connect", synthScreen)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	_, err := client.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: synthText}))
 	if err != nil {
@@ -475,7 +447,7 @@ func TestPanesSendTextErrorParity(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, panesFixtureSession, longCommand)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	cases := []struct {
 		name    string
@@ -513,7 +485,7 @@ func TestPanesSendKeysParity(t *testing.T) {
 	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionQuestion, synthQuestion); err != nil {
 		t.Fatalf("SetPaneOption: %v", err)
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	// With expect_question absent, the key reaches the pane.
 	if _, err := client.SendKeys(t.Context(),
@@ -539,7 +511,7 @@ func TestPanesSendKeysErrorParity(t *testing.T) {
 	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionQuestion, synthQuestion); err != nil {
 		t.Fatalf("SetPaneOption: %v", err)
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 	mismatch := protocol.QuestionHash("a different question")
 
 	cases := []struct {
@@ -591,7 +563,7 @@ func TestPanesMarkSeenParity(t *testing.T) {
 	// since setting now would hold the stored time above every reported time.
 	nowPane, _ := startInputPane(t, tmux, "now", synthScreen)
 	pane, _ := startInputPane(t, tmux, "seen", synthScreen)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	// Absent read_up_to stores now. The stored time lands within the bounds TestServePaneSeen uses.
 	before := time.Now().Unix()
@@ -634,7 +606,7 @@ func TestPanesMarkSeenErrorParity(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 	negative := int64(-1)
 
 	cases := []struct {

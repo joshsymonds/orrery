@@ -10,9 +10,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/server"
 )
 
-// TestNoticeHostRemoteReads checks that a MarkSeen, a Screen and a Conversation of the pane %3 on host b report nothing
-// to the controller: no seen time and no read time is reported for them. So the controller's own %3 keeps its seen time
-// and the notice that reads it. Each call answers, so a served call is the one the test sees reported or not.
+// TestNoticeHostRemoteReads checks that a MarkSeen, a Screen and a Conversation of the pane %3 on host b leave the
+// controller's own %3 at its seen time, so the notice that reads that pane is not moved. Each call answers.
 func TestNoticeHostRemoteReads(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -23,16 +22,10 @@ func TestNoticeHostRemoteReads(t *testing.T) {
 	setRoutedOptions(t, a, aPane, map[string]string{protocol.OptionSeen: routedSeenBefore})
 	setRoutedOptions(t, b, bPane, liveOptions(writeNewestTranscript(t, routedPrompt("b newer prompt"))))
 
-	reports := &reportCalls{}
 	rig := newPaneWorkRig(t)
 	rig.startHost(t, b)
 	rig.awaitHost(t)
-	client := routingClient(t, a, server.Config{
-		Hosts:      []string{routingHost},
-		Fleet:      rig.fleet,
-		ReportSeen: func(pane string, _ int64) error { reports.note("seen " + pane); return nil },
-		ReportRead: func(pane string, _ int64) { reports.note("read " + pane) },
-	})
+	client := routingClient(t, a, server.Config{Hosts: []string{routingHost}, Fleet: rig.fleet})
 
 	readUpTo := int64(routedSeen)
 	if _, err := client.MarkSeen(ctx, connect.NewRequest(&orreryv1.MarkSeenRequest{
@@ -51,9 +44,6 @@ func TestNoticeHostRemoteReads(t *testing.T) {
 		t.Fatalf("Conversation of %s on %s: %v", routingPane, routingHost, err)
 	}
 
-	if calls := reports.noted(); len(calls) != 0 {
-		t.Fatalf("the controller reports %v for %s on %s, want none", calls, routingPane, routingHost)
-	}
 	if got := routedOption(t, a, aPane, protocol.OptionSeen); got != routedSeenBefore {
 		t.Fatalf("seen of %s on %s = %q, want %q unchanged", aPane, routingController, got, routedSeenBefore)
 	}

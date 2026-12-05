@@ -684,6 +684,12 @@ func hostPanesClient(t *testing.T, tmux *tmuxctl.Client, host string) orreryv1co
 	return hostPanesClientWith(t, server.HostPanesConfig{Tmux: tmux, Host: host, NewTimer: neverTimer})
 }
 
+// hostPanesHandler returns the mux that serves the node's Panes over tmux, as HostPanesHandler serves them for
+// "synthetic-host".
+func hostPanesHandler(tmux *tmuxctl.Client) http.Handler {
+	return hostPanesMux(server.HostPanesConfig{Tmux: tmux, Host: "synthetic-host", NewTimer: neverTimer})
+}
+
 // hostPanesClientWith returns the Panes client of the node cfg configures, served through HostPanesHandler.
 func hostPanesClientWith(t *testing.T, cfg server.HostPanesConfig) orreryv1connect.PanesClient {
 	t.Helper()

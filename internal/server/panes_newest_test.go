@@ -130,7 +130,7 @@ func TestServePanesNewestReply(t *testing.T) {
 		wants[pane] = tc.want
 	}
 
-	panes := listPanes(t, newHandler(t, tmux))
+	panes := hostPanesList(t, tmux)
 	if len(panes) != len(cases) {
 		t.Fatalf("got %d panes, want %d: %v", len(panes), len(cases), panes)
 	}
@@ -151,7 +151,7 @@ func TestServePanesNewestNoReread(t *testing.T) {
 	tmux := newTmuxServer(t)
 	path := writeNewestTranscript(t, newestReplyLine(newestStamp0900))
 	pane := conversationPane(t, tmux, liveOptions(path))
-	handler := newHandler(t, tmux)
+	handler := hostPanesHandler(tmux)
 
 	if got := paneNewest(t, handler, pane); got != newestUnix0900 {
 		t.Fatalf("newest_reply = %v, want %v", got, newestUnix0900)
@@ -176,7 +176,7 @@ func TestServePanesNewestReadError(t *testing.T) {
 	file := writeNewestTranscript(t, newestReplyLine(newestStamp0900))
 	conversationPane(t, tmux, liveOptions(filepath.Join(file, "under.jsonl")))
 
-	_, err := panesClient(t, newHandler(t, tmux)).List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	_, err := hostPanesClient(t, tmux, "synthetic-host").List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("Panes.List error = %v, want a *connect.Error", err)

@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/exectest"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
-	"github.com/joshsymonds/orrery/internal/server"
-	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
@@ -24,18 +24,20 @@ const (
 	tmuxCallsDoneQuestion    = "synthetic done question?"
 )
 
-// tmuxCallsFixture holds the IDs of the three panes of the tmux call fixture and a handler that lists them. The working
-// pane has a transcript with no interruption, the done pane has a transcript and a turn end in the store, and the plain
-// pane has no orrery options.
+// tmuxCallsFixture holds the IDs of the three panes of the tmux call fixture, the tmux server they run on, and a
+// handler that lists them from the report the controller's node stored. The working pane has a transcript with no
+// interruption, the done pane has a transcript and a turn end, and the plain pane has no orrery options.
 type tmuxCallsFixture struct {
+	tmux    *tmuxctl.Client
 	working string
 	done    string
 	plain   string
 	handler http.Handler
 }
 
-// newTmuxCallsFixture starts the three panes of tmuxCallsFixture on a fresh tmux server and returns them with a handler
-// that reads turn ends from a seeded store. Nothing changes after a stream opens, so a stream sends only its first delta.
+// newTmuxCallsFixture starts the three panes of tmuxCallsFixture on a fresh tmux server, and returns them with a handler
+// that lists them from the report the controller's node stored: the panes as the node lists them, the done pane with its
+// turn end. Nothing changes after a stream opens, so a stream sends only its first delta.
 func newTmuxCallsFixture(t *testing.T) tmuxCallsFixture {
 	t.Helper()
 	tmux := newTmuxServer(t)
@@ -53,18 +55,16 @@ func newTmuxCallsFixture(t *testing.T) tmuxCallsFixture {
 	})
 	plain := startFixturePane(t, tmux, "tmux-plain", nil)
 
-	path := filepath.Join(t.TempDir(), "orrery.db")
-	seedTurnEnds(t, path)
-	handler, err := server.New(server.Config{
-		Logins:   []string{allowedLogin},
-		Tmux:     tmux,
-		Push:     newPushStore(t),
-		Sessions: store.NewReader(path),
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
+	heartbeat := &fleetv1.Heartbeat{}
+	for _, pane := range hostPanesList(t, tmux) {
+		if pane.GetId() == done {
+			pane.LastTurnEnd = turnEndUnix
+		}
+		heartbeat.Panes = append(heartbeat.Panes, &fleetv1.HostPane{Pane: pane})
 	}
-	return tmuxCallsFixture{working: working, done: done, plain: plain, handler: handler}
+	path := seedReports(t, storedReport{host: routingController, heard: time.Unix(reportUnix, 0), heartbeat: heartbeat})
+	handler := controllerServe(t, tmux, path, nil, nil, nil)
+	return tmuxCallsFixture{tmux: tmux, working: working, done: done, plain: plain, handler: handler}
 }
 
 // startFixturePane starts a session named session on a pane running longCommand, sets each of options on that pane,
@@ -115,12 +115,12 @@ func tmuxCalls(t *testing.T, count string) int {
 	return strings.Count(string(data), "\n")
 }
 
-// TestPanesTmuxCallsList is R1 for Panes.List: a listing that ends no turn runs one tmux command at three panes.
+// TestPanesTmuxCallsList is R1 for the node's Panes.List: a listing that ends no turn runs one tmux command at three panes.
 func TestPanesTmuxCallsList(t *testing.T) {
 	fixture := newTmuxCallsFixture(t)
 	count := installTmuxShim(t)
 
-	if panes := listPanes(t, fixture.handler); len(panes) != 3 {
+	if panes := listPanes(t, hostPanesHandler(fixture.tmux)); len(panes) != 3 {
 		t.Fatalf("Panes.List has %d panes, want 3", len(panes))
 	}
 	if got := tmuxCalls(t, count); got != 1 {
@@ -128,13 +128,13 @@ func TestPanesTmuxCallsList(t *testing.T) {
 	}
 }
 
-// TestPanesTmuxCallsWatchStep is R1 for WatchConversation: the first step on a working pane runs one tmux command.
+// TestPanesTmuxCallsWatchStep is R1 for the node's WatchConversation: the first step on a working pane runs one tmux command.
 func TestPanesTmuxCallsWatchStep(t *testing.T) {
 	fixture := newTmuxCallsFixture(t)
 	count := installTmuxShim(t)
 
 	req := &orreryv1.WatchConversationRequest{Pane: fixture.working}
-	stream := openConversation(t, panesClient(t, fixture.handler), req)
+	stream := openConversation(t, panesClient(t, hostPanesHandler(fixture.tmux)), req)
 	msg := stream.next(t)
 	if got := msg.GetState().GetPane().GetId(); got != fixture.working {
 		t.Fatalf("first delta is for pane %q, want %q", got, fixture.working)

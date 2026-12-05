@@ -26,7 +26,7 @@ func TestDeclineListingEndsWaitingPane(t *testing.T) {
 		interruptLine(newestStamp0905))
 	pane := conversationPane(t, tmux, waitingPaneOptions(path))
 
-	listed := listedPane(t, newHandler(t, tmux), pane)
+	listed := listedPane(t, hostPanesHandler(tmux), pane)
 	if listed.GetState() != string(protocol.StateDone) {
 		t.Fatalf("state = %q, want %q", listed.GetState(), protocol.StateDone)
 	}
@@ -51,7 +51,7 @@ func TestDeclineListingKeepsWaitingPane(t *testing.T) {
 	path := writeNewestTranscript(t, newestToolLine(newestStamp0900))
 	pane := conversationPane(t, tmux, waitingPaneOptions(path))
 
-	listed := listedPane(t, newHandler(t, tmux), pane)
+	listed := listedPane(t, hostPanesHandler(tmux), pane)
 	if listed.GetState() != string(protocol.StateWaiting) {
 		t.Fatalf("state = %q, want %q", listed.GetState(), protocol.StateWaiting)
 	}

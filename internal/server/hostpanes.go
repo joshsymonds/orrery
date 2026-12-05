@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
+	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
@@ -26,6 +27,9 @@ type HostPanesConfig struct {
 	// ConversationKeepalive is the time without a message after which a WatchConversation stream sends a keepalive, as
 	// Config.ConversationKeepalive is. Zero takes the default.
 	ConversationKeepalive time.Duration
+	// Changes is the change feed that wakes the handler's streams, as Config.Changes is. Nil wakes none, and a node in
+	// production leaves it nil.
+	Changes enginev1connect.ChangesClient
 	// Sends reads the sends to pane between the unix seconds from and to, oldest first, for the echo marking of each
 	// conversation. Nil marks no echo.
 	Sends func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error)
@@ -39,8 +43,8 @@ type HostPanesConfig struct {
 // HostPanesHandler returns the path and handler that serve orrery.v1.Panes over one machine's own tmux and transcripts.
 // Every call acts on this machine's panes. The controller has already routed each call here by its host, so the host
 // a call names is not checked. The handler has no login guard and no store reader, and reports each seen mark and read
-// to the reporters it is given, which is what an agent serves behind node.v1's admission. Its streams have no change
-// feed, so they step on their transcript's watch and on their keepalive.
+// to the reporters it is given, which is what an agent serves behind node.v1's admission. Its streams step on the change
+// feed it is given, on their transcript's watch and on their keepalive.
 func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 	now := cfg.Now
 	if now == nil {
@@ -53,7 +57,7 @@ func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 	local := newPanesServer(
 		cfg.Host, cfg.Tmux, nil, conversation.NewNewest(), conversation.NewGoals(), conversation.NewQueues(),
 		&paneLocks{locks: make(map[string]*sync.Mutex)}, &paneLocks{locks: make(map[string]*sync.Mutex)},
-		cfg.Seen, cfg.Read, cfg.Sends, now, newChangeHub(nil, cfg.NewTimer), cfg.NewTimer,
+		cfg.Seen, cfg.Read, cfg.Sends, now, newChangeHub(cfg.Changes, cfg.NewTimer), cfg.NewTimer,
 		keepalive, defaultEventSendTimeout, nil,
 	)
 	return newPanesHandler(local)

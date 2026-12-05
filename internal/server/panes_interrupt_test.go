@@ -63,7 +63,7 @@ func TestServePanesInterruptEndsTurn(t *testing.T) {
 		newestToolLine(newestStamp0900),
 		interruptLine(newestStamp0905))
 	pane := conversationPane(t, tmux, workingTurnOptions(path, newestUnix0900))
-	handler := newHandler(t, tmux)
+	handler := hostPanesHandler(tmux)
 
 	before := time.Now()
 	listed := listedPane(t, handler, pane)
@@ -104,7 +104,7 @@ func TestServePanesInterruptOlderLeavesLaterTurn(t *testing.T) {
 		interruptLine(newestStamp0900))
 	pane := conversationPane(t, tmux, workingTurnOptions(path, newestUnix0905))
 
-	listed := listedPane(t, newHandler(t, tmux), pane)
+	listed := listedPane(t, hostPanesHandler(tmux), pane)
 	if listed.GetState() != string(protocol.StateWorking) {
 		t.Fatalf("state = %q, want %q", listed.GetState(), protocol.StateWorking)
 	}
@@ -146,7 +146,7 @@ func TestServePanesInterruptRepromptStartsTurn(t *testing.T) {
 		t.Fatalf("ApplyPane(busy): %v", err)
 	}
 
-	listed := listedPane(t, newHandler(t, tmux), pane)
+	listed := listedPane(t, hostPanesHandler(tmux), pane)
 	if listed.GetState() != string(protocol.StateWorking) {
 		t.Fatalf("state = %q, want %q", listed.GetState(), protocol.StateWorking)
 	}
@@ -165,7 +165,7 @@ func TestServePanesInterruptMissingTranscript(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "absent.jsonl")
 	pane := conversationPane(t, tmux, workingTurnOptions(absent, newestUnix0905))
 
-	listed := listedPane(t, newHandler(t, tmux), pane)
+	listed := listedPane(t, hostPanesHandler(tmux), pane)
 	if listed.GetState() != string(protocol.StateWorking) {
 		t.Fatalf("state = %q, want %q", listed.GetState(), protocol.StateWorking)
 	}

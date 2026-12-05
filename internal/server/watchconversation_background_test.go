@@ -90,7 +90,7 @@ func TestPaneBackgroundServesRunningAndEnded(t *testing.T) {
 		paneBgNotify(5, "synthetic-ended", "completed"),
 	)
 	pane := conversationPane(t, tmux, liveOptions(path))
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 	// Limit 2 keeps only the newest two items, so the running agent's start is not among them: its row comes from the
 	// whole transcript.
 	first := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t)
@@ -125,7 +125,7 @@ func TestPaneBackgroundFollowsAppendedEnd(t *testing.T) {
 		paneBgResult(2, "toolu_agent", `{"isAsync":true,"status":"async_launched","agentId":"synthetic-agent"}`),
 	)
 	pane := conversationPane(t, tmux, liveOptions(path))
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2})
 
 	row := paneBgRow(stream.next(t).GetState(), "synthetic-agent")
@@ -149,7 +149,7 @@ func TestPaneBackgroundResumeReadsFromStart(t *testing.T) {
 		paneBgResult(2, "toolu_shell", `{"stdout":"","backgroundTaskId":"synthetic-shell"}`),
 	)
 	pane := conversationPane(t, tmux, liveOptions(path))
-	client := panesClient(t, convHandler(t, tmux, nil))
+	client := convNodeClient(t, tmux, nil)
 	id := filepath.Base(path)
 	held := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2}).next(t).GetSeq()
 
