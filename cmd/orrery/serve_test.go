@@ -388,9 +388,6 @@ func TestServeReportsViewingKeyWithInput(t *testing.T) {
 	}
 }
 
-// serveTestRead is the synthetic read time, in unix seconds, the read reporter tests send.
-const serveTestRead int64 = 1_700_000_001
-
 // serveTestInput is the synthetic input time, in unix seconds, the input reporter tests send.
 const serveTestInput int64 = 1_700_000_002
 

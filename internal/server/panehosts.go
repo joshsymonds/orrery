@@ -84,7 +84,12 @@ func (r panesRouter) checkHost(host string) error {
 
 // runOnHost runs work on host through the Hosts service, fleet, and returns the Result the host gave it. A refusal of the
 // service is returned as it came, and a nil fleet refuses the call as unavailable.
-func runOnHost(ctx context.Context, fleet fleetv1connect.HostsClient, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+func runOnHost(
+	ctx context.Context,
+	fleet fleetv1connect.HostsClient,
+	host string,
+	work *fleetv1.Work,
+) (*fleetv1.Result, error) {
 	if fleet == nil {
 		return nil, noFleetError(host)
 	}
@@ -241,7 +246,12 @@ func (r panesRouter) Screen(
 	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	result, err := runOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: req.Msg}})
+	result, err := runOnHost(
+		ctx,
+		r.fleet,
+		req.Msg.GetHost(),
+		&fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: req.Msg}},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +289,12 @@ func (r panesRouter) SendText(
 		return nil, err
 	}
 	r.recordSend(ctx, req.Msg.GetPane(), req.Msg.GetText(), req.Header().Get(HeaderClient))
-	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: req.Msg}})
+	send, err := queueOnHost(
+		ctx,
+		r.fleet,
+		req.Msg.GetHost(),
+		&fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: req.Msg}},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +325,12 @@ func (r panesRouter) SendKeys(
 	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: req.Msg}})
+	send, err := queueOnHost(
+		ctx,
+		r.fleet,
+		req.Msg.GetHost(),
+		&fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: req.Msg}},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +346,12 @@ func (r panesRouter) MarkSeen(
 	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_MarkSeen{MarkSeen: req.Msg}})
+	send, err := queueOnHost(
+		ctx,
+		r.fleet,
+		req.Msg.GetHost(),
+		&fleetv1.Work{Kind: &fleetv1.Work_MarkSeen{MarkSeen: req.Msg}},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +388,12 @@ func (r panesRouter) Rename(
 	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_Rename{Rename: req.Msg}})
+	send, err := queueOnHost(
+		ctx,
+		r.fleet,
+		req.Msg.GetHost(),
+		&fleetv1.Work{Kind: &fleetv1.Work_Rename{Rename: req.Msg}},
+	)
 	if err != nil {
 		return nil, err
 	}

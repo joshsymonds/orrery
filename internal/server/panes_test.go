@@ -658,7 +658,8 @@ func TestPanesMarkSeenReportsStoredTime(t *testing.T) {
 		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: nowPane})); err != nil {
 		t.Fatalf("Panes.MarkSeen absent read_up_to: %v", err)
 	}
-	if want := seenOption(t, tmux, nowPane); !slices.Equal(reports.seenCalls(), []seenCall{{pane: nowPane, seen: want}}) {
+	want := seenOption(t, tmux, nowPane)
+	if !slices.Equal(reports.seenCalls(), []seenCall{{pane: nowPane, seen: want}}) {
 		t.Fatalf("absent read_up_to: reports = %+v, want one for %s at stored time %d",
 			reports.seenCalls(), nowPane, want)
 	}

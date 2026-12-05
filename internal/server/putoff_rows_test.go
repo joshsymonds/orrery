@@ -102,19 +102,19 @@ func listedPutOff(t *testing.T, client orreryv1connect.SessionsClient) bool {
 	return sessions[0].GetPutOff()
 }
 
-// listedPanePutOff lists the panes through client and returns the put_off of the pane with id pane.
-func listedPanePutOff(t *testing.T, client orreryv1connect.PanesClient, pane string) bool {
+// listedPanePutOff lists the panes through client and returns the put_off of the not-now pane, notNowPane.
+func listedPanePutOff(t *testing.T, client orreryv1connect.PanesClient) bool {
 	t.Helper()
 	got, err := client.List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("Panes.List: %v", err)
 	}
 	for _, listed := range got.Msg.GetPanes() {
-		if listed.GetId() == pane {
+		if listed.GetId() == notNowPane {
 			return listed.GetPutOff()
 		}
 	}
-	t.Fatalf("Panes.List: pane %s is not listed", pane)
+	t.Fatalf("Panes.List: pane %s is not listed", notNowPane)
 	return false
 }
 
@@ -240,11 +240,11 @@ func TestNotNowPaneRowReadsPutOffUntilBringBack(t *testing.T) {
 	notNowPut(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
 	client := panesClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
 
-	if !listedPanePutOff(t, client, notNowPane) {
+	if !listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the marked question reads put_off false, want true")
 	}
 	notNowBringBack(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
-	if listedPanePutOff(t, client, notNowPane) {
+	if listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the brought-back question reads put_off true, want false")
 	}
 }
@@ -259,7 +259,7 @@ func TestNotNowPaneMarkOnAnotherHostIsNotThisPanes(t *testing.T) {
 	notNowPut(t, s, store.PutOffPane, "elsewhere", notNowPane, paneNotNowKey())
 	client := panesClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
 
-	if listedPanePutOff(t, client, notNowPane) {
+	if listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: a mark on another host's %s reads put_off true here, want false", notNowPane)
 	}
 }
@@ -273,12 +273,12 @@ func TestNotNowPaneAskingAgainIsNotPutOff(t *testing.T) {
 	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
 	notNowPut(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
 	client := panesClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
-	if !listedPanePutOff(t, client, notNowPane) {
+	if !listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the marked question reads put_off false, want true before the pane asks again")
 	}
 
 	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged+1))
-	if listedPanePutOff(t, client, notNowPane) {
+	if listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the pane asking again reads put_off true, want false")
 	}
 }
@@ -296,7 +296,7 @@ func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 	handler := notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil)
 	sessions := sessionsWatchClient(t, handler)
 	panes := panesClient(t, handler)
-	if !listedPutOff(t, sessions) || !listedPanePutOff(t, panes, notNowPane) {
+	if !listedPutOff(t, sessions) || !listedPanePutOff(t, panes) {
 		t.Fatalf("the marked questions read put_off false, want true while they are open")
 	}
 
@@ -305,7 +305,7 @@ func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 	if listedPutOff(t, sessions) {
 		t.Fatalf("ListHeadless: the session no longer waiting reads put_off true, want false")
 	}
-	if listedPanePutOff(t, panes, notNowPane) {
+	if listedPanePutOff(t, panes) {
 		t.Fatalf("Panes.List: the pane no longer waiting reads put_off true, want false")
 	}
 }

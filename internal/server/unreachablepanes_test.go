@@ -205,7 +205,9 @@ func requireUnreachableAnswers(
 	aPane, _ := startRoutingPane(t, tmux, routingController)
 	// The controller's node reports its own panes, as it lists them over its tmux, so the store holds them as its report.
 	saveReport(t, openEventStore(t, storePath), storedReport{
-		host: routingController, heard: time.Unix(reportUnix, 0), heartbeat: heartbeatWithPanes(hostPanesList(t, tmux)...),
+		host:      routingController,
+		heard:     time.Unix(reportUnix, 0),
+		heartbeat: heartbeatWithPanes(hostPanesList(t, tmux)...),
 	})
 	file := loadHostsFile(t, routingController, []hosts.Host{{Name: routingHost, Address: addr}})
 	clock := newStatusClock()

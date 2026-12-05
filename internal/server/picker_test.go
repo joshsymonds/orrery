@@ -694,7 +694,8 @@ func TestPickerRunExpiredTokenAnswers410AndRunsNothing(t *testing.T) {
 
 // noServerMessage is the message of a run against the tmux server named name while no server runs on its socket.
 func noServerMessage(name string) string {
-	return "node: open a picker pane: no tmux server running: tmux: exit status 1: error connecting to " + tmuxtest.SocketPath(name) +
+	socket := tmuxtest.SocketPath(name)
+	return "node: open a picker pane: no tmux server running: tmux: exit status 1: error connecting to " + socket +
 		" (No such file or directory)"
 }
 
@@ -763,7 +764,12 @@ func TestPickerRunFailedActionAnswers502WithReasonAndRecordsNothing(t *testing.T
 	}
 	for range 2 {
 		_, err := runToken(t, handler, rows[0].GetToken())
-		assertConnectError(t, err, connect.CodeUnavailable, `node: open a picker pane: panehost: picker action: intent: pane "%0" does not exist`)
+		assertConnectError(
+			t,
+			err,
+			connect.CodeUnavailable,
+			`node: open a picker pane: panehost: picker action: intent: pane "%0" does not exist`,
+		)
 	}
 }
 

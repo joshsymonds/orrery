@@ -57,7 +57,10 @@ func TestPanesReadReportsScreenAndConversation(t *testing.T) {
 			}), codec.protoJSON)
 			one := []readCall{{pane: pane, at: readFixtureAt}}
 
-			if _, err := client.Screen(t.Context(), connect.NewRequest(&orreryv1.ScreenRequest{Pane: pane})); err != nil {
+			if _, err := client.Screen(
+				t.Context(),
+				connect.NewRequest(&orreryv1.ScreenRequest{Pane: pane}),
+			); err != nil {
 				t.Fatalf("Panes.Screen: %v", err)
 			}
 			if got := reports.readCalls(); !slices.Equal(got, one) {
