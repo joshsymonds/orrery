@@ -16,11 +16,27 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
-	"github.com/joshsymonds/orrery/internal/hook"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
+
+// writeReadFrame writes one read report of pane, read at the unix seconds read, to the daemon socket at path, as the
+// phone's read report does. It fails the test when the socket cannot take the frame.
+func writeReadFrame(t *testing.T, path, pane string, read int64) {
+	t.Helper()
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatalf("report read: dial the daemon socket: %v", err)
+	}
+	writeErr := protocol.WriteFrame(conn, protocol.HookFrame{TmuxPane: pane, Read: read})
+	if closeErr := conn.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		t.Fatalf("report read: %v", writeErr)
+	}
+}
 
 // loggedNotice is the state, route and reason one line of the notice log must carry.
 type loggedNotice struct {
@@ -232,9 +248,7 @@ func TestOrrerydRouteHoldsWatchedPane(t *testing.T) {
 
 	// The read report is a connection of its own, sent before the permission prompt's entry is written, so orreryd
 	// records the read before it decides the waiting notice.
-	if err := hook.ReportRead(socket, pane, read); err != nil {
-		t.Fatalf("report read: %v", err)
-	}
+	writeReadFrame(t, socket, pane, read)
 	session.requestPermission(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWaiting))
 	// The held notice logs its watching line from its own decision, so that line is awaited before orreryd stops. The

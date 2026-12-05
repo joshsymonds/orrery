@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,17 +15,37 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/server"
-	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
 // sendClient is the client header the SendText requests of these tests carry.
 const sendClient = "orrery-android"
+
+// sendLog is the order in which a send test's record and forward calls happen. Each call appends one entry.
+type sendLog struct {
+	mu      sync.Mutex
+	entries []string
+}
+
+// add appends entry to the log.
+func (l *sendLog) add(entry string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.entries = append(l.entries, entry)
+}
+
+// all returns the entries in the order they were added.
+func (l *sendLog) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.entries)
+}
 
 // fakePaneSends is a PaneSends client that keeps each request it is sent, calls mark on each Record, and answers err.
 type fakePaneSends struct {
@@ -58,6 +77,22 @@ func (f *fakePaneSends) recorded() []*enginev1.PaneSendsRecordRequest {
 	return slices.Clone(f.reqs)
 }
 
+// sendHosts is the Hosts service of the send tests. Its Send logs each forward of a SendText Work to log, as the host
+// and the pane it names, and it answers each send queued.
+type sendHosts struct {
+	fleetv1connect.UnimplementedHostsHandler
+	log *sendLog
+}
+
+// Send logs the forward of the SendText Work req carries to the host req names.
+func (h *sendHosts) Send(
+	_ context.Context,
+	req *connect.Request[fleetv1.HostsSendRequest],
+) (*connect.Response[fleetv1.HostsSendResponse], error) {
+	h.log.add("forward " + req.Msg.GetHost() + " " + req.Msg.GetWork().GetSendText().GetPane())
+	return connect.NewResponse(&fleetv1.HostsSendResponse{}), nil
+}
+
 // clientHeader is a RoundTripper that sets the client header of each request to sendClient. It runs under
 // headerTransport, which sets the header to its own value first.
 type clientHeader struct {
@@ -83,16 +118,19 @@ func sendClientPanes(t *testing.T, handler http.Handler) orreryv1connect.PanesCl
 	return orreryv1connect.NewPanesClient(httpClient, srv.URL)
 }
 
-// sendTextHandler builds the guarded handler over tmux, with paneSends as its PaneSends client and errs as the writer
-// its failed records go to.
+// sendTextHandler builds the guarded handler of the controller, which routes each send to routingHost through fleet,
+// with paneSends as its PaneSends client and errs as the writer its failed records go to.
 func sendTextHandler(
-	t *testing.T, tmux *tmuxctl.Client, paneSends enginev1connect.PaneSendsClient, errs io.Writer,
+	t *testing.T, fleet fleetv1connect.HostsClient, paneSends enginev1connect.PaneSendsClient, errs io.Writer,
 ) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
 		Logins:       []string{allowedLogin},
-		Tmux:         tmux,
+		Tmux:         newTmuxClient(t),
 		Push:         newPushStore(t),
+		HostName:     routingController,
+		Hosts:        []string{routingHost},
+		Fleet:        fleet,
 		PaneSends:    paneSends,
 		PaneSendErrs: errs,
 	})
@@ -102,45 +140,11 @@ func sendTextHandler(
 	return handler
 }
 
-// installTmuxArgvLog puts a tmux shim first on PATH. Each tmux command the shim runs appends its arguments, joined by
-// spaces, as one line to a log file, then runs the tmux that PATH named before. It returns the log file's path.
-func installTmuxArgvLog(t *testing.T) string {
-	t.Helper()
-	tmuxPath, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Fatalf("LookPath(tmux): %v", err)
-	}
-	dir := t.TempDir()
-	log := filepath.Join(dir, "argv")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + shellQuote(log) +
-		"\nexec " + shellQuote(tmuxPath) + " \"$@\"\n"
-	exectest.WriteFile(t, filepath.Join(dir, "tmux"), []byte(script), 0o700)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return log
-}
-
-// appendLine appends line and a newline to the file at path.
-func appendLine(t *testing.T, path, line string) {
-	t.Helper()
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Errorf("open %s: %v", path, err)
-		return
-	}
-	if _, err := f.WriteString(line + "\n"); err != nil {
-		t.Errorf("write %s: %v", path, err)
-	}
-	if err := f.Close(); err != nil {
-		t.Errorf("close %s: %v", path, err)
-	}
-}
-
 // TestPromptClientSendTextRecordsBeforeTyping checks that a SendText from orrery-android records its pane, text and
-// client through the PaneSends client before the text reaches tmux, and that the record logs nothing.
+// client through the PaneSends client before the send is forwarded to the pane's host, and that the record logs
+// nothing.
 func TestPromptClientSendTextRecordsBeforeTyping(t *testing.T) {
-	tmux := newTmuxServer(t)
-	pane, file := startInputPane(t, tmux, "sendclient", synthScreen)
-	logPath := installTmuxArgvLog(t)
+	log := &sendLog{}
 	errs := filepath.Join(t.TempDir(), "stderr")
 	capture, err := os.Create(errs)
 	if err != nil {
@@ -151,15 +155,17 @@ func TestPromptClientSendTextRecordsBeforeTyping(t *testing.T) {
 			t.Errorf("close stderr capture: %v", err)
 		}
 	})
-	fake := &fakePaneSends{mark: func() { appendLine(t, logPath, "record") }}
-	panes := sendClientPanes(t, sendTextHandler(t, tmux, fake, capture))
+	fake := &fakePaneSends{mark: func() { log.add("record") }}
+	fleet := hostsFleet(t, &sendHosts{log: log})
+	panes := sendClientPanes(t, sendTextHandler(t, fleet, fake, capture))
+	const pane = "%3"
 
-	_, err = panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: synthText}))
+	_, err = panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
+		Pane: pane, Text: synthText, Host: routingHost,
+	}))
 	if err != nil {
 		t.Fatalf("Panes.SendText: %v", err)
 	}
-	want := "\x1b[200~" + synthText + "\x1b[201~\r"
-	awaitInput(t, paneExited(t, tmux, pane), file, want)
 
 	got := fake.recorded()
 	if len(got) != 1 {
@@ -169,22 +175,8 @@ func TestPromptClientSendTextRecordsBeforeTyping(t *testing.T) {
 		t.Fatalf("record = pane %q text %q client %q, want pane %q text %q client %q",
 			got[0].GetPane(), got[0].GetText(), got[0].GetClient(), pane, synthText, sendClient)
 	}
-
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatalf("read tmux log: %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	record := slices.Index(lines, "record")
-	typed := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, synthText) })
-	if record < 0 {
-		t.Fatalf("the log has no record line: %q", lines)
-	}
-	if typed < 0 {
-		t.Fatalf("no tmux command carries the text: %q", lines)
-	}
-	if typed < record {
-		t.Fatalf("tmux carried the text at line %d, before the record at line %d: %q", typed, record, lines)
+	if want := []string{"record", "forward " + routingHost + " " + pane}; !slices.Equal(log.all(), want) {
+		t.Fatalf("calls = %q, want the record before the forward %q", log.all(), want)
 	}
 	logged, err := os.ReadFile(errs)
 	if err != nil {
@@ -195,12 +187,11 @@ func TestPromptClientSendTextRecordsBeforeTyping(t *testing.T) {
 	}
 }
 
-// TestPromptClientSendTextSendsWhenRecordFails checks that a SendText still types its text when the PaneSends client
+// TestPromptClientSendTextSendsWhenRecordFails checks that a SendText still forwards its text when the PaneSends client
 // fails, answers the SendText as before, and writes the failure to the stderr writer as one line.
 func TestPromptClientSendTextSendsWhenRecordFails(t *testing.T) {
 	t.Parallel()
-	tmux := newTmuxServer(t)
-	pane, file := startInputPane(t, tmux, "sendclient-fail", synthScreen)
+	log := &sendLog{}
 	errs := filepath.Join(t.TempDir(), "stderr")
 	capture, err := os.Create(errs)
 	if err != nil {
@@ -215,15 +206,18 @@ func TestPromptClientSendTextSendsWhenRecordFails(t *testing.T) {
 		mark: func() {},
 		err:  connect.NewError(connect.CodeUnavailable, errors.New("orreryd is down")),
 	}
-	panes := sendClientPanes(t, sendTextHandler(t, tmux, fake, capture))
+	fleet := hostsFleet(t, &sendHosts{log: log})
+	panes := sendClientPanes(t, sendTextHandler(t, fleet, fake, capture))
+	const pane = "%3"
 
-	_, err = panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: synthText}))
-	if err != nil {
+	if _, err = panes.SendText(t.Context(), connect.NewRequest(&orreryv1.SendTextRequest{
+		Pane: pane, Text: synthText, Host: routingHost,
+	})); err != nil {
 		t.Fatalf("Panes.SendText after a failed record: %v", err)
 	}
-	want := "\x1b[200~" + synthText + "\x1b[201~\r"
-	awaitInput(t, paneExited(t, tmux, pane), file, want)
-
+	if want := []string{"forward " + routingHost + " " + pane}; !slices.Equal(log.all(), want) {
+		t.Fatalf("calls = %q, want the send forwarded %q", log.all(), want)
+	}
 	if got := fake.recorded(); len(got) != 1 {
 		t.Fatalf("PaneSends saw %d records, want 1", len(got))
 	}

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,12 +15,20 @@ import (
 	"testing/fstest"
 	"time"
 
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/exectest"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/hook"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
 // controllerReadAt and controllerInputAt are the unix seconds of the read and input reports that the forwarding test
@@ -25,6 +36,8 @@ import (
 const (
 	controllerReadAt  = 1764800000
 	controllerInputAt = 1764800100
+	// controllerSeenAt is the unix seconds of the seen mark that the MarkSeen test stores on the controller's pane.
+	controllerSeenAt = 1764800050
 )
 
 // controllerKeeper is the controller's keeper in the controller-form tests. Its Report is nodeReportKeeper's, which
@@ -299,6 +312,23 @@ func TestControllerRunsNodeFormAdmitted(t *testing.T) {
 	}
 }
 
+// writeReadFrame writes one read report of pane, read at the unix seconds read, to the daemon socket at path, as the
+// phone's read report does. It fails the test when the socket cannot take the frame.
+func writeReadFrame(t *testing.T, path, pane string, read int64) {
+	t.Helper()
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatalf("report read: dial the daemon socket: %v", err)
+	}
+	writeErr := protocol.WriteFrame(conn, protocol.HookFrame{TmuxPane: pane, Read: read})
+	if closeErr := conn.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		t.Fatalf("report read: %v", writeErr)
+	}
+}
+
 // TestControllerRunsNodeFormForwardsReports writes a read report and an input report to the daemon socket of a
 // controller-form node. The controller's Fleet service records each on its report sink, which is the fake Fleet's
 // ReportRead and ReportInput: the read with its pane, read time and host, and the input with its time and view key.
@@ -306,9 +336,7 @@ func TestControllerRunsNodeFormForwardsReports(t *testing.T) {
 	t.Parallel()
 	keeper, sink := newControllerFakes()
 	node := startControllerNode(t, keeper, sink)
-	if err := hook.ReportRead(node.daemonSocket, "%7", controllerReadAt); err != nil {
-		t.Fatalf("report read: %v", err)
-	}
+	writeReadFrame(t, node.daemonSocket, "%7", controllerReadAt)
 	select {
 	case got := <-sink.reads:
 		if got.pane != "%7" || got.host != nodeAgentController || got.read != controllerReadAt {
@@ -330,5 +358,108 @@ func TestControllerRunsNodeFormForwardsReports(t *testing.T) {
 		}
 	case <-node.served:
 		t.Fatal("orrery node returned while the test waited for the input report")
+	}
+}
+
+// TestControllerPanesThroughNodeMarkSeenReachesFleetOnce marks a pane of the controller's node seen through the node's
+// Panes handler, which serve's MarkSeen of a controller pane reaches as a Work. The mark must reach the controller's
+// Fleet.ReportSeen with the pane and the seen time. The report leaves the handler on a goroutine of its own, so the test
+// waits for it on the channel the fake Fleet records it on. The exact count of reports per MarkSeen is asserted where
+// the handler is served over its reporter (TestPanesMarkSeenReportsStoredTime).
+func TestControllerPanesThroughNodeMarkSeenReachesFleetOnce(t *testing.T) {
+	server, pane := nodeAgentTmux(t)
+	socket := tmuxSocketPath(t, server)
+	claude := filepath.Join(t.TempDir(), "claude")
+	exectest.WriteFile(t, claude, []byte("#!/bin/sh\nexit 0\n"), 0o700)
+	logs := newNodeAgentLog(t)
+	fleet := seenFleet{seen: make(chan *fleetv1.ReportSeenRequest, 4)}
+	cfg := nodeConfig{server: tmuxctl.Server{Socket: socket}}
+	cfg.seams = nodeSeams{now: seenTime, viewer: seenViewer}
+	getenv := envFrom(map[string]string{"HOME": t.TempDir()})
+	local := localSockets{fleet: fleet, logger: logs.logger()}
+	host, err := nodePanes(t.Context(), cfg, claude, logs.logger(), getenv, local)
+	if err != nil {
+		t.Fatalf("nodePanes: %v", err)
+	}
+	panes := httptest.NewServer(host.Handler())
+	t.Cleanup(panes.Close)
+	client := orreryv1connect.NewPanesClient(panes.Client(), panes.URL)
+	readUpTo := int64(controllerSeenAt)
+	if _, err := client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{
+		Pane: pane, ReadUpTo: &readUpTo,
+	})); err != nil {
+		t.Fatalf("Panes.MarkSeen: %v", err)
+	}
+
+	got := <-fleet.seen
+	if got.GetPane() != pane || got.GetSeen() != controllerSeenAt {
+		t.Errorf("ReportSeen got pane %q at %d, want pane %q at %d",
+			got.GetPane(), got.GetSeen(), pane, controllerSeenAt)
+	}
+}
+
+// TestControllerPanesThroughNodeDeskThroughWatchDesk serves the controller's desk on its session socket, and requires that
+// a desk watching that socket through Fleet.WatchDesk get the controller's hello line and then its notice line, as a desk
+// gets another host's notices.
+func TestControllerPanesThroughNodeDeskThroughWatchDesk(t *testing.T) {
+	t.Parallel()
+	hub := deskstream.NewHub(nodeAgentController, nil)
+	path := filepath.Join(shortStateDir(t), "sessions.sock")
+	ln, err := enginehost.Listen(path)
+	if err != nil {
+		t.Fatalf("listen on the session socket: %v", err)
+	}
+	// The server outlives t.Context, which is cancelled before the cleanups run, so that the watch can end first.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	served := make(chan error, 1)
+	go func() {
+		served <- enginehost.ServeWith(ctx, ln, enginehost.ServeConfig{
+			Fleet:      &enginehost.Fleet{Desk: hub},
+			CallerHost: nodeAgentController,
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("serve the session socket: %v", err)
+		}
+	})
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, "unix", path)
+		},
+	}
+	t.Cleanup(transport.CloseIdleConnections)
+	client := fleetv1connect.NewFleetClient(&http.Client{Transport: transport}, "http://fleet.invalid")
+	stream, err := client.WatchDesk(t.Context(), connect.NewRequest(&fleetv1.WatchDeskRequest{}))
+	if err != nil {
+		t.Fatalf("WatchDesk: %v", err)
+	}
+	if !stream.Receive() {
+		t.Fatalf("no hello line: %v", stream.Err())
+	}
+	wantHello := &fleetv1.WatchDeskResponse{
+		LineKind: fleetv1.DeskLineKind_DESK_LINE_KIND_HELLO,
+		Host:     nodeAgentController,
+	}
+	if !proto.Equal(stream.Msg(), wantHello) {
+		t.Errorf("hello line = %v, want %v", stream.Msg(), wantHello)
+	}
+
+	hub.Post(deskstream.Notice{State: "waiting", Title: "orrery · s:1", Body: "Which branch?", Quiet: true})
+	if !stream.Receive() {
+		t.Fatalf("no notice line: %v", stream.Err())
+	}
+	wantNotice := &fleetv1.WatchDeskResponse{
+		LineKind:    fleetv1.DeskLineKind_DESK_LINE_KIND_NOTICE,
+		Host:        nodeAgentController,
+		NoticeState: fleetv1.NoticeState_NOTICE_STATE_WAITING,
+		Title:       "orrery · s:1",
+		Body:        "Which branch?",
+		Quiet:       true,
+	}
+	if !proto.Equal(stream.Msg(), wantNotice) {
+		t.Errorf("notice line = %v, want %v", stream.Msg(), wantNotice)
 	}
 }

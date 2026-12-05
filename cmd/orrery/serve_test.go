@@ -388,9 +388,6 @@ func TestServeReportsViewingKeyWithInput(t *testing.T) {
 	}
 }
 
-// serveTestRead is the synthetic read time, in unix seconds, the read reporter tests send.
-const serveTestRead int64 = 1_700_000_001
-
 // serveTestInput is the synthetic input time, in unix seconds, the input reporter tests send.
 const serveTestInput int64 = 1_700_000_002
 
@@ -459,73 +456,6 @@ func receiveFrame(ln net.Listener) <-chan serveReceived {
 		got <- serveReceived{frame: frame, err: err}
 	}()
 	return got
-}
-
-// TestReadReporterSendsOneReadReport runs the reporter against a daemon socket a test listener holds. It sends one
-// read report that names the pane and the read time, and no second connection follows.
-func TestReadReporterSendsOneReadReport(t *testing.T) {
-	path, ln := listenDaemon(t)
-	got := receiveFrame(ln)
-
-	report := readReporter(path, serveNoEnv)
-	if report == nil {
-		t.Fatal("readReporter returned nil for a resolvable socket, want a reporter")
-	}
-	report(servePane, serveTestRead)
-
-	result := <-got
-	if result.err != nil {
-		t.Fatalf("read frame: %v", result.err)
-	}
-	want := protocol.HookFrame{TmuxPane: servePane, Read: serveTestRead}
-	if !reflect.DeepEqual(result.frame, want) {
-		t.Fatalf("frame = %+v, want %+v", result.frame, want)
-	}
-
-	requireNoQueuedConn(t, ln, "read report")
-}
-
-// TestReadReporterNilWithoutSocket leaves the reporter nil when neither the flag nor the environment names a socket.
-func TestReadReporterNilWithoutSocket(t *testing.T) {
-	if report := readReporter("", serveNoEnv); report != nil {
-		t.Fatal("readReporter returned a reporter with no daemon socket, want nil")
-	}
-}
-
-// TestReadReporterFailureWritesStderr points the reporter at a socket whose directory is a regular file. The dial fails
-// for a reason other than absence, so the reporter returns normally and writes the error to the writer readReporter
-// gives standard error.
-func TestReadReporterFailureWritesStderr(t *testing.T) {
-	// A regular file in place of the socket's directory makes the dial fail with ENOTDIR.
-	blocker := filepath.Join(t.TempDir(), "blocker")
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
-		t.Fatalf("write blocker: %v", err)
-	}
-	capturePath := filepath.Join(t.TempDir(), "stderr")
-	capture, err := os.Create(capturePath)
-	if err != nil {
-		t.Fatalf("create stderr capture: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := capture.Close(); err != nil {
-			t.Errorf("close stderr capture: %v", err)
-		}
-	})
-	report := readReporterTo(filepath.Join(blocker, "orreryd.sock"), serveNoEnv, capture)
-	if report == nil {
-		t.Fatal("readReporterTo returned nil for a resolvable socket, want a reporter")
-	}
-
-	report(servePane, serveTestRead)
-
-	out, err := os.ReadFile(capturePath)
-	if err != nil {
-		t.Fatalf("read stderr capture: %v", err)
-	}
-	const prefix = "orrery serve: report read: "
-	if !strings.HasPrefix(string(out), prefix) || !strings.HasSuffix(string(out), "\n") {
-		t.Fatalf("stderr = %q, want one line starting %q", out, prefix)
-	}
 }
 
 // TestInputReporterSendsOneInputReport runs the reporter against a daemon socket a test listener holds. It sends one
@@ -627,62 +557,6 @@ func serveStartPane(t *testing.T, tmuxServer tmuxctl.Server) string {
 		t.Fatalf("list-panes: %v", err)
 	}
 	return strings.TrimSpace(out)
-}
-
-// TestServeReportsPaneReadToDaemon runs orrery serve through runServe against a live tmux pane and a test daemon
-// socket. A Panes.Screen read of the pane answers the phone and sends one read report naming the pane and the time of
-// the read.
-func TestServeReportsPaneReadToDaemon(t *testing.T) {
-	// tmux prints the list-panes field separator as "_" without a UTF-8 locale, as in the nix build sandbox, and
-	// serve's pane check then fails. The tmux server and clients this test starts inherit this locale.
-	t.Setenv("LC_ALL", "C.UTF-8")
-	tmuxServer := serveNewTmux(t)
-	pane := serveStartPane(t, tmuxServer)
-	daemonSocket, daemon := listenDaemon(t)
-	got := receiveFrame(daemon)
-
-	state := t.TempDir()
-	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
-	opts := globals{server: tmuxServer, daemonSocket: daemonSocket}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done, addr := serveStart(ctx, t, opts, getenv, "--allow-login", serveTestLogin)
-
-	panes := orreryv1connect.NewPanesClient(
-		&http.Client{Transport: serveLoginTransport{base: http.DefaultTransport}}, "http://"+addr)
-	screen := connect.NewRequest(&orreryv1.ScreenRequest{Pane: pane})
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	before := time.Now().Unix()
-	for {
-		_, err := panes.Screen(ctx, screen)
-		if err == nil {
-			break
-		}
-		select {
-		case serveErr := <-done:
-			t.Fatalf("runServe returned before serving: %v", serveErr)
-		case <-ticker.C:
-		}
-	}
-	after := time.Now().Unix()
-
-	result := <-got
-	if result.err != nil {
-		t.Fatalf("read frame: %v", result.err)
-	}
-	if result.frame.TmuxPane != pane {
-		t.Fatalf("read report pane = %q, want %q", result.frame.TmuxPane, pane)
-	}
-	if result.frame.Read < before || result.frame.Read > after {
-		t.Fatalf("read report time = %d, want within [%d, %d]", result.frame.Read, before, after)
-	}
-
-	cancel()
-	err := <-done
-	if err != nil {
-		t.Fatalf("runServe returned %v, want nil", err)
-	}
 }
 
 // servePools is an in-process orreryd Pools for the serve test. Each call records its name and member, and Status

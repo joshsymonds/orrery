@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -73,8 +75,11 @@ var ErrPaneInMode = errors.New("pane is in a tmux mode")
 // Message says why.
 var ErrRefused = errors.New("node: agent refused the op")
 
+// ErrNoServer reports a picker action on a host whose tmux has no server running. Nothing is opened.
+var ErrNoServer = errors.New("no tmux server running")
+
 // HostPanes is the panes of one host: the panes of this machine's own tmux servers. An AgentConfig names one, and the
-// agent's decline-pane op answers with it.
+// agent's decline-pane and open_pane ops answer with it.
 type HostPanes interface {
 	// Handler serves orrery.v1.Panes for this host's own panes.
 	Handler() http.Handler
@@ -85,4 +90,52 @@ type HostPanes interface {
 	// pane asks the question whose protocol.QuestionHash is questionHash. A refusal wraps ErrQuestionNotOpen or
 	// ErrPaneInMode, and sends nothing.
 	DeclinePane(ctx context.Context, pane, questionHash string) error
+}
+
+// PaneOpener is a HostPanes that can also carry out a picker action on the host's own tmux: the open_pane op of an agent
+// answers with it. An agent whose HostPanes is not a PaneOpener fails each open_pane op.
+type PaneOpener interface {
+	// Open carries out the picker action req names on this host's own tmux, or, when req names no action, only looks up
+	// the pane of the session it names. It answers with the session and pane reached, and with Acted set once the action
+	// has run, even when err is not nil; the answer is never nil. A host whose tmux has no server running wraps ErrNoServer,
+	// and opens nothing.
+	Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.OpenAnswer, error)
+}
+
+// OpenKindOf returns the OpenKind that carries the picker action kind in an open_pane Work. A kind no OpenKind names is
+// OpenKind unspecified.
+func OpenKindOf(kind open.ActionKind) fleetv1.OpenKind {
+	switch kind {
+	case open.ActionJump:
+		return fleetv1.OpenKind_OPEN_KIND_JUMP
+	case open.ActionPane:
+		return fleetv1.OpenKind_OPEN_KIND_PANE
+	case open.ActionResume:
+		return fleetv1.OpenKind_OPEN_KIND_RESUME
+	case open.ActionContinue:
+		return fleetv1.OpenKind_OPEN_KIND_CONTINUE
+	case open.ActionFresh:
+		return fleetv1.OpenKind_OPEN_KIND_FRESH
+	default:
+		return fleetv1.OpenKind_OPEN_KIND_UNSPECIFIED
+	}
+}
+
+// ActionKindOf returns the picker action kind that kind names. OpenKind unspecified, and any kind no action names,
+// is the empty kind, which open.ExecuteAction refuses.
+func ActionKindOf(kind fleetv1.OpenKind) open.ActionKind {
+	switch kind {
+	case fleetv1.OpenKind_OPEN_KIND_JUMP:
+		return open.ActionJump
+	case fleetv1.OpenKind_OPEN_KIND_PANE:
+		return open.ActionPane
+	case fleetv1.OpenKind_OPEN_KIND_RESUME:
+		return open.ActionResume
+	case fleetv1.OpenKind_OPEN_KIND_CONTINUE:
+		return open.ActionContinue
+	case fleetv1.OpenKind_OPEN_KIND_FRESH:
+		return open.ActionFresh
+	default:
+		return ""
+	}
 }

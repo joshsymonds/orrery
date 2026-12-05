@@ -500,10 +500,19 @@ func nodePanes(
 		return nil, err
 	}
 	var seen func(pane string, at int64)
+	var reportSeen func(pane string, at int64) error
+	var reportRead func(pane string, at int64)
 	if local.fleet != nil {
 		seen = func(pane string, at int64) {
 			// The host calls seen while it holds its lock, so the report goes out on a goroutine of its own.
 			go local.reportSeen(ctx, daemon.SeenReport{PaneID: pane, Seen: at})
+		}
+		reportSeen = func(pane string, at int64) error {
+			go local.reportSeen(ctx, daemon.SeenReport{PaneID: pane, Seen: at})
+			return nil
+		}
+		reportRead = func(pane string, at int64) {
+			go local.reportRead(ctx, daemon.ReadReport{PaneID: pane, Read: at})
 		}
 	}
 	host, err := panehost.New(panehost.Config{
@@ -515,6 +524,8 @@ func nodePanes(
 		Claude:        claude,
 		Viewer:        cfg.seams.viewer,
 		Seen:          seen,
+		ReportSeen:    reportSeen,
+		ReportRead:    reportRead,
 		Now:           cfg.seams.now,
 		Logger:        logger,
 	})

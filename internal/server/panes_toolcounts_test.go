@@ -36,7 +36,7 @@ func TestServePanesToolLineCountsResultItem(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane := conversationPane(t, tmux, liveOptions(writeToolCountsConversation(t)))
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	got, err := client.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
 	if err != nil {

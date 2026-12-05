@@ -1,6 +1,8 @@
 package server_test
 
 import (
+	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/server"
@@ -37,9 +43,14 @@ func writeLargeConversation(t *testing.T, replies int) string {
 	return path
 }
 
+// convEndHost is the host the conversation end tests' streams name. Its node serves the panes of the test's tmux
+// server.
+const convEndHost = "synthetic-host"
+
 // convEndHandler builds the guarded handler that admits allowedLogin and routes to tmux, reading its change feed from
-// changes. Its WatchConversation streams end when shutdown closes, and a send that stays blocked past sendTimeout ends
-// its stream. A nil shutdown never closes, and a zero sendTimeout takes the default.
+// changes. Its WatchConversation streams go to convEndHost, whose node serves the panes of tmux, and end when shutdown
+// closes. A send that stays blocked past sendTimeout ends its stream. A nil shutdown never closes, and a zero
+// sendTimeout takes the default.
 func convEndHandler(
 	t *testing.T,
 	tmux *tmuxctl.Client,
@@ -48,6 +59,7 @@ func convEndHandler(
 	changes enginev1connect.ChangesClient,
 ) http.Handler {
 	t.Helper()
+	node := hostPanesMux(server.HostPanesConfig{Tmux: tmux, Host: convEndHost, ConversationKeepalive: convKeepalive})
 	handler, err := server.New(server.Config{
 		Logins:                []string{allowedLogin},
 		Tmux:                  tmux,
@@ -56,11 +68,50 @@ func convEndHandler(
 		ConversationKeepalive: convKeepalive,
 		EventSendTimeout:      sendTimeout,
 		Shutdown:              shutdown,
+		Hosts:                 []string{convEndHost},
+		Fleet:                 convEndFleet(t, panesClient(t, node)),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	return handler
+}
+
+// convEndFleet returns the Hosts client of a controller whose one host is served by panes, its node's Panes. The
+// service's Watch relays each delta that the node's stream sends, so a stream the controller relays is the node's.
+func convEndFleet(t *testing.T, panes orreryv1connect.PanesClient) fleetv1connect.HostsClient {
+	t.Helper()
+	path, handler := fleetv1connect.NewHostsHandler(convEndHosts{panes: panes})
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
+}
+
+// convEndHosts is the Hosts service of convEndFleet. Only Watch is served.
+type convEndHosts struct {
+	fleetv1connect.UnimplementedHostsHandler
+	panes orreryv1connect.PanesClient
+}
+
+// Watch opens the node's WatchConversation for the request, and sends each delta it streams, until the node's stream
+// ends or the send fails. Its context ends the node's stream, so a cancelled Watch ends the node's stream too.
+func (h convEndHosts) Watch(
+	ctx context.Context,
+	req *connect.Request[fleetv1.HostsWatchRequest],
+	stream *connect.ServerStream[fleetv1.HostsWatchResponse],
+) error {
+	upstream, err := h.panes.WatchConversation(ctx, connect.NewRequest(req.Msg.GetRequest()))
+	if err != nil {
+		return err
+	}
+	for upstream.Receive() {
+		if err := stream.Send(&fleetv1.HostsWatchResponse{Delta: upstream.Msg()}); err != nil {
+			return errors.Join(err, upstream.Close())
+		}
+	}
+	return errors.Join(upstream.Err(), upstream.Close())
 }
 
 // startConvDeadlineServer serves handler over connections whose write buffers are deadlineSocketBuffer bytes. It
@@ -123,7 +174,7 @@ func TestWatchConversationEndsOnShutdown(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	shutdown := make(chan struct{})
 	client := panesClient(t, convEndHandler(t, tmux, shutdown, 0, nil))
-	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2})
+	stream := openConversation(t, client, &orreryv1.WatchConversationRequest{Pane: pane, Limit: 2, Host: convEndHost})
 	stream.next(t)
 	stream.settle(t)
 
@@ -142,7 +193,7 @@ func TestWatchConversationEndsStalledReaderAtSendDeadline(t *testing.T) {
 	pane := conversationPane(t, tmux, liveOptions(path))
 	feed, changes := startChanges(t, nil)
 	url, closed, obs := startConvDeadlineServer(t, convEndHandler(t, tmux, nil, deadlineStalledSendTimeout, changes))
-	req := &orreryv1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies}
+	req := &orreryv1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies, Host: convEndHost}
 
 	// Both connections hold their write deadlines. The stalled send's stays unapplied until the healthy stream has
 	// been checked, and release applies it as already due. The healthy stream's sends wait on its reader, never on a
@@ -188,7 +239,7 @@ func TestWatchConversationShutdownEndsBlockedSendWithinGrace(t *testing.T) {
 	dialed := make(chan net.Conn, 1)
 	stalledHTTP := &http.Client{Transport: headerTransport{base: stalledTransport(dialed), login: allowedLogin}}
 	openConversation(t, orreryv1connect.NewPanesClient(stalledHTTP, url),
-		&orreryv1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies})
+		&orreryv1.WatchConversationRequest{Pane: pane, Limit: convLargeReplies, Host: convEndHost})
 	stalledAddr := (<-dialed).LocalAddr().String()
 	waitStalledWrite(t, obs)
 
