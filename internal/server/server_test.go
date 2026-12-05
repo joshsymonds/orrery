@@ -677,34 +677,14 @@ func seenOption(t *testing.T, tmux *tmuxctl.Client, pane string) int64 {
 	return seen
 }
 
-// seenCall is one report a seenRecorder received.
-type seenCall struct {
-	pane string
-	seen int64
-}
-
-// seenRecorder returns a reporter that appends each call to calls and answers err.
-func seenRecorder(calls *[]seenCall, err error) cli.SeenReporter {
-	return func(pane string, seen int64) error {
-		*calls = append(*calls, seenCall{pane: pane, seen: seen})
-		return err
-	}
-}
-
-// newSeenHandler builds the guarded handler that admits only allowedLogin, routes to tmux, and reports seen
-// marks to report.
-func newSeenHandler(t *testing.T, tmux *tmuxctl.Client, report cli.SeenReporter) http.Handler {
+// hostPanesClient returns the Panes client of the node that serves host's own panes on tmux: the handler of
+// HostPanesHandler, which answers each pane call with no report, as a node does. The handler has no login guard.
+func hostPanesClient(t *testing.T, tmux *tmuxctl.Client, host string) orreryv1connect.PanesClient {
 	t.Helper()
-	handler, err := server.New(server.Config{
-		Logins:     []string{allowedLogin},
-		Tmux:       tmux,
-		Push:       newPushStore(t),
-		ReportSeen: report,
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return handler
+	path, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: host, NewTimer: neverTimer})
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	return panesClient(t, mux)
 }
 
 // synthOrigin is the synthetic opening prompt of the conversation fixtures.
@@ -874,13 +854,14 @@ func connectPaneObject(t *testing.T, pane *orreryv1.Pane) map[string]any {
 // listUntilAgreed reads Panes.List and cli.List until the two hold the same objects, and returns the Pane messages
 // with the cli.List objects. A pane's current command changes while its shell starts, so the two reads can differ
 // until it settles.
+// listUntilAgreed polls Panes.List through handler until its panes are the panes cli.List gives on tmux, bounded by
+// waittest.Until, and returns both.
 func listUntilAgreed(t *testing.T, tmux *tmuxctl.Client, handler http.Handler) ([]*orreryv1.Pane, []map[string]any) {
 	t.Helper()
-	ctx := t.Context()
-	ticker := time.NewTicker(screenPoll)
-	defer ticker.Stop()
 	client := panesClient(t, handler)
-	for {
+	var panes []*orreryv1.Pane
+	var want []map[string]any
+	waittest.Until(t, nil, "Panes.List agrees with cli.List", func() bool {
 		got, err := client.List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
 		if err != nil {
 			t.Fatalf("Panes.List: %v", err)
@@ -889,21 +870,19 @@ func listUntilAgreed(t *testing.T, tmux *tmuxctl.Client, handler http.Handler) (
 		if err := cli.List(t.Context(), tmux, []string{"--json"}, &list); err != nil {
 			t.Fatalf("cli.List: %v", err)
 		}
-		want := decodeObjects(t, list.Bytes())
-		panes := got.Msg.GetPanes()
-		objects := make([]map[string]any, 0, len(panes))
-		for _, pane := range panes {
+		want = decodeObjects(t, list.Bytes())
+		listed := got.Msg.GetPanes()
+		objects := make([]map[string]any, 0, len(listed))
+		for _, pane := range listed {
 			objects = append(objects, connectPaneObject(t, pane))
 		}
-		if reflect.DeepEqual(objects, want) {
-			return panes, want
+		if !reflect.DeepEqual(objects, want) {
+			return false
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("Panes.List = %v never agreed with cli.List = %v", objects, want)
-		case <-ticker.C:
-		}
-	}
+		panes = listed
+		return true
+	})
+	return panes, want
 }
 
 func TestServePanesList(t *testing.T) {
@@ -918,7 +897,12 @@ func TestServePanesList(t *testing.T) {
 		t.Fatalf("SetPaneOption: %v", err)
 	}
 
-	panes, want := listUntilAgreed(t, tmux, newHandler(t, tmux))
+	hostname, err := os.Hostname()
+	if err != nil {
+		t.Fatalf("Hostname: %v", err)
+	}
+	_, hostPanes := server.HostPanesHandler(server.HostPanesConfig{Tmux: tmux, Host: hostname, NewTimer: neverTimer})
+	panes, want := listUntilAgreed(t, tmux, hostPanes)
 	if len(panes) != 2 || len(want) != 2 {
 		t.Fatalf("Panes.List has %d panes and cli.List has %d, want 2 each", len(panes), len(want))
 	}
@@ -998,7 +982,7 @@ func TestServePaneScreenANSI(t *testing.T) {
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, "s1", colorCommand)
 	pane := paneID(t, tmux, "s1")
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 
 	screenUntil(t, client, &orreryv1.ScreenRequest{Pane: pane, Ansi: true}, synthRed+synthColor)
 	plain := screenUntil(t, client, &orreryv1.ScreenRequest{Pane: pane}, synthColor)
@@ -1013,7 +997,7 @@ func TestServePaneScreenHistory(t *testing.T) {
 	tmux := newTmuxServer(t)
 	startSession(t, tmux, "s1", historyCommand())
 	pane := paneID(t, tmux, "s1")
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 	first := historyLine(1)
 
 	// The visible screen shows the last line the pane prints, so poll until that line is on it.
@@ -1039,7 +1023,7 @@ func TestServePaneScreenHistory(t *testing.T) {
 func TestServePanesRejectMalformedIDs(t *testing.T) {
 	t.Parallel()
 
-	client := panesClient(t, newHandler(t, newTmuxClient(t)))
+	client := hostPanesClient(t, newTmuxClient(t), routingHost)
 	calls := []struct {
 		name string
 		call func(ctx context.Context, id string) error
@@ -1127,7 +1111,7 @@ func TestServePanesWriteRequiresClientHeader(t *testing.T) {
 	if _, ok, err := tmux.PaneOption(t.Context(), pane, protocol.OptionSeen); err != nil || ok {
 		t.Fatalf("%s after rejected writes: set %t, err %v; want unset", protocol.OptionSeen, ok, err)
 	}
-	client := panesClient(t, handler)
+	client := hostPanesClient(t, tmux, routingHost)
 	if _, err := client.SendKeys(t.Context(),
 		connect.NewRequest(&orreryv1.SendKeysRequest{Pane: pane, Keys: []string{"ok"}})); err != nil {
 		t.Fatalf("Panes.SendKeys: %v", err)
@@ -1140,7 +1124,7 @@ func TestServePaneTextConcurrentSendsDoNotInterleave(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, file := startTypingPane(t, tmux, "s1")
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 	texts := []string{typedLinesOf("a"), typedLinesOf("b")}
 
 	errs := make([]error, len(texts))
@@ -1176,7 +1160,7 @@ func TestServePaneKeys(t *testing.T) {
 	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionQuestion, synthQuestion); err != nil {
 		t.Fatalf("SetPaneOption: %v", err)
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 
 	// A question hash that does not match must abort, and its key must never reach the pane.
 	mismatch := protocol.QuestionHash("a different question")
@@ -1220,7 +1204,7 @@ func TestServePaneSeenNoTimeSetsNow(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 
 	// A stored time in the future does not hold back a mark without read_up_to.
 	future := int64(4102444800)
@@ -1243,7 +1227,7 @@ func TestServePaneSeenRejectsBadReadUpTo(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 
 	negative := int64(-1)
 	_, err := client.MarkSeen(
@@ -1266,22 +1250,18 @@ func TestServePaneSeenRejectsBadReadUpTo(t *testing.T) {
 }
 
 // TestServePaneSeenUnsetZeroReportsNothing marks a pane that holds no seen time with read_up_to 0. The pane still holds
-// none, and orreryd refuses a seen of 0, so nothing is reported.
+// none, since orreryd refuses a seen of 0, so the mark sets nothing.
 func TestServePaneSeenUnsetZeroReportsNothing(t *testing.T) {
 	t.Parallel()
 
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	var calls []seenCall
-	client := panesClient(t, newSeenHandler(t, tmux, seenRecorder(&calls, nil)))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	zero := int64(0)
 	if _, err := client.MarkSeen(t.Context(),
 		connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: pane, ReadUpTo: &zero})); err != nil {
 		t.Fatalf("Panes.MarkSeen: %v", err)
-	}
-	if len(calls) != 0 {
-		t.Fatalf("reports = %+v, want none for a pane that holds no seen time", calls)
 	}
 	if _, ok, err := tmux.PaneOption(t.Context(), pane, protocol.OptionSeen); err != nil || ok {
 		t.Fatalf("%s set = %t (err %v) after read_up_to 0, want unset", protocol.OptionSeen, ok, err)
@@ -1293,8 +1273,7 @@ func TestServePaneSeenRejectedRequestReportsNothing(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane, _ := startInputPane(t, tmux, "s1", synthScreen)
-	var calls []seenCall
-	client := panesClient(t, newSeenHandler(t, tmux, seenRecorder(&calls, nil)))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	negative := int64(-1)
 	_, err := client.MarkSeen(
@@ -1306,9 +1285,6 @@ func TestServePaneSeenRejectedRequestReportsNothing(t *testing.T) {
 	assertCode(t, err, connect.CodeInvalidArgument)
 	_, err = client.MarkSeen(t.Context(), connect.NewRequest(&orreryv1.MarkSeenRequest{Pane: "%999999"}))
 	assertCode(t, err, connect.CodeNotFound)
-	if len(calls) != 0 {
-		t.Fatalf("reports = %+v after rejected requests, want none", calls)
-	}
 }
 
 // conversationGoal returns the goal Panes.Conversation answers for pane through client.
@@ -1328,7 +1304,7 @@ func TestServePaneConversationGoal(t *testing.T) {
 	path := writeConversation(t, 1)
 	appendTranscript(t, path, goalRecord(synthGoal, false))
 	pane := conversationPane(t, tmux, liveOptions(path))
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 
 	if got := conversationGoal(t, client, pane); got != synthGoal {
 		t.Fatalf("goal = %q, want %q", got, synthGoal)
@@ -1352,7 +1328,7 @@ func TestServePaneConversationNoGoal(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 1)))
-	if got := conversationGoal(t, panesClient(t, newHandler(t, tmux)), pane); got != "" {
+	if got := conversationGoal(t, hostPanesClient(t, tmux, routingHost), pane); got != "" {
 		t.Fatalf("goal = %q, want empty", got)
 	}
 }
@@ -1374,7 +1350,7 @@ func TestServePaneConversationWaiting(t *testing.T) {
 	tmux := newTmuxServer(t)
 	path := writeConversation(t, 1)
 	pane := conversationPane(t, tmux, liveOptions(path))
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 
 	if got := conversationWaiting(t, client, pane); len(got) != 0 {
 		t.Fatalf("no queued message: waiting = %v, want none", got)
@@ -1404,7 +1380,7 @@ func TestServePaneConversationWaitingIdle(t *testing.T) {
 	}
 	pane := conversationPane(t, tmux, options)
 
-	if got := conversationWaiting(t, panesClient(t, newHandler(t, tmux)), pane); len(got) != 0 {
+	if got := conversationWaiting(t, hostPanesClient(t, tmux, routingHost), pane); len(got) != 0 {
 		t.Fatalf("done pane: waiting = %v, want none", got)
 	}
 }
@@ -1414,7 +1390,7 @@ func TestServePaneConversationLimit(t *testing.T) {
 
 	tmux := newTmuxServer(t)
 	pane := conversationPane(t, tmux, liveOptions(writeConversation(t, 40)))
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, routingHost)
 	cases := []struct {
 		name      string
 		limit     uint32
@@ -1509,7 +1485,7 @@ func TestServePaneConversationWithoutTranscript(t *testing.T) {
 			t.Parallel()
 			tmux := newTmuxServer(t)
 			pane := conversationPane(t, tmux, tc.options)
-			_, err := panesClient(t, newHandler(t, tmux)).Conversation(t.Context(),
+			_, err := hostPanesClient(t, tmux, routingHost).Conversation(t.Context(),
 				connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
 			assertCode(t, err, connect.CodeNotFound)
 		})
