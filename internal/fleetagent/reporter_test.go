@@ -106,6 +106,20 @@ func (f *fakeFleet) ReportSeen(context.Context, *connect.Request[fleetv1.ReportS
 	return nil, errors.New("fleetagent test: ReportSeen is not served")
 }
 
+// ReportRead is not served by the reporter's fleet, so it fails.
+func (f *fakeFleet) ReportRead(context.Context, *connect.Request[fleetv1.ReportReadRequest]) (
+	*connect.Response[fleetv1.ReportReadResponse], error,
+) {
+	return nil, errors.New("fleetagent test: ReportRead is not served")
+}
+
+// ReportInput is not served by the reporter's fleet, so it fails.
+func (f *fakeFleet) ReportInput(context.Context, *connect.Request[fleetv1.ReportInputRequest]) (
+	*connect.Response[fleetv1.ReportInputResponse], error,
+) {
+	return nil, errors.New("fleetagent test: ReportInput is not served")
+}
+
 // WatchDesk is not served by the reporter's fleet, so it fails.
 func (f *fakeFleet) WatchDesk(context.Context, *connect.Request[fleetv1.WatchDeskRequest]) (
 	*connect.ServerStreamForClient[fleetv1.WatchDeskResponse], error,

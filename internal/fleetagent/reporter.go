@@ -376,6 +376,8 @@ func transitionOf(change *node.PaneTransition) *fleetv1.PaneTransition {
 		LastMessage: change.LastMessage,
 		Failed:      change.Failed,
 		ApiError:    change.APIError,
+		Viewed:      change.Viewed,
+		ViewError:   change.ViewError,
 	}
 }
 

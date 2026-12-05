@@ -22,6 +22,14 @@ service Fleet {
   // followed by digits.
   rpc ReportSeen(ReportSeenRequest) returns (ReportSeenResponse);
 
+  // ReportRead records that the caller's host read the tmux pane at unix seconds read. The pane is a tmux pane id, %
+  // followed by digits.
+  rpc ReportRead(ReportReadRequest) returns (ReportReadResponse);
+
+  // ReportInput records that the caller's host had input at unix seconds input, and the key of what the web view views
+  // with it.
+  rpc ReportInput(ReportInputRequest) returns (ReportInputResponse);
+
   // WatchDesk streams the desk's notice lines: first a hello line naming the host, then a notice line for each notice
   // posted while the stream is open. The stream ends when the agent stops.
   rpc WatchDesk(WatchDeskRequest) returns (stream WatchDeskResponse);
@@ -851,6 +859,12 @@ message PaneTransition {
   // The state the pane is in after the change.
   PaneState to_state = 10;
 
+  // Whether a client of the pane's tmux server showed the pane with recent input when the pane went done.
+  bool viewed = 11;
+
+  // Why that check failed, or empty when it did not.
+  string view_error = 12;
+
   // Field 1 and the name from were the state the pane was in before the change as a string, which from_state replaces.
   // Field 2 and the name to were the state the pane is in after the change as a string, which to_state replaces.
   reserved 1, 2;
@@ -1257,6 +1271,36 @@ message ReportSeenRequest {
 
 // ReportSeenResponse is the reply to a ReportSeen. It has no fields.
 message ReportSeenResponse {}
+
+// ReportReadRequest names the tmux pane the caller's host read, and when.
+message ReportReadRequest {
+  // The tmux pane id, % followed by digits.
+  string pane = 1;
+
+  // When the pane was read, in unix seconds.
+  int64 read = 2;
+}
+
+// ReportReadResponse is the reply to a ReportRead. It has no fields.
+message ReportReadResponse {}
+
+// ReportInputRequest names when the caller's host had input, and the key of what the web view views with it.
+message ReportInputRequest {
+  // When the input was made, in unix seconds.
+  int64 input = 1;
+
+  // The tmux pane the web view views, or empty when it views no pane.
+  string view_pane = 2;
+
+  // The session the web view views, or empty when it views no session.
+  string view_session = 3;
+
+  // The epic the web view views, or empty when it views no epic.
+  string view_epic = 4;
+}
+
+// ReportInputResponse is the reply to a ReportInput. It has no fields.
+message ReportInputResponse {}
 
 // WatchDeskRequest opens the desk stream. It has no fields.
 message WatchDeskRequest {}
