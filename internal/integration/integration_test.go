@@ -3752,15 +3752,17 @@ func (p *orreryProcess) serveAddr(t *testing.T) string {
 // startServe starts the built orrery serving the API for tmux server name, with one --allow-login per login and
 // XDG_STATE_HOME under stateHome, on a port of its own choosing (see serveAddr). It returns the process and the
 // address serve bound.
-func startServe(t *testing.T, stateHome, name string, logins ...string) (*orreryProcess, string) {
+// startServe starts orrery serve for tmux server name, with the store under stateHome, the hosts file under configHome,
+// and the controller's orreryd on socket, which serve's panes reach through its session socket.
+func startServe(t *testing.T, stateHome, configHome, socket, name string, logins ...string) (*orreryProcess, string) {
 	t.Helper()
 	loginFlags := make([]string, 0, 2*len(logins))
 	for _, login := range logins {
 		loginFlags = append(loginFlags, "--allow-login", login)
 	}
-	args := slices.Concat([]string{"-L", name, "serve", "--listen", loopbackListen(t), "--push-host", servePushHost},
-		loginFlags)
-	p := startBinary(t, "orrery", scrubbedEnv("XDG_STATE_HOME="+stateHome), args...)
+	args := slices.Concat([]string{"-L", name, "--socket", socket, "serve", "--listen", loopbackListen(t),
+		"--push-host", servePushHost}, loginFlags)
+	p := startBinary(t, "orrery", scrubbedEnv("XDG_STATE_HOME="+stateHome, "XDG_CONFIG_HOME="+configHome), args...)
 	addr := p.serveAddr(t)
 	return p, addr
 }
@@ -3864,7 +3866,9 @@ func assertServeAPI(t *testing.T, base, pane string) {
 	wantStatus(t, apiDo(t, http.MethodGet, listPath, "", noLogin), http.StatusForbidden)
 	wantStatus(t, apiDo(t, http.MethodGet, listPath, "", guardHeaders(strangerLogin)), http.StatusForbidden)
 
-	screen, err := panes.Screen(ctx, withHeaders(&orreryv1.ScreenRequest{Pane: pane}, guardHeaders(exampleLogin)))
+	// A pane call names the host the listing gave the pane, which for the controller's own pane is testHost.
+	screen, err := panes.Screen(ctx, withHeaders(&orreryv1.ScreenRequest{Pane: pane, Host: testHost},
+		guardHeaders(exampleLogin)))
 	if err != nil {
 		t.Fatalf("Panes.Screen: %v", err)
 	}
@@ -3903,14 +3907,59 @@ func assertServeWrites(t *testing.T, base, stateHome string) {
 	}
 }
 
+// startControllerDaemon starts orreryd on a socket in dir, for tmux server server with its store under stateHome, and
+// returns it with its socket. startProcess starts the controller's node beside it, so the controller's panes reach the
+// store and its calls reach the node, as they do on the controller's machine.
+func startControllerDaemon(t *testing.T, server, dir, stateHome string) (*orreryProcess, string) {
+	t.Helper()
+	fakeClaude := filepath.Join(dir, "fake-claude.sh")
+	writeFile(t, fakeClaude, fakeClaudeScript, 0o700)
+	socket := filepath.Join(dir, "orreryd.sock")
+	args := slices.Concat([]string{"-L", server, "--socket", socket, "--claude", fakeClaude}, sessionFlags(t))
+	daemon := startBinary(t, "orreryd", scrubbedEnv("XDG_STATE_HOME="+stateHome, "HOME="+dir), args...)
+	daemon.waitForListener(t, socket)
+	return daemon, socket
+}
+
+// waitForServePane waits until serve lists pane for exampleLogin, which it does once the controller's node has reported
+// the pane to the store.
+func waitForServePane(t *testing.T, base, pane string) {
+	t.Helper()
+	panes := orreryv1connect.NewPanesClient(&http.Client{}, base)
+	ticker := time.NewTicker(pollEvery)
+	defer ticker.Stop()
+	for {
+		stopIfFailed(t)
+		listed, err := panes.List(t.Context(), withHeaders(&orreryv1.PanesListRequest{}, guardHeaders(exampleLogin)))
+		if err != nil {
+			t.Fatalf("Panes.List for %s: %v", exampleLogin, err)
+		}
+		for _, got := range listed.Msg.GetPanes() {
+			if got.GetId() == pane {
+				return
+			}
+		}
+		<-ticker.C
+	}
+}
+
 func TestServeServesAPIOnLoopback(t *testing.T) {
 	t.Parallel()
 	client, name := newServer(t)
 	pane := startPane(t, client, "echo example-screen; sleep 300")
 	waitForScreen(t, client, pane, "example-screen")
 	stateHome := t.TempDir()
-	daemon, addr := startServe(t, stateHome, name, exampleLogin, otherLogin)
+	// serve names its controller by the hosts file's name, which is the name the controller's orreryd and node carry.
+	configHome := t.TempDir()
+	hostsDir := filepath.Join(configHome, "orrery")
+	if err := os.Mkdir(hostsDir, 0o700); err != nil {
+		t.Fatalf("make hosts directory: %v", err)
+	}
+	writeFile(t, filepath.Join(hostsDir, "hosts.toml"), "name = \""+testHost+"\"\n", 0o600)
+	_, socket := startControllerDaemon(t, name, t.TempDir(), stateHome)
+	daemon, addr := startServe(t, stateHome, configHome, socket, name, exampleLogin, otherLogin)
 
+	waitForServePane(t, "http://"+addr, pane)
 	assertServeAPI(t, "http://"+addr, pane)
 	assertServeWrites(t, "http://"+addr, stateHome)
 	out := daemon.stop(t)
