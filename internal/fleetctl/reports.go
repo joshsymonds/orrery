@@ -172,6 +172,22 @@ func (k *Keeper) storedHeartbeat(ctx context.Context, host string) (*fleetv1.Hea
 	return hb, heard, nil
 }
 
+// PaneSnapshot returns the newest snapshot of the pane of host whose tmux pane id is pane: its entry in host's stored
+// heartbeat listing, which storePane keeps current as each report arrives, summaries the host wrote after a turn
+// included. It reports false when the listing holds no such pane.
+func (k *Keeper) PaneSnapshot(ctx context.Context, host, pane string) (node.PaneSnapshot, bool, error) {
+	hb, _, err := k.storedHeartbeat(ctx, host)
+	if err != nil {
+		return node.PaneSnapshot{}, false, err
+	}
+	for _, entry := range hb.GetPanes() {
+		if snapshot := snapshotOf(entry); snapshot.Pane == pane {
+			return snapshot, true, nil
+		}
+	}
+	return node.PaneSnapshot{}, false, nil
+}
+
 // storedBehind reports whether host is behind: its stored heartbeat reports a fleet protocol other than ProtocolVersion. It
 // returns that protocol too. A host with no stored heartbeat is not behind. It returns the error that reading or decoding the
 // heartbeat failed with. The read ignores ctx's cancellation: whether the host is behind is the host's state, and a caller

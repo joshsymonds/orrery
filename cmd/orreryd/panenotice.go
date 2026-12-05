@@ -26,11 +26,12 @@ const paneSourceKind = "pane"
 const unknownAPIError = "unknown"
 
 // paneSource is the stored form of a daemon.Transition. It has the transition's fields under the JSON names a stored
-// source uses, and it converts to and from the transition field for field. A row stored before a transition carried
-// its facts has a frame instead: the cwd, base URL and hook the transition came from, which decodePaneSource reads back
-// into the same fields.
+// source uses, and it converts to and from the transition field for field. Host names the host of a remote pane, and is
+// empty for the controller's own. A row stored before a transition carried its facts has a frame instead: the cwd, base
+// URL and hook the transition came from, which decodePaneSource reads back into the same fields.
 type paneSource struct {
 	PaneID      string         `json:"paneId"`
+	Host        string         `json:"host,omitempty"`
 	Server      paneServer     `json:"server"`
 	From        protocol.State `json:"from"`
 	To          protocol.State `json:"to"`
@@ -61,6 +62,7 @@ type paneServer struct {
 func encodePaneSource(transition daemon.Transition) ([]byte, error) {
 	data, err := json.Marshal(paneSource{
 		PaneID:      transition.PaneID,
+		Host:        transition.Host,
 		Server:      paneServer(transition.Server),
 		From:        transition.From,
 		To:          transition.To,
@@ -87,6 +89,7 @@ func decodePaneSource(data []byte, logger *slog.Logger) (daemon.Transition, erro
 	}
 	transition := daemon.Transition{
 		PaneID:      source.PaneID,
+		Host:        source.Host,
 		Server:      tmuxctl.Server(source.Server),
 		From:        source.From,
 		To:          source.To,
@@ -177,11 +180,15 @@ func awaitSummary(ctx context.Context, summarized <-chan struct{}) {
 }
 
 // rebuildPane is the route.Rebuild of paneSourceKind. It decodes the transition that notify stored, checks the pane
-// the notice is about, and builds the notice for the transition. at is the row's recorded time, unix seconds.
+// the notice is about, and builds the notice for the transition. A remote pane's transition is rebuilt from its host's
+// snapshots (see rebuildRemotePane). at is the row's recorded time, unix seconds.
 func (r *relay) rebuildPane(ctx context.Context, data []byte, at int64) (route.Notice, error) {
 	transition, err := decodePaneSource(data, r.logger)
 	if err != nil {
 		return route.Notice{}, err
+	}
+	if transition.Host != "" {
+		return r.rebuildRemotePane(ctx, transition, at)
 	}
 	err = checkPane(ctx, transition, at)
 	if err != nil {

@@ -18,15 +18,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, each host's
-// pane transitions through hub.observeRemote, which routes them as that host's pane notices, and each queued send whose
-// landing fails through hub.observeUndelivered, which routes it as a notice of its own. A Result that settles a Work
-// its drive did not survive to take goes to hub.owned, which the flow's SettleOwned takes once startFlow sets it. The
-// Keeper stamps each heard time with now, the controller's clock, and logs to logger. It answers each remote host that
+// newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, and sets it as
+// hub's remote pane snapshots (see remotePanes). Each host's pane transitions go through hub.observeRemote, which routes
+// them as that host's pane notices, and each queued send whose landing fails through hub.observeUndelivered, which
+// routes it as a notice of its own. A Result that settles a Work its drive did not survive to take goes to hub.owned,
+// which the flow's SettleOwned takes once startFlow sets it. The Keeper stamps each heard time with now, the
+// controller's clock, and logs to logger. It answers each remote host that
 // the hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous
 // controller's callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That
 // cancel is not cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file
@@ -61,6 +64,7 @@ func newHostKeeper(
 		},
 		Logger: logger,
 	})
+	hub.panes = keeper
 	if err = keeper.CancelOrphans(context.WithoutCancel(ctx)); err != nil {
 		return nil, fmt.Errorf("cancel the work of the previous controller: %w", err)
 	}
@@ -80,6 +84,55 @@ func attachHostKeeper(
 	opts.fleet.Keeper = keeper
 	opts.fleet.Work = keeper
 	return nil
+}
+
+// remoteFiles resolves each host's name to the hostexec.Host that orreryd's routing gives it, so a remote pane's transcript
+// and context stamp are read through that host's file ops. startSessions sets it to the routing before the session socket
+// serves, and until then no host resolves.
+type remoteFiles struct {
+	mu    sync.Mutex
+	hosts hostexec.Hosts
+}
+
+// set makes routing the Hosts that host resolves names through.
+func (f *remoteFiles) set(routing hostexec.Hosts) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hosts = routing
+}
+
+// host returns the Host that the routing gives the name, or an error matching hostexec.ErrUnknownHost when the routing
+// names no such host, or when none is set.
+func (f *remoteFiles) host(name string) (hostexec.Host, error) {
+	f.mu.Lock()
+	routing := f.hosts
+	f.mu.Unlock()
+	if routing == nil {
+		routing = hostexec.Map{}
+	}
+	host, err := routing.Host(name)
+	if err != nil {
+		return nil, fmt.Errorf("files of host %q: %w", name, err)
+	}
+	return host, nil
+}
+
+// fleetReports is the sink of the Fleet service's ReportRead and ReportInput RPCs. A read a host reports keeps its read
+// time under the host's pane key, as the hook socket keeps a read of this controller's pane, and an input a host reports
+// notes the viewing tracker with that host.
+type fleetReports struct {
+	reads   *readTimes
+	viewing *viewTracker
+}
+
+// Read keeps the read time of key, the pane of a host and the time it was read.
+func (s fleetReports) Read(_ context.Context, key notice.Key, read int64) {
+	s.reads.note(key, read)
+}
+
+// Input notes the viewing report of host: the view key it names, and the unix seconds of the input.
+func (s fleetReports) Input(_ context.Context, host string, input int64, view protocol.ViewKey) {
+	s.viewing.noteFrom(host, input, view)
 }
 
 // ownedRelay hands the Results that settle a Work owned by a drive to the flow's SettleOwned, which startFlow sets. The
@@ -173,8 +226,9 @@ func remoteHosts(
 
 // routedHosts returns the hostexec.Map that startSessions resolves each host's work through, and the remote host of each
 // hosts.toml host by the host's name (see remoteHosts). The controller's own Local is under hostName, and each remote
-// host's Exec is under its host's name, each passed through opts.wrapHost. A hosts file that does not load leaves the map
-// with the controller alone and no remote hosts.
+// host's Exec is under its host's name, each passed through opts.wrapHost. The map is also set on opts.hostFiles, so the
+// relay reads a remote pane's files through the same routing. A hosts file that does not load leaves the map with the
+// controller alone and no remote hosts.
 func routedHosts(
 	ctx context.Context, opts options, hostName string, getenv func(string) string, logger *slog.Logger,
 ) (hostexec.Map, map[string]*fleethost.Host) {
@@ -188,6 +242,9 @@ func routedHosts(
 	routed := hostexec.Map{hostName: opts.wrapHost(hostName, hostexec.NewLocal())}
 	for name, host := range remotes {
 		routed[name] = opts.wrapHost(name, host.Exec())
+	}
+	if opts.hostFiles != nil {
+		opts.hostFiles.set(routed)
 	}
 	return routed, remotes
 }

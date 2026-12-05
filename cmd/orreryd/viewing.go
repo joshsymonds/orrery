@@ -27,14 +27,20 @@ func newViewTracker(now func() time.Time) *viewTracker {
 	return &viewTracker{now: now}
 }
 
-// note records a viewing report: view is the key the web view views, and at is the unix seconds of the input it
-// carries. A zero view names no key.
+// note records a viewing report of this controller: view is the key the web view views, and at is the unix seconds of
+// the input it carries. A viewed pane is this controller's own. A zero view names no key.
 func (t *viewTracker) note(at int64, view protocol.ViewKey) {
+	t.noteFrom(t.orrery, at, view)
+}
+
+// noteFrom records a viewing report of host: view is the key the web view views, and at is the unix seconds of the input
+// it carries. A viewed pane is host's pane. A zero view names no key.
+func (t *viewTracker) noteFrom(host string, at int64, view protocol.ViewKey) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.key = notice.Key{Pane: view.Pane, Session: view.Session, Epic: view.Epic}
 	if view.Pane != "" {
-		t.key.Host = t.orrery
+		t.key.Host = host
 	}
 	t.at = at
 }

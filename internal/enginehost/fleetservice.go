@@ -35,8 +35,8 @@ type Fleet struct {
 type ReportSink interface {
 	// Read records that the pane key names was read at unix seconds read.
 	Read(ctx context.Context, key notice.Key, read int64)
-	// Input records that input was made at unix seconds input, with the view key the web view views it with.
-	Input(ctx context.Context, input int64, view protocol.ViewKey)
+	// Input records that host had input at unix seconds input, with the view key the web view views it with.
+	Input(ctx context.Context, host string, input int64, view protocol.ViewKey)
 }
 
 // Keeper is what the Take and Report RPCs and the Hosts RPCs call: the controller's record of its hosts and of the
@@ -135,8 +135,7 @@ func (s *fleetService) ReportRead(
 }
 
 // ReportInput records that the caller's host had input at the request's input time, with the view key the request names.
-// The Orrery-Host header must name a host, as ReportSeen requires; the ReportSink's Input takes no host, so the host is
-// checked and not passed on.
+// The caller's host is the one in the Orrery-Host header, as ReportSeen takes it.
 func (s *fleetService) ReportInput(
 	ctx context.Context,
 	req *connect.Request[fleetv1.ReportInputRequest],
@@ -144,7 +143,8 @@ func (s *fleetService) ReportInput(
 	if s.fleet == nil || s.fleet.Reports == nil {
 		return nil, refuseFleet(connect.CodeUnavailable, reportsUnavailableMessage)
 	}
-	if req.Header().Get(protocol.HeaderHost) == "" {
+	host := req.Header().Get(protocol.HeaderHost)
+	if host == "" {
 		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
 	}
 	view := protocol.ViewKey{
@@ -152,7 +152,7 @@ func (s *fleetService) ReportInput(
 		Session: req.Msg.GetViewSession(),
 		Epic:    req.Msg.GetViewEpic(),
 	}
-	s.fleet.Reports.Input(ctx, req.Msg.GetInput(), view)
+	s.fleet.Reports.Input(ctx, host, req.Msg.GetInput(), view)
 	return connect.NewResponse(&fleetv1.ReportInputResponse{}), nil
 }
 

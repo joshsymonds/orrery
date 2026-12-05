@@ -98,7 +98,10 @@ func newNoticeHostRelay(t *testing.T, sinks *paneSinks, phone route.PhoneSink) *
 		Subscribed: sinks.Subscribed,
 		Log:        sinks,
 		Logger:     slog.New(slog.DiscardHandler),
-	}, &relay{orrery: noticeHostController, reads: newReadTimes()})
+	}, &relay{
+		orrery: noticeHostController, reads: newReadTimes(), views: newDoneViews(),
+		logger: slog.New(slog.DiscardHandler), now: sinks.Now,
+	})
 	t.Cleanup(hub.router.Close)
 	return hub
 }
