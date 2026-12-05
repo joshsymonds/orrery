@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,8 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/hostload"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -28,23 +26,21 @@ const (
 )
 
 // pickerServer answers orrery.v1.Picker with the configuration, token store, tmux client and clock. Propose ranks its
-// proposals over the controller, named name and read through localLoad, and each of hosts that is online by the health
-// it last sent, read from reader.
+// proposals over the controller, named name, and each of hosts that is online by the health it last sent, read from
+// reader.
 type pickerServer struct {
-	picker    func() (open.Config, error)
-	tokens    *pickerTokens
-	tmux      *tmuxctl.Client
-	reader    *store.Reader
-	now       func() time.Time
-	name      string
-	hosts     []string
-	localLoad func() (node.Load, error)
+	picker func() (open.Config, error)
+	tokens *pickerTokens
+	tmux   *tmuxctl.Client
+	reader *store.Reader
+	now    func() time.Time
+	name   string
+	hosts  []string
 }
 
 // newPickerHandler returns the path and handler that serve Picker over the configuration, token store, tmux client,
-// store reader and clock it is given. The controller is named name and its load is read through localLoad
-// (hostload.Local when nil), and hosts are the orrery names of the other hosts a proposal may place a session on, whose
-// health and heartbeats reader holds.
+// store reader and clock it is given. The controller is named name, and hosts are the orrery names of the other hosts a
+// proposal may place a session on, whose health and heartbeats reader holds.
 func newPickerHandler(
 	picker func() (open.Config, error),
 	tokens *pickerTokens,
@@ -53,15 +49,10 @@ func newPickerHandler(
 	now func() time.Time,
 	name string,
 	hosts []string,
-	localLoad func() (node.Load, error),
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
-	if localLoad == nil {
-		localLoad = hostload.Local
-	}
 	answers := pickerServer{
 		picker: picker, tokens: tokens, tmux: tmux, reader: reader, now: now, name: name, hosts: hosts,
-		localLoad: localLoad,
 	}
 	return orreryv1connect.NewPickerHandler(answers, opts...)
 }
@@ -131,7 +122,7 @@ func (s pickerServer) propose(ctx context.Context, text string) ([]open.Proposal
 	if err != nil {
 		return nil, routeError{status: http.StatusBadGateway, message: err.Error()}
 	}
-	choices, err := s.choices(ctx, cfg)
+	choices, err := s.choices(ctx)
 	if err != nil {
 		return nil, routeError{status: http.StatusBadGateway, message: err.Error()}
 	}
@@ -142,20 +133,13 @@ func (s pickerServer) propose(ctx context.Context, text string) ([]open.Proposal
 	return proposals, nil
 }
 
-// choices returns the hosts a proposal may place a session on: the controller first, with its folders from cfg and its
-// load, then each of s.hosts whose newest health fleetctl.Online counts as heard, in order. A remote host's load and
-// memory are those of its health's readings, and its folders are those of its stored heartbeat, none when it has none.
-// A host with no health, or one whose newest health is not online, is no choice. The controller always counts, so a
-// folder or load of the controller that cannot be read fails the call, and so does a store that cannot be read.
-func (s pickerServer) choices(ctx context.Context, cfg open.Config) ([]open.HostChoice, error) {
-	folders, err := open.KnownFolders(ctx, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("server: known folders: %w", err)
-	}
-	load, err := s.localLoad()
-	if err != nil {
-		return nil, err
-	}
+// choices returns the hosts a proposal may place a session on: the controller first, with its folders and roots from
+// its stored heartbeat and its load from its stored health, then each of s.hosts whose newest health fleetctl.Online
+// counts as heard, in order. A host's load and memory are those of its health's readings, and a remote host's folders
+// are those of its stored heartbeat, none when it has none. A host with no health, or one whose newest health is not
+// online, is no choice, except the controller, which always counts: with no health or heartbeat it proposes no load and
+// no folder. A store that cannot be read fails the call.
+func (s pickerServer) choices(ctx context.Context) ([]open.HostChoice, error) {
 	reports, err := hostReports(ctx, s.reader)
 	if err != nil {
 		return nil, err
@@ -165,9 +149,14 @@ func (s pickerServer) choices(ctx context.Context, cfg open.Config) ([]open.Host
 		return nil, err
 	}
 	now := s.now()
-	choices := []open.HostChoice{{
-		Name: s.name, LoadPercent: load.LoadPercent, MemoryPercent: load.MemoryPercent, Folders: folders,
-	}}
+	controllerReport := reports[s.name]
+	controller := open.HostChoice{Name: s.name, Folders: slices.Concat(
+		controllerReport.heartbeat.GetFolders(), controllerReport.heartbeat.GetRoots())}
+	if health, ok := healths[s.name]; ok {
+		controller.LoadPercent = health.readings.GetLoadPercent()
+		controller.MemoryPercent = health.readings.GetMemoryPercent()
+	}
+	choices := []open.HostChoice{controller}
 	for _, host := range s.hosts {
 		health, ok := healths[host]
 		if !ok || !fleetctl.Online(health.received, now) {

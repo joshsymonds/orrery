@@ -15,8 +15,6 @@ import (
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -64,11 +62,20 @@ func unreachableEntry() *orreryv1.HostEntry {
 	}
 }
 
-// seedUnreachableStore writes a store at a temporary path with host b's report, heard 61 s before the controller's
-// clock, and returns the path.
+// storedControllerEntry returns the entry Host.Status gives the controller when its stored report is
+// controllerReport(): reachable, heard at reportUnix, with the percents its health reported.
+func storedControllerEntry() *orreryv1.HostEntry {
+	return &orreryv1.HostEntry{
+		Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
+		Reachable: true,
+	}
+}
+
+// seedUnreachableStore writes a store at a temporary path with the controller's report and host b's report, heard 61 s
+// before the controller's clock, and returns the path.
 func seedUnreachableStore(t *testing.T) string {
 	t.Helper()
-	return seedReports(t, storedReport{
+	return seedReports(t, controllerReport(), storedReport{
 		host: routingHost, heard: time.Unix(reportStaleUnix, 0), heartbeat: unreachableHeartbeat(),
 		load: unreachableLoad, memory: unreachableMemory,
 	})
@@ -114,14 +121,10 @@ func unreachableHandler(
 ) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
-		Logins:     []string{allowedLogin},
-		HostName:   routingController,
-		Tmux:       tmux,
-		Push:       newPushStore(t),
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad: func() (node.Load, error) {
-			return node.Load{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory}, nil
-		},
+		Logins:   []string{allowedLogin},
+		HostName: routingController,
+		Tmux:     tmux,
+		Push:     newPushStore(t),
 		Sessions: store.NewReader(storePath),
 		Hosts:    names,
 		Fleet:    fleet,
@@ -190,10 +193,12 @@ func requireListedPanes(t *testing.T, listed []*orreryv1.Pane, aPane string, wan
 
 // requireUnreachableAnswers runs a controller whose host b is at addr and whose store is at storePath. Panes.List and
 // Host.Status answer at once from b's stored report, and neither waits on b: the clock is never moved for them, and a
-// timer armed for b fails the test. b's panes list as wantRemote says, and b's entry is wantHost. A SendText of a b
-// pane is queued in b's inbox, since no host loop runs for b, and answers queued at once without waiting on b.
+// timer armed for b fails the test. b's panes list as wantRemote says, the controller's entry is wantController, and
+// b's entry is wantHost. A SendText of a b pane is queued in b's inbox, since no host loop runs for b, and answers
+// queued at once without waiting on b.
 func requireUnreachableAnswers(
-	t *testing.T, addr, storePath string, wantRemote []*orreryv1.Pane, wantHost *orreryv1.HostEntry,
+	t *testing.T, addr, storePath string, wantRemote []*orreryv1.Pane,
+	wantController, wantHost *orreryv1.HostEntry,
 ) {
 	t.Helper()
 	tmux := newTmuxServer(t)
@@ -220,10 +225,7 @@ func requireUnreachableAnswers(
 		if answer.err != nil {
 			t.Fatalf("Host.Status: %v", answer.err)
 		}
-		requireHostEntries(t, []*orreryv1.HostEntry{
-			{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
-			wantHost,
-		}, answer.entries)
+		requireHostEntries(t, []*orreryv1.HostEntry{wantController, wantHost}, answer.entries)
 	case <-clock.armed:
 		t.Fatalf("Host.Status waits on host %s", routingHost)
 	}
@@ -253,14 +255,23 @@ func requireUnreachableAnswers(
 // pane answers queued at once.
 func TestUnreachablePanesRefused(t *testing.T) {
 	t.Parallel()
-	requireUnreachableAnswers(t, refusedAddress(t), seedUnreachableStore(t), unreachablePanes(), unreachableEntry())
+	requireUnreachableAnswers(
+		t, refusedAddress(t), seedUnreachableStore(t), unreachablePanes(), storedControllerEntry(), unreachableEntry(),
+	)
 }
 
 // TestUnreachablePanesHung answers over a controller whose host b accepts connections and never answers, with b's
 // report stored as TestUnreachablePanesRefused stores it. The answers are those of TestUnreachablePanesRefused.
 func TestUnreachablePanesHung(t *testing.T) {
 	t.Parallel()
-	requireUnreachableAnswers(t, startHungAddress(t), seedUnreachableStore(t), unreachablePanes(), unreachableEntry())
+	requireUnreachableAnswers(
+		t,
+		startHungAddress(t),
+		seedUnreachableStore(t),
+		unreachablePanes(),
+		storedControllerEntry(),
+		unreachableEntry(),
+	)
 }
 
 // TestUnreachablePanesUnreadableStore answers over a controller whose host b refuses connections and whose store cannot
@@ -269,7 +280,8 @@ func TestUnreachablePanesHung(t *testing.T) {
 func TestUnreachablePanesUnreadableStore(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "missing.db")
-	requireUnreachableAnswers(t, refusedAddress(t), missing, nil, &orreryv1.HostEntry{
-		Name: routingHost, StatsUnread: "no health received",
-	})
+	requireUnreachableAnswers(t, refusedAddress(t), missing, nil,
+		&orreryv1.HostEntry{Name: routingController, StatsUnread: "no health received"},
+		&orreryv1.HostEntry{Name: routingHost, StatsUnread: "no health received"},
+	)
 }

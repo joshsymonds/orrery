@@ -17,23 +17,18 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/hostload"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
-	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // pageBuildFile is the file of the built page that names its build, which scripts/build-web.sh writes beside the bundle.
 const pageBuildFile = "build.txt"
 
-// hostServer answers orrery.v1.Host from the host status runner, with pageBuild, the build of the page serve holds, and
-// with the status of each host: the controller, named name and read through localLoad, then each of hosts in order. A
-// remote host's status is the newest health it sent, read from reader at now.
+// hostServer answers orrery.v1.Host with pageBuild, the build of the page serve holds, and with the status of each
+// host: the controller, named name, then each of hosts in order. Every host's status, the controller's included, is the
+// newest health it sent, read from reader at now.
 type hostServer struct {
-	runner    *hoststatus.Runner
 	pageBuild string
 	name      string
-	localLoad func() (node.Load, error)
 	hosts     []string
 	reader    *store.Reader
 	now       func() time.Time
@@ -59,26 +54,17 @@ type storedHealth struct {
 	statsUnread string
 }
 
-// newHostHandler returns the path and handler that serve Host over runner, naming web's page build, and listing the
-// controller as name, with its load from localLoad (hostload.Local when nil), and then each of hosts. Each remote
-// host's status is read from the health reader holds, judged at now.
+// newHostHandler returns the path and handler that serve Host, naming web's page build, and listing the controller as
+// name, then each of hosts. Each host's status is read from the health and inbox reader holds, judged at now.
 func newHostHandler(
-	runner *hoststatus.Runner,
 	web fs.FS,
 	name string,
 	reader *store.Reader,
 	now func() time.Time,
-	localLoad func() (node.Load, error),
 	hosts []string,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
-	if localLoad == nil {
-		localLoad = hostload.Local
-	}
-	answers := hostServer{
-		runner: runner, pageBuild: pageBuildOf(web), name: name, localLoad: localLoad, hosts: hosts,
-		reader: reader, now: now,
-	}
+	answers := hostServer{pageBuild: pageBuildOf(web), name: name, hosts: hosts, reader: reader, now: now}
 	return orreryv1connect.NewHostHandler(answers, opts...)
 }
 
@@ -95,69 +81,44 @@ func pageBuildOf(web fs.FS) string {
 	return strings.TrimSpace(string(build))
 }
 
-// Status answers Host.Status with what hostAnswer returns, the page build, and the status of each host. The error codes
-// follow hostAnswer's routeError.
+// Status answers Host.Status with the controller's name, the stats of its newest health, the page build, and the status
+// of each host. The controller is one host like the others, so its entry and the answer's stats are read from its
+// stored health, and a controller with no health reads as a listed host with none does.
 func (s hostServer) Status(
 	ctx context.Context,
 	_ *connect.Request[v1.HostStatusRequest],
 ) (*connect.Response[v1.HostStatusResponse], error) {
-	answer, err := hostAnswer(ctx, s.runner)
-	if err != nil {
-		return nil, connectError(err)
-	}
-	stats := make([]*v1.HostStat, 0, len(answer.Stats))
-	for _, stat := range answer.Stats {
-		stats = append(stats, &v1.HostStat{
-			Label:   stat.Label,
-			Value:   stat.Value,
-			Percent: stat.Percent,
-			Level:   stat.Level,
-		})
-	}
-	entries, err := s.hostEntries(ctx, stats)
+	controller, entries, err := s.hostEntries(ctx)
 	if err != nil {
 		return nil, connectError(err)
 	}
 	return connect.NewResponse(&v1.HostStatusResponse{
-		Host:      answer.Host,
-		Stats:     stats,
+		Host:      s.name,
+		Stats:     controller.GetStats(),
 		PageBuild: s.pageBuild,
 		Hosts:     entries,
 	}), nil
 }
 
-// hostEntries returns the status of each host: the controller's first, carrying stats, then each of s.hosts in order,
-// each remote host from its newest health and its untaken inbox items. No host is asked, so the answer waits on no
-// host.
-func (s hostServer) hostEntries(ctx context.Context, stats []*v1.HostStat) ([]*v1.HostEntry, error) {
+// hostEntries returns the controller's entry, then the entry of each of s.hosts in order. Each entry is read from the
+// newest stored health and the untaken inbox items of its host. No host is asked, so the answer waits on no host.
+func (s hostServer) hostEntries(ctx context.Context) (*v1.HostEntry, []*v1.HostEntry, error) {
 	healths, err := hostHealths(ctx, s.reader)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	inbox, err := hostInbox(ctx, s.reader)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	now := s.now()
+	controller := remoteEntry(s.name, healths, inbox, now)
 	entries := make([]*v1.HostEntry, 0, len(s.hosts)+1)
-	entries = append(entries, s.controllerEntry(stats))
+	entries = append(entries, controller)
 	for _, host := range s.hosts {
 		entries = append(entries, remoteEntry(host, healths, inbox, now))
 	}
-	return entries, nil
-}
-
-// controllerEntry returns the controller's entry, with stats, the stats serve's own status command gave. A localLoad
-// that fails leaves the controller unreachable with both percents 0, as a remote host whose agent did not answer is,
-// and the answer still carries the entry and its stats.
-func (s hostServer) controllerEntry(stats []*v1.HostStat) *v1.HostEntry {
-	entry := &v1.HostEntry{Name: s.name, Stats: stats}
-	load, err := s.localLoad()
-	if err != nil {
-		return entry
-	}
-	entry.LoadPercent, entry.MemoryPercent, entry.Reachable = load.LoadPercent, load.MemoryPercent, true
-	return entry
+	return controller, entries, nil
 }
 
 // remoteEntry returns the entry of the host named name from its newest health in healths and its untaken inbox items in

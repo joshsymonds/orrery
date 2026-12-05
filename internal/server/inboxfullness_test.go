@@ -11,7 +11,6 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hosts"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -88,6 +87,8 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 		{Name: inboxHostE, Address: refusedAddress(t)},
 	})
 	path := seedInbox(t, []storedReport{
+		{host: inboxController, heard: time.Unix(reportUnix, 0),
+			heartbeat: statusHeartbeat(), load: statusLocalLoad, memory: statusLocalMemory},
 		{host: statusHostB, heard: time.Unix(reportUnix, 0),
 			heartbeat: statusHeartbeat(), load: statusBLoad, memory: statusBMemory},
 		{host: statusHostC, heard: time.Unix(reportUnix, 0),
@@ -103,16 +104,15 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 		{host: inboxHostD, queued: time.Unix(reportUnix-300, 0)},
 	})
 	handler := statusHandler(t, server.Config{
-		HostName:   inboxController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(),
-		Hosts:      statusHostNames(file),
-		Sessions:   store.NewReader(path),
-		Now:        reportNow,
+		HostName: inboxController,
+		Hosts:    statusHostNames(file),
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: inboxController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+		{Name: inboxController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
+			Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix,
 			Reachable: true, InboxQueued: 2, InboxOldestAge: 90, Waiting: true},
 		{Name: statusHostC, LoadPercent: statusCLoad, MemoryPercent: statusCMemory, Heard: reportUnix,

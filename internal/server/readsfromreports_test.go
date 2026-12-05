@@ -16,7 +16,6 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -139,26 +138,26 @@ func requirePanes(t *testing.T, want, got []*orreryv1.Pane) {
 	}
 }
 
-// readsHandler serves a controller whose hosts.toml hosts are b and c. Its store holds only host b's report, heard at
-// reportUnix, and its clock is now. Its Picker is picker, or nil for no Picker. The controller is routingController,
-// with the local load of statusLocal.
-func readsHandler(t *testing.T, now func() time.Time, picker func() (open.Config, error)) http.Handler {
+// readsHandler serves a controller whose hosts.toml hosts are b and c. Its store holds the controller's report, which
+// lists controllerFolders and is heard at reportUnix, and host b's report, heard at reportUnix too, and its clock is
+// now. Its Picker is picker, or nil for no Picker. The controller is routingController.
+func readsHandler(
+	t *testing.T, now func() time.Time, picker func() (open.Config, error), controllerFolders ...string,
+) http.Handler {
 	t.Helper()
-	path := seedReports(t, storedReport{
+	path := seedReports(t, controllerReport(controllerFolders...), storedReport{
 		host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: reportedHeartbeat(),
 		load: statusBLoad, memory: statusBMemory,
 	})
 	handler, err := server.New(server.Config{
-		Logins:     []string{allowedLogin},
-		HostName:   routingController,
-		Tmux:       newTmuxClient(t),
-		Push:       newPushStore(t),
-		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(),
-		Hosts:      []string{routingHost, statusHostC},
-		Sessions:   store.NewReader(path),
-		Picker:     picker,
-		Now:        now,
+		Logins:   []string{allowedLogin},
+		HostName: routingController,
+		Tmux:     newTmuxClient(t),
+		Push:     newPushStore(t),
+		Hosts:    []string{routingHost, statusHostC},
+		Sessions: store.NewReader(path),
+		Picker:   picker,
+		Now:      now,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -225,16 +224,16 @@ func TestReadsFromReportsPanesList(t *testing.T) {
 }
 
 // TestReadsFromReportsHostStatus answers Host.Status over a controller whose host b reported at reportUnix, while
-// host c never reported and b's agent hangs. b reads reachable, with its heard time and the load and memory it
-// reported. c reads unreachable with heard 0, both percents 0, and no stats, with the reason that it sent no health.
-// No host is dialed.
+// host c never reported and b's agent hangs. The controller reads reachable, with the load and memory of its stored
+// health. b reads reachable, with its heard time and the load and memory it reported. c reads unreachable with heard 0,
+// both percents 0, and no stats, with the reason that it sent no health. No host is dialed.
 func TestReadsFromReportsHostStatus(t *testing.T) {
 	t.Parallel()
 	fake := newFakeAgent()
 	host := hostClient(t, readsHandler(t, reportNow, nil))
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+		storedControllerEntry(),
 		{Name: routingHost, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix, Reachable: true},
 		{Name: statusHostC, StatsUnread: "no health received"},
 	}, awaitStatus(t, fake, host))
@@ -253,7 +252,7 @@ func TestReadsFromReportsPickerPropose(t *testing.T) {
 	claude, stdin := installProposeClaude(t, strings.Join([]string{
 		"c /c/project", "b " + readsBFolder, "a " + controllerDir,
 	}, "\n")+"\n")
-	picker := pickerClient(t, readsHandler(t, reportNow, readsPicker(t, root, claude)))
+	picker := pickerClient(t, readsHandler(t, reportNow, readsPicker(t, root, claude), controllerDir))
 
 	requireProposals(t, []*orreryv1.StartProposal{
 		{Host: routingHost, Dir: readsBFolder},
@@ -271,11 +270,12 @@ func TestReadsFromReportsPickerPropose(t *testing.T) {
 	requireNoCalls(t, fake)
 }
 
-// TestReadsFromReportsOfflineAfterSixtySeconds reads a controller's answers as host b's report ages. b was heard at
-// reportUnix. At 60 s it is still online. At 61 s it is offline: Panes.List lists its panes unreachable, with every
-// other field kept, Host.Status reads it unreachable with its heard time and the percents it last reported, and
-// Picker.Propose proposes no folder on it. Host c, which never reported, reads heard 0. No host is dialed at any of
-// these times.
+// TestReadsFromReportsOfflineAfterSixtySeconds reads a controller's answers as the reports of host b and of the
+// controller age. Both were heard at reportUnix. At 60 s both are still online. At 61 s both are offline: Panes.List
+// lists b's panes unreachable, with every other field kept, Host.Status reads b and the controller unreachable with
+// their heard time and the percents they last reported, and Picker.Propose proposes no folder on b, while the
+// controller's folder still counts. Host c, which never reported, reads heard 0. No host is dialed at any of these
+// times.
 func TestReadsFromReportsOfflineAfterSixtySeconds(t *testing.T) {
 	t.Parallel()
 	fake := newFakeAgent()
@@ -284,12 +284,13 @@ func TestReadsFromReportsOfflineAfterSixtySeconds(t *testing.T) {
 	mkdirAt(t, controllerDir)
 	claude, _ := installProposeClaude(t, "b "+readsBFolder+"\na "+controllerDir+"\n")
 	clock := &reportClock{now: time.Unix(reportUnix, 0)}
-	handler := readsHandler(t, clock.Now, readsPicker(t, root, claude))
+	handler := readsHandler(t, clock.Now, readsPicker(t, root, claude), controllerDir)
 	panes := panesClient(t, handler)
 	host := hostClient(t, handler)
 	picker := pickerClient(t, handler)
-	controller := &orreryv1.HostEntry{
-		Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true,
+	controller := storedControllerEntry()
+	controllerUnreachable := &orreryv1.HostEntry{
+		Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Heard: reportUnix,
 	}
 	neverHeard := &orreryv1.HostEntry{Name: statusHostC, StatsUnread: "no health received"}
 	bReachable := &orreryv1.HostEntry{
@@ -313,7 +314,11 @@ func TestReadsFromReportsOfflineAfterSixtySeconds(t *testing.T) {
 
 	clock.Set(time.Unix(reportUnix+61, 0))
 	requirePanes(t, wantPanesOfB(true), awaitList(t, fake, panes))
-	requireHostEntries(t, []*orreryv1.HostEntry{controller, bUnreachable, neverHeard}, awaitStatus(t, fake, host))
+	requireHostEntries(
+		t,
+		[]*orreryv1.HostEntry{controllerUnreachable, bUnreachable, neverHeard},
+		awaitStatus(t, fake, host),
+	)
 	requireProposals(t, proposedControllerOnly, awaitPropose(t, fake, picker, "example text"))
 	requireNoCalls(t, fake)
 }

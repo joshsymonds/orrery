@@ -36,7 +36,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/help"
 	"github.com/joshsymonds/orrery/internal/hook"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/picker"
@@ -192,7 +191,7 @@ subcommands:
   holder --session NAME [--state-dir DIR] --gate-limit SECONDS [--gate-tail BYTES] -- PATH [ARGS...]
                                                 run PATH as a gate: no stdin, stdout/stderr tails, stopped at SECONDS
   serve --listen ADDR --allow-login LOGIN [--allow-login LOGIN]... [--push-host HOST]...
-        [--host-status-cmd PATH] [--metrics-listen ADDR] [--fleet-secret FILE]
+        [--metrics-listen ADDR] [--fleet-secret FILE]
                                                 serve the HTTP API on a loopback address until SIGINT or SIGTERM
                                                 with --metrics-listen, also /metrics on a second loopback address
                                                 with --fleet-secret, the file holding the secret each hosts.toml agent takes
@@ -718,14 +717,6 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 	var pushHosts listFlag
 	flags.Var(&pushHosts, "push-host", "push relay host a subscription may name, repeatable")
 	fleetSecret := flags.String("fleet-secret", "", "file that holds the fleet secret of the hosts.toml agents")
-	var hostStatus *hoststatus.Runner
-	flags.Func("host-status-cmd", "absolute path of the command Host.Status runs", func(value string) error {
-		if !filepath.IsAbs(value) {
-			return errors.New("host status command must be an absolute path")
-		}
-		hostStatus = hoststatus.New(value, time.Now, hoststatus.CommandLimit)
-		return nil
-	})
 	if err := flags.Parse(args); err != nil {
 		return usagef("serve: %w", err)
 	}
@@ -759,7 +750,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 		return err
 	}
 	shutdown := make(chan struct{})
-	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push, cfg.HostStatus = handlerOptions, logins, tmux, pushStore, hostStatus
+	cfg.HandlerOptions, cfg.Logins, cfg.Tmux, cfg.Push = handlerOptions, logins, tmux, pushStore
 	cfg.Sessions, cfg.Shutdown, cfg.Home = sessions, shutdown, home
 	if err := setServeHosts(&cfg, getenv, *fleetSecret); err != nil {
 		return err
