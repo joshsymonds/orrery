@@ -50,7 +50,8 @@ func TestNodeModuleOnController(t *testing.T) {
 	}
 	for _, flag := range []string{"--relay", "--secret-file"} {
 		if strings.Contains(controller, flag) {
-			t.Errorf("the controller form's ExecStart passes %s, want no relay and no secret file; got %q", flag, controller)
+			t.Errorf("the controller form's ExecStart passes %s, want no relay and no secret file; got %q",
+				flag, controller)
 		}
 	}
 }
@@ -65,10 +66,17 @@ func TestNodeModuleOnControllerRemoteUnchanged(t *testing.T) {
 		`"--secret-file" node.secretFile`,
 	} {
 		if !strings.Contains(remote, want) {
-			t.Errorf("the remote form's ExecStart lacks %s, want it as the module passed it before; got %q", want, remote)
+			t.Errorf(
+				"the remote form's ExecStart lacks %s, want it as the module passed it before; got %q",
+				want,
+				remote,
+			)
 		}
 	}
 	if strings.Contains(remote, "--session-socket") {
-		t.Errorf("the remote form's ExecStart passes --session-socket, want only the controller form to; got %q", remote)
+		t.Errorf(
+			"the remote form's ExecStart passes --session-socket, want only the controller form to; got %q",
+			remote,
+		)
 	}
 }
