@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -73,8 +74,11 @@ var ErrPaneInMode = errors.New("pane is in a tmux mode")
 // Message says why.
 var ErrRefused = errors.New("node: agent refused the op")
 
+// ErrNoServer reports a picker action on a host whose tmux has no server running. Nothing is opened.
+var ErrNoServer = errors.New("no tmux server running")
+
 // HostPanes is the panes of one host: the panes of this machine's own tmux servers. An AgentConfig names one, and the
-// agent's decline-pane op answers with it.
+// agent's decline-pane and open_pane ops answer with it.
 type HostPanes interface {
 	// Handler serves orrery.v1.Panes for this host's own panes.
 	Handler() http.Handler
@@ -85,4 +89,12 @@ type HostPanes interface {
 	// pane asks the question whose protocol.QuestionHash is questionHash. A refusal wraps ErrQuestionNotOpen or
 	// ErrPaneInMode, and sends nothing.
 	DeclinePane(ctx context.Context, pane, questionHash string) error
+}
+
+// PaneOpener is a HostPanes that can also carry out a picker action on the host's own tmux: the open_pane op of an agent
+// answers with it. An agent whose HostPanes is not a PaneOpener fails each open_pane op.
+type PaneOpener interface {
+	// Open carries out the picker action open names on this host's own tmux, and answers with the session and pane it
+	// reached. A host whose tmux has no server running wraps ErrNoServer, and opens nothing.
+	Open(ctx context.Context, open *fleetv1.OpenAction) (*fleetv1.OpenAnswer, error)
 }

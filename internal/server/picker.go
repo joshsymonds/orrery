@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -38,15 +41,11 @@ type pickerAnswer struct {
 	Rows []pickerRow `json:"rows"`
 }
 
-// pickerEntry is what a token stands for: the open configuration and the action its ask used, valid until expires.
-// acted is set once the action has run, and target is what it reached. pane is the pane that target answers, and is
-// "" until the pane lookup succeeds.
+// pickerEntry is what a token stands for: the action its ask used, valid until expires. pane is the pane the action
+// reached on the controller's host, and is "" until the action has run and answered with one.
 type pickerEntry struct {
-	cfg     open.Config
 	action  open.Action
 	expires time.Time
-	acted   bool
-	target  open.Target
 	pane    string
 }
 
@@ -64,18 +63,6 @@ func (s *pickerTokens) lookup(token string) (pickerEntry, bool) {
 	defer s.mu.Unlock()
 	entry, ok := s.entries[token]
 	return entry, ok
-}
-
-// recordAction keeps target as what token's action reached, when token still has an entry, so a retry of the run
-// answers the pane of target without running the action again.
-func (s *pickerTokens) recordAction(token string, target open.Target) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if entry, ok := s.entries[token]; ok {
-		entry.acted = true
-		entry.target = target
-		s.entries[token] = entry
-	}
 }
 
 // recordRun keeps pane as the answer of token's run, when token still has an entry.
@@ -126,7 +113,7 @@ func askPicker(
 		return pickerAnswer{}, routeError{status: http.StatusBadGateway, message: err.Error()}
 	}
 	issued := now()
-	answer, entries, err := pickerRows(ctx, tmux, cfg, actions, issued.Add(pickerTTL))
+	answer, entries, err := pickerRows(ctx, tmux, actions, issued.Add(pickerTTL))
 	if err != nil {
 		return pickerAnswer{}, routeError{status: http.StatusBadGateway, message: err.Error()}
 	}
@@ -136,13 +123,13 @@ func askPicker(
 
 // runPicker returns the pane of token's run, the core of Picker.Run. A blank token is 400,
 // an unissued one 404, and an expired one 410, each running nothing. Runs are serial under runMu, so the action of
-// a token runs at most once. With no tmux server it answers 409 and starts none. A failed action answers 502 and
-// records nothing. An action that ran but whose pane lookup failed answers 502 and keeps its target, so a retry
-// answers that pane and runs nothing again.
+// a token runs at most once. The action is carried out on host, the controller, through its inbox: a host whose tmux
+// has no server running answers 409 and opens nothing, and a failed action answers 502 and records nothing.
 func runPicker(
 	ctx context.Context,
 	tokens *pickerTokens,
-	tmux *tmuxctl.Client,
+	fleet fleetv1connect.HostsClient,
+	host string,
 	now func() time.Time,
 	token string,
 ) (string, error) {
@@ -161,71 +148,51 @@ func runPicker(
 	if entry.pane != "" {
 		return entry.pane, nil
 	}
-	pane, status, err := answerPickerRun(ctx, tokens, tmux, token, entry)
+	pane, status, err := runPickerAction(ctx, fleet, host, entry.action)
 	if err != nil {
 		return "", routeError{status: status, message: err.Error()}
 	}
+	tokens.recordRun(token, pane)
 	return pane, nil
 }
 
-// answerPickerRun returns the pane of token's run, running its action first unless an earlier run already did. The
-// target of a run is kept as soon as its action succeeds, so a run whose pane lookup fails is retried by the lookup
-// alone. The status is meaningful only with the error.
-func answerPickerRun(
+// runPickerAction carries out action on host as an open_pane Work in host's inbox, and returns the pane the action
+// reached. A host whose tmux has no server running answers 409, as failed_precondition, and any other refusal or failure
+// answers 502. The status is meaningful only with the error.
+func runPickerAction(
 	ctx context.Context,
-	tokens *pickerTokens,
-	tmux *tmuxctl.Client,
-	token string,
-	entry pickerEntry,
+	fleet fleetv1connect.HostsClient,
+	host string,
+	action open.Action,
 ) (string, int, error) {
-	if !entry.acted {
-		target, status, err := runPickerAction(ctx, tmux, entry)
-		if err != nil {
-			return "", status, err
-		}
-		tokens.recordAction(token, target)
-		entry.target = target
-	}
-	pane, status, err := targetPane(ctx, tmux, entry.target)
+	work := &fleetv1.Work{Kind: &fleetv1.Work_OpenPane{OpenPane: &fleetv1.OpenPane{Action: openActionOf(action)}}}
+	result, err := runOnHost(ctx, fleet, host, work)
 	if err != nil {
-		return "", status, err
+		return "", http.StatusBadGateway, fmt.Errorf("server: picker run: %w", err)
 	}
-	tokens.recordRun(token, pane)
-	return pane, http.StatusOK, nil
-}
-
-// runPickerAction runs the action of entry once and returns the target it reached. With no tmux server it refuses
-// before running anything, as 409, and any other failure answers 502. The status is meaningful only with the error.
-func runPickerAction(ctx context.Context, tmux *tmuxctl.Client, entry pickerEntry) (open.Target, int, error) {
-	if _, err := tmux.ListPanes(ctx); err != nil {
+	if !result.GetOk() {
 		status := http.StatusBadGateway
-		if strings.Contains(err.Error(), "no server running") || strings.Contains(err.Error(), "error connecting to") {
+		if result.GetResultCode() == fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION {
 			status = http.StatusConflict
 		}
-		return open.Target{}, status, fmt.Errorf("server: list panes: %w", err)
+		return "", status, errors.New(result.GetDetail())
 	}
-	target, err := open.ExecuteAction(ctx, entry.cfg, entry.action)
-	if err != nil {
-		return open.Target{}, http.StatusBadGateway, fmt.Errorf("server: picker run: %w", err)
-	}
-	return target, http.StatusOK, nil
-}
-
-// targetPane returns the pane target answers: the pane the action opened or jumped to, or else the active pane of
-// the session it created. Any failure answers 502.
-func targetPane(ctx context.Context, tmux *tmuxctl.Client, target open.Target) (string, int, error) {
-	if target.Pane != "" {
-		return target.Pane, http.StatusOK, nil
-	}
-	out, err := tmux.Run(ctx, "display-message", "-p", "-t", "="+target.Session+":", "#{pane_id}")
-	if err != nil {
-		return "", http.StatusBadGateway, fmt.Errorf("server: session %q pane: %w", target.Session, err)
-	}
-	pane := strings.TrimSpace(out)
+	pane := result.GetOpenPane().GetPane()
 	if pane == "" {
-		return "", http.StatusBadGateway, fmt.Errorf("server: session %q has no active pane", target.Session)
+		return "", http.StatusBadGateway, fmt.Errorf("server: picker run: host %s named no pane", host)
 	}
 	return pane, http.StatusOK, nil
+}
+
+// openActionOf returns the OpenAction message that carries action in an open_pane Work.
+func openActionOf(action open.Action) *fleetv1.OpenAction {
+	return &fleetv1.OpenAction{
+		Kind:    string(action.Kind),
+		Pane:    action.Pane,
+		Dir:     action.Dir,
+		Prompt:  action.Prompt,
+		Session: action.Session,
+	}
 }
 
 // pickerRows returns the rows for actions in rank order, each with a new token, and the entries those tokens
@@ -234,7 +201,6 @@ func targetPane(ctx context.Context, tmux *tmuxctl.Client, target open.Target) (
 func pickerRows(
 	ctx context.Context,
 	tmux *tmuxctl.Client,
-	cfg open.Config,
 	actions []open.Action,
 	expires time.Time,
 ) (pickerAnswer, map[string]pickerEntry, error) {
@@ -267,7 +233,7 @@ func pickerRows(
 			return pickerAnswer{}, nil, err
 		}
 		row.Token = token
-		entries[token] = pickerEntry{cfg: cfg, action: action, expires: expires}
+		entries[token] = pickerEntry{action: action, expires: expires}
 		answer.Rows = append(answer.Rows, row)
 	}
 	return answer, entries, nil

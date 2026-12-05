@@ -760,8 +760,6 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 		return err
 	}
 	cfg.Picker = servePickerConfig(tmux, getenv)
-	cfg.ReportSeen = seenReporter(opts.daemonSocket, getenv)
-	cfg.ReportRead = readReporter(opts.daemonSocket, getenv)
 	cfg.ReportInput = inputReporter(opts.daemonSocket, getenv)
 	cfg.Web = webui.FS()
 	cfg.Ledger = serveUsageLedger(getenv)
@@ -775,7 +773,7 @@ func runServe(ctx context.Context, opts globals, args []string, getenv func(stri
 }
 
 // serveSessionConfig returns a server.Config holding only the clients of orreryd's services on the session socket
-// beside the daemon socket opts names: Engine, Steps, Pools, Notices, Changes, PaneSends, Fleet, the Epics client as
+// beside the daemon socket opts names: Engine, Steps, Pools, Notices, Changes, Fleet, the Epics client as
 // both EpicStore and EpicCommands, Evidence, ContractCommands, StageCommands and AccountCommands. None carries a
 // caller header, so a command serve forwards is the owner's. A daemon socket that does not resolve leaves them all nil,
 // and each service they back answers unavailable.
@@ -792,7 +790,6 @@ func serveSessionConfig(opts globals, getenv func(string) string) server.Config 
 		Pools:            enginev1connect.NewPoolsClient(sessionClient, cli.SessionBaseURL),
 		Notices:          enginev1connect.NewNoticesClient(sessionClient, cli.SessionBaseURL),
 		Changes:          enginev1connect.NewChangesClient(sessionClient, cli.SessionBaseURL),
-		PaneSends:        enginev1connect.NewPaneSendsClient(sessionClient, cli.SessionBaseURL),
 		Fleet:            fleetv1connect.NewHostsClient(sessionClient, cli.SessionBaseURL),
 		EpicStore:        epics,
 		EpicCommands:     epics,
@@ -924,26 +921,6 @@ func seenReporter(flagSocket string, getenv func(string) string) cli.SeenReporte
 	}
 	return func(pane string, seen int64) error {
 		return hook.ReportSeen(socket, pane, seen)
-	}
-}
-
-// readReporter returns the reporter that tells the daemon socket protocol.SocketPath resolves that the phone read a
-// pane at a time. It returns nil when no socket resolves, so the read still answers. A failed report is written to
-// standard error and never fails the read.
-func readReporter(flagSocket string, getenv func(string) string) server.ReadReporter {
-	return readReporterTo(flagSocket, getenv, os.Stderr)
-}
-
-// readReporterTo is readReporter with the writer that receives each failed report.
-func readReporterTo(flagSocket string, getenv func(string) string, errs io.Writer) server.ReadReporter {
-	socket, err := protocol.SocketPath(flagSocket, getenv)
-	if err != nil {
-		return nil
-	}
-	return func(pane string, at int64) {
-		if err := hook.ReportRead(socket, pane, at); err != nil {
-			fmt.Fprintf(errs, "orrery serve: report read: %v\n", err)
-		}
 	}
 }
 

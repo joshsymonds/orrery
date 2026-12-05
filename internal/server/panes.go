@@ -16,7 +16,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/conversation"
-	"github.com/joshsymonds/orrery/internal/fleetctl"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -56,10 +55,6 @@ type panesServer struct {
 	// stepped, when set, is called with the pane of each WatchConversation step before the step reads the pane. A test
 	// sets it to count the reads of its streams. It is nil in production.
 	stepped func(pane string)
-	// hosts holds the orrery name of each hosts.toml host, in file order. List lists each host's panes from its stored
-	// report, and the WatchConversation of a host goes to that host. It is nil for a server that lists its own panes
-	// alone, such as an agent's.
-	hosts []string
 }
 
 // newPanesServer returns the Panes server over the tmux client, the store reader of turn ends, conversation state,
@@ -113,13 +108,6 @@ func newPanesServer(
 	}
 }
 
-// withHosts returns s with hosts as the orrery names of the hosts.toml hosts, in file order, whose reported panes List
-// adds after its own.
-func (s panesServer) withHosts(hosts []string) panesServer {
-	s.hosts = hosts
-	return s
-}
-
 // newPanesHandler returns the path and handler that serve orrery.v1.Panes over local alone, with every call served by
 // it. The handler runs under withResponseWriter, so a stream reaches its connection.
 func newPanesHandler(local panesServer) (string, http.Handler) {
@@ -157,9 +145,8 @@ type paneJSON struct {
 	Held     bool   `json:"held"`
 }
 
-// List answers Panes.List with the panes listPanes gives, then the panes each of s.hosts reported, as reportedPanes
-// gives them. Each pane's put_off is read from this controller's store, by the pane's host, so a host's pane reads put
-// off as the controller's own does.
+// List answers Panes.List with the panes listPanes gives, each naming s's host. Its put_off is read from the store reader.
+// It is the listing of a host's own tmux, which HostPanesHandler serves.
 func (s panesServer) List(
 	ctx context.Context,
 	_ *connect.Request[v1.PanesListRequest],
@@ -172,45 +159,10 @@ func (s panesServer) List(
 	if err != nil {
 		return nil, connectError(err)
 	}
-	reported, err := s.reportedPanes(ctx)
-	if err != nil {
-		return nil, connectError(err)
-	}
-	out = append(out, reported...)
 	if markErr := markPanePutOff(ctx, s.reader, out); markErr != nil {
 		return nil, markErr
 	}
 	return connect.NewResponse(&v1.PanesListResponse{Panes: out}), nil
-}
-
-// reportedPanes returns the panes of each of s.hosts, in file order, from the heartbeat each host last stored. A host
-// with no stored report lists none. Each pane names its host. A host heard within fleetctl.OfflineAfter lists its
-// panes as it reported them. An offline host lists each of them unreachable, with every other field kept. No host is
-// asked.
-func (s panesServer) reportedPanes(ctx context.Context) ([]*v1.Pane, error) {
-	reports, err := hostReports(ctx, s.reader)
-	if err != nil {
-		return nil, err
-	}
-	now := s.now()
-	panes := make([]*v1.Pane, 0, len(s.hosts))
-	for _, host := range s.hosts {
-		report, ok := reports[host]
-		if !ok {
-			continue
-		}
-		online := fleetctl.Online(report.heard, now)
-		for _, entry := range report.heartbeat.GetPanes() {
-			pane := entry.GetPane()
-			if pane == nil {
-				continue
-			}
-			pane.Host = host
-			pane.Unreachable = !online
-			panes = append(panes, pane)
-		}
-	}
-	return panes, nil
 }
 
 // Rename answers Panes.Rename. The title is cleaned as store.CleanTitle cleans it, and a title that is blank or

@@ -85,12 +85,29 @@ func (a *Agent) carryOutHost(ctx context.Context, work *fleetv1.Work, result *fl
 		return a.wakePane(ctx, kind.WakePane, result)
 	case *fleetv1.Work_DeclinePane:
 		return a.declinePane(ctx, kind.DeclinePane)
+	case *fleetv1.Work_OpenPane:
+		return a.openPane(ctx, kind.OpenPane, result)
 	default:
 		return codedError{
 			code: fleetv1.ResultCode_RESULT_CODE_UNIMPLEMENTED,
 			err:  fmt.Errorf("node: Answer does not serve work kind %s", KindName(work)),
 		}
 	}
+}
+
+// openPane carries out the picker action open names on this machine's own tmux, through the agent's PaneOpener, and
+// answers with the session and pane the action reached. An agent whose panes cannot open a pane fails the op.
+func (a *Agent) openPane(ctx context.Context, open *fleetv1.OpenPane, result *fleetv1.Result) error {
+	opener, ok := a.cfg.Panes.(PaneOpener)
+	if !ok {
+		return errors.New("agent opens no panes")
+	}
+	answer, err := opener.Open(ctx, open.GetAction())
+	if err != nil {
+		return fmt.Errorf("node: open a picker pane: %w", err)
+	}
+	result.Answer = &fleetv1.Result_OpenPane{OpenPane: answer}
+	return nil
 }
 
 // codedError is an error that a failed Result reports with the result_code it carries, rather than the one that its
@@ -119,12 +136,14 @@ func failedResult(id string, err error) *fleetv1.Result {
 // resultCodeOf returns the result_code of a failed Result whose cause is err. An error that carries its code keeps it.
 // Otherwise an error that wraps holder.ErrGone or holder.ErrUnattachable is GONE or UNATTACHABLE, one that wraps
 // errOutside is REFUSED, one that wraps ErrQuestionNotOpen or ErrPaneInMode is QUESTION_NOT_OPEN or PANE_IN_MODE, and
-// any other error is FAILED, which the Result's detail describes.
+// any other error is FAILED, which the Result's detail describes. An error that wraps ErrNoServer is FAILED_PRECONDITION.
 func resultCodeOf(err error) fleetv1.ResultCode {
 	var coded codedError
 	switch {
 	case errors.As(err, &coded):
 		return coded.code
+	case errors.Is(err, ErrNoServer):
+		return fleetv1.ResultCode_RESULT_CODE_FAILED_PRECONDITION
 	case errors.Is(err, holder.ErrGone):
 		return fleetv1.ResultCode_RESULT_CODE_GONE
 	case errors.Is(err, holder.ErrUnattachable):

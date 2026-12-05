@@ -5,87 +5,97 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// panesRouter answers orrery.v1.Panes by the host that each call names. A call that names the controller's own host
-// is served by local. A unary call that names a hosts.toml host is one work item of that host: it runs through the
-// Hosts service, fleet, and is answered with the host's Result. A WatchConversation that names a hosts.toml host is one
-// Hosts.Watch of that host, and the deltas the host streams are relayed to the client. A call that names no host is
-// served by local while no other host is configured, and is invalid_argument once one is. A call that names any other
-// host is not_found. List names no host and is served by local.
+// panesRouter answers orrery.v1.Panes by the host that each call names. Every call goes to its host through the Hosts
+// service, fleet: a unary call is one Call of the host's inbox, a send is one Send, and a WatchConversation is one
+// Hosts.Watch whose deltas are relayed to the client. The controller's own panes are a host's too, under its one name,
+// so no call is served here. A call that names no host is invalid_argument, and one that names a host no one lists is
+// not_found. List names no host: it lists each host's panes from the report that the host last stored.
 type panesRouter struct {
-	local    panesServer
-	hostName string
-	// hosts holds the name of each hosts.toml host.
-	hosts map[string]bool
-	// fleet is orreryd's Hosts client, which the calls of a hosts.toml host go through, or nil, which answers them
-	// unavailable.
+	// reader holds the stored reports that List lists the hosts' panes from, and the put offs of the panes.
+	reader *store.Reader
+	now    func() time.Time
+	// listed holds the orrery name of each host that List lists, the controller's first, then each hosts.toml host in
+	// file order.
+	listed []string
+	// names holds the name of each host that a call may name: the controller's, and each hosts.toml host.
+	names map[string]bool
+	// fleet is orreryd's Hosts client, which every call goes through, or nil, which answers them unavailable.
 	fleet fleetv1connect.HostsClient
+	// sendTimeout bounds each relayed send of a WatchConversation stream, and shutdown ends the streams when it closes.
+	sendTimeout time.Duration
+	shutdown    <-chan struct{}
 }
 
-// newPanesRouter returns the path and handler that serve orrery.v1.Panes by host, as panesRouter describes, with local
-// serving the controller's own host and each of the hosts.toml hosts named by hosts serving its own. fleet is the Hosts
-// client the calls of a hosts.toml host go through. The handler runs under withResponseWriter, so a stream reaches its
-// connection.
+// newPanesRouter returns the path and handler that serve orrery.v1.Panes by host, as panesRouter describes, for the
+// controller named hostName and the hosts.toml hosts named by hosts. reader and now serve List, and fleet carries each
+// call. A relayed send is bounded by sendTimeout, and the streams end when shutdown closes. The handler runs under
+// withResponseWriter, so a stream reaches its connection.
 func newPanesRouter(
-	local panesServer, hostName string, hosts []string, fleet fleetv1connect.HostsClient,
-	opts ...connect.HandlerOption,
+	reader *store.Reader, now func() time.Time, hostName string, hosts []string, fleet fleetv1connect.HostsClient,
+	sendTimeout time.Duration, shutdown <-chan struct{}, opts ...connect.HandlerOption,
 ) (string, http.Handler) {
-	names := make(map[string]bool, len(hosts))
+	names := make(map[string]bool, len(hosts)+1)
+	names[hostName] = true
 	for _, host := range hosts {
 		names[host] = true
 	}
-	router := panesRouter{local: local, hostName: hostName, hosts: names, fleet: fleet}
+	listed := append([]string{hostName}, hosts...)
+	router := panesRouter{
+		reader: reader, now: now, listed: listed, names: names, fleet: fleet, sendTimeout: sendTimeout, shutdown: shutdown,
+	}
 	path, handler := orreryv1connect.NewPanesHandler(router, opts...)
 	return path, withResponseWriter(handler)
 }
 
-// forwards reports whether a call naming host goes to that host through fleet rather than to local. It fails with
-// invalid_argument for a call that names no host while other hosts are configured, and with not_found for a host that
-// is not configured.
-func (r panesRouter) forwards(host string) (bool, error) {
+// checkHost returns the error of a call that names host: invalid_argument when it names no host, and not_found when no
+// host of the controller's is named host.
+func (r panesRouter) checkHost(host string) error {
 	switch {
-	case host == r.hostName, host == "" && len(r.hosts) == 0:
-		return false, nil
 	case host == "":
-		return false, connectError(routeError{status: http.StatusBadRequest, message: "pane call names no host"})
-	case !r.hosts[host]:
-		return false, connectError(routeError{status: http.StatusNotFound, message: "no agent for host " + host})
+		return connectError(routeError{status: http.StatusBadRequest, message: "pane call names no host"})
+	case !r.names[host]:
+		return connectError(routeError{status: http.StatusNotFound, message: "no agent for host " + host})
 	}
-	return true, nil
+	return nil
 }
 
-// runOnHost runs work on host through the Hosts service, and returns the Result the host gave it. A refusal of the
+// runOnHost runs work on host through the Hosts service, fleet, and returns the Result the host gave it. A refusal of the
 // service is returned as it came, and a nil fleet refuses the call as unavailable.
-func (r panesRouter) runOnHost(ctx context.Context, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
-	if r.fleet == nil {
+func runOnHost(ctx context.Context, fleet fleetv1connect.HostsClient, host string, work *fleetv1.Work) (*fleetv1.Result, error) {
+	if fleet == nil {
 		return nil, noFleetError(host)
 	}
-	resp, err := r.fleet.Call(ctx, connect.NewRequest(&fleetv1.HostsCallRequest{Host: host, Work: work}))
+	resp, err := fleet.Call(ctx, connect.NewRequest(&fleetv1.HostsCallRequest{Host: host, Work: work}))
 	if err != nil {
 		return nil, fmt.Errorf("call on %s: %w", host, err)
 	}
 	return resp.Msg.GetResult(), nil
 }
 
-// queueOnHost queues work in the inbox of host through the Hosts service, and returns the answer of the Send. A refusal
-// of the service is returned as it came, and a nil fleet refuses the call as unavailable.
-func (r panesRouter) queueOnHost(
+// queueOnHost queues work in the inbox of host through the Hosts service, fleet, and returns the answer of the Send. A
+// refusal of the service is returned as it came, and a nil fleet refuses the call as unavailable.
+func queueOnHost(
 	ctx context.Context,
+	fleet fleetv1connect.HostsClient,
 	host string,
 	work *fleetv1.Work,
 ) (*fleetv1.HostsSendResponse, error) {
-	if r.fleet == nil {
+	if fleet == nil {
 		return nil, noFleetError(host)
 	}
-	resp, err := r.fleet.Send(ctx, connect.NewRequest(&fleetv1.HostsSendRequest{Host: host, Work: work}))
+	resp, err := fleet.Send(ctx, connect.NewRequest(&fleetv1.HostsSendRequest{Host: host, Work: work}))
 	if err != nil {
 		return nil, fmt.Errorf("send to %s: %w", host, err)
 	}
@@ -166,12 +176,49 @@ func resultConnectCodePairs() []resultConnectCodePair {
 	}
 }
 
-// List answers Panes.List with the local panes, which name the controller's host.
+// List answers Panes.List with the panes each host reported, the controller's first under its one name and then each
+// hosts.toml host's, as reportedPanes gives them. Each pane's put_off is read from this controller's store. No host is
+// asked, and serve lists no tmux of its own.
 func (r panesRouter) List(
 	ctx context.Context,
-	req *connect.Request[v1.PanesListRequest],
+	_ *connect.Request[v1.PanesListRequest],
 ) (*connect.Response[v1.PanesListResponse], error) {
-	return r.local.List(ctx, req)
+	panes, err := reportedPanes(ctx, r.reader, r.now(), r.listed)
+	if err != nil {
+		return nil, connectError(err)
+	}
+	if markErr := markPanePutOff(ctx, r.reader, panes); markErr != nil {
+		return nil, markErr
+	}
+	return connect.NewResponse(&v1.PanesListResponse{Panes: panes}), nil
+}
+
+// reportedPanes returns the panes of each of hosts, in order, from the heartbeat each host last stored. A host with no
+// stored report lists none. Each pane names its host. A host heard within fleetctl.OfflineAfter of now lists its panes as
+// it reported them. An offline host lists each of them unreachable, with every other field kept. No host is asked.
+func reportedPanes(ctx context.Context, reader *store.Reader, now time.Time, hosts []string) ([]*v1.Pane, error) {
+	reports, err := hostReports(ctx, reader)
+	if err != nil {
+		return nil, err
+	}
+	panes := make([]*v1.Pane, 0, len(hosts))
+	for _, host := range hosts {
+		report, ok := reports[host]
+		if !ok {
+			continue
+		}
+		online := fleetctl.Online(report.heard, now)
+		for _, entry := range report.heartbeat.GetPanes() {
+			pane := entry.GetPane()
+			if pane == nil {
+				continue
+			}
+			pane.Host = host
+			pane.Unreachable = !online
+			panes = append(panes, pane)
+		}
+	}
+	return panes, nil
 }
 
 // Screen answers Panes.Screen, as the router serves the host the request names. A call to a host is one Call of the
@@ -180,14 +227,10 @@ func (r panesRouter) Screen(
 	ctx context.Context,
 	req *connect.Request[v1.ScreenRequest],
 ) (*connect.Response[v1.ScreenResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.Screen(ctx, req)
-	}
-	result, err := r.runOnHost(ctx, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: req.Msg}})
+	result, err := runOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_Screen{Screen: req.Msg}})
 	if err != nil {
 		return nil, err
 	}
@@ -200,15 +243,12 @@ func (r panesRouter) Conversation(
 	ctx context.Context,
 	req *connect.Request[v1.ConversationRequest],
 ) (*connect.Response[v1.ConversationResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.Conversation(ctx, req)
-	}
-	result, err := r.runOnHost(
+	result, err := runOnHost(
 		ctx,
+		r.fleet,
 		req.Msg.GetHost(),
 		&fleetv1.Work{Kind: &fleetv1.Work_Conversation{Conversation: req.Msg}},
 	)
@@ -224,14 +264,10 @@ func (r panesRouter) SendText(
 	ctx context.Context,
 	req *connect.Request[v1.SendTextRequest],
 ) (*connect.Response[v1.SendTextResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.SendText(ctx, req)
-	}
-	send, err := r.queueOnHost(ctx, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: req.Msg}})
+	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: req.Msg}})
 	if err != nil {
 		return nil, err
 	}
@@ -244,14 +280,10 @@ func (r panesRouter) SendKeys(
 	ctx context.Context,
 	req *connect.Request[v1.SendKeysRequest],
 ) (*connect.Response[v1.SendKeysResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.SendKeys(ctx, req)
-	}
-	send, err := r.queueOnHost(ctx, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: req.Msg}})
+	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_SendKeys{SendKeys: req.Msg}})
 	if err != nil {
 		return nil, err
 	}
@@ -264,14 +296,10 @@ func (r panesRouter) MarkSeen(
 	ctx context.Context,
 	req *connect.Request[v1.MarkSeenRequest],
 ) (*connect.Response[v1.MarkSeenResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.MarkSeen(ctx, req)
-	}
-	send, err := r.queueOnHost(ctx, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_MarkSeen{MarkSeen: req.Msg}})
+	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_MarkSeen{MarkSeen: req.Msg}})
 	if err != nil {
 		return nil, err
 	}
@@ -284,15 +312,12 @@ func (r panesRouter) PullQueued(
 	ctx context.Context,
 	req *connect.Request[v1.PullQueuedRequest],
 ) (*connect.Response[v1.PullQueuedResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.PullQueued(ctx, req)
-	}
-	result, err := r.runOnHost(
+	result, err := runOnHost(
 		ctx,
+		r.fleet,
 		req.Msg.GetHost(),
 		&fleetv1.Work{Kind: &fleetv1.Work_PullQueued{PullQueued: req.Msg}},
 	)
@@ -308,14 +333,10 @@ func (r panesRouter) Rename(
 	ctx context.Context,
 	req *connect.Request[v1.PanesRenameRequest],
 ) (*connect.Response[v1.PanesRenameResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.Rename(ctx, req)
-	}
-	send, err := r.queueOnHost(ctx, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_Rename{Rename: req.Msg}})
+	send, err := queueOnHost(ctx, r.fleet, req.Msg.GetHost(), &fleetv1.Work{Kind: &fleetv1.Work_Rename{Rename: req.Msg}})
 	if err != nil {
 		return nil, err
 	}
@@ -328,15 +349,12 @@ func (r panesRouter) Older(
 	ctx context.Context,
 	req *connect.Request[v1.OlderRequest],
 ) (*connect.Response[v1.OlderResponse], error) {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	if !forwarded {
-		return r.local.older(ctx, req)
-	}
-	result, err := r.runOnHost(
+	result, err := runOnHost(
 		ctx,
+		r.fleet,
 		req.Msg.GetHost(),
 		&fleetv1.Work{Kind: &fleetv1.Work_Older{Older: req.Msg}},
 	)
@@ -356,12 +374,8 @@ func (r panesRouter) WatchConversation(
 	req *connect.Request[v1.WatchConversationRequest],
 	stream *connect.ServerStream[v1.WatchConversationResponse],
 ) error {
-	forwarded, err := r.forwards(req.Msg.GetHost())
-	if err != nil {
+	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return err
-	}
-	if !forwarded {
-		return r.local.WatchConversation(ctx, req, stream)
 	}
 	host := req.Msg.GetHost()
 	if r.fleet == nil {
@@ -377,16 +391,16 @@ func (r panesRouter) WatchConversation(
 	}
 	go func() {
 		select {
-		case <-r.local.shutdown:
+		case <-r.shutdown:
 			cancel()
 		case <-upstreamCtx.Done():
 		}
 	}()
 	relayed := r.relayDeltas(ctx, host, upstream, stream)
-	if stopping(r.local.shutdown) {
+	if stopping(r.shutdown) {
 		relayed = shutdownError()
 	}
-	return endWithin(ctx, errors.Join(relayed, upstream.Close()), r.local.sendTimeout, r.local.shutdown)
+	return endWithin(ctx, errors.Join(relayed, upstream.Close()), r.sendTimeout, r.shutdown)
 }
 
 // relayDeltas sends each delta of upstream on stream, bounded as the local stream's sends are. A delta whose state
@@ -403,11 +417,11 @@ func (r panesRouter) relayDeltas(
 		msg := upstream.Msg().GetDelta()
 		if pane := msg.GetState().GetPane(); pane != nil {
 			pane.Host = host
-			if err := markPanePutOff(ctx, r.local.reader, []*v1.Pane{pane}); err != nil {
+			if err := markPanePutOff(ctx, r.reader, []*v1.Pane{pane}); err != nil {
 				return fmt.Errorf("relay conversation delta: %w", err)
 			}
 		}
-		if err := sendWithin(ctx, r.local.sendTimeout, r.local.shutdown, stream, msg); err != nil {
+		if err := sendWithin(ctx, r.sendTimeout, r.shutdown, stream, msg); err != nil {
 			return fmt.Errorf("relay conversation delta: %w", err)
 		}
 	}

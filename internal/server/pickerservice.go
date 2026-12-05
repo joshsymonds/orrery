@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/fleetctl"
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/open"
@@ -25,13 +26,15 @@ const (
 	proposeBadRequestMessage = "bad request"
 )
 
-// pickerServer answers orrery.v1.Picker with the configuration, token store, tmux client and clock. Propose ranks its
-// proposals over the controller, named name, and each of hosts that is online by the health it last sent, read from
-// reader.
+// pickerServer answers orrery.v1.Picker with the configuration, token store, tmux client, Hosts client and clock. Ask
+// lists the rows over the controller's tmux. Run carries each action out on the controller, named name, through its
+// inbox on fleet. Propose ranks its proposals over the controller and each of hosts that is online by the health it
+// last sent, read from reader.
 type pickerServer struct {
 	picker func() (open.Config, error)
 	tokens *pickerTokens
 	tmux   *tmuxctl.Client
+	fleet  fleetv1connect.HostsClient
 	reader *store.Reader
 	now    func() time.Time
 	name   string
@@ -39,12 +42,13 @@ type pickerServer struct {
 }
 
 // newPickerHandler returns the path and handler that serve Picker over the configuration, token store, tmux client,
-// store reader and clock it is given. The controller is named name, and hosts are the orrery names of the other hosts a
-// proposal may place a session on, whose health and heartbeats reader holds.
+// Hosts client, store reader and clock it is given. The controller is named name, and hosts are the orrery names of the
+// other hosts a proposal may place a session on, whose health and heartbeats reader holds.
 func newPickerHandler(
 	picker func() (open.Config, error),
 	tokens *pickerTokens,
 	tmux *tmuxctl.Client,
+	fleet fleetv1connect.HostsClient,
 	reader *store.Reader,
 	now func() time.Time,
 	name string,
@@ -52,7 +56,7 @@ func newPickerHandler(
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	answers := pickerServer{
-		picker: picker, tokens: tokens, tmux: tmux, reader: reader, now: now, name: name, hosts: hosts,
+		picker: picker, tokens: tokens, tmux: tmux, fleet: fleet, reader: reader, now: now, name: name, hosts: hosts,
 	}
 	return orreryv1connect.NewPickerHandler(answers, opts...)
 }
@@ -86,7 +90,7 @@ func (s pickerServer) Run(
 	ctx context.Context,
 	req *connect.Request[v1.RunRequest],
 ) (*connect.Response[v1.RunResponse], error) {
-	pane, err := runPicker(ctx, s.tokens, s.tmux, s.now, req.Msg.GetToken())
+	pane, err := runPicker(ctx, s.tokens, s.fleet, s.name, s.now, req.Msg.GetToken())
 	if err != nil {
 		return nil, pickerRunError(err)
 	}

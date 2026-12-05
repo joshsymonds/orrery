@@ -197,12 +197,6 @@ type Config struct {
 	Pools enginev1connect.PoolsClient
 	// Notices forwards the Notices API to orreryd's engine Notices service, or is nil, which answers unavailable.
 	Notices enginev1connect.NoticesClient
-	// PaneSends is orreryd's PaneSends client, which records each text a Panes.SendText sends a pane before the text is
-	// typed, or is nil, which records nothing.
-	PaneSends enginev1connect.PaneSendsClient
-	// PaneSendErrs receives the line each failed record of a pane send writes, or is nil for os.Stderr. A failed record
-	// never stops the send.
-	PaneSendErrs io.Writer
 	// ControlTimeout bounds each forward to Engine, Pools and Notices, or is zero for the default.
 	ControlTimeout time.Duration
 	// Steps is orreryd's Steps client, which Control asks before it forwards a session command, or is nil, which
@@ -237,12 +231,6 @@ type Config struct {
 	// Now returns the current time, which dates the expiry of each picker token and the retention window of
 	// ListHeadless, or is nil for time.Now.
 	Now func() time.Time
-	// ReportSeen receives the pane and the seen time it holds after each Panes.MarkSeen succeeds, or is nil to
-	// report nothing.
-	ReportSeen cli.SeenReporter
-	// ReportRead receives the pane and the read time after each Panes.Conversation or Panes.Screen answers, dated by
-	// Now, or is nil to report nothing.
-	ReportRead ReadReporter
 	// ReportInput receives the unix seconds of each input Presence.Report dates by Now, or is nil to report
 	// nothing.
 	ReportInput InputReporter
@@ -267,11 +255,6 @@ func New(cfg Config) (http.Handler, error) {
 	cfg = withDefaults(cfg)
 	sendTimeout, conversationKeepalive := cfg.EventSendTimeout, cfg.ConversationKeepalive
 
-	goals := conversation.NewGoals()
-	newest := conversation.NewNewest()
-	queues := conversation.NewQueues()
-	textLocks := &paneLocks{locks: make(map[string]*sync.Mutex)}
-	seenLocks := &paneLocks{locks: make(map[string]*sync.Mutex)}
 	mux := http.NewServeMux()
 	now := cfg.Now
 	tokens := &pickerTokens{entries: make(map[string]pickerEntry)}
@@ -297,15 +280,9 @@ func New(cfg Config) (http.Handler, error) {
 	poolsPath, pools := newPoolsHandler(cfg.Pools, cfg.ControlTimeout, cfg.HandlerOptions...)
 	mux.Handle(poolsPath, pools)
 	noticesPath := registerNotices(mux, cfg, sendTimeout)
-	paneSendErrs := cfg.PaneSendErrs
-	if paneSendErrs == nil {
-		paneSendErrs = os.Stderr
-	}
-	local := newPanesServer(
-		hostName, cfg.Tmux, cfg.Sessions, newest, goals, queues, textLocks, seenLocks, cfg.ReportSeen, cfg.ReportRead,
-		cfg.PaneSends, paneSendErrs, now, changes, cfg.NewTimer, conversationKeepalive, sendTimeout, cfg.Shutdown,
-	).withHosts(cfg.Hosts)
-	panesPath, panesService := newPanesRouter(local, hostName, cfg.Hosts, cfg.Fleet, cfg.HandlerOptions...)
+	panesPath, panesService := newPanesRouter(
+		cfg.Sessions, now, hostName, cfg.Hosts, cfg.Fleet, sendTimeout, cfg.Shutdown, cfg.HandlerOptions...,
+	)
 	mux.Handle(panesPath, panesService)
 	hostPath, hostService := newHostHandler(cfg.Web, hostName, cfg.Sessions, now, cfg.Hosts, cfg.HandlerOptions...)
 	mux.Handle(hostPath, hostService)
@@ -313,7 +290,7 @@ func New(cfg Config) (http.Handler, error) {
 	pushPath, pushService := newPushHandler(cfg.Push, cfg.HandlerOptions...)
 	mux.Handle(pushPath, pushService)
 	pickerPath, pickerService := newPickerHandler(
-		cfg.Picker, tokens, cfg.Tmux, cfg.Sessions, now, hostName, cfg.Hosts, cfg.HandlerOptions...,
+		cfg.Picker, tokens, cfg.Tmux, cfg.Fleet, cfg.Sessions, now, hostName, cfg.Hosts, cfg.HandlerOptions...,
 	)
 	mux.Handle(pickerPath, pickerService)
 	if cfg.Web != nil {

@@ -12,12 +12,15 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/autoseen"
 	"github.com/joshsymonds/orrery/internal/daemon"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
 	"github.com/joshsymonds/orrery/internal/panewatch"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -86,7 +89,10 @@ type Host struct {
 	watchers map[*watcher]struct{}
 }
 
-var _ node.HostPanes = (*Host)(nil)
+var (
+	_ node.HostPanes  = (*Host)(nil)
+	_ node.PaneOpener = (*Host)(nil)
+)
 
 // New returns a Host for cfg. It fails when cfg.DefaultServer names both a Name and a Socket.
 func New(cfg Config) (*Host, error) {
@@ -163,6 +169,54 @@ func (h *Host) Handler() http.Handler {
 		Now:  h.cfg.Now,
 	})
 	return handler
+}
+
+// Open carries out the picker action action names on DefaultServer, through open.ExecuteAction, and answers with the
+// session and pane it reached. A pane the action named is its pane; otherwise it is the active pane of the session the
+// action reached. A DefaultServer with no server running wraps node.ErrNoServer, and opens nothing.
+func (h *Host) Open(ctx context.Context, action *fleetv1.OpenAction) (*fleetv1.OpenAnswer, error) {
+	if _, err := h.tmux.ListPanes(ctx); err != nil {
+		if noServer(err) {
+			return nil, fmt.Errorf("%w: %w", node.ErrNoServer, err)
+		}
+		return nil, fmt.Errorf("panehost: list panes: %w", err)
+	}
+	cfg := open.Config{Tmux: h.tmux, Claude: h.cfg.Claude, Home: h.cfg.Home}
+	target, err := open.ExecuteAction(ctx, cfg, open.Action{
+		Kind:    open.ActionKind(action.GetKind()),
+		Pane:    action.GetPane(),
+		Dir:     action.GetDir(),
+		Prompt:  action.GetPrompt(),
+		Session: action.GetSession(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("panehost: picker action: %w", err)
+	}
+	pane := target.Pane
+	if pane == "" {
+		if pane, err = h.activePane(ctx, target.Session); err != nil {
+			return nil, err
+		}
+	}
+	return &fleetv1.OpenAnswer{Session: target.Session, Pane: pane}, nil
+}
+
+// activePane returns the active pane of session on DefaultServer. A session with no active pane is an error.
+func (h *Host) activePane(ctx context.Context, session string) (string, error) {
+	out, err := h.tmux.Run(ctx, "display-message", "-p", "-t", "="+session+":", "#{pane_id}")
+	if err != nil {
+		return "", fmt.Errorf("panehost: session %q pane: %w", session, err)
+	}
+	pane := strings.TrimSpace(out)
+	if pane == "" {
+		return "", fmt.Errorf("panehost: session %q has no active pane", session)
+	}
+	return pane, nil
+}
+
+// noServer reports whether err is tmux's report that no server is running, or that it cannot connect to one.
+func noServer(err error) bool {
+	return strings.Contains(err.Error(), "no server running") || strings.Contains(err.Error(), "error connecting to")
 }
 
 // endOf returns err, the error that the registry watch ended with, unless ctx's end caused it.

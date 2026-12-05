@@ -185,6 +185,10 @@ message Work {
     // Cursor tells the host how much of the follow's stdout the controller has consumed, and the stdout offset that the
     // follow's pushes start at from then on.
     Cursor cursor = 40;
+
+    // OpenPane asks the host to carry out one picker action on its own tmux, as the picker's Run carries out an action on the
+    // controller's. The host answers with the session and pane the action reached.
+    OpenPane open_pane = 41;
   }
 
   // Field 36 and the name withdraw were the Withdraw field, which Cancel replaces.
@@ -332,6 +336,9 @@ enum WorkKind {
 
   // The kind of cursor.
   WORK_KIND_CURSOR = 40;
+
+  // The kind of open_pane.
+  WORK_KIND_OPEN_PANE = 41;
 
   // The value 36 and the name WORK_KIND_WITHDRAW were the kind of withdraw, which cancel replaces.
   reserved 36;
@@ -681,6 +688,41 @@ message Cursor {
   int64 replay_from = 3;
 }
 
+// OpenPane names the picker action an open_pane Work carries out on the host's own tmux.
+message OpenPane {
+  // The action, as the picker's token holds it on the controller.
+  OpenAction action = 1;
+}
+
+// OpenAction is one picker action. Kind is jump, pane, resume, continue or fresh, and each kind takes the fields it names:
+// jump takes pane, pane, continue and fresh take dir, pane takes dir and prompt, and resume takes dir and session.
+message OpenAction {
+  // The kind of action: jump, pane, resume, continue or fresh.
+  string kind = 1;
+
+  // The tmux pane id a jump switches to.
+  string pane = 2;
+
+  // The directory a new Claude pane opens in.
+  string dir = 3;
+
+  // The first prompt of a new Claude pane, or "" for none.
+  string prompt = 4;
+
+  // The Claude session ID a resume action resumes.
+  string session = 5;
+}
+
+// OpenAnswer answers an open_pane Work with the session and pane the action reached. Pane is the pane that the action opened
+// or jumped to, or the session's active pane when the action named none.
+message OpenAnswer {
+  // The session the action reached.
+  string session = 1;
+
+  // The tmux pane id the action reached.
+  string pane = 2;
+}
+
 // ReportRequest is one report of the caller's host: its heartbeat, a pane report, a delta of an open watch, or the
 // Result of one Work.
 message ReportRequest {
@@ -978,6 +1020,9 @@ message Result {
 
     // Write answers a write Work with whether the holder had already applied the write.
     WriteAnswer write = 28;
+
+    // OpenPane answers an open_pane Work with the session and pane the picker action reached.
+    OpenAnswer open_pane = 29;
   }
 
   reserved 24;
