@@ -56,6 +56,7 @@ type controllerRead struct {
 
 // controllerInput is one input report that the controller's report sink records.
 type controllerInput struct {
+	host  string
 	input int64
 	view  protocol.ViewKey
 }
@@ -73,9 +74,9 @@ func (s *controllerSink) Read(_ context.Context, key notice.Key, read int64) {
 	s.reads <- controllerRead{pane: key.Pane, host: key.Host, read: read}
 }
 
-// Input hands the input at input, with view, to inputs.
-func (s *controllerSink) Input(_ context.Context, input int64, view protocol.ViewKey) {
-	s.inputs <- controllerInput{input: input, view: view}
+// Input hands the input by host at input, with view, to inputs.
+func (s *controllerSink) Input(_ context.Context, host string, input int64, view protocol.ViewKey) {
+	s.inputs <- controllerInput{host: host, input: input, view: view}
 }
 
 // controllerRun is an orrery node in the controller form that startControllerNode started. daemonSocket is the daemon
@@ -323,8 +324,9 @@ func TestControllerRunsNodeFormForwardsReports(t *testing.T) {
 	}
 	select {
 	case got := <-sink.inputs:
-		if got.input != controllerInputAt || got.view != view {
-			t.Errorf("input = at %d, view %+v; want at %d, view %+v", got.input, got.view, controllerInputAt, view)
+		if got.host != nodeAgentController || got.input != controllerInputAt || got.view != view {
+			t.Errorf("input = by %q at %d, view %+v; want by %q at %d, view %+v",
+				got.host, got.input, got.view, nodeAgentController, controllerInputAt, view)
 		}
 	case <-node.served:
 		t.Fatal("orrery node returned while the test waited for the input report")

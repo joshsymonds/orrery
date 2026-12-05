@@ -201,6 +201,9 @@ type options struct {
 	// owned is the relay of the Results that settle a drive's Work, which startFlow sets the flow to. serve sets it to
 	// the hub's relay, and a test that starts sessions without one leaves it nil.
 	owned *ownedRelay
+	// hostFiles is the relay's routed hosts, which startSessions sets to the Hosts it routes work through. serve sets it
+	// to the relay's own (see remoteFiles).
+	hostFiles *remoteFiles
 	// storeRetryAfter is a test seam: openStore waits on the channel it returns for a busy store open to be tried again,
 	// in place of time.After. Production leaves it nil.
 	storeRetryAfter func(time.Duration) <-chan time.Time
@@ -787,7 +790,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	router := hub.router
 	// The Fleet service records each host's seen panes on the router and streams the desk's lines. Its Results that
 	// settle a drive's Work go to the hub's owned relay, which the flow sets (see ownedRelay).
-	opts.fleet, opts.owned = &enginehost.Fleet{Router: router, Desk: desk}, &hub.owned
+	opts.fleet, opts.owned, opts.hostFiles = &enginehost.Fleet{
+		Router: router, Reports: fleetReports{reads: hub.reads, viewing: viewing}, Desk: desk,
+	}, &hub.owned, &hub.hostFiles
 	// callerWake holds the caller-event wake once startSessions has returned the host, so the pane observer does nothing
 	// until then.
 	var callerWake atomic.Pointer[func()]
@@ -826,13 +831,15 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	startErr := errors.Join(
 		nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host), nameUnhostedDesigns(ctx, st, host),
 		pageErr)
-	attachStore(ctx, st, mirror, notices, router)
-	hub.attachVerdicts(st)
-	// The Fleet service is served only once the sessions start, below, so the Keeper set here is in place before any
-	// report reads it. Without a store there is no Keeper, and reports are refused as unavailable.
+	// The Keeper is attached before the store restores each stored notice: a remote pane's notice rebuilds from the
+	// Keeper's snapshot of its pane, so the Keeper must be in place first. The Fleet service is served only once the
+	// sessions start, below, so the Keeper set here is in place before any report reads it. Without a store there is no
+	// Keeper, and reports are refused as unavailable.
 	if st != nil {
 		startErr = errors.Join(startErr, attachHostKeeper(ctx, opts, st, hub, logger, getenv))
 	}
+	attachStore(ctx, st, mirror, notices, router)
+	hub.attachVerdicts(st)
 	// The gate slice takes its weight before the sessions and the gates they run start.
 	setGateSliceWeight(ctx, opts, logger)
 	var sessions *sessionHost
@@ -3042,6 +3049,12 @@ type relay struct {
 	paneKeys paneKeyReader                // reads a pane's id and change time for its closure check; nil reads tmux
 	verdicts atomic.Pointer[verdictStore] // stores the closure verdicts, once the store opens
 	closing  sync.WaitGroup               // the closure checks, which wait returns after
+	// hostFiles resolves each remote host's name to its file ops, which a remote pane's transcript, context stamp and
+	// closure check read through (see remoteFiles).
+	hostFiles remoteFiles
+	// panes reads each remote host's newest snapshot of a pane, which a remote pane's notice text and rebuild read. It is
+	// set once the Keeper is attached; nil reads the snapshot the event carried instead (see remotePanes).
+	panes remotePanes
 	// owned hands the Results that settle a drive's Work to the flow (see ownedRelay). startFlow sets it.
 	owned ownedRelay
 }
@@ -3067,44 +3080,55 @@ type doneView struct {
 }
 
 // doneViews hands each pane's done view from the relay's observer to the autoseen observer, which the daemon calls
-// next for the same transition: it calls a transition's observers in order, one transition at a time. A nil doneViews
-// keeps nothing.
+// next for the same transition: it calls a transition's observers in order, one transition at a time. A remote pane's
+// done view is handed to its notice's first watching check instead. Each view is keyed by its pane's notice key, so a
+// pane of one host never takes another's view. A nil doneViews keeps nothing.
 type doneViews struct {
 	mu    sync.Mutex
-	views map[string]doneView
+	views map[notice.Key]doneView
 }
 
 // newDoneViews returns an empty doneViews.
 func newDoneViews() *doneViews {
-	return &doneViews{views: make(map[string]doneView)}
+	return &doneViews{views: make(map[notice.Key]doneView)}
 }
 
-// put keeps view as pane's done view until it is taken.
-func (v *doneViews) put(pane string, view doneView) {
+// put keeps view as key's done view until it is taken or forgotten.
+func (v *doneViews) put(key notice.Key, view doneView) {
 	if v == nil {
 		return
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.views[pane] = view
+	v.views[key] = view
 }
 
-// take returns and forgets pane's done view, and reports whether one was kept.
-func (v *doneViews) take(pane string) (doneView, bool) {
+// take returns and forgets key's done view, and reports whether one was kept.
+func (v *doneViews) take(key notice.Key) (doneView, bool) {
 	if v == nil {
 		return doneView{}, false
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	view, ok := v.views[pane]
-	delete(v.views, pane)
+	view, ok := v.views[key]
+	delete(v.views, key)
 	return view, ok
+}
+
+// forget drops key's done view when its session ends.
+func (v *doneViews) forget(key notice.Key) {
+	if v == nil {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	delete(v.views, key)
 }
 
 // viewer is the autoseen observer's Viewer: the done view the relay's observer kept for pane, or a fresh check when it
 // kept none.
 func (r *relay) viewer(ctx context.Context, client *tmuxctl.Client, pane string, now time.Time) (bool, error) {
-	if view, ok := r.views.take(pane); ok {
+	if view, ok := r.views.take(notice.Key{Pane: pane, Host: r.orrery}); ok {
 		return view.viewing, view.err
 	}
 	viewing, err := autoseen.Viewing(ctx, client, pane, now)
@@ -3198,7 +3222,7 @@ func (r *relay) observe(ctx context.Context, transition daemon.Transition) {
 	var view *doneView
 	if transition.To == protocol.StateDone {
 		checked := r.viewDone(ctx, transition)
-		r.views.put(transition.PaneID, checked)
+		r.views.put(notice.Key{Pane: transition.PaneID, Host: r.orrery}, checked)
 		view = &checked
 	}
 	if transition.To == protocol.StateWaiting || transition.To == protocol.StateDone {
@@ -3363,19 +3387,23 @@ func newRelay(cfg route.Config, hub *relay) *relay {
 // against the transition's base URL, as the summarizer does, with the pane's directory named in that URL. A stamp that
 // cannot be read fails the judge without a call.
 func (r *relay) judgeDone(transition daemon.Transition) func(context.Context) (route.Verdict, error) {
+	return r.judgeOn(transition, stamp.OSFiles{}, func(ctx context.Context) string {
+		return r.paneDir(ctx, transition)
+	})
+}
+
+// judgeOn returns the Judge of a done transition as judgeDone does, reading the context stamp through files, the file
+// system of the transition's pane, and naming the directory dir returns.
+func (r *relay) judgeOn(
+	transition daemon.Transition, files stamp.Files, dir func(context.Context) string,
+) func(context.Context) (route.Verdict, error) {
 	message := transition.LastMessage
 	return func(ctx context.Context) (route.Verdict, error) {
-		found, err := stamp.Find(ctx, stamp.OSFiles{}, r.home, transition.Cwd)
+		baseURL, env, err := r.accountOf(ctx, files, transition)
 		if err != nil {
-			return route.Verdict{}, fmt.Errorf("done judge: find context stamp: %w", err)
+			return route.Verdict{}, fmt.Errorf("done judge: %w", err)
 		}
-		baseURL, env := transition.BaseURL, map[string]string(nil)
-		if found.Folder != "" {
-			baseURL, env = found.BaseURL(), found.Env
-		} else if baseURL != "" {
-			env = map[string]string{envAnthropicBaseURL: baseURL}
-		}
-		return r.judge.DoneIn(ctx, r.paneDir(ctx, transition), baseURL, env, message)
+		return r.judge.DoneIn(ctx, dir(ctx), baseURL, env, message)
 	}
 }
 
