@@ -137,16 +137,16 @@ type Store interface {
 	RenameSession(ctx context.Context, id, title string) error
 }
 
-// Config configures a Manager. Shell is the login shell and Claude the claude name, resolved with exec.LookPath at
-// each start. Environ is the environment sessions start with, Writer stores their ops, Now stamps them (nil is time.Now),
-// Notifier receives the notices of their state changes (nil sends none), Store is the engine rows Reconcile, Say and
-// Seen read and Logger reports pump errors (nil discards). HolderScope is the absolute path of systemd-run that runs
-// each session's holder in its own user scope, or empty to run holders plainly; with it set, Close detaches the
-// sessions instead of stopping them, so their holders keep running. StateDir is the state directory that holds the
-// sessions' holders, or empty for a private directory per session. A session on another host is detached by Close
-// whatever HolderScope is. ManagedDir is the managed settings root that a step's agent resolves under, or empty to read
-// none. HolderVersion is the holder wire version this manager's controller speaks when it re-adopts a holder, or zero
-// for holder.WireVersion. Metrics counts each holder lost in re-adoption, or nil to count none.
+// Config configures a Manager. Environ is the environment sessions start with, Writer stores their ops, Now stamps them
+// (nil is time.Now), Notifier receives the notices of their state changes (nil sends none), Store is the engine rows
+// Reconcile, Say and Seen read and Logger reports pump errors (nil discards). HolderScope is the absolute path of
+// systemd-run that runs each session's holder in its own user scope, or empty to run holders plainly; with it set, Close
+// detaches the sessions instead of stopping them, so their holders keep running. Shell, Claude and StateDir are the login
+// shell, the claude name and the state directory that the controller's host, Hosts[HostName], launches its sessions with
+// and keeps its holders under; the Manager reads none of them (see holderhost.LocalConfig). A session on another host is
+// detached by Close whatever HolderScope is. ManagedDir is the managed settings root that a step's agent resolves under,
+// or empty to read none. HolderVersion is the holder wire version this manager's controller speaks when it re-adopts a
+// holder, or zero for holder.WireVersion. Metrics counts each holder lost in re-adoption, or nil to count none.
 //
 // CronWake, when set, is called with a session id after the owner's Say to that session returns nil, and after a turn's
 // end that leaves a session which is not a step with no turn running is stored. It is called with "" whenever the
@@ -184,11 +184,12 @@ type Config struct {
 	PutOffs       PutOffStore
 	Panes         PaneQuestions
 
-	// HostName is the orrery name of the controller's own host. A session a start names no host for runs on the
-	// controller's Local, and its row and each step's row store this name. Empty names no host.
+	// HostName is the orrery name of the controller's own host. It resolves through Hosts like any host's name: a session
+	// a start names no host for runs on Hosts[HostName], and its row and each step's row store this name. Empty names no
+	// host.
 	HostName string
-	// Hosts holds the other hosts a start may name, by orrery name. A session that runs on one is launched through its
-	// holderhost.Host.
+	// Hosts holds the hosts sessions run on, by orrery name, the controller's own, HostName, among them. A session that
+	// runs on one is launched through its holderhost.Host.
 	Hosts map[string]holderhost.Host
 
 	// AfterFunc arms a timer that calls the function once after the duration, and returns the function that stops the
@@ -280,16 +281,10 @@ type Manager struct {
 	environ     []string
 	holderScope string
 	managedDir  string
-	// local is the controller's own host, the sessions this machine runs and their holder directories under the state
-	// directory. hostName and hosts are Config.HostName and Config.Hosts, which resolveHost names a start's host from.
-	local    *holderhost.Local
+	// hostName and hosts are Config.HostName and Config.Hosts, which resolveHost names a start's host from. The controller's
+	// own host is one of hosts, under hostName.
 	hostName string
 	hosts    map[string]holderhost.Host
-	// files is the host a step's agent files are read through when its StepSession, or the continue that respawns it,
-	// names none. Steps always names the host its epic is stored on, so only a caller that starts or continues a step on
-	// the Manager directly with no host reads through it. It is the controller's own host, which serves the controller's
-	// own work.
-	files hostexec.Files
 	// holderVersion is the holder wire version the controller speaks when it re-adopts a holder.
 	holderVersion int
 	// attachTimeout bounds a re-adoption's attach in place of holder.AttachTimeout when it is not zero. Tests set it.
@@ -399,22 +394,13 @@ type Manager struct {
 // NewManager returns a Manager for cfg.
 func NewManager(cfg Config) *Manager {
 	manager := &Manager{
-		hostLocks:   remoteLocks(cfg.Hosts, cfg.HostName),
-		watching:    map[string]context.CancelFunc{},
-		environ:     cfg.Environ,
-		holderScope: cfg.HolderScope,
-		managedDir:  cfg.ManagedDir,
-		local: holderhost.NewLocal(holderhost.LocalConfig{
-			Shell:    cfg.Shell,
-			Claude:   cfg.Claude,
-			Environ:  cfg.Environ,
-			StateDir: cfg.StateDir,
-			Scope:    cfg.HolderScope,
-			CronHook: true,
-		}),
+		hostLocks:     remoteLocks(cfg.Hosts),
+		watching:      map[string]context.CancelFunc{},
+		environ:       cfg.Environ,
+		holderScope:   cfg.HolderScope,
+		managedDir:    cfg.ManagedDir,
 		hostName:      cfg.HostName,
 		hosts:         cfg.Hosts,
-		files:         hostexec.NewLocal(), // serves the controller's own work: sessions it starts directly read agents here
 		holderVersion: cfg.HolderVersion,
 		writer:        cfg.Writer,
 		now:           cfg.Now,
@@ -456,21 +442,21 @@ func NewManager(cfg Config) *Manager {
 	return manager
 }
 
-// remoteLocks returns a new lock for each host of hosts that is not the controller's own host, own, by name. The
-// controller's own host, which sessions run on under the empty name too, has none (see hostLock).
-func remoteLocks(hosts map[string]holderhost.Host, own string) map[string]*sync.Mutex {
+// remoteLocks returns a new lock for each host of hosts, by name, that does not keep its holders' spools here (see
+// spoolHost). A host that does has none (see hostLock).
+func remoteLocks(hosts map[string]holderhost.Host) map[string]*sync.Mutex {
 	locks := make(map[string]*sync.Mutex, len(hosts))
-	for name := range hosts {
-		if name != "" && name != own {
+	for name, host := range hosts {
+		if name != "" && !readsSpools(host) {
 			locks[name] = &sync.Mutex{}
 		}
 	}
 	return locks
 }
 
-// hostLock returns the lock that serializes the process calls of the sessions on the host named name. A remote host has a
-// lock of its own, which its calls hold across that host's network I/O. The controller's own host, and any name no remote
-// host has, take resumeMu, since their calls are local.
+// hostLock returns the lock that serializes the process calls of the sessions on the host named name. A host that does not
+// keep its holders' spools here has a lock of its own, which its calls hold across that host's network I/O. A host that
+// does, such as the controller's own, and any name no host has, take resumeMu, since their calls are local.
 func (m *Manager) hostLock(name string) *sync.Mutex {
 	if lock, ok := m.hostLocks[name]; ok {
 		return lock
@@ -631,13 +617,12 @@ func (m *Manager) execute(
 }
 
 // start starts the session id as req describes. It checks req, the host req names and that the manager is open, then records
-// the row with the name of its host, then spawns the process on that host and sends the first prompt. The directory of req is
-// stat'ed on this machine only when req names the controller's own host (see checkStart). A host that reads unreachable does
-// not refuse the start: the spawn's host work waits in the host's inbox until the host answers.
+// the row with the name of its host, then spawns the process on that host and sends the first prompt. The directory of req
+// is checked to be an absolute path only, since no host's directory is stat'ed on this machine (see checkStart). A host that
+// reads unreachable does not refuse the start: the spawn's host work waits in the host's inbox until the host answers.
 func (m *Manager) start(ctx context.Context, id string, req StartRequest) (string, error) {
 	place, hostErr := m.resolveHost(req.Host)
-	// A name that resolves to no host keeps the controller's directory check, so its refusal is the one a start gave.
-	if err := checkStart(req, hostErr != nil || m.dirHere(place)); err != nil {
+	if err := checkStart(req); err != nil {
 		return "", err
 	}
 	if hostErr != nil {
@@ -1300,13 +1285,14 @@ func (m *Manager) failSend(ctx context.Context, live *liveSession, prompt store.
 // and do nothing else, as Say does. A step that is not live, as after an idle stop or a drain at its hand-off, is
 // respawned first from its rows (see respawnStep). The prompt is recorded with its PromptID, sender and round, and a failed
 // send records the step failed without a notice. It returns an error wrapping ErrNoSession when id is not a step row, and
-// ErrEmptyPrompt for empty text. A respawn reads the step's agents through the manager's own host (see Manager.files).
+// ErrEmptyPrompt for empty text. A respawn with no files reads the step's agents through no file system, so only an agent
+// its Agents defines resolves.
 func (m *Manager) Continue(ctx context.Context, id string, prompt StepPrompt) error {
 	return m.continueWithFiles(ctx, id, prompt, nil)
 }
 
 // continueWithFiles is Continue for a step whose respawn reads its agent files through files, the host its epic is
-// stored on, or through the manager's own host when files is nil (see respawnStep).
+// stored on, or through no file system when files is nil (see respawnStep).
 func (m *Manager) continueWithFiles(ctx context.Context, id string, prompt StepPrompt, files hostexec.Files) error {
 	defer m.calls.enter()()
 	if prompt.Text == "" {
@@ -1344,7 +1330,7 @@ func (m *Manager) continueWithFiles(ctx context.Context, id string, prompt StepP
 // claimRespawn), before it reads the rows. A directory that is gone, an agent that no longer
 // resolves, or a spawn that fails, records the step failed without a notice and returns the error. It returns the step
 // claimed with its turn running, as claimStep does. Its agent is resolved through files, the host the step's epic is
-// stored on (see continueWithFiles), or through the manager's own host when files is nil. resumeMu makes concurrent
+// stored on (see continueWithFiles), or through no file system when files is nil. resumeMu makes concurrent
 // calls for one id start a single process. It returns an error wrapping ErrNoSession when id is not a step row.
 func (m *Manager) respawnStep(ctx context.Context, id string, files hostexec.Files) (*liveSession, error) {
 	m.resumeMu.Lock()
@@ -1774,12 +1760,26 @@ type placedHost struct {
 	host holderhost.Host
 }
 
-// resolveHost returns the host that name runs a session on. An empty name, or the controller's own HostName, is the
-// controller's Local, and is stored as HostName. A name in Config.Hosts is that host. Any other name returns an error
-// matching ErrUnknownHost.
+// spoolHost is a host that keeps its holders' spools on this machine: OpenGone opens a gone holder's child and its spool
+// here, as holderhost.Local does. The Manager reads such a host's gone holders itself (see drain), and follows every
+// other host's holders, which it settles from their listing and follow (see drain and readopt).
+type spoolHost interface {
+	holderhost.Host
+	OpenGone(ctx context.Context, id string, from int64) (holderhost.Gone, error)
+}
+
+// readsSpools reports whether host keeps its holders' spools on this machine (see spoolHost).
+func readsSpools(host holderhost.Host) bool {
+	_, ok := host.(spoolHost)
+	return ok
+}
+
+// resolveHost returns the host that name runs a session on. An empty name is the controller's own HostName, which resolves
+// through Config.Hosts like any other name, so an empty name runs on Hosts[HostName]. A name in Config.Hosts is that host.
+// Any other name returns an error matching ErrUnknownHost.
 func (m *Manager) resolveHost(name string) (placedHost, error) {
-	if name == "" || name == m.hostName {
-		return placedHost{name: m.hostName, host: m.local}, nil
+	if name == "" {
+		name = m.hostName
 	}
 	if host, ok := m.hosts[name]; ok {
 		return placedHost{name: name, host: host}, nil
@@ -1795,11 +1795,11 @@ func (m *Manager) hostOf(row store.EngineRow) (placedHost, error) {
 }
 
 // resume starts the process of row, an engine row that is not live, on the host row names, and registers it live. It
-// checks that the manager is open first, then checks the row's host and directory. The directory is stat'ed on this
-// machine only when the row's host is the controller's own Local (see checkHostDir). A row whose host this controller
-// does not run sessions on is refused before anything starts, and so is left as it is. A host that reads unreachable does
-// not refuse the resume: its spawn's host work waits in the host's inbox until the host answers. A failed directory check
-// or spawn records the row failed.
+// checks that the manager is open first, then checks the row's host and directory. The directory is checked only to be an
+// absolute path, since no host's directory is stat'ed on this machine. A row whose host this controller does not run
+// sessions on is refused before anything starts, and so is left as it is. A host that reads unreachable does not refuse
+// the resume: its spawn's host work waits in the host's inbox until the host answers. A failed directory check or spawn
+// records the row failed.
 func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession, error) {
 	if err := m.checkOpen(); err != nil {
 		return nil, err
@@ -1808,7 +1808,7 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if hostErr != nil {
 		return nil, hostErr
 	}
-	if err := checkHostDir(row.Dir, m.dirHere(place)); err != nil {
+	if err := checkAbsDir(row.Dir); err != nil {
 		return nil, errors.Join(err, m.recordFailed(ctx, row.ID, row.Dir, err))
 	}
 	live, err := m.spawnLive(ctx, row.ID, row.Dir, spawnSpec{claudeSession: row.ClaudeSession, host: place.host})
@@ -1994,11 +1994,11 @@ func unwrittenPrompts(prompts []store.HolderPrompt, written []string) []store.Ho
 // Close stops every live session and waits up to 5 s for each to record its state. With a holder scope, or for a
 // session on another host, Close detaches each session instead, so its holder and child keep running, and it records
 // nothing for the session: the row keeps the state and unfinished text its events gave it, for a later orreryd to
-// re-adopt where its stored offsets say. Without a holder scope, a session on this host whose turn was running is
-// recorded interrupted, and every such session loses its unfinished text. It then cancels any write a pump still has
-// blocked and waits for the pumps to return, and for the stops of the sessions retired before the close, whose holder
-// directories are gone once those stops return. Start refuses from the moment Close begins, and later calls to Close
-// return at once.
+// re-adopt where its stored offsets say. Without a holder scope, a session on a host that keeps its holders' spools
+// here (see spoolHost) whose turn was running is recorded interrupted, and every such session loses its unfinished
+// text. It then cancels any write a pump still has blocked and waits for the pumps to return, and for the stops of the
+// sessions retired before the close, whose holder directories are gone once those stops return. Start refuses from the
+// moment Close begins, and later calls to Close return at once.
 func (m *Manager) Close() {
 	defer m.calls.enter()()
 	m.mu.Lock()
@@ -2062,10 +2062,11 @@ func (m *Manager) Close() {
 	}
 }
 
-// detaches reports whether Close detaches live's session rather than stopping it. Close always detaches a session on
-// another host, since Close never stops a holder on another machine, and under a holder scope it detaches every session.
+// detaches reports whether Close detaches live's session rather than stopping it. Close always detaches a session on a
+// host that does not keep its holders' spools here (see spoolHost), since Close never stops a holder on another machine,
+// and under a holder scope it detaches every session.
 func (m *Manager) detaches(live *liveSession) bool {
-	return m.holderScope != "" || live.host != holderhost.Host(m.local)
+	return m.holderScope != "" || !readsSpools(live.host)
 }
 
 // RunIdle stops the sessions that are idle for the idle timeout, until ctx ends. Each session's idle timer hands its
@@ -2261,11 +2262,10 @@ func (m *Manager) closeRequest(live *liveSession, requestID string) {
 	m.wakeIfNoneOpen(live, open)
 }
 
-// checkStart reports whether a start's directory, prompt and model are usable, before anything is stored. local reports
-// whether the start's host is the controller's own (see checkHostDir), so the directory is checked on this machine only
-// then.
-func checkStart(req StartRequest, local bool) error {
-	if err := checkHostDir(req.Dir, local); err != nil {
+// checkStart reports whether a start's directory, prompt and model are usable, before anything is stored. The directory
+// must be an absolute path. No host's directory is stat'ed here: a host's launch fails when the directory is missing there.
+func checkStart(req StartRequest) error {
+	if err := checkAbsDir(req.Dir); err != nil {
 		return err
 	}
 	if req.Prompt == "" {
@@ -2322,23 +2322,6 @@ func isModelByte(c byte) bool {
 		return true
 	}
 	return false
-}
-
-// checkHostDir reports whether dir is a usable session directory on a host. Every host needs an absolute path. On the
-// controller's own host, local, dir must also be an existing directory on this machine (see checkDir). A remote host's
-// directory is not stat'ed here, since that host's launch fails when the directory is missing there. It returns an
-// error wrapping ErrBadDir when dir is not usable.
-func checkHostDir(dir string, local bool) error {
-	if local {
-		return checkDir(dir)
-	}
-	return checkAbsDir(dir)
-}
-
-// dirHere reports whether a session directory on place is checked on this machine, which it is only when place is the
-// controller's own Local.
-func (m *Manager) dirHere(place placedHost) bool {
-	return place.host == holderhost.Host(m.local)
 }
 
 // checkDir reports whether dir is an absolute path to an existing directory. It returns an error wrapping ErrBadDir

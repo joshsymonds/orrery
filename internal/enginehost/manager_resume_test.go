@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -167,8 +166,9 @@ func TestSayToBadDirectoryRecordsFailed(t *testing.T) {
 			}
 			tc.replace(t, dir)
 
-			if err := m.Say(t.Context(), SayRequest{ID: id, Text: "again"}); !errors.Is(err, ErrBadDir) {
-				t.Fatalf("Say to a bad directory error = %v, want ErrBadDir", err)
+			// No directory is stat'ed on this machine, so the resume's spawn fails at its host's launch, and that is the error.
+			if err := m.Say(t.Context(), SayRequest{ID: id, Text: "again"}); err == nil {
+				t.Fatalf("Say to a bad directory error = nil, want the spawn's failure")
 			}
 			history := historyOf(t, path, id)
 			if history.State != "failed" {

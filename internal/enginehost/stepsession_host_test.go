@@ -228,7 +228,7 @@ func TestStepSessionOnHostRefusesUnknownHost(t *testing.T) {
 	if id != "" {
 		t.Fatalf("refused Start returned id %q, want none", id)
 	}
-	err = f.m.StartStep(t.Context(), StepSession{
+	err = f.m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepC, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Host: "c",
 	})
 	if !errors.Is(err, ErrUnknownHost) {

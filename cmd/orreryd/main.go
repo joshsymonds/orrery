@@ -1304,7 +1304,7 @@ func startSessions(
 			Logger:      logger,
 			Metrics:     opts.metrics,
 			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router, remotes),
-			EventWake: host.callerEvents.Wake, Hosts: holderHosts(remotes),
+			EventWake: host.callerEvents.Wake, Hosts: controllerHosts(opts, remotes, stateDir, childEnviron),
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(opts.orrery, remotes),
 		})
 		host.startBroker(ctx, hostName, st, logger)
@@ -3490,4 +3490,22 @@ func (r *relay) wait() {
 		summarizer.Wait()
 	}
 	r.closing.Wait()
+}
+
+// controllerHosts returns the hosts the Manager runs sessions on, by orrery name: each remote host, and the controller's
+// own host under opts.orrery, a holderhost.Local over stateDir that holds its sessions' holders as the Manager's own
+// Local did. The work cutover replaces that Local.
+func controllerHosts(
+	opts options, remotes map[string]*fleethost.Host, stateDir string, environ []string,
+) map[string]holderhost.Host {
+	hosts := holderHosts(remotes)
+	hosts[opts.orrery] = holderhost.NewLocal(holderhost.LocalConfig{
+		Shell:    opts.sessionShell,
+		Claude:   opts.claude,
+		Environ:  environ,
+		StateDir: stateDir,
+		Scope:    opts.holderScope,
+		CronHook: true,
+	})
+	return hosts
 }

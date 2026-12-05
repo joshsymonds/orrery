@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 
@@ -113,7 +114,7 @@ func TestStartStepRunsAgentWithSchemaAndRecordsRowOpsAndPrompt(t *testing.T) {
 	m, path := newStepManager(t, fakeClaudePath(t), &fakeSink{})
 	dir := t.TempDir()
 	seen := "1700000000"
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID:     stepA,
 		Dir:    dir,
 		Prompt: "hi",
@@ -158,7 +159,7 @@ func TestStepFinishedTurnSendsNoNoticeAndSessionTurnDoes(t *testing.T) {
 	m, path := newStepManager(t, fakeClaudePath(t), sink)
 	if err := m.StartStep(
 		t.Context(),
-		StepSession{ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer"},
+		StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer"},
 	); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
@@ -189,7 +190,7 @@ func TestStepInterruptedByCloseSendsNoNotice(t *testing.T) {
 	m, path := newStepManager(t, fakeClaudePath(t), sink)
 	if err := m.StartStep(
 		t.Context(),
-		StepSession{ID: stepA, Dir: t.TempDir(), Prompt: "HANG", Agent: "reviewer"},
+		StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: t.TempDir(), Prompt: "HANG", Agent: "reviewer"},
 	); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
@@ -213,7 +214,7 @@ func TestStepWithUnfindableClaudeFailsWithoutNotice(t *testing.T) {
 	m, path := newStepManager(t, missing, sink)
 	if err := m.StartStep(
 		t.Context(),
-		StepSession{ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer"},
+		StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer"},
 	); err == nil {
 		t.Fatalf("StartStep with a missing claude: err = nil, want the spawn error")
 	}
@@ -240,7 +241,10 @@ func TestSayToStepIsRefusedAndNeverResumes(t *testing.T) {
 	claude := fakeClaudePath(t)
 	m, path := newStepManager(t, claude, sink)
 	dir := t.TempDir()
-	if err := m.StartStep(t.Context(), StepSession{ID: stepA, Dir: dir, Prompt: "hi", Agent: "reviewer"}); err != nil {
+	if err := m.StartStep(
+		t.Context(),
+		StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: dir, Prompt: "hi", Agent: "reviewer"},
+	); err != nil {
 		t.Fatalf("StartStep: %v", err)
 	}
 	waitHistory(t, engineOf(m), path, stepA, "the step's reply block", func(h store.EngineHistory) bool {
@@ -270,12 +274,32 @@ func TestStartStepRefusesBadInputAndStoresNothing(t *testing.T) {
 		step StepSession
 		want error
 	}{
-		{"short id", StepSession{ID: "abc", Dir: dir, Prompt: "hi", Agent: "reviewer"}, ErrBadID},
-		{"relative dir", StepSession{ID: stepA, Dir: "relative", Prompt: "hi", Agent: "reviewer"}, ErrBadDir},
-		{"empty prompt", StepSession{ID: stepA, Dir: dir, Agent: "reviewer"}, ErrEmptyPrompt},
-		{"empty agent", StepSession{ID: stepA, Dir: dir, Prompt: "hi"}, ErrBadAgent},
-		{"agent with a space", StepSession{ID: stepA, Dir: dir, Prompt: "hi", Agent: "a b"}, ErrBadAgent},
-		{"agent starting with a dash", StepSession{ID: stepA, Dir: dir, Prompt: "hi", Agent: "-x"}, ErrBadAgent},
+		{
+			"short id",
+			StepSession{Files: hostexec.NewLocal(), ID: "abc", Dir: dir, Prompt: "hi", Agent: "reviewer"},
+			ErrBadID,
+		},
+		{
+			"relative dir",
+			StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: "relative", Prompt: "hi", Agent: "reviewer"},
+			ErrBadDir,
+		},
+		{
+			"empty prompt",
+			StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: dir, Agent: "reviewer"},
+			ErrEmptyPrompt,
+		},
+		{"empty agent", StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: dir, Prompt: "hi"}, ErrBadAgent},
+		{
+			"agent with a space",
+			StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: dir, Prompt: "hi", Agent: "a b"},
+			ErrBadAgent,
+		},
+		{
+			"agent starting with a dash",
+			StepSession{Files: hostexec.NewLocal(), ID: stepA, Dir: dir, Prompt: "hi", Agent: "-x"},
+			ErrBadAgent,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

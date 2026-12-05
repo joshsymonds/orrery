@@ -1140,11 +1140,6 @@ func routingLocalSites() []routingSite {
 			snippet: "fetchOriginHead(ctx, hostexec.NewLocal(), repository)",
 			work:    "the contract stage's fetch of origin, which runs on the controller",
 		},
-		{
-			file:    "internal/enginehost/manager.go",
-			snippet: "hostexec.NewLocal(), // serves the controller's own work",
-			work:    "the files that the controller's own sessions read agents from",
-		},
 	}
 }
 

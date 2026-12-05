@@ -266,7 +266,10 @@ func TestNotNowHeadlessStoresAndBringBackClears(t *testing.T) {
 func TestNotNowPaneStoresAndBringBackClears(t *testing.T) {
 	t.Parallel()
 	s, path := openStore(t)
-	panes := &fakePanes{panes: map[string]PaneQuestion{"%7": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}}}
+	panes := &fakePanes{
+		host:  testHostName,
+		panes: map[string]PaneQuestion{"%7": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}},
+	}
 	m := newHostedManager(t, Config{Now: fixedClock, PutOffs: s, Panes: panes})
 	req := PutOffRequest{Kind: store.PutOffPane, ID: "%7", QuestionHash: "h-ask", Changed: 1_700_000_100}
 
@@ -337,7 +340,7 @@ func TestNotNowPaneOnAnotherHostIsMarkedAndSeenThere(t *testing.T) {
 
 func TestNotNowRefusesUnlessTheQuestionIsOpen(t *testing.T) {
 	t.Parallel()
-	panes := &fakePanes{panes: map[string]PaneQuestion{
+	panes := &fakePanes{host: testHostName, panes: map[string]PaneQuestion{
 		"%1": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100},
 		"%2": {Waiting: false, Hash: "h-idle", Changed: 1_700_000_050},
 	}}
@@ -557,7 +560,10 @@ func newNotNowRig(t *testing.T) notNowRig {
 		Log:        rig.log,
 	})
 	t.Cleanup(rig.router.Close)
-	rig.panes = &fakePanes{panes: map[string]PaneQuestion{"%4": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}}}
+	rig.panes = &fakePanes{
+		host:  testHostName,
+		panes: map[string]PaneQuestion{"%4": {Waiting: true, Hash: "h-ask", Changed: 1_700_000_100}},
+	}
 	rig.m, _, rig.path = newPutOffManager(
 		t, fakeClaudePath(t), NewNotifier(NotifierConfig{Route: rig.router}), rig.panes,
 	)
