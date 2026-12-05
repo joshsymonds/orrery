@@ -1360,6 +1360,7 @@ type PaneSend struct {
 	Text   string
 	Client string
 	At     int64
+	Host   string
 }
 
 type PendingNotice struct {

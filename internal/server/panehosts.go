@@ -288,7 +288,7 @@ func (r panesRouter) SendText(
 	if err := r.checkHost(req.Msg.GetHost()); err != nil {
 		return nil, err
 	}
-	r.recordSend(ctx, req.Msg.GetPane(), req.Msg.GetText(), req.Header().Get(HeaderClient))
+	r.recordSend(ctx, req.Msg.GetHost(), req.Msg.GetPane(), req.Msg.GetText(), req.Header().Get(HeaderClient))
 	send, err := queueOnHost(
 		ctx,
 		r.fleet,
@@ -301,15 +301,15 @@ func (r panesRouter) SendText(
 	return queuedAnswer(send, (*fleetv1.Result).GetSendText, &v1.SendTextResponse{Queued: true})
 }
 
-// recordSend records the text client sent pane through the PaneSends client, before the text is typed, so the echo's
-// transcript time is never before the send's. With no client it records nothing. A failed record is written to
+// recordSend records the text client sent pane of host through the PaneSends client, before the text is typed, so the
+// echo's transcript time is never before the send's. With no client it records nothing. A failed record is written to
 // paneSendErrs as one line, and never stops the send.
-func (r panesRouter) recordSend(ctx context.Context, pane, text, client string) {
+func (r panesRouter) recordSend(ctx context.Context, host, pane, text, client string) {
 	if r.paneSends == nil {
 		return
 	}
 	_, err := r.paneSends.Record(ctx, connect.NewRequest(&enginev1.PaneSendsRecordRequest{
-		Pane: pane, Text: text, Client: client,
+		Host: host, Pane: pane, Text: text, Client: client,
 	}))
 	if err != nil {
 		fmt.Fprintf(r.paneSendErrs, "orrery serve: record pane send: %v\n", err)

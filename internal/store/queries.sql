@@ -2074,11 +2074,18 @@ DELETE FROM put_off_questions WHERE kind = 'pane' AND host = ''
 UPDATE put_off_questions SET host = sqlc.arg(host) WHERE kind = 'pane' AND host = '';
 
 -- name: InsertPaneSend :exec
-INSERT INTO pane_sends (pane, text, client, at) VALUES (?, ?, ?, ?);
+INSERT INTO pane_sends (host, pane, text, client, at) VALUES (?, ?, ?, ?, ?);
 
 -- name: ListPaneSends :many
-SELECT * FROM pane_sends WHERE pane = sqlc.arg(pane) AND at >= sqlc.arg(from_at) AND at <= sqlc.arg(to_at)
+SELECT * FROM pane_sends WHERE host = sqlc.arg(host) AND pane = sqlc.arg(pane)
+    AND at >= sqlc.arg(from_at) AND at <= sqlc.arg(to_at)
 ORDER BY at, id;
+
+-- name: NameUnhostedPaneSends :execrows
+UPDATE pane_sends SET host = sqlc.arg(host) WHERE host = '';
+
+-- name: RenamePaneSendHosts :execrows
+UPDATE pane_sends SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
 
 -- name: UpsertClosureVerdict :exec
 INSERT INTO closure_verdicts (session_id, changed, closed, why, at) VALUES (?, ?, ?, ?, ?)
