@@ -7,37 +7,40 @@ finished.
 
 ![orrery tree: projects with panes marked working, waiting, or done, and a preview of the selected pane](docs/img/tree.png)
 
-A Claude Code hook reports each session's state to a local daemon, `orreryd`. The
-daemon writes the state into the pane's tmux options, and `orrery tree` and
-`orrery list` read it back. A pane that waits or finishes raises a notice, and the
-daemon routes the notice to your desk or to your phone. With `--sessions`,
-`orreryd` also runs headless Claude Code sessions, epics and steps, which the web
-page and the phone can drive.
+A Claude Code hook reports each session's state to a local daemon socket, which the
+`orrery node` on that machine binds. The node writes the state into the pane's tmux
+options, and `orrery tree` and `orrery list` read it back. A pane that waits or
+finishes raises a notice, and the controller, `orreryd`, routes the notice to your
+desk or to your phone. With `--sessions`, `orreryd` also runs headless Claude Code
+sessions, epics and steps on the hosts they name, which the web page and the phone
+can drive.
 
 ## Architecture
 
 orrery is built as two binaries from this tree. `orrery` is the Claude Code hook
-and the command-line client. `orreryd` is the daemon: it applies hook frames to
-tmux, mirrors pane state into a SQLite store, and routes notices. `orreryd`
-listens on unix sockets only, apart from the loopback listener that
-`--metrics-listen` adds. `orrery serve` reads the store and forwards control calls
-to `orreryd`, and the web page and the Android app reach it over Connect.
+and the command-line client, and `orrery node` is the host agent that runs on every
+machine that runs work, the controller's own included. The node binds the machine's
+daemon socket and its `notices.sock`, applies hook frames to tmux, and runs the
+machine's sessions, gates and work. `orreryd` is the controller: it keeps a SQLite
+store, routes notices, and binds only `sessions.sock`, apart from the loopback
+listener that `--metrics-listen` adds. `orrery serve` reads the store and forwards
+control calls to `orreryd`, and the web page and the Android app reach it over
+Connect.
 
 ```mermaid
 flowchart LR
-  subgraph tmuxSrv ["tmux server"]
+  subgraph tmuxSrv ["tmux server on each machine"]
     pane["Claude Code in a pane"]
     opts["pane options at orrery"]
   end
   hook["orrery hook cron"]
-  daemon["orreryd hook socket"]
-  mirror["store mirror"]
-  store[("SQLite store orrery.db")]
-  sess["orreryd sessions.sock services"]
-  holder["orrery holder per session"]
+  node["orrery node per machine: daemon socket and notices.sock"]
+  holder["orrery holder per session, on its host"]
   child["claude stream-json process"]
+  sess["orreryd sessions.sock services"]
+  store[("SQLite store orrery.db")]
   router["notice router"]
-  desk["desk stream notices.sock"]
+  desk["desk stream notices.sock on each machine"]
   pushes["Web Push publisher"]
   relay["push endpoint"]
   serve["orrery serve Connect over HTTP"]
@@ -45,26 +48,25 @@ flowchart LR
   app["Android app"]
 
   pane -- "hook JSON on stdin" --> hook
-  hook -- "one frame on the hook socket" --> daemon
-  daemon -- "state writes" --> opts
-  daemon -- "each applied pane" --> mirror
-  mirror -- "one transaction per sync" --> store
-  daemon -- "pane notices" --> router
+  hook -- "one frame on the hook socket" --> node
+  node -- "state writes" --> opts
+  node -- "reports to the controller" --> sess
+  sess -- "work in each host's inbox" --> node
+  node -- "start say answer stop" --> holder
+  holder -- "stdin writes and stdout frames" --> child
+  sess -- "pane notices" --> router
   router -- "desk notices" --> desk
   router -- "phone notices" --> pushes
   pushes -- "encrypted message" --> relay
   relay --> app
-  sess -- "start say answer stop" --> holder
-  holder -- "stdin writes and stdout frames" --> child
   sess -- "rows and events" --> store
-  serve -- "reads events and sessions" --> store
-  serve -- "reads panes" --> opts
-  serve -- "forwards control steps epics pools notices" --> sess
+  serve -- "reads events, sessions and host reports" --> store
+  serve -- "calls panes and work through each host's inbox" --> sess
   page -- "Connect" --> serve
   app -- "Connect" --> serve
 ```
 
-Arrows point the way data moves. The daemon is the store's only writer, so
+Arrows point the way data moves. `orreryd` is the store's only writer, so
 `orrery serve` reads the store and never writes it. The diagram leaves out the
 epic engine and the CLI; [docs/architecture.md](docs/architecture.md) has the full
 component diagram, the sequence of one turn, and the data model.
@@ -171,6 +173,13 @@ The module's options are `enable`, `package`, `remoteHost`, `roots` and `roles`.
 `roles` maps each role to the agent it runs under.
 [section 11 of docs/contract.md](docs/contract.md#11-commands-and-configuration)
 documents the files they write.
+
+The fleet node is `programs.orrery.node`. On the controller's own machine, set
+`programs.orrery.node.sessionSocket` to the absolute path of the controller's
+`sessions.sock`: the node then runs in its controller form, with no relay and no
+secret. Every other machine runs the remote form, which needs `addresses`,
+`relayPort`, `agentPort` and `secretFile`. [The module's options](docs/contract.md#home-manager-module)
+are listed in section 11.
 
 ## Daily use
 
