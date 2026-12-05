@@ -189,7 +189,8 @@ func (h *Host) watchConfig(updates chan<- daemon.PaneUpdate) panewatch.Config {
 
 // applyAndPublish applies update to tmux, and queues its event for every watcher: the pane's snapshot, and its
 // transition when the update changed the state. A done transition runs its auto-seen check first, so the transition
-// carries the reading, and then it is held until its Stop summary settles. Any other change runs the observers of that
+// carries the reading, and then it is held until its Stop summary settles, unless it is a StopFailure, whose notice
+// names its API error and publishes at once. Any other change runs the observers of that
 // change after its event. While a done of the pane is held, an update that changes nothing publishes nothing: the held
 // done publishes the pane's snapshot when its summary settles. An update that changes the state releases the held done
 // ahead of its own event. It holds mu throughout, so the events fall in order with the listings. The apply runs to its
@@ -237,6 +238,12 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 		h.releaseHeld(key, held)
 	}
 	if applied.Changed && applied.Transition.To == protocol.StateDone {
+		if applied.Transition.Failed {
+			// A StopFailure's notice names its API error, not the summary, so it is not held. Its Stop summary still runs.
+			h.summarize(ctx, server, applied.Transition)
+			h.publish(event)
+			return
+		}
 		h.holdDone(ctx, server, applied.Transition, event)
 		return
 	}

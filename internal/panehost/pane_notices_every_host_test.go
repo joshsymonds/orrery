@@ -27,10 +27,11 @@ type seenCall struct {
 
 // noticeHost is a host over one test pane, with the Seen calls it makes and the events it publishes.
 type noticeHost struct {
-	dir    string // the session registry directory
-	cwd    string // the working directory of the test session
-	seen   <-chan seenCall
-	events <-chan node.PaneEvent
+	dir        string // the session registry directory
+	cwd        string // the working directory of the test session
+	transcript string // the transcript of the test session
+	seen       <-chan seenCall
+	events     <-chan node.PaneEvent
 }
 
 // startNoticeHost runs a host over pane on server, with viewer as its auto-seen check, and watches its events. Its Seen
@@ -70,7 +71,8 @@ func startNoticeHostWith(
 	if first := <-events; !first.Full {
 		t.Fatalf("first event = %+v, want a full listing", first)
 	}
-	return noticeHost{dir: dir, cwd: cwd, seen: seen, events: events}
+	transcript := paneregistry.TranscriptPath(home, cwd, sessionID)
+	return noticeHost{dir: dir, cwd: cwd, transcript: transcript, seen: seen, events: events}
 }
 
 // finish moves the test session to done: busy, which makes the pane working, then idle, which makes it done. It returns
@@ -284,4 +286,46 @@ func TestPaneNoticesEveryHostNodeDoneAwaitsSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// TestPaneNoticesEveryHostStopFailurePublishesAtOnce checks that a done from a StopFailure is published at once, and is not
+// held for its Stop summary: its notice names the API error and reads no summary. The summary run is held, so only a hold
+// would keep the done back.
+func TestPaneNoticesEveryHostStopFailurePublishesAtOnce(t *testing.T) {
+	server, pane := startServer(t)
+	claude := installClaude(t)
+	hold := holdRuns(t, claude)
+	var calls atomic.Int32
+	host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
+	t.Cleanup(func() { _ = os.Remove(hold) })
+	writeSession(t, host.dir, host.cwd, paneregistry.StatusBusy)
+	awaitTransition(host.events, protocol.StateWorking)
+	appendAPIError(t, host.transcript)
+	if after := nextEvent(t, host.events); after.Pane == nil || after.Transition != nil {
+		t.Fatalf("event after the error line = %+v, want the pane snapshot", after)
+	}
+	writeSession(t, host.dir, host.cwd, paneregistry.StatusIdle)
+	if first := nextEvent(t, host.events); first.Transition == nil || first.Transition.To != protocol.StateDone {
+		t.Fatalf("first event after idle = %+v, want the StopFailure's done transition at once", first)
+	} else if !first.Transition.Failed || first.Transition.APIError != "rate_limit" {
+		t.Errorf("done transition failed = %v, API error %q, want the StopFailure's rate_limit",
+			first.Transition.Failed, first.Transition.APIError)
+	}
+}
+
+// appendAPIError appends to the transcript at path an assistant line that is an API error, so the pane's turn ends in one.
+func appendAPIError(t *testing.T, path string) {
+	t.Helper()
+	line := `{"type":"assistant","isApiErrorMessage":true,"error":"rate_limit",` +
+		`"message":{"role":"assistant","content":[{"type":"text","text":"API Error"}]}}` + "\n"
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open transcript: %v", err)
+	}
+	if _, err := file.WriteString(line); err != nil {
+		t.Fatalf("append API error: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close transcript: %v", err)
+	}
 }
