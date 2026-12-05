@@ -192,7 +192,7 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	applyCtx := context.WithoutCancel(ctx)
-	server := daemon.ServerOf(update.Tmux)
+	server := h.serverOf(update.Tmux)
 	h.servers[server.Column()] = server
 	applied, err := h.applier.Apply(applyCtx, update)
 	if err != nil {
@@ -227,6 +227,16 @@ func (h *Host) applyAndPublish(ctx context.Context, update daemon.PaneUpdate) {
 	if applied.Changed {
 		h.observe(ctx, server, applied.Transition)
 	}
+}
+
+// serverOf returns the tmux server an update's pane is on, as orreryd resolves it: the server the host is configured with,
+// or else the server that the update's $TMUX names. A configured server is the one the host's listing covers, so the
+// update's snapshot and the listing name a pane's server alike.
+func (h *Host) serverOf(tmuxEnv string) tmuxctl.Server {
+	if h.cfg.DefaultServer != (tmuxctl.Server{}) {
+		return h.cfg.DefaultServer
+	}
+	return daemon.ServerOf(tmuxEnv)
 }
 
 // paneLocation returns the tmux session name and window index of pane on server, read in one tmux invocation.

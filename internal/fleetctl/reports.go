@@ -265,7 +265,8 @@ func (k *Keeper) syncServer(ctx context.Context, host, server string, panes []st
 }
 
 // snapshotOf returns the node.PaneSnapshot of one HostPane: its tmux server and pane id, its orrery id, its session and
-// window, and the options the store mirrors. A stamp of zero is the empty string, as an unset option is.
+// window, and the options the store mirrors, its working directory among them. A stamp of zero is the empty string, as an
+// unset option is.
 func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
 	pane := entry.GetPane()
 	return node.PaneSnapshot{
@@ -275,6 +276,7 @@ func snapshotOf(entry *fleetv1.HostPane) node.PaneSnapshot {
 		Session: pane.GetSession(),
 		Window:  int(pane.GetWindow()),
 		Fields: store.Fields{
+			Dir:                 pane.GetCwd(),
 			State:               pane.GetState(),
 			Changed:             stampOf(pane.GetChanged()),
 			Seen:                stampOf(pane.GetSeen()),

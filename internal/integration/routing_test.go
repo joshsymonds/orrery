@@ -464,6 +464,9 @@ func TestOrrerydRouteWorkAfterDoneIsChanged(t *testing.T) {
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateDone))
 	session.submitPrompt(t)
 	waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
+	// The work's change reaches orreryd through the controller's node, after the option reads working, so the change is
+	// logged before the daemon stops.
+	waitUntil(t, func() bool { return noticeLogHas(noticeLogPath(stateHome), "changed") })
 	wantExit(t, daemon.stop(t), 0)
 
 	if extra := len(endpoint.requests); extra != 0 {
