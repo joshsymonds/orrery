@@ -118,8 +118,8 @@ func sendClientPanes(t *testing.T, handler http.Handler) orreryv1connect.PanesCl
 	return orreryv1connect.NewPanesClient(httpClient, srv.URL)
 }
 
-// sendTextHandler builds the guarded handler of the controller, which routes each send to routingHost through fleet, with
-// paneSends as its PaneSends client and errs as the writer its failed records go to.
+// sendTextHandler builds the guarded handler of the controller, which routes each send to routingHost through fleet,
+// with paneSends as its PaneSends client and errs as the writer its failed records go to.
 func sendTextHandler(
 	t *testing.T, fleet fleetv1connect.HostsClient, paneSends enginev1connect.PaneSendsClient, errs io.Writer,
 ) http.Handler {
@@ -141,7 +141,8 @@ func sendTextHandler(
 }
 
 // TestPromptClientSendTextRecordsBeforeTyping checks that a SendText from orrery-android records its pane, text and
-// client through the PaneSends client before the send is forwarded to the pane's host, and that the record logs nothing.
+// client through the PaneSends client before the send is forwarded to the pane's host, and that the record logs
+// nothing.
 func TestPromptClientSendTextRecordsBeforeTyping(t *testing.T) {
 	log := &sendLog{}
 	errs := filepath.Join(t.TempDir(), "stderr")

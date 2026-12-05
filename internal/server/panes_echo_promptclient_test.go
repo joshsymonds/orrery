@@ -125,8 +125,8 @@ func (e echoEnv) serve(t *testing.T) string {
 	return srv.URL
 }
 
-// node returns the Panes client of echoHost's node over the env's tmux. The node's echo marks read the sends that reader
-// holds, and its streams wake on the env's change feed.
+// node returns the Panes client of echoHost's node over the env's tmux. The node's echo marks read the sends that
+// reader holds, and its streams wake on the env's change feed.
 func (e echoEnv) node(t *testing.T, reader *store.Reader) orreryv1connect.PanesClient {
 	t.Helper()
 	return panesClient(t, hostPanesMux(server.HostPanesConfig{
@@ -136,7 +136,9 @@ func (e echoEnv) node(t *testing.T, reader *store.Reader) orreryv1connect.PanesC
 
 // echoSendsOf returns the Sends reader of a node in the echo tests: it reads the sends the store holds for pane between
 // from and to, as the conversation's echo marking takes them.
-func echoSendsOf(reader *store.Reader) func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
+func echoSendsOf(
+	reader *store.Reader,
+) func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
 	return func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
 		rows, err := reader.PaneSends(ctx, pane, from, to)
 		if err != nil {

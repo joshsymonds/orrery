@@ -67,10 +67,10 @@ func (h pickerHosts) Call(
 	return connect.NewResponse(&fleetv1.HostsCallResponse{Result: agent.Answer(ctx, req.Msg.GetWork())}), nil
 }
 
-// pickerPanes is the node.HostPanes of a controller's node in the picker tests. It serves the controller's panes over its
-// tmux, and carries out each picker action as the node's open_pane op does: an action that opens or jumps to a pane
-// answers the pane it reached, and otherwise the active pane of the session the action reached is looked up. A tmux with
-// no server running wraps node.ErrNoServer and opens nothing.
+// pickerPanes is the node.HostPanes of a controller's node in the picker tests. It serves the controller's panes over
+// its tmux, and carries out each picker action as the node's open_pane op does: an action that opens or jumps to a pane
+// answers the pane it reached, and otherwise the active pane of the session the action reached is looked up. A tmux
+// with no server running wraps node.ErrNoServer and opens nothing.
 type pickerPanes struct {
 	tmux *tmuxctl.Client
 	cfg  open.Config
@@ -78,7 +78,9 @@ type pickerPanes struct {
 
 // Handler serves the panes of the test's tmux as the node serves them.
 func (p pickerPanes) Handler() http.Handler {
-	_, handler := server.HostPanesHandler(server.HostPanesConfig{Tmux: p.tmux, Host: routingController, NewTimer: neverTimer})
+	_, handler := server.HostPanesHandler(server.HostPanesConfig{
+		Tmux: p.tmux, Host: routingController, NewTimer: neverTimer,
+	})
 	return handler
 }
 
@@ -93,8 +95,8 @@ func (pickerPanes) DeclinePane(context.Context, string, string) error {
 	return errors.New("no picker test declines a pane")
 }
 
-// Open carries out the picker action req names, or only looks up the pane of req's session, and answers with the session
-// and pane reached and whether the action ran.
+// Open carries out the picker action req names, or only looks up the pane of req's session, and answers with the
+// session and pane reached and whether the action ran.
 func (p pickerPanes) Open(ctx context.Context, req *fleetv1.OpenPane) (*fleetv1.OpenAnswer, error) {
 	if _, err := p.tmux.ListPanes(ctx); err != nil {
 		if strings.Contains(err.Error(), "no server running") || strings.Contains(err.Error(), "error connecting to") {
@@ -229,8 +231,8 @@ func TestControllerPanesThroughNodeList(t *testing.T) {
 	}
 }
 
-// hostsRecorder is the Hosts service of a controller's fleet in the call tests. It answers each Call with a screen, each
-// Send as queued, and each Watch with one delta that it then holds open, and it records the host each call names.
+// hostsRecorder is the Hosts service of a controller's fleet in the call tests. It answers each Call with a screen,
+// each Send as queued, and each Watch with one delta that it then holds open, and it records the host each call names.
 type hostsRecorder struct {
 	fleetv1connect.UnimplementedHostsHandler
 	mu    sync.Mutex

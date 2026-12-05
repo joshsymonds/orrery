@@ -43,13 +43,14 @@ func writeLargeConversation(t *testing.T, replies int) string {
 	return path
 }
 
-// convEndHost is the host the conversation end tests' streams name. Its node serves the panes of the test's tmux server.
+// convEndHost is the host the conversation end tests' streams name. Its node serves the panes of the test's tmux
+// server.
 const convEndHost = "synthetic-host"
 
 // convEndHandler builds the guarded handler that admits allowedLogin and routes to tmux, reading its change feed from
 // changes. Its WatchConversation streams go to convEndHost, whose node serves the panes of tmux, and end when shutdown
-// closes. A send that stays blocked past sendTimeout ends its stream. A nil shutdown never closes, and a zero sendTimeout
-// takes the default.
+// closes. A send that stays blocked past sendTimeout ends its stream. A nil shutdown never closes, and a zero
+// sendTimeout takes the default.
 func convEndHandler(
 	t *testing.T,
 	tmux *tmuxctl.Client,
@@ -94,8 +95,8 @@ type convEndHosts struct {
 	panes orreryv1connect.PanesClient
 }
 
-// Watch opens the node's WatchConversation for the request, and sends each delta it streams, until the node's stream ends
-// or the send fails. Its context ends the node's stream, so a cancelled Watch ends the node's stream too.
+// Watch opens the node's WatchConversation for the request, and sends each delta it streams, until the node's stream
+// ends or the send fails. Its context ends the node's stream, so a cancelled Watch ends the node's stream too.
 func (h convEndHosts) Watch(
 	ctx context.Context,
 	req *connect.Request[fleetv1.HostsWatchRequest],

@@ -35,9 +35,9 @@ type tmuxCallsFixture struct {
 	handler http.Handler
 }
 
-// newTmuxCallsFixture starts the three panes of tmuxCallsFixture on a fresh tmux server, and returns them with a handler
-// that lists them from the report the controller's node stored: the panes as the node lists them, the done pane with its
-// turn end. Nothing changes after a stream opens, so a stream sends only its first delta.
+// newTmuxCallsFixture starts the three panes of tmuxCallsFixture on a fresh tmux server, and returns them with a
+// handler that lists them from the report the controller's node stored: the panes as the node lists them, the done pane
+// with its turn end. Nothing changes after a stream opens, so a stream sends only its first delta.
 func newTmuxCallsFixture(t *testing.T) tmuxCallsFixture {
 	t.Helper()
 	tmux := newTmuxServer(t)
@@ -115,7 +115,8 @@ func tmuxCalls(t *testing.T, count string) int {
 	return strings.Count(string(data), "\n")
 }
 
-// TestPanesTmuxCallsList is R1 for the node's Panes.List: a listing that ends no turn runs one tmux command at three panes.
+// TestPanesTmuxCallsList is R1 for the node's Panes.List: a listing that ends no turn runs one tmux command at three
+// panes.
 func TestPanesTmuxCallsList(t *testing.T) {
 	fixture := newTmuxCallsFixture(t)
 	count := installTmuxShim(t)
@@ -128,7 +129,8 @@ func TestPanesTmuxCallsList(t *testing.T) {
 	}
 }
 
-// TestPanesTmuxCallsWatchStep is R1 for the node's WatchConversation: the first step on a working pane runs one tmux command.
+// TestPanesTmuxCallsWatchStep is R1 for the node's WatchConversation: the first step on a working pane runs one tmux
+// command.
 func TestPanesTmuxCallsWatchStep(t *testing.T) {
 	fixture := newTmuxCallsFixture(t)
 	count := installTmuxShim(t)

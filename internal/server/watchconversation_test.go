@@ -44,7 +44,9 @@ func convNodeHandler(tmux *tmuxctl.Client, changes enginev1connect.ChangesClient
 }
 
 // convNodeClient returns the Panes client of the node that convNodeHandler builds over tmux and changes.
-func convNodeClient(t *testing.T, tmux *tmuxctl.Client, changes enginev1connect.ChangesClient) orreryv1connect.PanesClient {
+func convNodeClient(
+	t *testing.T, tmux *tmuxctl.Client, changes enginev1connect.ChangesClient,
+) orreryv1connect.PanesClient {
 	t.Helper()
 	return panesClient(t, convNodeHandler(tmux, changes))
 }

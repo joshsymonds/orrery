@@ -283,8 +283,8 @@ func requireRoutedError(t *testing.T, what string, err error, code connect.Code,
 	}
 }
 
-// reportCalls records each send that a routing test's controller records. A call is noted without blocking, so no record
-// waits on the test.
+// reportCalls records each send that a routing test's controller records. A call is noted without blocking, so no
+// record waits on the test.
 type reportCalls struct {
 	mu    sync.Mutex
 	calls []string
@@ -452,7 +452,8 @@ func TestPaneRoutingReachesHost(t *testing.T) {
 	pqAssertQuiet(t, a, aPane, aFile)
 
 	if calls := sends.noted(); !slices.Equal(calls, []string{"send to " + routingPane}) {
-		t.Fatalf("the controller records %v for the calls to host %s, want the one send to %s", calls, routingHost, routingPane)
+		t.Fatalf("the controller records %v for the calls to host %s, want the one send to %s",
+			calls, routingHost, routingPane)
 	}
 
 	_, hostHandler := server.HostPanesHandler(server.HostPanesConfig{Tmux: b, Host: routingHost, NewTimer: neverTimer})

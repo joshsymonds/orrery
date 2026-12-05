@@ -176,7 +176,9 @@ func TestServePanesNewestReadError(t *testing.T) {
 	file := writeNewestTranscript(t, newestReplyLine(newestStamp0900))
 	conversationPane(t, tmux, liveOptions(filepath.Join(file, "under.jsonl")))
 
-	_, err := hostPanesClient(t, tmux, "synthetic-host").List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	_, err := hostPanesClient(t, tmux, "synthetic-host").List(
+		t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}),
+	)
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("Panes.List error = %v, want a *connect.Error", err)

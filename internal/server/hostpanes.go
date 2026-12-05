@@ -41,9 +41,9 @@ type HostPanesConfig struct {
 }
 
 // HostPanesHandler returns the path and handler that serve orrery.v1.Panes over one machine's own tmux and transcripts.
-// Every call acts on this machine's panes. The controller has already routed each call here by its host, so the host
-// a call names is not checked. The handler has no login guard and no store reader, and reports each seen mark and read
-// to the reporters it is given, which is what an agent serves behind node.v1's admission. Its streams step on the change
+// Every call acts on this machine's panes. The controller has already routed each call here by its host, so the host a
+// call names is not checked. The handler has no login guard and no store reader, and reports each seen mark and read to
+// the reporters it is given, which is what an agent serves behind node.v1's admission. Its streams step on the change
 // feed it is given, on their transcript's watch and on their keepalive.
 func HostPanesHandler(cfg HostPanesConfig) (string, http.Handler) {
 	now := cfg.Now
