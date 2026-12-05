@@ -285,10 +285,6 @@ type Manager struct {
 	// own host is one of hosts, under hostName.
 	hostName string
 	hosts    map[string]holderhost.Host
-	// files is the host a step's agent files are read through when its StepSession, or the continue that respawns it,
-	// names none. The Manager has no file system of its own, so it is nil: an agent is read through the step's or the
-	// continue's own files, and the Manager reads none.
-	files hostexec.Files
 	// holderVersion is the holder wire version the controller speaks when it re-adopts a holder.
 	holderVersion int
 	// attachTimeout bounds a re-adoption's attach in place of holder.AttachTimeout when it is not zero. Tests set it.
