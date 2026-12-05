@@ -140,21 +140,10 @@ func parseNode(args []string) (nodeConfig, error) {
 	if flags.NArg() > 0 {
 		return nodeConfig{}, usagef("node: unexpected argument %q", flags.Arg(0))
 	}
+	if err := checkNodeForm(*controller, *relay, *secretFile, *sessionSocket); err != nil {
+		return nodeConfig{}, err
+	}
 	switch {
-	case *controller == "":
-		return nodeConfig{}, usagef("node: --controller is required")
-	case *sessionSocket == "" && *relay == "":
-		return nodeConfig{}, usagef("node: --relay or --session-socket is required")
-	case *sessionSocket == "" && *secretFile == "":
-		return nodeConfig{}, usagef("node: --secret-file is required")
-	case *sessionSocket != "" && !filepath.IsAbs(*sessionSocket):
-		return nodeConfig{}, usagef("node: --session-socket needs an absolute path, got %q", *sessionSocket)
-	case *sessionSocket != "" && *relay != "":
-		return nodeConfig{}, usagef("node: --relay cannot be given with --session-socket, " +
-			"since the controller form dials the session socket directly")
-	case *sessionSocket != "" && *secretFile != "":
-		return nodeConfig{}, usagef("node: --secret-file cannot be given with --session-socket, " +
-			"since the controller form dials the session socket directly")
 	case *holderScope != "" && !filepath.IsAbs(*holderScope):
 		return nodeConfig{}, usagef("node: --holder-scope needs an absolute path, got %q", *holderScope)
 	case *hostStatusCmd != "" && !filepath.IsAbs(*hostStatusCmd):
@@ -174,6 +163,29 @@ func parseNode(args []string) (nodeConfig, error) {
 		hostStatusCmd: *hostStatusCmd,
 		roots:         roots,
 	}, nil
+}
+
+// checkNodeForm refuses the flags that name neither form of node, or that mix the two. Each refusal is a usage error that
+// names the flag it refuses. The remote form needs --relay and --secret-file, and the controller form needs an absolute
+// --session-socket, which takes neither of them.
+func checkNodeForm(controller, relay, secretFile, sessionSocket string) error {
+	switch {
+	case controller == "":
+		return usagef("node: --controller is required")
+	case sessionSocket == "" && relay == "":
+		return usagef("node: --relay or --session-socket is required")
+	case sessionSocket == "" && secretFile == "":
+		return usagef("node: --secret-file is required")
+	case sessionSocket != "" && !filepath.IsAbs(sessionSocket):
+		return usagef("node: --session-socket needs an absolute path, got %q", sessionSocket)
+	case sessionSocket != "" && relay != "":
+		return usagef("node: --relay cannot be given with --session-socket, " +
+			"since the controller form dials the session socket directly")
+	case sessionSocket != "" && secretFile != "":
+		return usagef("node: --secret-file cannot be given with --session-socket, " +
+			"since the controller form dials the session socket directly")
+	}
+	return nil
 }
 
 // controllerForm reports whether cfg is the controller form, which runs on the controller's own machine and dials the

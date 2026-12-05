@@ -179,7 +179,8 @@ func newControllerFakes() (*controllerKeeper, *controllerSink) {
 func TestControllerRunsNodeFormFlags(t *testing.T) {
 	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "sessions.sock")
-	secret := nodeAgentSecretFile(t, nodeAgentSecret)
+	// parseNode reads no secret file, so the path needs no file behind it.
+	secret := filepath.Join(t.TempDir(), "fleet-secret")
 	cases := []struct {
 		name string
 		args []string
@@ -213,13 +214,15 @@ func TestControllerRunsNodeFormFlags(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			cfg, err := parseNode(tc.args)
 			if tc.names == nil {
 				if err != nil {
 					t.Fatalf("parseNode: %v", err)
 				}
 				if cfg.sessionSocket != socket || cfg.relay != "" || cfg.secretFile != "" {
-					t.Errorf("parseNode = session socket %q, relay %q, secret file %q; want %q and no relay or secret file",
+					t.Errorf("parseNode = session socket %q, relay %q, secret file %q; "+
+						"want %q and no relay or secret file",
 						cfg.sessionSocket, cfg.relay, cfg.secretFile, socket)
 				}
 				return
