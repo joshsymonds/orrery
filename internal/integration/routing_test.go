@@ -407,15 +407,14 @@ func TestOrrerydRouteJudgedDoneRoutesByVerdict(t *testing.T) {
 			session := startClaudeSession(t, client, dir, pane, project)
 			since := time.Now().Unix()
 
-			// The prompt starts a summary run, which the gate holds until the judge has answered, and the reply then ends the
-			// turn. The notice waits out the daemon's --judge-delay before the judge runs; route's own tests check that wait
-			// on fake timers, so this test checks only what the judged notice carries. The held summary run is in flight when
-			// the done is made, so the notice must wait for the summary it carries as its body: a notice routed before it
-			// would carry "done".
+			// The prompt starts a summary run, which the gate holds until the test releases it. The node holds the done until
+			// its Stop summary settles, so the judge cannot see the done before the release: the release follows the turn's
+			// end, and the judge runs once the summary has been written. The notice waits out the daemon's --judge-delay
+			// before the judge runs; route's own tests check that wait on fake timers, so this test checks only what the
+			// judged notice carries: the summary the held done carried, as its body, rather than "done".
 			session.submitPrompt(t)
 			waitForOption(t, daemon, client, pane, protocol.OptionState, string(protocol.StateWorking))
 			session.finishTurn(t, exampleLastMessage)
-			waitUntil(t, func() bool { return len(judgeRuns(t, dir)) == 1 })
 			writeFile(t, filepath.Join(dir, summaryReleaseFile), "", 0o600)
 			line := nextDeskLine(t, r)
 			if line.Kind != deskstream.KindNotice || line.State != string(protocol.StateDone) ||
