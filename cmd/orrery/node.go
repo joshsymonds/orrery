@@ -51,17 +51,21 @@ const nodeClaude = "claude"
 // reads it two directories above a unit's exe, so a running binary names the commit it holds.
 const buildCommitFile = "share/orrery/commit"
 
-// seenTimeout bounds one seen report's call to the controller, which goes through sessions.sock.
-const seenTimeout = 10 * time.Second
+// reportTimeout bounds one report's call to the controller, which goes through sessions.sock: a seen, read or input
+// report.
+const reportTimeout = 10 * time.Second
 
 // nodeConfig is the command line of orrery node, as parseNode reads it, with the seams that tests set. Production
 // leaves every seam zero.
 type nodeConfig struct {
-	server      tmuxctl.Server
-	controller  string
-	relay       string
-	secretFile  string
-	holderScope string
+	server     tmuxctl.Server
+	controller string
+	relay      string
+	secretFile string
+	// sessionSocket is the absolute path of the controller's sessions.sock, which the controller form dials directly.
+	// Empty is the remote form, which forwards its own sessions.sock to relay.
+	sessionSocket string
+	holderScope   string
 	// hostStatusCmd is the absolute path of the host status command, which the health message's stats come from. Empty
 	// is no command.
 	hostStatusCmd string
@@ -69,9 +73,9 @@ type nodeConfig struct {
 	// daemonSocket is the global --socket, which names the daemon socket that the local sockets lie beside when
 	// serveSessions is set.
 	daemonSocket string
-	// serveSessions is whether the node binds the daemon socket, the notices.sock and the sessions.sock beside it, and
-	// forwards sessions.sock to relay. runNode sets it. A node without it, as the tests that start one directly are,
-	// binds none of them.
+	// serveSessions is whether the node binds the daemon socket and the notices.sock beside it, and, in the remote form,
+	// the sessions.sock beside them, which it forwards to relay. runNode sets it. A node without it, as the tests that
+	// start one directly are, binds none of them.
 	serveSessions bool
 	seams         nodeSeams
 }
@@ -99,7 +103,8 @@ type nodeSeams struct {
 
 // runNode runs `orrery node`, which runs the host of the controller its flags name, until SIGINT or SIGTERM. The tmux
 // server named by the global flags is the one its panes are of. It also serves the daemon socket that the global
-// --socket names, the notices.sock beside it, and the sessions.sock beside it, which forwards to --relay.
+// --socket names and the notices.sock beside it. In the remote form it serves the sessions.sock beside them, which
+// forwards to --relay. In the controller form, which --session-socket names, it dials that sessions.sock directly.
 func runNode(ctx context.Context, opts globals, args []string, stderr io.Writer, getenv func(string) string) error {
 	cfg, err := parseNode(args)
 	if err != nil {
@@ -112,13 +117,17 @@ func runNode(ctx context.Context, opts globals, args []string, stderr io.Writer,
 }
 
 // parseNode reads the flags of orrery node. Each refusal is a usage error that names the flag or argument it refuses.
-// --relay is required, and its value is the address the sessions.sock forwarder dials.
+// The remote form needs --relay, the address the sessions.sock forwarder dials, and --secret-file. The controller form,
+// which runs on the controller's own machine, takes --session-socket instead, the absolute path of the controller's
+// sessions.sock, which it dials directly, so it takes neither --relay nor --secret-file.
 func parseNode(args []string) (nodeConfig, error) {
 	flags := flag.NewFlagSet("orrery node", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	controller := flags.String("controller", "", "node name of the controller whose calls the agent serves")
 	relay := flags.String("relay", "", "HOST:PORT of the controller's relay")
 	secretFile := flags.String("secret-file", "", "file that holds the fleet secret each call must carry")
+	sessionSocket := flags.String("session-socket", "",
+		"absolute path of the controller's sessions.sock, which a node on the controller's own machine dials directly")
 	holderScope := flags.String("holder-scope", "",
 		"absolute path of systemd-run, which runs each holder in its own user scope")
 	hostStatusCmd := flags.String("host-status-cmd", "",
@@ -131,13 +140,10 @@ func parseNode(args []string) (nodeConfig, error) {
 	if flags.NArg() > 0 {
 		return nodeConfig{}, usagef("node: unexpected argument %q", flags.Arg(0))
 	}
+	if err := checkNodeForm(*controller, *relay, *secretFile, *sessionSocket); err != nil {
+		return nodeConfig{}, err
+	}
 	switch {
-	case *controller == "":
-		return nodeConfig{}, usagef("node: --controller is required")
-	case *relay == "":
-		return nodeConfig{}, usagef("node: --relay is required")
-	case *secretFile == "":
-		return nodeConfig{}, usagef("node: --secret-file is required")
 	case *holderScope != "" && !filepath.IsAbs(*holderScope):
 		return nodeConfig{}, usagef("node: --holder-scope needs an absolute path, got %q", *holderScope)
 	case *hostStatusCmd != "" && !filepath.IsAbs(*hostStatusCmd):
@@ -152,24 +158,63 @@ func parseNode(args []string) (nodeConfig, error) {
 		controller:    *controller,
 		relay:         *relay,
 		secretFile:    *secretFile,
+		sessionSocket: *sessionSocket,
 		holderScope:   *holderScope,
 		hostStatusCmd: *hostStatusCmd,
 		roots:         roots,
 	}, nil
 }
 
-// serveNode runs the node as cfg describes. It reads the fleet secret first, so a secret file that is refused starts
-// nothing. It builds the agent, binds the local sockets when cfg serves them, and runs until SIGINT or SIGTERM. Its
-// reports and Take run with the agent as their HostWork, and its panes run alongside them, and a failure of any of them
-// ends all.
+// checkNodeForm refuses the flags that name neither form of node, or that mix the two. Each refusal is a usage error that
+// names the flag it refuses. The remote form needs --relay and --secret-file, and the controller form needs an absolute
+// --session-socket, which takes neither of them.
+func checkNodeForm(controller, relay, secretFile, sessionSocket string) error {
+	switch {
+	case controller == "":
+		return usagef("node: --controller is required")
+	case sessionSocket == "" && relay == "":
+		return usagef("node: --relay or --session-socket is required")
+	case sessionSocket == "" && secretFile == "":
+		return usagef("node: --secret-file is required")
+	case sessionSocket != "" && !filepath.IsAbs(sessionSocket):
+		return usagef("node: --session-socket needs an absolute path, got %q", sessionSocket)
+	case sessionSocket != "" && relay != "":
+		return usagef("node: --relay cannot be given with --session-socket, " +
+			"since the controller form dials the session socket directly")
+	case sessionSocket != "" && secretFile != "":
+		return usagef("node: --secret-file cannot be given with --session-socket, " +
+			"since the controller form dials the session socket directly")
+	}
+	return nil
+}
+
+// controllerForm reports whether cfg is the controller form, which runs on the controller's own machine and dials the
+// controller's sessions.sock at cfg's session socket.
+func (cfg nodeConfig) controllerForm() bool {
+	return cfg.sessionSocket != ""
+}
+
+// serveNode runs the node as cfg describes. The remote form reads the fleet secret first, so a secret file that is
+// refused starts nothing; the controller form reads no secret and runs no forwarder. It builds the agent, binds the
+// local sockets when cfg serves them, and runs until SIGINT or SIGTERM. Its reports and Take run with the agent as
+// their HostWork, and its panes run alongside them, and a failure of any of them ends all.
 func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv func(string) string) error {
-	secret, err := node.ReadSecret(cfg.secretFile)
-	if err != nil {
-		return fmt.Errorf("--secret-file: %w", err)
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	var fwd hostrelay.ForwardConfig
+	if !cfg.controllerForm() {
+		secret, err := node.ReadSecret(cfg.secretFile)
+		if err != nil {
+			return fmt.Errorf("--secret-file: %w", err)
+		}
+		fwd = hostrelay.ForwardConfig{
+			Address: cfg.relay,
+			Dial:    (&net.Dialer{}).DialContext,
+			Secret:  secret,
+			Logger:  logger,
+		}
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	logger := slog.New(slog.NewTextHandler(stderr, nil))
 	// The gate slice takes its weight before the holders start. A failure is logged and serving goes on.
 	if err := holderhost.SetGateSliceWeight(ctx); err != nil {
 		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
@@ -194,31 +239,39 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	}
 	// The agent answers the host-work Works that the controller queues for this host.
 	reports.HostWork = agent
-	fwd := hostrelay.ForwardConfig{
-		Address: cfg.relay,
-		Dial:    (&net.Dialer{}).DialContext,
-		Secret:  secret,
-		Logger:  logger,
-	}
 	return serveAgent(ctx, host, local, fwd, reports)
+}
+
+// nodeName returns the orrery name of the node that cfg describes. The controller form is the controller's own machine,
+// so its name is the --controller value, which the controller knows it by. The remote form's name is the machine's host
+// name. It fails when the machine's host name cannot be read.
+func nodeName(cfg nodeConfig) (string, error) {
+	if cfg.controllerForm() {
+		return cfg.controller, nil
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		return "", fmt.Errorf("node: read the machine's host name: %w", err)
+	}
+	return name, nil
 }
 
 // nodeReports returns the Config that the host's reports and its Take run with. Its panes are the host's own panes, its
 // folders are those under cfg's roots, with the roots themselves, and its build is nodeBuild's, unless a test sets one.
 // Its Fleet is fleet, the controller's Fleet service through sessions.sock, so each report and each take reaches the
 // relay. Its state directory is stateDir, which keeps the work the host has done. Its RunUnit and UnitState run and
-// read the transient units of its installs through the holder scope, unless a test sets them. Its host is the machine's
-// host name, which panehost names each pane it serves. Its clock is holder.SystemClock{}, unless a test sets one. Its
-// health is stamped by now, which is time.Now unless a test sets one. Its HostStatus runs the command of cfg's
-// --host-status-cmd, when the flag is given, and sends no stats otherwise. Its Readings are the load and state of the
-// host's filesystem, which is the root of the machine unless a test sets one. It fails when the machine's host name
-// cannot be read.
+// read the transient units of its installs through the holder scope, unless a test sets them. Its host is the node's
+// name, which nodeName returns and panehost names each pane it serves with. Its clock is holder.SystemClock{}, unless
+// a test sets one. Its health is stamped by now, which is time.Now unless a test sets one. Its HostStatus runs the
+// command of cfg's --host-status-cmd, when the flag is given, and sends no stats otherwise. Its Readings are the load
+// and state of the host's filesystem, which is the root of the machine unless a test sets one. It fails when the
+// node's name cannot be read.
 func nodeReports(
 	cfg nodeConfig, panes node.HostPanes, fleet fleetv1connect.FleetClient, stateDir string, logger *slog.Logger,
 ) (fleetagent.Config, error) {
-	name, err := os.Hostname()
+	name, err := nodeName(cfg)
 	if err != nil {
-		return fleetagent.Config{}, fmt.Errorf("node: read the machine's host name: %w", err)
+		return fleetagent.Config{}, err
 	}
 	var clock holder.Clock = holder.SystemClock{}
 	if cfg.seams.clock != nil {
@@ -298,22 +351,25 @@ func nodeBuild(logger *slog.Logger) string {
 }
 
 // localSockets are the sockets that serve this host's verbs: the daemon socket that protocol.SocketPath resolves, the
-// notices.sock beside it, and the sessions.sock beside them, which forwards to the relay. The zero value binds none of
-// them. The calls that the daemon socket and the notices socket make to the controller go through sessions.sock, as the
-// CLI's calls do, so each reaches the relay as this host.
+// notices.sock beside it, and, in the remote form, the sessions.sock beside them, which forwards to the relay. The zero
+// value binds none of them. The calls that the daemon socket and the notices socket make to the controller go through
+// the controller's sessions.sock, as the CLI's calls do: in the remote form that is the sessions.sock beside them, and
+// in the controller form it is the one the node was given, so each reaches the controller as this host.
 type localSockets struct {
 	daemon   net.Listener
 	notices  net.Listener
 	sessions net.Listener
-	// fleet is the controller's Fleet service, which each call reaches through sessions.sock.
+	// fleet is the controller's Fleet service, which each call reaches through the controller's sessions.sock.
 	fleet  fleetv1connect.FleetClient
 	logger *slog.Logger
 }
 
 // listenLocal binds the local sockets beside the daemon socket that protocol.SocketPath resolves from cfg.daemonSocket
-// and getenv. It binds the notices socket, then the sessions.sock, then the daemon socket, so a client that finds the
-// daemon socket finds the others listening. Each socket is mode 0600, and a stale socket file is replaced only when
-// nothing answers on it. A failure closes what was bound and names the socket that failed.
+// and getenv. It binds the notices socket, then, in the remote form, the sessions.sock, then the daemon socket, so a
+// client that finds the daemon socket finds the others listening. Each socket is mode 0600, and a stale socket file is
+// replaced only when nothing answers on it. A failure closes what was bound and names the socket that failed. Its Fleet
+// client dials the controller's sessions.sock: cfg's session socket in the controller form, and the sessions.sock
+// beside the daemon socket in the remote form.
 func listenLocal(cfg nodeConfig, logger *slog.Logger, getenv func(string) string) (localSockets, error) {
 	socket, err := protocol.SocketPath(cfg.daemonSocket, getenv)
 	if err != nil {
@@ -323,13 +379,17 @@ func listenLocal(cfg nodeConfig, logger *slog.Logger, getenv func(string) string
 	if local.notices, err = daemon.Listen(deskstream.SocketPath(socket)); err != nil {
 		return localSockets{}, fmt.Errorf("node: notices socket: %w", err)
 	}
-	if local.sessions, err = enginehost.Listen(protocol.SessionSocketPath(socket)); err != nil {
-		return localSockets{}, errors.Join(fmt.Errorf("node: sessions socket: %w", err), local.close())
+	sessionSocket := cfg.sessionSocket
+	if !cfg.controllerForm() {
+		sessionSocket = protocol.SessionSocketPath(socket)
+		if local.sessions, err = enginehost.Listen(sessionSocket); err != nil {
+			return localSockets{}, errors.Join(fmt.Errorf("node: sessions socket: %w", err), local.close())
+		}
 	}
 	if local.daemon, err = daemon.Listen(socket); err != nil {
 		return localSockets{}, errors.Join(fmt.Errorf("node: daemon socket: %w", err), local.close())
 	}
-	sessionsHTTP := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
+	sessionsHTTP := cli.SessionHTTPClient(sessionSocket)
 	local.fleet = fleetv1connect.NewFleetClient(sessionsHTTP, cli.SessionBaseURL)
 	return local, nil
 }
@@ -413,8 +473,8 @@ func newNodeAgent(
 }
 
 // nodePanes returns the panes of this machine that the agent serves: a panehost.Host over the session registry under
-// HOME, which is made if it is missing, and over the default tmux server cfg names. Its summaries run claude. Its watch
-// runs once serveAgent runs it.
+// HOME, which is made if it is missing, and over the default tmux server cfg names. Its panes are named by nodeName.
+// Its summaries run claude. Its watch runs once serveAgent runs it.
 func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(string) string) (*panehost.Host, error) {
 	home := getenv("HOME")
 	if home == "" {
@@ -424,9 +484,9 @@ func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(s
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("node: create session registry: %w", err)
 	}
-	name, err := os.Hostname()
+	name, err := nodeName(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("node: read the machine's host name: %w", err)
+		return nil, err
 	}
 	host, err := panehost.New(panehost.Config{
 		Name:          name,
@@ -463,7 +523,7 @@ func serveAgent(
 }
 
 // reportHost runs the host's reports until ctx ends, and fails when the host's pane watch ends with an error. A node that
-// binds no sessions.sock, as a test that starts an agent directly does, has no Fleet client to report through, so it
+// serves no local sockets, as a test that starts an agent directly does, has no Fleet client to report through, so it
 // returns nil at once.
 func reportHost(ctx context.Context, reports fleetagent.Config) error {
 	if reports.Fleet == nil {
@@ -475,9 +535,9 @@ func reportHost(ctx context.Context, reports fleetagent.Config) error {
 	return nil
 }
 
-// takeHost holds the host's Take stream until ctx ends, and fails when the take cannot run. A node that binds no
-// sessions.sock, as a test that starts an agent directly does, has no Fleet client to take through, so it returns nil at
-// once.
+// takeHost holds the host's Take stream until ctx ends, and fails when the take cannot run. A node that serves no
+// local sockets, as a test that starts an agent directly does, has no Fleet client to take through, so it returns nil
+// at once.
 func takeHost(ctx context.Context, takes fleetagent.Config) error {
 	if takes.Fleet == nil {
 		return nil
@@ -515,8 +575,8 @@ func forwardSessions(ctx context.Context, sessions net.Listener, fwd hostrelay.F
 }
 
 // serveDaemon serves the daemon socket until ctx ends, with the answers of a node. A sessions question is answered on,
-// since a node runs sessions. Each seen report goes to the controller's Fleet.ReportSeen. Each read or input report is
-// logged and dropped, since a host runs no engine, and serve sends those reports on every read and input. A nil daemon
+// since a node runs sessions. Each seen, read and input report goes to the controller's Fleet service: the seen report
+// to Fleet.ReportSeen, the read report to Fleet.ReportRead and the input report to Fleet.ReportInput. A nil daemon
 // socket serves nothing.
 func (l localSockets) serveDaemon(ctx context.Context) error {
 	if l.daemon == nil {
@@ -525,13 +585,9 @@ func (l localSockets) serveDaemon(ctx context.Context) error {
 	err := daemon.Serve(ctx, l.daemon, daemon.Config{
 		Sessions: true,
 		Seen:     func(report daemon.SeenReport) { l.reportSeen(ctx, report) },
-		Read: func(report daemon.ReadReport) {
-			l.logger.DebugContext(ctx, "drop read report", "pane", report.PaneID)
-		},
-		Viewing: func(report daemon.ViewReport) {
-			l.logger.DebugContext(ctx, "drop input report", "input", report.Input)
-		},
-		Logger: l.logger,
+		Read:     func(report daemon.ReadReport) { l.reportRead(ctx, report) },
+		Viewing:  func(report daemon.ViewReport) { l.reportInput(ctx, report) },
+		Logger:   l.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("node: serve the daemon socket: %w", err)
@@ -542,7 +598,7 @@ func (l localSockets) serveDaemon(ctx context.Context) error {
 // reportSeen sends a seen report to the controller's Fleet.ReportSeen through sessions.sock. The hook that wrote the
 // report has gone by then, so a call that fails is logged, not returned.
 func (l localSockets) reportSeen(ctx context.Context, report daemon.SeenReport) {
-	callCtx, cancel := context.WithTimeout(ctx, seenTimeout)
+	callCtx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
 	_, err := l.fleet.ReportSeen(callCtx, connect.NewRequest(&fleetv1.ReportSeenRequest{
 		Pane: report.PaneID,
@@ -550,6 +606,36 @@ func (l localSockets) reportSeen(ctx context.Context, report daemon.SeenReport) 
 	}))
 	if err != nil {
 		l.logger.WarnContext(ctx, "report seen", "pane", report.PaneID, "error", err)
+	}
+}
+
+// reportRead sends a read report to the controller's Fleet.ReportRead through sessions.sock. The hook that wrote the
+// report has gone by then, so a call that fails is logged, not returned.
+func (l localSockets) reportRead(ctx context.Context, report daemon.ReadReport) {
+	callCtx, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
+	_, err := l.fleet.ReportRead(callCtx, connect.NewRequest(&fleetv1.ReportReadRequest{
+		Pane: report.PaneID,
+		Read: report.Read,
+	}))
+	if err != nil {
+		l.logger.WarnContext(ctx, "report read", "pane", report.PaneID, "error", err)
+	}
+}
+
+// reportInput sends an input report to the controller's Fleet.ReportInput through sessions.sock, with the view key the
+// report carries. The hook that wrote the report has gone by then, so a call that fails is logged, not returned.
+func (l localSockets) reportInput(ctx context.Context, report daemon.ViewReport) {
+	callCtx, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
+	_, err := l.fleet.ReportInput(callCtx, connect.NewRequest(&fleetv1.ReportInputRequest{
+		Input:       report.Input,
+		ViewPane:    report.View.Pane,
+		ViewSession: report.View.Session,
+		ViewEpic:    report.View.Epic,
+	}))
+	if err != nil {
+		l.logger.WarnContext(ctx, "report input", "input", report.Input, "error", err)
 	}
 }
 

@@ -1,0 +1,332 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hook"
+	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/protocol"
+)
+
+// controllerReadAt and controllerInputAt are the unix seconds of the read and input reports that the forwarding test
+// writes to the daemon socket.
+const (
+	controllerReadAt  = 1764800000
+	controllerInputAt = 1764800100
+)
+
+// controllerKeeper is the controller's keeper in the controller-form tests. Its Report is nodeReportKeeper's, which
+// hands each report, with its host, to reports. Take records the host of the first Take on taken, which closes once it
+// is recorded, and holds the stream open until ctx ends.
+type controllerKeeper struct {
+	*nodeReportKeeper
+	once     sync.Once
+	taken    chan struct{}
+	takeHost string
+}
+
+// Take records host as the host of the first Take, and then holds the stream open until ctx ends.
+func (k *controllerKeeper) Take(ctx context.Context, host string, _ func(*fleetv1.TakeResponse) error) error {
+	k.once.Do(func() {
+		k.takeHost = host
+		close(k.taken)
+	})
+	<-ctx.Done()
+	return nil
+}
+
+// controllerRead is one read report that the controller's report sink records.
+type controllerRead struct {
+	pane string
+	host string
+	read int64
+}
+
+// controllerInput is one input report that the controller's report sink records.
+type controllerInput struct {
+	input int64
+	view  protocol.ViewKey
+}
+
+// controllerSink is the report sink of the controller-form tests, which the controller's Fleet service records each
+// read and each input on, as the ReportRead and ReportInput RPCs do. Read and Input hand each report to reads and
+// inputs.
+type controllerSink struct {
+	reads  chan controllerRead
+	inputs chan controllerInput
+}
+
+// Read hands the read of key's pane, by key's host, at read to reads.
+func (s *controllerSink) Read(_ context.Context, key notice.Key, read int64) {
+	s.reads <- controllerRead{pane: key.Pane, host: key.Host, read: read}
+}
+
+// Input hands the input at input, with view, to inputs.
+func (s *controllerSink) Input(_ context.Context, input int64, view protocol.ViewKey) {
+	s.inputs <- controllerInput{input: input, view: view}
+}
+
+// controllerRun is an orrery node in the controller form that startControllerNode started. daemonSocket is the daemon
+// socket the node binds. clock times its heartbeats, and served closes once orrery node has returned.
+type controllerRun struct {
+	daemonSocket string
+	clock        *nodeReportClock
+	served       <-chan struct{}
+}
+
+// startControllerSessions serves the controller's session socket at path as the controller's own sessions.sock is
+// served: enginehost.ServeWith over keeper and sink, with CallerHost set to the controller's name, so each call names
+// the controller's host. It runs until the test ends.
+func startControllerSessions(t *testing.T, path string, keeper *controllerKeeper, sink *controllerSink) {
+	t.Helper()
+	ln, err := enginehost.Listen(path)
+	if err != nil {
+		t.Fatalf("listen on the session socket: %v", err)
+	}
+	// The server outlives t.Context, which is cancelled before the cleanups run, so that the node can still call it
+	// until the node's own cleanup has stopped it.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	served := make(chan error, 1)
+	go func() {
+		served <- enginehost.ServeWith(ctx, ln, enginehost.ServeConfig{
+			Fleet:      &enginehost.Fleet{Reports: sink, Keeper: keeper},
+			CallerHost: nodeAgentController,
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("serve the session socket: %v", err)
+		}
+	})
+}
+
+// startControllerNode runs orrery node in the controller form, as the node of nodeAgentController. Its --session-socket
+// is the session socket that startControllerSessions serves over keeper and sink, and its daemon socket is one of
+// its own under a directory of the test's. It returns once the node's Take is open at that session socket, and the
+// node runs until the test ends. Its clock is the test's, and its reports read no file of the machine.
+func startControllerNode(t *testing.T, keeper *controllerKeeper, sink *controllerSink) controllerRun {
+	t.Helper()
+	root := shortStateDir(t)
+	sessionSocket := filepath.Join(root, "controller", "sessions.sock")
+	startControllerSessions(t, sessionSocket, keeper, sink)
+	cfg, err := parseNode([]string{"--controller", nodeAgentController, "--session-socket", sessionSocket})
+	if err != nil {
+		t.Fatalf("parseNode: %v", err)
+	}
+	daemonSocket := filepath.Join(root, "node", "orreryd.sock")
+	cfg.daemonSocket = daemonSocket
+	cfg.serveSessions = true
+	clock := &nodeReportClock{timers: make(chan nodeTimer, 4), waits: make(chan time.Duration, 8)}
+	cfg.seams = nodeSeams{
+		stateDir: t.TempDir(),
+		clock:    clock,
+		build:    nodeAgentBuild,
+		now:      func() time.Time { return time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC) },
+		rootFS:   fstest.MapFS{},
+	}
+	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": nodeAgentLookPath(t, "sh")})
+	// The node's log is registered before the node's cleanup, so it runs after the node has stopped.
+	logs := newNodeAgentLog(t)
+	// The node outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still stop it.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	var serveErr error
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		serveErr = serveNode(ctx, cfg, logs, getenv)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-served
+		if serveErr != nil {
+			t.Errorf("orrery node: %v", serveErr)
+		}
+	})
+	select {
+	case <-keeper.taken:
+	case <-served:
+		t.Fatalf("orrery node returned before its Take opened: %v", serveErr)
+	}
+	return controllerRun{daemonSocket: daemonSocket, clock: clock, served: served}
+}
+
+// newControllerFakes returns the keeper and the report sink that the controller-form tests serve.
+func newControllerFakes() (*controllerKeeper, *controllerSink) {
+	keeper := &controllerKeeper{
+		nodeReportKeeper: &nodeReportKeeper{reports: make(chan nodeReport, 16)},
+		taken:            make(chan struct{}),
+	}
+	sink := &controllerSink{reads: make(chan controllerRead, 4), inputs: make(chan controllerInput, 4)}
+	return keeper, sink
+}
+
+// TestControllerRunsNodeFormFlags checks the flags of the controller form. --session-socket takes an absolute path, and
+// it takes neither --relay nor --secret-file, each of which is refused as a usage error that names the flag. Without
+// --session-socket, --relay and --secret-file are required, and the usage error for a missing --relay names both flags.
+func TestControllerRunsNodeFormFlags(t *testing.T) {
+	t.Parallel()
+	socket := filepath.Join(t.TempDir(), "sessions.sock")
+	// parseNode reads no secret file, so the path needs no file behind it.
+	secret := filepath.Join(t.TempDir(), "fleet-secret")
+	cases := []struct {
+		name string
+		args []string
+		// names are the texts that the usage error must contain. Nil means parseNode accepts the args.
+		names []string
+	}{
+		{
+			name: "controller form",
+			args: []string{"--controller", nodeAgentController, "--session-socket", socket},
+		},
+		{
+			name:  "relative session socket",
+			args:  []string{"--controller", nodeAgentController, "--session-socket", "sessions.sock"},
+			names: []string{"--session-socket"},
+		},
+		{
+			name:  "relay with session socket",
+			args:  []string{"--controller", nodeAgentController, "--session-socket", socket, "--relay", nodeAgentRelay},
+			names: []string{"--relay", "dials the session socket directly"},
+		},
+		{
+			name:  "secret file with session socket",
+			args:  []string{"--controller", nodeAgentController, "--session-socket", socket, "--secret-file", secret},
+			names: []string{"--secret-file", "dials the session socket directly"},
+		},
+		{
+			name:  "no relay and no session socket",
+			args:  []string{"--controller", nodeAgentController, "--secret-file", secret},
+			names: []string{"--relay", "--session-socket"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := parseNode(tc.args)
+			if tc.names == nil {
+				if err != nil {
+					t.Fatalf("parseNode: %v", err)
+				}
+				if cfg.sessionSocket != socket || cfg.relay != "" || cfg.secretFile != "" {
+					t.Errorf("parseNode = session socket %q, relay %q, secret file %q; "+
+						"want %q and no relay or secret file",
+						cfg.sessionSocket, cfg.relay, cfg.secretFile, socket)
+				}
+				return
+			}
+			var usage usageError
+			if !errors.As(err, &usage) {
+				t.Fatalf("parseNode error = %v, want a usage error", err)
+			}
+			for _, name := range tc.names {
+				if !strings.Contains(err.Error(), name) {
+					t.Errorf("error = %q, want it to contain %q", err, name)
+				}
+			}
+		})
+	}
+}
+
+// TestControllerRunsNodeFormSockets runs a controller-form node and checks the sockets it binds. It binds the daemon
+// socket and the notices.sock beside it, and binds no sessions.sock beside them, since it dials the session socket it
+// was given and serves none of its own. Its Take opens at that session socket, which is the only address its calls
+// dial, as it has no relay.
+func TestControllerRunsNodeFormSockets(t *testing.T) {
+	t.Parallel()
+	keeper, sink := newControllerFakes()
+	node := startControllerNode(t, keeper, sink)
+	for _, path := range []string{node.daemonSocket, deskstream.SocketPath(node.daemonSocket)} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat %s: %v", path, err)
+		}
+		if info.Mode().Type() != fs.ModeSocket {
+			t.Errorf("%s is %v, want a socket", path, info.Mode().Type())
+		}
+	}
+	if _, err := os.Stat(protocol.SessionSocketPath(node.daemonSocket)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat the sessions.sock beside the daemon socket: err = %v, want it absent", err)
+	}
+	if keeper.takeHost != nodeAgentController {
+		t.Errorf("take arrived as host %q, want %q", keeper.takeHost, nodeAgentController)
+	}
+}
+
+// TestControllerRunsNodeFormAdmitted checks that the calls of a controller-form node are admitted as its controller's
+// host. Its Take and its heartbeat Report reach the session socket that enginehost serves with CallerHost set to the
+// controller's name, and the keeper sees that name as the caller's host of each.
+func TestControllerRunsNodeFormAdmitted(t *testing.T) {
+	t.Parallel()
+	keeper, sink := newControllerFakes()
+	node := startControllerNode(t, keeper, sink)
+	if keeper.takeHost != nodeAgentController {
+		t.Fatalf("take arrived as host %q, want %q", keeper.takeHost, nodeAgentController)
+	}
+	var next nodeTimer
+	select {
+	case next = <-node.clock.timers:
+	case <-node.served:
+		t.Fatal("orrery node returned before its heartbeat timer")
+	}
+	next.fire <- time.Time{}
+	for {
+		select {
+		case got := <-keeper.reports:
+			if got.req.GetHeartbeat() == nil {
+				continue
+			}
+			if got.host != nodeAgentController {
+				t.Fatalf("heartbeat arrived as host %q, want %q", got.host, nodeAgentController)
+			}
+			return
+		case <-node.served:
+			t.Fatal("orrery node returned while the test waited for its heartbeat")
+		}
+	}
+}
+
+// TestControllerRunsNodeFormForwardsReports writes a read report and an input report to the daemon socket of a
+// controller-form node. The controller's Fleet service records each on its report sink, which is the fake Fleet's
+// ReportRead and ReportInput: the read with its pane, read time and host, and the input with its time and view key.
+func TestControllerRunsNodeFormForwardsReports(t *testing.T) {
+	t.Parallel()
+	keeper, sink := newControllerFakes()
+	node := startControllerNode(t, keeper, sink)
+	if err := hook.ReportRead(node.daemonSocket, "%7", controllerReadAt); err != nil {
+		t.Fatalf("report read: %v", err)
+	}
+	select {
+	case got := <-sink.reads:
+		if got.pane != "%7" || got.host != nodeAgentController || got.read != controllerReadAt {
+			t.Errorf("read = pane %q, host %q, at %d; want pane %q, host %q, at %d",
+				got.pane, got.host, got.read, "%7", nodeAgentController, controllerReadAt)
+		}
+	case <-node.served:
+		t.Fatal("orrery node returned while the test waited for the read report")
+	}
+	view := protocol.ViewKey{Pane: "%7"}
+	if err := hook.ReportInput(node.daemonSocket, controllerInputAt, view); err != nil {
+		t.Fatalf("report input: %v", err)
+	}
+	select {
+	case got := <-sink.inputs:
+		if got.input != controllerInputAt || got.view != view {
+			t.Errorf("input = at %d, view %+v; want at %d, view %+v", got.input, got.view, controllerInputAt, view)
+		}
+	case <-node.served:
+		t.Fatal("orrery node returned while the test waited for the input report")
+	}
+}
