@@ -72,7 +72,12 @@ type heldDone struct {
 // the done notice reads the summary its transition's snapshot carries. The pane's snapshot goes out at once, with no
 // transition. The held done goes out when the summary settles, or when the pane changes state before then: the change
 // releases it ahead of its own event (see applyAndPublish). The caller holds mu.
-func (h *Host) holdDone(ctx context.Context, server tmuxctl.Server, transition daemon.Transition, event node.PaneEvent) {
+func (h *Host) holdDone(
+	ctx context.Context,
+	server tmuxctl.Server,
+	transition daemon.Transition,
+	event node.PaneEvent,
+) {
 	settled := h.summarize(ctx, server, transition)
 	if settled == nil {
 		h.publish(event)

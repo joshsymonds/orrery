@@ -389,12 +389,12 @@ func sourceOf(t *testing.T, transition daemon.Transition) []byte {
 	return data
 }
 
-// paneRow is the row a pane notice in pane and state keeps, recorded at paneClock, in phase, due at due (unix ms).
-func paneRow(pane string, state protocol.State, phase string, due int64, source []byte) store.NoticeRow {
+// paneRow is the row a notice in paneTestPane and state keeps, recorded at paneClock, in phase, due at due (unix ms).
+func paneRow(state protocol.State, phase string, due int64, source []byte) store.NoticeRow {
 	return store.NoticeRow{
 		ID:         paneRowID,
 		Host:       paneHost,
-		Pane:       pane,
+		Pane:       paneTestPane,
 		State:      string(state),
 		Time:       paneClock,
 		Phase:      phase,
@@ -531,8 +531,8 @@ func checkRows(t *testing.T, s *store.Store, want ...store.NoticeRow) {
 const paneTestPane = "%4"
 
 // controllerPanes is the remotePanes that holds the controller's pane in state, as the controller's node's snapshot does.
-func controllerPanes(pane string, state protocol.State) remotePanes {
-	return everyHostPanes{snapshot: controllerSnapshot(pane, state)}
+func controllerPanes(state protocol.State) remotePanes {
+	return everyHostPanes{snapshot: controllerSnapshot(paneTestPane, state)}
 }
 
 // resumeDeciding restarts orreryd while a waiting notice is deciding. The row a crash mid-decision leaves is the row
@@ -544,7 +544,7 @@ func resumeDeciding(t *testing.T) {
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
-	if err := s.PutNotice(ctx, paneRow(paneTestPane, protocol.StateWaiting, phaseDeciding,
+	if err := s.PutNotice(ctx, paneRow(protocol.StateWaiting, phaseDeciding,
 		dueAt(paneClock, 0), sourceOf(t, transition))); err != nil {
 		t.Fatalf("put deciding row: %v", err)
 	}
@@ -553,7 +553,7 @@ func resumeDeciding(t *testing.T) {
 	restartAt := paneClock + decidingRestartSecs
 	sinks := newPaneSinks(restartAt, false)
 	hub := startProcess(t, sinks, s, home, &paneJudgeCaller{}, nil,
-		controllerPanes(paneTestPane, protocol.StateWaiting))
+		controllerPanes(protocol.StateWaiting))
 	t.Cleanup(hub.router.Close)
 	hub.router.Wait()
 
@@ -576,7 +576,7 @@ func resumeHeld(t *testing.T) {
 	s := openPaneStore(t, path)
 	caller := &paneJudgeCaller{}
 	viewed := func() time.Time { return time.Unix(paneClock, 0) }
-	panes := controllerPanes(paneTestPane, protocol.StateWaiting)
+	panes := controllerPanes(protocol.StateWaiting)
 	key := notice.Key{Pane: paneTestPane, Host: paneHost}
 
 	first := newPaneSinks(paneClock, false)
@@ -584,9 +584,13 @@ func resumeHeld(t *testing.T) {
 	hub.reads.note(key, paneClock)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
-	first.check(t, []route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.None, reasonWatching)},
-		nil, nil)
-	checkRows(t, s, logged(paneRow(paneTestPane, protocol.StateWaiting, phaseHeld,
+	first.check(
+		t,
+		[]route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.None, reasonWatching)},
+		nil,
+		nil,
+	)
+	checkRows(t, s, logged(paneRow(protocol.StateWaiting, phaseHeld,
 		dueAt(paneClock, route.WatchRecheck), sourceOf(t, transition))))
 
 	s = reopenPaneStore(t, s, path)
@@ -598,7 +602,7 @@ func resumeHeld(t *testing.T) {
 	hub2.router.Wait()
 
 	second.check(t, nil, nil, nil)
-	checkRows(t, s, logged(paneRow(paneTestPane, protocol.StateWaiting, phaseHeld,
+	checkRows(t, s, logged(paneRow(protocol.StateWaiting, phaseHeld,
 		dueAt(restartAt, route.WatchRecheck), sourceOf(t, transition))))
 	if n := second.activeTimers(route.WatchRecheck); n != 1 {
 		t.Errorf("watch rechecks armed = %d, want 1", n)
@@ -614,14 +618,14 @@ func resumeDelayed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
 	caller := &paneJudgeCaller{}
-	panes := controllerPanes(paneTestPane, protocol.StateDone)
+	panes := controllerPanes(protocol.StateDone)
 
 	first := newPaneSinks(paneClock, false)
 	hub := startProcess(t, first, s, home, caller, nil, panes)
 	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	first.check(t, nil, nil, nil)
-	checkRows(t, s, delayServed(paneRow(paneTestPane, protocol.StateDone, phaseDelayed,
+	checkRows(t, s, delayServed(paneRow(protocol.StateDone, phaseDelayed,
 		dueAt(paneClock, route.JudgeDelay), sourceOf(t, transition))))
 
 	s = reopenPaneStore(t, s, path)
@@ -645,10 +649,14 @@ func resumeDelayed(t *testing.T) {
 		t.Errorf("judge inputs = %q, want one that opens with the stored message %q", caller.inputs, paneMessage)
 	}
 	dueSecs := paneClock + int64(route.JudgeDelay/time.Second)
-	second.check(t,
-		[]route.Line{expectedLine(dueSecs, paneTestPane, protocol.StateDone, route.DeskPhone, reasonAway+"; needed: "+paneWhy)},
+	second.check(
+		t,
+		[]route.Line{
+			expectedLine(dueSecs, paneTestPane, protocol.StateDone, route.DeskPhone, reasonAway+"; needed: "+paneWhy),
+		},
 		[]deskstream.Notice{expectedPost(protocol.StateDone, paneSummary)},
-		[]push.Notification{expectedPush(protocol.StateDone)})
+		[]push.Notification{expectedPush(protocol.StateDone)},
+	)
 	second.publish()
 	checkRows(t, s)
 }
@@ -662,7 +670,7 @@ func resumeDesk(t *testing.T) {
 	transition := controllerTransition(paneTestPane, protocol.StateWaiting, paneCwd(t, home), paneWaitingHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
-	panes := controllerPanes(paneTestPane, protocol.StateWaiting)
+	panes := controllerPanes(protocol.StateWaiting)
 
 	first := newPaneSinks(paneClock, true)
 	hub := startProcess(t, first, s, home, &paneJudgeCaller{}, nil, panes)
@@ -670,7 +678,7 @@ func resumeDesk(t *testing.T) {
 	hub.router.Wait()
 	first.check(t, []route.Line{expectedLine(paneClock, paneTestPane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
 		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)}, nil)
-	checkRows(t, s, paneRow(paneTestPane, protocol.StateWaiting, phaseDesk,
+	checkRows(t, s, paneRow(protocol.StateWaiting, phaseDesk,
 		dueAt(paneClock, route.Escalation), sourceOf(t, transition)))
 
 	s = reopenPaneStore(t, s, path)

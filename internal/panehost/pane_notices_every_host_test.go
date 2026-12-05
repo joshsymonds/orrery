@@ -37,11 +37,17 @@ type noticeHost struct {
 // sends each call to the channel that the returned host holds. Its claude is the fake one, as startSummaryHost's is.
 func startNoticeHost(t *testing.T, server tmuxctl.Server, pane string, viewer autoseen.Viewer) noticeHost {
 	t.Helper()
-	return startNoticeHostWith(t, server, pane, viewer, installClaude(t, summaryReply))
+	return startNoticeHostWith(t, server, pane, viewer, installClaude(t))
 }
 
 // startNoticeHostWith is startNoticeHost with claude as the claude the host runs.
-func startNoticeHostWith(t *testing.T, server tmuxctl.Server, pane string, viewer autoseen.Viewer, claude string) noticeHost {
+func startNoticeHostWith(
+	t *testing.T,
+	server tmuxctl.Server,
+	pane string,
+	viewer autoseen.Viewer,
+	claude string,
+) noticeHost {
 	t.Helper()
 	home := summaryHome(t)
 	cwd := t.TempDir()
@@ -227,7 +233,7 @@ func nextEvent(t *testing.T, events <-chan node.PaneEvent) node.PaneEvent {
 func TestPaneNoticesEveryHostNodeDoneAwaitsSummary(t *testing.T) {
 	t.Run("summary written", func(t *testing.T) {
 		server, pane := startServer(t)
-		claude := installClaude(t, summaryReply)
+		claude := installClaude(t)
 		hold := holdRuns(t, claude)
 		var calls atomic.Int32
 		host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
@@ -235,7 +241,10 @@ func TestPaneNoticesEveryHostNodeDoneAwaitsSummary(t *testing.T) {
 		awaitTransition(host.events, protocol.StateWorking)
 		writeSession(t, host.dir, host.cwd, paneregistry.StatusIdle)
 		if event := nextEvent(t, host.events); event.Transition != nil || event.Pane == nil {
-			t.Fatalf("event after idle = %+v, want the pane's snapshot with no transition while its summary runs", event)
+			t.Fatalf(
+				"event after idle = %+v, want the pane's snapshot with no transition while its summary runs",
+				event,
+			)
 		}
 		if err := os.Remove(hold); err != nil {
 			t.Fatal(err)
@@ -250,7 +259,7 @@ func TestPaneNoticesEveryHostNodeDoneAwaitsSummary(t *testing.T) {
 	})
 	t.Run("update flushes", func(t *testing.T) {
 		server, pane := startServer(t)
-		claude := installClaude(t, summaryReply)
+		claude := installClaude(t)
 		hold := holdRuns(t, claude)
 		var calls atomic.Int32
 		host := startNoticeHostWith(t, server, pane, countingViewer(&calls, false, nil), claude)
@@ -264,7 +273,11 @@ func TestPaneNoticesEveryHostNodeDoneAwaitsSummary(t *testing.T) {
 		if first := nextEvent(t, host.events); first.Transition == nil || first.Transition.To != protocol.StateDone {
 			t.Fatalf("first event after the update = %+v, want the held done ahead of it", first)
 		}
-		if second := nextEvent(t, host.events); second.Transition == nil || second.Transition.To != protocol.StateWorking {
+		if second := nextEvent(
+			t,
+			host.events,
+		); second.Transition == nil ||
+			second.Transition.To != protocol.StateWorking {
 			t.Fatalf("second event = %+v, want the update's working transition", second)
 		}
 		if err := os.Remove(hold); err != nil {

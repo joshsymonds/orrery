@@ -69,7 +69,7 @@ func restartDeciding(t *testing.T, home string, panes remotePanes) (*store.Store
 		paneWaitingHook)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openPaneStore(t, path)
-	if err := s.PutNotice(t.Context(), paneRow(paneTestPane, protocol.StateWaiting, phaseDeciding,
+	if err := s.PutNotice(t.Context(), paneRow(protocol.StateWaiting, phaseDeciding,
 		dueAt(paneClock, 0), sourceOf(t, transition))); err != nil {
 		t.Fatalf("put deciding row: %v", err)
 	}

@@ -31,9 +31,9 @@ const (
 // sessionID is the id of the test session, whose transcript is under the test's home.
 const sessionID = "synthetic-session"
 
-// installClaude copies the fake claude into a fresh directory as claude, and writes reply beside it as the reply it
+// installClaude copies the fake claude into a fresh directory as claude, and writes summaryReply beside it as the reply it
 // prints. It returns the path of the copy.
-func installClaude(t *testing.T, reply string) string {
+func installClaude(t *testing.T) string {
 	t.Helper()
 	src, err := os.ReadFile(fakeClaudeSource)
 	if err != nil {
@@ -42,7 +42,7 @@ func installClaude(t *testing.T, reply string) string {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "claude")
 	exectest.WriteFile(t, bin, src, 0o755)
-	exectest.WriteFile(t, filepath.Join(dir, "reply"), []byte(reply), 0o600)
+	exectest.WriteFile(t, filepath.Join(dir, "reply"), []byte(summaryReply), 0o600)
 	return bin
 }
 
@@ -133,7 +133,7 @@ func startSummaryHost(t *testing.T, server tmuxctl.Server, pane string, viewer a
 		DefaultServer: server,
 		Ticks:         make(chan time.Time),
 		Now:           fixedNow,
-		Claude:        installClaude(t, summaryReply),
+		Claude:        installClaude(t),
 		Viewer:        viewer,
 	})
 	events := watchEvents(t, host)

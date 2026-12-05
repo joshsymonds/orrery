@@ -267,7 +267,8 @@ type orreryProcess struct {
 	asked   atomic.Bool
 	mayExit bool
 	// node is the controller's node beside an orreryd, which runs the pane summaries and notices that the orreryd's
-	// panes produce. It is nil for any other process.
+	// panes produce. It is nil for any other process, and for an orreryd whose start found a node an earlier start of the
+	// test had launched.
 	node *orreryProcess
 }
 
@@ -322,16 +323,10 @@ func runsUntilStopped(name string, args []string) bool {
 	return name == "orreryd" || (name == "orrery" && (slices.Contains(args, "serve") || slices.Contains(args, "node")))
 }
 
-// hostNodes are the controller's nodes that the tests start beside their orreryds, by the daemon socket each one serves.
-// A node outlives an orreryd restart, as the controller's node does in production, so a test starts one node per socket,
-// beside the first orreryd on it, and ends it at the test's end, after the orreryd beside it has ended.
-var (
-	hostNodesMu sync.Mutex
-	hostNodes   = map[string]*orreryProcess{}
-)
-
-// startNodeBeside starts the controller's node that serves the daemon socket, unless the test has started one for it
-// already, and returns it. The node runs as the controller's machine runs it: orrery node --controller testHost
+// startNodeBeside starts the controller's node that serves the daemon socket, unless a node already serves it, and returns
+// the node it started, or nil when one already served it. A node outlives an orreryd restart, as the controller's node
+// does in production, so a restarted orreryd finds the node its first start launched. The node runs as the controller's
+// machine runs it: orrery node --controller testHost
 // --session-socket sessions.sock, with the tmux server and daemon socket of args and the environment of the orreryd,
 // except NOTIFY_SOCKET, which would make the node notify the test's systemd. orreryd binds no hook socket and no notices
 // socket, so the node binds both, and the hooks, seen marks and desk of the controller's machine reach orreryd through
@@ -341,11 +336,8 @@ var (
 // leads with a claude that runs that binary.
 func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, args []string) *orreryProcess {
 	t.Helper()
-	hostNodesMu.Lock()
-	node := hostNodes[socket]
-	hostNodesMu.Unlock()
-	if node != nil {
-		return node
+	if nodeServes(t, socket) {
+		return nil
 	}
 	if slices.Contains(args, "--sessions") {
 		daemon.waitForListener(t, protocol.SessionSocketPath(socket))
@@ -365,23 +357,23 @@ func startNodeBeside(t *testing.T, daemon *orreryProcess, socket string, env, ar
 		path := shimDir + string(os.PathListSeparator) + envLookup(env)("PATH")
 		nodeEnv = append(withoutEnv(nodeEnv, "PATH"), "PATH="+path)
 	}
-	node = launchProcess(t, "orrery", nodeEnv, false, nodeArgs...)
-	hostNodesMu.Lock()
-	hostNodes[socket] = node
-	hostNodesMu.Unlock()
+	node := launchProcess(t, "orrery", nodeEnv, false, nodeArgs...)
+	node.waitForListener(t, socket)
 	return node
 }
 
-// endNodeBeside ends the node that serves socket, when the test started one. Each orreryd's cleanup calls it after that
-// orreryd has ended, so the node outlives the orreryd it serves, as it does in production.
-func endNodeBeside(socket string) {
-	hostNodesMu.Lock()
-	node := hostNodes[socket]
-	delete(hostNodes, socket)
-	hostNodesMu.Unlock()
-	if node != nil {
-		terminate(node)
+// nodeServes reports whether a node already serves the daemon socket. Only the controller's node binds that socket, so a
+// dial that connects reaches a live node, and a socket a dead node left behind refuses the dial.
+func nodeServes(t *testing.T, socket string) bool {
+	t.Helper()
+	conn, err := net.Dial("unix", socket)
+	if err != nil {
+		return false
 	}
+	if closeErr := conn.Close(); closeErr != nil {
+		t.Fatalf("close probe connection: %v", closeErr)
+	}
+	return true
 }
 
 // daemonSocketOf returns the daemon socket that an orreryd started with args and env serves, as protocol.SocketPath
@@ -442,10 +434,16 @@ func startProcess(t *testing.T, name string, env []string, mayExit bool, args ..
 		args = append([]string{"--host", testHost}, args...)
 	}
 	var socket string
+	var node *orreryProcess
 	if name == "orreryd" && !mayExit {
 		socket = daemonSocketOf(t, args, env)
-		// Registered before the orreryd's own cleanup, so the cleanups run in the other order: the orreryd ends first.
-		t.Cleanup(func() { endNodeBeside(socket) })
+		// Registered before the orreryd's own cleanup, so the cleanups run in the other order: the orreryd ends first, and
+		// then the node this start launched, which outlives the orreryd beside it. A start that found a node launches none.
+		t.Cleanup(func() {
+			if node != nil {
+				terminate(node)
+			}
+		})
 	}
 	p := launchProcess(t, name, env, mayExit, args...)
 	t.Cleanup(func() {
@@ -455,7 +453,8 @@ func startProcess(t *testing.T, name string, env []string, mayExit bool, args ..
 	})
 	t.Cleanup(func() { terminate(p) })
 	if socket != "" {
-		p.node = startNodeBeside(t, p, socket, env, args)
+		node = startNodeBeside(t, p, socket, env, args)
+		p.node = node
 	}
 	return p
 }
@@ -1487,7 +1486,11 @@ func TestOrrerydDrivesHooksEndToEnd(t *testing.T) {
 	sentinelQuestion := nextNotice(t, notices)
 	if sentinelQuestion.state != string(protocol.StateWaiting) || sentinelQuestion.title != exampleTitle ||
 		!strings.Contains(sentinelQuestion.body, "example-sentinel-tool") {
-		t.Fatalf("notice after the done %+v, want the sentinel question, state waiting, title %q", sentinelQuestion, exampleTitle)
+		t.Fatalf(
+			"notice after the done %+v, want the sentinel question, state waiting, title %q",
+			sentinelQuestion,
+			exampleTitle,
+		)
 	}
 
 	// orreryd writes every queued notice to its open streams before it exits, so once the stream has ended the reader

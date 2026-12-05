@@ -54,7 +54,7 @@ func stopRelay() *relay {
 		judge:  donejudge.New(&paneJudgeCaller{}, nil),
 		reads:  newReadTimes(),
 		views:  newDoneViews(),
-		panes:  controllerPanes(paneTestPane, protocol.StateDone),
+		panes:  controllerPanes(protocol.StateDone),
 	}
 }
 

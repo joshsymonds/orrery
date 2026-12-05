@@ -181,9 +181,14 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	if err := host.manager.NotNow(ctx, req); err != nil {
 		t.Fatalf("not now: %v", err)
 	}
-	wantMarks := []store.PutOffMark{{
-		Kind: store.PutOffPane, Host: paneHost, Session: pane, Question: store.PaneQuestionKey(req.QuestionHash, req.Changed),
-	}}
+	wantMarks := []store.PutOffMark{
+		{
+			Kind:     store.PutOffPane,
+			Host:     paneHost,
+			Session:  pane,
+			Question: store.PaneQuestionKey(req.QuestionHash, req.Changed),
+		},
+	}
 	if got := putOffMarks(t, path); !slices.Equal(got, wantMarks) {
 		t.Errorf("marks after not now = %+v, want %+v", got, wantMarks)
 	}

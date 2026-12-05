@@ -96,8 +96,6 @@ const (
 	noticeLogName = "notices.jsonl"
 	// readWindow is how long after a read report its pane still counts as read, so a waiting notice for it is held.
 	readWindow = 30 * time.Second
-	// silentNotWanted is why a notice goes nowhere when push.Wanted does not want its state.
-	silentNotWanted = "state not wanted"
 	// storeOpenRetry is how long openStore waits before it tries a busy store open again.
 	storeOpenRetry = 2 * time.Second
 	// waitingBody and doneBody stand in for an empty question or summary.
@@ -1707,7 +1705,7 @@ func (d drainingSessions) refuses(procedure string) bool {
 
 // drainingError is the error a refused call returns.
 func drainingError() error {
-	return connect.NewError(connect.CodeUnavailable, errors.New("orreryd is shutting down"))
+	return errors.Join(connect.NewError(connect.CodeUnavailable, errors.New("orreryd is shutting down")))
 }
 
 // WrapUnary refuses a unary call the draining socket does not admit.
