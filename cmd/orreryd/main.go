@@ -697,12 +697,13 @@ func serveRelay(opts options, home string, logger *slog.Logger) *relay {
 // serve serves the session socket and the notices of every host while it opens the store, so no call waits for the store.
 // It binds sessions.sock and no hook or notices socket: the controller's machine reaches orreryd through its node, and
 // the desks reach the desk hub through the node's notices socket, through Fleet.WatchDesk. Once the store is open, the
-// tidy runs the store's retention prune and the notices' retry on its own timer, and it stops before the store closes.
-// A failed sessions start stops serving and returns its error. Once the store is open, serve returns only after the
-// store is closed. serve sends systemd READY=1 once the sessions have started, or once the store has opened when there
-// are no sessions. With --metrics-listen, the ready time is recorded just before READY=1. With a flight recorder, a
-// start to READY over its threshold writes a start trace once READY=1 is sent. Once the store is open, serve renames
-// each row that names the machine's host name as the controller's one name, and names each row that reads no host as
+// tidy runs the store's retention prune and the notices' retry on its own timer, once the start has succeeded, and it
+// stops before the store closes. A failed sessions start stops serving and returns its error. Once the store is open,
+// serve returns only after the store is closed. serve sends systemd READY=1 once the sessions have started, or once the
+// store has opened when there are no sessions. With --metrics-listen, the ready time is recorded just before READY=1.
+// With a flight recorder, a start to READY over its threshold writes a start trace once READY=1 is sent. Once the store
+// is open, serve renames each row that names the machine's host name as the controller's one name, and names each row
+// that reads no host as
 // that name, before the sessions start; a rename, naming, notices or sessions start that fails stops serving and returns
 // its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's reports in it, which
 // the Fleet service answers from, and the controller's own name as one of its hosts.
@@ -759,7 +760,6 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Desk: desk,
 	}, &hub.owned, &hub.hostFiles
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
-	tidied := startTidy(ctx, st, notices, opts.tidyTicks, logger)
 	// The notices the Notices service answers with. A hosts file that fails to load is a start error, as it is refused.
 	pageNotices, pageErr := controllerPageNotices(pages, router, host, time.Now, getenv)
 	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
@@ -782,6 +782,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	if startErr == nil && opts.sessions {
 		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
 	}
+	// The tidy starts only once the start has succeeded. Its prune deletes the engine sessions that the liveness set does
+	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
+	tidied := startTidy(ctx, st, notices, opts.tidyTicks, logger, startErr == nil)
 	publishCallerWake(&hub.callerWake, sessions)
 	if startErr != nil {
 		stop()
@@ -830,13 +833,15 @@ const tidyInterval = 10 * time.Second
 
 // startTidy retries the notice rows the store refused, once at its start, and then on each tick of ticks runs the store's
 // retention prune and retries them again, until ctx ends. Nil ticks is a ticker every tidyInterval. A failed prune is
-// logged, and the tidy goes on. The returned channel closes once the tidy has returned, which is at once when st is nil:
-// with no store there is nothing to prune or retry.
+// logged, and the tidy goes on. The tidy runs only when started is true, which serve sets once the start has succeeded;
+// otherwise, and with no store, nothing is pruned or retried. The returned channel closes once the tidy has returned,
+// which is at once when it does not run.
 func startTidy(
 	ctx context.Context, st *store.Store, notices *notice.Notices, ticks <-chan time.Time, logger *slog.Logger,
+	started bool,
 ) <-chan struct{} {
 	done := make(chan struct{})
-	if st == nil {
+	if st == nil || !started {
 		close(done)
 		return done
 	}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
@@ -206,5 +208,110 @@ func TestPaneNoticesEveryHostOnePath(t *testing.T) {
 	hub.router.Wait()
 	if got := sinks.activeTimers(route.WatchRecheck); got != 1 {
 		t.Errorf("watch rechecks waiting after the controller's seen = %d, want 1: %s's done alone", got, noticeHostA)
+	}
+}
+
+// TestControllerPanesThroughNodeTidyWaitsForSessions checks that the tidy takes no tick, so runs no store prune, until
+// the start has succeeded. A stored engine session past the retention cutoff survives a tick offered while reconcile is
+// held, and the first tick after the sessions have started prunes it, since no engine session is live. The test waits
+// only on signals: reconcile's hold, the READY=1 that follows the start, and the tidy's takes of its ticks.
+func TestControllerPanesThroughNodeTidyWaitsForSessions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	getenv := cutoverEnv(t, t.TempDir())
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		t.Fatalf("store path: %v", err)
+	}
+	st := openPaneStore(t, storePath)
+	// The session's only event is from 2023, which is past the retention cutoff of any tidy the test runs.
+	if err := st.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineAdd{ID: "engine-stale", Dir: "/work", State: "idle"},
+	}, time.Unix(1_700_000_000, 0)); err != nil {
+		t.Fatalf("ApplyEngine: %v", err)
+	}
+
+	notify := filepath.Join(t.TempDir(), "notify.sock")
+	ready, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: notify, Net: "unixgram"})
+	if err != nil {
+		t.Fatalf("listen notify socket: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := ready.Close(); err != nil {
+			t.Errorf("close notify socket: %v", err)
+		}
+	})
+
+	socket := filepath.Join(t.TempDir(), "orreryd.sock")
+	opts, err := parseFlags([]string{
+		"--sessions", "--session-shell", "/bin/sh",
+		"--socket", socket,
+	}, getenv)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+	opts.notifySocket = notify
+	ticks := make(chan time.Time)
+	opts.tidyTicks = ticks
+	held := make(chan struct{})
+	release := make(chan struct{})
+	opts.holdReconcile = func(serveCtx context.Context) {
+		close(held)
+		select {
+		case <-release:
+		case <-serveCtx.Done():
+		}
+	}
+
+	serveCtx, cancel := context.WithCancel(ctx)
+	served := make(chan error, 1)
+	go func() { served <- serve(serveCtx, opts, slog.New(slog.DiscardHandler), getenv) }()
+	ended, result := waittest.Closed(served)
+	t.Cleanup(func() {
+		cancel()
+		if err := <-result; err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	})
+
+	select {
+	case <-held:
+	case <-ended:
+		t.Fatal("serve returned before reconcile was held")
+	}
+	// The tidy must not take a tick while reconcile is held, and the stored session must still be there.
+	select {
+	case ticks <- time.Time{}:
+		t.Fatal("the tidy took a tick while reconcile was held, before the sessions had started")
+	default:
+	}
+	if _, err := st.EngineSession(ctx, "engine-stale"); err != nil {
+		t.Fatalf("engine session while reconcile is held: %v", err)
+	}
+
+	close(release)
+	readied := make(chan error, 1)
+	go func() {
+		_, _, err := ready.ReadFromUnix(make([]byte, 64))
+		readied <- err
+	}()
+	select {
+	case err := <-readied:
+		if err != nil {
+			t.Fatalf("read READY=1: %v", err)
+		}
+	case <-ended:
+		t.Fatal("serve returned before READY=1")
+	}
+	if _, err := st.EngineSession(ctx, "engine-stale"); err != nil {
+		t.Fatalf("engine session after the start, before any tick: %v", err)
+	}
+
+	// The tidy takes a tick only after it has pruned for the one before, so the second send returns once the first
+	// tick's prune has run.
+	ticks <- time.Time{}
+	ticks <- time.Time{}
+	if _, err := st.EngineSession(ctx, "engine-stale"); !errors.Is(err, store.ErrNoEngineSession) {
+		t.Fatalf("engine session after a tick: err = %v, want it pruned: no engine session is live", err)
 	}
 }
