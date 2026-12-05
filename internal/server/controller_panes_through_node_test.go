@@ -160,6 +160,17 @@ func startControllerNode(t *testing.T, rig *paneWorkRig, panes node.HostPanes) {
 	})
 }
 
+// beatClock is the clock of a reporter in a test. Its After returns beats, on which the test sends one tick for each
+// heartbeat the reporter is to send, so no timer runs.
+type beatClock struct {
+	beats chan time.Time
+}
+
+// After returns the channel the test sends each tick on.
+func (c beatClock) After(time.Duration) <-chan time.Time {
+	return c.beats
+}
+
 // awaitControllerNode waits until the open Take of routingController takes the rig's calls: until a call of the
 // controller is no longer refused as unavailable.
 func awaitControllerNode(t *testing.T, rig *paneWorkRig) {
@@ -234,6 +245,51 @@ func TestControllerPanesThroughNodeList(t *testing.T) {
 		t.Fatalf("Panes.List hosts by pane = %v, want %v: each host's panes from its stored report, and none from tmux",
 			got, want)
 	}
+}
+
+// TestControllerPanesThroughNodeReportsReachStore runs the reporter of the controller's node over the rig's Fleet, and
+// sends it one tick. The heartbeat it sends lists the controller's pane, which reaches the store, so serve lists the pane
+// from the store under the controller's name.
+func TestControllerPanesThroughNodeReportsReachStore(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	startSession(t, tmux, "reported", longCommand)
+	rig := newPaneWorkRig(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	beats := make(chan time.Time)
+	reporting := make(chan error, 1)
+	go func() {
+		reporting <- fleetagent.Report(ctx, fleetagent.Config{
+			Host: routingController,
+			Fleet: fleetv1connect.NewFleetClient(
+				&http.Client{Transport: hostTransport{base: http.DefaultTransport, host: routingController}}, rig.url,
+			),
+			Panes:    pickerPanes{tmux: tmux, cfg: open.Config{}},
+			Folders:  func() ([]string, []string) { return nil, nil },
+			StateDir: t.TempDir(),
+			Clock:    beatClock{beats: beats},
+			Now:      reportNow,
+			Logger:   slog.New(slog.DiscardHandler),
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-reporting; err != nil {
+			t.Errorf("report of %s: %v", routingController, err)
+		}
+	})
+	beats <- time.Time{}
+
+	want := paneID(t, tmux, "reported")
+	handler := controllerServe(t, tmux, rig.path, rig.fleet, []string{routingHost}, nil)
+	waittest.Until(t, nil, "the controller's node reports its pane to the store", func() bool {
+		for _, pane := range listPanes(t, handler) {
+			if pane.GetId() == want && pane.GetHost() == routingController {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // hostsRecorder is the Hosts service of a controller's fleet in the call tests. It answers each Call with a screen,
