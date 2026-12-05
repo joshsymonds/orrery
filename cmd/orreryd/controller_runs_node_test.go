@@ -216,7 +216,10 @@ func startSocketNode(t *testing.T, socket, name string, opts options, getenv fun
 	if err != nil {
 		t.Fatalf("new node of %s: %v", name, err)
 	}
-	fleet := fleetv1connect.NewFleetClient(cli.SessionHTTPClient(protocol.SessionSocketPath(socket)), cli.SessionBaseURL)
+	fleet := fleetv1connect.NewFleetClient(
+		cli.SessionHTTPClient(protocol.SessionSocketPath(socket)),
+		cli.SessionBaseURL,
+	)
 	ctx, cancel := context.WithCancel(t.Context())
 	take := make(chan error, 1)
 	go func() {
@@ -237,7 +240,9 @@ const controllerNodeName = "controller-desk"
 
 // controllerNodeHost returns the fleethost.Host of name over keeper, the Keeper a test's controller and its node share.
 func controllerNodeHost(keeper *fleetctl.Keeper, name string) *fleethost.Host {
-	return fleethost.New(fleethost.Config{Name: name, Keeper: keeper, Clock: idleClock{}, Logger: slog.New(slog.DiscardHandler)})
+	return fleethost.New(
+		fleethost.Config{Name: name, Keeper: keeper, Clock: idleClock{}, Logger: slog.New(slog.DiscardHandler)},
+	)
 }
 
 // TestControllerRunsNodeAdmittedByName runs orreryd's sessions, and a node that dials its sessions socket directly, with no
@@ -279,7 +284,11 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 	}
 	for _, item := range items {
 		if item.Taken.IsZero() || item.Settled.IsZero() || item.Result == nil {
-			t.Errorf("launch %d of %s was not taken and settled by the node that dialed the socket", item.ID, hostMigrationName)
+			t.Errorf(
+				"launch %d of %s was not taken and settled by the node that dialed the socket",
+				item.ID,
+				hostMigrationName,
+			)
 		}
 	}
 }
@@ -391,7 +400,10 @@ func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 	getenv, root := hostMigrationEnv(t, "")
 	keeper := newTestKeeper(remoteGrantStore(t), []string{controllerNodeName}, routingNow, idleClock{}.After)
-	opts, err := parseFlags([]string{"--host", controllerNodeName, "--socket", filepath.Join(root, "orreryd.sock")}, getenv)
+	opts, err := parseFlags(
+		[]string{"--host", controllerNodeName, "--socket", filepath.Join(root, "orreryd.sock")},
+		getenv,
+	)
 	if err != nil {
 		t.Fatalf("parseFlags: %v", err)
 	}
@@ -450,7 +462,12 @@ func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
 	runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, shell, claude, "", getenv))
 	alive, err := host.HolderAlive(ctx, dir)
 	if err != nil || !alive {
-		t.Fatalf("holder of %s once its node is heard again = %v, %v; want it answered alive through the node", session, alive, err)
+		t.Fatalf(
+			"holder of %s once its node is heard again = %v, %v; want it answered alive through the node",
+			session,
+			alive,
+			err,
+		)
 	}
 	if err := host.Stop(ctx, session); err != nil {
 		t.Fatalf("stop session on %s: %v", controllerNodeName, err)

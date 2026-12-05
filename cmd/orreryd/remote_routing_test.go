@@ -672,7 +672,12 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 
 	// The controller's Keeper hears each host and the controller's own name from before it starts, at a time that does not
 	// move, so each host stays reachable for the whole test.
-	keeper := newTestKeeper(f.store, []string{routingHostA, routingHostB, routingController}, routingNow, idleClock{}.After)
+	keeper := newTestKeeper(
+		f.store,
+		[]string{routingHostA, routingHostB, routingController},
+		routingNow,
+		idleClock{}.After,
+	)
 	reportHeartbeat(t, keeper, routingHostA)
 	reportHeartbeat(t, keeper, routingHostB)
 	reportHeartbeat(t, keeper, routingController)

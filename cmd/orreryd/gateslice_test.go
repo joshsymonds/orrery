@@ -22,7 +22,10 @@ func TestGateSliceWeightIsNotSetByTheController(t *testing.T) {
 
 	cutoverServe(t, t.TempDir())
 	if _, err := os.Stat(record); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("systemctl ran as the controller started: stat %s = %v, want no run: the node sets the gate slice's weight",
-			record, err)
+		t.Errorf(
+			"systemctl ran as the controller started: stat %s = %v, want no run: the node sets the gate slice's weight",
+			record,
+			err,
+		)
 	}
 }

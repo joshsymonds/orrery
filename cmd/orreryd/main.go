@@ -1146,10 +1146,12 @@ func startSessions(
 	// hostName is the controller's own name, as serve names it, so the session manager, the pane wakes and the pane
 	// questions name the controller by it, the key its host has under hostName.
 	opts.orrery = hostName
-	var commands enginehost.Commands
-	var stepCommands enginehost.StepCommands
-	var evidence enginehost.EvidenceCommands
-	var crons enginehost.CronCommands
+	var (
+		commands     enginehost.Commands
+		stepCommands enginehost.StepCommands
+		evidence     enginehost.EvidenceCommands
+		crons        enginehost.CronCommands
+	)
 	// The controller's host is the one this machine runs as hostName, and every epic and contract the controller serves
 	// resolves its host through hosts. Each hosts.toml host's name resolves to its Exec, which its remote host serves, so
 	// work whose host is that name runs on that machine.

@@ -316,7 +316,12 @@ func controllerWakePane(opts options) func(ctx context.Context, server, pane, te
 	agent, ok := opts.paneAgents[opts.orrery]
 	if !ok {
 		return func(_ context.Context, server, pane, _ string) (bool, error) {
-			return false, fmt.Errorf("wake pane %s of server %q: no node for the controller %q", pane, server, opts.orrery)
+			return false, fmt.Errorf(
+				"wake pane %s of server %q: no node for the controller %q",
+				pane,
+				server,
+				opts.orrery,
+			)
 		}
 	}
 	return agent.WakePane
