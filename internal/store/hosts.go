@@ -30,9 +30,10 @@ func (s *Store) NameUnhostedSessions(ctx context.Context, name string) (int64, e
 }
 
 // NameUnhostedPaneRows writes name into the host of each pending notice, notice history row and pushed row whose pane
-// is set and whose host is "", and of each pane put-off mark whose host is "". It refuses an empty name with an error and
-// writes nothing. An unnamed pushed row whose pane and session a row under name already holds is dropped first, and so
-// is an unnamed put-off mark whose pane and question a mark under name already holds, so the named row keeps that key.
+// is set and whose host is "", of each pane put-off mark whose host is "", and of each pane send whose host is "". It
+// refuses an empty name with an error and writes nothing. An unnamed pushed row whose pane and session a row under name
+// already holds is dropped first, and so is an unnamed put-off mark whose pane and question a mark under name already
+// holds, so the named row keeps that key.
 func (s *Store) NameUnhostedPaneRows(ctx context.Context, name string) error {
 	if name == "" {
 		return errors.New("name unhosted pane rows: host name is empty")
@@ -55,6 +56,9 @@ func (s *Store) NameUnhostedPaneRows(ctx context.Context, name string) error {
 		}
 		if _, err := queries.NameUnhostedPanePutOffs(ctx, name); err != nil {
 			return fmt.Errorf("name unhosted pane put-off marks %s: %w", name, err)
+		}
+		if _, err := queries.NameUnhostedPaneSends(ctx, name); err != nil {
+			return fmt.Errorf("name unhosted pane sends %s: %w", name, err)
 		}
 		return nil
 	})
@@ -126,6 +130,9 @@ func (s *Store) RenameControllerHost(ctx context.Context, from, to string) (int6
 				return 0, fmt.Errorf("drop the put-off marks the one name holds: %w", err)
 			}
 			return q.RenamePutOffs(ctx, sqlcgen.RenamePutOffsParams{FromHost: from, ToHost: to})
+		}},
+		{"pane sends", func(ctx context.Context, q *sqlcgen.Queries, from, to string) (int64, error) {
+			return q.RenamePaneSendHosts(ctx, sqlcgen.RenamePaneSendHostsParams{FromHost: from, ToHost: to})
 		}},
 	}
 	var renamed int64

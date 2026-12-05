@@ -59,13 +59,15 @@ type echoPaneSends struct {
 	clock  *echoClock
 }
 
-// Record stores the text the request's client sent the request's pane, at the clock's time.
+// Record stores the text the request's client sent the request's pane of the request's host, at the clock's time.
 func (p echoPaneSends) Record(
 	ctx context.Context,
 	req *connect.Request[enginev1.PaneSendsRecordRequest],
 ) (*connect.Response[enginev1.PaneSendsRecordResponse], error) {
 	at := time.Unix(p.clock.at.Load(), 0)
-	err := p.writer.RecordPaneSend(ctx, req.Msg.GetPane(), req.Msg.GetText(), req.Msg.GetClient(), at)
+	err := p.writer.RecordPaneSend(
+		ctx, req.Msg.GetHost(), req.Msg.GetPane(), req.Msg.GetText(), req.Msg.GetClient(), at,
+	)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -134,13 +136,13 @@ func (e echoEnv) node(t *testing.T, reader *store.Reader) orreryv1connect.PanesC
 	}))
 }
 
-// echoSendsOf returns the Sends reader of a node in the echo tests: it reads the sends the store holds for pane between
-// from and to, as the conversation's echo marking takes them.
+// echoSendsOf returns the Sends reader of a node in the echo tests: it reads the sends the store holds for pane of
+// echoHost between from and to, as the conversation's echo marking takes them.
 func echoSendsOf(
 	reader *store.Reader,
 ) func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
 	return func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
-		rows, err := reader.PaneSends(ctx, pane, from, to)
+		rows, err := reader.PaneSends(ctx, echoHost, pane, from, to)
 		if err != nil {
 			return nil, err
 		}

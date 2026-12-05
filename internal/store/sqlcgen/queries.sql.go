@@ -6738,10 +6738,11 @@ func (q *Queries) InsertNoticeHistory(ctx context.Context, arg InsertNoticeHisto
 }
 
 const insertPaneSend = `-- name: InsertPaneSend :exec
-INSERT INTO pane_sends (pane, text, client, at) VALUES (?, ?, ?, ?)
+INSERT INTO pane_sends (host, pane, text, client, at) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertPaneSendParams struct {
+	Host   string
 	Pane   string
 	Text   string
 	Client string
@@ -6750,6 +6751,7 @@ type InsertPaneSendParams struct {
 
 func (q *Queries) InsertPaneSend(ctx context.Context, arg InsertPaneSendParams) error {
 	_, err := q.db.ExecContext(ctx, insertPaneSend,
+		arg.Host,
 		arg.Pane,
 		arg.Text,
 		arg.Client,
@@ -14414,18 +14416,25 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]Step, error) {
 }
 
 const listPaneSends = `-- name: ListPaneSends :many
-SELECT id, pane, text, client, at FROM pane_sends WHERE pane = ?1 AND at >= ?2 AND at <= ?3
+SELECT id, pane, text, client, at, host FROM pane_sends WHERE host = ?1 AND pane = ?2
+    AND at >= ?3 AND at <= ?4
 ORDER BY at, id
 `
 
 type ListPaneSendsParams struct {
+	Host   string
 	Pane   string
 	FromAt int64
 	ToAt   int64
 }
 
 func (q *Queries) ListPaneSends(ctx context.Context, arg ListPaneSendsParams) ([]PaneSend, error) {
-	rows, err := q.db.QueryContext(ctx, listPaneSends, arg.Pane, arg.FromAt, arg.ToAt)
+	rows, err := q.db.QueryContext(ctx, listPaneSends,
+		arg.Host,
+		arg.Pane,
+		arg.FromAt,
+		arg.ToAt,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -14439,6 +14448,7 @@ func (q *Queries) ListPaneSends(ctx context.Context, arg ListPaneSendsParams) ([
 			&i.Text,
 			&i.Client,
 			&i.At,
+			&i.Host,
 		); err != nil {
 			return nil, err
 		}
@@ -17365,6 +17375,18 @@ func (q *Queries) NameUnhostedPanePutOffs(ctx context.Context, host string) (int
 	return result.RowsAffected()
 }
 
+const nameUnhostedPaneSends = `-- name: NameUnhostedPaneSends :execrows
+UPDATE pane_sends SET host = ?1 WHERE host = ''
+`
+
+func (q *Queries) NameUnhostedPaneSends(ctx context.Context, host string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, nameUnhostedPaneSends, host)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const nameUnhostedSessions = `-- name: NameUnhostedSessions :execrows
 UPDATE sessions SET host = ?1 WHERE host = ''
 `
@@ -17972,6 +17994,23 @@ type RenameNoticeHistoryParams struct {
 
 func (q *Queries) RenameNoticeHistory(ctx context.Context, arg RenameNoticeHistoryParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, renameNoticeHistory, arg.ToHost, arg.FromHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renamePaneSendHosts = `-- name: RenamePaneSendHosts :execrows
+UPDATE pane_sends SET host = ?1 WHERE host = ?2
+`
+
+type RenamePaneSendHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenamePaneSendHosts(ctx context.Context, arg RenamePaneSendHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renamePaneSendHosts, arg.ToHost, arg.FromHost)
 	if err != nil {
 		return 0, err
 	}

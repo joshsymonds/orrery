@@ -689,8 +689,7 @@ CREATE TABLE pane_sends (
     text TEXT NOT NULL,
     client TEXT NOT NULL,
     at INTEGER NOT NULL
-);
-CREATE INDEX pane_sends_pane_at ON pane_sends (pane, at);
+, host TEXT NOT NULL DEFAULT '');
 CREATE TABLE closure_verdicts (
     session_id TEXT PRIMARY KEY,
     changed INTEGER NOT NULL,
@@ -1452,6 +1451,7 @@ CREATE TABLE epic_task_versions (
     PRIMARY KEY (epic, task, version)
 );
 CREATE INDEX host_inbox_follow ON host_inbox (host, follow);
+CREATE INDEX pane_sends_host_pane_at ON pane_sends (host, pane, at);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1545,6 +1545,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (180,192,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (181,193,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (182,194,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (183,195,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);
