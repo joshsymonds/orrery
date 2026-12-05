@@ -97,6 +97,7 @@ func startEventWakeHost(
 		callerEventTimer:  neverFiringTimer,
 		callerWakePane:    rig.wakePane,
 	}
+	opts.fleet = controllerNodeFleet(t, st, callerEventHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, callerEventHost, st, nil, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)

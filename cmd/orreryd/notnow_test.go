@@ -87,6 +87,7 @@ func startNotNowHost(
 	opts.server = server
 	opts.orrery = paneHost
 	opts.attentionTicks = make(chan time.Time)
+	opts.fleet = controllerNodeFleet(t, st, paneHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, paneHost, st, router, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)

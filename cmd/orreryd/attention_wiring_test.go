@@ -144,8 +144,8 @@ func TestSessionsHostRoutesParkedEpicNotice(t *testing.T) {
 		socket:         filepath.Join(t.TempDir(), "orreryd.sock"),
 		attentionTicks: ticks,
 		epicWrites:     epicWrites,
-		fleet:          controllerNodeFleet(t, st, attentionWiringHost, getenv),
 	}
+	opts.fleet = controllerNodeFleet(t, st, attentionWiringHost, opts, getenv)
 	routed := &recordRoute{}
 	logger := slog.New(slog.DiscardHandler)
 	host, err := startSessions(ctx, opts, attentionWiringHost, st, routed, nil, logger, getenv)

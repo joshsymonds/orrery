@@ -141,6 +141,7 @@ func TestFlightReconcileTraceOnlyWhenSlow(t *testing.T) {
 			clock := newFlightClock()
 			opts.clock = clock.Now
 			opts.holdReconcile = func(context.Context) { clock.Advance(tc.hold) }
+			opts.fleet = controllerNodeFleet(t, st, flightWiringHost, opts, getenv)
 			host, err := startSessions(
 				t.Context(), opts, flightWiringHost, st, &recordingRouter{}, nil,
 				slog.New(slog.DiscardHandler), getenv,
