@@ -31,7 +31,9 @@ func TestDeclaredFilesSchemaAcceptsDeclaredFilesAndQuestion(t *testing.T) {
 	if !ok {
 		t.Fatalf("parseImplementerReturn(%s) reports the return unreadable", ret)
 	}
-	wantFiles := []store.DeclaredFile{{Path: "internal/enginehost/record.go", Reason: "the gate reads the record it changes"}}
+	wantFiles := []store.DeclaredFile{
+		{Path: "internal/enginehost/record.go", Reason: "the gate reads the record it changes"},
+	}
 	if !reflect.DeepEqual(got.DeclaredFiles, wantFiles) {
 		t.Errorf("declared files = %v, want %v", got.DeclaredFiles, wantFiles)
 	}
