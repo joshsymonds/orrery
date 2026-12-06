@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -207,18 +206,4 @@ func junitSeconds(text string) (time.Duration, error) {
 // seconds converts a number of seconds to a duration, rounded to the nanosecond.
 func seconds(secs float64) time.Duration {
 	return time.Duration(math.Round(secs * float64(time.Second)))
-}
-
-// Declaration is how a gate's test report is declared in the project file: the format the report is in, and the path
-// the gate's command writes it to.
-type Declaration struct {
-	Format string
-	Path   string
-}
-
-// Declared returns the report declarations in data, the content of the project file at path, keyed by gate name. It
-// reads the [reports.<gate>] tables, each with a format and a path, and returns an error naming path when a table is
-// malformed or names a format that is not one of the Format constants.
-func Declared(_ string, _ []byte) (map[string]Declaration, error) {
-	return nil, errors.New("testreport: Declared is not built yet")
 }
