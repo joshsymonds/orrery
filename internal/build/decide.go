@@ -312,17 +312,7 @@ func decideImplement(view View) Action {
 	}
 	switch step.End {
 	case endDone:
-		ret, ok := parseImplementerReturn(step.Result)
-		if !ok {
-			return silentSpend(view, endText(step))
-		}
-		if ret.Question != "" {
-			return request(view)
-		}
-		return Action{
-			Kind: ActGuard, Next: finishedBuild(view, ret),
-			GateChanges: mergeGateChanges(view.Task.GateChanges, ret.GateChanges),
-		}
+		return decideDone(view, step)
 	case endReturned:
 		return decideReturned(view, step)
 	case endChecksFailed:
@@ -386,6 +376,23 @@ func mergeGateChanges(before, declared []store.GateChange) []store.GateChange {
 		return nil
 	}
 	return merged
+}
+
+// decideDone returns the action for an implementer step that ended done. A return that does not parse gives no verdict.
+// A return that asks a question is a request, whatever its status. Any other finished return is guarded at its commit
+// (ActGuard), and the build moves on from there (finishedBuild).
+func decideDone(view View, step *store.StepRow) Action {
+	ret, ok := parseImplementerReturn(step.Result)
+	if !ok {
+		return silentSpend(view, endText(step))
+	}
+	if ret.Question != "" {
+		return request(view)
+	}
+	return Action{
+		Kind: ActGuard, Next: finishedBuild(view, ret),
+		GateChanges: mergeGateChanges(view.Task.GateChanges, ret.GateChanges),
+	}
 }
 
 // decideReturned returns the action for an implementer step that ended returned. A return that does not parse gives no
