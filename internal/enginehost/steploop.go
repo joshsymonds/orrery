@@ -294,6 +294,9 @@ type stepRun struct {
 	// round is the number of the step's latest stored round. A turn end that is no continuation is the next round, which
 	// judge checks, and it becomes round once its return is stored, so round is always the round the store holds.
 	round int
+	// roundCommit is the commit the round whose gate runs checks, which the gate's process run names as its revision.
+	// It is set by runGateRound before the round's gate runs (see runDoneGate).
+	roundCommit string
 	// stage is the stage the loop is in, and stageFrom the clock reading it started at. setStage moves both, and every
 	// loop-state write stores them.
 	stage     string
@@ -1116,6 +1119,7 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string,
 // run's check. The holder of each run is cleared before the next, since every run is served under the same session name.
 // A run that cannot be read is an error, with the holder directory it left for the caller to clear.
 func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (store.StepCheck, string, string, error) {
+	r.roundCommit = commit
 	for {
 		// A failed run returns the zero gateResult, so there is no holder to clear.
 		result, err := r.runDoneGate(ctx, round)
@@ -1277,12 +1281,19 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 // that gate is not run again. A gate that exits store.EnvironmentExit is not run again here: its check fails as a
 // failed gate's does, with what that exit says in its detail (stepLoopGateCheck), and the session that owns the return
 // decides whether to return again, which runs the gate again. A gate that is not re-adopted runs under a new grant, and
-// its Started stores that grant, holder and the gate stage before the gate launches.
+// its Started stores that grant, holder and the gate stage before the gate launches. The gate's process run names the
+// step, its task and gate, the round, the commit the round checks (roundCommit) and the step's check of the round, and
+// the step's host load is read through hostLoad. A re-adopted gate is entered the same way.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
 	run := gateRun{
 		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
 		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
-		Tail: stepGateLogTail, Ledger: gateLedger{ledger: r.store, logger: r.logger},
+		Tail:   stepGateLogTail,
+		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
+		Run: store.ProcessRun{
+			Epic: r.epic, Task: r.task, Step: r.id, Gate: r.gateName, Round: round, Revision: r.roundCommit,
+			Output: fmt.Sprintf("step %s check %s round %d", r.id, stepLoopGateName, round),
+		},
 	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -103,6 +104,8 @@ type CaptureSteps interface {
 // captures' git, worktrees and artifact reads run on, and a nil Hosts is hostexec.LocalHosts. NewTimer arms a timer that sends on its channel once, after a
 // duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Now is time.Now, and a nil Logger
 // discards.
+// HostLoad reads the one-minute load of a host, as a percent of its CPUs, for the process run each capture's gate enters;
+// a nil HostLoad records no host load.
 type CapturesConfig struct {
 	Store        CaptureStore
 	Steps        CaptureSteps
@@ -117,6 +120,7 @@ type CapturesConfig struct {
 	Now          func() time.Time
 	Logger       *slog.Logger
 	NewTimer     func(time.Duration) (<-chan time.Time, func() bool)
+	HostLoad     func(ctx context.Context, host string) (node.Load, error)
 }
 
 // Captures runs the commands that CaptureEvidence asks for, records each as a capture, and tells the step that asked for it
@@ -180,7 +184,9 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			blobs:        evidenceBlobs{dir: filepath.Join(cfg.StateDir, "evidence", "blobs")},
 			turns:        turns,
 			ledger:       cfg.Store,
+			load:         cfg.HostLoad,
 			logger:       logger,
+			now:          now,
 		},
 		turns:    turns,
 		hosts:    hosts,
