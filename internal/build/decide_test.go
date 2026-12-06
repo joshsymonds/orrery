@@ -184,7 +184,7 @@ func TestDecideRed(t *testing.T) {
 			view: View{Epic: decideEpic, Branch: decideBranch, Task: store.EpicTask{Seq: 3, Build: red}},
 			want: Action{
 				Kind: ActStartRun, Phase: StageRed, Revision: decideBranch,
-				ID: RunID(decideEpic, 3, StageRed, 0, 1),
+				ID: RunID(decideEpic, store.EpicTask{Seq: 3}, StageRed, 0, 1),
 			},
 		},
 		{
@@ -483,7 +483,7 @@ func TestDecideStages(t *testing.T) {
 				Kind:     ActStartRun,
 				Phase:    StageGreen,
 				Revision: "rev",
-				ID:       RunID(decideEpic, 3, StageGreen, 1, 0),
+				ID:       RunID(decideEpic, store.EpicTask{Seq: 3}, StageGreen, 1, 0),
 			},
 		},
 		{
