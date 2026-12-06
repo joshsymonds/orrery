@@ -248,11 +248,12 @@ func readsGateOutput(revs []reviewers.Reviewer) bool {
 	return false
 }
 
-// withGate fills check with the gate named name: its argv, limit and needs. A gate that does not resolve, and an agent
-// gate, are not run, so check ends with the reason it did not run.
+// withGate fills check with the gate named name: its name, argv, limit and needs. A gate that does not resolve, and an
+// agent gate, are not run, so check ends with the reason it did not run.
 func (r *Runner) withGate(
 	ctx context.Context, epic store.EpicRow, name string, check store.NodeCheck,
 ) (store.NodeCheck, error) {
+	check.Gate = name
 	host, err := r.hostOf(epic)
 	if err != nil {
 		return store.NodeCheck{}, fmt.Errorf("check %s: %w", check.ID, err)
