@@ -277,18 +277,7 @@ func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
 	if step == nil {
-		if unitStopped(view) {
-			return Action{Kind: ActNone}
-		}
-		if build.Refs == "" {
-			return Action{Kind: ActSnapshot}
-		}
-		return Action{
-			Kind: ActStartStep, Unit: StageImplement,
-			ID: StepID(
-				unitScope(view.Epic, view.Task), view.Task.Seq, StageImplement, build.Attempt, build.Rerun, 0, 0,
-			),
-		}
+		return decideImplementStart(view)
 	}
 	if step.End == "" {
 		if escalationHeld(step) {
@@ -328,6 +317,24 @@ func decideImplement(view View) Action {
 		return restartUnit(view)
 	}
 	return spend(view, endText(step))
+}
+
+// decideImplementStart returns the action for the implement unit with no step yet: nothing while the unit is stopped, the
+// refs snapshot before the implementer starts, and then the implementer's step under its derived id.
+func decideImplementStart(view View) Action {
+	build := view.Task.Build
+	if unitStopped(view) {
+		return Action{Kind: ActNone}
+	}
+	if build.Refs == "" {
+		return Action{Kind: ActSnapshot}
+	}
+	return Action{
+		Kind: ActStartStep, Unit: StageImplement,
+		ID: StepID(
+			unitScope(view.Epic, view.Task), view.Task.Seq, StageImplement, build.Attempt, build.Rerun, 0, 0,
+		),
+	}
 }
 
 // finishedBuild returns the build a finished implementer's return moves to, to be guarded at its commit, or at the head

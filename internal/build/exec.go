@@ -17,12 +17,28 @@ import (
 // false, so nothing is stored and the task waits for the next pass. An ActBackoff changes nothing and arms the wake of
 // the epic for when its wait ends (wakeAfter).
 func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
-	if action.EndStep != "" {
-		if err := r.steps.EndEscalated(ctx, action.EndStep); err != nil {
-			r.report(ctx, epic.ID, view.Task.Seq, "end escalated step", err)
-			return false
-		}
+	if action.EndStep != "" && !r.endEscalated(ctx, epic, view, action.EndStep) {
+		return false
 	}
+	if action.Kind == ActResumeHeld {
+		return r.resumeEscalated(ctx, epic, view, action)
+	}
+	return r.carryOut(ctx, epic, view, action)
+}
+
+// endEscalated ends the step its escalation holds, step, with Steps.EndEscalated, before the decision on it is carried
+// out. A failed end is logged and reports false, so the decision is not carried out and the task waits for the next pass.
+func (r *Runner) endEscalated(ctx context.Context, epic store.EpicRow, view View, step string) bool {
+	if err := r.steps.EndEscalated(ctx, step); err != nil {
+		r.report(ctx, epic.ID, view.Task.Seq, "end escalated step", err)
+		return false
+	}
+	return true
+}
+
+// carryOut carries out action for the task of view in epic, which execute has already ended the escalated step of, if it
+// names one, and reports whether the store or a start changed, as execute does.
+func (r *Runner) carryOut(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	switch action.Kind {
 	case ActBackoff:
 		r.wakeAfter(epic.ID, view.Task.Seq, action.Wait)
@@ -47,8 +63,6 @@ func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, act
 		return r.grant(ctx, epic, view, action)
 	case ActDecide:
 		return r.decide(ctx, epic, view, action)
-	case ActResumeHeld:
-		return r.resumeEscalated(ctx, epic, view, action)
 	case ActAsk:
 		return r.ask(ctx, epic, view, action)
 	case ActResume:

@@ -55,9 +55,9 @@ func (f *passFixture) withSteps(steps Steps) {
 }
 
 // keepsSessionFixture returns a fixture whose task 1 has its implementer step at attempt 1 held by an escalation with
-// the watch evidence reason, after one pass: the build is at orchestrate on that held step, and its orchestrator turn
-// is started. Its steps are a sessionSteps. It returns the fixture and the held step's id.
-func keepsSessionFixture(t *testing.T, reason string) (*passFixture, string) {
+// the watch evidence keepsSessionReason, after one pass: the build is at orchestrate on that held step, and its
+// orchestrator turn is started. Its steps are a sessionSteps. It returns the fixture and the held step's id.
+func keepsSessionFixture(t *testing.T) (*passFixture, string) {
 	t.Helper()
 	f := newPassFixture(t)
 	f.withSteps(sessionSteps{passSteps: f.steps})
@@ -65,7 +65,7 @@ func keepsSessionFixture(t *testing.T, reason string) (*passFixture, string) {
 	guardStartImplementer(f)
 	step := passStep(StageImplement, 1, 0)
 	f.steps.rows[step] = store.StepRow{
-		ID: step, LoopEscalated: reason, Workspace: f.steps.rows[step].Workspace, Schema: ImplementerSchema,
+		ID: step, LoopEscalated: keepsSessionReason, Workspace: f.steps.rows[step].Workspace, Schema: ImplementerSchema,
 	}
 	f.pass()
 	if build := f.task().Build; build.Stage != StageOrchestrate || build.Step != step {
@@ -84,7 +84,7 @@ func keepsSessionFixture(t *testing.T, reason string) (*passFixture, string) {
 func TestEscalateKeepsSessionConvergingRulingResumes(t *testing.T) {
 	t.Parallel()
 	const ruling = "the step is converging on the owned test, so keep its session"
-	f, step := keepsSessionFixture(t, keepsSessionReason)
+	f, step := keepsSessionFixture(t)
 	starts, versions := len(f.steps.starts), len(f.task().Versions)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
 		"decision": "rerun", "writer": writerImplementer, "reason": ruling,
@@ -116,7 +116,7 @@ func TestEscalateKeepsSessionConvergingRulingResumes(t *testing.T) {
 // an escalated step is ended, and no resume is sent. The build then starts the next step as an implementer's rerun does.
 func TestEscalateKeepsSessionSpecChangeEndsIt(t *testing.T) {
 	t.Parallel()
-	f, step := keepsSessionFixture(t, keepsSessionReason)
+	f, step := keepsSessionFixture(t)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
 		"decision": "re_brief", "writer": writerImplementer, "reason": "the spec keeps the old shape",
 		"version": versionWith(map[string]any{
@@ -141,7 +141,7 @@ func TestEscalateKeepsSessionSpecChangeEndsIt(t *testing.T) {
 // sent, and the build holds parked on the orchestrate unit.
 func TestEscalateKeepsSessionBlockedReturnEndsIt(t *testing.T) {
 	t.Parallel()
-	f, step := keepsSessionFixture(t, keepsSessionReason)
+	f, step := keepsSessionFixture(t)
 	f.blockOrchestrator(orchID(0, 0), "the prompt does not say which field the spec means")
 	f.pass()
 	if want := []escalationCall{{id: step, end: true}}; !reflect.DeepEqual(f.steps.escalations, want) {
@@ -161,7 +161,7 @@ func TestEscalateKeepsSessionBlockedReturnEndsIt(t *testing.T) {
 // implement on the same step, with the decision stored, and no step is nudged or started.
 func TestEscalateKeepsSessionResumedStepStoresTheRulingOnly(t *testing.T) {
 	t.Parallel()
-	f, step := keepsSessionFixture(t, keepsSessionReason)
+	f, step := keepsSessionFixture(t)
 	f.steps.rows[step] = store.StepRow{ID: step, Workspace: f.steps.rows[step].Workspace, Schema: ImplementerSchema}
 	starts := len(f.steps.starts)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
@@ -210,7 +210,7 @@ func TestEscalateKeepsSessionRefusedCallWaitsForTheNextPass(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f, _ := keepsSessionFixture(t, keepsSessionReason)
+			f, _ := keepsSessionFixture(t)
 			f.endOrchestrator(orchID(0, 0), orchReturn(t, tc.ruling))
 			before := f.task().Build
 			decisions := len(f.epic().Decisions)
