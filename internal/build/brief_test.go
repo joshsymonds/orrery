@@ -580,8 +580,9 @@ func TestBriefCarriesTaskAndStandingRules(t *testing.T) {
 		t.Parallel()
 		lines := briefLines(t, fixtureBrief())
 		assertLinesAt(t, lines, len(lines)-closingLines+3,
-			"A commit that changes a file outside the owned files and not declared in declared_files is sent back: take "+
-				"that file out of the commit, or declare it in declared_files with its reason.")
+			"A commit that changes a file outside the owned files and not declared in declared_files "+
+				"is sent back: take that file out of the commit, or declare it in declared_files "+
+				"with its reason.")
 	})
 }
 
