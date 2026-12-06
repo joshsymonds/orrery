@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -205,6 +206,11 @@ type stepRunConfig struct {
 	stateDir   string
 	scope      string
 
+	// hostName is the name of host, the host the step runs on as its row names it. hostLoad reads a host's load for the
+	// process runs the step's implementer enters (see implementerCommands); a nil hostLoad records no host load.
+	hostName string
+	hostLoad func(ctx context.Context, host string) (node.Load, error)
+
 	// restore, when set, is the state a re-adopted step resumes from. run takes it up before it takes any return or
 	// exit.
 	restore *stepRestore
@@ -245,6 +251,9 @@ type stepRun struct {
 
 	// watch decides the step's backstops from every event the run is handed.
 	watch *stepWatch
+	// implementers enters the step's long top-level Bash calls as process runs, from every event the run is handed (see
+	// implementerCommands).
+	implementers *implementerCommands
 	// started is the clock reading the run was built at. An agent gate step's limit counts its wall time from it, or
 	// from gateFrom once set.
 	started time.Time
@@ -361,6 +370,7 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 	return &stepRun{
 		stepRunConfig: cfg,
 		watch:         newStepWatch(start, cfg.modelLimit),
+		implementers:  newImplementerCommands(cfg),
 		started:       start,
 		stage:         store.StepStageTurn,
 		stageFrom:     start,
@@ -377,16 +387,20 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 
 // Event hands an event the session recorded to the watch, with the clock's reading now, and notes an assistant message
 // that carries the rate limit error for the next turn end. A top-level tool call's doing line is noted for the loop to
-// write (see noteDoing). It signals the loop to re-arm its deadline, since the event may bring a check earlier. It
-// never blocks.
+// write (see noteDoing). A top-level Bash call of a task's writing step is read for its process run here (see
+// implementerCommands), so a call's start reads the host load and a long call's end writes the store before Event
+// returns. It signals the loop to re-arm its deadline, since the event may bring a check earlier. It does not wait on the
+// loop.
 func (r *stepRun) Event(event session.Event) {
+	at := r.now()
 	if ev, ok := event.(session.AssistantError); ok && ev.Error == apiErrorRateLimit {
 		r.rateLimit.Store(true)
 	}
 	if block, ok := event.(session.Block); ok && block.Kind == session.BlockToolCall && block.ParentToolUseID == "" {
 		r.noteDoing(stepDoingWords(block, r.dir))
 	}
-	r.watch.event(r.now(), event)
+	r.watch.event(at, event)
+	r.implementers.event(at, event)
 	select {
 	case r.wakes <- struct{}{}:
 	default:
@@ -1478,6 +1492,7 @@ func (r *stepRun) restoreHostState(ctx context.Context) bool {
 	}
 	r.hostState = nil
 	r.grant, r.returnCheck = state.grant, state.returnCheck
+	r.implementers.setProject(ctx, state.grant.Project)
 	return true
 }
 
@@ -1509,6 +1524,7 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 	r.once.Do(func() {
 		acted = true
 		defer close(r.ended)
+		r.implementers.abandon(ctx)
 		// The end clears a design step's doing line in the same ordered batch, ahead of the end itself.
 		ops := append(r.endDoing(), stepEnd)
 		if err := r.writer.Commit(ctx, r.id, ops...); err != nil {

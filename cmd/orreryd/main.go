@@ -1287,7 +1287,7 @@ func startSessions(
 		// checks are the first component the pass reaches, so they are given the one value every such component gets.
 		host.newNodeChecks(st, stateDir, opts, childEnviron, host.passHostsOf(ctx, logger, hosts), hostName, logger)
 		steps := host.newSteps(
-			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, getenv,
+			st, opts, stateDir, childEnviron, haiku, hostName, host.passHosts, placement, remotes, getenv,
 			logger,
 		)
 		host.steps = steps
@@ -1924,7 +1924,7 @@ func (h *sessionHost) resumeCaptures(ctx context.Context, logger *slog.Logger) {
 // (readoptGate) back, and every judged return reads the gatherer's judge bar (enginehost.GathererJudgeBar). Steps run on
 // hostName, the controller's own, unless an epic, a start or placement names another, which hosts resolves; getenv
 // resolves the Done gates a re-adopted integrator step's check reads. Each stored end or hold wakes h's caller events
-// and its step's epic.
+// and its step's epic. The loads a task's implementer's process runs record are read through hostLoadOf over remotes.
 func (h *sessionHost) newSteps(
 	st *store.Store,
 	opts options,
@@ -1934,6 +1934,7 @@ func (h *sessionHost) newSteps(
 	hostName string,
 	hosts hostexec.Hosts,
 	placement *enginehost.Placement,
+	remotes map[string]*fleethost.Host,
 	getenv func(string) string,
 	logger *slog.Logger,
 ) *enginehost.Steps {
@@ -1958,6 +1959,7 @@ func (h *sessionHost) newSteps(
 		Upkeep:     st,
 		GateTriage: triage,
 		Host:       hostName, Hosts: hosts, Placement: placement,
+		HostLoad: hostLoadOf(opts.orrery, remotes),
 	})
 	triage.SetSteps(steps)
 	return steps
