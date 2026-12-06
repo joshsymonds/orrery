@@ -57,9 +57,9 @@ func Listen(socketPath string) (net.Listener, error) {
 	return ln, nil
 }
 
-// ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet and Failures is one
-// of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet, Failures and
-// Runs are served by ServeWith alone. Options apply to each handler.
+// ServeConfig is what ServeWith serves. Each field but PaneSends, Accounts, Designs, Stage, Fleet, Failures and Runs is
+// one of the services Serve takes, and the nil rules are Serve's. PaneSends, Accounts, Designs, Stage, Fleet, Failures
+// and Runs are served by ServeWith alone. Options apply to each handler.
 type ServeConfig struct {
 	Commands  Commands
 	Steps     StepCommands
