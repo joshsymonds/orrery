@@ -6,7 +6,7 @@ import (
 	"io/fs"
 )
 
-// passKey is the context key WithPass marks a context with, and OffPass unmarks it with.
+// passKey is the context key WithPass marks a context with, and OffPass and LeavePass unmark it with.
 type passKey struct{}
 
 // WithPass returns ctx marked as the interpreter pass's. GuardPass reports a Host call whose ctx is marked this way.
@@ -14,7 +14,7 @@ func WithPass(ctx context.Context) context.Context {
 	return context.WithValue(ctx, passKey{}, true)
 }
 
-// InPass reports whether ctx is marked as the pass's: WithPass marked it, and OffPass did not unmark it.
+// InPass reports whether ctx is marked as the pass's: WithPass marked it, and neither OffPass nor LeavePass unmarks it.
 func InPass(ctx context.Context) bool {
 	in, ok := ctx.Value(passKey{}).(bool)
 	return ok && in
@@ -24,6 +24,13 @@ func InPass(ctx context.Context) bool {
 // a drive that outlives the pass keeps what it was started with, but ends on its own and not when the pass ends.
 func OffPass(ctx context.Context) context.Context {
 	return context.WithValue(context.WithoutCancel(ctx), passKey{}, false)
+}
+
+// LeavePass returns a context that is not marked as the pass's, keeps ctx's values, and is canceled when ctx is. A turn
+// the pass starts runs on it: its work is not the pass's, and it ends when the pass's context does, so a turn whose
+// context ends is left running for the next start.
+func LeavePass(ctx context.Context) context.Context {
+	return context.WithValue(ctx, passKey{}, false)
 }
 
 // GuardPass returns a Hosts that resolves each name as hosts does, and returns each Host wrapped. Every method of a
