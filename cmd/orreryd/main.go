@@ -1310,15 +1310,10 @@ func startSessions(
 		host.startWarden(ctx, st, host.steps, router, hostLoadOf(opts.orrery, remotes), getenv, logger)
 		evidence = host.evidence
 		host.resumeNodeChecks(ctx, logger)
-		// The planner's turns settle through st, or through st as the plannerWrap seam wraps it over the pass's Hosts.
-		var plannerStore planner.Store = st
-		if opts.plannerWrap != nil {
-			plannerStore = opts.plannerWrap(st, host.passHosts)
-		}
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(os.Environ(), agents.ManagedDir, host.passHosts),
-			plannerStore, stateDir,
+			opts.plannerWrap, stateDir,
 			host.passHosts, hostName, rootListers(remotes), logger, opts.owned,
 		)
 		host.wakeOnTake(ctx, opts, st, logger)
@@ -2028,7 +2023,7 @@ func (h *sessionHost) startFlow(
 	flowTicks string,
 	getenv func(string) string,
 	resolve planner.Resolver,
-	plannerStore planner.Store,
+	plannerWrap func(st planner.Store, hosts hostexec.Hosts) planner.Store,
 	stateDir string,
 	hosts hostexec.Hosts,
 	controller string,
@@ -2036,6 +2031,11 @@ func (h *sessionHost) startFlow(
 	logger *slog.Logger,
 	owned *ownedRelay,
 ) {
+	// The planner's turns settle through st, or through st as the plannerWrap seam wraps it over the pass's Hosts.
+	var plannerStore planner.Store = st
+	if plannerWrap != nil {
+		plannerStore = plannerWrap(st, hosts)
+	}
 	plannerRun := planner.New(planner.Config{
 		Store:      plannerStore,
 		Steps:      h.steps,
