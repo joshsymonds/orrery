@@ -59,11 +59,14 @@ type crashWorld struct {
 	escalations []escalationCall
 }
 
-// escalate records one escalation call the runner made.
-func (w *crashWorld) escalate(call escalationCall) {
+// escalate records one escalation call the runner made, and returns the error reading the row of its step gives, so a
+// call on a step the store does not hold fails as a read does.
+func (w *crashWorld) escalate(ctx context.Context, call escalationCall) error {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.escalations = append(w.escalations, call)
+	w.mu.Unlock()
+	_, err := w.stepRow(ctx, call.id)
+	return err
 }
 
 // wrapErr wraps err with what, or returns nil when err is nil. A store error that a fake returns is wrapped through it.
@@ -333,15 +336,13 @@ func (s crashBuildSteps) Status(ctx context.Context, id string) (store.StepRow, 
 }
 
 // ResumeEscalated records the resume of step id with text.
-func (s crashBuildSteps) ResumeEscalated(_ context.Context, id, text string) error {
-	s.w.escalate(escalationCall{id: id, text: text})
-	return nil
+func (s crashBuildSteps) ResumeEscalated(ctx context.Context, id, text string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, text: text})
 }
 
 // EndEscalated records the end of step id.
-func (s crashBuildSteps) EndEscalated(_ context.Context, id string) error {
-	s.w.escalate(escalationCall{id: id, end: true})
-	return nil
+func (s crashBuildSteps) EndEscalated(ctx context.Context, id string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, end: true})
 }
 
 // crashPlanSteps is the Steps the planner runner starts its turns' steps on.
@@ -356,15 +357,13 @@ func (s crashPlanSteps) Status(ctx context.Context, id string) (store.StepRow, e
 }
 
 // ResumeEscalated records the resume of step id with text.
-func (s crashPlanSteps) ResumeEscalated(_ context.Context, id, text string) error {
-	s.w.escalate(escalationCall{id: id, text: text})
-	return nil
+func (s crashPlanSteps) ResumeEscalated(ctx context.Context, id, text string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, text: text})
 }
 
 // EndEscalated records the end of step id.
-func (s crashPlanSteps) EndEscalated(_ context.Context, id string) error {
-	s.w.escalate(escalationCall{id: id, end: true})
-	return nil
+func (s crashPlanSteps) EndEscalated(ctx context.Context, id string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, end: true})
 }
 
 // subscribe registers sub to the rows of step id that publishStep offers.
