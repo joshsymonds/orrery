@@ -239,6 +239,7 @@ type Store interface {
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	BaseCost(ctx context.Context, epic string) ([]store.NodeCheck, error)
+	MeasuredDurations(ctx context.Context, project string) ([]store.MeasuredDuration, error)
 	SetTaskBuild(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
 	SetTaskBuildGateChanges(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, changes []store.GateChange,

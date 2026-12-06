@@ -114,17 +114,21 @@ func TestOrchestratorWatchSaysNoneForWhatTheStepDidNotHave(t *testing.T) {
 }
 
 // TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch: the role text puts the epic's speed first,
-// says which steps churn and that a churning step is cut and re-specified by a re_brief or a fail, and says an
-// unchanged rerun answers an escalation only when the Watch section shows the step converging or waiting on a normal
-// command, with its reason saying which.
+// says which steps churn, that a long command is judged against the measured durations and the earlier rulings the
+// Watch section gives, and that a churning step is cut and re-specified by a re_brief or a fail, and says an unchanged
+// rerun answers an escalation only when the Watch section shows the step converging or waiting on a normal command,
+// with its reason saying which.
 func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
 		"The epic's speed comes first.",
 		"The Watch section gives the step's start, end and wall time, its commits from the base, the long commands and " +
 			"the watch's evidence of an escalation, and each monitor verdict on the step with its trip and doing line.",
-		"Churning means a long time, few or no commits, repeated commands or tests, or commands that run over a few " +
-			"minutes.",
+		"When this repository has measured its commands, the Watch section gives the measured run time of each, and " +
+			"when the epic has ruled on escalated requests, it gives those rulings.",
+		"Churning means a long time, few or no commits, or repeated commands or tests.",
+		"A long command is judged against the Watch section's measured durations and earlier rulings: a command near " +
+			"what this repository measured for it is normal.",
 		"A step that the Watch section shows churning is cut and re-specified: by a re_brief that narrows the task",
 		"or by a fail that hands the task to the planner to split it.",
 		"An escalation is a request whose implementer step the step watch stopped:",

@@ -17191,6 +17191,47 @@ func (q *Queries) MaxTurnActionPark(ctx context.Context, arg MaxTurnActionParkPa
 	return column_1, err
 }
 
+const measuredDurations = `-- name: MeasuredDurations :many
+SELECT g.kind, g.argv, g.run_usec FROM gate_costs g
+WHERE g.project = ?1 AND g.killed = 0 AND g.run_usec > 0
+  AND g.id = (
+    SELECT l.id FROM gate_costs l
+    WHERE l.project = g.project AND l.kind = g.kind AND l.argv = g.argv AND l.killed = 0 AND l.run_usec > 0
+    ORDER BY l.ended DESC, l.id DESC
+    LIMIT 1
+  )
+ORDER BY g.ended DESC, g.id DESC
+`
+
+type MeasuredDurationsRow struct {
+	Kind    string
+	Argv    string
+	RunUsec int64
+}
+
+func (q *Queries) MeasuredDurations(ctx context.Context, project string) ([]MeasuredDurationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, measuredDurations, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MeasuredDurationsRow
+	for rows.Next() {
+		var i MeasuredDurationsRow
+		if err := rows.Scan(&i.Kind, &i.Argv, &i.RunUsec); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveEpicBase = `-- name: MoveEpicBase :execrows
 UPDATE epics SET base = ?1, stored_base = ?1
 WHERE epics.id = ?2 AND epics.base = ?3 AND epics.stored_base = ?3
