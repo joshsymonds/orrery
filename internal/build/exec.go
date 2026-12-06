@@ -192,11 +192,7 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	cause := store.ClimbCause(action.Reason, action.Decision != nil)
-	to := from
-	to.Stage = StageOrchestrate
-	to.Failure = cause
-	to.NoVerdicts = ""
-	to.Held = ""
+	to := endedBuild(from, cause)
 	if action.Decision != nil {
 		to.Decisions++
 	}
@@ -219,6 +215,17 @@ func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action
 	}
 	err = r.store.EndTry(ctx, epic.ID, seq, from, to, move, park, action.Decision, r.now())
 	return r.written(ctx, epic.ID, seq, "end try", err)
+}
+
+// endedBuild returns the build a try ends on, from the build it was on, with cause as its failure: the orchestrate unit
+// decides it, with no verdicts and no hold. fail and an orchestrator-written try after a request both end a try so.
+func endedBuild(from store.TaskBuild, cause string) store.TaskBuild {
+	to := from
+	to.Stage = StageOrchestrate
+	to.Failure = cause
+	to.NoVerdicts = ""
+	to.Held = ""
+	return to
 }
 
 // sign signs the unit failure action ends view's try with, move being the try's move: the signature of the facts
@@ -313,7 +320,9 @@ func tryTree(view View, from store.TaskBuild) string {
 // attempt when the implementer writes it, and an orchestrator's try when the orchestrator does, as action's Writer names.
 // The kept work moves onto the base the try lands on first (carry), and when git keeps the work rather than moving it,
 // the try's version names the ref it is kept on (withCarryNote). A carry that fails writes nothing, and the next pass
-// tries again.
+// tries again. A task whose try is still open is a request, which the orchestrator's writer hands on: that try ends
+// first, in its own write (EndTry), as a unit's failure with action's Reason as its cause, and the orchestrator's try
+// starts from the build it leaves. A try that ended is started as it is.
 func (r *Runner) nextTry(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	next, note, carried := r.carry(ctx, epic, view, action.Next)
@@ -327,6 +336,15 @@ func (r *Runner) nextTry(ctx context.Context, epic store.EpicRow, view View, act
 	kind := store.RungAttempt
 	if action.Writer == writerOrchestrator {
 		kind = store.RungOrchestrator
+	}
+	if !endedTry(view.Task) {
+		cause := store.ClimbCause(action.Reason, true)
+		ended := endedBuild(from, cause)
+		move := store.RungMove{MovedBy: store.MovedByUnit, Cause: cause, Step: from.Step, Tree: tryTree(view, from)}
+		if err := r.store.EndTry(ctx, epic.ID, seq, from, ended, move, "", nil, r.now()); err != nil {
+			return r.written(ctx, epic.ID, seq, "end try", err)
+		}
+		from = ended
 	}
 	err := r.store.StartTry(ctx, epic.ID, seq, from, next, kind, &version, action.Decision, r.now())
 	return r.written(ctx, epic.ID, seq, "start next try", err)
