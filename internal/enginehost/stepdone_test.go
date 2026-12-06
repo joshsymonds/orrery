@@ -500,7 +500,8 @@ func TestStepDoneFallbackOwned(t *testing.T) {
 	}
 	owned := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 1), stepGitOwnedName)
 	want := "changed paths outside owned: other/outside.txt; " +
-		"take those files out of the commit, and the work in the worktree is kept"
+		"take those files out of the commit or declare each in declared_files with its reason, " +
+		"and the work in the worktree is kept"
 	if owned.OK || owned.Detail != want {
 		t.Errorf("round 1 owned check = %+v, want failure %q", owned, want)
 	}
