@@ -164,7 +164,10 @@ const (
 // ActGuard stores with its build when the guard passes the commit, nil when the return declares nothing new. Notes is
 // the whole list of notes the task holds after a move that records one, nil when the move records none; Tells is the
 // text of each note the move adds. Triggers are the planner triggers a move adds in its write, nil for none. Fault is
-// the task's fault an ActFault stores, and Wait the rest of the wait an ActBackoff waits out.
+// the task's fault an ActFault stores, and Wait the rest of the wait an ActBackoff waits out. Declared is the whole
+// list of files beyond the task's owned files an ActGuard stores with its build when the guard passes the commit, nil
+// when the return declares no new one. Version is the grant an ActGuard stores with it, the files a return declares
+// that the task does not own, and the zero version when there are none.
 type Action struct {
 	Kind        ActionKind
 	Next        store.TaskBuild
@@ -185,6 +188,7 @@ type Action struct {
 	Move        store.RungMove
 	Park        string
 	GateChanges []store.GateChange
+	Declared    []store.DeclaredFile
 	Notes       []string
 	Triggers    []store.NodeTrigger
 	Fault       *store.TaskFault
@@ -242,6 +246,9 @@ type Store interface {
 	SetTaskBuild(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
 	SetTaskBuildGateChanges(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, changes []store.GateChange,
+	) error
+	SetTaskBuildDeclaredFiles(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, declared []store.DeclaredFile,
 	) error
 	SetTaskBuildTelling(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []store.Tell, at time.Time,
