@@ -305,6 +305,12 @@ type stepRun struct {
 	// held is set when a hold lands. A held run checks nothing and arms no timer, and its turn ends are no round.
 	// Run sets it and Steps.Held reads it.
 	held atomic.Bool
+	// escalated is the watch evidence an escalate verdict held the run with, and "" when no escalation holds it (see
+	// watchEscalate). It is stored as the loop's Escalated, and a restart reads it back with the hold.
+	escalated string
+	// heldEndSig is signaled once a held run's turn end has been handled, so a ResumeEscalated waiting for that end is
+	// woken (see signalHeldEnd).
+	heldEndSig chan struct{}
 	// wakes is a one-slot channel Event signals after it hands an event to the watch, so the loop re-arms its deadline.
 	wakes chan struct{}
 	// doingWake is a one-slot channel Event signals once it has noted a top-level tool call's doing line, so the loop
@@ -370,6 +376,7 @@ func newStepRun(cfg stepRunConfig) *stepRun {
 		runDone:       make(chan struct{}),
 		calls:         make(chan stepOwnerCall),
 		gateStart:     make(chan struct{}),
+		heldEndSig:    make(chan struct{}, 1),
 		wakes:         make(chan struct{}, 1),
 		doingWake:     make(chan struct{}, 1),
 	}
@@ -586,6 +593,7 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	r.judged = row.LoopJudged
 	r.gateFrom = row.LoopGateFrom
 	r.held.Store(row.LoopHeld)
+	r.escalated = row.LoopEscalated
 	// A pending nudge is the interrupt of the running turn, so the turn's periodic check is off until its end.
 	nudging := !restore.Found && row.LoopNudge != ""
 	r.watch.restore(row.LoopNudged, !restore.Found, nudging)
@@ -676,13 +684,13 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 	if r.held.Load() {
 		if owner == "" {
 			r.heldEnded = true
+			r.signalHeldEnd()
 			if nudge != "" {
 				r.saveLoop(ctx)
 			}
 			return true
 		}
-		r.held.Store(false)
-		r.heldEnded = false
+		r.unhold()
 		return r.continueWith(ctx, StepPrompt{Text: joinNudges(nudge, owner), Sender: store.PromptSenderOwner})
 	}
 	if owner != "" {
@@ -721,8 +729,7 @@ func (r *stepRun) limitTurn(ctx context.Context) (limited, goOn bool) {
 		r.limitKind, r.limitResets = row.Kind, row.ResetsAt
 	}
 	r.nudge = ""
-	r.held.Store(false)
-	r.heldEnded = false
+	r.unhold()
 	r.setStage(store.StepStageLimited)
 	if err = r.writer.Commit(ctx, r.id, r.loopState()); err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record limit of step %s: %v", r.id, err))
@@ -782,7 +789,8 @@ func (r *stepRun) wakeCaller() {
 
 // loopState returns the loop state the run stores: its round and the rounds it sent back that a failed round is compared
 // with, the nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, the trees
-// of the done returns the judge found unmet, its usage limit, and its stage with the time the stage started.
+// of the done returns the judge found unmet, its usage limit, its stage with the time the stage started, and the evidence
+// of the escalation that holds it.
 func (r *stepRun) loopState() store.StepLoop {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
@@ -797,7 +805,7 @@ func (r *stepRun) loopStateLocked() store.StepLoop {
 		OwnerNudge: joinNudges(r.ownerNudge, r.afterRound),
 		Nudged:     r.watch.nudgeIsOpen(), Held: r.held.Load(), Judged: slices.Clone(r.judged),
 		Limited: r.limited, LimitKind: r.limitKind, LimitResets: r.limitResets, GateFrom: r.gateFrom,
-		Stage: r.stage, StageFrom: r.stageFrom,
+		Stage: r.stage, StageFrom: r.stageFrom, Escalated: r.escalated,
 	}
 }
 

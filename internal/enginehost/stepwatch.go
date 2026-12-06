@@ -44,24 +44,27 @@ const (
 // watchActionKind names what follows a monitor verdict.
 type watchActionKind string
 
-// The actions a verdict can call for. A failed monitor call takes retry: the watch asks again after its wait.
+// The actions a verdict can call for. A failed monitor call takes retry: the watch asks again after its wait. An escalate
+// verdict is stored as hold: its step is held for its orchestrator (see stepRun.watchEscalate).
 const (
 	watchActNone   watchActionKind = "none"
 	watchActNudge  watchActionKind = "nudge"
 	watchActExtend watchActionKind = "extend"
 	watchActEnd    watchActionKind = "end"
 	watchActRetry  watchActionKind = "retry"
+	watchActHold   watchActionKind = "hold"
 )
 
 // watchEnd names why a step ends.
 type watchEnd string
 
 // watchEndOvertime is the end an agent gate step's wall-time limit gives it (see stepRun.watchGateLimit). A monitor
-// verdict ends a step only when it is looping or wedged, with that verdict as the end, or when it is escalate, with
-// watchEndEscalated.
+// verdict ends a step only when it is looping or wedged, with that verdict as the end. An escalate verdict calls for
+// watchEndEscalated, which holds the step for its orchestrator rather than ending it.
 const watchEndOvertime watchEnd = "overtime"
 
-// watchEndEscalated is the end an escalate verdict gives its step (see EndEscalated).
+// watchEndEscalated is the end an escalate verdict calls for: the step is held with it and its evidence, and it ends
+// only when its orchestrator ends it (see EndEscalated).
 const watchEndEscalated watchEnd = EndEscalated
 
 // The ends a main-conversation tool call that ran past watchToolLong is shown with: it succeeded, failed, was interrupted
@@ -436,9 +439,9 @@ func (w *stepWatch) stuckCall(at time.Time) (string, bool) {
 // the step on, and otherwise calls for a nudge, which changes the watch only once it lands (see nudged). A progressing
 // or long_command verdict carries the step on: it closes the open nudge and restarts the clock of the backstop that
 // tripped, so the next overtime trip is one limit of model time on, the next silent trip ten minutes of silence on, and
-// a stuck call, whose action is extend, trips again watchToolStuck on. An escalate verdict ends the step at once, with
-// watchEndEscalated, whatever turn or call the trip was about and whether or not a nudge is open. Each verdict is kept
-// with its doing line.
+// a stuck call, whose action is extend, trips again watchToolStuck on. An escalate verdict calls for watchEndEscalated at
+// once, whatever turn or call the trip was about and whether or not a nudge is open, and the loop holds the step with it.
+// Each verdict is kept with its doing line.
 func (w *stepWatch) apply(at time.Time, trip watchTrip, verdict, doing string) watchAction {
 	w.mu.Lock()
 	defer w.mu.Unlock()
