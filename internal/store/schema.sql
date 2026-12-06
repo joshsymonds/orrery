@@ -1258,18 +1258,6 @@ CREATE TABLE design_notices_told (
     told INTEGER NOT NULL,
     PRIMARY KEY (design, epic, contract, question, step)
 );
-CREATE TABLE gate_costs (
-    id INTEGER PRIMARY KEY,
-    project TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('capture', 'node check', 'step gate')),
-    argv TEXT NOT NULL,
-    cpu_usec INTEGER NOT NULL,
-    peak_bytes INTEGER NOT NULL,
-    killed INTEGER NOT NULL,
-    ended INTEGER NOT NULL
-, run_usec INTEGER NOT NULL DEFAULT 0);
-CREATE INDEX gate_costs_argv ON gate_costs (project, argv);
-CREATE INDEX gate_costs_kind ON gate_costs (project, kind);
 CREATE TABLE epic_waits (
     epic TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1452,6 +1440,46 @@ CREATE TABLE epic_task_versions (
     PRIMARY KEY (epic, task, version)
 );
 CREATE INDEX host_inbox_follow ON host_inbox (host, follow);
+CREATE TABLE process_runs (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('step gate', 'node check', 'capture', 'release step', 'implementer command')),
+    repository TEXT NOT NULL DEFAULT '',
+    epic TEXT NOT NULL DEFAULT '',
+    task TEXT NOT NULL DEFAULT '',
+    step TEXT NOT NULL DEFAULT '',
+    gate TEXT NOT NULL DEFAULT '',
+    round INTEGER NOT NULL DEFAULT 0,
+    host TEXT NOT NULL DEFAULT '',
+    argv TEXT NOT NULL DEFAULT '[]',
+    command TEXT NOT NULL DEFAULT '',
+    command_key TEXT NOT NULL DEFAULT '',
+    workspace TEXT NOT NULL DEFAULT '',
+    revision TEXT NOT NULL DEFAULT '',
+    started INTEGER,
+    ended INTEGER,
+    run_usec INTEGER NOT NULL DEFAULT 0,
+    exit INTEGER,
+    killed INTEGER,
+    cpu_usec INTEGER,
+    peak_bytes INTEGER,
+    host_load_start REAL,
+    host_load_end REAL,
+    machine TEXT NOT NULL DEFAULT '',
+    machine_instance TEXT NOT NULL DEFAULT '',
+    machine_load_start REAL,
+    machine_load_end REAL,
+    output TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX process_runs_repository_ended ON process_runs (repository, ended);
+CREATE INDEX process_runs_repository_argv ON process_runs (repository, argv);
+CREATE INDEX process_runs_repository_kind ON process_runs (repository, kind);
+CREATE TABLE process_run_tests (
+    run INTEGER NOT NULL REFERENCES process_runs (id),
+    name TEXT NOT NULL,
+    package TEXT NOT NULL DEFAULT '',
+    duration_usec INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail', 'skip'))
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1545,6 +1573,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (180,192,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (181,193,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (182,194,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (183,195,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);

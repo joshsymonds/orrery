@@ -2924,12 +2924,30 @@ ORDER BY design, epic, contract, question, step;
 INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
 
--- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+-- name: InsertProcessRun :one
+INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
+    revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
+    machine_instance, machine_load_start, machine_load_end, output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: GetProcessRun :one
+SELECT * FROM process_runs WHERE id = ?;
+
+-- name: ListProcessRuns :many
+SELECT * FROM process_runs WHERE ?1 = '' OR repository = ?1
+ORDER BY COALESCE(ended, started) DESC, id DESC;
+
+-- name: InsertProcessRunTest :exec
+INSERT INTO process_run_tests (run, name, package, duration_usec, outcome) VALUES (?, ?, ?, ?, ?);
+
+-- name: ListProcessRunTests :many
+SELECT * FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name;
 
 -- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
-WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
+WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
+    AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1;
 

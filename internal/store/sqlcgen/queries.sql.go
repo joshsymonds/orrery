@@ -1742,26 +1742,27 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 }
 
 const expectedGateCost = `-- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
-WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+SELECT cpu_usec, peak_bytes, run_usec FROM process_runs
+WHERE repository = ?1 AND killed = 0 AND cpu_usec IS NOT NULL AND kind IN ('capture', 'node check', 'step gate')
+    AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1
 `
 
 type ExpectedGateCostParams struct {
-	Project string
-	Argv    string
-	Kind    string
+	Repository string
+	Argv       string
+	Kind       string
 }
 
 type ExpectedGateCostRow struct {
-	CpuUsec   int64
-	PeakBytes int64
+	CpuUsec   sql.NullInt64
+	PeakBytes sql.NullInt64
 	RunUsec   int64
 }
 
 func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
-	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Project, arg.Argv, arg.Kind)
+	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Repository, arg.Argv, arg.Kind)
 	var i ExpectedGateCostRow
 	err := row.Scan(&i.CpuUsec, &i.PeakBytes, &i.RunUsec)
 	return i, err
@@ -3391,6 +3392,46 @@ func (q *Queries) GetPlannerActionPark(ctx context.Context, arg GetPlannerAction
 	var park int64
 	err := row.Scan(&park)
 	return park, err
+}
+
+const getProcessRun = `-- name: GetProcessRun :one
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE id = ?
+`
+
+func (q *Queries) GetProcessRun(ctx context.Context, id int64) (ProcessRun, error) {
+	row := q.db.QueryRowContext(ctx, getProcessRun, id)
+	var i ProcessRun
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Repository,
+		&i.Epic,
+		&i.Task,
+		&i.Step,
+		&i.Gate,
+		&i.Round,
+		&i.Host,
+		&i.Argv,
+		&i.Command,
+		&i.CommandKey,
+		&i.Workspace,
+		&i.Revision,
+		&i.Started,
+		&i.Ended,
+		&i.RunUsec,
+		&i.Exit,
+		&i.Killed,
+		&i.CpuUsec,
+		&i.PeakBytes,
+		&i.HostLoadStart,
+		&i.HostLoadEnd,
+		&i.Machine,
+		&i.MachineInstance,
+		&i.MachineLoadStart,
+		&i.MachineLoadEnd,
+		&i.Output,
+	)
+	return i, err
 }
 
 const getPromptWrite = `-- name: GetPromptWrite :one
@@ -6339,35 +6380,6 @@ func (q *Queries) InsertFollowInboxItem(ctx context.Context, arg InsertFollowInb
 	return id, err
 }
 
-const insertGateCost = `-- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type InsertGateCostParams struct {
-	Project   string
-	Kind      string
-	Argv      string
-	CpuUsec   int64
-	PeakBytes int64
-	RunUsec   int64
-	Killed    int64
-	Ended     int64
-}
-
-func (q *Queries) InsertGateCost(ctx context.Context, arg InsertGateCostParams) error {
-	_, err := q.db.ExecContext(ctx, insertGateCost,
-		arg.Project,
-		arg.Kind,
-		arg.Argv,
-		arg.CpuUsec,
-		arg.PeakBytes,
-		arg.RunUsec,
-		arg.Killed,
-		arg.Ended,
-	)
-	return err
-}
-
 const insertGateTriage = `-- name: InsertGateTriage :exec
 INSERT INTO gate_triages (epic, check_id, path, step, verdict, evidence, citation, reason, created)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -6830,6 +6842,102 @@ func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueRe
 		arg.Told,
 		arg.Account,
 		arg.Chain,
+	)
+	return err
+}
+
+const insertProcessRun = `-- name: InsertProcessRun :one
+INSERT INTO process_runs (kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace,
+    revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine,
+    machine_instance, machine_load_start, machine_load_end, output)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id
+`
+
+type InsertProcessRunParams struct {
+	Kind             string
+	Repository       string
+	Epic             string
+	Task             string
+	Step             string
+	Gate             string
+	Round            int64
+	Host             string
+	Argv             string
+	Command          string
+	CommandKey       string
+	Workspace        string
+	Revision         string
+	Started          sql.NullInt64
+	Ended            sql.NullInt64
+	RunUsec          int64
+	Exit             sql.NullInt64
+	Killed           sql.NullInt64
+	CpuUsec          sql.NullInt64
+	PeakBytes        sql.NullInt64
+	HostLoadStart    sql.NullFloat64
+	HostLoadEnd      sql.NullFloat64
+	Machine          string
+	MachineInstance  string
+	MachineLoadStart sql.NullFloat64
+	MachineLoadEnd   sql.NullFloat64
+	Output           string
+}
+
+func (q *Queries) InsertProcessRun(ctx context.Context, arg InsertProcessRunParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertProcessRun,
+		arg.Kind,
+		arg.Repository,
+		arg.Epic,
+		arg.Task,
+		arg.Step,
+		arg.Gate,
+		arg.Round,
+		arg.Host,
+		arg.Argv,
+		arg.Command,
+		arg.CommandKey,
+		arg.Workspace,
+		arg.Revision,
+		arg.Started,
+		arg.Ended,
+		arg.RunUsec,
+		arg.Exit,
+		arg.Killed,
+		arg.CpuUsec,
+		arg.PeakBytes,
+		arg.HostLoadStart,
+		arg.HostLoadEnd,
+		arg.Machine,
+		arg.MachineInstance,
+		arg.MachineLoadStart,
+		arg.MachineLoadEnd,
+		arg.Output,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertProcessRunTest = `-- name: InsertProcessRunTest :exec
+INSERT INTO process_run_tests (run, name, package, duration_usec, outcome) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertProcessRunTestParams struct {
+	Run          int64
+	Name         string
+	Package      string
+	DurationUsec int64
+	Outcome      string
+}
+
+func (q *Queries) InsertProcessRunTest(ctx context.Context, arg InsertProcessRunTestParams) error {
+	_, err := q.db.ExecContext(ctx, insertProcessRunTest,
+		arg.Run,
+		arg.Name,
+		arg.Package,
+		arg.DurationUsec,
+		arg.Outcome,
 	)
 	return err
 }
@@ -14656,6 +14764,96 @@ func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([
 			&i.StateAt,
 			&i.EpicPhase,
 			&i.PhaseAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProcessRunTests = `-- name: ListProcessRunTests :many
+SELECT run, name, package, duration_usec, outcome FROM process_run_tests WHERE run = ? ORDER BY duration_usec DESC, name
+`
+
+func (q *Queries) ListProcessRunTests(ctx context.Context, run int64) ([]ProcessRunTest, error) {
+	rows, err := q.db.QueryContext(ctx, listProcessRunTests, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRunTest
+	for rows.Next() {
+		var i ProcessRunTest
+		if err := rows.Scan(
+			&i.Run,
+			&i.Name,
+			&i.Package,
+			&i.DurationUsec,
+			&i.Outcome,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProcessRuns = `-- name: ListProcessRuns :many
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE ?1 = '' OR repository = ?1
+ORDER BY COALESCE(ended, started) DESC, id DESC
+`
+
+func (q *Queries) ListProcessRuns(ctx context.Context, dollar_1 interface{}) ([]ProcessRun, error) {
+	rows, err := q.db.QueryContext(ctx, listProcessRuns, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRun
+	for rows.Next() {
+		var i ProcessRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Repository,
+			&i.Epic,
+			&i.Task,
+			&i.Step,
+			&i.Gate,
+			&i.Round,
+			&i.Host,
+			&i.Argv,
+			&i.Command,
+			&i.CommandKey,
+			&i.Workspace,
+			&i.Revision,
+			&i.Started,
+			&i.Ended,
+			&i.RunUsec,
+			&i.Exit,
+			&i.Killed,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.HostLoadStart,
+			&i.HostLoadEnd,
+			&i.Machine,
+			&i.MachineInstance,
+			&i.MachineLoadStart,
+			&i.MachineLoadEnd,
+			&i.Output,
 		); err != nil {
 			return nil, err
 		}
