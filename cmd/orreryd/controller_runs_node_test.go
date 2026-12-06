@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -84,6 +86,10 @@ func newNodeAgentWakes(
 		Scope:    scope,
 		CronHook: true,
 	})
+	// The sessions host detaches its sessions when it closes, so a holder the node started can outlive the test's
+	// sessions. This cleanup stops those holders. It is registered after the cleanups a test registers before building
+	// its node, so it runs before them, such as the removal of the test's TempDir.
+	t.Cleanup(func() { stopNodeHolders(t, holders) })
 	agent, err := node.NewAgent(node.AgentConfig{
 		Holders:  holders,
 		StateDir: stateDir,
@@ -94,6 +100,29 @@ func newNodeAgentWakes(
 		t.Fatalf("new node agent: %v", err)
 	}
 	return agent
+}
+
+// nodeHoldersStopWait bounds the stop of each holder a test node started. A holder that does not answer its stop is killed
+// once the bound ends, so the cleanup never waits on a holder that will not end.
+const nodeHoldersStopWait = 30 * time.Second
+
+// stopNodeHolders stops the holder of each session that holders lists under its state directory, which is every holder
+// the node started on this machine. Stop returns nil for a session that already ended, so each error is a holder that
+// did not stop.
+func stopNodeHolders(t *testing.T, holders *holderhost.Local) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), nodeHoldersStopWait)
+	defer cancel()
+	ids, err := holders.Sessions(ctx)
+	if err != nil {
+		t.Errorf("list the holders of the test node: %v", err)
+		return
+	}
+	for _, id := range ids {
+		if err := holders.Stop(ctx, id); err != nil {
+			t.Errorf("stop the holder of session %s of the test node: %v", id, err)
+		}
+	}
 }
 
 // runAgentOn runs agent as the node of name on keeper, a Keeper that hears name. It reports the node's health, and takes the
@@ -471,5 +500,65 @@ func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
 	}
 	if err := host.Stop(ctx, session); err != nil {
 		t.Fatalf("stop session on %s: %v", controllerNodeName, err)
+	}
+}
+
+// TestControllerTestNodeStopsItsHoldersAtCleanup checks that the test node stops the holders it started before the test's
+// TempDir is removed. A subtest starts a session through the test node and returns with the session still running. Once
+// the subtest has returned, the session's holder and the child it started are not running, and the subtest's TempDir
+// is gone, with its removal free of error.
+func TestControllerTestNodeStopsItsHoldersAtCleanup(t *testing.T) {
+	const session = "controller-left-running"
+	var (
+		dir  string
+		pids holder.Pids
+	)
+	ok := t.Run("leave a session running", func(t *testing.T) {
+		// The TempDir is made before the node, so its removal runs after the node's cleanup has stopped the holder.
+		dir = t.TempDir()
+		getenv, _ := hostMigrationEnv(t, "")
+		st := remoteGrantStore(t)
+		shell, claude := eventWakeShell(t), eventWakeClaude(t)
+		keeper := newTestKeeper(st, []string{controllerNodeName}, routingNow, idleClock{}.After)
+		reportHeartbeat(t, keeper, controllerNodeName)
+		runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, shell, claude, "", getenv))
+		host := controllerNodeHost(keeper, controllerNodeName)
+		if _, err := host.Launch(t.Context(), holderhost.Spec{Session: session, Dir: dir}); err != nil {
+			t.Fatalf("launch session on %s: %v", controllerNodeName, err)
+		}
+		holders, err := holder.HoldersDir(getenv)
+		if err != nil {
+			t.Fatalf("holders directory: %v", err)
+		}
+		sessionDir, err := holder.SessionDir(holders, session)
+		if err != nil {
+			t.Fatalf("session directory: %v", err)
+		}
+		pids, err = holder.ReadPids(sessionDir)
+		if err != nil {
+			t.Fatalf("read the pids of session %s: %v", session, err)
+		}
+	})
+	if !ok {
+		t.Fatal("the subtest failed, so its node, session or TempDir did not clean up")
+	}
+	for _, p := range []struct {
+		what  string
+		pid   int
+		start string
+	}{
+		{what: "holder", pid: pids.Holder, start: pids.HolderStart},
+		{what: "child", pid: pids.Child, start: pids.ChildStart},
+	} {
+		running, err := holder.Running(p.pid, p.start)
+		if err != nil {
+			t.Fatalf("read the state of the %s %d of session %s: %v", p.what, p.pid, session, err)
+		}
+		if running {
+			t.Errorf("the %s %d of session %s is running after the test node's cleanup", p.what, p.pid, session)
+		}
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("TempDir %s of the subtest is not removed: %v", dir, err)
 	}
 }
