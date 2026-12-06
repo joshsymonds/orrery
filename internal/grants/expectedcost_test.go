@@ -46,12 +46,11 @@ func expectFromStore(s *store.Store, calls *[]expectCall) expectFunc {
 // killed or not, and ended offset seconds after fixedNow.
 func expectRun(t *testing.T, s *store.Store, kind Kind, argv []string, cost store.GateCost, killed bool, offset int64) {
 	t.Helper()
-	run := store.GateCostRun{
-		Project: expectProject, Kind: string(kind), Argv: argv, Cost: cost, Killed: killed,
+	if _, err := s.RecordProcessRun(t.Context(), store.ProcessRun{
+		Kind: string(kind), Repository: expectProject, Argv: argv, Cost: &cost, Killed: &killed,
 		Ended: fixedNow().Add(time.Duration(offset) * time.Second),
-	}
-	if err := s.RecordGateCost(t.Context(), run); err != nil {
-		t.Fatalf("RecordGateCost %s %v: %v", kind, argv, err)
+	}); err != nil {
+		t.Fatalf("RecordProcessRun %s %v: %v", kind, argv, err)
 	}
 }
 

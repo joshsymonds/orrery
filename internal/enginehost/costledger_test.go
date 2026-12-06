@@ -20,18 +20,21 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// costLedgerFake is a GateCostLedger that keeps each run it is given. err, when not nil, is what each write returns.
-// granted holds the start of each live grant the fake reads, by grant id; a grant it does not hold is not live.
+// costLedgerFake is a GateCostLedger that keeps each process run it is given. err, when not nil, is what each write
+// returns. granted holds the start of each live grant the fake reads, by grant id; a grant it does not hold is not live.
 type costLedgerFake struct {
 	err     error
-	runs    []store.GateCostRun
+	runs    []store.ProcessRun
 	granted map[string]time.Time
 }
 
-// RecordGateCost implements GateCostLedger for the fake.
-func (f *costLedgerFake) RecordGateCost(_ context.Context, run store.GateCostRun) error {
+// RecordProcessRun implements GateCostLedger for the fake: it keeps run under the next id, or returns err when it is set.
+func (f *costLedgerFake) RecordProcessRun(_ context.Context, run store.ProcessRun) (int64, error) {
 	f.runs = append(f.runs, run)
-	return f.err
+	if f.err != nil {
+		return 0, f.err
+	}
+	return int64(len(f.runs)), nil
 }
 
 // GrantGranted implements GateCostLedger for the fake: it returns the start granted holds for id, and an error when
@@ -107,17 +110,19 @@ func costLedgerRequest(kind grants.Kind, argv []string) grants.Request {
 	return req
 }
 
-// costLedgerEntry returns the ledger entry of a run of the gate req names, with cost and killed.
-func costLedgerEntry(req grants.Request, cost *store.GateCost, killed bool) store.GateCostRun {
-	return store.GateCostRun{
-		Project: req.Project, Kind: string(req.Kind), Argv: req.Command, Cost: *cost, Killed: killed,
+// costLedgerEntry returns the process run of a gate the request req names, with cost, which is nil for a gate that
+// measured none, and killed.
+func costLedgerEntry(req grants.Request, cost *store.GateCost, killed bool) store.ProcessRun {
+	return store.ProcessRun{
+		Repository: req.Project, Kind: string(req.Kind), Argv: req.Command, Cost: cost, Killed: &killed,
 	}
 }
 
-// requireCostLedgerEntry fails unless runs holds exactly one run, and it is want. The end time is checked to be set,
-// and not compared, since a test reads no clock. The run time is not compared either: the gate's clock is the real one,
-// and TestGateLedgerRecordsRunTime checks the run time with an injected clock.
-func requireCostLedgerEntry(t *testing.T, runs []store.GateCostRun, want store.GateCostRun) {
+// requireCostLedgerEntry fails unless runs holds exactly one run, and it is want in the fields the cost ledger tests
+// check: its kind, project, argv, cost and killed flag. The end time is checked to be set, and not compared, since a
+// test reads no clock. The start, the run time, the workspace and the exit are not compared either: the gate's clock is
+// the real one, and TestGateLedgerRecordsRunTime checks the run time with an injected clock.
+func requireCostLedgerEntry(t *testing.T, runs []store.ProcessRun, want store.ProcessRun) {
 	t.Helper()
 	if len(runs) != 1 {
 		t.Fatalf("ledger entries = %d, want 1", len(runs))
@@ -126,8 +131,7 @@ func requireCostLedgerEntry(t *testing.T, runs []store.GateCostRun, want store.G
 	if got.Ended.IsZero() {
 		t.Fatal("ledger entry has no end time")
 	}
-	got.Ended = time.Time{}
-	got.RunUsec = 0
+	got.Started, got.Ended, got.RunUsec, got.Workspace, got.Exit = time.Time{}, time.Time{}, 0, "", nil
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ledger entry = %+v, want %+v", got, want)
 	}
@@ -209,21 +213,21 @@ func TestCostLedgerRecordedRequestCarriesItsKind(t *testing.T) {
 }
 
 // TestCostLedgerRecordedGateEndEntersItsRun checks that a gate reattached after its holder ended enters its run in the
-// ledger when its record measured a cost: killed at its limit, killed by its scope's memory cap, or neither. A record
-// that measured no cost enters nothing.
+// ledger whatever its record measured: killed at its limit, killed by its scope's memory cap, or neither. A record that
+// measured no cost enters its run with no cost.
 func TestCostLedgerRecordedGateEndEntersItsRun(t *testing.T) {
 	t.Parallel()
 	argv := []string{"/bin/sh", "-c", "exit 0"}
 	cases := []struct {
-		name    string
-		exit    holder.Exit
-		entered bool
-		killed  bool
+		name   string
+		exit   holder.Exit
+		cost   *store.GateCost
+		killed bool
 	}{
 		{
-			name:    "ended with its cost",
-			exit:    holder.Exit{Reason: holder.ReasonExited, Code: 0, Cost: gateCostKeptHolderCost()},
-			entered: true,
+			name: "ended with its cost",
+			exit: holder.Exit{Reason: holder.ReasonExited, Code: 0, Cost: gateCostKeptHolderCost()},
+			cost: gateCostKeptWant(),
 		},
 		{
 			name: "killed at its limit",
@@ -233,16 +237,16 @@ func TestCostLedgerRecordedGateEndEntersItsRun(t *testing.T) {
 				Signal: "killed",
 				Cost:   gateCostKeptHolderCost(),
 			},
-			entered: true,
-			killed:  true,
+			cost:   gateCostKeptWant(),
+			killed: true,
 		},
 		{
 			name: "killed by its scope's memory cap",
 			exit: holder.Exit{
 				Reason: holder.ReasonExited, Code: -1, Signal: "killed", Cost: gateCostKeptHolderCost(), MemoryKills: 2,
 			},
-			entered: true,
-			killed:  true,
+			cost:   gateCostKeptWant(),
+			killed: true,
 		},
 		{
 			name: "record without a cost",
@@ -264,33 +268,28 @@ func TestCostLedgerRecordedGateEndEntersItsRun(t *testing.T) {
 			if _, err := readoptGrantedGate(t.Context(), &fakeGatePools{}, req, run, "grant-1"); err != nil {
 				t.Fatalf("readoptGrantedGate: %v", err)
 			}
-			if !tc.entered {
-				if len(ledger.runs) != 0 {
-					t.Fatalf("ledger entries = %d, want none for a gate with no measured cost", len(ledger.runs))
-				}
-				return
-			}
-			requireCostLedgerEntry(t, ledger.runs, costLedgerEntry(req, gateCostKeptWant(), tc.killed))
+			requireCostLedgerEntry(t, ledger.runs, costLedgerEntry(req, tc.cost, tc.killed))
 		})
 	}
 }
 
 // TestCostLedgerRecordedLiveGateEntersItsRun checks that a gate that ends on its own while it runs enters its run in
-// the ledger with its measured cost, killed when its scope's memory cap killed a process, and not killed otherwise.
+// the ledger, with its measured cost when it measured one, killed when its scope's memory cap killed a process, and not
+// killed otherwise.
 func TestCostLedgerRecordedLiveGateEntersItsRun(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name    string
-		host    costedHost
-		entered bool
-		killed  bool
+		name   string
+		host   costedHost
+		cost   *store.GateCost
+		killed bool
 	}{
-		{name: "ended with its cost", host: costedHost{cost: gateCostKeptHolderCost()}, entered: true},
+		{name: "ended with its cost", host: costedHost{cost: gateCostKeptHolderCost()}, cost: gateCostKeptWant()},
 		{
-			name:    "memory cap killed a process",
-			host:    costedHost{cost: gateCostKeptHolderCost(), memoryKills: 1},
-			entered: true,
-			killed:  true,
+			name:   "memory cap killed a process",
+			host:   costedHost{cost: gateCostKeptHolderCost(), memoryKills: 1},
+			cost:   gateCostKeptWant(),
+			killed: true,
 		},
 		{name: "no measured cost", host: costedHost{}},
 	}
@@ -310,13 +309,7 @@ func TestCostLedgerRecordedLiveGateEntersItsRun(t *testing.T) {
 			if result.Exit != 0 {
 				t.Fatalf("Exit = %d, want the gate's exit 0", result.Exit)
 			}
-			if !tc.entered {
-				if len(ledger.runs) != 0 {
-					t.Fatalf("ledger entries = %d, want none for a gate with no measured cost", len(ledger.runs))
-				}
-				return
-			}
-			requireCostLedgerEntry(t, ledger.runs, costLedgerEntry(req, gateCostKeptWant(), tc.killed))
+			requireCostLedgerEntry(t, ledger.runs, costLedgerEntry(req, tc.cost, tc.killed))
 		})
 	}
 }
@@ -339,7 +332,7 @@ func TestCostLedgerRecordedFailedWriteKeepsOutcome(t *testing.T) {
 	if len(ledger.runs) != 1 {
 		t.Fatalf("ledger writes = %d, want the one attempt", len(ledger.runs))
 	}
-	if !strings.Contains(logs.String(), "gate cost not recorded") {
+	if !strings.Contains(logs.String(), "gate run not recorded") {
 		t.Errorf("log = %q, want the failed write logged", logs.String())
 	}
 }
