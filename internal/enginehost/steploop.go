@@ -922,7 +922,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		if head.Status == r.doneValue && r.writing {
 			commit = r.stepLoopCommit(ctx, head.Commit)
 			var ok bool
-			if checks, gateDir, note, ok = r.writingChecks(ctx, round, commit, checks); !ok {
+			if checks, gateDir, note, ok = r.writingChecks(ctx, round, commit, value, checks); !ok {
 				return false
 			}
 			lines = r.countLinesOf(ctx, commit)
@@ -1062,22 +1062,23 @@ func stepLoopReturnRecord(round int, failures []string) store.StepCheck {
 	}
 }
 
-// doneChecks appends the checks of a writing step's done return to checks, and returns the holder directory of the
-// gate it ran, which the caller clears once the return is stored, or at once when the checks fail. The commit checks
-// run first: the four of commitChecks, or without the owned check when the step is unowned. The gate runs only when
-// they all pass and a gate is set. A gate that cannot run is an error:
-// errGateLost when its outcome is lost, and errGateDetach when it is left running under its holder. The gate's check
-// opens with the record of its run, stepGateRecord. The step row stores the gate's grant, holder and round before the
-// gate launches. runDoneGate re-adopts a gate the restored row stores as running in this round. It returns the note a
-// triage ruling carries into the round's send-back, empty when no triage ruled (see runGateRound).
-func (r *stepRun) doneChecks(ctx context.Context, round int, commit string,
+// doneChecks appends the checks of a writing step's done return value to checks, and returns the holder directory of
+// the gate it ran, which the caller clears once the return is stored, or at once when the checks fail. The commit
+// checks run first: the four of commitChecks, whose owned check also accepts the paths value declares in
+// declared_files, or without the owned check when the step is unowned. The gate runs only when they all pass and a gate
+// is set. A gate that cannot run is an error: errGateLost when its outcome is lost, and errGateDetach when it is left
+// running under its holder. The gate's check opens with the record of its run, stepGateRecord. The step row stores the
+// gate's grant, holder and round before the gate launches. runDoneGate re-adopts a gate the restored row stores as
+// running in this round. It returns the note a triage ruling carries into the round's send-back, empty when no triage
+// ruled (see runGateRound).
+func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
 	passed := true
 	var ran []stepCheck
 	if r.unowned {
 		ran = commitChecksWithoutOwned(ctx, r.host, r.dir, r.start, commit)
 	} else {
-		ran = commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned)
+		ran = commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned, stepDeclaredPaths(value)...)
 	}
 	for _, c := range ran {
 		checks = append(checks, stepLoopRecord(round, c))
@@ -1231,15 +1232,15 @@ func (r *stepRun) keepGateLog(ctx context.Context, round int, result gateResult)
 	return path, nil
 }
 
-// writingChecks runs the done checks of a writing step's return with doneChecks. A failed run ends the step: errGateLost
-// ends it engine_restarted, errGateUngranted ends it failed naming the grant fault, since the gate's pool grant ended
-// before or while it ran, and any other error ends it failed. errGateDetach ends nothing: the gate runs on under its
-// holder, so the step is left open for re-adoption, with no end stored and no session stopped, and the holder's
-// directory is not cleared. It returns the checks, the gate's holder directory, the note a triage ruling carries into the
-// round's send-back, and whether the run goes on.
-func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
+// writingChecks runs the done checks of a writing step's return value with doneChecks. A failed run ends the step:
+// errGateLost ends it engine_restarted, errGateUngranted ends it failed naming the grant fault, since the gate's pool
+// grant ended before or while it ran, and any other error ends it failed. errGateDetach ends nothing: the gate runs on
+// under its holder, so the step is left open for re-adoption, with no end stored and no session stopped, and the
+// holder's directory is not cleared. It returns the checks, the gate's holder directory, the note a triage ruling
+// carries into the round's send-back, and whether the run goes on.
+func (r *stepRun) writingChecks(ctx context.Context, round int, commit string, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, string, string, bool) {
-	checks, gateDir, note, err := r.doneChecks(ctx, round, commit, checks)
+	checks, gateDir, note, err := r.doneChecks(ctx, round, commit, value, checks)
 	switch {
 	case errors.Is(err, errGateDetach):
 		return checks, "", "", false
