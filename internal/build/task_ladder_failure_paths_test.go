@@ -2,7 +2,6 @@ package build
 
 import (
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,8 +70,8 @@ func ladderPathsVerifyBuild(f *passFixture) store.TaskBuild {
 // result moves the build to orchestrate and climbs nothing, on a build with no decisions made and on one with three,
 // and unless an orchestrator step that failed on it climbs nothing either: the orchestrator runs again under its next
 // rerun, on the task's rung, with no needs files stored. The request's fallback, which names the request in a decision's
-// record and a park, gives reason and carries the needs files wantNeeds.
-func ladderPathsReturned(t *testing.T, status, result, reason string, wantNeeds []string) {
+// record and a park, gives reason and carries no paths.
+func ladderPathsReturned(t *testing.T, status, result, reason string) {
 	t.Helper()
 	for _, decisions := range []int64{0, 3} {
 		f := newPassFixture(t)
@@ -105,8 +104,8 @@ func ladderPathsReturned(t *testing.T, status, result, reason string, wantNeeds 
 		}
 		fallback := requestFallback(view)
 		ladderPathsWantFail(t, fallback, reason)
-		if !slices.Equal(fallback.NeedsFiles, wantNeeds) {
-			t.Errorf("fallback NeedsFiles = %v, want %v", fallback.NeedsFiles, wantNeeds)
+		if len(fallback.NeedsFiles) != 0 {
+			t.Errorf("fallback NeedsFiles = %v, want none", fallback.NeedsFiles)
 		}
 	}
 }
@@ -178,19 +177,20 @@ func TestTaskLadderFailurePathsRedHoldsAtBase(t *testing.T) {
 
 // TestTaskLadderFailurePathsReturned: an implementer step that ended returned is a request for the orchestrator however
 // many decisions its build has made, and an orchestrator step that fails on it climbs no rung but runs again. The
-// request's fallback names the status and summary of its return, carrying the files a needs_context return names.
+// request's fallback names the status and summary of its return, and no path, even one the return declares.
 func TestTaskLadderFailurePathsReturned(t *testing.T) {
 	t.Parallel()
 	t.Run("needs_context", func(t *testing.T) {
 		t.Parallel()
 		ladderPathsReturned(t, "needs_context",
-			`{"status":"needs_context","summary":"the spec is short","needs_files":["thing.go"]}`,
-			"returned needs_context: the spec is short", []string{"thing.go"})
+			`{"status":"needs_context","summary":"the spec is short","declared_files":[{"path":"thing.go",`+
+				`"reason":"the spec needs it"}]}`,
+			"returned needs_context: the spec is short")
 	})
 	t.Run("blocked", func(t *testing.T) {
 		t.Parallel()
 		ladderPathsReturned(t, "blocked", `{"status":"blocked","summary":"the gate is broken"}`,
-			"returned blocked: the gate is broken", nil)
+			"returned blocked: the gate is broken")
 	})
 }
 

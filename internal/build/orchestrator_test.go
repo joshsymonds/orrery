@@ -20,7 +20,8 @@ const orchImplStep = "impl-step"
 func orchReturned() *store.StepRow {
 	return &store.StepRow{
 		ID: orchImplStep, End: endReturned, Status: "needs_context",
-		Result: `{"status":"needs_context","summary":"the spec is short","needs_files":["b.go"]}`,
+		Result: `{"status":"needs_context","summary":"the spec is short",` +
+			`"declared_files":[{"path":"b.go","reason":"the spec needs it"}]}`,
 	}
 }
 
@@ -703,7 +704,8 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 			view := decided(rerunRet, "c1")
 			view.Returned = &store.StepRow{
 				ID: orchImplStep, End: endReturned, Status: "needs_context",
-				Result: `{"status":"needs_context","summary":"the spec is short","needs_files":["c.go"]}`,
+				Result: `{"status":"needs_context","summary":"the spec is short","declared_files":` +
+					`[{"path":"c.go","reason":"the spec needs it"}]}`,
 			}
 			return view
 		}(),
@@ -735,7 +737,8 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 	reworded := decided(rerunRet, "c1")
 	reworded.Returned = &store.StepRow{
 		ID: orchImplStep, End: endReturned, Status: "needs_context",
-		Result: `{"status":"needs_context","summary":"the spec is still short","needs_files":["b.go"]}`,
+		Result: `{"status":"needs_context","summary":"the spec is still short",` +
+			`"declared_files":[{"path":"b.go","reason":"the spec needs it"}]}`,
 	}
 	if got := Decide(reworded); got.Kind != ActPark {
 		t.Errorf("the same rerun after a reworded request = %v, want a park", got.Kind)

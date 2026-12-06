@@ -31,11 +31,15 @@ func orchID(rerun, decisions int64) string {
 	return StepID(passEpic, 1, StageOrchestrate, 1, rerun, decisions, 0)
 }
 
-// returnRequest ends task 1's implementer step at rerun as returned with status, the kept return of summary and needs,
-// in its implement worktree.
-func (f *passFixture) returnRequest(rerun int64, status, summary string, needs ...string) {
+// returnRequest ends task 1's implementer step at rerun as returned with status, the kept return of summary and the
+// files declared beyond its owned list, each with a reason, in its implement worktree.
+func (f *passFixture) returnRequest(rerun int64, status, summary string, declared ...string) {
 	f.t.Helper()
-	ret, err := json.Marshal(map[string]any{"status": status, "summary": summary, "needs_files": needs})
+	files := make([]map[string]string, 0, len(declared))
+	for _, path := range declared {
+		files = append(files, map[string]string{"path": path, "reason": "needed by the request"})
+	}
+	ret, err := json.Marshal(map[string]any{"status": status, "summary": summary, "declared_files": files})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -448,12 +452,12 @@ func TestOrchestratePassGrantsAFreeFile(t *testing.T) {
 	}
 }
 
-// waitFile is the file task 2 of the wait fixture owns, which task 1's implementer asks for.
+// waitFile is the file task 2 of the wait fixture owns, which task 1's implementer declares.
 const waitFile = "internal/other/a.go"
 
-// newWaitFixture returns a fixture whose task 2 owns waitFile, and whose task 1 asked for it and for a path the planner
-// refuses. A file another task holds is granted by rule, so the refused path keeps the whole request for the
-// orchestrator, and task 1 is at orchestrate with its orchestrator started.
+// newWaitFixture returns a fixture whose task 2 owns waitFile, and whose task 1 declared it and a path the planner
+// refuses. A request goes to the orchestrator whatever it declares, so task 1 is at orchestrate with its orchestrator
+// started.
 func newWaitFixture(t *testing.T) *passFixture {
 	t.Helper()
 	const file = waitFile
@@ -466,7 +470,7 @@ func newWaitFixture(t *testing.T) *passFixture {
 	f.returnRequest(0, "needs_context", "needs the other file", file, ".git/config")
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	if f.task().Build.Stage != StageOrchestrate {
-		t.Fatalf("build at %q, want orchestrate after the request named a refused path", f.task().Build.Stage)
+		t.Fatalf("build at %q, want orchestrate after the request declared its files", f.task().Build.Stage)
 	}
 	return f
 }
@@ -512,7 +516,8 @@ func TestOrchestratePassGrantOfAHeldFileIsStoredWhenItsHolderReopens(t *testing.
 	}
 	view := View{Epic: passEpic, Task: f.task(), Returned: &store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: endReturned, Status: "needs_context",
-		Result: `{"status":"needs_context","summary":"needs the other file","needs_files":["` + file + `"]}`,
+		Result: `{"status":"needs_context","summary":"needs the other file","declared_files":[{"path":"` + file +
+			`","reason":"the spec needs it"}]}`,
 	}, Step: orchDone(ret), Peers: peers}
 	ladderClimbBefore(f, 1)
 	if !f.runner.execute(f.ctx, f.epic(), view, Decide(view)) {
