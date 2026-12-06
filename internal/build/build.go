@@ -389,7 +389,8 @@ func (packageGit) RemoveWorktrees(ctx context.Context, host hostexec.Host, repo,
 // reproduction without it. Hosts resolves each epic's Host, which is the host the epic's repository writes and reads
 // run on; a nil Hosts is hostexec.LocalHosts. Wake, when set, is called with an epic whose task's unit waited out the
 // wait of a free rerun, once that wait has passed, so the epic's flow passes the task again; with none, the wait ends at
-// the next pass the flow makes for any other reason.
+// the next pass the flow makes for any other reason. Runs is the run control that the rulings on exceptional runs are
+// carried out through.
 type Config struct {
 	Store    Store
 	Steps    Steps
@@ -402,6 +403,7 @@ type Config struct {
 	Now      func() time.Time
 	Logger   *slog.Logger
 	Wake     func(epics []string)
+	Runs     enginehost.RunControl
 }
 
 // Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
@@ -421,6 +423,7 @@ type Runner struct {
 	wake      func(epics []string)
 	afterFunc func(time.Duration, func())
 	stuck     stuckBook
+	runs      enginehost.RunControl
 
 	waitMu sync.Mutex
 	waking map[string]bool
@@ -433,6 +436,7 @@ func New(cfg Config) *Runner {
 		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger, wake: cfg.Wake,
 		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 		waking:    map[string]bool{},
+		runs:      cfg.Runs,
 	}
 	if runner.git == nil {
 		runner.git = packageGit{}

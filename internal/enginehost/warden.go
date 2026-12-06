@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -23,19 +24,24 @@ type WardenChoice string
 
 // The choices a warden step makes. WardenReorder moves the host's waiting requests into a new order. WardenCancel
 // cancels a capture. WardenAsk sends a question to the gatherers of an epic. WardenWait does nothing and checks again
-// later. WardenTell tells the owner of the host what the warden has seen.
+// later. WardenTell tells the owner of the host what the warden has seen. WardenLetRun, WardenRerun and WardenMove rule
+// on a run past an exceptional point: the run goes on, reruns on its host, or reruns on the host Host names. The schema
+// does not offer these three choices yet, so a step cannot return them.
 const (
 	WardenReorder WardenChoice = "reorder"
 	WardenCancel  WardenChoice = "cancel"
 	WardenAsk     WardenChoice = "ask"
 	WardenWait    WardenChoice = "wait"
 	WardenTell    WardenChoice = "tell"
+	WardenLetRun  WardenChoice = "let_run"
+	WardenRerun   WardenChoice = "rerun"
+	WardenMove    WardenChoice = "move"
 )
 
 // WardenReturn is what a warden step returns. Choice names the decision, and the fields after it carry the arguments of
-// that choice: Requests for WardenReorder, Capture for WardenCancel, Epic, Briefs and Ask for WardenAsk, and Words for
-// WardenTell. Reason says why the step decided as it did. NextCheckSeconds asks for a check of the host after that many
-// seconds.
+// that choice: Requests for WardenReorder, Capture for WardenCancel, Epic, Briefs and Ask for WardenAsk, Words for
+// WardenTell, and for the choices on an exceptional run, Run, the grant of the run, and Host for WardenMove. Reason says
+// why the step decided as it did. NextCheckSeconds asks for a check of the host after that many seconds.
 type WardenReturn struct {
 	Choice           WardenChoice `json:"choice"`
 	Requests         []string     `json:"requests"`
@@ -44,13 +50,17 @@ type WardenReturn struct {
 	Briefs           []string     `json:"briefs"`
 	Ask              string       `json:"ask"`
 	Words            string       `json:"words"`
+	Run              string       `json:"run"`
+	Host             string       `json:"host"`
 	Reason           string       `json:"reason"`
 	NextCheckSeconds int64        `json:"nextCheckSeconds"`
 }
 
 // WardenBroker is the part of the grant broker the warden reads and acts on: a host's board, the queue order of its
-// waiting requests, and a check of the host after a delay. *grants.Broker satisfies it.
+// waiting requests, a check of the host after a delay, and the rulings on exceptional runs (RunControl). *grants.Broker
+// satisfies it.
 type WardenBroker interface {
+	RunControl
 	Board(host string) grants.Board
 	Reorder(host string, requests []string) error
 	WardenCheck(host string, after time.Duration)
@@ -71,17 +81,21 @@ type WardenOwner interface {
 	Tell(ctx context.Context, host, words, board string)
 }
 
-// WardenStore is the part of the store the warden reads epics and their open steps from.
+// WardenStore is the part of the store the warden reads epics, their open steps and the process runs of a command from.
+// CommandRuns reads the runs of a command in a repository, newest first, which the exceptional-run watch compares a
+// run with.
 type WardenStore interface {
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	EpicHost(ctx context.Context, epic string) (string, error)
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)
+	CommandRuns(ctx context.Context, repository, commandKey string, limit int) ([]store.ProcessRun, error)
 }
 
 // WardenConfig is what a Warden runs with. Broker, Captures, Gatherers, Owner, Steps and Store are the parts it acts on
 // and reads from. HostLoad reads the load of a host, and Getenv reads an environment variable. Now stamps the wake that
 // starts a step after wakes merged while one ran, and After returns the channel a subscription that failed is tried
-// again after, nil being time.After. Logger receives the warden's messages.
+// again after, nil being time.After. Logger receives the warden's messages. Tasks carries out the rulings on
+// exceptional runs, Live reads the runs live on the hosts, and Hosts resolves the host names a move may name.
 type WardenConfig struct {
 	Broker    WardenBroker
 	Captures  WardenCaptures
@@ -94,6 +108,9 @@ type WardenConfig struct {
 	Now       func() time.Time
 	After     func(time.Duration) <-chan time.Time
 	Logger    *slog.Logger
+	Tasks     ExceptionalTasks
+	Live      *LiveRuns
+	Hosts     hostexec.Hosts
 }
 
 // wardenTaskPrefix heads the Task each warden step is labeled with: the prefix and the host the step is for.
@@ -510,6 +527,8 @@ func (w *Warden) carryOut(ctx context.Context, host string, ret WardenReturn) st
 	case WardenTell:
 		w.cfg.Owner.Tell(ctx, host, ret.Words, wardenBoardText(w.read(ctx, host)))
 		return "tell: the owner was told"
+	case WardenLetRun, WardenRerun, WardenMove:
+		// The schema does not offer these choices yet, so none is carried out here.
 	}
 	return fmt.Sprintf("no choice: %q is not a choice", ret.Choice)
 }
@@ -610,6 +629,8 @@ func wardenChoiceFailures(
 			return []string{"tell has no words"}
 		}
 		return nil
+	case WardenLetRun, WardenRerun, WardenMove:
+		// The schema does not offer these choices yet, so the return check does not accept them.
 	}
 	return []string{fmt.Sprintf("choice %q is not one of reorder, cancel, ask, wait, tell", ret.Choice)}
 }

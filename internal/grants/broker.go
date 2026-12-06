@@ -75,7 +75,9 @@ type HostProcesses interface {
 // waits on or a settling run is on; nil means the broker reads no host state, and then it admits by the pool rules alone.
 // Hosts holds the hosts other than Host whose pools and processes the broker follows, by host name: a request from one of
 // them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf). Wake is called
-// with each warden wake, outside the broker's lock, and nil means there is no warden.
+// with each warden wake, outside the broker's lock, and nil means there is no warden. Normal reads the normal run time
+// of a NormalQuery: the median run time of its past runs and how many runs that median is read from. A nil Normal
+// watches no run for exceeding its exceptional points.
 type Config struct {
 	Host        string
 	Hosts       map[string]HostProcesses
@@ -91,6 +93,7 @@ type Config struct {
 	Expect      func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
 	Sample      func(ctx context.Context, host string) (HostState, error)
 	Wake        func(WardenWake)
+	Normal      func(ctx context.Context, q NormalQuery) (median time.Duration, runs int, err error)
 }
 
 // storeRetry is how long the broker waits before it settles again after the store refused a write.
@@ -122,19 +125,25 @@ const remoteAskBound = 15 * time.Second
 // request from another host may use the pools that name that host, and its grant follows that host's processes. Kind is
 // what the request runs for, and empty for a request orreryd did not launch. Epic is the epic the request runs for, and
 // Ref is its unit: a capture id, a step id or a node check id. Epic and Ref are empty for a request orreryd did not
-// launch.
+// launch. Task is the label T<n> of the task the request's epic gives the run, empty when none. Repository is the
+// absolute path of the repository the run belongs to on its host, and Workspace is the directory the run runs in.
+// Limit is the time limit the run was given, zero for none.
 type Request struct {
-	Project   string
-	Pools     []pools.Pool
-	Needs     []Need
-	ClientPID int
-	Holder    string
-	GrantID   string
-	Command   []string
-	Host      string
-	Kind      Kind
-	Epic      string
-	Ref       string
+	Project    string
+	Pools      []pools.Pool
+	Needs      []Need
+	ClientPID  int
+	Holder     string
+	GrantID    string
+	Command    []string
+	Host       string
+	Kind       Kind
+	Epic       string
+	Ref        string
+	Task       string
+	Repository string
+	Workspace  string
+	Limit      time.Duration
 }
 
 // Grant holds Members until the Acquire that granted it returns. Expected is what the request's command was expected to
@@ -147,11 +156,13 @@ type Grant struct {
 
 // Event is one message of an Acquire. Position is the request's place in the queue, counted from 1, and it is sent
 // when the request queues. Grant is sent once the grant is stored and its members are held. Stop names the granted
-// members a hold keeps, and is sent once to a grant that a hold stops.
+// members a hold keeps, and is sent once to a grant that a hold stops. Ruled is the ruling that stops the grant, and is
+// sent once to the call of a grant that a ruling stops.
 type Event struct {
 	Position int
 	Grant    *Grant
 	Stop     []Member
+	Ruled    *RunStop
 }
 
 // Broker grants members of pools to requests. It owns the pools in use, the state of each member, the queue of waiting
@@ -1044,6 +1055,27 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 	delete(b.holds, key)
 	b.settleLocked(storeCtx)
 	return nil
+}
+
+// StopRun carries out the ruling stop on the granted run it names. An empty stop.Host reruns the run on its own host, a
+// host name moves the rerun there, and stop.End ends the run with no rerun. The Acquire call that holds the grant is
+// sent the ruling as Event.Ruled. It returns ErrNotRunning when no granted run has the grant id.
+func (b *Broker) StopRun(_ RunStop) error {
+	// Stub: no ruling is carried out until the exceptional-run watch is built.
+	return errExceptionalNotBuilt
+}
+
+// LookAgain makes the watch look at the granted run grant again once the delay after has passed, so that the run's
+// exceptional points are judged afresh then. It returns ErrNotRunning when no granted run has the grant id.
+func (b *Broker) LookAgain(_ string, _ time.Duration) error {
+	// Stub: no look is armed until the exceptional-run watch is built.
+	return errExceptionalNotBuilt
+}
+
+// ReportMachine records machine as the machine the granted run grant says it runs on, so that the run's BoardRun names
+// that machine from then on.
+func (b *Broker) ReportMachine(_, _ string) {
+	// Stub: no machine is recorded until the exceptional-run watch is built.
 }
 
 // Close stops the broker: calls still blocked return ErrClosed, stored grants stay for the next broker, the exit

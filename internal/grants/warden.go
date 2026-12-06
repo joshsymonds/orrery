@@ -3,16 +3,19 @@ package grants
 import "time"
 
 // WakeReason is a fact that wakes the warden: a host with requests waiting and nothing running on it, a running request
-// that is behind what it was expected to cost, or a check that WardenCheck asked for.
+// that is behind what it was expected to cost, a check that WardenCheck asked for, or a granted run past one of its
+// exceptional points.
 type WakeReason string
 
 // The reasons a warden wake names. WakeNothingRuns is a host with requests waiting and none running on it.
 // WakeBehindForecast is a running request that has taken longer than its expectation says it should. WakeCheck is a
-// check that WardenCheck asked for, once its delay has passed.
+// check that WardenCheck asked for, once its delay has passed. WakeExceptional is a granted run that has passed its
+// failure point or its disaster point, as ExceptionalPoints gives them.
 const (
 	WakeNothingRuns    WakeReason = "nothing runs"
 	WakeBehindForecast WakeReason = "behind forecast"
 	WakeCheck          WakeReason = "check"
+	WakeExceptional    WakeReason = "exceptional run"
 )
 
 // WardenWake is one wake of the warden for Host, at At. Reasons holds the reasons that fired, and Why holds one line per
@@ -35,20 +38,35 @@ type Board struct {
 }
 
 // BoardRun is a granted request running on the host of a Board. Grant is its grant id, and Epic, Ref and Project say what
-// it runs for, where Ref is its unit: a capture id, a step id or a node check id. Kind and Command say what it runs, and
-// Expected is what it was expected to cost. Current is its memory in bytes as the last sample read it, and CurrentSeen
-// reports whether a sample read it. Since is when the run began.
+// it runs for, where Ref is its unit: a capture id, a step id or a node check id. Task is the label T<n> of the task of
+// its epic, empty when none, Repository is the absolute path of the repository it belongs to on its host, and Workspace
+// is the directory it runs in. Kind and Command say what it runs, and Expected is what it was expected to cost. Current
+// is its memory in bytes as the last sample read it, and CurrentSeen reports whether a sample read it. Since is when the
+// run began. Limit is the time limit the run was given, zero for none. Machine is the machine the run reported it runs
+// on, empty until it reports one. Normal is the normal run time of its command, NormalRuns how many runs that normal
+// time is read from, and Point and Disaster are the exceptional points of the run as offsets from Since, zero when
+// the run has no point. Mark is the mark the watch has put on the run, empty when none.
 type BoardRun struct {
 	Grant       string
 	Epic        string
 	Ref         string
 	Project     string
+	Task        string
+	Repository  string
+	Workspace   string
 	Kind        Kind
 	Command     []string
 	Expected    Expectation
 	Current     uint64
 	CurrentSeen bool
 	Since       time.Time
+	Limit       time.Duration
+	Machine     string
+	Normal      time.Duration
+	NormalRuns  int
+	Point       time.Duration
+	Disaster    time.Duration
+	Mark        RunMark
 }
 
 // BoardWait is a request waiting for the host of a Board. Request is the id the broker queued it under, and Epic, Ref,

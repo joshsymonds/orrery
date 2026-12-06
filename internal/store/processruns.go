@@ -215,6 +215,23 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 	return run, tests, nil
 }
 
+// errRunHistoryNotBuilt is what the run history queries return until the exceptional-run watch is built.
+var errRunHistoryNotBuilt = errors.New("run history queries are not built yet")
+
+// NormalRunTime returns the normal run time of the runs of kind that share commandKey in repository and ran on machine:
+// the median of their run times, and how many runs that median is read from. It returns zero and no runs when no run
+// is recorded for them.
+func (s *Store) NormalRunTime(_ context.Context, _, _, _, _ string) (time.Duration, int, error) {
+	// Stub: no normal run time is read until the exceptional-run watch is built.
+	return 0, 0, errRunHistoryNotBuilt
+}
+
+// CommandRuns returns at most limit process runs of repository that share commandKey, newest first.
+func (s *Store) CommandRuns(_ context.Context, _, _ string, _ int) ([]ProcessRun, error) {
+	// Stub: no runs are read until the exceptional-run watch is built.
+	return nil, errRunHistoryNotBuilt
+}
+
 // processRunOf reads a process_runs row as a ProcessRun. An argv stored as [] reads as nil, and a NULL column as nil or
 // the zero value, never as an invented one.
 func processRunOf(row sqlcgen.ProcessRun) (ProcessRun, error) {
