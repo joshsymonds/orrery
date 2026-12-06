@@ -47,10 +47,10 @@ func Read(format string, data []byte) ([]Test, error) {
 
 // goTestEvent is one line of a go test -json report. Test is empty for an event about a package.
 type goTestEvent struct {
-	Action  string
-	Package string
-	Test    string
-	Elapsed float64
+	Action  string  `json:"action"`
+	Package string  `json:"package"`
+	Test    string  `json:"test"`
+	Elapsed float64 `json:"elapsed"`
 }
 
 // readGoTestJSON returns the tests a go test -json report ends, in the order they end.
@@ -74,15 +74,12 @@ func readGoTestJSON(data []byte) []Test {
 	return tests
 }
 
-// junitDoc is a JUnit report: a testsuites root holding testsuite elements, or a bare testsuite root holding testcases.
-type junitDoc struct {
-	XMLName xml.Name
-	Name    string       `xml:"name,attr"`
-	Cases   []junitCase  `xml:"testcase"`
-	Suites  []junitSuite `xml:"testsuite"`
+// junitSuites is a testsuites root of a JUnit report, holding its testsuite elements.
+type junitSuites struct {
+	Suites []junitSuite `xml:"testsuite"`
 }
 
-// junitSuite is a testsuite element of a JUnit report.
+// junitSuite is a testsuite element of a JUnit report. A bare testsuite root is one too.
 type junitSuite struct {
 	Name  string      `xml:"name,attr"`
 	Cases []junitCase `xml:"testcase"`
@@ -104,42 +101,80 @@ type junitChild struct{}
 
 // readJUnit returns the tests a JUnit report gives, in the order its testcases come.
 func readJUnit(data []byte) ([]Test, error) {
-	var doc junitDoc
-	if err := xml.Unmarshal(data, &doc); err != nil {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	root, err := junitRoot(dec)
+	if err != nil {
+		return nil, err
+	}
+	switch root.Name.Local {
+	case "testsuites":
+		return junitSuitesTests(dec, root)
+	case "testsuite":
+		return junitSuiteTests(dec, root)
+	default:
+		return nil, fmt.Errorf("testreport: junit report: root element %q is not testsuites or testsuite",
+			root.Name.Local)
+	}
+}
+
+// junitRoot returns the root element of the document dec reads, skipping anything before it.
+func junitRoot(dec *xml.Decoder) (xml.StartElement, error) {
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return xml.StartElement{}, fmt.Errorf("testreport: junit report: %w", err)
+		}
+		if start, ok := tok.(xml.StartElement); ok {
+			return start, nil
+		}
+	}
+}
+
+// junitSuitesTests returns the tests of the testsuites element start, whose content dec reads.
+func junitSuitesTests(dec *xml.Decoder, start xml.StartElement) ([]Test, error) {
+	var suites junitSuites
+	if err := dec.DecodeElement(&suites, &start); err != nil {
 		return nil, fmt.Errorf("testreport: junit report: %w", err)
 	}
-	switch doc.XMLName.Local {
-	case "testsuites":
-		var tests []Test
-		for _, suite := range doc.Suites {
-			ts, err := junitTests(suite)
-			if err != nil {
-				return nil, err
-			}
-			tests = append(tests, ts...)
+	var tests []Test
+	for _, suite := range suites.Suites {
+		ts, err := junitTests(suite)
+		if err != nil {
+			return nil, err
 		}
-		return tests, nil
-	case "testsuite":
-		return junitTests(junitSuite{Name: doc.Name, Cases: doc.Cases})
-	default:
-		return nil, fmt.Errorf("testreport: junit report: root element %q is not testsuites or testsuite", doc.XMLName.Local)
+		tests = append(tests, ts...)
 	}
+	return tests, nil
+}
+
+// junitSuiteTests returns the tests of the bare testsuite element start, whose content dec reads.
+func junitSuiteTests(dec *xml.Decoder, start xml.StartElement) ([]Test, error) {
+	var suite junitSuite
+	if err := dec.DecodeElement(&suite, &start); err != nil {
+		return nil, fmt.Errorf("testreport: junit report: %w", err)
+	}
+	return junitTests(suite)
 }
 
 // junitTests returns the tests of the testcases of suite. A testcase with no classname is in the package named by its
 // suite.
 func junitTests(suite junitSuite) ([]Test, error) {
 	var tests []Test
-	for _, c := range suite.Cases {
-		d, err := junitSeconds(c.Time)
+	for _, testcase := range suite.Cases {
+		dur, err := junitSeconds(testcase.Time)
 		if err != nil {
-			return nil, fmt.Errorf("testreport: junit report: testcase %q: %w", c.Name, err)
+			return nil, fmt.Errorf("testreport: junit report: testcase %q: %w", testcase.Name, err)
 		}
-		pkg := c.Classname
+		pkg := testcase.Classname
 		if pkg == "" {
 			pkg = suite.Name
 		}
-		tests = append(tests, Test{Name: c.Name, Package: pkg, Duration: d, Outcome: junitOutcome(c)})
+		tests = append(tests, Test{
+			Name:     testcase.Name,
+			Package:  pkg,
+			Duration: dur,
+			Outcome:  junitOutcome(testcase),
+		})
 	}
 	return tests, nil
 }
@@ -158,13 +193,13 @@ func junitOutcome(c junitCase) string {
 }
 
 // junitSeconds parses a testcase's time attribute, a number of seconds. An absent attribute is zero.
-func junitSeconds(s string) (time.Duration, error) {
-	if s == "" {
+func junitSeconds(text string) (time.Duration, error) {
+	if text == "" {
 		return 0, nil
 	}
-	secs, err := strconv.ParseFloat(s, 64)
+	secs, err := strconv.ParseFloat(text, 64)
 	if err != nil {
-		return 0, fmt.Errorf("time %q: %w", s, err)
+		return 0, fmt.Errorf("time %q: %w", text, err)
 	}
 	return seconds(secs), nil
 }
