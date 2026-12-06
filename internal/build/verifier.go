@@ -100,8 +100,9 @@ const VerifierSchema = `{
 }`
 
 // VerifierPrompt renders the prompt of a verifier step for one finding of task T<seq> of epic: the role, the task, the
-// lines naming its spec version when it is past version 1 (taskspec.Lines), its Deliverable, the gate-needed changes its
-// implementer declared under the heading that says when each is in scope, its Requirements, the range the change spans
+// lines naming its spec version when it is past version 1 (taskspec.Lines), its Deliverable, the files its implementer
+// declared beyond its owned files with each reason, when it declared any, the gate-needed changes its implementer
+// declared under the heading that says when each is in scope, its Requirements, the range the change spans
 // from base to revision, the finding with its citation, location, evidence and verify-by step, and runs, the test runs
 // the reviewer asked for.
 func VerifierPrompt(
@@ -114,8 +115,9 @@ func VerifierPrompt(
 		taskspec.Lines(task),
 		[]string{
 			"Deliverable: " + task.Deliverable,
-			reviewDeclaredHeading,
 		},
+		declaredFilesLines(task.DeclaredFiles),
+		[]string{reviewDeclaredHeading},
 		bullets(GateChangeItems(task.GateChanges)),
 		[]string{requirementsHeading},
 		requirementLines(epic.Requirements, task.Requirements),
