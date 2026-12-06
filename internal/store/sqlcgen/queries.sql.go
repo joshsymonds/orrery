@@ -8124,6 +8124,70 @@ func (q *Queries) ListClosureVerdicts(ctx context.Context) ([]ClosureVerdict, er
 	return items, nil
 }
 
+const listCommandRuns = `-- name: ListCommandRuns :many
+SELECT id, kind, repository, epic, task, step, gate, round, host, argv, command, command_key, workspace, revision, started, ended, run_usec, exit, killed, cpu_usec, peak_bytes, host_load_start, host_load_end, machine, machine_instance, machine_load_start, machine_load_end, output FROM process_runs WHERE repository = ?1 AND command_key = ?2
+ORDER BY ended DESC, id DESC
+LIMIT ?3
+`
+
+type ListCommandRunsParams struct {
+	Repository string
+	CommandKey string
+	Count      int64
+}
+
+func (q *Queries) ListCommandRuns(ctx context.Context, arg ListCommandRunsParams) ([]ProcessRun, error) {
+	rows, err := q.db.QueryContext(ctx, listCommandRuns, arg.Repository, arg.CommandKey, arg.Count)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessRun
+	for rows.Next() {
+		var i ProcessRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Repository,
+			&i.Epic,
+			&i.Task,
+			&i.Step,
+			&i.Gate,
+			&i.Round,
+			&i.Host,
+			&i.Argv,
+			&i.Command,
+			&i.CommandKey,
+			&i.Workspace,
+			&i.Revision,
+			&i.Started,
+			&i.Ended,
+			&i.RunUsec,
+			&i.Exit,
+			&i.Killed,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.HostLoadStart,
+			&i.HostLoadEnd,
+			&i.Machine,
+			&i.MachineInstance,
+			&i.MachineLoadStart,
+			&i.MachineLoadEnd,
+			&i.Output,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listContractChangeEvents = `-- name: ListContractChangeEvents :many
 SELECT states.contract, states.seq, states.state, states.version, states.session, states.words,
        entered.title, opening.writer AS conversation
@@ -17683,6 +17747,51 @@ func (q *Queries) NewestEventSeq(ctx context.Context) (int64, error) {
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
+}
+
+const newestPassingRunTimes = `-- name: NewestPassingRunTimes :many
+SELECT run_usec FROM process_runs
+WHERE repository = ?1 AND kind = ?2 AND command_key = ?3
+    AND machine = ?4 AND exit = 0 AND killed = 0 AND run_usec > 0
+ORDER BY ended DESC, id DESC
+LIMIT ?5
+`
+
+type NewestPassingRunTimesParams struct {
+	Repository string
+	Kind       string
+	CommandKey string
+	Machine    string
+	Count      int64
+}
+
+func (q *Queries) NewestPassingRunTimes(ctx context.Context, arg NewestPassingRunTimesParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, newestPassingRunTimes,
+		arg.Repository,
+		arg.Kind,
+		arg.CommandKey,
+		arg.Machine,
+		arg.Count,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var run_usec int64
+		if err := rows.Scan(&run_usec); err != nil {
+			return nil, err
+		}
+		items = append(items, run_usec)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const nextAccountGroupPosition = `-- name: NextAccountGroupPosition :one
