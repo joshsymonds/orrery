@@ -77,12 +77,17 @@ const stepMonitorInstruction = stepMonitorOpen + stepMonitorNudgeText + stepMoni
 const stepMonitorEscalateBullet = "- " + watchVerdictEscalate + ": the step stops at once and is handed to its " +
 	"orchestrator with this evidence. Give it only as the paragraph after the nudges says.\n"
 
-// stepMonitorEscalatePolicy says when a step offered escalate is given it: churn and a long command are usually wrong
-// for an implementer, unless a ruling in rulings shows the orchestrator ruled that command normal.
-const stepMonitorEscalatePolicy = "For this implementer step, churn and a command running over a few minutes are " +
-	"usually wrong, unless a ruling in rulings shows the orchestrator ruled that command normal. Churn is no commits " +
-	"for a long stretch, rewriting or restating the same work, or rerunning the same failing or hanging tests. In those " +
-	"cases give escalate, with no nudge first: the orchestrator decides what the step does next.\n"
+// stepMonitorEscalatePolicy says when a step offered escalate is given it: a long-running command is compared with the
+// measured command durations and the rulings, and escalated only when it runs well past its measured duration or a
+// ruling shows the orchestrator cut such a command before. Churn is defined by time with few or no commits and
+// repeated commands or tests.
+const stepMonitorEscalatePolicy = "For this implementer step, a long-running command is not churn for its length " +
+	"alone. Compare it with what this repository measured for such a command, and with the rulings on the task, which " +
+	"measured_durations and rulings give. Give escalate for it only when it runs well past that measured duration, or " +
+	"when a ruling shows the orchestrator cut such a command before. Churn is a long stretch of time with few or no " +
+	"commits, or repeated commands or tests: rewriting or restating the same work, or rerunning the same failing or " +
+	"hanging tests. For churn, and for such a command, give escalate with no nudge first: the orchestrator decides what " +
+	"the step does next.\n"
 
 // stepMonitorInstructionEscalate closes the input of a step offered escalate: its verdicts name escalate, and it says
 // when to give it.
@@ -109,13 +114,25 @@ const stepMonitorNoWorktree = "The step has no worktree."
 // stepMonitorNoRulings is the rulings part of a step whose escalation gives no rulings, or has no escalation.
 const stepMonitorNoRulings = "No rulings have been given on this step's task."
 
+// stepMonitorDurationsHead heads the measured durations part, which holds one line per measured command.
+const stepMonitorDurationsHead = "This repository's measured command durations:"
+
+// stepMonitorDurations renders the repository's measured command durations under stepMonitorDurationsHead, one line
+// each, or None. when there are none.
+func stepMonitorDurations(durations []string) string {
+	if len(durations) == 0 {
+		return stepMonitorDurationsHead + "\nNone."
+	}
+	return stepMonitorDurationsHead + "\n" + strings.Join(durations, "\n")
+}
+
 // stepMonitorParts is the material of one monitor call, a text per part: why is the trip's sentence, wall the step's
 // wall time since it started, work its commits and diff stat since its start, nudges its earlier nudges with what a
 // looping or wedged verdict does now, verdicts the monitor's earlier verdicts on it, tools its long main-conversation
-// tool calls, rulings the rulings on its task, rounds the rounds sent back since it last passed its checks, and recent
-// its recent events.
+// tool calls, durations the repository's measured command durations, rulings the rulings on its task, rounds the rounds
+// sent back since it last passed its checks, and recent its recent events.
 type stepMonitorParts struct {
-	why, wall, work, nudges, verdicts, tools, rulings, rounds, recent string
+	why, wall, work, nudges, verdicts, tools, durations, rulings, rounds, recent string
 
 	// offered is whether the step is offered escalate, which picks the instruction that closes the input.
 	offered bool
@@ -130,6 +147,7 @@ func (p stepMonitorParts) tagged() []haikuprompt.Part {
 		{Tag: "earlier_nudges", Text: p.nudges},
 		{Tag: "earlier_verdicts", Text: p.verdicts},
 		{Tag: "long_tool_calls", Text: p.tools},
+		{Tag: "measured_durations", Text: p.durations},
 		{Tag: "rulings", Text: p.rulings},
 		{Tag: "rounds", Text: p.rounds},
 		{Tag: "recent_events", Text: p.recent},
@@ -182,23 +200,26 @@ func stepMonitorWork(ctx context.Context, host hostexec.Host, dir, start string)
 	return out.String()
 }
 
-// stepMonitorEscalationOf asks escalation for the step's escalation. It returns whether the step is offered escalate
-// and the rulings escalation gives for it, one per line. A nil escalation, and one that gives none, have the line that
-// says so. A call that fails is offered nothing, and the text of the rulings line, and does not fail the monitor call.
+// stepMonitorEscalationOf asks escalation for the step's escalation. It returns whether the step is offered escalate,
+// the rulings escalation gives for it, one per line, and the repository's measured command durations it gives, one per
+// line. A nil escalation, and one that gives none, have the line that says so. A call that fails is offered nothing,
+// and its text is the rulings and durations parts, and does not fail the monitor call.
 func stepMonitorEscalationOf(
 	ctx context.Context, escalation func(ctx context.Context) (StepEscalation, error),
-) (offered bool, rulings string) {
+) (offered bool, rulings, durations string) {
 	if escalation == nil {
-		return false, stepMonitorNoRulings
+		return false, stepMonitorNoRulings, stepMonitorDurations(nil)
 	}
 	given, err := escalation(ctx)
 	if err != nil {
-		return false, "The rulings on this step's task could not be read: " + err.Error()
+		return false, "The rulings on this step's task could not be read: " + err.Error(),
+			stepMonitorDurationsHead + "\nThe measured command durations could not be read: " + err.Error()
 	}
+	durations = stepMonitorDurations(given.Durations)
 	if len(given.Rulings) == 0 {
-		return given.Offered, stepMonitorNoRulings
+		return given.Offered, stepMonitorNoRulings, durations
 	}
-	return given.Offered, strings.Join(given.Rulings, "\n")
+	return given.Offered, strings.Join(given.Rulings, "\n"), durations
 }
 
 // stepMonitorRounds renders the rounds a step was sent back for since it last passed its checks, oldest first: each
