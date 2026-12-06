@@ -108,10 +108,10 @@ func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, do
 
 // watchJudge makes the monitor call for trip and returns the verdict and doing line it gives with the evidence it was
 // given. The call shows the monitor the watch evidence: the step's wall time, its commits and diff stat since its
-// start, its earlier verdicts, its long tool calls and the rulings escalation gives its task, each read as the call is
-// made. The escalation also says whether the step is offered escalate, which sets the schema of the call and the
-// verdicts its reply may give. A read-only step has no worktree to read. A run with no Haiku caller, a failed call and
-// an unparsable reply each return an error and an empty reply.
+// start, its earlier verdicts, its long tool calls, the repository's measured command durations and the rulings
+// escalation gives its task, each read as the call is made. The escalation also says whether the step is offered
+// escalate, which sets the schema of the call and the verdicts its reply may give. A read-only step has no worktree to
+// read. A run with no Haiku caller, a failed call and an unparsable reply each return an error and an empty reply.
 func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, error) {
 	if r.haiku == nil {
 		return watchReply{}, errWatchLoopNoCaller
@@ -121,18 +121,19 @@ func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, e
 	if r.writing && r.dir != "" {
 		work = stepMonitorWork(ctx, r.host, r.dir, r.start)
 	}
-	offered, rulings := stepMonitorEscalationOf(ctx, r.escalation)
+	offered, rulings, durations := stepMonitorEscalationOf(ctx, r.escalation)
 	parts := stepMonitorParts{
-		why:      trip.Why,
-		wall:     fmt.Sprintf("Wall time since the step started: %s.", max(now.Sub(r.started), 0).Round(time.Second)),
-		work:     work,
-		nudges:   r.watch.nudgeLog(now),
-		verdicts: r.watch.verdictLog(now),
-		tools:    r.watch.toolLog(now),
-		rulings:  rulings,
-		rounds:   stepMonitorRounds(r.failures),
-		recent:   r.watch.recent(now),
-		offered:  offered,
+		why:       trip.Why,
+		wall:      fmt.Sprintf("Wall time since the step started: %s.", max(now.Sub(r.started), 0).Round(time.Second)),
+		work:      work,
+		nudges:    r.watch.nudgeLog(now),
+		verdicts:  r.watch.verdictLog(now),
+		tools:     r.watch.toolLog(now),
+		durations: durations,
+		rulings:   rulings,
+		rounds:    stepMonitorRounds(r.failures),
+		recent:    r.watch.recent(now),
+		offered:   offered,
 	}
 	raw, err := r.haiku.Call(ctx, stepMonitorSchemaFor(offered), stepMonitorInput(parts))
 	if err != nil {
