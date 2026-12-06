@@ -33,8 +33,8 @@ const gateNeededRule = "Gate-needed change: when the gate or the Capture cannot 
 	"Reviewers judge a declared gate-needed change in scope when the gate needs it and it is no larger than that " +
 	"need, and an undeclared change the Deliverable does not ask for fails review. The guard still judges a " +
 	"gate-needed change: it refuses a changed capture file, and a removed test, a lowered assertion or an added " +
-	"skip goes to the floor reviewer. For a gate-needed change in a file outside the owned files, return " +
-	"needs_context naming the file in needs_files, with the reason in summary."
+	"skip goes to the floor reviewer. For a gate-needed change in a file outside the owned files, declare that file " +
+	"in declared_files with its reason, as the owned files rule says."
 
 // declaredHeading heads the brief's list of the gate-needed changes a task's earlier tries declared.
 const declaredHeading = "Gate-needed changes declared on this task so far:"
@@ -44,6 +44,13 @@ const declaredHeading = "Gate-needed changes declared on this task so far:"
 const reviewDeclaredHeading = "Gate-needed changes the implementer declared (each is in scope, though the " +
 	"Deliverable does not name it, when the task's gate or evidence cannot pass without it and it is no larger than " +
 	"that need):"
+
+// reviewDeclaredFilesHeading heads the list of a task's declared files in the prompts of its reviewers and verifiers:
+// each file its implementer declared beyond its owned files, with the reason its work needs it. A change to a declared
+// file is in the task's files.
+const reviewDeclaredFilesHeading = "Files the implementer declared beyond the owned files, each with the reason its " +
+	"work needs it. A change to a declared file is in the task's files; an undeclared change outside them stays a " +
+	"defect:"
 
 // PreviousAttempt is what the brief of an implementer step carries of the implementer step before it on its task.
 // Summary is the summary of that step's kept return, or its end and reason when it returned nothing readable. Answer is
@@ -119,9 +126,9 @@ func BriefAfter(
 		},
 		bullets(task.Files),
 		[]string{
-			"Do not edit any other file. When the work needs a file that is not in this list, stop and return " +
-				"needs_context with each such path in needs_files. orreryd gives you every path no other task owns " +
-				"and sends you back to this same worktree with your work kept.",
+			"Change every file the Deliverable needs, including one beyond this list. Declare each file beyond this " +
+				"list that you change in your return's declared_files, with the reason your work needs it: the file " +
+				"then becomes this task's own.",
 			"Test changes this task may make to the guarded tests:",
 		},
 		bullets(task.TestChanges),
@@ -169,12 +176,11 @@ func BriefAfter(
 	lines = append(lines,
 		fmt.Sprintf("Commit your work on top of the start commit %s, never amend or rewrite a commit, then return "+
 			"status done with commit set to the full id of HEAD and a short summary.", task.Build.Base),
-		"needs_context means the work needs files or facts you do not have, named in needs_files or in summary. "+
+		"needs_context means the work needs facts you do not have, named in summary. "+
 			"blocked means the task cannot be done as written. Return one of them, with the reason in summary, when "+
 			"you cannot finish.",
-		"A commit that changes a file outside the owned files is sent back: take that file out of the commit, or "+
-			"return needs_context naming it. When the work needs files beyond the owned list, return needs_context and "+
-			"name each one in needs_files.",
+		"A commit that changes a file outside the owned files and not declared in declared_files is sent back: take "+
+			"that file out of the commit, or declare it in declared_files with its reason.",
 	)
 	return strings.Join(lines, "\n")
 }
@@ -317,7 +323,8 @@ func shellWord(arg string) string {
 const plainShellChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-"
 
 // ReviewPrompt renders the prompt of reviewer's review gate step for task T<seq> of epic: the task, the lines naming
-// its spec version when it is past version 1 (taskspec.Lines), its files, its test changes, the gate-needed changes its
+// its spec version when it is past version 1 (taskspec.Lines), its files, its test changes, the files its implementer
+// declared beyond them with each reason, when it declared any (declaredFilesLines), the gate-needed changes its
 // implementer declared under the heading that says when each is in scope, its Requirements, and the range the change
 // under review spans from base to revision. The floor reviewer's prompt ends the change with the notes the task's build
 // holds and the guard's facts of the commit, facts, when they have any. A reviewer that sets gate_output (among the
@@ -343,6 +350,7 @@ func ReviewPrompt(
 		bullets(task.Files),
 		[]string{"Test changes:"},
 		bullets(task.TestChanges),
+		declaredFilesLines(task.DeclaredFiles),
 		[]string{reviewDeclaredHeading},
 		bullets(GateChangeItems(task.GateChanges)),
 		[]string{"Requirements:"},
@@ -431,6 +439,19 @@ func EpicGateChangeItems(tasks []store.EpicTask) []string {
 		}
 	}
 	return items
+}
+
+// declaredFilesLines returns the list of the files a task's implementer declared beyond its owned files, each as
+// `<path>: <reason>` under reviewDeclaredFilesHeading, or nothing when it declared none.
+func declaredFilesLines(files []store.DeclaredFile) []string {
+	if len(files) == 0 {
+		return nil
+	}
+	items := make([]string, len(files))
+	for i, file := range files {
+		items[i] = file.Path + ": " + file.Reason
+	}
+	return append([]string{reviewDeclaredFilesHeading}, bullets(items)...)
 }
 
 // declaredLines returns the brief's list of the gate-needed changes the task's earlier tries declared, headed by

@@ -1010,16 +1010,16 @@ func TestAnsweredFollowsReplacementsToTheirAnswerOrTheirOvertaking(t *testing.T)
 	}
 }
 
-// TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime: the role text says orreryd grants a needs_context
-// request by rule each time it names files the task does not own, carries out every grant and every decision however
+// TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime: the role text says an implementer declares the files
+// it changes beyond its list, which become the task's own, carries out every grant and every decision however
 // many came before, hands only an exact repeat of a decision carried out since the last park or ask to the planner,
 // runs again a turn that decided nothing until it repeats, and sends a blocked return to the planner; it names no count
 // of decisions or re-briefs.
 func TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"orreryd grants a needs_context return the files it names by rule each time it names files the task does " +
-			"not own, however many grants came before",
+		"An implementer declares each file it changes beyond the task's list in declared_files, with its reason, and " +
+			"that file becomes the task's own.",
 		"orreryd carries out every grant that adds files, however many came before",
 		"orreryd carries out every decision you return, however many came before, except a rerun, grant or " +
 			"re_brief that would send the implementer back exactly as one it carried out since the task last parked " +
@@ -1037,6 +1037,7 @@ func TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime(t *testing.
 	}
 	for _, old := range []string{
 		"orreryd allows three decisions", "as the task's third", "one re_brief per failure", "the one it last carried out",
+		"orreryd grants a needs_context return the files it names by rule",
 	} {
 		if strings.Contains(OrchestratorRole, old) {
 			t.Errorf("orchestrator role still says %q", old)

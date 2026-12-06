@@ -223,13 +223,15 @@ func TestNeedsFilesMalformedListGivesNoVerdictLikeAnyUnreadableReturn(t *testing
 	})
 }
 
+// TestNeedsFilesBriefEndsByAskingForThem: the brief ends by telling the implementer what happens to a file beyond the
+// owned list, that it is declared in declared_files with its reason and that an undeclared one is sent back.
 func TestNeedsFilesBriefEndsByAskingForThem(t *testing.T) {
 	t.Parallel()
-	const sentence = "When the work needs files beyond the owned list, return needs_context and name each one in " +
-		"needs_files."
+	const sentence = "A commit that changes a file outside the owned files and not declared in declared_files is sent " +
+		"back: take that file out of the commit, or declare it in declared_files with its reason."
 	got := Brief(briefEpic(), briefTask(), briefGate(), store.EvidenceRun{}, nil, nil, "")
 	if !strings.HasSuffix(got, sentence) {
-		t.Fatalf("brief does not end with the needs_files request; brief:\n%s", got)
+		t.Fatalf("brief does not end with the declared_files request; brief:\n%s", got)
 	}
 }
 
