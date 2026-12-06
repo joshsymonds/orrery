@@ -300,10 +300,13 @@ type Store interface {
 	KnownFailures(ctx context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error)
 }
 
-// Steps starts the steps of a task's units and reads their rows.
+// Steps starts the steps of a task's units and reads their rows. It also answers a step held by an escalation: a
+// resume sends the step text as an engine nudge, and an end ends it escalated with its stored evidence as reason.
 type Steps interface {
 	Start(ctx context.Context, start enginehost.StepStart) (string, error)
 	Status(ctx context.Context, id string) (store.StepRow, error)
+	ResumeEscalated(ctx context.Context, id, text string) error
+	EndEscalated(ctx context.Context, id string) error
 }
 
 // Evidence starts a task's evidence runs and reads their artifacts and stderr logs.

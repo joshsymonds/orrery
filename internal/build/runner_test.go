@@ -52,9 +52,29 @@ func passRunID(phase string, attempt int64) string {
 // passSteps is a Steps that records each start and answers Status from the rows a test sets. Start returns err when
 // it is set.
 type passSteps struct {
-	rows   map[string]store.StepRow
-	starts []enginehost.StepStart
-	err    error
+	rows        map[string]store.StepRow
+	starts      []enginehost.StepStart
+	err         error
+	escalations []escalationCall
+}
+
+// escalationCall is one ResumeEscalated or EndEscalated call a fake Steps was given: the step, the text a resume was
+// given, and whether the call was an end.
+type escalationCall struct {
+	id, text string
+	end      bool
+}
+
+// ResumeEscalated records the resume of step id with text.
+func (f *passSteps) ResumeEscalated(_ context.Context, id, text string) error {
+	f.escalations = append(f.escalations, escalationCall{id: id, text: text})
+	return nil
+}
+
+// EndEscalated records the end of step id.
+func (f *passSteps) EndEscalated(_ context.Context, id string) error {
+	f.escalations = append(f.escalations, escalationCall{id: id, end: true})
+	return nil
 }
 
 // Start records the start, and on success leaves the step open under its id, as the engine does.

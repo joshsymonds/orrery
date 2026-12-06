@@ -55,6 +55,18 @@ type crashWorld struct {
 	sends   map[string]int
 	routed  map[string]int
 	subs    map[string][]*enginehost.StepSubscription
+	// escalations are the ResumeEscalated and EndEscalated calls the runner made, in order.
+	escalations []escalationCall
+}
+
+// escalate records one escalation call the runner made, and returns the error reading the row of its step gives, so a
+// call on a step the store does not hold fails as a read does.
+func (w *crashWorld) escalate(ctx context.Context, call escalationCall) error {
+	w.mu.Lock()
+	w.escalations = append(w.escalations, call)
+	w.mu.Unlock()
+	_, err := w.stepRow(ctx, call.id)
+	return err
 }
 
 // wrapErr wraps err with what, or returns nil when err is nil. A store error that a fake returns is wrapped through it.
@@ -323,6 +335,16 @@ func (s crashBuildSteps) Status(ctx context.Context, id string) (store.StepRow, 
 	return s.w.stepRow(ctx, id)
 }
 
+// ResumeEscalated records the resume of step id with text.
+func (s crashBuildSteps) ResumeEscalated(ctx context.Context, id, text string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, text: text})
+}
+
+// EndEscalated records the end of step id.
+func (s crashBuildSteps) EndEscalated(ctx context.Context, id string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, end: true})
+}
+
 // crashPlanSteps is the Steps the planner runner starts its turns' steps on.
 type crashPlanSteps struct{ w *crashWorld }
 
@@ -332,6 +354,16 @@ func (s crashPlanSteps) Start(ctx context.Context, start enginehost.StepStart) (
 
 func (s crashPlanSteps) Status(ctx context.Context, id string) (store.StepRow, error) {
 	return s.w.stepRow(ctx, id)
+}
+
+// ResumeEscalated records the resume of step id with text.
+func (s crashPlanSteps) ResumeEscalated(ctx context.Context, id, text string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, text: text})
+}
+
+// EndEscalated records the end of step id.
+func (s crashPlanSteps) EndEscalated(ctx context.Context, id string) error {
+	return s.w.escalate(ctx, escalationCall{id: id, end: true})
 }
 
 // subscribe registers sub to the rows of step id that publishStep offers.

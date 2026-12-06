@@ -464,7 +464,7 @@ WHERE id = ?;
 UPDATE steps
 SET loop_round = ?, loop_failures = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
     loop_judged = ?, loop_limited = ?, loop_limit_kind = ?, loop_limit_resets = ?, loop_gate_from = ?,
-    loop_stage = ?, loop_stage_from = ?
+    loop_stage = ?, loop_stage_from = ?, loop_escalated = ?
 WHERE id = ?;
 
 -- name: UpdateStepGate :exec
