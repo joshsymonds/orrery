@@ -63,7 +63,8 @@ func startPassTurnsRig(t *testing.T, role, park bool) *passTurnsRig {
 	getenv := func(key string) string { return env[key] }
 	writeRoutingFile(t, filepath.Join(config, "orrery", "hosts.toml"), fmt.Sprintf("name = %q\n", passTurnsHost))
 	if role {
-		writeRoutingFile(t, filepath.Join(config, "orrery", "roles.toml"), fmt.Sprintf("planner = %q\n", passTurnsAgent))
+		roles := fmt.Sprintf("planner = %q\n", passTurnsAgent)
+		writeRoutingFile(t, filepath.Join(config, "orrery", "roles.toml"), roles)
 	}
 	path, err := store.Path(getenv)
 	if err != nil {
