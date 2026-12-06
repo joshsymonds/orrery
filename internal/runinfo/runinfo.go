@@ -2,7 +2,11 @@
 // its instance, and the machine's load when the run started and when it ended. The engine records it with the run.
 package runinfo
 
-import "errors"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // Env is the environment variable that names the file a run writes its machine information to, in the format Parse
 // reads.
@@ -35,6 +39,31 @@ type Info struct {
 //
 // A load is a number, the same figure hostload.Read computes as LoadPercent. A later line for a key replaces an earlier
 // one. Blank lines and unknown keys are ignored. A load that is not a number is an error.
-func Parse(_ []byte) (Info, error) {
-	return Info{}, errors.New("runinfo: Parse is not built yet")
+func Parse(data []byte) (Info, error) {
+	var info Info
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		switch key {
+		case "machine":
+			info.Machine = value
+		case "instance":
+			info.Instance = value
+		case "load_start", "load_end":
+			load, err := strconv.ParseFloat(value, 64)
+			if err != nil {
+				return Info{}, fmt.Errorf("runinfo: %s: %w", key, err)
+			}
+			if key == "load_start" {
+				info.LoadStart = &load
+			} else {
+				info.LoadEnd = &load
+			}
+		}
+	}
+	return info, nil
 }
