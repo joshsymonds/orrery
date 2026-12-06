@@ -40,7 +40,7 @@ type implementerReturn struct {
 // the tasks it waits for are integrated (decideWait), and an asked build until its question is answered (decideAsked).
 // A parked build's release clears its no verdicts and the orchestrator decisions carried out, since the planner's retry
 // is new input for its unit. A task whose try waits for its change of approach before its first unit (approachAwaited),
-// and a task whose change of approach is checking moves to red before its implementer (approachDue). A unit an
+// and a task with a checking version moves to red before its implementer (checkingDue). A unit an
 // infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build is decided
 // by its stage (decideStage).
 func Decide(view View) Action {
@@ -66,7 +66,7 @@ func Decide(view View) Action {
 	if approachAwaited(view) {
 		return Action{Kind: ActNone}
 	}
-	if approachDue(view) {
+	if checkingDue(view) {
 		build.Stage = StageRed
 		build.Step = ""
 		build.NoVerdicts = ""

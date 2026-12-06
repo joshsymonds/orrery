@@ -510,7 +510,7 @@ func (e crashEvidence) RunTask(
 func (w *crashWorld) runEvidence(
 	ctx context.Context, id, epic string, seq int64, revision, phase string, exit int, verdict string,
 ) error {
-	spec, err := taskItem(ctx, w.store, epic, seq)
+	spec, err := taskItem(ctx, w.store, epic, seq, phase)
 	if err != nil {
 		return err
 	}

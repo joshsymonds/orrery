@@ -120,28 +120,19 @@ func (e *Evidence) runUnder(
 	return e.file(ctx, row.Repository, run)
 }
 
-// evidenceRunTaskItemOf returns the evidence item a run of task T<task> of row in phase is held to. A task the epic
-// does not have, and an item that is the zero value, are refused with an error matching ErrEvidenceRefused that names
-// the task.
+// evidenceRunTaskItemOf returns the evidence item a run of task T<task> of row in phase is held to
+// (store.EpicTask.RunItem). A task the epic does not have, and an item that is the zero value, are refused with an error
+// matching ErrEvidenceRefused that names the task.
 func evidenceRunTaskItemOf(row store.EpicRow, task int64, phase string) (evidence.Item, error) {
 	for _, planned := range row.Tasks {
 		if planned.Seq != task {
 			continue
 		}
-		item := taskRunItem(planned, phase)
+		item := planned.RunItem(phase)
 		if reflect.ValueOf(item).IsZero() {
 			return evidence.Item{}, fmt.Errorf("%w: task T%d has no evidence item", ErrEvidenceRefused, task)
 		}
 		return item, nil
 	}
 	return evidence.Item{}, fmt.Errorf("%w: no task T%d", ErrEvidenceRefused, task)
-}
-
-// taskRunItem returns the evidence item a run of task in phase is held to: in phase red while the task has a checking
-// version, the item of that version, which its red run judges, and otherwise the task's current item.
-func taskRunItem(task store.EpicTask, phase string) evidence.Item {
-	if version, ok := task.Checking(); ok && phase == evidence.PhaseRed && version.Evidence != nil {
-		return *version.Evidence
-	}
-	return task.Evidence
 }
