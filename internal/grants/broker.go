@@ -310,9 +310,10 @@ type deadlineArm struct {
 // waiter is a request in the queue or a grant. decided is closed when the request is granted or fails; then grant or
 // err is set, and it is read only after decided closes. seq is the arrival order, and id is seq as text.
 //
-// A grant that a hold stops has stopping set, and its call sends the members in stopMembers when stop closes. Once that
-// call ends, requeued closes and the request returns to the queue with unattached set and req.GrantID naming the grant it
-// was granted under, until its client reclaims it.
+// A grant that a hold stops has stopping set, and its call sends the members in stopMembers when stop closes. A grant
+// that a ruling stops has stopping set and ruling set, and its call sends the ruling as Event.Ruled instead. Once that
+// call ends, requeued closes, and a grant whose stop reruns it returns its request to the queue with unattached set and
+// req.GrantID naming the grant it was granted under, until its client reclaims it.
 type waiter struct {
 	id        string
 	seq       uint64
@@ -336,6 +337,7 @@ type waiter struct {
 	stopping    bool
 	stop        chan struct{}
 	stopMembers []Member
+	ruling      *RunStop
 	requeued    chan struct{}
 	unattached  bool
 	// watchStop ends the exit watch of a detached grant or a requeued request, and is nil when no watch runs.
@@ -817,10 +819,10 @@ func decodePools(encoded string) ([]pools.Pool, error) {
 // Acquire queues req and blocks until its grant ends. A request with a GrantID reclaims a grant: one Restore kept is
 // granted at once, and a grant a hold stopped is reclaimed once its stream has ended, at the place its request was
 // requeued to. Any other request queues. Send receives the request's queue position, counted from 1, and then the grant
-// once the store holds it. A stopped grant's call receives the members a hold keeps, once, after the grant. A request
-// that cannot be granted returns ErrBadNeed, ErrRefused or ErrNoGrant before it queues, without calling send. The grant
-// lasts until ctx ends: Acquire then ends the grant and returns ctx's error, and a stopped grant is requeued. Close returns
-// ErrClosed to a call still blocked, and leaves its grant stored.
+// once the store holds it. A stopped grant's call receives the members a hold keeps, or the ruling that stopped it, once,
+// after the grant. A request that cannot be granted returns ErrBadNeed, ErrRefused or ErrNoGrant before it queues,
+// without calling send. The grant lasts until ctx ends: Acquire then ends the grant and returns ctx's error, and a
+// stopped grant is requeued. Close returns ErrClosed to a call still blocked, and leaves its grant stored.
 func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) error) error {
 	// The store writes and the member commands run on storeCtx, which never ends: a grant is ended after ctx has ended,
 	// and the broker's own work must not be cut short by the caller leaving.
@@ -923,7 +925,7 @@ func (b *Broker) hold(ctx, storeCtx context.Context, granted *waiter, send func(
 			return ErrClosed
 		case <-stop:
 			stop = nil
-			if err := send(Event{Stop: granted.stopMembers}); err != nil {
+			if err := send(granted.stopEvent()); err != nil {
 				return b.leave(storeCtx, granted, err)
 			}
 		}
@@ -1009,8 +1011,8 @@ func (b *Broker) holderLocked(id string) *waiter {
 	return b.detached[id]
 }
 
-// stopLocked stops granted, the grant of a member an owner hold keeps. It records those members for the stop its call
-// sends, and closes stop, which the call waits on. A grant that is stopping already is left as it is.
+// stopLocked stops granted, the grant of a member an owner hold keeps, or a run a ruling stops. It records those members
+// for the stop its call sends, and closes stop, which the call waits on. A grant that is stopping already is left alone.
 func (b *Broker) stopLocked(granted *waiter) {
 	if granted.stopping {
 		return
@@ -1018,6 +1020,21 @@ func (b *Broker) stopLocked(granted *waiter) {
 	granted.stopping = true
 	granted.stopMembers = b.heldLocked(granted.grant.Members)
 	close(granted.stop)
+}
+
+// stopEvent is the event the call of a stopped grant receives: the ruling that stopped it, or else the members a hold
+// keeps.
+func (w *waiter) stopEvent() Event {
+	if w.ruling != nil {
+		return Event{Ruled: w.ruling}
+	}
+	return Event{Stop: w.stopMembers}
+}
+
+// reruns reports whether the stop of the waiter's grant requeues its request for its client to reclaim. A hold's stop
+// does, and so does a ruling that reruns the run on its own host. A ruling that moves the run or ends it does not.
+func (w *waiter) reruns() bool {
+	return w.ruling == nil || (w.ruling.Host == "" && !w.ruling.End)
 }
 
 // heldLocked returns the members, of those given, that an owner hold keeps.
@@ -1057,12 +1074,28 @@ func (b *Broker) Free(ctx context.Context, host, member string) error {
 	return nil
 }
 
-// StopRun carries out the ruling stop on the granted run it names. An empty stop.Host reruns the run on its own host, a
-// host name moves the rerun there, and stop.End ends the run with no rerun. The Acquire call that holds the grant is
-// sent the ruling as Event.Ruled. It returns ErrNotRunning when no granted run has the grant id.
-func (b *Broker) StopRun(_ RunStop) error {
-	// Stub: no ruling is carried out until the exceptional-run watch is built.
-	return errExceptionalNotBuilt
+// StopRun carries out ruling on the granted run it names, as an owner hold stops a grant: the grant is marked stopping,
+// and the call that holds it, or the call that reclaims it, is sent the ruling as Event.Ruled. An empty ruling.Host and
+// no ruling.End reruns the run on its own host: once the call ends, the request is requeued at its place for its client
+// to reclaim. A ruling with a Host moves the run there, and one with End ends it: the request is not requeued, and the
+// members are freed when the call ends. A grant that is stopping already is left as it is. It returns ErrNotRunning,
+// wrapped with the grant id, when no granted run has the grant id, and ErrClosed after Close.
+func (b *Broker) StopRun(ruling RunStop) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return ErrClosed
+	}
+	granted := b.holderLocked(ruling.Grant)
+	if granted == nil {
+		return fmt.Errorf("grant %s: %w", ruling.Grant, ErrNotRunning)
+	}
+	if granted.stopping {
+		return nil
+	}
+	granted.ruling = &ruling
+	b.stopLocked(granted)
+	return nil
 }
 
 // LookAgain makes the watch look at the granted run grant again once the delay after has passed, so that the run's
@@ -1738,10 +1771,10 @@ func (b *Broker) dequeueLocked(queued *waiter) {
 	b.unwatchLocked(queued)
 }
 
-// leave ends a call that is returning cause. A granted request ends its grant, and a stopping one is requeued at its
-// place for its client to reclaim. A request still queued leaves the queue, unless it is a requeued one, which stays
-// queued unattached for its client's next reclaim. The queue is then reconsidered. After Close it changes nothing and
-// returns ErrClosed, so stored grants stay for the next broker.
+// leave ends a call that is returning cause. A granted request ends its grant. A stopping one wakes the reclaims waiting
+// on its stream, and is requeued at its place for its client to reclaim when its stop reruns it. A request still queued
+// leaves the queue, unless it is a requeued one, which stays queued unattached for its client's next reclaim. The queue
+// is then reconsidered. After Close it changes nothing and returns ErrClosed, so stored grants stay for the next broker.
 func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -1753,7 +1786,10 @@ func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 	case queued.grant != nil:
 		endErr = b.releaseLocked(ctx, queued.grant)
 		if queued.stopping {
-			b.requeueLocked(ctx, queued)
+			close(queued.requeued)
+			if queued.reruns() {
+				b.requeueLocked(ctx, queued)
+			}
 		}
 	case queued.req.GrantID != "":
 		queued.unattached = true
@@ -1806,14 +1842,13 @@ func (b *Broker) endPendingLocked(ctx context.Context) {
 }
 
 // requeueLocked puts the request of the stopped grant queued back in the queue at its arrival place, unattached and
-// keyed by the grant's id, for its client's reclaim. The reclaims waiting on the grant's stream are woken, and the
-// request is watched until its client reclaims it.
+// keyed by the grant's id, for its client's reclaim. The request is watched until its client reclaims it.
 func (b *Broker) requeueLocked(ctx context.Context, queued *waiter) {
-	close(queued.requeued)
 	queued.req.GrantID = queued.grant.ID
 	queued.grant = nil
 	queued.stopping = false
 	queued.stopMembers = nil
+	queued.ruling = nil
 	queued.unattached = true
 	queued.decided = make(chan struct{})
 	b.insertWaitingLocked(queued)
