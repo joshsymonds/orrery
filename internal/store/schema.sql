@@ -334,7 +334,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '', cpu_usec INTEGER, peak_bytes INTEGER);
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '', cpu_usec INTEGER, peak_bytes INTEGER, module TEXT NOT NULL DEFAULT '');
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -1547,6 +1547,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (181,19
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (182,194,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (183,195,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (184,196,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (185,200,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);

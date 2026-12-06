@@ -644,6 +644,7 @@ type EpicNodeCheck struct {
 	Step         string
 	CpuUsec      sql.NullInt64
 	PeakBytes    sql.NullInt64
+	Module       string
 }
 
 type EpicNodeRun struct {
