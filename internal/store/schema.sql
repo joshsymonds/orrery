@@ -734,7 +734,7 @@ CREATE TABLE epic_tasks (
     generation INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'design')),
-    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', park TEXT NOT NULL DEFAULT '', park_wake TEXT NOT NULL DEFAULT '',
+    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', park TEXT NOT NULL DEFAULT '', park_wake TEXT NOT NULL DEFAULT '', declared_files TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE llm_accounts (
@@ -1545,7 +1545,8 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (180,192,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (181,193,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (182,194,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (183,196,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (183,195,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (184,196,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (2,1,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (20,19,1);

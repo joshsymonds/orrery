@@ -35,6 +35,25 @@
           }
         }
       }
+    },
+    "declared_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason"],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "question": {
+      "type": "string"
     }
   }
 }
