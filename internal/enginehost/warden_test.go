@@ -28,13 +28,38 @@ func wardenTestQueue() []string {
 	return []string{"req-1", "req-2", "req-3"}
 }
 
-// wardenFakeBroker is the broker of the warden tests: a host's running and waiting requests, the queue in order, and
-// the checks the warden asks for. Reorder moves the waiting requests as the broker does.
+// wardenFakeBroker is the broker of the warden tests: a host's running and waiting requests, the queue in order, the
+// checks the warden asks for, and the rulings and looks it is asked for. Reorder moves the waiting requests as the
+// broker does.
 type wardenFakeBroker struct {
 	mu      sync.Mutex
 	running []grants.BoardRun
 	waiting []grants.BoardWait
 	checks  []time.Duration
+	stops   []grants.RunStop
+	looks   []wardenLookAgain
+}
+
+// wardenLookAgain is one LookAgain the warden's broker was asked for: the grant it names and the delay.
+type wardenLookAgain struct {
+	grant string
+	after time.Duration
+}
+
+// StopRun records the ruling it is given and returns nil.
+func (b *wardenFakeBroker) StopRun(stop grants.RunStop) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.stops = append(b.stops, stop)
+	return nil
+}
+
+// LookAgain records the look it is asked for and returns nil.
+func (b *wardenFakeBroker) LookAgain(grant string, after time.Duration) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.looks = append(b.looks, wardenLookAgain{grant: grant, after: after})
+	return nil
 }
 
 // Board returns the board of host as the fake holds it.
@@ -174,21 +199,41 @@ func (o *wardenFakeOwner) told() []wardenTell {
 }
 
 // wardenFakeStore is the store of the warden tests: each epic is in a repository at a stored base, on the host
-// epic-box, and holds no open step.
-type wardenFakeStore struct{}
+// epic-box, and holds no open step. It records the command runs it is asked for, and holds none.
+type wardenFakeStore struct {
+	mu       sync.Mutex
+	commands []wardenCommandRuns
+}
+
+// wardenCommandRuns is one CommandRuns the warden's store was asked for: the repository, the command key and the limit.
+type wardenCommandRuns struct {
+	repository string
+	commandKey string
+	limit      int
+}
 
 // Epic returns the row of epic id.
-func (wardenFakeStore) Epic(_ context.Context, id string) (store.EpicRow, error) {
+func (*wardenFakeStore) Epic(_ context.Context, id string) (store.EpicRow, error) {
 	return store.EpicRow{ID: id, Repository: "/repos/" + id, Base: "base-1", StoredBase: "stored-1"}, nil
 }
 
 // EpicHost returns the host every test epic is stored on.
-func (wardenFakeStore) EpicHost(context.Context, string) (string, error) {
+func (*wardenFakeStore) EpicHost(context.Context, string) (string, error) {
 	return "epic-box", nil
 }
 
 // OpenSteps returns no open step.
-func (wardenFakeStore) OpenSteps(context.Context) ([]store.StepRow, error) {
+func (*wardenFakeStore) OpenSteps(context.Context) ([]store.StepRow, error) {
+	return nil, nil
+}
+
+// CommandRuns records the command runs it is asked for and returns none.
+func (s *wardenFakeStore) CommandRuns(
+	_ context.Context, repository, commandKey string, limit int,
+) ([]store.ProcessRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.commands = append(s.commands, wardenCommandRuns{repository: repository, commandKey: commandKey, limit: limit})
 	return nil, nil
 }
 
@@ -316,7 +361,7 @@ func newWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 		Gatherers: f.gatherers,
 		Owner:     f.owner,
 		Steps:     f.steps,
-		Store:     wardenFakeStore{},
+		Store:     &wardenFakeStore{},
 		HostLoad: func(context.Context, string) (node.Load, error) {
 			return node.Load{LoadPercent: 150, MemoryPercent: 50}, nil
 		},
