@@ -1356,15 +1356,17 @@ func stepLoopRecord(round int, c stepCheck) store.StepCheck {
 // memory cap killed, when it killed any. An exit of store.EnvironmentExit says what that exit means by convention, so
 // the session reads that the gate blamed its environment rather than the change, and that returning again runs it
 // again. Its Stdout and Stderr keep the newest stepGateCheckTail bytes of the gate's two streams apart (see
-// stepCheckTail). Its Cost is the gate's measured cost, nil when it was not measured.
+// stepCheckTail). Its KeyLines are the key lines of the gate's whole output (gateResult.KeyLines). Its Cost is the
+// gate's measured cost, nil when it was not measured.
 func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.StepCheck {
 	check := store.StepCheck{
-		Round:  round,
-		Name:   stepLoopGateName,
-		OK:     !result.TimedOut && result.Exit == 0,
-		Stdout: stepCheckTail(result.Stdout),
-		Stderr: stepCheckTail(result.Stderr),
-		Cost:   result.Cost,
+		Round:    round,
+		Name:     stepLoopGateName,
+		OK:       !result.TimedOut && result.Exit == 0,
+		Stdout:   stepCheckTail(result.Stdout),
+		Stderr:   stepCheckTail(result.Stderr),
+		KeyLines: result.KeyLines,
+		Cost:     result.Cost,
 	}
 	switch {
 	case result.TimedOut:
@@ -1427,7 +1429,10 @@ func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck
 		}
 		r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: key, Lines: lines})
 	}
-	prompt := StepPrompt{Text: r.sendBackText(failures, moved, note), Sender: store.PromptSenderEngine, Round: round}
+	prompt := StepPrompt{
+		Text:   r.sendBackText(failures, moved, note, keptLogChecks(checks)),
+		Sender: store.PromptSenderEngine, Round: round,
+	}
 	return r.continueStep(ctx, prompt) == nil
 }
 
@@ -1442,7 +1447,8 @@ func stepLoopRoundChecks(checks []store.StepCheck, round int) []store.StepCheck 
 	return out
 }
 
-// stepLoopFailures names each failed check with its detail, and with the stdout and stderr tails it kept, each labeled.
+// stepLoopFailures names each failed check with its detail, then with the key lines of its whole output when it kept
+// any, labeled, and then with the stdout and stderr tails it kept, each labeled.
 func stepLoopFailures(checks []store.StepCheck) []string {
 	var failures []string
 	for _, check := range checks {
@@ -1450,6 +1456,9 @@ func stepLoopFailures(checks []store.StepCheck) []string {
 			continue
 		}
 		failure := check.Name + ": " + check.Detail
+		if len(check.KeyLines) > 0 {
+			failure += "; key lines of the whole output: " + strings.Join(check.KeyLines, "\n")
+		}
 		if tail := strings.TrimSpace(check.Stdout); tail != "" {
 			failure += "; stdout tail: " + tail
 		}

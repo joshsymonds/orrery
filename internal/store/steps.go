@@ -36,6 +36,9 @@ type StepCheck struct {
 	// Log is the file a failed gate check's output was kept in, under the gate state directory. Any other check has none.
 	Log  string    `json:"log,omitempty"`
 	Cost *GateCost `json:"cost,omitempty"`
+	// KeyLines are the key lines of a gate check's whole output, as keylines.Cap holds them, which its tails may have cut.
+	// A check stored before they were kept has none.
+	KeyLines []string `json:"key_lines,omitempty"`
 }
 
 // StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number, its repeat key, which

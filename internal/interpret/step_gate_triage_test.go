@@ -258,3 +258,28 @@ func TestStepGateTriageWiredUnresolvedRoleIsAnError(t *testing.T) {
 		t.Errorf("starts = %d, want none when the role does not resolve", len(rig.steps.starts))
 	}
 }
+
+// TestGateSendBackKeyLinesReachTheTriage: a failed gate whose key lines the check kept from its whole output, which its
+// tails do not hold, gives the triage those key lines. The prompt states them, and a quote of one of them is one the
+// return check holds to the gate's output.
+func TestGateSendBackKeyLinesReachTheTriage(t *testing.T) {
+	t.Parallel()
+	rig := newStepGateRig(t, roleFile(t, fmt.Sprintf("triage = %q\n", triageAgent)), "done", stepGateFlake)
+	failure := rig.failure()
+	failure.Check = store.StepCheck{
+		Name: "gate", Detail: "gate exited 2", Stderr: stepGateStderr,
+		KeyLines: []string{"panic: test timed out after 10m0s", "running tests:", "\tTestHungGate (10m0s)"},
+	}
+	if _, err := rig.triage.TriageStepGate(context.Background(), failure); err != nil {
+		t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
+	}
+	start := onlyStepGateStart(t, rig.steps)
+	if !strings.Contains(start.Prompt, "TestHungGate (10m0s)") {
+		t.Errorf("prompt does not state the key line of the whole output:\n%s", start.Prompt)
+	}
+	quoted := json.RawMessage(`{"status":"done","verdict":"flake","evidence":"TestHungGate (10m0s)",` +
+		`"citation":"","reason":"the test hung"}`)
+	if failures := start.ReturnCheck(quoted); len(failures) != 0 {
+		t.Errorf("return check of a quote of the whole output's key line = %q, want none", failures)
+	}
+}

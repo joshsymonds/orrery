@@ -136,13 +136,30 @@ func (r *stepRun) triagedAt(commit, sign string) (triagedGate, bool) {
 	return r.triaged[i], true
 }
 
-// sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, then the
+// keptLogChecks returns the failed checks among checks whose output was kept in a round log (see keepGateLog), in order.
+func keptLogChecks(checks []store.StepCheck) []store.StepCheck {
+	var logged []store.StepCheck
+	for _, check := range checks {
+		if !check.OK && check.Log != "" {
+			logged = append(logged, check)
+		}
+	}
+	return logged
+}
+
+// sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, then,
+// for each failed check whose output was kept in a round log, the log's path and the command that reads it, then the
 // note a triage ruling on its failed gate gives, when there is one, then, when its checkout check failed, what restoring
 // the checkout means, and last what the next return must change for the step to go on.
-func (r *stepRun) sendBackText(failures []string, moved bool, note string) string {
+func (r *stepRun) sendBackText(failures []string, moved bool, note string, logged []store.StepCheck) string {
 	var text strings.Builder
 	text.WriteString("Your return failed these checks. Return again with a result that passes them:\n- ")
 	text.WriteString(strings.Join(failures, "\n- "))
+	for _, check := range logged {
+		fmt.Fprintf(&text, "\nThe whole output of %s is kept in %s. Read it with `orrery step check %s %s --round %d`, "+
+			"with --before N to page back through its lines and --match TEXT to keep only the lines that hold TEXT.",
+			check.Name, check.Log, r.id, check.Name, check.Round)
+	}
 	if note != "" {
 		text.WriteString("\n" + note)
 	}

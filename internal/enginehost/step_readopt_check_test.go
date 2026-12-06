@@ -126,11 +126,11 @@ func TestReadoptStepRestoresReturnCheckAndEndsDoneWithoutJudge(t *testing.T) {
 	wantRefused := store.StepCheck{
 		Round: 1, Name: stepLoopReturnName, OK: false, Detail: returnCheckNoFile + "; " + returnCheckNoRequirement,
 	}
-	if got := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 1), stepLoopReturnName); got != wantRefused {
+	if got := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 1), stepLoopReturnName); !reflect.DeepEqual(got, wantRefused) {
 		t.Errorf("round 1 return check = %+v, want %+v", got, wantRefused)
 	}
 	wantPassed := store.StepCheck{Round: 2, Name: stepLoopReturnName, OK: true}
-	if got := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 2), stepLoopReturnName); got != wantPassed {
+	if got := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 2), stepLoopReturnName); !reflect.DeepEqual(got, wantPassed) {
 		t.Errorf("round 2 return check = %+v, want %+v", got, wantPassed)
 	}
 }
