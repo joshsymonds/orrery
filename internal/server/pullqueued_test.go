@@ -148,7 +148,7 @@ func TestPanesPullQueuedTakesQueuedMessages(t *testing.T) {
 		pqLine(t, "enqueue", "beta line", ""),
 	)
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	pullEnded, ch := waittest.Closed(pqCall(t, client, pane))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
@@ -176,7 +176,7 @@ func TestPanesPullQueuedHoldsTextLock(t *testing.T) {
 	tmux := newTmuxServer(t)
 	transcript := writeNewestTranscript(t, pqLine(t, "enqueue", "alpha", ""))
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	pullEnded, pulled := waittest.Closed(pqCall(t, client, pane))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
@@ -219,7 +219,7 @@ func TestPanesPullQueuedFailedClearAnswersAborted(t *testing.T) {
 	// A second session keeps the tmux server up after the pane under test is killed.
 	startSession(t, tmux, "keep", longCommand)
 	pane, file := pqPane(t, tmux, "s1", pqDim, transcript)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	pullEnded, ch := waittest.Closed(pqCall(t, client, pane))
 	// The pull answers only after the test appends its popAll, so a pull that ends first has failed.
@@ -261,7 +261,7 @@ func TestPanesPullQueuedRefusesWithoutTouchingPane(t *testing.T) {
 	nothingPane, nothingFile := pqPane(t, tmux, "nothing", pqDim, noneQueued)
 	canceledPane, canceledFile := pqPane(t, tmux, "canceled", pqDim, canceledOnly)
 	busyPane, busyFile := pqPane(t, tmux, "busy", "typed words", queued)
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	cases := []struct {
 		name    string
@@ -306,7 +306,7 @@ func TestPanesPullQueuedErrorParity(t *testing.T) {
 		string(protocol.StateWorking)); err != nil {
 		t.Fatalf("SetPaneOption(%s): %v", untranscribed, err)
 	}
-	client := panesClient(t, newHandler(t, tmux))
+	client := hostPanesClient(t, tmux, "synthetic-host")
 
 	cases := []struct {
 		name    string

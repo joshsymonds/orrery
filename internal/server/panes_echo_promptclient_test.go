@@ -34,6 +34,8 @@ const (
 	echoWebClient = "orrery web"
 	// echoWebText is the text orrery web sends in the echo tests.
 	echoWebText = "synthetic web prompt"
+	// echoHost is the host the echo tests' panes are on: the phone's sends are routed to it, and its node reads them.
+	echoHost = "synthetic-host"
 	// echoReplyZero, echoReplyOne and echoReplyTwo are the texts of the replies the echo tests' transcripts hold.
 	echoReplyZero = "synthetic reply zero"
 	echoReplyOne  = "synthetic reply one"
@@ -57,13 +59,15 @@ type echoPaneSends struct {
 	clock  *echoClock
 }
 
-// Record stores the text the request's client sent the request's pane, at the clock's time.
+// Record stores the text the request's client sent the request's pane of the request's host, at the clock's time.
 func (p echoPaneSends) Record(
 	ctx context.Context,
 	req *connect.Request[enginev1.PaneSendsRecordRequest],
 ) (*connect.Response[enginev1.PaneSendsRecordResponse], error) {
 	at := time.Unix(p.clock.at.Load(), 0)
-	err := p.writer.RecordPaneSend(ctx, req.Msg.GetPane(), req.Msg.GetText(), req.Msg.GetClient(), at)
+	err := p.writer.RecordPaneSend(
+		ctx, req.Msg.GetHost(), req.Msg.GetPane(), req.Msg.GetText(), req.Msg.GetClient(), at,
+	)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -101,16 +105,17 @@ func newEchoEnv(t *testing.T) echoEnv {
 	}
 }
 
-// serve serves the Panes API over the env's tmux, reading the store at reader and recording each send in the env's
-// store, and returns the URL of the server.
-func (e echoEnv) serve(t *testing.T, reader *store.Reader) string {
+// serve serves the Panes API of the controller, which records each send in the env's store and routes it to echoHost
+// through a Hosts client that queues each Work. It returns the URL of the server.
+func (e echoEnv) serve(t *testing.T) string {
 	t.Helper()
 	handler, err := server.New(server.Config{
 		Logins:    []string{allowedLogin},
 		Tmux:      e.tmux,
 		Push:      newPushStore(t),
-		Sessions:  reader,
-		Changes:   e.changes,
+		HostName:  routingController,
+		Hosts:     []string{echoHost},
+		Fleet:     hostsFleet(t, &hostsRecorder{}),
 		NewTimer:  echoNoTimer,
 		PaneSends: echoPaneSends{writer: e.writer, clock: e.clock},
 	})
@@ -120,6 +125,33 @@ func (e echoEnv) serve(t *testing.T, reader *store.Reader) string {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// node returns the Panes client of echoHost's node over the env's tmux. The node's echo marks read the sends that
+// reader holds, and its streams wake on the env's change feed.
+func (e echoEnv) node(t *testing.T, reader *store.Reader) orreryv1connect.PanesClient {
+	t.Helper()
+	return panesClient(t, hostPanesMux(server.HostPanesConfig{
+		Tmux: e.tmux, Host: echoHost, NewTimer: echoNoTimer, Sends: echoSendsOf(reader), Changes: e.changes,
+	}))
+}
+
+// echoSendsOf returns the Sends reader of a node in the echo tests: it reads the sends the store holds for pane of
+// echoHost between from and to, as the conversation's echo marking takes them.
+func echoSendsOf(
+	reader *store.Reader,
+) func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
+	return func(ctx context.Context, pane string, from, to int64) ([]conversation.Send, error) {
+		rows, err := reader.PaneSends(ctx, echoHost, pane, from, to)
+		if err != nil {
+			return nil, err
+		}
+		sends := make([]conversation.Send, 0, len(rows))
+		for _, row := range rows {
+			sends = append(sends, conversation.Send{Text: row.Text, Client: row.Client, At: row.At})
+		}
+		return sends, nil
+	}
 }
 
 // pane starts a session whose pane is a live Claude session with the transcript at path, and returns the pane ID. It
@@ -142,10 +174,10 @@ func echoPanes(base, client string) orreryv1connect.PanesClient {
 	return orreryv1connect.NewPanesClient(httpClient, base)
 }
 
-// echoSend sends text to pane through client's SendText, and fails the test when the send fails.
+// echoSend sends text to pane on echoHost through client's SendText, and fails the test when the send fails.
 func echoSend(t *testing.T, client orreryv1connect.PanesClient, pane, text string) {
 	t.Helper()
-	req := connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: text})
+	req := connect.NewRequest(&orreryv1.SendTextRequest{Pane: pane, Text: text, Host: echoHost})
 	if _, err := client.SendText(t.Context(), req); err != nil {
 		t.Fatalf("Panes.SendText %q: %v", text, err)
 	}
@@ -215,7 +247,8 @@ func TestPromptClientPhoneSendMarksItsEchoOnEachRead(t *testing.T) {
 		echoReply(echoReplyTwo, echoSendAt+7),
 	)
 	pane := env.pane(t, path)
-	phone := echoPanes(env.serve(t, store.NewReader(env.path)), sendClient)
+	phone := echoPanes(env.serve(t), sendClient)
+	node := env.node(t, store.NewReader(env.path))
 	env.clock.set(echoSendAt)
 	echoSend(t, phone, pane, echoPhoneText)
 	want := []echoWant{
@@ -224,20 +257,20 @@ func TestPromptClientPhoneSendMarksItsEchoOnEachRead(t *testing.T) {
 		{echoReplyTwo, ""},
 	}
 
-	conv, err := phone.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	conv, err := node.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation: %v", err)
 	}
 	assertEchoItems(t, conv.Msg.GetItems(), want...)
 
-	stream := openConversation(t, phone, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, node, &orreryv1.WatchConversationRequest{Pane: pane})
 	first := stream.next(t)
 	if !first.GetReset_() {
 		t.Fatal("first delta is not a reset, want the reset that holds the whole conversation")
 	}
 	assertEchoItems(t, first.GetItems(), want...)
 
-	older, err := phone.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
+	older, err := node.Older(t.Context(), connect.NewRequest(&orreryv1.OlderRequest{
 		Pane: pane, Transcript: filepath.Base(path), Before: starts[1], Limit: 5,
 	}))
 	if err != nil {
@@ -266,11 +299,12 @@ func TestPromptClientWatchDeltaMarksEchoOncePerSend(t *testing.T) {
 	env := newEchoEnv(t)
 	path, _ := echoTranscript(t, echoReply(echoReplyZero, echoSendAt-30))
 	pane := env.pane(t, path)
-	phone := echoPanes(env.serve(t, store.NewReader(env.path)), sendClient)
+	phone := echoPanes(env.serve(t), sendClient)
+	node := env.node(t, store.NewReader(env.path))
 	env.clock.set(echoSendAt)
 	echoSend(t, phone, pane, echoPhoneText)
 
-	stream := openConversation(t, phone, &orreryv1.WatchConversationRequest{Pane: pane})
+	stream := openConversation(t, node, &orreryv1.WatchConversationRequest{Pane: pane})
 	assertEchoItems(t, stream.next(t).GetItems(), echoWant{echoReplyZero, ""})
 
 	appendTranscript(t, path, echoPrompt(echoPhoneText, echoSendAt+5))
@@ -298,11 +332,12 @@ func TestPromptClientQueuedSendEchoedLaterIsMarked(t *testing.T) {
 		echoReply(echoReplyOne, echoSendAt+1000),
 	)
 	pane := env.pane(t, path)
-	phone := echoPanes(env.serve(t, store.NewReader(env.path)), sendClient)
+	phone := echoPanes(env.serve(t), sendClient)
+	node := env.node(t, store.NewReader(env.path))
 	env.clock.set(echoSendAt)
 	echoSend(t, phone, pane, echoPhoneText)
 
-	conv, err := phone.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	conv, err := node.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation: %v", err)
 	}
@@ -324,13 +359,14 @@ func TestPromptClientDeskTextOutsideBoundAndWebSendAreNotPhone(t *testing.T) {
 		echoPrompt(echoWebText, echoSendAt+12),
 	)
 	pane := env.pane(t, path)
-	base := env.serve(t, store.NewReader(env.path))
+	base := env.serve(t)
+	node := env.node(t, store.NewReader(env.path))
 	env.clock.set(echoSendAt)
 	echoSend(t, echoPanes(base, sendClient), pane, echoPhoneText)
 	env.clock.set(echoSendAt + 10)
 	echoSend(t, echoPanes(base, echoWebClient), pane, echoWebText)
 
-	conv, err := echoPanes(base, sendClient).Conversation(
+	conv, err := node.Conversation(
 		t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}),
 	)
 	if err != nil {
@@ -350,9 +386,9 @@ func TestPromptClientUnavailableStoreLeavesReadWithoutClients(t *testing.T) {
 	path, _ := echoTranscript(t, echoPrompt(echoPhoneText, echoSendAt+5))
 	pane := env.pane(t, path)
 	missing := store.NewReader(filepath.Join(t.TempDir(), "missing.db"))
-	phone := echoPanes(env.serve(t, missing), sendClient)
+	node := env.node(t, missing)
 
-	conv, err := phone.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
+	conv, err := node.Conversation(t.Context(), connect.NewRequest(&orreryv1.ConversationRequest{Pane: pane}))
 	if err != nil {
 		t.Fatalf("Panes.Conversation with an unavailable store: %v", err)
 	}

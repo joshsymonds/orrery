@@ -102,19 +102,19 @@ func listedPutOff(t *testing.T, client orreryv1connect.SessionsClient) bool {
 	return sessions[0].GetPutOff()
 }
 
-// listedPanePutOff lists the panes through client and returns the put_off of the pane with id pane.
-func listedPanePutOff(t *testing.T, client orreryv1connect.PanesClient, pane string) bool {
+// listedPanePutOff lists the panes through client and returns the put_off of the not-now pane, notNowPane.
+func listedPanePutOff(t *testing.T, client orreryv1connect.PanesClient) bool {
 	t.Helper()
 	got, err := client.List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
 	if err != nil {
 		t.Fatalf("Panes.List: %v", err)
 	}
 	for _, listed := range got.Msg.GetPanes() {
-		if listed.GetId() == pane {
+		if listed.GetId() == notNowPane {
 			return listed.GetPutOff()
 		}
 	}
-	t.Fatalf("Panes.List: pane %s is not listed", pane)
+	t.Fatalf("Panes.List: pane %s is not listed", notNowPane)
 	return false
 }
 
@@ -217,24 +217,34 @@ func TestNotNowConversationRequestReadsPutOff(t *testing.T) {
 	})
 }
 
+// notNowPane is the id of the pane the not-now pane tests list, as its host's report stores it.
+const notNowPane = "%7"
+
+// notNowPaneReport returns the report of host that lists pane in state, asking notNowQuestion at changed.
+func notNowPaneReport(host, pane, state string, changed int64) storedReport {
+	return storedReport{host: host, heard: time.Unix(eventAt, 0), heartbeat: &fleetv1.Heartbeat{
+		Panes: []*fleetv1.HostPane{{Pane: &orreryv1.Pane{
+			Id: pane, State: state, Question: notNowQuestion,
+			QuestionHash: protocol.QuestionHash(notNowQuestion), Changed: changed,
+		}}},
+	}}
+}
+
 // TestNotNowPaneRowReadsPutOffUntilBringBack marks the question of a waiting pane. Its row reads put_off until the mark
 // is brought back.
 func TestNotNowPaneRowReadsPutOffUntilBringBack(t *testing.T) {
 	t.Parallel()
-	tmux := newTmuxServer(t)
-	startSession(t, tmux, "waiter", longCommand)
-	pane := paneID(t, tmux, "waiter")
-	setPaneWaiting(t, tmux, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
-	notNowPut(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
-	client := panesClient(t, notNowHandler(t, tmux, store.NewReader(path), nil))
+	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
+	notNowPut(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
+	client := panesClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
 
-	if !listedPanePutOff(t, client, pane) {
+	if !listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the marked question reads put_off false, want true")
 	}
-	notNowBringBack(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
-	if listedPanePutOff(t, client, pane) {
+	notNowBringBack(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
+	if listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the brought-back question reads put_off true, want false")
 	}
 }
@@ -243,17 +253,14 @@ func TestNotNowPaneRowReadsPutOffUntilBringBack(t *testing.T) {
 // pane with that id and question reads put_off false, since pane ids repeat across hosts.
 func TestNotNowPaneMarkOnAnotherHostIsNotThisPanes(t *testing.T) {
 	t.Parallel()
-	tmux := newTmuxServer(t)
-	startSession(t, tmux, "waiter", longCommand)
-	pane := paneID(t, tmux, "waiter")
-	setPaneWaiting(t, tmux, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
-	notNowPut(t, s, store.PutOffPane, "elsewhere", pane, paneNotNowKey())
-	client := panesClient(t, notNowHandler(t, tmux, store.NewReader(path), nil))
+	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
+	notNowPut(t, s, store.PutOffPane, "elsewhere", notNowPane, paneNotNowKey())
+	client := panesClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
 
-	if listedPanePutOff(t, client, pane) {
-		t.Fatalf("Panes.List: a mark on another host's %s reads put_off true here, want false", pane)
+	if listedPanePutOff(t, client) {
+		t.Fatalf("Panes.List: a mark on another host's %s reads put_off true here, want false", notNowPane)
 	}
 }
 
@@ -261,20 +268,17 @@ func TestNotNowPaneMarkOnAnotherHostIsNotThisPanes(t *testing.T) {
 // words at a later changed time. The new ask reads put_off false.
 func TestNotNowPaneAskingAgainIsNotPutOff(t *testing.T) {
 	t.Parallel()
-	tmux := newTmuxServer(t)
-	startSession(t, tmux, "waiter", longCommand)
-	pane := paneID(t, tmux, "waiter")
-	setPaneWaiting(t, tmux, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
-	notNowPut(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
-	client := panesClient(t, notNowHandler(t, tmux, store.NewReader(path), nil))
-	if !listedPanePutOff(t, client, pane) {
+	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
+	notNowPut(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
+	client := panesClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
+	if !listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the marked question reads put_off false, want true before the pane asks again")
 	}
 
-	setPaneWaiting(t, tmux, pane, notNowChanged+1)
-	if listedPanePutOff(t, client, pane) {
+	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged+1))
+	if listedPanePutOff(t, client) {
 		t.Fatalf("Panes.List: the pane asking again reads put_off true, want false")
 	}
 }
@@ -283,30 +287,25 @@ func TestNotNowPaneAskingAgainIsNotPutOff(t *testing.T) {
 // and the pane stop waiting, both rows read put_off false, though the marks are still stored.
 func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 	t.Parallel()
-	tmux := newTmuxServer(t)
-	startSession(t, tmux, "waiter", longCommand)
-	pane := paneID(t, tmux, "waiter")
-	setPaneWaiting(t, tmux, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
 	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
-	notNowPut(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
-	handler := notNowHandler(t, tmux, store.NewReader(path), nil)
+	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWaiting), notNowChanged))
+	notNowPut(t, s, store.PutOffPane, notNowHost, notNowPane, paneNotNowKey())
+	handler := notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil)
 	sessions := sessionsWatchClient(t, handler)
 	panes := panesClient(t, handler)
-	if !listedPutOff(t, sessions) || !listedPanePutOff(t, panes, pane) {
+	if !listedPutOff(t, sessions) || !listedPanePutOff(t, panes) {
 		t.Fatalf("the marked questions read put_off false, want true while they are open")
 	}
 
 	applyEngineOps(t, s, store.EngineSet{ID: eventEngine, Changes: store.EngineChanges{State: optional("idle")}})
-	if err := tmux.SetPaneOption(t.Context(), pane, protocol.OptionState, string(protocol.StateWorking)); err != nil {
-		t.Fatalf("SetPaneOption(%s, %s): %v", pane, protocol.OptionState, err)
-	}
+	saveReport(t, s, notNowPaneReport(notNowHost, notNowPane, string(protocol.StateWorking), notNowChanged))
 	if listedPutOff(t, sessions) {
 		t.Fatalf("ListHeadless: the session no longer waiting reads put_off true, want false")
 	}
-	if listedPanePutOff(t, panes, pane) {
+	if listedPanePutOff(t, panes) {
 		t.Fatalf("Panes.List: the pane no longer waiting reads put_off true, want false")
 	}
 }
@@ -331,10 +330,10 @@ func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
 	setRoutedOptions(t, b, pane, map[string]string{
 		protocol.OptionTranscript: writeNewestTranscript(t, routedPrompt("b asks")),
 	})
-	setPaneWaiting(t, a, ownPane, notNowChanged)
 	setPaneWaiting(t, b, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
+	saveReport(t, s, notNowPaneReport(routingController, ownPane, string(protocol.StateWaiting), notNowChanged))
 	saveReport(t, s, storedReport{host: routingHost, heard: time.Unix(reportUnix, 0), heartbeat: &fleetv1.Heartbeat{
 		Panes: []*fleetv1.HostPane{{Pane: &orreryv1.Pane{
 			Id: pane, State: string(protocol.StateWaiting), Question: notNowQuestion,

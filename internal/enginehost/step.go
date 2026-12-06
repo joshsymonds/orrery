@@ -207,10 +207,12 @@ const EndEscalated = "escalated"
 // StepEscalation is what the watch of a started step offers its monitor and tells it, as StepsConfig.Escalation gives
 // it. Offered is whether the step's monitor may give the escalate verdict, which only a task's implementer step is
 // offered. Rulings are the orchestrator's decision and reason on each earlier escalation of the task's current try, one
-// line each, oldest first.
+// line each, oldest first. Durations are the repository's measured command durations, one line each, shown to the
+// monitor.
 type StepEscalation struct {
-	Offered bool
-	Rulings []string
+	Offered   bool
+	Rulings   []string
+	Durations []string
 }
 
 // StepsConfig configures Steps. Sessions starts and stops the step sessions, Store reads the step rows and Writer

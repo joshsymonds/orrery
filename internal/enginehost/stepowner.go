@@ -103,6 +103,22 @@ func (r *stepRun) hold(ctx context.Context) error {
 	return nil
 }
 
+// unhold clears the hold of the run and the escalation that holds it, if any. It runs in the loop goroutine.
+func (r *stepRun) unhold() {
+	r.held.Store(false)
+	r.heldEnded = false
+	r.escalated = ""
+}
+
+// signalHeldEnd wakes a ResumeEscalated that waits for the held turn to end. It never waits itself: a signal no one is
+// waiting for is kept for the next wait.
+func (r *stepRun) signalHeldEnd() {
+	select {
+	case r.heldEndSig <- struct{}{}:
+	default:
+	}
+}
+
 // deliverOwner sends text to the run as the owner's message. While the run's loop runs its gate, the words are queued
 // beside it (queueOwner); otherwise the loop takes them (nudgeOwner). A gate that begins while the call waits for the loop
 // queues them beside it. Nothing is refused for the state the step is in: only an ended step refuses, with
@@ -132,8 +148,7 @@ func (r *stepRun) nudgeOwner(ctx context.Context, text string) error {
 	held := r.held.Load()
 	switch {
 	case held && r.heldEnded:
-		r.held.Store(false)
-		r.heldEnded = false
+		r.unhold()
 		return r.continueStep(ctx, StepPrompt{Text: text, Sender: store.PromptSenderOwner})
 	case held, r.limited, r.ownerNudge != "", len(r.returns) > 0:
 		r.ownerNudge = joinNudges(r.ownerNudge, text)
@@ -398,6 +413,82 @@ func (s *Steps) ProbeResume(ctx context.Context, id string, since time.Time) err
 	return run.do(ctx, func(ctx context.Context) error {
 		return run.probeResumeLimited(ctx, since)
 	})
+}
+
+// ErrStepNotEscalated reports an escalation ruling on a step that no escalate verdict holds.
+var ErrStepNotEscalated = errors.New(
+	"step is not held by an escalation, so there is no ruling to carry out; read its status, or nudge or stop it",
+)
+
+// errEscalatedTurnEnding reports a ruling on an escalated step whose held turn has not ended. The ruling waits for that
+// turn's end, so its prompt follows the turn. Steps.ResumeEscalated waits and asks again; no caller sees it.
+var errEscalatedTurnEnding = errors.New("the held turn of the escalated step has not ended")
+
+// ResumeEscalated resumes the step with id that an escalation holds: it clears the hold and the escalation, and sends text
+// to the step's session as an engine prompt, which continues the same session. A held turn still ending is waited for, so
+// the prompt follows its end, and ctx ends the wait. The resume runs in the step's loop, as Resume does. It returns
+// ErrEmptyPrompt for empty text, ErrStepNotEscalated for a step no escalation holds, ErrStepNotRunning for a step that has
+// ended or has no loop, and an error matching store.ErrNoStep for an id with no row.
+func (s *Steps) ResumeEscalated(ctx context.Context, id, text string) error {
+	defer s.calls.enter()()
+	if text == "" {
+		return ErrEmptyPrompt
+	}
+	run, err := s.runOf(ctx, id)
+	if err != nil {
+		return err
+	}
+	for {
+		err = run.do(ctx, func(ctx context.Context) error { return run.resumeEscalated(ctx, text) })
+		if !errors.Is(err, errEscalatedTurnEnding) {
+			return err
+		}
+		select {
+		case <-run.heldEndSig:
+		case <-run.runDone:
+			return ErrStepNotRunning
+		case <-ctx.Done():
+			return fmt.Errorf("resume step %s: %w", id, ctx.Err())
+		}
+	}
+}
+
+// EndEscalated ends the step with id that an escalation holds, once, with end `escalated` and the watch evidence it was held
+// with as its reason, and stops its session as its end does. The end runs in the step's loop, as Hold does. It returns
+// ErrStepNotEscalated for a step no escalation holds, ErrStepNotRunning for a step that has ended or has no loop, and an
+// error matching store.ErrNoStep for an id with no row.
+func (s *Steps) EndEscalated(ctx context.Context, id string) error {
+	defer s.calls.enter()()
+	run, err := s.runOf(ctx, id)
+	if err != nil {
+		return err
+	}
+	return run.do(ctx, run.endEscalated)
+}
+
+// resumeEscalated sends text to the run an escalation holds, as an engine prompt, once its held turn has ended. It runs in
+// the loop goroutine. A run no escalation holds refuses with ErrStepNotEscalated, and one whose held turn has not ended
+// refuses with errEscalatedTurnEnding, so the caller waits for that end and asks again. The hold and the escalation are
+// cleared in the write that stores the prompt, which continueStep makes.
+func (r *stepRun) resumeEscalated(ctx context.Context, text string) error {
+	if !r.held.Load() || r.escalated == "" {
+		return ErrStepNotEscalated
+	}
+	if !r.heldEnded {
+		return errEscalatedTurnEnding
+	}
+	r.unhold()
+	return r.continueStep(ctx, StepPrompt{Text: text, Sender: store.PromptSenderEngine})
+}
+
+// endEscalated ends the run an escalation holds, with end escalated and its evidence as the reason. It runs in the loop
+// goroutine. A run no escalation holds refuses with ErrStepNotEscalated and ends nothing.
+func (r *stepRun) endEscalated(ctx context.Context) error {
+	if !r.held.Load() || r.escalated == "" {
+		return ErrStepNotEscalated
+	}
+	r.finish(ctx, EndEscalated, "", r.escalated)
+	return nil
 }
 
 // runOf returns the run of the step with id. It returns ErrStepNotRunning when the step has no loop, and an error matching

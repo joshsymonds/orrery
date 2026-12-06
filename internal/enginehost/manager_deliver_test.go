@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -245,7 +246,7 @@ func TestCallerEventDeliverRefusesOwnerStopped(t *testing.T) {
 func TestCallerEventDeliverRefusesStepSession(t *testing.T) {
 	t.Parallel()
 	m, path := newStepManager(t, fakeClaudePath(t), &fakeSink{})
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Schema: stepSchema,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)

@@ -10,7 +10,6 @@ import (
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hoststatus"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -23,9 +22,8 @@ func percentOf(p float64) *float64 {
 	return &p
 }
 
-// runnerStats returns the stats of hostFixtureOutput, which serve's own status command prints in these tests, as
-// Host.Status answers them.
-func runnerStats() []*orreryv1.HostStat {
+// controllerStats returns the stats of the controller's health in these tests, which saveControllerHealth stores.
+func controllerStats() []*orreryv1.HostStat {
 	return []*orreryv1.HostStat{
 		{Label: "cpu", Value: "12%", Percent: percentOf(12.5), Level: "ok"},
 		{Label: "uptime", Value: "3d", Level: "warn"},
@@ -67,24 +65,32 @@ func saveHealthMessage(t *testing.T, s *store.Store, host string, received time.
 	}
 }
 
+// saveControllerHealth stores the controller's health in s, received at reportUnix: its readings are statusLocalLoad
+// and statusLocalMemory, and its stats are controllerStats.
+func saveControllerHealth(t *testing.T, s *store.Store) {
+	t.Helper()
+	saveHealthMessage(t, s, routingController, time.Unix(reportUnix, 0), &fleetv1.Health{
+		Readings: &fleetv1.HostReadings{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory},
+		Stats:    controllerStats(),
+	})
+}
+
 // healthStatsHandler serves a controller named routingController over the store at path, whose hosts.toml hosts are
-// names in order, and whose own status command prints hostFixtureOutput, the stats runnerStats gives.
+// names in order.
 func healthStatsHandler(t *testing.T, path string, names []string) http.Handler {
 	t.Helper()
 	return statusHandler(t, server.Config{
-		HostName:   routingController,
-		HostStatus: hoststatus.New(writeHostStatusScript(t, hostFixtureOutput, 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(),
-		Hosts:      names,
-		Sessions:   store.NewReader(path),
-		Now:        reportNow,
+		HostName: routingController,
+		Hosts:    names,
+		Sessions: store.NewReader(path),
+		Now:      reportNow,
 	})
 }
 
 // TestServeHostStatsFromHealth answers Host.Status over stored health messages that carry stats, and checks that each
 // entry carries the stats of its own host's newest health, as the health sent them, along with the receipt time of that
-// health, and that serve makes up no stats of its own for a host. Each subtest stores its health messages in a store of
-// its own.
+// health, and that serve makes up no stats of its own for a host. The controller's stats come from its own stored
+// health the same way. Each subtest stores its health messages in a store of its own.
 func TestServeHostStatsFromHealth(t *testing.T) {
 	t.Parallel()
 
@@ -92,6 +98,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
+		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		saveHealthMessage(t, s, statusHostC, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsC()})
 		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
@@ -99,7 +106,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
-				Reachable: true, Stats: runnerStats(),
+				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
 			},
 			{Name: statusHostB, Heard: reportUnix, Reachable: true, Stats: healthStatsB()},
 			{Name: statusHostC, Heard: reportUnix, Reachable: true, Stats: healthStatsC()},
@@ -110,6 +117,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
+		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix-30, 0), &fleetv1.Health{Stats: olderStatsB()})
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		handler := healthStatsHandler(t, path, []string{statusHostB})
@@ -118,7 +126,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
-				Reachable: true, Stats: runnerStats(),
+				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
 			},
 			{Name: statusHostB, Heard: reportUnix, Reachable: true, Stats: healthStatsB()},
 		}, statusEntries(t, handler))
@@ -128,13 +136,14 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
+		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		handler := healthStatsHandler(t, path, []string{statusHostB, statusHostC})
 
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
-				Reachable: true, Stats: runnerStats(),
+				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
 			},
 			{Name: statusHostB, Heard: reportUnix, Reachable: true, Stats: healthStatsB()},
 			{Name: statusHostC, StatsUnread: "no health received"},
@@ -145,6 +154,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
+		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix-30, 0), &fleetv1.Health{Stats: olderStatsB()})
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{StatsUnread: healthStatsUnread})
 		handler := healthStatsHandler(t, path, []string{statusHostB})
@@ -152,7 +162,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
-				Reachable: true, Stats: runnerStats(),
+				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
 			},
 			{Name: statusHostB, Heard: reportUnix, Reachable: true, StatsUnread: healthStatsUnread},
 		}, statusEntries(t, handler))
@@ -162,6 +172,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
+		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportStaleUnix, 0), &fleetv1.Health{Stats: healthStatsB()})
 		saveHealthMessage(t, s, statusHostC, time.Unix(reportStaleUnix, 0),
 			&fleetv1.Health{StatsUnread: healthStatsUnread})
@@ -170,7 +181,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
-				Reachable: true, Stats: runnerStats(),
+				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
 			},
 			{Name: statusHostB, Heard: reportStaleUnix, Stats: healthStatsB()},
 			{Name: statusHostC, Heard: reportStaleUnix, StatsUnread: healthStatsUnread},
@@ -181,6 +192,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
+		saveControllerHealth(t, s)
 		saveHealthMessage(t, s, statusHostB, time.Unix(reportUnix, 0), &fleetv1.Health{
 			Readings: &fleetv1.HostReadings{LoadPercent: statusBLoad, MemoryPercent: statusBMemory},
 			Stats:    healthStatsB(),
@@ -198,7 +210,7 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
-				Reachable: true, Stats: runnerStats(),
+				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
 			},
 			{
 				Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix,
@@ -208,18 +220,19 @@ func TestServeHostStatsFromHealth(t *testing.T) {
 		}, entries)
 	})
 
-	t.Run("the controller's entry carries the runner's stats, not a health's", func(t *testing.T) {
+	t.Run("the controller's entry carries its own health's stats, not a listed host's", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "orrery.db")
 		s := openEventStore(t, path)
-		// The controller's own name has a stored health, which the controller's entry never reads.
-		saveHealthMessage(t, s, routingController, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsC()})
+		saveControllerHealth(t, s)
+		// Host c is not listed, and its health holds other stats, which the controller's entry never reads.
+		saveHealthMessage(t, s, statusHostC, time.Unix(reportUnix, 0), &fleetv1.Health{Stats: healthStatsC()})
 		handler := healthStatsHandler(t, path, []string{statusHostB})
 
 		requireHostEntries(t, []*orreryv1.HostEntry{
 			{
 				Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory,
-				Reachable: true, Stats: runnerStats(),
+				Heard: reportUnix, Reachable: true, Stats: controllerStats(),
 			},
 			{Name: statusHostB, StatsUnread: "no health received"},
 		}, statusEntries(t, handler))

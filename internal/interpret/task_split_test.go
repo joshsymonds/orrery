@@ -89,6 +89,16 @@ func (f *taskSplitSteps) Status(_ context.Context, id string) (store.StepRow, er
 	return store.StepRow{}, store.ErrNoStep
 }
 
+// ResumeEscalated fails: a split never holds a step by an escalation, so the build must not resume one here.
+func (f *taskSplitSteps) ResumeEscalated(_ context.Context, id, _ string) error {
+	return fmt.Errorf("resume of step %s: no escalation hold in a task split", id)
+}
+
+// EndEscalated fails: a split never holds a step by an escalation, so the build must not end one here.
+func (f *taskSplitSteps) EndEscalated(_ context.Context, id string) error {
+	return fmt.Errorf("end of step %s: no escalation hold in a task split", id)
+}
+
 // startsOf returns the steps started for the task labeled task, in the order they started.
 func (f *taskSplitSteps) startsOf(task string) []enginehost.StepStart {
 	var starts []enginehost.StepStart

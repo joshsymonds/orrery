@@ -851,47 +851,48 @@ type EpicStall struct {
 }
 
 type EpicTask struct {
-	Epic        string
-	Seq         int64
-	Turn        int64
-	Title       string
-	Deliverable string
-	Status      string
-	Gate        string
-	Evidence    string
-	Stage       string
-	Base        string
-	Attempt     int64
-	Rerun       int64
-	Held        string
-	Step        string
-	RedRun      string
-	GreenRun    string
-	Revision    string
-	Failure     string
-	Review      string
-	Refs        string
-	GatePos     int64
-	FindingPos  int64
-	Batch       string
-	Guard       string
-	NeedsFiles  string
-	Decisions   int64
-	AfterTasks  string
-	Question    int64
-	GateChanges string
-	Decided     string
-	Notes       string
-	Generation  int64
-	DependsOn   string
-	Kind        string
-	Revises     int64
-	SplitFrom   int64
-	NoVerdicts  string
-	Fault       string
-	ParkClass   string
-	Park        string
-	ParkWake    string
+	Epic          string
+	Seq           int64
+	Turn          int64
+	Title         string
+	Deliverable   string
+	Status        string
+	Gate          string
+	Evidence      string
+	Stage         string
+	Base          string
+	Attempt       int64
+	Rerun         int64
+	Held          string
+	Step          string
+	RedRun        string
+	GreenRun      string
+	Revision      string
+	Failure       string
+	Review        string
+	Refs          string
+	GatePos       int64
+	FindingPos    int64
+	Batch         string
+	Guard         string
+	NeedsFiles    string
+	Decisions     int64
+	AfterTasks    string
+	Question      int64
+	GateChanges   string
+	Decided       string
+	Notes         string
+	Generation    int64
+	DependsOn     string
+	Kind          string
+	Revises       int64
+	SplitFrom     int64
+	NoVerdicts    string
+	Fault         string
+	ParkClass     string
+	Park          string
+	ParkWake      string
+	DeclaredFiles string
 }
 
 type EpicTaskContribute struct {
@@ -1349,6 +1350,7 @@ type PaneSend struct {
 	Text   string
 	Client string
 	At     int64
+	Host   string
 }
 
 type PendingNotice struct {
@@ -1648,6 +1650,7 @@ type Step struct {
 	Unjudged        int64
 	Fault           string
 	TriageGate      int64
+	LoopEscalated   string
 }
 
 type StepCallerWake struct {

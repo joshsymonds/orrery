@@ -43,8 +43,9 @@ func verdictEnum(t *testing.T, schema string) []string {
 }
 
 // A step offered escalate is asked for it: its schema's verdict enum adds escalate, and its input's instruction names
-// escalate, says churn and a command over a few minutes are usually wrong unless a ruling shows the orchestrator ruled
-// that command normal, and gives escalate in those cases.
+// escalate, says a long-running command is compared with the measured durations and the rulings and escalated only when
+// it runs well past its measured duration or a ruling shows it was cut before, and says churn is no commits for a long
+// stretch or repeated commands or tests, and gives escalate in those cases.
 func TestStepMonitorWatchEvidenceEscalateOffered(t *testing.T) {
 	t.Parallel()
 	want := []string{watchVerdictProgressing, watchVerdictLongCommand, watchVerdictLooping, watchVerdictWedged,
@@ -62,11 +63,14 @@ func TestStepMonitorWatchEvidenceEscalateOffered(t *testing.T) {
 	}
 	watchLoopWantContains(t, input,
 		"- escalate: the step stops at once and is handed to its orchestrator with this evidence.",
-		"For this implementer step, churn and a command running over a few minutes are usually wrong, ",
-		"unless a ruling in rulings shows the orchestrator ruled that command normal.",
-		"Churn is no commits for a long stretch, rewriting or restating the same work, ",
-		"or rerunning the same failing or hanging tests.",
-		"In those cases give escalate, with no nudge first",
+		"For this implementer step, a long-running command is not churn for its length alone.",
+		"Compare it with what this repository measured for such a command, and with the rulings on the task, ",
+		"which measured_durations and rulings give.",
+		"Give escalate for it only when it runs well past that measured duration, or ",
+		"when a ruling shows the orchestrator cut such a command before.",
+		"Churn is a long stretch of time with few or no commits, or repeated commands or tests: ",
+		"rewriting or restating the same work, or rerunning the same failing or hanging tests.",
+		"For churn, and for such a command, give escalate with no nudge first",
 		"- wedged: stuck, no sign of recovery.",
 	)
 }
@@ -200,25 +204,30 @@ func TestStepWatchEscalateEndsEscalatedWithEvidence(t *testing.T) {
 
 	f.tick(t, 5*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripPeriodic, watchVerdictEscalate, watchLoopDoing, false, "end")
-	row := f.waitEnd(t)
-	if row.End != EndEscalated {
-		t.Fatalf("end = %q, want %q", row.End, EndEscalated)
+	watchLoopWantVerdict(t, verdicts[0], watchTripPeriodic, watchVerdictEscalate, watchLoopDoing, false, "hold")
+	stepDeadlineSettle(t, f.run)
+	row := f.row(t)
+	if row.End != "" {
+		t.Fatalf("end = %q, want none: an escalate holds the step for its orchestrator", row.End)
 	}
-	if got := sessions.interruptedIDs(); len(got) != 0 {
-		t.Fatalf("interrupts = %d, want none: an escalate ends the step with no nudge first", len(got))
+	if !row.LoopHeld || row.LoopStage != store.StepStageHeld {
+		t.Fatalf("held = %v in stage %q, want the step held in stage %q", row.LoopHeld, row.LoopStage,
+			store.StepStageHeld)
+	}
+	if got := sessions.interruptedIDs(); len(got) != 1 {
+		t.Fatalf("interrupts = %d, want 1: an escalate interrupts the running turn, as a hold does", len(got))
 	}
 	if got := sessions.continuedTexts(); len(got) != 0 {
-		t.Fatalf("continues = %q, want none: an escalate ends the step with no nudge first", got)
+		t.Fatalf("continues = %q, want none: an escalate holds the step with no nudge first", got)
 	}
 	before, _, found := strings.Cut(haiku.recordedInputs()[0], stepMonitorInstructionEscalate)
 	if !found {
 		t.Fatal("the monitor's input does not close with the escalate instruction")
 	}
-	if want := strings.TrimRight(before, "\n"); row.Reason != want {
-		t.Fatalf("reason = %q, want the watch evidence %q", row.Reason, want)
+	if want := strings.TrimRight(before, "\n"); row.LoopEscalated != want {
+		t.Fatalf("escalation = %q, want the watch evidence %q", row.LoopEscalated, want)
 	}
-	watchLoopWantContains(t, row.Reason,
+	watchLoopWantContains(t, row.LoopEscalated,
 		"<why>\n", "<work_since_start>\n1 commits since the step started, oldest first:\n", "</recent_events>")
 	if got := stepGitTestRun(t, repo, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("worktree HEAD = %s after the end, want the step's commit %s kept", got, head)

@@ -32,11 +32,10 @@ func guardSpec(epic store.EpicRow, task store.EpicTask) guard.Spec {
 }
 
 // guardCommit checks the commit action.Next holds green against the guard before that build is stored. A commit the
-// guard passes stores the build, with action.GateChanges as the task's declared gate-needed changes when the return
-// declared a new one; its facts are left to the task's floor reviewer, which guard.FactLines gives. A refusal stores
-// its text as the build's guard, then ends the try with the text as the failure, and the task keeps its worktree, so the
-// orchestrator's next try carries the refusal in its brief. A check that errs is reported, and the
-// task waits for the next pass.
+// guard passes is stored with its declarations (storeGuarded); its facts are left to the task's floor reviewer, which
+// guard.FactLines gives. A refusal stores its text as the build's guard, then ends the try with the text as the
+// failure, and the task keeps its worktree, so the orchestrator's next try carries the refusal in its brief. A check
+// that errs is reported, and the task waits for the next pass.
 func (r *Runner) guardCommit(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	host, err := r.hostOf(epic)
@@ -53,11 +52,7 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.EpicRow, view View,
 	}
 	refusals := guard.Refusals(judgments)
 	if len(refusals) == 0 {
-		if len(action.GateChanges) > 0 {
-			return r.written(ctx, epic.ID, seq, "move build declaring gate changes",
-				r.store.SetTaskBuildGateChanges(ctx, epic.ID, seq, from, action.Next, action.GateChanges))
-		}
-		return r.written(ctx, epic.ID, seq, "move build", r.store.SetTaskBuild(ctx, epic.ID, seq, from, action.Next))
+		return r.storeGuarded(ctx, epic, view, action)
 	}
 	text := guardText(refusals)
 	refused := from
@@ -67,6 +62,37 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.EpicRow, view View,
 	}
 	view.Task.Build = refused
 	return r.execute(ctx, epic, view, spend(view, text))
+}
+
+// storeGuarded stores action.Next, the build of a commit the guard passed, with the declarations its return made. The
+// files the task does not own are granted first, by action.Version, which stores the build too, so the task owns each
+// file before its declared list is stored. Then the gate-needed changes and the declared files, each as its whole list,
+// are stored on the build, each in its own write. A return that declares nothing stores the build alone.
+func (r *Runner) storeGuarded(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+	seq, from, next := view.Task.Seq, view.Task.Build, action.Next
+	stored := false
+	if len(action.Version.Files) > 0 {
+		err := r.store.GrantTaskFiles(ctx, epic.ID, seq, from, next, action.Version, r.now())
+		if !r.written(ctx, epic.ID, seq, "grant declared files", err) {
+			return false
+		}
+		from, stored = next, true
+	}
+	if len(action.GateChanges) > 0 {
+		err := r.store.SetTaskBuildGateChanges(ctx, epic.ID, seq, from, next, action.GateChanges)
+		if !r.written(ctx, epic.ID, seq, "move build declaring gate changes", err) {
+			return false
+		}
+		from, stored = next, true
+	}
+	if len(action.Declared) > 0 {
+		err := r.store.SetTaskBuildDeclaredFiles(ctx, epic.ID, seq, from, next, action.Declared)
+		return r.written(ctx, epic.ID, seq, "move build declaring files", err)
+	}
+	if stored {
+		return true
+	}
+	return r.written(ctx, epic.ID, seq, "move build", r.store.SetTaskBuild(ctx, epic.ID, seq, from, next))
 }
 
 // guardText returns the refusal text of a guard that refused: `guard refused: ` and each refusal in order, joined with

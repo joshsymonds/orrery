@@ -105,15 +105,16 @@ func (a *Agent) SettleWrite(follow, write string) {
 // directories. A holder the host does not have fails with holder.ErrGone.
 func (a *Agent) newTender(id string, spec *fleetv1.Follow, push pushFunc) (*tender, error) {
 	follower := &tender{
-		a:       a,
-		id:      id,
-		from:    spec.GetReplayFrom(),
-		gate:    spec.GetGate(),
-		push:    push,
-		changed: make(chan struct{}),
-		wake:    make(chan struct{}, 1),
-		writes:  make(map[string]*pendingWrite),
-		dropped: make(chan struct{}),
+		a:             a,
+		id:            id,
+		from:          spec.GetReplayFrom(),
+		gate:          spec.GetGate(),
+		push:          push,
+		changed:       make(chan struct{}),
+		wake:          make(chan struct{}, 1),
+		writes:        make(map[string]*pendingWrite),
+		settledWrites: make(map[string]bool),
+		dropped:       make(chan struct{}),
 	}
 	if follower.gate {
 		dir := spec.GetHolderDir()
@@ -246,6 +247,9 @@ type tender struct {
 	restart bool
 	// writes holds each write that waits for the holder's answer, by its id.
 	writes map[string]*pendingWrite
+	// settledWrites holds the id of each write whose Result has been reported (see SettleWrite), so that a write under the same id
+	// is answered as a duplicate and not written to the holder again: the holder forgets an id once it is settled.
+	settledWrites map[string]bool
 	// done is set once run has returned, so no write waits on the holder any more.
 	done bool
 }
@@ -274,8 +278,9 @@ type streamEnd struct {
 	from int64
 }
 
-// run follows the holder until its child ends, or the follow fails. When the child has ended, run stops the holder's scope and
-// returns the child's exit record, which is nil when the holder wrote none.
+// run follows the holder until its child ends, or the follow fails. When the child has ended, run returns the child's exit
+// record, which is nil when the holder wrote none, and stops the holder's scope in the background: the stop waits for the
+// holder's lock, and a later holder of the session may hold that lock before the stop is due, so the follow does not wait on it.
 func (t *tender) run(ctx context.Context) (*holder.Exit, error) {
 	defer t.finish()
 	from := t.from
@@ -285,7 +290,7 @@ func (t *tender) run(ctx context.Context) (*holder.Exit, error) {
 			return nil, err
 		}
 		if end.done {
-			t.stopScope(ctx)
+			go t.stopScope(ctx)
 			return end.exit, nil
 		}
 		from = end.from
@@ -586,6 +591,7 @@ func (t *tender) sendAckLocked() error {
 func (t *tender) settleWrite(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.settledWrites[id] = true
 	t.settled = append(t.settled, id)
 	if t.conn == nil {
 		return
@@ -607,12 +613,17 @@ func (t *tender) dueAckLocked() {
 
 // write writes data to the holder's stdin under id, and waits for the holder's answer, which it returns with its duplicate
 // flag. A write waits for a connection while the tender has none, and a write whose connection ends before its answer is sent
-// again on the next one, which the holder answers as a duplicate when it applied the write already.
+// again on the next one, which the holder answers as a duplicate when it applied the write already. A write whose id has been
+// settled is not written again: the holder forgot the id once it was settled, so it is answered as the write's duplicate here.
 func (t *tender) write(ctx context.Context, id string, data []byte) (bool, error) {
 	t.mu.Lock()
 	if t.done {
 		t.mu.Unlock()
 		return false, t.endedErr(id)
+	}
+	if t.settledWrites[id] {
+		t.mu.Unlock()
+		return true, nil
 	}
 	pending := t.writes[id]
 	if pending == nil {

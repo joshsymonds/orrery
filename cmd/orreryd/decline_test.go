@@ -59,8 +59,8 @@ func startPendingDecline(t *testing.T) pendingDecline {
 	t.Cleanup(hub.router.Close)
 
 	// With web input the notice goes to the desk, where it stays pending until it is seen.
-	transition := paneTransition(server, pane, protocol.StateWaiting, filepath.Join(home, paneProject), paneWaitingHook)
-	hub.notify(ctx, transition, nil, nil)
+	transition := controllerTransition(pane, protocol.StateWaiting, filepath.Join(home, paneProject), paneWaitingHook)
+	hub.observeRemote(ctx, paneHost, controllerEvent(transition))
 	hub.router.Wait()
 	sinks.check(t,
 		[]route.Line{expectedLine(notNowClock, pane, protocol.StateWaiting, route.Desk, reasonAtDesk)},
@@ -101,7 +101,7 @@ func TestDeclinePaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 			expectedLine(notNowClock, d.pane, protocol.StateWaiting, route.None, reasonSeen),
 		},
 		[]deskstream.Notice{expectedPost(protocol.StateWaiting, paneQuestion)}, nil)
-	if got, want := d.phone.seenKeys(), []notice.Key{{Pane: d.pane}}; !slices.Equal(got, want) {
+	if got, want := d.phone.seenKeys(), []notice.Key{{Pane: d.pane, Host: paneHost}}; !slices.Equal(got, want) {
 		t.Errorf("phone seen keys = %+v, want %+v", got, want)
 	}
 }

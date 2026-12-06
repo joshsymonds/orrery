@@ -239,12 +239,13 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 
 // view returns the View of task, which is open in epic, with the epic's branch at tip and the epic's candidate. It
 // reads the evidence run or step of the task's current unit by its derived id, and the reproduction check of a test
-// item's green unit. The run is kept only while its spec is current with runItemOf(task), so a run whose item has
-// changed reads missing. It also reads the runs of a red or green unit at its earlier reruns (readEarlier), so Decide
-// can tell a run that exited store.EnvironmentExit the same way as an earlier one. For an
-// ended implementer step it reads the HEAD of the workspace the step's row records, which is the worktree the step ran
-// in whatever path that has, and when the step's refs snapshot is set, the ref moves since it. It reads what a request
-// needs as readRequest gives, and the Runner's clock as the view's Now.
+// item's green unit. The run is kept only while its spec is current with the item a run of the unit's phase is held to
+// (store.EpicTask.RunItem), the item the engine started it under, so a run whose item has changed since reads missing.
+// It also reads the runs of a red or green unit at its earlier reruns (readEarlier), so Decide can tell a run that
+// exited store.EnvironmentExit the same way as an earlier one. For an ended implementer step it reads the HEAD of the
+// workspace the step's row records, which is the worktree the step ran in whatever path that has, and when the step's
+// refs snapshot is set, the ref moves since it. It reads what a request needs as readRequest gives, and the Runner's
+// clock as the view's Now.
 func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTask, tip string) (View, error) {
 	view := View{
 		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
@@ -283,7 +284,7 @@ func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.Ep
 		if err != nil {
 			return err
 		}
-		if ok && evidence.Current(run.Spec, runItemOf(task)) {
+		if ok && evidence.Current(run.Spec, task.RunItem(task.Build.Stage)) {
 			view.Run = &run
 		}
 		if judgeErr := r.runJudge(ctx, view); judgeErr != nil {
@@ -426,15 +427,6 @@ func noVerify(epic store.EpicRow, task store.EpicTask) bool {
 	return pos >= 0 && pos < int64(len(stage)) && !stage[pos].Verify
 }
 
-// runItemOf returns the evidence item the runs of task's current unit are held to: the item of its checking version
-// while it has one, since its red run judges that version, and otherwise the task's evidence item.
-func runItemOf(task store.EpicTask) evidence.Item {
-	if version, ok := task.Checking(); ok && version.Evidence != nil {
-		return *version.Evidence
-	}
-	return task.Evidence
-}
-
 // unitIDs returns the derived ids of the evidence run and of the step of the unit build is on, in scope, the unit scope
 // of the task (unitScope). A red or green unit has a run and no step, a review, verify or design unit a step and no
 // run, and an implement unit a step. An orchestrate unit's step counts the decisions made on the task where a review
@@ -556,7 +548,8 @@ func (r *Runner) earlierRepros(
 }
 
 // earlierRuns returns the stored evidence runs of the red or green unit task's build is on, at each rerun before its
-// current one at the same attempt, in rerun order, each kept only while its spec is current with runItemOf(task).
+// current one at the same attempt, in rerun order, each kept only while its spec is current with the item a run of the
+// unit's phase is held to (store.EpicTask.RunItem).
 func (r *Runner) earlierRuns(
 	ctx context.Context,
 	epic store.EpicRow,
@@ -571,7 +564,7 @@ func (r *Runner) earlierRuns(
 		if err != nil {
 			return nil, err
 		}
-		if ok && evidence.Current(run.Spec, runItemOf(task)) {
+		if ok && evidence.Current(run.Spec, task.RunItem(task.Build.Stage)) {
 			runs = append(runs, run)
 		}
 	}

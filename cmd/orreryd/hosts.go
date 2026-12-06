@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
@@ -18,19 +19,23 @@ import (
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/inapp"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, each host's
-// pane transitions through hub.observeRemote, which routes them as that host's pane notices, and each queued send whose
-// landing fails through hub.observeUndelivered, which routes it as a notice of its own. A Result that settles a Work
-// its drive did not survive to take goes to hub.owned, which the flow's SettleOwned takes once startFlow sets it. The
-// Keeper stamps each heard time with now, the controller's clock, and logs to logger. It answers each remote host that
-// the hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous
-// controller's callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That
-// cancel is not cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file
-// that does not load, or a failure to cancel that work, is an error.
+// newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, and sets it as
+// hub's remote pane snapshots (see remotePanes). Each host's pane transitions go through hub.observeRemote, which routes
+// them as that host's pane notices, and each queued send whose landing fails through hub.observeUndelivered, which
+// routes it as a notice of its own. A Result that settles a Work its drive did not survive to take goes to hub.owned,
+// which the flow's SettleOwned takes once startFlow sets it. The Keeper stamps each heard time with now, the
+// controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as one of its hosts, since
+// the controller's node reports its panes and calls through sessions.sock under that name, and each remote host that the
+// hosts file that getenv locates lists, heard or not. Before it returns, it cancels the work the previous controller's
+// callers left (Keeper.CancelOrphans), so the Fleet service takes no stream before that is settled. That cancel is not
+// cut short by ctx, since a signal that ends the start must not leave the work unsettled. A hosts file that does not
+// load, or a failure to cancel that work, is an error.
 func newHostKeeper(
 	ctx context.Context, st *store.Store, hub *relay, now func() time.Time, logger *slog.Logger,
 	getenv func(string) string,
@@ -39,9 +44,10 @@ func newHostKeeper(
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(file.Hosts))
-	for _, host := range file.Hosts {
-		names = append(names, host.Name)
+	names := make([]string, 0, len(file.Hosts)+1)
+	names = append(names, hub.orrery)
+	for _, remote := range file.Hosts {
+		names = append(names, remote.Name)
 	}
 	keeper := fleetctl.New(fleetctl.Config{
 		Store: st,
@@ -61,6 +67,7 @@ func newHostKeeper(
 		},
 		Logger: logger,
 	})
+	hub.panes = keeper
 	if err = keeper.CancelOrphans(context.WithoutCancel(ctx)); err != nil {
 		return nil, fmt.Errorf("cancel the work of the previous controller: %w", err)
 	}
@@ -80,6 +87,62 @@ func attachHostKeeper(
 	opts.fleet.Keeper = keeper
 	opts.fleet.Work = keeper
 	return nil
+}
+
+// remoteFiles resolves each host's name to the hostexec.Host that orreryd's routing gives it, so a remote pane's transcript
+// and context stamp are read through that host's file ops. startSessions sets it to the routing before the session socket
+// serves, and until then no host resolves.
+type remoteFiles struct {
+	mu    sync.Mutex
+	hosts hostexec.Hosts
+}
+
+// set makes routing the Hosts that host resolves names through.
+func (f *remoteFiles) set(routing hostexec.Hosts) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hosts = routing
+}
+
+// host returns the Host that the routing gives the name, or an error matching hostexec.ErrUnknownHost when the routing
+// names no such host, or when none is set.
+func (f *remoteFiles) host(name string) (hostexec.Host, error) {
+	f.mu.Lock()
+	routing := f.hosts
+	f.mu.Unlock()
+	if routing == nil {
+		routing = hostexec.Map{}
+	}
+	host, err := routing.Host(name)
+	if err != nil {
+		return nil, fmt.Errorf("files of host %q: %w", name, err)
+	}
+	return host, nil
+}
+
+// fleetReports is the sink of the Fleet service's ReportRead and ReportInput RPCs. A read a host reports keeps its read
+// time under the host's pane key, and an input a host reports notes the viewing tracker with that host. An input the
+// controller's own node reports is also the desk's input, which the router reads as the desk being in use, as the desk
+// hub reads the input of the controller's hooks.
+type fleetReports struct {
+	reads   *readTimes
+	viewing *viewTracker
+	desk    *deskstream.Hub
+	orrery  string // the controller's one name, whose node's inputs are the desk's
+}
+
+// Read keeps the read time of key, the pane of a host and the time it was read.
+func (s fleetReports) Read(_ context.Context, key notice.Key, read int64) {
+	s.reads.note(key, read)
+}
+
+// Input notes the viewing report of host: the view key it names, and the unix seconds of the input. The controller's own
+// node's input is the desk's input too.
+func (s fleetReports) Input(_ context.Context, host string, input int64, view protocol.ViewKey) {
+	s.viewing.noteFrom(host, input, view)
+	if host == s.orrery {
+		s.desk.Input(input)
+	}
 }
 
 // ownedRelay hands the Results that settle a Work owned by a drive to the flow's SettleOwned, which startFlow sets. The
@@ -142,27 +205,28 @@ func loadHostsFile(getenv func(string) string) (hosts.File, error) {
 	return file, nil
 }
 
-// remoteHosts returns one fleethost.Host for each host of the hosts file that getenv locates, by the host's name. Each
-// Host works through keeper, the Keeper that attachHostKeeper set, which is the Keeper the relay's Fleet service uses,
-// and times its holder and retry waits on clock, which fleethost.New takes as holder.SystemClock{} when clock is nil. A
-// hosts file that does not load is logged, and no host is returned: controllerHost has already refused the same file.
-// Without a keeper no host can be reached, so none is returned, and that is logged too.
+// remoteHosts returns one fleethost.Host for each name of own and of each host of the hosts file that getenv locates,
+// by the name. own is the controller's one name, whose node runs on the controller's machine and is reached through
+// sessions.sock like any host's node. Each Host works through keeper, the Keeper that attachHostKeeper set, which is the
+// Keeper the relay's Fleet service uses, and times its holder and retry waits on clock, which fleethost.New takes as
+// holder.SystemClock{} when clock is nil. A hosts file that does not load is logged, and only own is returned:
+// controllerHost has already refused the same file. Without a keeper no host can be reached, so none is returned, and
+// that is logged too.
 func remoteHosts(
-	ctx context.Context, getenv func(string) string, logger *slog.Logger, keeper fleethost.Keeper, clock holder.Clock,
+	ctx context.Context, own string, getenv func(string) string, logger *slog.Logger, keeper fleethost.Keeper,
+	clock holder.Clock,
 ) map[string]*fleethost.Host {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
 		logger.ErrorContext(ctx, "remote hosts: serving without their agents", "error", err)
-		return nil
-	}
-	if len(file.Hosts) == 0 {
-		return nil
+		file = hosts.File{}
 	}
 	if keeper == nil {
 		logger.ErrorContext(ctx, "remote hosts: serving without their agents", "error", "no host keeper")
 		return nil
 	}
-	remotes := make(map[string]*fleethost.Host, len(file.Hosts))
+	remotes := make(map[string]*fleethost.Host, len(file.Hosts)+1)
+	remotes[own] = fleethost.New(fleethost.Config{Name: own, Keeper: keeper, Clock: clock, Logger: logger})
 	for _, host := range file.Hosts {
 		remotes[host.Name] = fleethost.New(
 			fleethost.Config{Name: host.Name, Keeper: keeper, Clock: clock, Logger: logger},
@@ -171,23 +235,27 @@ func remoteHosts(
 	return remotes
 }
 
-// routedHosts returns the hostexec.Map that startSessions resolves each host's work through, and the remote host of each
-// hosts.toml host by the host's name (see remoteHosts). The controller's own Local is under hostName, and each remote
-// host's Exec is under its host's name, each passed through opts.wrapHost. A hosts file that does not load leaves the map
-// with the controller alone and no remote hosts.
+// routedHosts returns the hostexec.Map that startSessions resolves each host's work through, and the fleethost.Host of
+// each host by its name (see remoteHosts). The controller's own host is under hostName, the same as each hosts.toml
+// host, so no work runs on this machine's Local: each host's Exec is under its host's name, each passed through
+// opts.wrapHost. The map is also set on opts.hostFiles, so the relay reads a remote pane's files through the same
+// routing. Without a keeper there is no host, and the map is empty.
 func routedHosts(
 	ctx context.Context, opts options, hostName string, getenv func(string) string, logger *slog.Logger,
 ) (hostexec.Map, map[string]*fleethost.Host) {
-	// The remote hosts work through the Keeper of opts.fleet, which attachHostKeeper set. It is nil when opts.fleet has none,
+	// The hosts work through the Keeper of opts.fleet, which attachHostKeeper set. It is nil when opts.fleet has none,
 	// which is when no store is open.
 	var keeper fleethost.Keeper
 	if opts.fleet != nil {
 		keeper, _ = opts.fleet.Keeper.(fleethost.Keeper)
 	}
-	remotes := remoteHosts(ctx, getenv, logger, keeper, opts.nodeClock)
-	routed := hostexec.Map{hostName: opts.wrapHost(hostName, hostexec.NewLocal())}
+	remotes := remoteHosts(ctx, hostName, getenv, logger, keeper, opts.nodeClock)
+	routed := hostexec.Map{}
 	for name, host := range remotes {
 		routed[name] = opts.wrapHost(name, host.Exec())
+	}
+	if opts.hostFiles != nil {
+		opts.hostFiles.set(routed)
 	}
 	return routed, remotes
 }
@@ -203,9 +271,8 @@ func listsHost(file hosts.File, name string) bool {
 }
 
 // hostPlacement returns the enginehost.Placement that places work by the hosts file that getenv locates: the controller
-// is hostName, its alias is the file's top-level name when set, the default is the file's default, and the remote hosts
-// are the given hosts, by their names. A hosts file that does not load is an error, which controllerHost has already
-// refused.
+// is hostName, the controller's one name, the default is the file's default, and the remote hosts are the given hosts, by
+// their names. A hosts file that does not load is an error, which controllerHost has already refused.
 func hostPlacement(
 	hostName string, getenv func(string) string, remotes map[string]*fleethost.Host,
 ) (*enginehost.Placement, error) {
@@ -213,16 +280,12 @@ func hostPlacement(
 	if err != nil {
 		return nil, err
 	}
-	var aliases []string
-	if file.Name != "" {
-		aliases = []string{file.Name}
-	}
 	reachers := make(map[string]enginehost.Reacher, len(remotes))
 	for name, host := range remotes {
 		reachers[name] = host
 	}
 	return enginehost.NewPlacement(enginehost.PlacementConfig{
-		Controller: hostName, Aliases: aliases, Default: file.Default, Hosts: reachers,
+		Controller: hostName, Default: file.Default, Hosts: reachers,
 	}), nil
 }
 
@@ -236,8 +299,8 @@ func holderHosts(remotes map[string]*fleethost.Host) map[string]holderhost.Host 
 	return hosts
 }
 
-// paneWaiters returns the enginehost.PaneWaker of each remote host, by the host's name. HostPaneWake wakes a pane on that
-// host through it.
+// paneWaiters returns the enginehost.PaneWaker of each host, by the host's name, the controller's included. HostPaneWake
+// wakes a pane on that host through it.
 func paneWaiters(remotes map[string]*fleethost.Host) map[string]enginehost.PaneWaker {
 	agents := make(map[string]enginehost.PaneWaker, len(remotes))
 	for name, host := range remotes {
@@ -246,18 +309,36 @@ func paneWaiters(remotes map[string]*fleethost.Host) map[string]enginehost.PaneW
 	return agents
 }
 
+// controllerWakePane returns the function that types into a pane of the controller's own machine, which the node of the
+// controller's name runs and wakes through its agent in opts.paneAgents. Without that agent the function fails, and no
+// pane is typed from this process.
+func controllerWakePane(opts options) func(ctx context.Context, server, pane, text string) (bool, error) {
+	agent, ok := opts.paneAgents[opts.orrery]
+	if !ok {
+		return func(_ context.Context, server, pane, _ string) (bool, error) {
+			return false, fmt.Errorf(
+				"wake pane %s of server %q: no node for the controller %q",
+				pane,
+				server,
+				opts.orrery,
+			)
+		}
+	}
+	return agent.WakePane
+}
+
 // controllerPageNotices returns the PageNotices serve answers the Notices service with: it watches pages, reports each
 // seen notice to router at now's time, and lists and marks read router's notice history. A pane key that names no host
-// is the controller's own pane, named orrery, while the hosts file that getenv locates lists no other host, and is
+// is the controller's own pane, named name, while the hosts file that getenv locates lists no other host, and is
 // dropped once it lists one. A hosts file that does not load is an error.
 func controllerPageNotices(
-	pages *inapp.Hub, router *route.Router, orrery string, now func() time.Time, getenv func(string) string,
+	pages *inapp.Hub, router *route.Router, name string, now func() time.Time, getenv func(string) string,
 ) (*enginehost.PageNotices, error) {
 	file, err := loadHostsFile(getenv)
 	if err != nil {
 		return nil, err
 	}
 	return enginehost.NewPageNotices(
-		pages, router, router, now, enginehost.WithControllerPanes(orrery, len(file.Hosts) > 0),
+		pages, router, router, now, enginehost.WithControllerPanes(name, len(file.Hosts) > 0),
 	), nil
 }

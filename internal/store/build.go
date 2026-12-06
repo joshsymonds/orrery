@@ -50,6 +50,13 @@ type GateChange struct {
 	Reason string `json:"reason"`
 }
 
+// DeclaredFile is one file an implementer declared beyond the task's owned files: a path and the reason the task's work
+// needs it.
+type DeclaredFile struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
 // TaskFinding is one finding a review raised: its position among the review's findings, its id, the claim it makes,
 // where it is cited and located, its evidence and how to verify it. Step, Result and Reason are its verification: the
 // step that checked it, whether it is confirmed, dropped or undecided, and why. Unverified is whether it was settled
@@ -217,6 +224,29 @@ func (s *Store) SetTaskBuildGateChanges(
 			GateChanges: encoded, Epic: epic, Seq: seq,
 		}); setErr != nil {
 			return fmt.Errorf("set gate changes of task %d of epic %s: %w", seq, epic, setErr)
+		}
+		return nil
+	})
+}
+
+// SetTaskBuildDeclaredFiles stores to as the build of task seq of epic and declared as its whole list of declared
+// files, in one compare-and-set write: it writes only when the task is open and its stored build equals from. A task
+// that is not stored, is not open, or whose build differs from from is ErrTaskMoved and writes nothing.
+func (s *Store) SetTaskBuildDeclaredFiles(
+	ctx context.Context, epic string, seq int64, from, to TaskBuild, declared []DeclaredFile,
+) error {
+	encoded, err := encodeList(declared)
+	if err != nil {
+		return fmt.Errorf("encode declared files of task %d of epic %s: %w", seq, epic, err)
+	}
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if moveErr := moveTask(ctx, queries, epic, seq, from, to); moveErr != nil {
+			return moveErr
+		}
+		if setErr := queries.SetEpicTaskDeclaredFiles(ctx, sqlcgen.SetEpicTaskDeclaredFilesParams{
+			DeclaredFiles: encoded, Epic: epic, Seq: seq,
+		}); setErr != nil {
+			return fmt.Errorf("set declared files of task %d of epic %s: %w", seq, epic, setErr)
 		}
 		return nil
 	})

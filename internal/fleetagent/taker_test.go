@@ -37,7 +37,8 @@ type takeStream struct {
 }
 
 // takeServer is the controller's Fleet service as a host's Take calls it. Take serves the next takeStream the test
-// queued, and Report hands each request to reports. ReportSeen and WatchDesk are not served, so they fail.
+// queued, and Report hands each request to reports. ReportSeen, ReportRead, ReportInput and WatchDesk are not served, so
+// they fail.
 type takeServer struct {
 	streams chan takeStream
 	reports chan *fleetv1.ReportRequest
@@ -83,6 +84,27 @@ func (s *takeServer) ReportSeen(context.Context, *connect.Request[fleetv1.Report
 	*connect.Response[fleetv1.ReportSeenResponse], error,
 ) {
 	return nil, errors.New("fleetagent test: ReportSeen is not served")
+}
+
+// ReportRead is not served by the take test's controller, so it fails.
+func (s *takeServer) ReportRead(context.Context, *connect.Request[fleetv1.ReportReadRequest]) (
+	*connect.Response[fleetv1.ReportReadResponse], error,
+) {
+	return nil, errors.New("fleetagent test: ReportRead is not served")
+}
+
+// ReportInput is not served by the take test's controller, so it fails.
+func (s *takeServer) ReportInput(context.Context, *connect.Request[fleetv1.ReportInputRequest]) (
+	*connect.Response[fleetv1.ReportInputResponse], error,
+) {
+	return nil, errors.New("fleetagent test: ReportInput is not served")
+}
+
+// PaneSends is not served by the take test's controller, so it fails.
+func (s *takeServer) PaneSends(context.Context, *connect.Request[fleetv1.PaneSendsRequest]) (
+	*connect.Response[fleetv1.PaneSendsResponse], error,
+) {
+	return nil, errors.New("fleetagent test: PaneSends is not served")
 }
 
 // WatchDesk is not served by the take test's controller, so it fails.

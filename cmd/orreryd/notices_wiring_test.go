@@ -48,6 +48,7 @@ func startNoticesHost(
 	opts := options{
 		socket: filepath.Join(t.TempDir(), "orreryd.sock"),
 	}
+	opts.fleet = controllerNodeFleet(t, st, noticesWiringHost, opts, getenv)
 	host, err := startSessions(
 		t.Context(), opts, noticesWiringHost, st, router, notices, slog.New(slog.DiscardHandler), getenv,
 	)
@@ -185,8 +186,11 @@ func TestShutdownEndsWatchBeforeSessionsStop(t *testing.T) {
 	}
 	receiveWiringNotice(t, stream)
 
+	tidied := make(chan struct{})
+	close(tidied)
 	err = shutdownServe(
 		t.Context(), logger, pages, st, &relay{}, host, router, notice.New(noticesWiringHost, nil, time.Now, logger),
+		tidied,
 	)
 	if err != nil {
 		t.Fatalf("shutdownServe: %v", err)

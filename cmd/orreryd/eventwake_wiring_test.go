@@ -12,14 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/holdertest"
-	"github.com/joshsymonds/orrery/internal/paneregistry"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -100,6 +97,7 @@ func startEventWakeHost(
 		callerEventTimer:  neverFiringTimer,
 		callerWakePane:    rig.wakePane,
 	}
+	opts.fleet = controllerNodeFleet(t, st, callerEventHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, callerEventHost, st, nil, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
@@ -412,34 +410,6 @@ func TestStepEndPushWiringStoppedCallerAfterResume(t *testing.T) {
 	}
 }
 
-// serveWakeDaemon serves a daemon with cfg on a socket in a directory of its own. The daemon stops at cleanup, and its
-// Serve must return nil.
-func serveWakeDaemon(t *testing.T, cfg daemon.Config) {
-	t.Helper()
-	root, err := shortStateRoot()
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(root); err != nil {
-			t.Errorf("remove %s: %v", root, err)
-		}
-	})
-	socket := filepath.Join(root, "orreryd.sock")
-	ln, err := daemon.Listen(socket)
-	if err != nil {
-		t.Fatalf("listen on %s: %v", socket, err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := serveInBackground(ctx, ln, cfg)
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("serve daemon: %v", err)
-		}
-	})
-}
-
 // tmuxSocketOf returns the socket path of the tmux server client talks to, which a frame names in its Tmux.
 func tmuxSocketOf(t *testing.T, client *tmuxctl.Client) string {
 	t.Helper()
@@ -450,16 +420,10 @@ func tmuxSocketOf(t *testing.T, client *tmuxctl.Client) string {
 	return strings.TrimSpace(out)
 }
 
-// paneUpdate returns an update of pane on the tmux server at socket, with the registry status that starts or ends a
-// turn of the pane.
-func paneUpdate(pane, socket, status string) daemon.PaneUpdate {
-	return daemon.PaneUpdate{PaneID: pane, Tmux: fmt.Sprintf("%s,1234,0", socket), Status: status}
-}
-
-// TestStepEndPushWiringPaneStopFrame checks that a step end held by a working pane caller is sent once a registry update
-// the daemon applies turns the pane done, which wakes delivery with no wake from the test. The updates are sent to a
-// daemon whose observer is the one run builds, and the pane's keys go through a seam that reports the pane idle only
-// when its state option reads done.
+// TestStepEndPushWiringPaneStopFrame checks that a step end held by a working pane caller is sent once the controller's
+// node reports the pane done, which wakes delivery with no wake from the test. The pane's transitions reach the relay
+// through observeRemote, the one path every host's pane takes, and the pane's keys go through a seam that reports the
+// pane idle only when its state option reads done.
 func TestStepEndPushWiringPaneStopFrame(t *testing.T) {
 	st, getenv, path := openEventWakeStore(t)
 	passed := make(chan struct{}, eventWakeSignals)
@@ -481,24 +445,25 @@ func TestStepEndPushWiringPaneStopFrame(t *testing.T) {
 	})
 	awaitCallerRound(passed)
 
-	var wake atomic.Pointer[func()]
-	publishCallerWake(&wake, host)
-	updates := make(chan daemon.PaneUpdate)
-	serveWakeDaemon(t, daemon.Config{
-		Observers: []daemon.Observer{callerWakeOnDone(&wake)},
-		Updates:   updates,
-	})
+	sinks := newPaneSinks(noticeHostStart, true)
+	hub := newNoticeHostRelay(t, sinks, sinks)
+	publishCallerWake(&hub.callerWake, host)
 	tmuxSocket := tmuxSocketOf(t, client)
 	caller := syncWakePane(t, st, tmuxctl.Server{Socket: tmuxSocket}.Column(), pane)
 
-	updates <- paneUpdate(pane, tmuxSocket, paneregistry.StatusBusy)
+	working := remoteEvent(paneHost, protocol.StateWaiting, protocol.StateWorking)
+	working.Pane.Pane = pane
+	hub.observeRemote(t.Context(), paneHost, working)
 	stopStepUnder(t, st, host, caller)
 	awaitCallerRound(passed)
 	if markedIn(t, st, eventWakeStepEvent, eventWakePaneID) {
 		t.Fatalf("step end marked while its pane was working")
 	}
 
-	updates <- paneUpdate(pane, tmuxSocket, paneregistry.StatusIdle)
+	setPaneState(t, client, pane, protocol.StateDone)
+	done := remoteEvent(paneHost, protocol.StateWorking, protocol.StateDone)
+	done.Pane.Pane = pane
+	hub.observeRemote(t.Context(), paneHost, done)
 	awaitMarked(t, st, passed, eventWakeStepEvent, eventWakePaneID)
 	if text := <-sent; !strings.Contains(text, eventWakeStepEvent) {
 		t.Fatalf("pane woken with %q, want the step end block", text)

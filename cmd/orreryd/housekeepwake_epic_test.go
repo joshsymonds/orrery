@@ -41,6 +41,7 @@ func startHousekeepHost(t *testing.T, st *store.Store, getenv func(string) strin
 		claude:       claude,
 		sessionShell: eventWakeShell(t),
 	}
+	opts.fleet = controllerNodeFleet(t, st, housekeepWakeHost, opts, getenv)
 	host, err := startSessions(
 		t.Context(), opts, housekeepWakeHost, st, newRecordingRouter(), nil, slog.New(slog.DiscardHandler), getenv,
 	)

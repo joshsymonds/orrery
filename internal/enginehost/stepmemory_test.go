@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -16,7 +17,7 @@ func stepMemoryRun(t *testing.T, environ []string, dir string) string {
 	t.Helper()
 	m, path := stampTestManager(t, environ)
 	obs := &stepObserver{}
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: dir, Prompt: "hi", Agent: "reviewer", Schema: stepSchema, Observer: obs,
 	})
 	if err != nil {

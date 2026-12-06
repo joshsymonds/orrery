@@ -113,6 +113,7 @@ func startLimitHost(
 		dueNow:         func() time.Time { return time.Unix(limitWiringStamp, 0) },
 		attentionTicks: ticks,
 	}
+	opts.fleet = controllerNodeFleet(t, st, limitWiringHost, opts, getenv)
 	host, err := startSessions(
 		t.Context(), opts, limitWiringHost, st, router, nil, slog.New(slog.DiscardHandler), getenv,
 	)

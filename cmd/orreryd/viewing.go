@@ -14,8 +14,7 @@ const viewWindow = 30 * time.Second
 // viewTracker keeps the newest viewing report: the key the web view reported it views and the unix seconds of the
 // input that report carries. Each input report replaces it, so a report that names no key ends the hold of the last.
 type viewTracker struct {
-	now    func() time.Time
-	orrery string // the controller's orrery name, the host of a viewed pane's key
+	now func() time.Time
 
 	mu  sync.Mutex
 	key notice.Key
@@ -27,14 +26,14 @@ func newViewTracker(now func() time.Time) *viewTracker {
 	return &viewTracker{now: now}
 }
 
-// note records a viewing report: view is the key the web view views, and at is the unix seconds of the input it
-// carries. A zero view names no key.
-func (t *viewTracker) note(at int64, view protocol.ViewKey) {
+// noteFrom records a viewing report of host: view is the key the web view views, and at is the unix seconds of the input
+// it carries. A viewed pane is host's pane. A zero view names no key.
+func (t *viewTracker) noteFrom(host string, at int64, view protocol.ViewKey) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.key = notice.Key{Pane: view.Pane, Session: view.Session, Epic: view.Epic}
 	if view.Pane != "" {
-		t.key.Host = t.orrery
+		t.key.Host = host
 	}
 	t.at = at
 }

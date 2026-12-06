@@ -44,7 +44,9 @@ let
         type = lib.types.str;
         example = "controller";
         description = ''
-          Orrery name of the fleet controller. Its address is taken from `addresses`, and the node dials its relay.
+          Orrery name of the fleet controller, in both forms. The remote form takes the controller's address from
+          `addresses` and dials its relay. The controller form is the controller's own node, which dials
+          `sessionSocket`.
         '';
       };
 
@@ -52,35 +54,53 @@ let
         type = lib.types.str;
         example = "laptop";
         description = ''
-          Orrery name of this host. Its address is taken from `addresses`. It must not be `controller`.
+          Orrery name of this host. The remote form takes its address from `addresses` and must not be `controller`.
+          The controller form runs on the controller's machine, so it must be `controller`.
+        '';
+      };
+
+      sessionSocket = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "/home/controller/.local/state/orrery/sessions.sock";
+        description = ''
+          Absolute path of the controller's `sessions.sock`. Set, this is the controller form, for a node on the
+          controller's own machine: the node dials the socket directly, with no relay and no secret. Passed to the agent
+          as `--session-socket`. Unset, this is the remote form, which needs `addresses`, `relayPort`, `agentPort` and
+          `secretFile`.
         '';
       };
 
       addresses = lib.mkOption {
-        type = lib.types.attrsOf lib.types.str;
+        type = lib.types.nullOr (lib.types.attrsOf lib.types.str);
+        default = null;
         example = {
           controller = "100.64.0.1";
           laptop = "100.64.0.2";
         };
         description = ''
-          Tailnet address of each host of the fleet, keyed by orrery name. The controller's address is included.
+          Remote form only, which requires it. Tailnet address of each host of the fleet, keyed by orrery name. The
+          controller's address is included, and the node dials its relay there.
         '';
       };
 
       relayPort = lib.mkOption {
-        type = lib.types.port;
+        type = lib.types.nullOr lib.types.port;
+        default = null;
         example = 7000;
         description = ''
-          Port of the controller's relay. The node dials it at the controller's address.
+          Remote form only, which requires it. Port of the controller's relay. The node dials it at the controller's
+          address.
         '';
       };
 
       agentPort = lib.mkOption {
-        type = lib.types.port;
+        type = lib.types.nullOr lib.types.port;
+        default = null;
         example = 7001;
         description = ''
-          Port in this host's address in hosts.toml, which the controller's relay matches by its host part. The node
-          serves no listener on it.
+          Remote form only, which requires it. Port in this host's address in hosts.toml, which the controller's relay
+          matches by its host part. The node serves no listener on it.
         '';
       };
 
@@ -105,10 +125,12 @@ let
       };
 
       secretFile = lib.mkOption {
-        type = lib.types.str;
+        type = lib.types.nullOr lib.types.str;
+        default = null;
         example = "/run/secrets/orrery-fleet";
         description = ''
-          File that holds the fleet secret each call must carry. Passed to the agent as `--secret-file`.
+          Remote form only, which requires it. File that holds the fleet secret each call must carry. Passed to the
+          agent as `--secret-file`. The controller form takes no secret.
         '';
       };
 
@@ -140,9 +162,28 @@ let
       {
         assertions = [
           {
-            assertion = node.host != node.controller;
-            message = "programs.orrery.node.host must not be the controller: the controller is not its own node";
+            assertion = node.sessionSocket != null || node.host != node.controller;
+            message =
+              "programs.orrery.node.host must not be the controller in the remote form: "
+              + "the controller's own node sets programs.orrery.node.sessionSocket instead";
           }
+          {
+            assertion = node.sessionSocket == null || node.host == node.controller;
+            message =
+              "programs.orrery.node.host must be the controller in the controller form, "
+              + "which runs on the controller's own machine (programs.orrery.node.sessionSocket is set)";
+          }
+        ]
+        ++ map (option: {
+          assertion = node.sessionSocket != null || node.${option} != null;
+          message =
+            "programs.orrery.node.${option} must be set in the remote form, "
+            + "which has no programs.orrery.node.sessionSocket";
+        }) [
+          "secretFile"
+          "addresses"
+          "relayPort"
+          "agentPort"
         ];
 
         systemd.user.services.orrery-node = {
@@ -153,14 +194,28 @@ let
 
           Service = {
             ExecStart = lib.escapeShellArgs (
-              [
-                "${cfg.package}/bin/orrery"
-                "node"
-                "--controller"
-                node.controller
-                "--relay"
-                "${node.addresses.${node.controller}}:${toString node.relayPort}"
-              ]
+              (
+                if node.sessionSocket != null then
+                  [
+                    "${cfg.package}/bin/orrery"
+                    "node"
+                    "--controller"
+                    node.controller
+                    "--session-socket"
+                    node.sessionSocket
+                  ]
+                else
+                  [
+                    "${cfg.package}/bin/orrery"
+                    "node"
+                    "--controller"
+                    node.controller
+                    "--relay"
+                    "${node.addresses.${node.controller}}:${toString node.relayPort}"
+                    "--secret-file"
+                    node.secretFile
+                  ]
+              )
               ++ lib.concatMap (root: [
                 "--root"
                 "${config.home.homeDirectory}/${root}"
@@ -168,8 +223,6 @@ let
               ++ [
                 "--holder-scope"
                 node.holderScope
-                "--secret-file"
-                node.secretFile
               ]
               ++ lib.optionals (node.hostStatusCmd != null) [
                 "--host-status-cmd"

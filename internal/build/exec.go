@@ -12,9 +12,33 @@ import (
 )
 
 // execute carries out action for the task of view in epic, and reports whether the store or a start changed. A write
-// or start that fails is logged and reports false, so the task waits for the next pass. An ActBackoff changes nothing
-// and arms the wake of the epic for when its wait ends (wakeAfter).
+// or start that fails is logged and reports false, so the task waits for the next pass. An action that ends the step
+// its escalation holds (EndStep) ends it first, with Steps.EndEscalated, and an end that fails is logged and reports
+// false, so nothing is stored and the task waits for the next pass. An ActBackoff changes nothing and arms the wake of
+// the epic for when its wait ends (wakeAfter).
 func (r *Runner) execute(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+	if action.EndStep != "" && !r.endEscalated(ctx, epic, view, action.EndStep) {
+		return false
+	}
+	if action.Kind == ActResumeHeld {
+		return r.resumeEscalated(ctx, epic, view, action)
+	}
+	return r.carryOut(ctx, epic, view, action)
+}
+
+// endEscalated ends the step its escalation holds, step, with Steps.EndEscalated, before the decision on it is carried
+// out. A failed end is logged and reports false, so the decision is not carried out and the task waits for the next pass.
+func (r *Runner) endEscalated(ctx context.Context, epic store.EpicRow, view View, step string) bool {
+	if err := r.steps.EndEscalated(ctx, step); err != nil {
+		r.report(ctx, epic.ID, view.Task.Seq, "end escalated step", err)
+		return false
+	}
+	return true
+}
+
+// carryOut carries out action for the task of view in epic, which execute has already ended the escalated step of, if it
+// names one, and reports whether the store or a start changed, as execute does.
+func (r *Runner) carryOut(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	switch action.Kind {
 	case ActBackoff:
 		r.wakeAfter(epic.ID, view.Task.Seq, action.Wait)
@@ -192,11 +216,7 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	cause := store.ClimbCause(action.Reason, action.Decision != nil)
-	to := from
-	to.Stage = StageOrchestrate
-	to.Failure = cause
-	to.NoVerdicts = ""
-	to.Held = ""
+	to := endedBuild(from, cause)
 	if action.Decision != nil {
 		to.Decisions++
 	}
@@ -219,6 +239,17 @@ func (r *Runner) fail(ctx context.Context, epic store.EpicRow, view View, action
 	}
 	err = r.store.EndTry(ctx, epic.ID, seq, from, to, move, park, action.Decision, r.now())
 	return r.written(ctx, epic.ID, seq, "end try", err)
+}
+
+// endedBuild returns the build a try ends on, from the build it was on, with cause as its failure: the orchestrate unit
+// decides it, with no verdicts and no hold. fail and an orchestrator-written try after a request both end a try so.
+func endedBuild(from store.TaskBuild, cause string) store.TaskBuild {
+	to := from
+	to.Stage = StageOrchestrate
+	to.Failure = cause
+	to.NoVerdicts = ""
+	to.Held = ""
+	return to
 }
 
 // sign signs the unit failure action ends view's try with, move being the try's move: the signature of the facts
@@ -313,7 +344,9 @@ func tryTree(view View, from store.TaskBuild) string {
 // attempt when the implementer writes it, and an orchestrator's try when the orchestrator does, as action's Writer names.
 // The kept work moves onto the base the try lands on first (carry), and when git keeps the work rather than moving it,
 // the try's version names the ref it is kept on (withCarryNote). A carry that fails writes nothing, and the next pass
-// tries again.
+// tries again. A task whose try is still open is a request, which the orchestrator's writer hands on: that try ends
+// first, in its own write (EndTry), as a unit's failure with action's Reason as its cause, and the orchestrator's try
+// starts from the build it leaves. A try that ended is started as it is.
 func (r *Runner) nextTry(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	next, note, carried := r.carry(ctx, epic, view, action.Next)
@@ -327,6 +360,15 @@ func (r *Runner) nextTry(ctx context.Context, epic store.EpicRow, view View, act
 	kind := store.RungAttempt
 	if action.Writer == writerOrchestrator {
 		kind = store.RungOrchestrator
+	}
+	if !endedTry(view.Task) {
+		cause := store.ClimbCause(action.Reason, true)
+		ended := endedBuild(from, cause)
+		move := store.RungMove{MovedBy: store.MovedByUnit, Cause: cause, Step: from.Step, Tree: tryTree(view, from)}
+		if err := r.store.EndTry(ctx, epic.ID, seq, from, ended, move, "", nil, r.now()); err != nil {
+			return r.written(ctx, epic.ID, seq, "end try", err)
+		}
+		from = ended
 	}
 	err := r.store.StartTry(ctx, epic.ID, seq, from, next, kind, &version, action.Decision, r.now())
 	return r.written(ctx, epic.ID, seq, "start next try", err)
@@ -407,6 +449,25 @@ func (r *Runner) decide(ctx context.Context, epic store.EpicRow, view View, acti
 		ctx, epic.ID, seq, view.Task.Build, action.Next, action.Version, *action.Decision, r.now(),
 	)
 	return r.written(ctx, epic.ID, seq, "carry out decision", err)
+}
+
+// resumeEscalated carries out an orchestrator's ruling that resumes the implementer step action names, which its
+// escalation holds: the step is sent action's Reason as its engine nudge, when the hold still stands (StepHeld), and
+// then the build is stored back on implement under the same step and rerun, with the decision recorded
+// (store.Store.RerunTask). The ruling changes no spec, so the store stores no version. A nudge the engine refuses is
+// logged and stores nothing, so the task waits for the next pass.
+func (r *Runner) resumeEscalated(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
+	seq := view.Task.Seq
+	if action.StepHeld {
+		if err := r.steps.ResumeEscalated(ctx, action.ID, action.Reason); err != nil {
+			r.report(ctx, epic.ID, seq, "resume escalated step", err)
+			return false
+		}
+	}
+	err := r.store.RerunTask(
+		ctx, epic.ID, seq, view.Task.Build, action.Next, store.TaskVersionInput{}, *action.Decision, r.now(),
+	)
+	return r.written(ctx, epic.ID, seq, "resume escalated step", err)
 }
 
 // ask opens the owner question an orchestrator's ask names, with the tell that carries it, holds the build on it and

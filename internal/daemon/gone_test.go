@@ -1,11 +1,8 @@
 package daemon_test
 
 import (
-	"context"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -22,12 +19,12 @@ func setOptions(t *testing.T, client *tmuxctl.Client, pane string, options map[s
 	}
 }
 
-// TestTidyEndsSessionWhoseClaudeIsGone tidies a server with two working panes. One records claude as its command
-// while it runs sleep, as a pane reads once its Claude was killed; the other records nothing and runs sleep, which is
-// not a shell. The first tidy ends the first pane's session as the registry's unbinding does, tells the
-// observers, and stores the pane ended; the other pane keeps its session.
-func TestTidyEndsSessionWhoseClaudeIsGone(t *testing.T) {
-	srv := startTidyServer(t)
+// TestGoneCheckEndsSessionWhoseClaudeIsGone runs the gone check on a server with two working panes. One records claude
+// as its command while it runs sleep, as a pane reads once its Claude was killed; the other records nothing and runs
+// sleep, which is not a shell. The check ends the first pane's session as the registry's unbinding does, and tells the
+// observers; the other pane keeps its session.
+func TestGoneCheckEndsSessionWhoseClaudeIsGone(t *testing.T) {
+	srv := startServer(t)
 	gone := srv.pane
 	live, err := srv.client.Run(t.Context(), "new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "s1", "sleep", "300")
 	if err != nil {
@@ -44,27 +41,10 @@ func TestTidyEndsSessionWhoseClaudeIsGone(t *testing.T) {
 		protocol.OptionLabel: "synthetic label",
 	})
 
-	var mu sync.Mutex
 	var seen []daemon.Transition
-	tidied := make(chan struct{}, 1)
-	st, db := openFrameStore(t)
-	serve(t, daemon.Config{
-		Server: srv.server,
-		Mirror: daemon.NewMirror(st, tidyClock, nil),
-		Observers: []daemon.Observer{func(transition daemon.Transition) {
-			mu.Lock()
-			defer mu.Unlock()
-			seen = append(seen, transition)
-		}},
-		TidyTicks: make(chan time.Time),
-		AfterTidy: func(context.Context) {
-			select {
-			case tidied <- struct{}{}:
-			default:
-			}
-		},
+	daemon.EndGoneSessions(t.Context(), srv.server, func(transition daemon.Transition) {
+		seen = append(seen, transition)
 	})
-	<-tidied
 
 	for _, name := range []string{protocol.OptionState, protocol.OptionLabel, protocol.OptionCommand} {
 		if value, ok, err := srv.client.PaneOption(t.Context(), gone, name); err != nil || ok {
@@ -76,26 +56,12 @@ func TestTidyEndsSessionWhoseClaudeIsGone(t *testing.T) {
 		t.Errorf("live pane %s = (%q, %v), want working", protocol.OptionState, value, err)
 	}
 
-	mu.Lock()
-	transitions := seen
-	mu.Unlock()
-	if len(transitions) != 1 {
-		t.Fatalf("observers saw %+v, want one transition", transitions)
+	if len(seen) != 1 {
+		t.Fatalf("observers saw %+v, want one transition", seen)
 	}
-	if got := transitions[0]; got.PaneID != gone || got.From != protocol.StateWorking || got.To != "" ||
+	if got := seen[0]; got.PaneID != gone || got.From != protocol.StateWorking || got.To != "" ||
 		got.Server != srv.server {
 		t.Fatalf("transition = pane %s server %+v %q -> %q, want pane %s server %+v working -> \"\"",
 			got.PaneID, got.Server, got.From, got.To, gone, srv.server)
-	}
-
-	states := map[string]string{}
-	for _, row := range listSessions(t, db) {
-		states[row.Pane] = row.State
-	}
-	if state, ok := states[gone]; !ok || state != "" {
-		t.Errorf("gone pane's row state = (%q, %v), want (\"\", true)", state, ok)
-	}
-	if state := states[live]; state != string(protocol.StateWorking) {
-		t.Errorf("live pane's row state = %q, want working", state)
 	}
 }

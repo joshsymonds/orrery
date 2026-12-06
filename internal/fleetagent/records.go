@@ -406,7 +406,7 @@ func settleRecordedWrite(cfg Config, runs *hostRuns, id string) error {
 		return err
 	}
 	if ok && work.GetWrite() != nil {
-		runs.raiseSettled(work.GetWrite().GetFollow(), id)
+		runs.raiseSettled(work.GetWrite().GetFollow(), work.GetWrite().GetWriteId())
 		settleWrite(cfg, work)
 	}
 	return nil

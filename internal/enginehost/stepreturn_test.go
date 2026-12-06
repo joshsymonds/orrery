@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -100,7 +101,7 @@ func TestStepHandsFirstTurnToObserver(t *testing.T) {
 	t.Parallel()
 	m, path, _ := newHandOffManager(t, &fakeSink{})
 	obs := &stepObserver{}
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Observer: obs,
 	})
 	if err != nil {
@@ -119,7 +120,7 @@ func TestStepHandsEventsToObserverInOrder(t *testing.T) {
 	t.Parallel()
 	m, path, _ := newHandOffManager(t, &fakeSink{})
 	obs := &stepObserver{}
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Observer: obs,
 	})
 	if err != nil {
@@ -160,7 +161,7 @@ func TestStepBackgroundAgentTurnIsNotHandedOffUntilItEnds(t *testing.T) {
 	t.Parallel()
 	m, path, _ := newHandOffManager(t, &fakeSink{})
 	obs := &stepObserver{}
-	err := m.StartStep(t.Context(), StepSession{
+	err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "BGAGENT", Agent: "reviewer", Observer: obs,
 	})
 	if err != nil {
@@ -198,7 +199,7 @@ func TestStepDoneReturnWhileBackgroundAgentIsListedIsHanded(t *testing.T) {
 	t.Parallel()
 	m, path, _ := newHandOffManager(t, &fakeSink{})
 	obs := &stepObserver{}
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "BGAGENT", Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)
@@ -231,7 +232,7 @@ func TestStepNotDoneReturnWhileBackgroundAgentsAreListedIsNotHanded(t *testing.T
 	t.Parallel()
 	m, path, _ := newHandOffManager(t, &fakeSink{})
 	obs := &stepObserver{}
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "BGSELF", Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)
@@ -257,13 +258,16 @@ func TestStepHandOffStaysBusyThroughIdleCheck(t *testing.T) {
 	m, path, clock := newHandOffManager(t, sink)
 	held := &stepObserver{}
 	dirA, dirB := t.TempDir(), t.TempDir()
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: dirA, Prompt: "hi", Agent: "reviewer", Observer: held,
 	}); err != nil {
 		t.Fatalf("StartStep handed off: %v", err)
 	}
 	// stepB has no observer, so nothing holds it busy: it is the control that the idle check does stop a step.
-	if err := m.StartStep(t.Context(), StepSession{ID: stepB, Dir: dirB, Prompt: "hi", Agent: "reviewer"}); err != nil {
+	if err := m.StartStep(
+		t.Context(),
+		StepSession{Files: hostexec.NewLocal(), ID: stepB, Dir: dirB, Prompt: "hi", Agent: "reviewer"},
+	); err != nil {
 		t.Fatalf("StartStep unobserved: %v", err)
 	}
 	waitHistory(t, engineOf(m), path, stepA, "the handed-off step's reply", func(h store.EngineHistory) bool {
@@ -292,7 +296,7 @@ func TestContinueSendsPromptRecordsItAndHandsOffItsTurn(t *testing.T) {
 	t.Parallel()
 	m, path, _ := newHandOffManager(t, &fakeSink{})
 	obs := &stepObserver{}
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)
@@ -328,7 +332,7 @@ func TestStepExitedCallsObserverWithFailureReason(t *testing.T) {
 	m, path, _ := newHandOffManager(t, sink)
 	obs := &stepObserver{}
 	dir := t.TempDir()
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: dir, Prompt: "hi", Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)
@@ -365,7 +369,7 @@ func TestContinueSendFailureRecordsFailedWithoutNotice(t *testing.T) {
 	obs := &stepObserver{release: make(chan struct{})}
 	// Registered after newHandOffManager's Close, so it runs first and frees the pump that Exited blocks.
 	t.Cleanup(func() { close(obs.release) })
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Observer: obs,
 	}); err != nil {
 		t.Fatalf("StartStep: %v", err)
@@ -408,12 +412,12 @@ func TestStepStopAndCloseCallNoExited(t *testing.T) {
 	m, _, _ := newHandOffManager(t, &fakeSink{})
 	stopped := &stepObserver{}
 	closed := &stepObserver{}
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepA, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Observer: stopped,
 	}); err != nil {
 		t.Fatalf("StartStep stopped: %v", err)
 	}
-	if err := m.StartStep(t.Context(), StepSession{
+	if err := m.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),
 		ID: stepB, Dir: t.TempDir(), Prompt: "hi", Agent: "reviewer", Observer: closed,
 	}); err != nil {
 		t.Fatalf("StartStep closed: %v", err)

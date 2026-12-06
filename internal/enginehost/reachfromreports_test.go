@@ -92,7 +92,7 @@ func TestReachFromReportsStartSayAcceptHeard59sAnd61s(t *testing.T) {
 	s, _ := openStore(t)
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   fakeClaudePath(t),
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
@@ -147,7 +147,7 @@ func TestReachFromReportsSilentHostKeepsItsSession(t *testing.T) {
 	writer := NewWriter(WriterConfig{Applier: applier})
 	startRun(t, writer)
 	sink := &hostBackSink{fakeSink: &fakeSink{}, signal: make(chan struct{}, 1)}
-	m := NewManager(Config{
+	m := newHostedManager(t, Config{
 		Shell:    sh,
 		Claude:   fakeClaudePath(t),
 		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},

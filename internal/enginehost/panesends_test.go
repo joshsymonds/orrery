@@ -18,13 +18,13 @@ func TestPromptClientPaneSendRecordStoresPaneTextAndClient(t *testing.T) {
 	svc := paneSendService{sends: s, now: fixedClock}
 
 	_, err := svc.Record(t.Context(), connect.NewRequest(&v1.PaneSendsRecordRequest{
-		Pane: "%7", Text: "hello", Client: "orrery-android",
+		Host: "orrery-1", Pane: "%7", Text: "hello", Client: "orrery-android",
 	}))
 	if err != nil {
 		t.Fatalf("Record: %v", err)
 	}
 	at := fixedClock().Unix()
-	got, err := store.NewReader(path).PaneSends(t.Context(), "%7", at, at)
+	got, err := store.NewReader(path).PaneSends(t.Context(), "orrery-1", "%7", at, at)
 	if err != nil {
 		t.Fatalf("PaneSends: %v", err)
 	}
@@ -54,12 +54,12 @@ func TestPromptClientPaneSendRefusesMalformedSends(t *testing.T) {
 			svc := paneSendService{sends: s, now: fixedClock}
 
 			_, err := svc.Record(t.Context(), connect.NewRequest(&v1.PaneSendsRecordRequest{
-				Pane: c.pane, Text: c.text, Client: c.client,
+				Host: "orrery-1", Pane: c.pane, Text: c.text, Client: c.client,
 			}))
 			if got := connect.CodeOf(err); got != connect.CodeInvalidArgument {
 				t.Fatalf("Record code = %v, want %v (err %v)", got, connect.CodeInvalidArgument, err)
 			}
-			got, err := store.NewReader(path).PaneSends(t.Context(), c.pane, 0, fixedClock().Unix()+1)
+			got, err := store.NewReader(path).PaneSends(t.Context(), "orrery-1", c.pane, 0, fixedClock().Unix()+1)
 			if err != nil {
 				t.Fatalf("PaneSends: %v", err)
 			}
@@ -76,7 +76,7 @@ func TestPromptClientPaneSendWithoutStoreIsUnavailable(t *testing.T) {
 	svc := paneSendService{now: fixedClock}
 
 	_, err := svc.Record(t.Context(), connect.NewRequest(&v1.PaneSendsRecordRequest{
-		Pane: "%7", Text: "hello", Client: "orrery-android",
+		Host: "orrery-1", Pane: "%7", Text: "hello", Client: "orrery-android",
 	}))
 	if got := connect.CodeOf(err); got != connect.CodeUnavailable {
 		t.Fatalf("Record code = %v, want %v (err %v)", got, connect.CodeUnavailable, err)

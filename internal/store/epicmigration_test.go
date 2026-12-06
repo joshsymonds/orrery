@@ -96,6 +96,8 @@ func epicTableColumns() map[string][]string {
 			"fault",
 			// A task park's class, reason and the id of the trigger that woke the planner, from 00184_task_parks.sql.
 			"park_class", "park", "park_wake",
+			// The files an implementer declared beyond the owned files with a reason each, from 00195_task_declared_files.sql.
+			"declared_files",
 		},
 		"epic_task_files":        {"epic", "task", "position", "path"},
 		"epic_task_requirements": {"epic", "task", "position", "requirement"},
@@ -145,7 +147,7 @@ func epicTableColumns() map[string][]string {
 			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller", "step",
 			// cpu_usec and peak_bytes, the gate's cost, are 00165_gate_cost.sql.
 			"cpu_usec", "peak_bytes",
-			// gate, the name of the gate a check runs, is 00196_node_check_gate.sql.
+			// gate, the name of the gate a check runs, is 00199_node_check_gate.sql.
 			"gate",
 		},
 		"epic_release_runs": {

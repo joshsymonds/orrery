@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/planner"
@@ -53,16 +52,17 @@ func (r *Runner) orchestratorPrompt(
 	}
 	tree := readWorktree(ctx, host, path, task.Build.Base)
 	planner.WriteSection(&out, "Worktree", tree.lines())
-	planner.WriteSection(&out, "Watch", watchLines(view.Returned, tree))
-	var asked []string
+	watch := append(watchLines(view.Returned, tree), r.watchMeasuredLines(ctx, host, epic)...)
+	planner.WriteSection(&out, "Watch", watch)
+	var declared []string
 	if view.Returned != nil {
 		ret, _ := parseImplementerReturn(view.Returned.Result)
-		asked = ret.NeedsFiles
+		declared = declaredPaths(ret.DeclaredFiles)
 	}
 	planner.WriteSection(
 		&out,
 		"Requested files",
-		requestedLines(ctx, host, epic.Repository, task, asked, tree.changed, peers),
+		requestedLines(ctx, host, epic.Repository, task, declared, tree.changed, peers),
 	)
 	planner.WriteSection(&out, "Tasks", peerLines(ctx, host, epic.Repository, task, peers))
 	planner.WriteSection(&out, "Return", returnLines(view.Returned))
@@ -188,9 +188,9 @@ const watchVerdictKind = "monitor"
 
 // watchLines returns the Watch section of the implementer step step that a request names: its start, end and wall time;
 // its commits from the base, as a count with the newest few subjects, read from tree (the Worktree section's read); the
-// reason of its end when that end is an escalation, which holds the long commands and the rest of the watch evidence;
-// and each monitor verdict stored on it with its trip, verdict and doing line. A part with nothing says None., and a
-// request with no step has no lines.
+// watch evidence of its escalation, held or ended escalated (escalationOf), which holds the long commands and the rest
+// of the watch evidence; and each monitor verdict stored on it with its trip, verdict and doing line. A part with
+// nothing says None., and a request with no step has no lines.
 func watchLines(step *store.StepRow, tree worktreeState) []string {
 	if step == nil {
 		return nil
@@ -216,8 +216,8 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 			fmt.Sprintf("Commits from the base: %d, newest first", len(tree.log)), subjects)...)
 	}
 	escalation := noneText
-	if step.End == enginehost.EndEscalated && step.Reason != "" {
-		escalation = step.Reason
+	if reason := escalationOf(step); reason != "" {
+		escalation = reason
 	}
 	lines = append(lines, "Escalation: "+escalation)
 	var verdicts []string
@@ -236,6 +236,41 @@ func watchLines(step *store.StepRow, tree worktreeState) []string {
 		verdicts = append(verdicts, line)
 	}
 	return append(lines, planner.ListLines("Monitor verdicts", verdicts)...)
+}
+
+// watchMeasuredLines returns the lines the Watch section adds to watchLines: the measured run time of each command of
+// the epic's project, the latest run of each, newest first, and the epic's rulings on escalated requests, oldest first,
+// each as a `- ` line under its label. A part with nothing has no lines, so a Watch section with neither is the one
+// watchLines gives. A part that cannot be read has the one line that says why.
+func (r *Runner) watchMeasuredLines(ctx context.Context, host hostexec.Host, epic store.EpicRow) []string {
+	var lines []string
+	project, err := projectOn(ctx, host, epic, r.getenv)
+	var durations []store.MeasuredDuration
+	if err == nil {
+		durations, err = r.store.MeasuredDurations(ctx, project)
+	}
+	switch {
+	case err != nil:
+		lines = append(lines, unreadDurations(err))
+	case len(durations) > 0:
+		lines = append(lines, planner.ListLines(
+			"Measured durations, the latest run of each command this repository has run, newest first",
+			bulleted(durationLines(durations)))...)
+	}
+	if rulings := escalationRulings(epic); len(rulings) > 0 {
+		lines = append(lines, planner.ListLines(
+			"Earlier rulings on escalated requests, oldest first", bulleted(rulings))...)
+	}
+	return lines
+}
+
+// bulleted returns each line of lines prefixed with `- `.
+func bulleted(lines []string) []string {
+	items := make([]string, 0, len(lines))
+	for _, line := range lines {
+		items = append(items, "- "+line)
+	}
+	return items
 }
 
 // noneText is what a part of the Watch section says when it has nothing.
@@ -279,14 +314,14 @@ func cutMiddle(text string, limit int) string {
 	return fmt.Sprintf("%s\n[%d bytes cut]\n%s", head, len(text)-2*half, tail)
 }
 
-// requestedLines returns the Requested files section: one line for each path the return asked for and each path the
-// worktree changed outside the task's files, in that order and once each, saying whether it exists at the base and who
-// holds it (holderOf).
+// requestedLines returns the Requested files section: one line for each path the return declared beyond the task's
+// owned list, given as declared, and each path the worktree changed outside the task's files, in that order and once
+// each, saying whether it exists at the base and who holds it (holderOf).
 func requestedLines(
-	ctx context.Context, host hostexec.Host, repo string, task store.EpicTask, asked, changed []string, peers []Peer,
+	ctx context.Context, host hostexec.Host, repo string, task store.EpicTask, declared, changed []string, peers []Peer,
 ) []string {
 	var paths []string
-	for _, path := range asked {
+	for _, path := range declared {
 		if !slices.Contains(paths, path) {
 			paths = append(paths, path)
 		}
@@ -303,7 +338,7 @@ func requestedLines(
 			exists = "exists at the base"
 		}
 		origin := "changed outside the task's files"
-		if slices.Contains(asked, path) {
+		if slices.Contains(declared, path) {
 			origin = "asked for"
 		}
 		lines = append(lines, fmt.Sprintf("- %s: %s; %s; %s", path, origin, exists, holderOf(path, task, peers).Text))
@@ -374,10 +409,11 @@ func labelsOf(seqs []int64) string {
 	return strings.Join(labels, ", ")
 }
 
-// returnLines returns the Return section: how the implementer's step ended, its whole kept return, then every failed
-// check of its rounds, by round. A check of the last round is given whole, with its tails. A check of an earlier round
-// is given by its name and its distinct failure lines (earlierFailureLines), so the section stays the size of one round
-// however many rounds the step had.
+// returnLines returns the Return section: how the implementer's step ended, its status, the question its return asks
+// on a line of its own when it asks one, its whole kept return, then every failed check of its rounds, by round. A
+// check of the last round is given whole, with its tails. A check of an earlier round is given by its name and its
+// distinct failure lines (earlierFailureLines), so the section stays the size of one round however many rounds the
+// step had.
 func returnLines(step *store.StepRow) []string {
 	if step == nil {
 		return nil
@@ -386,6 +422,11 @@ func returnLines(step *store.StepRow) []string {
 	if step.Reason != "" {
 		end += ": " + step.Reason
 	}
+	lines := []string{end, "Status: " + step.Status}
+	if ret, _ := parseImplementerReturn(step.Result); ret.Question != "" {
+		lines = append(lines, "Question: "+ret.Question)
+	}
+	lines = append(lines, "Kept return: "+step.Result)
 	last := 0
 	for _, check := range step.Checks {
 		last = max(last, check.Round)
@@ -405,8 +446,7 @@ func returnLines(step *store.StepRow) []string {
 			}
 		}
 	}
-	return append([]string{end, "Status: " + step.Status, "Kept return: " + step.Result},
-		planner.ListLines("Send-backs", sent)...)
+	return append(lines, planner.ListLines("Send-backs", sent)...)
 }
 
 // earlierLineLimit is the most bytes of one failure line an earlier round's check gives.

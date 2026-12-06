@@ -123,6 +123,8 @@ type ActionKind string
 // applies the checking version a red run judged, with Settle, and moves the build to implement as Next. ActFault stores
 // Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault as the task's fault. ActBackoff
 // waits, as ActNone does, while that rerun waits out Wait, and arms a wake of the epic for when the wait ends.
+// ActResumeHeld carries out an orchestrator's ruling that resumes the implementer step an escalation holds: the step
+// is sent the ruling as its nudge, and the build returns to implement as Next, on that same step.
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -146,6 +148,7 @@ const (
 	ActSettleVersion ActionKind = "settle_version"
 	ActFault         ActionKind = "fault"
 	ActBackoff       ActionKind = "backoff"
+	ActResumeHeld    ActionKind = "resume_held"
 )
 
 // Action is one thing a pass does for a task. Next is the build the task moves to. Reason is what a fail or a park
@@ -164,7 +167,14 @@ const (
 // ActGuard stores with its build when the guard passes the commit, nil when the return declares nothing new. Notes is
 // the whole list of notes the task holds after a move that records one, nil when the move records none; Tells is the
 // text of each note the move adds. Triggers are the planner triggers a move adds in its write, nil for none. Fault is
-// the task's fault an ActFault stores, and Wait the rest of the wait an ActBackoff waits out.
+// the task's fault an ActFault stores, and Wait the rest of the wait an ActBackoff waits out. Declared is the whole
+// list of files beyond the task's owned files an ActGuard stores with its build when the guard passes the commit, nil
+// when the return declares no new one. Version is the grant an ActGuard stores with it, the files a return declares
+// that the task does not own, and the zero version when there are none. EndStep is the step an
+// escalation holds that the action ends first, with Steps.EndEscalated, when it decides the request of that step
+// otherwise than by a resume (endHeld). For an ActResumeHeld, ID is the step it resumes with Reason as its nudge,
+// and StepHeld is whether that step is still held by its escalation, so the nudge is sent; it is false when an earlier
+// pass resumed the step and only the decision is left to store.
 type Action struct {
 	Kind        ActionKind
 	Next        store.TaskBuild
@@ -185,10 +195,13 @@ type Action struct {
 	Move        store.RungMove
 	Park        string
 	GateChanges []store.GateChange
+	Declared    []store.DeclaredFile
 	Notes       []string
 	Triggers    []store.NodeTrigger
 	Fault       *store.TaskFault
 	Wait        time.Duration
+	EndStep     string
+	StepHeld    bool
 }
 
 // spend returns the action for a unit of the build that failed with failure. The failure ends the try the unit ran in,
@@ -239,9 +252,13 @@ type Store interface {
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	BaseCost(ctx context.Context, epic string) ([]store.NodeCheck, error)
+	MeasuredDurations(ctx context.Context, project string) ([]store.MeasuredDuration, error)
 	SetTaskBuild(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
 	SetTaskBuildGateChanges(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, changes []store.GateChange,
+	) error
+	SetTaskBuildDeclaredFiles(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, declared []store.DeclaredFile,
 	) error
 	SetTaskBuildTelling(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []store.Tell, at time.Time,
@@ -300,10 +317,13 @@ type Store interface {
 	KnownFailures(ctx context.Context, q store.KnownFailureQuery) ([]store.KnownFailure, error)
 }
 
-// Steps starts the steps of a task's units and reads their rows.
+// Steps starts the steps of a task's units and reads their rows. It also answers a step held by an escalation: a
+// resume sends the step text as an engine nudge, and an end ends it escalated with its stored evidence as reason.
 type Steps interface {
 	Start(ctx context.Context, start enginehost.StepStart) (string, error)
 	Status(ctx context.Context, id string) (store.StepRow, error)
+	ResumeEscalated(ctx context.Context, id, text string) error
+	EndEscalated(ctx context.Context, id string) error
 }
 
 // Evidence starts a task's evidence runs and reads their artifacts and stderr logs.

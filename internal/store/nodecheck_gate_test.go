@@ -14,28 +14,28 @@ const (
 )
 
 // TestProcessRunTestsNodeCheckGate checks the gate a node check names. A check stored with a gate reads it back from
-// each read of checks, and a check stored before migration 00196_node_check_gate.sql, which adds the gate column, reads
+// each read of checks, and a check stored before migration 00199_node_check_gate.sql, which adds the gate column, reads
 // back with no gate, since the migration gives every stored check the empty gate.
 func TestProcessRunTestsNodeCheckGate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	// The check stored before the migration is stored by the schema of version 195, which has no gate column.
-	s, provider := storeAtVersion(t, 195)
+	// The check stored before the migration is stored by the schema of version 198, which has no gate column.
+	s, provider := storeAtVersion(t, 198)
 	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_node_checks
 		(id, epic, path, revision, argv, limit_seconds, needs, state, created)
 		VALUES ('old', ?, 'lint', 'rev-1', '["./bin/lint"]', 60, '[]', 'running', 1700000000)`, gateCheckEpic,
 	); err != nil {
-		t.Fatalf("insert node check at version 195: %v", err)
+		t.Fatalf("insert node check at version 198: %v", err)
 	}
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("migrate up to version 196: %v", err)
+		t.Fatalf("migrate up to version 199: %v", err)
 	}
 	old, err := s.NodeCheck(ctx, "old")
 	if err != nil {
 		t.Fatalf("NodeCheck old: %v", err)
 	}
 	if old.Gate != "" {
-		t.Errorf("gate of a check stored before migration 00196 = %q, want empty", old.Gate)
+		t.Errorf("gate of a check stored before migration 00199 = %q, want empty", old.Gate)
 	}
 
 	gated := NodeCheck{

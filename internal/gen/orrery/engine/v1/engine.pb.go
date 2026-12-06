@@ -1305,7 +1305,9 @@ type PaneSendsRecordRequest struct {
 	// The text serve sent.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// The client that sent the text, such as orrery-android. Empty means none.
-	Client        string `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`
+	Client string `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`
+	// The orrery name of the host whose pane the text went to.
+	Host          string `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1357,6 +1359,13 @@ func (x *PaneSendsRecordRequest) GetText() string {
 func (x *PaneSendsRecordRequest) GetClient() string {
 	if x != nil {
 		return x.Client
+	}
+	return ""
+}
+
+func (x *PaneSendsRecordRequest) GetHost() string {
+	if x != nil {
+		return x.Host
 	}
 	return ""
 }
@@ -1473,11 +1482,12 @@ const file_orrery_engine_v1_engine_proto_rawDesc = "" +
 	"\rRenameRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"\x10\n" +
-	"\x0eRenameResponse\"X\n" +
+	"\x0eRenameResponse\"l\n" +
 	"\x16PaneSendsRecordRequest\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
-	"\x06client\x18\x03 \x01(\tR\x06client\"\x19\n" +
+	"\x06client\x18\x03 \x01(\tR\x06client\x12\x12\n" +
+	"\x04host\x18\x04 \x01(\tR\x04host\"\x19\n" +
 	"\x17PaneSendsRecordResponse2\xa7\a\n" +
 	"\x06Engine\x12H\n" +
 	"\x05Start\x12\x1e.orrery.engine.v1.StartRequest\x1a\x1f.orrery.engine.v1.StartResponse\x12B\n" +

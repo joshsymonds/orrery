@@ -33,8 +33,8 @@ const gateNeededRule = "Gate-needed change: when the gate or the Capture cannot 
 	"Reviewers judge a declared gate-needed change in scope when the gate needs it and it is no larger than that " +
 	"need, and an undeclared change the Deliverable does not ask for fails review. The guard still judges a " +
 	"gate-needed change: it refuses a changed capture file, and a removed test, a lowered assertion or an added " +
-	"skip goes to the floor reviewer. For a gate-needed change in a file outside the owned files, return " +
-	"needs_context naming the file in needs_files, with the reason in summary."
+	"skip goes to the floor reviewer. For a gate-needed change in a file outside the owned files, declare that file " +
+	"in declared_files with its reason, as the owned files rule says."
 
 // declaredHeading heads the brief's list of the gate-needed changes a task's earlier tries declared.
 const declaredHeading = "Gate-needed changes declared on this task so far:"
@@ -45,25 +45,50 @@ const reviewDeclaredHeading = "Gate-needed changes the implementer declared (eac
 	"Deliverable does not name it, when the task's gate or evidence cannot pass without it and it is no larger than " +
 	"that need):"
 
-// Brief renders the prompt of an implementer step for task T<seq> of epic: the task, the standing rules a commit is
-// rejected for, the lines naming its spec version when it is past version 1 (taskspec.Lines), its Deliverable and
+// reviewDeclaredFilesHeading heads the list of a task's declared files in the prompts of its reviewers and verifiers:
+// each file its implementer declared beyond its owned files, with the reason its work needs it. A change to a declared
+// file is in the task's files.
+const reviewDeclaredFilesHeading = "Files the implementer declared beyond the owned files, each with the reason its " +
+	"work needs it. A change to a declared file is in the task's files; an undeclared change outside them stays a " +
+	"defect:"
+
+// PreviousAttempt is what the brief of an implementer step carries of the implementer step before it on its task.
+// Summary is the summary of that step's kept return, or its end and reason when it returned nothing readable. Answer is
+// the text of the orchestrator's decision on that step, when the orchestrator recorded one after it ended. A first
+// attempt has neither, and an attempt no orchestrator answered carries only its Summary.
+type PreviousAttempt struct {
+	Summary, Answer string
+}
+
+// Brief renders the prompt of an implementer step for task T<seq> of epic, as BriefAfter does for a step with no
+// previous attempt: a first attempt, or one whose task has no earlier implementer step.
+func Brief(
+	epic store.EpicRow, task store.EpicTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
+	failure string,
+) string {
+	return BriefAfter(epic, task, gate, red, redLog, redStderr, failure, PreviousAttempt{})
+}
+
+// BriefAfter renders the prompt of an implementer step for task T<seq> of epic: the task, the standing rules a commit
+// is rejected for, the lines naming its spec version when it is past version 1 (taskspec.Lines), its Deliverable and
 // files, with the rule for a file beyond them, its test changes and the guard's rules, its gate with the command
 // orreryd runs and what happens when it fails, the rule for a gate-needed change and the gate-needed changes the task's
 // earlier tries declared, when they declared any, its evidence with the line on how the evidence judge reads it, the
 // Requirements it covers, the epic's Must Not Ship entries, the rules the epic's task-stage
 // reviewers judge by, the red run's exit and verdict with the end of its stdout log and, when redStderr is not empty,
-// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the try
-// stored it (previousTryLines), and the closing instructions:
+// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the
+// try stored it (previousTryLines), the previous attempt's summary and the orchestrator's answer to it, each on its own
+// line when previous holds it (previousAttemptLines), and the closing instructions:
 // continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
-// the start commit, and what each return status means. The brief names no epic, turn or owner decision: the
-// Deliverable carries every decision the implementer must follow.
+// the start commit, what each return status means, and that anything asked goes in question. The brief names no epic,
+// turn or owner decision: the Deliverable carries every decision the implementer must follow.
 //
 // A closure-kind task's brief differs in three ways: it has no red block (neither the red run's exit and verdict nor
 // its logs), its evidence is the closure lines of evidenceLines, and it leaves out the standing rule on an Evidence
 // clause and the closing line on the Capture, since the round's closure check settles it, not an evidence judge.
-func Brief(
+func BriefAfter(
 	epic store.EpicRow, task store.EpicTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
-	failure string,
+	failure string, previous PreviousAttempt,
 ) string {
 	closure := task.Evidence.Kind == evidence.KindClosure
 	rules := []string{
@@ -101,9 +126,9 @@ func Brief(
 		},
 		bullets(task.Files),
 		[]string{
-			"Do not edit any other file. When the work needs a file that is not in this list, stop and return " +
-				"needs_context with each such path in needs_files. orreryd gives you every path no other task owns " +
-				"and sends you back to this same worktree with your work kept.",
+			"Change every file the Deliverable needs, including one beyond this list. Declare each file beyond this " +
+				"list that you change in your return's declared_files, with the reason your work needs it: the file " +
+				"then becomes this task's own.",
 			"Test changes this task may make to the guarded tests:",
 		},
 		bullets(task.TestChanges),
@@ -138,6 +163,7 @@ func Brief(
 	if failure != "" {
 		lines = append(lines, previousTryLines(task, failure)...)
 	}
+	lines = append(lines, previousAttemptLines(previous)...)
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
@@ -150,12 +176,14 @@ func Brief(
 	lines = append(lines,
 		fmt.Sprintf("Commit your work on top of the start commit %s, never amend or rewrite a commit, then return "+
 			"status done with commit set to the full id of HEAD and a short summary.", task.Build.Base),
-		"needs_context means the work needs files or facts you do not have, named in needs_files or in summary. "+
+		"needs_context means the work needs facts you do not have, named in summary. "+
 			"blocked means the task cannot be done as written. Return one of them, with the reason in summary, when "+
 			"you cannot finish.",
-		"A commit that changes a file outside the owned files is sent back: take that file out of the commit, or "+
-			"return needs_context naming it. When the work needs files beyond the owned list, return needs_context and "+
-			"name each one in needs_files.",
+		"Anything you ask, a decision you cannot make yourself or a proposed design you want confirmed, goes in "+
+			"question, whatever your status. The orchestrator decides the question before your commit is checked, so a "+
+			"return with a question is not guarded.",
+		"A commit that changes a file outside the owned files and not declared in declared_files is sent back: take "+
+			"that file out of the commit, or declare it in declared_files with its reason.",
 	)
 	return strings.Join(lines, "\n")
 }
@@ -235,6 +263,20 @@ func previousTryLines(task store.EpicTask, failure string) []string {
 		"its end; `--before N` pages back and `--match TEXT` keeps only the lines that hold TEXT.", step, step, step)}
 }
 
+// previousAttemptLines returns the brief's lines on the implementer step before the task's current one: `Your previous
+// attempt returned: <summary>` and `The orchestrator answered: <answer>`, each only when previous holds it. Each text
+// is kept on its line, so a text with line breaks takes one.
+func previousAttemptLines(previous PreviousAttempt) []string {
+	var lines []string
+	if summary := strings.Join(strings.Fields(previous.Summary), " "); summary != "" {
+		lines = append(lines, "Your previous attempt returned: "+summary)
+	}
+	if answer := strings.Join(strings.Fields(previous.Answer), " "); answer != "" {
+		lines = append(lines, "The orchestrator answered: "+answer)
+	}
+	return lines
+}
+
 // failureStep returns the step the try the task is on names, when that try's cause is failure: the step whose failure
 // ended the try before it. It returns "" when no such try names a step, as for a failure no try stored.
 func failureStep(task store.EpicTask, failure string) string {
@@ -284,7 +326,8 @@ func shellWord(arg string) string {
 const plainShellChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-"
 
 // ReviewPrompt renders the prompt of reviewer's review gate step for task T<seq> of epic: the task, the lines naming
-// its spec version when it is past version 1 (taskspec.Lines), its files, its test changes, the gate-needed changes its
+// its spec version when it is past version 1 (taskspec.Lines), its files, its test changes, the files its implementer
+// declared beyond them with each reason, when it declared any (declaredFilesLines), the gate-needed changes its
 // implementer declared under the heading that says when each is in scope, its Requirements, and the range the change
 // under review spans from base to revision. The floor reviewer's prompt ends the change with the notes the task's build
 // holds and the guard's facts of the commit, facts, when they have any. A reviewer that sets gate_output (among the
@@ -310,6 +353,7 @@ func ReviewPrompt(
 		bullets(task.Files),
 		[]string{"Test changes:"},
 		bullets(task.TestChanges),
+		declaredFilesLines(task.DeclaredFiles),
 		[]string{reviewDeclaredHeading},
 		bullets(GateChangeItems(task.GateChanges)),
 		[]string{"Requirements:"},
@@ -398,6 +442,19 @@ func EpicGateChangeItems(tasks []store.EpicTask) []string {
 		}
 	}
 	return items
+}
+
+// declaredFilesLines returns the list of the files a task's implementer declared beyond its owned files, each as
+// `<path>: <reason>` under reviewDeclaredFilesHeading, or nothing when it declared none.
+func declaredFilesLines(files []store.DeclaredFile) []string {
+	if len(files) == 0 {
+		return nil
+	}
+	items := make([]string, len(files))
+	for i, file := range files {
+		items[i] = file.Path + ": " + file.Reason
+	}
+	return append([]string{reviewDeclaredFilesHeading}, bullets(items)...)
 }
 
 // declaredLines returns the brief's list of the gate-needed changes the task's earlier tries declared, headed by

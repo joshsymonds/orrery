@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/daemon"
 	"github.com/joshsymonds/orrery/internal/paneregistry"
@@ -66,20 +65,15 @@ func registryPaneUpdate(t *testing.T, srv testServer, status, waitingFor string,
 	}
 }
 
-// serveRegistry serves srv's server with home as its home directory and mirror as its Mirror, and returns the channel
-// that takes pane updates and the channel that receives the observers' transitions.
-func serveRegistry(
-	t *testing.T, srv testServer, home string, mirror *daemon.Mirror,
-) (chan<- daemon.PaneUpdate, <-chan daemon.Transition) {
+// serveRegistry serves srv's server with home as its home directory, and returns the channel that takes pane updates
+// and the channel that receives the observers' transitions.
+func serveRegistry(t *testing.T, srv testServer, home string) (chan<- daemon.PaneUpdate, <-chan daemon.Transition) {
 	t.Helper()
 	updates := make(chan daemon.PaneUpdate)
 	transitions := make(chan daemon.Transition, 16)
 	serve(t, daemon.Config{
-		Server: srv.server,
-		Home:   home,
-		Mirror: mirror,
-		// Nothing sends on TidyTicks, so the tidy loop runs no timer of its own.
-		TidyTicks: make(chan time.Time),
+		Server:    srv.server,
+		Home:      home,
 		Updates:   updates,
 		Observers: []daemon.Observer{func(transition daemon.Transition) { transitions <- transition }},
 	})
@@ -98,7 +92,7 @@ func nextTransition(transitions <-chan daemon.Transition) daemon.Transition {
 
 func TestPaneRegistryStateEachChangeReachesObserversOnce(t *testing.T) {
 	srv := startServer(t)
-	updates, transitions := serveRegistry(t, srv, "", nil)
+	updates, transitions := serveRegistry(t, srv, "")
 
 	unbound := registryPaneUpdate(t, srv, paneregistry.StatusIdle, "", registryPrompt)
 	unbound.Unbound = true
@@ -134,7 +128,7 @@ func TestPaneRegistryStateEachChangeReachesObserversOnce(t *testing.T) {
 
 func TestPaneRegistryStateWaitingCarriesQuestionAndTool(t *testing.T) {
 	srv := startServer(t)
-	updates, transitions := serveRegistry(t, srv, "", nil)
+	updates, transitions := serveRegistry(t, srv, "")
 
 	sendUpdate(updates, registryPaneUpdate(t, srv, paneregistry.StatusWaiting, paneregistry.WaitingPermission,
 		registryPrompt, registryBash))
@@ -149,7 +143,7 @@ func TestPaneRegistryStateWaitingCarriesQuestionAndTool(t *testing.T) {
 
 func TestPaneRegistryStateDoneCarriesTurnFacts(t *testing.T) {
 	srv := startServer(t)
-	updates, transitions := serveRegistry(t, srv, "", nil)
+	updates, transitions := serveRegistry(t, srv, "")
 
 	sendUpdate(updates, registryPaneUpdate(t, srv, paneregistry.StatusBusy, "", registryPrompt))
 	nextTransition(transitions)
@@ -173,7 +167,7 @@ func TestPaneRegistryStateDoneCarriesTurnFacts(t *testing.T) {
 
 func TestPaneRegistryStateAPIErrorIsFailedDone(t *testing.T) {
 	srv := startServer(t)
-	updates, transitions := serveRegistry(t, srv, "", nil)
+	updates, transitions := serveRegistry(t, srv, "")
 
 	sendUpdate(updates, registryPaneUpdate(t, srv, paneregistry.StatusBusy, "", registryPrompt))
 	nextTransition(transitions)
@@ -200,7 +194,7 @@ func TestPaneRegistryStateAPIErrorIsFailedDone(t *testing.T) {
 func TestPaneRegistryStateWritesSessionAndContext(t *testing.T) {
 	home, attainProject, _, _ := contextHome(t)
 	srv := startServer(t)
-	updates, transitions := serveRegistry(t, srv, home, nil)
+	updates, transitions := serveRegistry(t, srv, home)
 
 	update := registryPaneUpdate(t, srv, paneregistry.StatusBusy, "", registryPrompt)
 	update.Cwd = attainProject
@@ -218,7 +212,7 @@ func TestPaneRegistryStateWritesSessionAndContext(t *testing.T) {
 
 func TestPaneRegistryStateUnboundEndsSession(t *testing.T) {
 	srv := startServer(t)
-	updates, transitions := serveRegistry(t, srv, "", nil)
+	updates, transitions := serveRegistry(t, srv, "")
 
 	sendUpdate(updates, registryPaneUpdate(t, srv, paneregistry.StatusBusy, "", registryPrompt))
 	nextTransition(transitions)
@@ -240,7 +234,7 @@ func TestPaneRegistryStateUnboundEndsSession(t *testing.T) {
 
 func TestPaneRegistryStateUpdateWithoutPaneIsDropped(t *testing.T) {
 	srv := startServer(t)
-	updates, transitions := serveRegistry(t, srv, "", nil)
+	updates, transitions := serveRegistry(t, srv, "")
 
 	// An update with no pane would write to tmux's current pane, so it is dropped with no transition. The valid update
 	// after it is the first transition the observers see.
@@ -253,22 +247,4 @@ func TestPaneRegistryStateUpdateWithoutPaneIsDropped(t *testing.T) {
 	if got.PaneID != srv.pane || got.From != "" || got.To != protocol.StateWorking {
 		t.Fatalf("first transition = %+v, want the valid pane from no state to working", got)
 	}
-}
-
-func TestPaneRegistryStateMirrorRowMatchesTmux(t *testing.T) {
-	srv := startServer(t)
-	st, db := openFrameStore(t)
-	clock := func() time.Time { return time.Unix(1700000000, 0) }
-	updates, transitions := serveRegistry(t, srv, "", daemon.NewMirror(st, clock, nil))
-
-	sendUpdate(updates, registryPaneUpdate(t, srv, paneregistry.StatusBusy, "", registryPrompt))
-	nextTransition(transitions)
-	sendUpdate(updates, registryPaneUpdate(t, srv, paneregistry.StatusWaiting, paneregistry.WaitingPermission,
-		registryPrompt, registryBash))
-	nextTransition(transitions)
-	// The dialog update changes nothing, and the daemon takes it only after the waiting update's store sync.
-	sendUpdate(updates, registryPaneUpdate(t, srv, paneregistry.StatusWaiting, paneregistry.WaitingDialog,
-		registryPrompt, registryBash))
-
-	checkPaneRow(t, srv, db)
 }

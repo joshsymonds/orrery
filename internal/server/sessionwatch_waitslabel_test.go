@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -60,14 +61,17 @@ func startWaitsRun(t *testing.T, prompt string) waitsRun {
 		t.Fatalf("absolute fake claude path: %v", err)
 	}
 	sink := &speakNotices{done: make(chan struct{})}
+	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
 	m := enginehost.NewManager(enginehost.Config{
-		Shell:    sh,
-		Claude:   claude,
-		Environ:  []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()},
+		Environ:  environ,
 		Writer:   writer,
 		Now:      speakFixedClock,
 		Notifier: sink,
 		Store:    s,
+		HostName: "ctl",
+		Hosts: map[string]holderhost.Host{"ctl": holderhost.NewLocal(holderhost.LocalConfig{
+			Shell: sh, Claude: claude, Environ: environ, CronHook: true,
+		})},
 	})
 	t.Cleanup(m.Close)
 
