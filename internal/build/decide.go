@@ -20,14 +20,24 @@ const needsFilesKey = "needs_files"
 // gateChangesKey is the key of the gate-needed changes an implementer's return declares.
 const gateChangesKey = "gate_changes"
 
+// declaredFilesKey is the key of the files beyond its owned list an implementer's return declares, each with a reason.
+const declaredFilesKey = "declared_files"
+
+// questionKey is the key of the question an implementer's return asks.
+const questionKey = "question"
+
 // implementerReturn is the part of the implementer's kept return Decide reads: its summary, the commit it made, the
-// files it names as needed beyond its owned list, which parseImplementerReturn reads from needsFilesKey, and the
-// gate-needed changes it declares, which parseImplementerReturn reads from gateChangesKey.
+// files it names as needed beyond its owned list, which parseImplementerReturn reads from needsFilesKey, the
+// gate-needed changes it declares, which parseImplementerReturn reads from gateChangesKey, the files beyond its owned
+// list it declares with a reason each, which parseImplementerReturn reads from declaredFilesKey, and the question it
+// asks, which parseImplementerReturn reads from questionKey.
 type implementerReturn struct {
-	Summary     string             `json:"summary"`
-	Commit      string             `json:"commit"`
-	NeedsFiles  []string           `json:"-"`
-	GateChanges []store.GateChange `json:"-"`
+	Summary       string               `json:"summary"`
+	Commit        string               `json:"commit"`
+	NeedsFiles    []string             `json:"-"`
+	GateChanges   []store.GateChange   `json:"-"`
+	DeclaredFiles []store.DeclaredFile `json:"-"`
+	Question      string               `json:"-"`
 }
 
 // Decide returns the next action for an open task from its view. A stopped build waits until the owner releases it, and
@@ -407,9 +417,10 @@ func implementerMoves(view View) (string, []string) {
 	return reason, tells
 }
 
-// parseImplementerReturn decodes the implementer's kept return, the paths under needsFilesKey and the changes under
-// gateChangesKey when it has them. It reports false when the return does not decode, when needsFilesKey is not a list
-// of paths, or when gateChangesKey is not a list of changes.
+// parseImplementerReturn decodes the implementer's kept return, the paths under needsFilesKey, the changes under
+// gateChangesKey, the files under declaredFilesKey and the question under questionKey when it has them. It reports
+// false when the return does not decode, when needsFilesKey is not a list of paths, when gateChangesKey is not a list
+// of changes, when declaredFilesKey is not a list of files, or when questionKey is not a string.
 func parseImplementerReturn(result string) (implementerReturn, bool) {
 	var ret implementerReturn
 	if err := json.Unmarshal([]byte(result), &ret); err != nil {
@@ -426,6 +437,16 @@ func parseImplementerReturn(result string) (implementerReturn, bool) {
 	}
 	if raw, ok := fields[gateChangesKey]; ok {
 		if err := json.Unmarshal(raw, &ret.GateChanges); err != nil {
+			return implementerReturn{}, false
+		}
+	}
+	if raw, ok := fields[declaredFilesKey]; ok {
+		if err := json.Unmarshal(raw, &ret.DeclaredFiles); err != nil {
+			return implementerReturn{}, false
+		}
+	}
+	if raw, ok := fields[questionKey]; ok {
+		if err := json.Unmarshal(raw, &ret.Question); err != nil {
 			return implementerReturn{}, false
 		}
 	}

@@ -1148,6 +1148,9 @@ UPDATE epic_tasks SET needs_files = sqlc.arg(needs_files) WHERE epic = sqlc.arg(
 -- name: SetEpicTaskGateChanges :exec
 UPDATE epic_tasks SET gate_changes = sqlc.arg(gate_changes) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
+-- name: SetEpicTaskDeclaredFiles :exec
+UPDATE epic_tasks SET declared_files = sqlc.arg(declared_files) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
 -- name: SetEpicTaskFault :exec
 UPDATE epic_tasks SET fault = sqlc.arg(fault) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 

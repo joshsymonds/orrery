@@ -2692,7 +2692,7 @@ func (q *Queries) GetEpicSteererSession(ctx context.Context, id string) (GetEpic
 }
 
 const getEpicTask = `-- name: GetEpicTask :one
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake FROM epic_tasks WHERE epic = ? AND seq = ?
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake, declared_files FROM epic_tasks WHERE epic = ? AND seq = ?
 `
 
 type GetEpicTaskParams struct {
@@ -2745,6 +2745,7 @@ func (q *Queries) GetEpicTask(ctx context.Context, arg GetEpicTaskParams) (EpicT
 		&i.ParkClass,
 		&i.Park,
 		&i.ParkWake,
+		&i.DeclaredFiles,
 	)
 	return i, err
 }
@@ -11632,7 +11633,7 @@ func (q *Queries) ListEpicTaskVersions(ctx context.Context, epic string) ([]Epic
 }
 
 const listEpicTasks = `-- name: ListEpicTasks :many
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake FROM epic_tasks WHERE epic = ? ORDER BY seq
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault, park_class, park, park_wake, declared_files FROM epic_tasks WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, error) {
@@ -11686,6 +11687,7 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 			&i.ParkClass,
 			&i.Park,
 			&i.ParkWake,
+			&i.DeclaredFiles,
 		); err != nil {
 			return nil, err
 		}
@@ -18701,6 +18703,21 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setEpicTaskDeclaredFiles = `-- name: SetEpicTaskDeclaredFiles :exec
+UPDATE epic_tasks SET declared_files = ?1 WHERE epic = ?2 AND seq = ?3
+`
+
+type SetEpicTaskDeclaredFilesParams struct {
+	DeclaredFiles string
+	Epic          string
+	Seq           int64
+}
+
+func (q *Queries) SetEpicTaskDeclaredFiles(ctx context.Context, arg SetEpicTaskDeclaredFilesParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicTaskDeclaredFiles, arg.DeclaredFiles, arg.Epic, arg.Seq)
+	return err
 }
 
 const setEpicTaskDependsOn = `-- name: SetEpicTaskDependsOn :exec
