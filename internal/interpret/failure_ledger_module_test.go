@@ -32,7 +32,8 @@ func TestBaseCostFailuresCarryTheCheckModule(t *testing.T) {
 
 	recs := baseCostFailures(rows, path)
 	if len(recs) != len(want) {
-		t.Fatalf("baseCostFailures returned %d records, want one for each of the %d failed checks", len(recs), len(want))
+		t.Fatalf("baseCostFailures returned %d records, want one for each of the %d failed checks",
+			len(recs), len(want))
 	}
 	for _, rec := range recs {
 		module, ok := want[rec.Source]
@@ -41,7 +42,10 @@ func TestBaseCostFailuresCarryTheCheckModule(t *testing.T) {
 			continue
 		}
 		if rec.Module != module {
-			t.Errorf("record of check %s has module %q, want the check's stored module %q", rec.Source, rec.Module, module)
+			t.Errorf(
+				"record of check %s has module %q, want the check's stored module %q",
+				rec.Source, rec.Module, module,
+			)
 		}
 	}
 }

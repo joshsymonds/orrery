@@ -33,7 +33,8 @@ const passCostPool = "cost_slot"
 func buildPassCostRepo(t *testing.T) (string, string) {
 	t.Helper()
 	repo, _ := buildWiringRepo(t)
-	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module "+passCostModule+"\n\ngo 1.22\n"), 0o600); err != nil {
+	gomod := []byte("module " + passCostModule + "\n\ngo 1.22\n")
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), gomod, 0o600); err != nil {
 		t.Fatalf("write go.mod: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(repo, ".orrery"), 0o700); err != nil {
@@ -52,8 +53,8 @@ func buildPassCostRepo(t *testing.T) (string, string) {
 	return repo, buildWiringGit(t, repo, "rev-parse", "HEAD")
 }
 
-// createPassCostEpic stores the accepted controller epic passCostEpic over repo at base. Its Done gate is a command that
-// exits 1, and its one enabled reviewer is given the gate's output, so the epic's cost run measures the gate.
+// createPassCostEpic stores the accepted controller epic passCostEpic over repo at base. Its Done gate is a command
+// that exits 1, and its one enabled reviewer is given the gate's output, so the epic's cost run measures the gate.
 func createPassCostEpic(t *testing.T, st *store.Store, repo, base string, created time.Time) {
 	t.Helper()
 	if err := st.CreateEpic(t.Context(), store.EpicRow{
@@ -76,9 +77,9 @@ func createPassCostEpic(t *testing.T, st *store.Store, repo, base string, create
 }
 
 // startPassCostRig stores the controller epic passCostEpic, then starts the controller over the guarded Hosts of
-// startSessions, with the pass's host calls recorded, and its guard's log kept. It has no remote host and no Keeper, so
-// the only host is the controller's. Its clock never fires, so no node wait runs on a real clock. Its epic is stored before
-// the sessions start, so the start passes it.
+// startSessions, with the pass's host calls recorded, and its guard's log kept. It has no remote host and no Keeper,
+// so the only host is the controller's. Its clock never fires, so no node wait runs on a real clock. Its epic is
+// stored before the sessions start, so the start passes it.
 func startPassCostRig(t *testing.T) *passRig {
 	t.Helper()
 	// The store and the state directory are short, since the gate's holder socket lies under the state directory.
