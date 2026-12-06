@@ -45,15 +45,33 @@ const reviewDeclaredHeading = "Gate-needed changes the implementer declared (eac
 	"Deliverable does not name it, when the task's gate or evidence cannot pass without it and it is no larger than " +
 	"that need):"
 
-// Brief renders the prompt of an implementer step for task T<seq> of epic: the task, the standing rules a commit is
-// rejected for, the lines naming its spec version when it is past version 1 (taskspec.Lines), its Deliverable and
+// PreviousAttempt is what the brief of an implementer step carries of the implementer step before it on its task.
+// Summary is the summary of that step's kept return, or its end and reason when it returned nothing readable. Answer is
+// the text of the orchestrator's decision on that step, when the orchestrator recorded one after it ended. A first
+// attempt has neither, and an attempt no orchestrator answered carries only its Summary.
+type PreviousAttempt struct {
+	Summary, Answer string
+}
+
+// Brief renders the prompt of an implementer step for task T<seq> of epic, as BriefAfter does for a step with no
+// previous attempt: a first attempt, or one whose task has no earlier implementer step.
+func Brief(
+	epic store.EpicRow, task store.EpicTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
+	failure string,
+) string {
+	return BriefAfter(epic, task, gate, red, redLog, redStderr, failure, PreviousAttempt{})
+}
+
+// BriefAfter renders the prompt of an implementer step for task T<seq> of epic: the task, the standing rules a commit
+// is rejected for, the lines naming its spec version when it is past version 1 (taskspec.Lines), its Deliverable and
 // files, with the rule for a file beyond them, its test changes and the guard's rules, its gate with the command
 // orreryd runs and what happens when it fails, the rule for a gate-needed change and the gate-needed changes the task's
 // earlier tries declared, when they declared any, its evidence with the line on how the evidence judge reads it, the
 // Requirements it covers, the epic's Must Not Ship entries, the rules the epic's task-stage
 // reviewers judge by, the red run's exit and verdict with the end of its stdout log and, when redStderr is not empty,
-// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the try
-// stored it (previousTryLines), and the closing instructions:
+// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the
+// try stored it (previousTryLines), the previous attempt's summary and the orchestrator's answer to it, each on its own
+// line when previous holds it (previousAttemptLines), and the closing instructions:
 // continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
 // the start commit, and what each return status means. The brief names no epic, turn or owner decision: the
 // Deliverable carries every decision the implementer must follow.
@@ -61,9 +79,9 @@ const reviewDeclaredHeading = "Gate-needed changes the implementer declared (eac
 // A closure-kind task's brief differs in three ways: it has no red block (neither the red run's exit and verdict nor
 // its logs), its evidence is the closure lines of evidenceLines, and it leaves out the standing rule on an Evidence
 // clause and the closing line on the Capture, since the round's closure check settles it, not an evidence judge.
-func Brief(
+func BriefAfter(
 	epic store.EpicRow, task store.EpicTask, gate gates.Gate, red store.EvidenceRun, redLog, redStderr []byte,
-	failure string,
+	failure string, previous PreviousAttempt,
 ) string {
 	closure := task.Evidence.Kind == evidence.KindClosure
 	rules := []string{
@@ -138,6 +156,7 @@ func Brief(
 	if failure != "" {
 		lines = append(lines, previousTryLines(task, failure)...)
 	}
+	lines = append(lines, previousAttemptLines(previous)...)
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", task.Build.Base),
@@ -233,6 +252,20 @@ func previousTryLines(task store.EpicTask, failure string) []string {
 	return []string{note, fmt.Sprintf("That failure came from step %s, whose checks keep its whole output: "+
 		"`orrery step status %s` lists them, and `orrery step check %s <check>` reads one, 40 lines at a time from "+
 		"its end; `--before N` pages back and `--match TEXT` keeps only the lines that hold TEXT.", step, step, step)}
+}
+
+// previousAttemptLines returns the brief's lines on the implementer step before the task's current one: `Your previous
+// attempt returned: <summary>` and `The orchestrator answered: <answer>`, each only when previous holds it. Each text
+// is kept on its line, so a text with line breaks takes one.
+func previousAttemptLines(previous PreviousAttempt) []string {
+	var lines []string
+	if summary := strings.Join(strings.Fields(previous.Summary), " "); summary != "" {
+		lines = append(lines, "Your previous attempt returned: "+summary)
+	}
+	if answer := strings.Join(strings.Fields(previous.Answer), " "); answer != "" {
+		lines = append(lines, "The orchestrator answered: "+answer)
+	}
+	return lines
 }
 
 // failureStep returns the step the try the task is on names, when that try's cause is failure: the step whose failure
