@@ -21,6 +21,9 @@ type Review struct {
 	Ledger   []LedgerFinding // by Position, each with its Closures by Round
 	Rounds   []ReviewRound   // by Round
 	Holds    []string        // ids of the stopped review steps that paused the epic, in id order
+
+	// Slowdowns is the encoded list of slowdowns the review stored at its freeze, "" when none.
+	Slowdowns string
 }
 
 // ReviewVerdict is one reviewer's verdict in a review.
@@ -225,4 +228,9 @@ func frozenRevision(ctx context.Context, queries *sqlcgen.Queries, epic, revisio
 		return "", fmt.Errorf("read review of epic %s: %w", epic, err)
 	}
 	return stored.Frozen, nil
+}
+
+// SetReviewSlowdowns stores the encoded list for epic's review at revision, replacing any earlier one.
+func (s *Store) SetReviewSlowdowns(_ context.Context, _, _, _ string) error {
+	return errors.New("not built")
 }
