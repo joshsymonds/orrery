@@ -21,8 +21,16 @@ type Floors struct {
 	Test, Gate time.Duration
 }
 
+// The floors a project file that sets none keeps, for a test and for a gate.
+const (
+	defaultTestFloor = 5 * time.Second
+	defaultGateFloor = 60 * time.Second
+)
+
 // DefaultFloors are the floors a project file that sets none keeps.
-var DefaultFloors = Floors{Test: 5 * time.Second, Gate: 60 * time.Second}
+//
+//nolint:gochecknoglobals // the spec names this a var: one read-only value every project's floors start from
+var DefaultFloors = Floors{Test: defaultTestFloor, Gate: defaultGateFloor}
 
 // Sample is one duration of a gate or a test in a run, with the epic and revision it ran at and the load it ran under,
 // nil when not measured.
@@ -48,6 +56,7 @@ type Slowdown struct {
 	Deviation time.Duration `json:"deviation"`
 	Added     time.Duration `json:"added"`
 	New       bool          `json:"new"`
+	//nolint:tagliatelle // the spec names the json tag snake_case: gate_added is the stored wire name
 	GateAdded time.Duration `json:"gate_added"`
 	Base      *Sample       `json:"base"`
 	Tasks     []int64       `json:"tasks"`
