@@ -80,8 +80,8 @@ func Brief(
 // try stored it (previousTryLines), the previous attempt's summary and the orchestrator's answer to it, each on its own
 // line when previous holds it (previousAttemptLines), and the closing instructions:
 // continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
-// the start commit, and what each return status means. The brief names no epic, turn or owner decision: the
-// Deliverable carries every decision the implementer must follow.
+// the start commit, what each return status means, and that anything asked goes in question. The brief names no epic,
+// turn or owner decision: the Deliverable carries every decision the implementer must follow.
 //
 // A closure-kind task's brief differs in three ways: it has no red block (neither the red run's exit and verdict nor
 // its logs), its evidence is the closure lines of evidenceLines, and it leaves out the standing rule on an Evidence
@@ -179,6 +179,9 @@ func BriefAfter(
 		"needs_context means the work needs facts you do not have, named in summary. "+
 			"blocked means the task cannot be done as written. Return one of them, with the reason in summary, when "+
 			"you cannot finish.",
+		"Anything you ask, a decision you cannot make yourself or a proposed design you want confirmed, goes in "+
+			"question, whatever your status. The orchestrator decides the question before your commit is checked, so a "+
+			"return with a question is not guarded.",
 		"A commit that changes a file outside the owned files and not declared in declared_files is sent back: take "+
 			"that file out of the commit, or declare it in declared_files with its reason.",
 	)

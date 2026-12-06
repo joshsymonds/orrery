@@ -410,10 +410,11 @@ func labelsOf(seqs []int64) string {
 	return strings.Join(labels, ", ")
 }
 
-// returnLines returns the Return section: how the implementer's step ended, its whole kept return, then every failed
-// check of its rounds, by round. A check of the last round is given whole, with its tails. A check of an earlier round
-// is given by its name and its distinct failure lines (earlierFailureLines), so the section stays the size of one round
-// however many rounds the step had.
+// returnLines returns the Return section: how the implementer's step ended, its status, the question its return asks
+// on a line of its own when it asks one, its whole kept return, then every failed check of its rounds, by round. A
+// check of the last round is given whole, with its tails. A check of an earlier round is given by its name and its
+// distinct failure lines (earlierFailureLines), so the section stays the size of one round however many rounds the
+// step had.
 func returnLines(step *store.StepRow) []string {
 	if step == nil {
 		return nil
@@ -422,6 +423,11 @@ func returnLines(step *store.StepRow) []string {
 	if step.Reason != "" {
 		end += ": " + step.Reason
 	}
+	lines := []string{end, "Status: " + step.Status}
+	if ret, _ := parseImplementerReturn(step.Result); ret.Question != "" {
+		lines = append(lines, "Question: "+ret.Question)
+	}
+	lines = append(lines, "Kept return: "+step.Result)
 	last := 0
 	for _, check := range step.Checks {
 		last = max(last, check.Round)
@@ -441,8 +447,7 @@ func returnLines(step *store.StepRow) []string {
 			}
 		}
 	}
-	return append([]string{end, "Status: " + step.Status, "Kept return: " + step.Result},
-		planner.ListLines("Send-backs", sent)...)
+	return append(lines, planner.ListLines("Send-backs", sent)...)
 }
 
 // earlierLineLimit is the most bytes of one failure line an earlier round's check gives.

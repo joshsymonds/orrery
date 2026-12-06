@@ -96,10 +96,10 @@ const reviewDeclared = "Gate-needed changes the implementer declared (each is in
 const (
 	headLines     = 2
 	standingLines = 7
-	closingLines  = 4
+	closingLines  = 5
 )
 
-// briefClose is the first two lines of the closing of a brief for a task at base. The last four lines are asserted line
+// briefClose is the first two lines of the closing of a brief for a task at base. The last five lines are asserted line
 // by line by TestBriefCarriesTaskAndStandingRules.
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
@@ -118,7 +118,7 @@ func briefLines(t *testing.T, got string) []string {
 	return lines
 }
 
-// briefRest returns the brief without its standing rules and its last four lines, each line followed by a newline. It
+// briefRest returns the brief without its standing rules and its last five lines, each line followed by a newline. It
 // cuts by position, never by text.
 func briefRest(t *testing.T, got string) string {
 	t.Helper()
@@ -575,11 +575,19 @@ func TestBriefCarriesTaskAndStandingRules(t *testing.T) {
 				"blocked means the task cannot be done as written. Return one of them, with the reason in summary, when you "+
 				"cannot finish.")
 	})
+	t.Run("the brief says to put anything asked in question", func(t *testing.T) {
+		t.Parallel()
+		lines := briefLines(t, fixtureBrief())
+		assertLinesAt(t, lines, len(lines)-closingLines+3,
+			"Anything you ask, a decision you cannot make yourself or a proposed design you want confirmed, goes in "+
+				"question, whatever your status. The orchestrator decides the question before your commit is checked, so a "+
+				"return with a question is not guarded.")
+	})
 	const takenOut = "the brief says files outside the owned files may be taken out or declared in declared_files"
 	t.Run(takenOut, func(t *testing.T) {
 		t.Parallel()
 		lines := briefLines(t, fixtureBrief())
-		assertLinesAt(t, lines, len(lines)-closingLines+3,
+		assertLinesAt(t, lines, len(lines)-closingLines+4,
 			"A commit that changes a file outside the owned files and not declared in declared_files "+
 				"is sent back: take that file out of the commit, or declare it in declared_files "+
 				"with its reason.")
