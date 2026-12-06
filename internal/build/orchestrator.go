@@ -805,9 +805,13 @@ func request(view View) Action {
 }
 
 // returnedFail returns the failure of an implementer step that ended returned with ret: `returned <status>: <summary>`,
-// carrying the files a needs_context return names.
+// with `; question: <question>` after it when ret asks one, and carrying the files a needs_context return names.
 func returnedFail(step *store.StepRow, ret implementerReturn) Action {
-	fail := Action{Kind: ActFail, Reason: fmt.Sprintf("returned %s: %s", step.Status, ret.Summary)}
+	reason := fmt.Sprintf("returned %s: %s", step.Status, ret.Summary)
+	if ret.Question != "" {
+		reason += "; question: " + ret.Question
+	}
+	fail := Action{Kind: ActFail, Reason: reason}
 	if step.Status == statusNeedsContext {
 		fail.NeedsFiles = ret.NeedsFiles
 	}

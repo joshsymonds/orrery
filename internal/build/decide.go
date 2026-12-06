@@ -280,7 +280,8 @@ func implementerNoVerdictKey(view View) string {
 // commit before the build moves to green there, or to review for a closure-kind task, which runs no green. A step the
 // engine ended failed for a fault it names reruns free (stepFault). Any other end ends the try, pauses or reruns
 // the unit. A returned end that ruleGrant cannot grant, a checks_failed end whose only failed check is owned, and an
-// escalated end, which its watch stopped on its evidence, are requests: the orchestrator decides them (request).
+// escalated end, which its watch stopped on its evidence, are requests: the orchestrator decides them (request). A
+// return that asks a question is a request whatever its status, so a finished return with a question is not guarded.
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -314,6 +315,9 @@ func decideImplement(view View) Action {
 		ret, ok := parseImplementerReturn(step.Result)
 		if !ok {
 			return silentSpend(view, endText(step))
+		}
+		if ret.Question != "" {
+			return request(view)
 		}
 		return Action{
 			Kind: ActGuard, Next: finishedBuild(view, ret),
@@ -385,13 +389,14 @@ func mergeGateChanges(before, declared []store.GateChange) []store.GateChange {
 }
 
 // decideReturned returns the action for an implementer step that ended returned. A return that does not parse gives no
-// verdict. A needs_context return that ruleGrant grants is granted. Any other return is a request (request).
+// verdict. A return that asks a question is a request, whatever its status. A needs_context return that ruleGrant
+// grants is granted. Any other return is a request (request).
 func decideReturned(view View, step *store.StepRow) Action {
 	ret, ok := parseImplementerReturn(step.Result)
 	if !ok {
 		return silentSpend(view, endText(step))
 	}
-	if step.Status == statusNeedsContext {
+	if ret.Question == "" && step.Status == statusNeedsContext {
 		if grant, granted := ruleGrant(view, returnedFail(step, ret)); granted {
 			return grant
 		}
@@ -418,7 +423,8 @@ func implementerMoves(view View) (string, []string) {
 }
 
 // parseImplementerReturn decodes the implementer's kept return, the paths under needsFilesKey, the changes under
-// gateChangesKey, the files under declaredFilesKey and the question under questionKey when it has them. It reports
+// gateChangesKey, the files under declaredFilesKey and the question under questionKey when it has them. A question is
+// kept on one line, its white space run to single spaces, so a question of only white space asks nothing. It reports
 // false when the return does not decode, when needsFilesKey is not a list of paths, when gateChangesKey is not a list
 // of changes, when declaredFilesKey is not a list of files, or when questionKey is not a string.
 func parseImplementerReturn(result string) (implementerReturn, bool) {
@@ -449,6 +455,7 @@ func parseImplementerReturn(result string) (implementerReturn, bool) {
 		if err := json.Unmarshal(raw, &ret.Question); err != nil {
 			return implementerReturn{}, false
 		}
+		ret.Question = strings.Join(strings.Fields(ret.Question), " ")
 	}
 	return ret, true
 }
