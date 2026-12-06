@@ -93,6 +93,19 @@ type ProcessRunTest struct {
 	Outcome  string
 }
 
+// RecordedRun is a process run with the tests it ran, longest first.
+type RecordedRun struct {
+	Run   ProcessRun
+	Tests []ProcessRunTest
+}
+
+// GateHistoryQuery selects the history of one gate: the runs of a repository's gates with one command key, outside one
+// epic, on one machine.
+type GateHistoryQuery struct {
+	Repository, CommandKey, Epic, Machine string
+	Limit                                 int
+}
+
 // commitID matches a commit id: 40 hex digits standing alone, not part of a longer word.
 var commitID = regexp.MustCompile(`\b[0-9a-fA-F]{40}\b`)
 
@@ -213,6 +226,20 @@ func (s *Store) ProcessRun(ctx context.Context, id int64) (ProcessRun, []Process
 		})
 	}
 	return run, tests, nil
+}
+
+// GateHistory returns the runs of kind step gate or node check in q.Repository that exited 0 and were not killed, whose
+// command key is q.CommandKey, whose epic is not q.Epic, and whose machine (its reported machine, else its host) is
+// q.Machine, newest first by end, at most q.Limit, each with its tests.
+func (s *Store) GateHistory(_ context.Context, _ GateHistoryQuery) ([]RecordedRun, error) {
+	return nil, errors.New("not built")
+}
+
+// CheckRun returns the process run that the node check with id check entered, which is the run whose output is
+// "node check <id>" (internal/enginehost/nodecheck.go:458-460 sets that output), the newest when there are several, with
+// its tests. It returns false when there is none.
+func (s *Store) CheckRun(_ context.Context, _ string) (RecordedRun, bool, error) {
+	return RecordedRun{}, false, errors.New("not built")
 }
 
 // processRunOf reads a process_runs row as a ProcessRun. An argv stored as [] reads as nil, and a NULL column as nil or
