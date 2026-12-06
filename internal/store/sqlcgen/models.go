@@ -1620,6 +1620,7 @@ type Step struct {
 	Unjudged        int64
 	Fault           string
 	TriageGate      int64
+	LoopEscalated   string
 }
 
 type StepCallerWake struct {

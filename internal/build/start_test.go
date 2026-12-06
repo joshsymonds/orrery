@@ -21,9 +21,22 @@ import (
 // startSteps is a Steps that records each start it is given and the error its context had when the start arrived. It
 // returns the start's id, or err when it is set.
 type startSteps struct {
-	starts []enginehost.StepStart
-	ctxErr error
-	err    error
+	starts      []enginehost.StepStart
+	ctxErr      error
+	err         error
+	escalations []escalationCall
+}
+
+// ResumeEscalated records the resume of step id with text.
+func (f *startSteps) ResumeEscalated(_ context.Context, id, text string) error {
+	f.escalations = append(f.escalations, escalationCall{id: id, text: text})
+	return nil
+}
+
+// EndEscalated records the end of step id.
+func (f *startSteps) EndEscalated(_ context.Context, id string) error {
+	f.escalations = append(f.escalations, escalationCall{id: id, end: true})
+	return nil
 }
 
 func (f *startSteps) Start(ctx context.Context, start enginehost.StepStart) (string, error) {

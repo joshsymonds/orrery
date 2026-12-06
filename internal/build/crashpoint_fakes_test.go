@@ -55,6 +55,15 @@ type crashWorld struct {
 	sends   map[string]int
 	routed  map[string]int
 	subs    map[string][]*enginehost.StepSubscription
+	// escalations are the ResumeEscalated and EndEscalated calls the runner made, in order.
+	escalations []escalationCall
+}
+
+// escalate records one escalation call the runner made.
+func (w *crashWorld) escalate(call escalationCall) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.escalations = append(w.escalations, call)
 }
 
 // wrapErr wraps err with what, or returns nil when err is nil. A store error that a fake returns is wrapped through it.
@@ -323,6 +332,18 @@ func (s crashBuildSteps) Status(ctx context.Context, id string) (store.StepRow, 
 	return s.w.stepRow(ctx, id)
 }
 
+// ResumeEscalated records the resume of step id with text.
+func (s crashBuildSteps) ResumeEscalated(_ context.Context, id, text string) error {
+	s.w.escalate(escalationCall{id: id, text: text})
+	return nil
+}
+
+// EndEscalated records the end of step id.
+func (s crashBuildSteps) EndEscalated(_ context.Context, id string) error {
+	s.w.escalate(escalationCall{id: id, end: true})
+	return nil
+}
+
 // crashPlanSteps is the Steps the planner runner starts its turns' steps on.
 type crashPlanSteps struct{ w *crashWorld }
 
@@ -332,6 +353,18 @@ func (s crashPlanSteps) Start(ctx context.Context, start enginehost.StepStart) (
 
 func (s crashPlanSteps) Status(ctx context.Context, id string) (store.StepRow, error) {
 	return s.w.stepRow(ctx, id)
+}
+
+// ResumeEscalated records the resume of step id with text.
+func (s crashPlanSteps) ResumeEscalated(_ context.Context, id, text string) error {
+	s.w.escalate(escalationCall{id: id, text: text})
+	return nil
+}
+
+// EndEscalated records the end of step id.
+func (s crashPlanSteps) EndEscalated(_ context.Context, id string) error {
+	s.w.escalate(escalationCall{id: id, end: true})
+	return nil
 }
 
 // subscribe registers sub to the rows of step id that publishStep offers.

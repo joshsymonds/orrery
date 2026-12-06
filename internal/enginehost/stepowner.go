@@ -400,6 +400,19 @@ func (s *Steps) ProbeResume(ctx context.Context, id string, since time.Time) err
 	})
 }
 
+// errEscalationNotCarriedOut is what the escalation owner actions return until they are carried out.
+var errEscalationNotCarriedOut = errors.New("escalation hold is not carried out yet")
+
+// ResumeEscalated resumes a step held by an escalation with text as an engine nudge.
+func (s *Steps) ResumeEscalated(_ context.Context, _, _ string) error {
+	return errEscalationNotCarriedOut
+}
+
+// EndEscalated ends a step held by an escalation with end `escalated` and its stored evidence as reason.
+func (s *Steps) EndEscalated(_ context.Context, _ string) error {
+	return errEscalationNotCarriedOut
+}
+
 // runOf returns the run of the step with id. It returns ErrStepNotRunning when the step has no loop, and an error matching
 // store.ErrNoStep when no row has id.
 func (s *Steps) runOf(ctx context.Context, id string) (*stepRun, error) {
