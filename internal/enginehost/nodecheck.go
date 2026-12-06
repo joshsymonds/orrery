@@ -255,10 +255,10 @@ func (n *NodeChecks) add(ctx context.Context, check store.NodeCheck) (store.Node
 	return stored, nil
 }
 
-// start drives check at repo in the background, under a context that Close cancels, with errGateDetach under a gate scope,
-// and that finish cancels with nil. The caller holds mu.
+// start drives check at repo in the background, off the pass ctx belongs to (hostexec.OffPass), under a context that Close
+// cancels, with errGateDetach under a gate scope, and that finish cancels with nil. The caller holds mu.
 func (n *NodeChecks) start(ctx context.Context, repo string, check store.NodeCheck) {
-	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	driveCtx, cancel := context.WithCancelCause(hostexec.OffPass(ctx))
 	n.cancels[check.ID] = cancel
 	n.ends[check.ID] = make(chan struct{})
 	n.drives.Go(func() {
@@ -278,9 +278,10 @@ func (n *NodeChecks) finish(id string) {
 	delete(n.ends, id)
 }
 
-// drive runs check to its end on its host (see checkHost), and records it (see record), even when ctx has ended. A run
-// that detaches records nothing, and neither does one cut short before its gate launched, so a restart runs the check
-// again. A check whose host cannot be read is left for a restart too.
+// drive runs check to its end on its host (see checkHost), and records it (see record), even when ctx has ended, with the
+// Go module path of repo on that host as the end's module (RepositoryModule). A run that detaches records nothing, and
+// neither does one cut short before its gate launched, so a restart runs the check again. A check whose host cannot be
+// read is left for a restart too.
 func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeCheck) {
 	host, hostName, err := n.checkHost(ctx, check)
 	if err != nil {
@@ -292,6 +293,9 @@ func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeChe
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
 	}
+	// The check has run, so its module is read even when ctx has ended: a read cut short would store no module for a
+	// repository that has one.
+	end.Module = RepositoryModule(context.WithoutCancel(ctx), host, repo)
 	n.record(ctx, check.ID, end)
 }
 
