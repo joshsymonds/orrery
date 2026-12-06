@@ -280,26 +280,20 @@ func implementerNoVerdictKey(view View) string {
 // commit before the build moves to green there, or to review for a closure-kind task, which runs no green. A step the
 // engine ended failed for a fault it names reruns free (stepFault). Any other end ends the try, pauses or reruns
 // the unit. A returned end that ruleGrant cannot grant, a checks_failed end whose only failed check is owned, and an
-// escalated end, which its watch stopped on its evidence, are requests: the orchestrator decides them (request). A
-// return that asks a question is a request whatever its status, so a finished return with a question is not guarded.
+// escalated end, which its watch stopped on its evidence, are requests: the orchestrator decides them (request). A step
+// its watch holds on an escalation, with no end yet, is a request too, since the watch stops its turn until the
+// orchestrator rules (escalationHeld). A return that asks a question is a request whatever its status, so a finished
+// return with a question is not guarded.
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
 	if step == nil {
-		if unitStopped(view) {
-			return Action{Kind: ActNone}
-		}
-		if build.Refs == "" {
-			return Action{Kind: ActSnapshot}
-		}
-		return Action{
-			Kind: ActStartStep, Unit: StageImplement,
-			ID: StepID(
-				unitScope(view.Epic, view.Task), view.Task.Seq, StageImplement, build.Attempt, build.Rerun, 0, 0,
-			),
-		}
+		return decideImplementStart(view)
 	}
 	if step.End == "" {
+		if escalationHeld(step) {
+			return request(view)
+		}
 		return Action{Kind: ActNone}
 	}
 	if build.Refs != "" {
@@ -327,6 +321,24 @@ func decideImplement(view View) Action {
 		return restartUnit(view)
 	}
 	return spend(view, endText(step))
+}
+
+// decideImplementStart returns the action for the implement unit with no step yet: nothing while the unit is stopped, the
+// refs snapshot before the implementer starts, and then the implementer's step under its derived id.
+func decideImplementStart(view View) Action {
+	build := view.Task.Build
+	if unitStopped(view) {
+		return Action{Kind: ActNone}
+	}
+	if build.Refs == "" {
+		return Action{Kind: ActSnapshot}
+	}
+	return Action{
+		Kind: ActStartStep, Unit: StageImplement,
+		ID: StepID(
+			unitScope(view.Epic, view.Task), view.Task.Seq, StageImplement, build.Attempt, build.Rerun, 0, 0,
+		),
+	}
 }
 
 // finishedBuild returns the build a finished implementer's return moves to, to be guarded at its commit, or at the head

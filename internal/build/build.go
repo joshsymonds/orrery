@@ -123,6 +123,8 @@ type ActionKind string
 // applies the checking version a red run judged, with Settle, and moves the build to implement as Next. ActFault stores
 // Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault as the task's fault. ActBackoff
 // waits, as ActNone does, while that rerun waits out Wait, and arms a wake of the epic for when the wait ends.
+// ActResumeHeld carries out an orchestrator's ruling that resumes the implementer step an escalation holds: the step
+// is sent the ruling as its nudge, and the build returns to implement as Next, on that same step.
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -146,6 +148,7 @@ const (
 	ActSettleVersion ActionKind = "settle_version"
 	ActFault         ActionKind = "fault"
 	ActBackoff       ActionKind = "backoff"
+	ActResumeHeld    ActionKind = "resume_held"
 )
 
 // Action is one thing a pass does for a task. Next is the build the task moves to. Reason is what a fail or a park
@@ -167,7 +170,11 @@ const (
 // the task's fault an ActFault stores, and Wait the rest of the wait an ActBackoff waits out. Declared is the whole
 // list of files beyond the task's owned files an ActGuard stores with its build when the guard passes the commit, nil
 // when the return declares no new one. Version is the grant an ActGuard stores with it, the files a return declares
-// that the task does not own, and the zero version when there are none.
+// that the task does not own, and the zero version when there are none. EndStep is the step an
+// escalation holds that the action ends first, with Steps.EndEscalated, when it decides the request of that step
+// otherwise than by a resume (endHeld). For an ActResumeHeld, ID is the step it resumes with Reason as its nudge,
+// and StepHeld is whether that step is still held by its escalation, so the nudge is sent; it is false when an earlier
+// pass resumed the step and only the decision is left to store.
 type Action struct {
 	Kind        ActionKind
 	Next        store.TaskBuild
@@ -193,6 +200,8 @@ type Action struct {
 	Triggers    []store.NodeTrigger
 	Fault       *store.TaskFault
 	Wait        time.Duration
+	EndStep     string
+	StepHeld    bool
 }
 
 // spend returns the action for a unit of the build that failed with failure. The failure ends the try the unit ran in,

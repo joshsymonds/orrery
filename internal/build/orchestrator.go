@@ -834,10 +834,11 @@ func onlyOwnedFailed(step *store.StepRow) bool {
 }
 
 // requestFallback returns the failure the implementer step an orchestrate unit decides carries: a returned end fails
-// the try as returnedFail gives, an escalated end fails it as `escalated: <reason>`, carrying the watch evidence its
-// reason holds, and a checks_failed end fails it as spend gives. A decision's record, its refused files and an
-// orchestrator park name the request by it (requestText, requestRefusals). It is carried out only for a step that is
-// not read, which ends the try, since no orchestrator can decide a request it cannot read.
+// the try as returnedFail gives, an escalated step, ended or still held by its escalation, fails it as
+// `escalated: <evidence>`, carrying the watch evidence escalationOf gives, and a checks_failed end fails it as spend
+// gives. A decision's record, its refused files and an orchestrator park name the request by it (requestText,
+// requestRefusals). It is carried out only for a step that is not read, which ends the try, since no orchestrator can
+// decide a request it cannot read.
 func requestFallback(view View) Action {
 	step := view.Returned
 	if step == nil {
@@ -849,8 +850,8 @@ func requestFallback(view View) Action {
 	if step.End == endChecksFailed {
 		return spend(view, endText(step))
 	}
-	if step.End == enginehost.EndEscalated {
-		return Action{Kind: ActFail, Reason: "escalated: " + step.Reason}
+	if escalated(step) {
+		return Action{Kind: ActFail, Reason: "escalated: " + escalationOf(step)}
 	}
 	ret, _ := parseImplementerReturn(step.Result)
 	return returnedFail(step, ret)
@@ -885,7 +886,8 @@ func fallbackOf(view View) Action {
 // planner (blockedPark). Any other end, a return that does not decode among them, decided nothing, which ends no try:
 // the orchestrator runs again, or the task parks for the planner when the end repeats (orchestratorRerun). A build that
 // names an implementer step decides that request, and a try that ended in a failure is decided as a failed try (endedTry). A
-// request whose implementer step is not stored is settled by requestFallback.
+// request whose implementer step is not stored is settled by requestFallback. A request its escalation holds is ended
+// first, as an escalated end is, by every decision but a resume (endHeld).
 func decideOrchestrate(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -916,12 +918,47 @@ func decideOrchestrate(view View) Action {
 		ret, ok := parseOrchestratorReturn(step.Result)
 		switch {
 		case ok && ret.Status == statusDone && step.End == endDone:
-			return carry(view, ret, fallbackOf(view))
+			return endHeld(view, carry(view, ret, fallbackOf(view)))
 		case ok && ret.Status == statusBlocked:
-			return blockedPark(view, ret)
+			return endHeld(view, blockedPark(view, ret))
 		}
 	}
-	return orchestratorRerun(view, step.End, nil, nil)
+	return endHeld(view, orchestratorRerun(view, step.End, nil, nil))
+}
+
+// endHeld returns action with the implementer step its request holds by an escalation named as EndStep, so the step is
+// ended first with Steps.EndEscalated, when view's request is held and action decides it otherwise than by a resume
+// (ActResumeHeld). The decision then goes on as it would on an escalated end. A request that is not held, and an
+// action that resumes it, are returned as they are.
+func endHeld(view View, action Action) Action {
+	if action.Kind == ActResumeHeld || !escalationHeld(view.Returned) {
+		return action
+	}
+	action.EndStep = view.Returned.ID
+	return action
+}
+
+// escalationHeld reports whether step is held by an escalation: its watch holds its turn, so it has no end, and its row
+// keeps the watch evidence the hold was made on (StepRow.LoopEscalated). A nil step is not held.
+func escalationHeld(step *store.StepRow) bool {
+	return step != nil && step.End == "" && step.LoopEscalated != ""
+}
+
+// escalated reports whether step was stopped by an escalation, held by it or ended escalated (EndEscalated).
+func escalated(step *store.StepRow) bool {
+	return escalationHeld(step) || step.End == enginehost.EndEscalated
+}
+
+// escalationOf returns the watch evidence of the escalation step was stopped by: the evidence its hold keeps while it
+// is held, or its reason once it ended escalated. It is "" for a step with no escalation.
+func escalationOf(step *store.StepRow) string {
+	switch {
+	case escalationHeld(step):
+		return step.LoopEscalated
+	case step.End == enginehost.EndEscalated:
+		return step.Reason
+	}
+	return ""
 }
 
 // orchestratorRefused is the end an orchestrator's no-decision key names for a decision orreryd refused when it carried
@@ -1105,6 +1142,7 @@ func decisionKey(view View, ret orchestratorReturn) string {
 // out: a gate's names the pool members it held and a schema or return check's quotes values the model chose, and the
 // tree in the key already says whether the work changed. The step's reason is left out: for a checks_failed end it numbers the rounds, which differ between two runs
 // that end alike, and the return's summary is the implementer's wording.
+// A step its escalation holds has the end escalated, as it has once ended, so its key is the same when the hold ends.
 type requestFacts struct {
 	End    string   `json:"end"`
 	Status string   `json:"status"`
@@ -1133,7 +1171,11 @@ func requestOf(view View) requestFacts {
 			failed = append(failed, check.Name)
 		}
 	}
-	return requestFacts{End: step.End, Status: step.Status, Asked: implementer.NeedsFiles, Failed: failed}
+	end := step.End
+	if escalationHeld(step) {
+		end = enginehost.EndEscalated
+	}
+	return requestFacts{End: end, Status: step.Status, Asked: implementer.NeedsFiles, Failed: failed}
 }
 
 // triedFacts returns the facts of the failed try of task that a key holds: how its failure moved the task, and the gate
@@ -1177,7 +1219,9 @@ func keyOf(value any) string {
 // evidence is judged at the base before the implementer runs again. A fail or a cannot_meet ends the try and hands the
 // task to the planner (ActFail with a Park): the decision is recorded, the build holds parked, and the epic parks. An ask
 // holds the build until the owner answers its question, with the decisions carried out cleared, since the answer is a
-// change.
+// change. A rerun by the implementer that changes nothing and waits on no task, on a request its escalation holds, is a
+// resume (resumes): the step is sent the ruling as its nudge, and the build returns to implement on that same step,
+// with no new step started (ActResumeHeld).
 func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	if refusals := stateRefusals(ret, view.Task, view.Peers); len(refusals) > 0 {
 		return orchestratorRerun(view, view.Step.End, refusals, refusals)
@@ -1194,6 +1238,15 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	next.Decisions++
 	decision := &store.TaskDecision{
 		ID: fmt.Sprintf("%s-request-%d", taskLabel(seq), next.Decisions), Text: recordedText(view, ret),
+	}
+	if resumes(view, ret) {
+		next.Stage = StageImplement
+		next.NoVerdicts = ""
+		next.Decided = withSeen(next.Decided, decision.ID, key)
+		return Action{
+			Kind: ActResumeHeld, Next: next, Decision: decision, ID: view.Task.Build.Step,
+			Reason: "The orchestrator ruled: " + ret.Reason, StepHeld: escalationHeld(view.Returned),
+		}
 	}
 	switch ret.Decision {
 	case decisionFail:
@@ -1256,6 +1309,16 @@ func fallbackText(fallback Action) string {
 		return fallback.Next.Failure
 	}
 	return fallback.Reason
+}
+
+// resumes reports whether ret, an orchestrator's done return on the request of view, resumes the implementer step the
+// request holds: a rerun by the implementer that changes no part of the spec and waits on no task, on a request whose
+// try is open. The step has no end while its escalation holds it, or after an earlier pass resumed it (escalationHeld),
+// so the request's step must be unended for this to apply. A failed try is not a request, and its next try is started,
+// never resumed.
+func resumes(view View, ret orchestratorReturn) bool {
+	return ret.Decision == decisionRerun && ret.Writer == writerImplementer && len(ret.Version.Changed) == 0 &&
+		len(ret.AfterTasks) == 0 && !endedTry(view.Task) && view.Returned != nil && view.Returned.End == ""
 }
 
 // requestsContext reports whether the implementer step an orchestrate unit decides ended returned with needs_context,
@@ -1330,10 +1393,10 @@ func recordedText(view View, ret orchestratorReturn) string {
 }
 
 // escalatedRequest reports whether view's orchestrate unit decides a request its implementer's escalation made: the
-// implementer step it reads ended escalated, and its try is open, since a failed try's decision answers the try and not
-// the escalation that failed it.
+// implementer step it reads is held by its escalation or ended escalated, and its try is open, since a failed try's
+// decision answers the try and not the escalation that failed it.
 func escalatedRequest(view View) bool {
-	return !endedTry(view.Task) && view.Returned != nil && view.Returned.End == enginehost.EndEscalated
+	return !endedTry(view.Task) && view.Returned != nil && escalated(view.Returned)
 }
 
 // escalatedDecision reports whether the epic decision text is a decision on an escalated request (recordedText): its
