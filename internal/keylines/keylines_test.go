@@ -385,7 +385,12 @@ func TestKeyLinesPanicBlockKeepsRunningTests(t *testing.T) {
 	if len(dump) <= MaxBytes {
 		t.Fatalf("goroutine dump is %d bytes, want more than MaxBytes %d", len(dump), MaxBytes)
 	}
-	writes := make([]string, 0, 6+100)
+	writes := make([]string, 0, HeadLines+6+100)
+	head := make([]string, 0, HeadLines)
+	for i := range HeadLines {
+		writes = append(writes, fmt.Sprintf("setup %d\n", i))
+		head = append(head, fmt.Sprintf("setup %d", i))
+	}
 	writes = append(writes,
 		"panic: test timed out after 20m0s\n",
 		"running tests:\n",
@@ -399,8 +404,10 @@ func TestKeyLinesPanicBlockKeepsRunningTests(t *testing.T) {
 	}
 	got := collect(writes...)
 	block := []string{"panic: test timed out after 20m0s", "running tests:", "\t\tTestHung (19m59s)"}
-	if len(got) < len(block) || !slices.Equal(got[:len(block)], block) {
-		t.Errorf("Lines() = %q, want the timeout block %q first, ahead of the failure lines after it", got, block)
+	want := append(slices.Clone(head), block...)
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("Lines() = %q, want the %d head lines and then the timeout block %q, TestHung included, ahead of the "+
+			"failure lines after it", got, HeadLines, block)
 	}
 	if len(got) == 0 || got[len(got)-1] != "FAIL: check 099" {
 		t.Errorf("Lines() = %q, want the newest failure line kept last", got)
