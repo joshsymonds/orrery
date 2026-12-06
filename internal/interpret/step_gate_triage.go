@@ -157,17 +157,20 @@ func (t *StepGateTriage) await(ctx context.Context, id string) (store.StepRow, e
 }
 
 // stepGateCheck returns check, a failed gate of a writing step that ran on commit, as the node check a triage reads: its
-// output tails, and the key lines those tails keep (stepKeyLines).
+// output tails, and the key lines of the check (stepKeyLines).
 func stepGateCheck(check store.StepCheck, commit string) store.NodeCheck {
 	return store.NodeCheck{
 		Revision: commit, Stdout: check.Stdout, Stderr: check.Stderr, KeyLines: stepKeyLines(check),
 	}
 }
 
-// stepKeyLines returns the key lines of a failed step gate's output tails, as a node check keeps them: the first
-// keylines.HeadLines lines of each stream that are not blank, and each failure line after them (keylines.Failure), capped
-// as keylines.Cap caps them.
+// stepKeyLines returns the key lines of a failed step gate: the key lines of its whole output the check kept, when it has
+// any, and otherwise the key lines of its output tails, as a node check keeps them: the first keylines.HeadLines lines of
+// each stream that are not blank, and each failure line after them (keylines.Failure), capped as keylines.Cap caps them.
 func stepKeyLines(check store.StepCheck) []string {
+	if len(check.KeyLines) > 0 {
+		return check.KeyLines
+	}
 	var lines []string
 	for _, text := range []string{check.Stdout, check.Stderr} {
 		seen := 0
