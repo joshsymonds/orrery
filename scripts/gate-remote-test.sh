@@ -522,6 +522,66 @@ expect "an ORRERY_GATE_BASE with spaces, quotes, a substitution and a glob arriv
     expect_base "$base_value"
 expect "an ORRERY_GATE_BASE substitution never runs" test ! -e "$subst"
 
+# ORRERY_GATE_REPORT: a box run brings the declared report back to the same path in the work tree once the command has
+# ended, and returns the command's own status; a report the box does not have copies nothing and is not an error.
+rm -f "$root/box/gate/$sub/build/report.txt" "$work/build/report.txt"
+ORRERY_GATE_REPORT=build/report.txt gate "$root/out" "$root/err" bash -c 'mkdir -p build && echo report-ok >build/report.txt && exit 2'
+expect_status 2 "a run with a declared report returns the command's status"
+expect "a declared report is brought back to the same path in the work tree" grep -qx report-ok "$work/build/report.txt"
+rm -f "$root/box/gate/$sub/build/report.txt" "$work/build/report.txt"
+ORRERY_GATE_REPORT=build/report.txt gate "$root/out" "$root/err" bash -c 'exit 3'
+expect_status 3 "a run whose declared report is missing returns the command's status"
+expect "a missing report copies nothing" test ! -e "$work/build/report.txt"
+expect_no_line "$root/err" 'could not bring' "a missing report is not an error"
+
+# ORRERY_RUN_INFO: a run writes its machine, instance and load before its command starts, and appends its load when the
+# command ends. The command copies the file as it starts, then waits on a FIFO the test opens only after it has read the
+# file, so the file is read while the command still runs.
+info_release="$root/info-release"
+mkfifo "$info_release"
+info_cmd=$(cat <<'EOF'
+cat "$FAKE_ROOT/run-info" >"$FAKE_ROOT/run-info-start"
+cat "$FAKE_ROOT/info-release" >/dev/null
+EOF
+)
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a box run never started its command with its run info written"
+expect "a box run's run info names the orrery-gate kind and the box's CPU count while the command runs" \
+    grep -qxF "machine=orrery-gate/$(nproc)" "$root/run-info"
+expect "a box run's run info names the box as its instance while the command runs" grep -qxF "instance=fake-box" "$root/run-info"
+expect "a box run's run info holds its load at the start while the command runs" \
+    grep -qE '^load_start=[0-9]+\.[0-9]+$' "$root/run-info"
+expect_no_line "$root/run-info" '^load_end=' "a box run's run info has no load at the end while the command runs"
+expect "a box run's run info is written before its command starts" cmp -s "$root/run-info" "$root/run-info-start"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a box run with ORRERY_RUN_INFO returns the command's status"
+expect "a box run's run info gets its load when the command ends" grep -qE '^load_end=[0-9]+\.[0-9]+$' "$root/run-info"
+
+rm -f "$root/run-info" "$root/run-info-start"
+spawn "$root/out" "$root/err" "$work" env ORRERY_RUN_INFO="$root/run-info" ORRERY_GATE_REMOTE=0 scripts/gate-remote.sh bash -c "$info_cmd"
+info_pid=$spawned
+appears "$root/run-info-start" '^load_start=' || fail "a run here never started its command with its run info written"
+expect "a run here's run info names this machine and its CPU count while the command runs" \
+    grep -qxF "machine=$(uname -n)/$(nproc)" "$root/run-info"
+expect "a run here's run info names this machine as its instance while the command runs" \
+    grep -qxF "instance=$(uname -n)" "$root/run-info"
+expect "a run here's run info holds its load at the start while the command runs" \
+    grep -qE '^load_start=[0-9]+\.[0-9]+$' "$root/run-info"
+expect_no_line "$root/run-info" '^load_end=' "a run here's run info has no load at the end while the command runs"
+expect "a run here's run info is written before its command starts" cmp -s "$root/run-info" "$root/run-info-start"
+echo go >"$info_release"
+ends "$info_pid"
+expect_status 0 "a run here with ORRERY_RUN_INFO returns the command's status"
+expect "a run here's run info gets its load when the command ends" grep -qE '^load_end=[0-9]+\.[0-9]+$' "$root/run-info"
+
+# A run info file that cannot be written is said so, and the command's status is still its own.
+ORRERY_RUN_INFO="$root/no-such-dir/run-info" gate "$root/out" "$root/err" bash -c 'exit 4'
+expect_status 4 "a run whose run info cannot be written returns the command's status"
+expect_line "$root/err" '^gate-remote: cannot write the run info to ' "a run whose run info cannot be written says so"
+
 # gone <pid>: true once the process has ended; the scope's stop signals it, so wait for its exit with waitpid, which
 # watches the process itself, bounded only by the guard.
 gone() {
