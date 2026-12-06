@@ -67,7 +67,6 @@ func runIDsOf(runs []*v1.ProcessRun) []int64 {
 // server with no store refuses every call as unavailable.
 func TestRunsRPC(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	st := epicTestStore(t)
 	oldID := recordRunTest(t, st, store.ProcessRun{
 		Kind: store.ProcessRunCapture, Repository: runTestRepoA, Ended: time.UnixMilli(1_700_000_010_000),
@@ -90,7 +89,7 @@ func TestRunsRPC(t *testing.T) {
 	bID := recordRunTest(t, st, store.ProcessRun{
 		Kind: store.ProcessRunReleaseStep, Repository: runTestRepoB, Ended: time.UnixMilli(1_700_000_250_000),
 	})
-	if err := st.RecordProcessRunTests(ctx, midID, []store.ProcessRunTest{
+	if err := st.RecordProcessRunTests(t.Context(), midID, []store.ProcessRunTest{
 		{Name: "TestShort", Package: "pkg/a", Duration: 5 * time.Millisecond, Outcome: store.TestFailed},
 		{Name: "TestLong", Package: "pkg/b", Duration: time.Second, Outcome: store.TestPassed},
 	}); err != nil {
@@ -99,14 +98,15 @@ func TestRunsRPC(t *testing.T) {
 	client := startRunsServer(t, st)
 
 	t.Run("ListRuns_one_repository_newest_first", func(t *testing.T) {
-		listed, err := client.ListRuns(ctx, connect.NewRequest(&v1.ListRunsRequest{Repository: runTestRepoA}))
+		t.Parallel()
+		listed, err := client.ListRuns(t.Context(), connect.NewRequest(&v1.ListRunsRequest{Repository: runTestRepoA}))
 		if err != nil {
 			t.Fatalf("ListRuns of %s: %v", runTestRepoA, err)
 		}
 		if got, want := runIDsOf(listed.Msg.GetRuns()), []int64{newID, midID, oldID}; !slices.Equal(got, want) {
 			t.Errorf("ListRuns of %s lists runs %v, want %v", runTestRepoA, got, want)
 		}
-		one, err := client.ListRuns(ctx, connect.NewRequest(&v1.ListRunsRequest{Repository: runTestRepoB}))
+		one, err := client.ListRuns(t.Context(), connect.NewRequest(&v1.ListRunsRequest{Repository: runTestRepoB}))
 		if err != nil {
 			t.Fatalf("ListRuns of %s: %v", runTestRepoB, err)
 		}
@@ -116,7 +116,8 @@ func TestRunsRPC(t *testing.T) {
 	})
 
 	t.Run("ListRuns_every_repository_for_empty_repository", func(t *testing.T) {
-		every, err := client.ListRuns(ctx, connect.NewRequest(&v1.ListRunsRequest{}))
+		t.Parallel()
+		every, err := client.ListRuns(t.Context(), connect.NewRequest(&v1.ListRunsRequest{}))
 		if err != nil {
 			t.Fatalf("ListRuns of every repository: %v", err)
 		}
@@ -126,7 +127,8 @@ func TestRunsRPC(t *testing.T) {
 	})
 
 	t.Run("GetRun_maps_every_field_and_lists_tests_longest_first", func(t *testing.T) {
-		got, err := client.GetRun(ctx, connect.NewRequest(&v1.GetRunRequest{Id: newID}))
+		t.Parallel()
+		got, err := client.GetRun(t.Context(), connect.NewRequest(&v1.GetRunRequest{Id: newID}))
 		if err != nil {
 			t.Fatalf("GetRun of run %d: %v", newID, err)
 		}
@@ -146,7 +148,8 @@ func TestRunsRPC(t *testing.T) {
 	})
 
 	t.Run("GetRun_absent_optional_fields_unset", func(t *testing.T) {
-		got, err := client.GetRun(ctx, connect.NewRequest(&v1.GetRunRequest{Id: midID}))
+		t.Parallel()
+		got, err := client.GetRun(t.Context(), connect.NewRequest(&v1.GetRunRequest{Id: midID}))
 		if err != nil {
 			t.Fatalf("GetRun of run %d: %v", midID, err)
 		}
@@ -166,15 +169,17 @@ func TestRunsRPC(t *testing.T) {
 	})
 
 	t.Run("GetRun_unknown_id_NotFound", func(t *testing.T) {
-		_, err := client.GetRun(ctx, connect.NewRequest(&v1.GetRunRequest{Id: 999_999}))
+		t.Parallel()
+		_, err := client.GetRun(t.Context(), connect.NewRequest(&v1.GetRunRequest{Id: 999_999}))
 		wantFailureCode(t, "GetRun of an unknown id", err, connect.CodeNotFound)
 	})
 
 	t.Run("nil_store_unavailable", func(t *testing.T) {
+		t.Parallel()
 		none := startRunsServer(t, nil)
-		_, err := none.ListRuns(ctx, connect.NewRequest(&v1.ListRunsRequest{}))
+		_, err := none.ListRuns(t.Context(), connect.NewRequest(&v1.ListRunsRequest{}))
 		wantFailureCode(t, "ListRuns with no store", err, connect.CodeUnavailable)
-		_, err = none.GetRun(ctx, connect.NewRequest(&v1.GetRunRequest{Id: newID}))
+		_, err = none.GetRun(t.Context(), connect.NewRequest(&v1.GetRunRequest{Id: newID}))
 		wantFailureCode(t, "GetRun with no store", err, connect.CodeUnavailable)
 	})
 }

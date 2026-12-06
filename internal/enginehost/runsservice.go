@@ -49,7 +49,11 @@ func (s *runsService) ListRuns(
 	if err != nil {
 		return nil, epicStoreError(err)
 	}
-	return connect.NewResponse(&v1.ListRunsResponse{Runs: epicMap(runs, processRunMessage)}), nil
+	messages, err := processRunMessages(runs)
+	if err != nil {
+		return nil, epicStoreError(err)
+	}
+	return connect.NewResponse(&v1.ListRunsResponse{Runs: messages}), nil
 }
 
 // GetRun returns the process run the request names, with its tests, longest first. An id no run has is refused as
@@ -69,15 +73,37 @@ func (s *runsService) GetRun(
 		}
 		return nil, epicStoreError(err)
 	}
+	message, err := processRunMessage(run)
+	if err != nil {
+		return nil, epicStoreError(err)
+	}
 	return connect.NewResponse(&v1.GetRunResponse{
-		Run:   processRunMessage(run),
+		Run:   message,
 		Tests: epicMap(tests, processRunTestMessage),
 	}), nil
 }
 
+// processRunMessages returns runs as their messages, in order. It fails when a run's round or exit is outside the range
+// of int32, which the message cannot carry.
+func processRunMessages(runs []store.ProcessRun) ([]*v1.ProcessRun, error) {
+	out := make([]*v1.ProcessRun, 0, len(runs))
+	for _, run := range runs {
+		message, err := processRunMessage(run)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, message)
+	}
+	return out, nil
+}
+
 // processRunMessage returns run as its message. Each optional field is set only when the run has its value, so a value
-// the run lacks is absent rather than zero.
-func processRunMessage(run store.ProcessRun) *v1.ProcessRun {
+// the run lacks is absent rather than zero. It fails when the run's round or exit is outside the range of int32.
+func processRunMessage(run store.ProcessRun) (*v1.ProcessRun, error) {
+	round, err := int32Of("round", run.Round)
+	if err != nil {
+		return nil, err
+	}
 	out := &v1.ProcessRun{
 		Id:               run.ID,
 		Kind:             run.Kind,
@@ -86,7 +112,7 @@ func processRunMessage(run store.ProcessRun) *v1.ProcessRun {
 		Task:             run.Task,
 		Step:             run.Step,
 		Gate:             run.Gate,
-		Round:            int32(run.Round),
+		Round:            round,
 		Host:             run.Host,
 		Argv:             run.Argv,
 		Command:          run.Command,
@@ -105,7 +131,10 @@ func processRunMessage(run store.ProcessRun) *v1.ProcessRun {
 		MachineLoadEnd:   optionalFloat64(run.MachineLoadEnd),
 	}
 	if run.Exit != nil {
-		exit := int32(*run.Exit)
+		exit, exitErr := int32Of("exit", *run.Exit)
+		if exitErr != nil {
+			return nil, exitErr
+		}
 		out.Exit = &exit
 	}
 	if run.Killed != nil {
@@ -117,7 +146,7 @@ func processRunMessage(run store.ProcessRun) *v1.ProcessRun {
 		out.CpuUsec = &cpu
 		out.PeakBytes = &peak
 	}
-	return out
+	return out, nil
 }
 
 // processRunTestMessage returns test as its message.
