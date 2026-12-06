@@ -52,6 +52,9 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 	if kind == watchActNudge {
 		kind = r.watchNudge(ctx, trip, verdict, doing)
 	}
+	if action.End == watchEndEscalated {
+		kind = r.watchEscalate(ctx, reply.evidence)
+	}
 	stored := store.StepVerdict{
 		Kind: watchLoopKind, Trip: string(trip.Kind), Verdict: verdict, Detail: doing, Action: string(kind),
 	}
@@ -65,23 +68,47 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 	}
 	r.logger.InfoContext(ctx, "step watch verdict", "step", r.id, "trip", string(trip.Kind), "verdict", verdict,
 		"doing", doing, "action", string(kind), "err", stored.Error)
-	if err := r.writer.Commit(ctx, r.id, watch); err != nil {
+	ops := []store.EngineOp{watch}
+	if kind == watchActHold {
+		ops = append(ops, r.loopState())
+	}
+	if err := r.writer.Commit(ctx, r.id, ops...); err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record verdict of step %s: %v", r.id, err))
 		return false
 	}
+	if kind == watchActHold {
+		r.publish(ctx, r.id)
+		return true
+	}
 	if kind == watchActEnd {
-		reason := watchLoopSummary(trip, doing)
-		if action.End == watchEndEscalated {
-			reason = reply.evidence
-		}
-		r.finish(ctx, string(action.End), "", reason)
+		r.finish(ctx, string(action.End), "", watchLoopSummary(trip, doing))
 		return false
 	}
 	return true
 }
 
+// watchEscalate holds the step for an escalate verdict, with the watch evidence the monitor was given, as Hold does: it
+// interrupts the running turn, drops the nudges pending for it, and marks the run held in the held stage with the evidence
+// as its escalation, which its orchestrator rules on (see ResumeEscalated and EndEscalated). It runs in the loop goroutine
+// and returns watchActHold. The caller stores the loop state with the verdict and publishes the held step. A turn that is
+// not running has nothing to interrupt, and the end the session gives it is handled as a held turn's. A failed interrupt
+// leaves the run unheld and returns watchActNone, so the watch keeps watching, as a failed nudge does.
+func (r *stepRun) watchEscalate(ctx context.Context, evidence string) watchActionKind {
+	if r.watch.turnRunning() {
+		if err := r.sessions.Interrupt(ctx, r.id); err != nil {
+			r.logger.ErrorContext(ctx, "interrupt step for escalation", "step", r.id, "err", err)
+			return watchActNone
+		}
+	}
+	r.nudge, r.ownerNudge = "", ""
+	r.escalated = evidence
+	r.held.Store(true)
+	r.setStage(store.StepStageHeld)
+	return watchActHold
+}
+
 // watchReply is what one monitor call gives: the verdict and doing line the monitor gave, and the evidence it was
-// given, which an escalate ends its step with.
+// given, which an escalate holds its step with.
 type watchReply struct {
 	verdict, doing, evidence string
 }

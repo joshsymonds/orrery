@@ -204,25 +204,30 @@ func TestStepWatchEscalateEndsEscalatedWithEvidence(t *testing.T) {
 
 	f.tick(t, 5*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripPeriodic, watchVerdictEscalate, watchLoopDoing, false, "end")
-	row := f.waitEnd(t)
-	if row.End != EndEscalated {
-		t.Fatalf("end = %q, want %q", row.End, EndEscalated)
+	watchLoopWantVerdict(t, verdicts[0], watchTripPeriodic, watchVerdictEscalate, watchLoopDoing, false, "hold")
+	stepDeadlineSettle(t, f.run)
+	row := f.row(t)
+	if row.End != "" {
+		t.Fatalf("end = %q, want none: an escalate holds the step for its orchestrator", row.End)
 	}
-	if got := sessions.interruptedIDs(); len(got) != 0 {
-		t.Fatalf("interrupts = %d, want none: an escalate ends the step with no nudge first", len(got))
+	if !row.LoopHeld || row.LoopStage != store.StepStageHeld {
+		t.Fatalf("held = %v in stage %q, want the step held in stage %q", row.LoopHeld, row.LoopStage,
+			store.StepStageHeld)
+	}
+	if got := sessions.interruptedIDs(); len(got) != 1 {
+		t.Fatalf("interrupts = %d, want 1: an escalate interrupts the running turn, as a hold does", len(got))
 	}
 	if got := sessions.continuedTexts(); len(got) != 0 {
-		t.Fatalf("continues = %q, want none: an escalate ends the step with no nudge first", got)
+		t.Fatalf("continues = %q, want none: an escalate holds the step with no nudge first", got)
 	}
 	before, _, found := strings.Cut(haiku.recordedInputs()[0], stepMonitorInstructionEscalate)
 	if !found {
 		t.Fatal("the monitor's input does not close with the escalate instruction")
 	}
-	if want := strings.TrimRight(before, "\n"); row.Reason != want {
-		t.Fatalf("reason = %q, want the watch evidence %q", row.Reason, want)
+	if want := strings.TrimRight(before, "\n"); row.LoopEscalated != want {
+		t.Fatalf("escalation = %q, want the watch evidence %q", row.LoopEscalated, want)
 	}
-	watchLoopWantContains(t, row.Reason,
+	watchLoopWantContains(t, row.LoopEscalated,
 		"<why>\n", "<work_since_start>\n1 commits since the step started, oldest first:\n", "</recent_events>")
 	if got := stepGitTestRun(t, repo, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("worktree HEAD = %s after the end, want the step's commit %s kept", got, head)
