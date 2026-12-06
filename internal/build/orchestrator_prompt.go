@@ -383,10 +383,13 @@ func existsAtBase(ctx context.Context, host hostexec.Host, repo, base string, pa
 		}
 		var line string
 		line, answers, _ = strings.Cut(answers, "\n")
-		exists[i] = len(strings.Fields(line)) == 3
+		exists[i] = len(strings.Fields(line)) == objectFields
 	}
 	return exists
 }
+
+// objectFields is how many fields the answer for an object has in `git cat-file --batch-check`: its oid, type and size.
+const objectFields = 3
 
 // peerLines returns the Tasks section: each other open task and each accepted task not yet integrated, with its unit,
 // title, the lines naming its spec version when it is past version 1 (taskspec.Lines), its deliverable, files or

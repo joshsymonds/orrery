@@ -29,16 +29,17 @@ func TestOrchestratorPromptHostCalls(t *testing.T) {
 	setup := newStartSetup(t)
 	repo := setup.epic.Repository
 	base := setup.base
+	const files = 150
 	present := map[string]bool{}
-	var committed []string
-	for i := range 150 {
+	committed := make([]string, 0, files)
+	for i := range files {
 		path := fmt.Sprintf("present/file%03d.go", i)
 		base = commitOff(t, repo, base, path, "package present\n")
 		present[path] = true
 		committed = append(committed, path)
 	}
-	var absent []string
-	for i := range 150 {
+	absent := make([]string, 0, files)
+	for i := range files {
 		absent = append(absent, fmt.Sprintf("absent/file%03d.go", i))
 	}
 	task := store.EpicTask{Seq: 1, Files: []string{"mine.go"}, Status: taskOpen, Build: store.TaskBuild{Base: base}}
