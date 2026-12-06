@@ -374,3 +374,50 @@ func TestPlainTakesOutTerminalEscapes(t *testing.T) {
 		t.Errorf("Plain(%q) = %q, want %q", in, got, want)
 	}
 }
+
+// TestKeyLinesPanicBlockKeepsRunningTests: a Go test timeout dump opens a block with its panic line, and its running
+// tests lines are kept in order even when more than MaxBytes of goroutine dump follows the block and then a flood of
+// failure lines, so the block is kept ahead of the failure lines.
+func TestKeyLinesPanicBlockKeepsRunningTests(t *testing.T) {
+	t.Parallel()
+	dump := strings.Repeat("\tgithub.com/joshsymonds/orrery/internal/keylines.TestHung.func1()\n"+
+		"\t\t/w/keylines_test.go:41 +0x3c\n", 200)
+	if len(dump) <= MaxBytes {
+		t.Fatalf("goroutine dump is %d bytes, want more than MaxBytes %d", len(dump), MaxBytes)
+	}
+	writes := []string{
+		"panic: test timed out after 20m0s\n",
+		"running tests:\n",
+		"\t\tTestHung (19m59s)\n",
+		"\n",
+		"goroutine 7 [chan receive, 19 minutes]:\n",
+		dump,
+	}
+	for i := range 100 {
+		writes = append(writes, fmt.Sprintf("FAIL: check %03d\n", i))
+	}
+	got := collect(writes...)
+	block := []string{"panic: test timed out after 20m0s", "running tests:", "\t\tTestHung (19m59s)"}
+	if len(got) < len(block) || !slices.Equal(got[:len(block)], block) {
+		t.Errorf("Lines() = %q, want the timeout block %q first, ahead of the failure lines after it", got, block)
+	}
+	if len(got) == 0 || got[len(got)-1] != "FAIL: check 099" {
+		t.Errorf("Lines() = %q, want the newest failure line kept last", got)
+	}
+}
+
+// TestKeyLinesPanicBlockEndsAtBlankLine: a block runs to the next blank line, and a line after that blank line is not
+// part of it, so it is kept only as the head or a failure line would be, which here it is not.
+func TestKeyLinesPanicBlockEndsAtBlankLine(t *testing.T) {
+	t.Parallel()
+	var writes, want []string
+	for i := range HeadLines {
+		writes = append(writes, fmt.Sprintf("setup %d\n", i))
+		want = append(want, fmt.Sprintf("setup %d", i))
+	}
+	writes = append(writes, "panic: boom\n", "running tests:\n", "\tTestA (1s)\n", "\n", "\tTestB (2s)\n")
+	want = append(want, "panic: boom", "running tests:", "\tTestA (1s)")
+	if got := collect(writes...); !slices.Equal(got, want) {
+		t.Errorf("Lines() = %q, want %q: the block ends at the blank line, so TestB is not kept", got, want)
+	}
+}
